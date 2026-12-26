@@ -2258,6 +2258,20 @@ export class RunDao extends BaseDao<Run> {
     return true;
   }
 
+  /** Keep who had the last word (`Run.attended`), only when it is not what the run says already. */
+  async noteAttended(
+    run: Pick<Run, 'id' | 'attended' | 'startedUnattended' | 'scheduleId'>,
+    byPerson: boolean,
+    em: EntityManager,
+  ): Promise<void> {
+    const now =
+      run.attended ??
+      (run.startedUnattended !== true && run.scheduleId === null);
+    if (now !== byPerson) {
+      await this.updateWithoutActivity(run.id, { attended: byPerson }, em);
+    }
+  }
+
   /**
    * Write BOOKKEEPING columns on a run without claiming the run did anything.
    *

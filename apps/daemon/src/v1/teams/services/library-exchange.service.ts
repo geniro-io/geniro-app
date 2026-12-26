@@ -181,8 +181,14 @@ export class LibraryExchangeService {
   private async takeBack(documentIds: readonly string[]): Promise<void> {
     for (const id of documentIds) {
       try {
-        await this.knowledge.setStatus(id, 'archived');
-        await this.knowledge.remove(id);
+        const [waiting] = (await this.knowledge.revisions(id)).revisions;
+        const outcome =
+          waiting === undefined
+            ? null
+            : await this.knowledge.reject(waiting.id);
+        if (outcome === null || outcome.kind !== 'rejected') {
+          throw new Error(`document ${id} is not a proposal any more`);
+        }
       } catch (error) {
         this.logger.warn(
           `a document of a refused import stays: ${error instanceof Error ? error.message : String(error)}`,
@@ -259,7 +265,7 @@ export class LibraryExchangeService {
     (document.definition.changes.add ?? []).forEach(({ uses }) =>
       addAgent(uses),
     );
-    file.team = sharedBasedTeam(document.definition);
+    file.team = sharedBasedTeam(document.definition, base.definition);
     file.baseTeam = {
       ...sharedOwnTeam(base.definition),
       id: document.definition.basedOn,

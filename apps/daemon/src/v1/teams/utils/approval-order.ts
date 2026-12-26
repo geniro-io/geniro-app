@@ -8,7 +8,10 @@ const ORDER: readonly ApprovalMode[] = [
   'auto',
 ];
 
-export function stricterApproval(a: ApprovalMode, b: ApprovalMode): ApprovalMode {
+export function stricterApproval(
+  a: ApprovalMode,
+  b: ApprovalMode,
+): ApprovalMode {
   return ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b;
 }
 
@@ -22,7 +25,10 @@ export function heldTo(member: TeamMember, limit: ApprovalMode): TeamMember {
       : {
           pool: member.pool.map((entry) => ({
             ...entry,
-            approval: stricterApproval(entry.approval ?? member.approval, limit),
+            approval: stricterApproval(
+              entry.approval ?? member.approval,
+              limit,
+            ),
           })),
         }),
   };

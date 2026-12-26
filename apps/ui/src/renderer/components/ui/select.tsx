@@ -188,9 +188,8 @@ export function Select({
         onClick={() => setOpen((current) => !current)}>
         {row ? (
           <ValueRowBody
-            icon={leadingIcon}
             label={rowLabel}
-            icon={rowIcon}
+            icon={rowIcon ?? leadingIcon}
             value={triggerLabel ?? label ?? placeholder ?? ''}
             opens="menu"
           />

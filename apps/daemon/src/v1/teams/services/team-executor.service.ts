@@ -3535,12 +3535,15 @@ export class TeamExecutorService
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
     resends?: readonly string[],
-    /** {@link SendExtras.byPerson}. */
-    byPerson = false,
+    /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
+    byPerson?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
+    if (byPerson !== undefined) {
+      await this.runDao.noteAttended(run, byPerson, em);
+    }
     const byPersonActs = byPerson
       ? {
           beforeHandOff: () => {
@@ -7228,13 +7231,11 @@ export class TeamExecutorService
     );
     // What its instructions name, which an agent joining must not change: that
     // would restart every member's kept process.
-    const namedCallees = (memberId: string): readonly TeamMember[] | null => {
-      const scope = this.scopeOf(runId, run.lead);
-      return scope.kind === 'chat'
-        ? null
-        : (calleesOf.get(memberId) ?? []).filter(
-            (callee) => !scope.joined.has(callee.id),
-          );
+    const namedCallees = (memberId: string): readonly TeamMember[] => {
+      const { joined } = this.scopeOf(runId, run.lead);
+      return (calleesOf.get(memberId) ?? []).filter(
+        (callee) => !joined.has(callee.id),
+      );
     };
 
     // Told in every message instead: who joined a saved team while it ran.
@@ -9590,6 +9591,7 @@ export class TeamExecutorService
       const teamFields = memberInstructionFields(node, {
         blocks: blocksOf.get(node.id),
         callees: namedCallees(node.id),
+        chat: this.scopeOf(runId, run.lead).kind === 'chat',
         leads: node.id === run.lead,
         answeringACall: callContext !== undefined,
         config: adapter.getConfig(),

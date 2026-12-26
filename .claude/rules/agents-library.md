@@ -26,7 +26,7 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - A member keeps its `id` whatever agent stands behind it: statistics, sessions and block audiences are keyed by it.
 - A difference in the model settings names the CLI it was written for (`forAgent`); once the base runs another CLI it sleeps, all but the approvals, and the page says so.
 - A lead left out of a based team falls back to the base's; with neither, the start is refused `TEAM_LEAD_MISSING` by the team's name.
-- A based file that cannot be read, or whose base cannot, REFUSES its runs and names the file. It never runs as the base: that would drop the project's account and approvals silently.
+- A based file that cannot be read, or whose base cannot, REFUSES its runs and names the file, the project's default included when the run was named by the base. It never runs as the base: that would drop the project's account and approvals silently.
 
 ## Places and names
 
@@ -50,7 +50,8 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - The first call of a plain chat turns it into a chat its agent leads (`promoteChat`) once its turn ends; a running command, a monitor or an open card holds the call, which says what it waits for and goes by itself. An accepted call is stored (`Run.pendingAgentCalls`) before it is acknowledged, so a restart does not lose it.
 - In a saved team's run only the lead or the user brings an agent in; it joins that run only. The team's file is never written. Its colleagues hear of it in their next message, never through their instructions: those are in `sessionKey`, and a change would restart every kept process.
 - A called agent is never freer than the chat that calls it (`heldTo`), and one with no account of its own runs on the lead's when the CLI is the same.
-- A run where nobody can answer refuses an agent that asks (`NEEDS_PERSON`), never waits.
+- A run where nobody can answer refuses an agent that asks (`NEEDS_PERSON`), never waits. Nobody can answer where the autopilot or a schedule had the last word (`Run.attended`, null follows how the run was started).
+- The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it.
 - `CALLS_PER_MESSAGE` calls without a word from the user pause a chat: a card with the user there, `CALLS_SPENT` under the autopilot. A saved team's run has no such pause.
 
 ## Files to share

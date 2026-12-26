@@ -99,10 +99,10 @@ import { renamedNotice } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { plural } from '../plural';
 import {
-  projectColorsOf,
   type ProjectTargetRef,
   useProjectRefs,
 } from '../projects/use-projects';
+import { projectColorsOf } from '../command-center/project-colors';
 import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
 import { useUnsavedEdits } from '../unsaved-edits';
@@ -3465,6 +3465,7 @@ export function Teams({
         open={removing !== null}
         title={`Take ${removingName} out of the team?`}
         confirmLabel="Take out"
+        busyLabel="Taking out…"
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
           if (removing !== null) {

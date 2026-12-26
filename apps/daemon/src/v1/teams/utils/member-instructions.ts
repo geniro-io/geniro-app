@@ -85,30 +85,26 @@ export function joinInstructionBlocks(
  * it can only answer or let the call time out.
  */
 export function callSurfaceText(
-  /** The members it names; null in a chat, where `list_agents` answers who there is. */
-  callees: readonly TeamMember[] | null,
+  callees: readonly TeamMember[],
   questionToolName: string | null,
   /** Whether this turn answers a call — see `ANSWERING_WITH_CALLS_OUT`. */
   answeringACall: boolean,
   /** How the caller reaches geniro's tools; absent reads `classic`. */
   geniroTools?: GeniroToolsMode,
-  /** Whether it leads a saved team, and so may bring in an agent from outside it. */
-  leads = false,
+  /** Whom it may bring in beside them: any saved agent in a chat, one from outside as the lead of a saved team. */
+  brings: 'saved-agents' | 'outside-agents' | null = null,
 ): string {
   const tool = `mcp__${HOST_MCP_SERVER_NAME}__`;
   const via =
     geniroTools === 'code'
       ? `via the tools of this app's MCP server — ${CODE_MODE_DIRECT_TOOLS.join(', ')} — listed as ${tool}<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute`
       : `via the call_agent tool of this app's MCP server, listed as ${tool}call_agent; await_agent collects an async result inside your running turn`;
-  const lines =
-    callees === null
-      ? [SAVED_AGENTS_LINE]
-      : [
-          ...callees.map(
-            (callee) => `- ${calleeSummary(callee, CALLEE_DESCRIPTION_MAX)}`,
-          ),
-          ...(leads ? [OUTSIDE_AGENTS_LINE] : []),
-        ];
+  const lines = [
+    ...callees.map(
+      (callee) => `- ${calleeSummary(callee, CALLEE_DESCRIPTION_MAX)}`,
+    ),
+    ...(brings === null ? [] : [BRINGS_LINE[brings]]),
+  ];
   const questionLine =
     questionToolName !== null
       ? `A callee may pause with a {"status":"question"} envelope: answer via answer_agent when your role/context makes you confident; otherwise ask the user with your ${questionToolName} tool, putting each screenshot the callee's question names into yours as \`![caption](/full/path.png)\`, and relay their answer. The final result comes to you as any async call's does.`
@@ -126,18 +122,19 @@ export function callToolsAdmitted(config: Pick<AdapterConfig, 'mcp'>): boolean {
   return !config.mcp.callToolsRequireTrustProbe;
 }
 
-/** One unchanging line in place of names, which would restart a kept process at every edit of the agents. */
-const SAVED_AGENTS_LINE =
-  '- the user’s saved agents: list_agents names each one, what it does and whether you may call it. Call one with call_agent by its handle when the user names it or its role fits a part of the work.';
-
-const OUTSIDE_AGENTS_LINE =
-  '- a saved agent from outside this team, when the user names it or the work needs it: list_agents names them, and calling one brings it into this chat only.';
+/** Unchanging lines in place of names, which would restart a kept process at every edit of the agents. */
+const BRINGS_LINE = {
+  'saved-agents':
+    '- the user’s saved agents: list_agents names each one, what it does and whether you may call it. Call one with call_agent by its handle when the user names it or its role fits a part of the work.',
+  'outside-agents':
+    '- a saved agent from outside this team, when the user names it or the work needs it: list_agents names them, and calling one brings it into this chat only.',
+};
 
 /** Whether a member holds the call tools: its run lets it call, on an admitted CLI. */
 export function holdsCallTools(
-  callees: readonly TeamMember[] | null | undefined,
+  callees: readonly TeamMember[] | undefined,
   config: Pick<AdapterConfig, 'mcp'>,
-): callees is readonly TeamMember[] | null {
+): callees is readonly TeamMember[] {
   return callees !== undefined && callToolsAdmitted(config);
 }
 
@@ -151,8 +148,9 @@ export function memberInstructionFields(
   member: TeamMember,
   context: {
     blocks: readonly ComposedInstructionBlock[] | undefined;
-    /** Null in a chat, whose agents are named by a tool. */
-    callees: readonly TeamMember[] | null | undefined;
+    callees: readonly TeamMember[] | undefined;
+    /** Whether the run is a chat, whose saved agents a tool names. */
+    chat?: boolean;
     /** Whether it leads a saved team, in its own conversation. */
     leads?: boolean;
     /** Whether this turn answers a call. */
@@ -187,7 +185,11 @@ export function memberInstructionFields(
           config.questionToolName,
           answeringACall,
           context.geniroTools,
-          context.leads === true && !answeringACall,
+          context.chat === true
+            ? 'saved-agents'
+            : context.leads === true && !answeringACall
+              ? 'outside-agents'
+              : null,
         )
       : null,
   };

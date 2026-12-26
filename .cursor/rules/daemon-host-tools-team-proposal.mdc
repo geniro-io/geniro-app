@@ -10,6 +10,9 @@ alwaysApply: false
 - The write is `TeamProposalService`'s, never the agent's. A NEW team is sent whole; a library team is changed by `edits` + `replaces`, an overlay by `overlay` + `overlayProjectId`, a project's blocks by `project`, together on ONE card with a required `summary` and `reason`.
 - A proposal is checked with the strict `TeamSchema` (never `TeamYamlSchema`, whose default would make an agent `approval: 'auto'`) and `assertRunnable`; one that fails raises no card. A builder chat's change to its own team, and an overlay alone, skip `assertRunnable`: a team is built up over several changes. The slug, the file's hash, the overlay's hash and the project's instructions revision are fixed when the card is raised; if one has moved by Approve, nothing at all is written.
 
+- A change to a team based on another lands on the shared team, and what only the project's team holds in its own file, on the same card; the card names the teams it reaches (`reaches`) and, where the change can be kept in the project's team alone, offers **Only in …** (`TEAM_CARD_ONLY_HERE`).
+- `save_agent` changes one agent on a resource card of its own and never sets an account.
+
 ## The card
 
 - DEFERRED: the tool answers at once and the verdict reaches the agent as the run's next message, so no tool-call deadline expires it. One per run in `Run.pendingTeamProposal`, retired only by a newer proposal, an archive or teardown, rehydrated at boot. The boot reconcile never writes it off.

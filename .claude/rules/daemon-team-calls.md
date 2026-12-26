@@ -22,7 +22,7 @@ A caller is a conversation, not a member: everything the broker keys uses `calle
 ## Starting a call
 
 - The call token reaches a CLI in an HTTP header in `session/new` (ACP) or thread config (codex), claude's in its 0600 `--mcp-config` file. Never argv, never a file in the worktree.
-- Admission is "has another member to call" on a CLI whose call tools need no trust probe. Do not reintroduce a cursor trust probe, a `.cursor/mcp.json` merge or a `cursorCalls` capability. No cap on a run's total calls (depth cap only).
+- Admission is a CLI whose call tools need no trust probe: a chat with nobody in it yet can call too (`agents-library.md` → _Calls from a chat_). Do not reintroduce a cursor trust probe, a `.cursor/mcp.json` merge or a `cursorCalls` capability. No cap on a run's total calls (depth cap only).
 - `calleesOf` is read live per call, so a run-only team change refills it in place (`liveRosters`) rather than registering the run again; a departed member is nobody's callee from then on.
 - A superseded pass refuses calls `RUN_BUSY` before minting ids. Unknown tool arguments are refused. Call tools carry `ALWAYS_LOADED_TOOL_META`.
 - A call's title is the caller's `title`, else `callTitleFromMessage` (`utils/call-title.ts`; its cases are `v1/agents/__tests__/call-title-cases.json`). Every reader of a stored title goes through `callStartedTitle`, and a client draws the served `title`, never reading the brief for one. A stored title that is its message's first line is treated as derived, a caller's own included (user decision 2026-12-18).

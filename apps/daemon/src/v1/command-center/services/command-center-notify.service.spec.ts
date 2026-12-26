@@ -1519,6 +1519,7 @@ describe('CommandCenterNotifyService', () => {
           questions: QUESTIONS,
           options: OPTIONS,
         },
+        question: true,
       },
       expect.any(Function),
     );
@@ -1555,6 +1556,7 @@ describe('CommandCenterNotifyService', () => {
         toolName: 'Bash',
         input,
       }),
+      question: false,
     });
   });
 
@@ -1891,7 +1893,7 @@ describe('CommandCenterNotifyService', () => {
     expect(call.slice(0, 3)).toEqual([
       MANAGER,
       'thread_question#kept',
-      { toolName: 'thread_question', input: relayed },
+      { toolName: 'thread_question', input: relayed, question: true },
     ]);
     call[3](true, 'yes');
     expect(respond).toHaveBeenCalledWith(true, 'yes');

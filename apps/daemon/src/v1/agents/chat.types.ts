@@ -419,6 +419,8 @@ export const PendingOwnedCardSchema = z.object({ requestId: z.string() });
 export interface DeferredCard {
   toolName: string;
   input: unknown;
+  /** Whether it asks the user something (`PendingApproval.question`); absent, it asks for an approval. */
+  question?: boolean;
 }
 
 /**

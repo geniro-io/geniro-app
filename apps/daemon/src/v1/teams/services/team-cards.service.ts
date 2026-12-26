@@ -244,7 +244,6 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     requestId: string,
     card: DeferredCard,
     respond: (allow: boolean, answer?: string) => void | Promise<void>,
-    question = false,
   ): void {
     this.approvals.track({
       runId,
@@ -252,7 +251,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       requestId,
       toolName: card.toolName,
       input: card.input,
-      question,
+      question: card.question ?? false,
       deferred: true,
       standing: true,
       respond: (allow, answer) => respond(allow, answer) ?? true,
@@ -810,6 +809,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       {
         toolName: HOST_QUESTION_TOOL,
         input: hostQuestionCardInput(card.title, card.questions),
+        question: true,
       },
       (allow, answer) =>
         new Promise<void>((handedOver) => {
@@ -823,7 +823,6 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
             handedOver,
           ).finally(() => this.answering.delete(card.requestId));
         }),
-      true,
     );
   }
 

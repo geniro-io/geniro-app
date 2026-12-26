@@ -7132,6 +7132,28 @@ describe('ChatService', () => {
         expect(lastAwaiting()).toBe('approval');
       });
 
+      it('reads a relayed question as one to answer, and never holds the queue’s own send for it', async () => {
+        const { service, cursor, statuses } = setup();
+        const run = await chat(service, cursor);
+
+        await service.raiseOwnedCard(
+          run.id,
+          'relay-1',
+          { toolName: 'thread_question', input: {}, question: true },
+          () => undefined,
+        );
+        expect(
+          statuses.filter((s) => s.runId === run.id && 'awaiting' in s).at(-1)
+            ?.awaiting,
+        ).toBe('question');
+
+        await service.sendMessage(run.id, 'queued earlier', [], {
+          waitForAnswer: true,
+        });
+        await drain();
+        expect(cursor.handles).toHaveLength(2);
+      });
+
       it('writes no second closing row for a card the transcript already closed', async () => {
         const { service, cursor, approvals, itemDao } = setup();
         const run = await chat(service, cursor);

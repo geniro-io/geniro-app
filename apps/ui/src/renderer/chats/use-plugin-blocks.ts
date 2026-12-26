@@ -35,6 +35,8 @@ export function usePluginBlocks(
   blocks: readonly PluginBlock[];
   /** Whether `blocks` is what the daemon answered for this run. */
   known: boolean;
+  /** The daemon could not be asked, so nothing is known yet. */
+  failed: boolean;
   refresh: () => void;
 } {
   const [trigger, setTrigger] = useState(0);
@@ -60,5 +62,10 @@ export function usePluginBlocks(
     readBlocks,
     NONE,
   );
-  return { blocks: value, known: loaded && error === null, refresh };
+  return {
+    blocks: value,
+    known: loaded && error === null,
+    failed: loaded && error !== null,
+    refresh,
+  };
 }

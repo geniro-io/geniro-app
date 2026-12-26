@@ -340,6 +340,7 @@ export class PluginRunnerService {
         approved?.summary === undefined
           ? null
           : (result?.summary ?? readPluginSummary(approved.summary, null)),
+      everyFolder: live.folders.length === 0,
       places: standsIn(stored),
       placesOn: pluginPlaces(live),
       result: result === null || !summaryOnly ? result : withoutData(result),

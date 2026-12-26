@@ -151,6 +151,8 @@ import {
   useRunNotifications,
   useShareSignInNotifications,
 } from '../notifications/use-run-notifications';
+import { createPluginQueue } from '../project-plugins/plugin-queue';
+import { useThreadPlugins } from '../project-plugins/use-thread-plugins';
 import {
   type ProjectTargetSeed,
   projectTargetSeed,
@@ -444,6 +446,7 @@ import {
 import { pluginOpenFlag } from './plugin-blocks';
 import { type OpenPluginFile, PluginDialogs } from './plugin-dialogs';
 import { PluginPageDialog } from './plugin-page-dialog';
+import { pluginOfKey } from './plugin-parts';
 import { PluginStrip } from './plugin-strip';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
@@ -11392,26 +11395,45 @@ export function Chats({
   const {
     blocks: pluginBlocks,
     known: pluginBlocksKnown,
+    failed: pluginBlocksFailed,
     refresh: refreshPluginBlocks,
   } = usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
   const pluginsOffline = useDisconnected(client);
+  const [pluginQueue] = useState(createPluginQueue);
   const pluginRuns = usePluginRuns({
     place: { runId: activeRun?.id ?? '' },
+    gate: managerChat ? pluginQueue : undefined,
     blocks: pluginBlocks,
     api: apis.plugins,
     active: active && !pluginsOffline,
     onStale: refreshPluginBlocks,
   });
+  const threadPlugins = useThreadPlugins({
+    own: {
+      blocks: pluginBlocks,
+      known: pluginBlocksKnown,
+      failed: pluginBlocksFailed,
+      runs: pluginRuns,
+      refresh: refreshPluginBlocks,
+    },
+    everywhere: managerChat,
+    projects: projectRefs,
+    colors: hosted?.projectColors ?? null,
+    api: apis.plugins,
+    client,
+    active,
+    offline: pluginsOffline,
+    gate: pluginQueue,
+  });
   const [pluginFile, setPluginFile] = useState<OpenPluginFile | null>(null);
   const [pluginLarge, setPluginLarge] = useState<string | null>(null);
-  const pluginLargeBlock = pluginBlocks.find(
-    ({ slug }) => slug === pluginLarge,
-  );
+  const pluginLargeShown = pluginOfKey(threadPlugins.parts, pluginLarge);
+  const pluginLargeGone = pluginLargeShown === null;
   useEffect(() => {
-    if (pluginLargeBlock === undefined) {
+    if (pluginLargeGone) {
       setPluginLarge(null);
     }
-  }, [pluginLargeBlock]);
+  }, [pluginLargeGone]);
   const openPluginSettings = onOpenSettings
     ? (): void => {
         setPluginLarge(null);
@@ -11421,15 +11443,17 @@ export function Chats({
   /** The plugin pressed in the line above the composer, until its tab has gone to it. */
   const [pluginPressed, setPluginPressed] = useState<string | null>(null);
   const openPlugin = useLatestCallback(
-    (slug: string): void => {
+    (key: string): void => {
       if (activeRunId === null) {
         return;
       }
-      writeThreadFlag(activeRunId, pluginOpenFlag(slug), true);
-      setPluginPressed(slug);
+      if (pluginOfKey(threadPlugins.parts, key) !== null) {
+        writeThreadFlag(activeRunId, pluginOpenFlag(key), true);
+      }
+      setPluginPressed(key);
       openInspector('plugins');
     },
-    [activeRunId, openInspector],
+    [activeRunId, openInspector, threadPlugins.parts],
   );
   const pluginRevealed = useLatestCallback(() => setPluginPressed(null), []);
   useEffect(() => setPluginPressed(null), [activeRunId]);
@@ -17082,15 +17106,15 @@ export function Chats({
                                   }
                                   queued={queuedRows}
                                   shelf={
-                                    activeRun === null || isHosted ? (
+                                    activeRun === null ||
+                                    (isHosted && !managerChat) ? (
                                       composerShelf
                                     ) : (
                                       <>
                                         <PluginStrip
                                           key={activeRun.id}
-                                          blocks={pluginBlocks}
-                                          known={pluginBlocksKnown}
-                                          runs={pluginRuns}
+                                          parts={threadPlugins.parts}
+                                          known={threadPlugins.known}
                                           folder={activeRun.cwd}
                                           offline={pluginsOffline}
                                           onOpen={openPlugin}
@@ -17480,13 +17504,11 @@ export function Chats({
                             ),
                           ]}
                           plugins={{
-                            blocks: pluginBlocks,
-                            runs: pluginRuns,
+                            parts: threadPlugins.parts,
                             api: apis.plugins,
                             offline: pluginsOffline,
                             onOpenFile: setPluginFile,
                             onOpenLarge: setPluginLarge,
-                            onStale: refreshPluginBlocks,
                             onOpenSettings: openPluginSettings,
                             reveal: pluginPressed,
                             onRevealed: pluginRevealed,
@@ -17637,14 +17659,21 @@ export function Chats({
                         />
                       ) : null}
 
-                      {pluginLargeBlock === undefined ? null : (
+                      {threadPlugins.readers}
+                      {pluginLargeShown === null ? null : (
                         <PluginPageDialog
-                          block={pluginLargeBlock}
-                          runs={pluginRuns}
+                          block={pluginLargeShown.block}
+                          runs={pluginLargeShown.part.runs}
+                          project={
+                            pluginLargeShown.part.id === null
+                              ? null
+                              : pluginLargeShown.part.heading
+                          }
+                          notice={pluginLargeShown.part.notice}
                           api={apis.plugins}
                           offline={pluginsOffline}
                           onOpenFile={setPluginFile}
-                          onStale={refreshPluginBlocks}
+                          onStale={pluginLargeShown.part.refresh}
                           onOpenSettings={openPluginSettings}
                           onClose={() => setPluginLarge(null)}
                         />

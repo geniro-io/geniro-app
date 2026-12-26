@@ -247,6 +247,11 @@ export class PluginRuns {
     return () => this.listeners.delete(listener);
   };
 
+  /** Names a plugin of this place on a screen that shows several places. */
+  keyOf(slug: string): string {
+    return 'projectId' in this.place ? `${this.place.projectId}/${slug}` : slug;
+  }
+
   entryOf(slug: string): PluginEntry {
     return this.entries.get(slug) ?? NOTHING;
   }

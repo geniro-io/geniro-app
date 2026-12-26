@@ -6,3 +6,6 @@
 - **Plugins:** see a plugin's main figure in a line above the message box
 
   A plugin can name one figure, such as "79% succeeded". It stands above the message box of its chats, with the side panel closed too, and a press opens the plugin. Switch it off in the plugin's menu.
+- **Plugins:** see how every project stands in the manager's chat
+
+  The manager's chat shows the plugins of all your projects, grouped by project: their figures in the line above its message box and the plugins in its Plugins tab. Each runs in its project's folder, and only while that chat is on screen.

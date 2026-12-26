@@ -49,6 +49,27 @@ export function pluginNeedOf(
   return state === 'approved' ? null : 'review';
 }
 
+/** What happened to a plugin's place while it is on show. */
+export function PluginNotice({
+  text,
+  className,
+}: {
+  text: string;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <p
+      role="status"
+      data-slot="plugin-notice"
+      className={cn(
+        'm-0 shrink-0 rounded-control bg-warning/10 px-[10px] py-[6px] text-[12.5px] break-words text-foreground',
+        className,
+      )}>
+      {text}
+    </p>
+  );
+}
+
 /** How many rows a `view`'s data holds, when it is a list or holds one. */
 export function pluginRowCount(data: unknown): number | null {
   if (Array.isArray(data)) {
@@ -310,7 +331,7 @@ export function PluginBody({
   return (
     <div
       data-slot="plugin-block"
-      data-plugin-slug={large ? undefined : block.slug}
+      data-plugin-key={large ? undefined : runs.keyOf(block.slug)}
       className={cn(
         'flex min-w-0 flex-col gap-2',
         large && 'h-full min-h-0 px-4 py-3 max-sm:px-3',
@@ -399,7 +420,7 @@ export function PluginBody({
                       presses: view.presses,
                     }
               }
-              keptAs={block.slug}
+              keptAs={runs.keyOf(block.slug)}
               fill={large}
               inert={held}
               className={cn(waiting && 'invisible')}

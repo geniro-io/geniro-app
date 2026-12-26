@@ -12,7 +12,7 @@ export function savePluginInstructions(answersAtOnce: boolean): string {
     'A press is <button data-press="rollback" data-item="3" data-input="reason">: the button of `buttons`, the row counted from 0, and the id of a text field. ' +
     '`buttons`: {id, command, confirm, env}. Data reaches a command ONLY as PLUGIN_* variables named in `env`: a JSON pointer into the data ("/latest/id"; on a page "/deploys/*/id" is the pressed row) or "input:<field id>", which needs confirm: true. Write them double-quoted ("$PLUGIN_ID"). Set confirm: true on every button that deploys, deletes, writes or costs money; the others run at once. ' +
     'A command runs its own files as "$GENIRO_PLUGIN_DIR/collect.mjs"; that folder is read-only, so caches go to $TMPDIR. ' +
-    'When one figure says how things stand, give a `summary` {value, label, state, bars, text} of pointers into the command’s output: Geniro draws it in a line above the message box, where the command then also runs with the panel closed, so pick `refresh_minutes` by what it costs; `places: []` leaves it out of there. ' +
+    'When one figure says how things stand, give a `summary` {value, label, state, bars, text} of pointers into the command’s output: Geniro draws it in a line above the message box and, for a project in its folders, in the manager’s chat; the command then also runs there with the panel closed, so pick `refresh_minutes` by what it costs; `places: []` leaves it out of both. ' +
     '`folders` left out is this chat’s folder (the repository when it is a worktree), [] every folder. ' +
     'To change a plugin, call read_plugin, edit the copy it gives, and pass that folder as `dir` with its `slug` and `base`. ' +
     (answersAtOnce

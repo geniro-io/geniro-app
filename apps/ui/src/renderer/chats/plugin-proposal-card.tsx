@@ -145,6 +145,7 @@ const COMMAND_PREVIEW_CHARS = 120;
 
 const PLACE_WORDS: Record<string, string> = {
   strip: 'above the message box',
+  project: 'in the manager’s chat',
 };
 
 function Row({
@@ -285,6 +286,16 @@ export function PluginProposalCard({
                   {card.places.includes('strip') ? (
                     <li>the line above the message box</li>
                   ) : null}
+                  {card.places.includes('project')
+                    ? card.folders.map((folder) => (
+                        <li key={`project:${folder}`} title={folder}>
+                          the manager’s chat, in{' '}
+                          <code className="font-mono break-all">
+                            {shortenPath(folder)}
+                          </code>
+                        </li>
+                      ))
+                    : null}
                 </ul>
                 {card.placesKeptOff.length === 0 ? null : (
                   <span className="text-muted-foreground">

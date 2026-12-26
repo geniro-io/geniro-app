@@ -7,9 +7,12 @@ import {
   PluginBody,
   type PluginNeed,
   pluginNeedOf,
+  PluginNotice,
   pluginRowCount,
 } from './plugin-body';
 import type { OpenPluginFile } from './plugin-dialogs';
+import { PluginPartHead } from './plugin-part-head';
+import { type PluginPart, pluginPartKey } from './plugin-parts';
 import { useThreadFlag } from './thread-ui-memory';
 import {
   type PluginRuns,
@@ -18,20 +21,17 @@ import {
 } from './use-plugin-runs';
 
 interface PluginBlocksProps {
-  runs: PluginRuns;
   api: Pick<PluginsApi, 'updatePlugin'> | null;
   offline?: boolean;
   onOpenFile: (file: OpenPluginFile) => void;
-  /** Open one plugin over the whole page. */
-  onOpenLarge: (slug: string) => void;
-  /** The daemon refused a block for its files' state: read the blocks again. */
-  onStale: () => void;
+  /** Open one plugin, by its key, over the whole page. */
+  onOpenLarge: (key: string) => void;
   onOpenSettings?: () => void;
-  onNeedChange?: (slug: string, need: PluginNeed) => void;
+  onNeedChange?: (key: string, need: PluginNeed) => void;
 }
 
-/** The fold of a plugin's block, by its slug, within its thread. */
-export const pluginOpenFlag = (slug: string): string => `plugin:${slug}:open`;
+/** The fold of a plugin's block, by its key (`PluginRuns.keyOf`), within its thread. */
+export const pluginOpenFlag = (key: string): string => `plugin:${key}:open`;
 
 /**
  * One plugin's block in the side panel's Plugins tab. Its command runs while the
@@ -43,23 +43,31 @@ export function PluginBlockSection({
   runs,
   api,
   offline = false,
+  notice = null,
   onOpenFile,
   onOpenLarge,
   onStale,
   onOpenSettings,
   onNeedChange,
-}: PluginBlocksProps & { block: PluginBlock }): React.JSX.Element {
-  const [open, setOpen] = useThreadFlag(pluginOpenFlag(block.slug), true);
+}: PluginBlocksProps & {
+  block: PluginBlock;
+  runs: PluginRuns;
+  /** What happened to its place while it is on show. */
+  notice?: string | null;
+  /** The daemon refused the block for its files' state: read the blocks again. */
+  onStale: () => void;
+}): React.JSX.Element {
+  const key = runs.keyOf(block.slug);
+  const [open, setOpen] = useThreadFlag(pluginOpenFlag(key), true);
   usePluginWant(runs, block.slug, open ? 'data' : null);
   const view = usePluginView(runs, block);
   const need = pluginNeedOf(block.state, view.failed);
   useEffect(() => {
-    onNeedChange?.(block.slug, need);
-  }, [onNeedChange, block.slug, need]);
+    onNeedChange?.(key, need);
+  }, [onNeedChange, key, need]);
   const count =
     block.view === null ? null : pluginRowCount(view.result?.data ?? null);
-  const large =
-    block.page === null ? undefined : (): void => onOpenLarge(block.slug);
+  const large = block.page === null ? undefined : (): void => onOpenLarge(key);
 
   return (
     <PanelSection
@@ -79,8 +87,11 @@ export function PluginBlockSection({
           offline={offline}
         />
       }>
+      {open && notice !== null ? <PluginNotice text={notice} /> : null}
       {open ? (
+        // Another folder is another block: a question asked over the old one goes with it.
         <PluginBody
+          key={block.folder}
           block={block}
           runs={runs}
           offline={offline}
@@ -94,20 +105,36 @@ export function PluginBlockSection({
   );
 }
 
-/** Every plugin block of the open thread, in the order the daemon lists them. */
+/** Every plugin block of the open thread, part by part, each in the order it was given. */
 export function PluginBlocks({
-  blocks,
+  parts,
   ...props
 }: PluginBlocksProps & {
-  blocks: readonly PluginBlock[];
-}): React.JSX.Element | null {
-  if (blocks.length === 0) {
-    return null;
-  }
+  parts: readonly PluginPart[];
+}): React.JSX.Element {
   return (
     <>
-      {blocks.map((block) => (
-        <PluginBlockSection key={block.slug} block={block} {...props} />
+      {parts.map((part, index) => (
+        <div
+          key={pluginPartKey(part)}
+          role={part.heading === null ? undefined : 'group'}
+          aria-label={part.heading?.name}
+          data-slot="plugin-part"
+          className="[&>section:first-of-type]:border-t-0">
+          <PluginPartHead part={part} first={index === 0} />
+          {part.problem === null
+            ? part.blocks.map((block) => (
+                <PluginBlockSection
+                  key={block.slug}
+                  block={block}
+                  runs={part.runs}
+                  notice={part.notice}
+                  onStale={part.refresh}
+                  {...props}
+                />
+              ))
+            : null}
+        </div>
       ))}
     </>
   );

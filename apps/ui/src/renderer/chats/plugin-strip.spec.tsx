@@ -13,6 +13,7 @@ import {
 
 import {
   pluginBlock,
+  pluginPart,
   pluginReading,
   pluginResult,
 } from '../__fixtures__/plugin-blocks';
@@ -51,7 +52,7 @@ let container: HTMLDivElement;
 let root: Root;
 let runPlugin: Mock<PluginRunsApi['runPlugin']>;
 let api: PluginRunsApi;
-let onOpen: Mock<(slug: string) => void>;
+let onOpen: Mock<(key: string) => void>;
 
 const openRoot = mountRoots();
 
@@ -60,7 +61,7 @@ beforeEach(() => {
   ({ root, container } = openRoot());
   runPlugin = vi.fn<PluginRunsApi['runPlugin']>(async () => OK);
   api = { runPlugin, pressPluginButton: vi.fn() };
-  onOpen = vi.fn<(slug: string) => void>();
+  onOpen = vi.fn<(key: string) => void>();
 });
 
 afterEach(() => {
@@ -92,9 +93,8 @@ function Thread({
   return (
     <PluginStrip
       key={runId}
-      blocks={listed}
+      parts={[pluginPart({ blocks: listed, runs })]}
       known={known}
-      runs={runs}
       folder="/repo"
       offline={offline}
       onOpen={onOpen}

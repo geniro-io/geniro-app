@@ -364,6 +364,9 @@ export const PluginBlockSchema = z
     summary: PluginSummaryReadingSchema.nullable().describe(
       'The newest short reading, its fields null before the first run; null for a plugin without a summary',
     ),
+    everyFolder: z
+      .boolean()
+      .describe('Set to every folder, so it stands by no project'),
     places: z
       .array(z.enum(PLUGIN_PLACES))
       .describe(

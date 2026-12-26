@@ -19,9 +19,24 @@ import type { OpenPluginFile } from './plugin-dialogs';
 import { type PluginRuns, usePluginView } from './use-plugin-runs';
 
 /** The places a plugin's summary stands in, each with the words of its switch. */
-export const PLUGIN_PLACE_LABELS: Partial<Record<PluginPlaceName, string>> = {
+const PLUGIN_PLACE_LABELS: Record<PluginPlaceName, string> = {
   strip: 'Show above the message box',
+  project: 'Show in the manager’s chat',
 };
+
+/** The switches of a plugin's places. One for every folder stands by no project, so it has no switch for that. */
+export function pluginPlaceSwitches(
+  placesOn: readonly PluginPlaceName[],
+  everyFolder: boolean,
+): MenuItem[] {
+  return (Object.keys(PLUGIN_PLACE_LABELS) as PluginPlaceName[])
+    .filter((place) => place !== 'project' || !everyFolder)
+    .map((value) => ({
+      value,
+      label: PLUGIN_PLACE_LABELS[value],
+      checked: placesOn.includes(value),
+    }));
+}
 
 /** `places` with one of them switched over. */
 export function withPlaceSwitched(
@@ -154,13 +169,7 @@ export function PluginActions({
             ? []
             : [
                 {
-                  items: Object.entries(PLUGIN_PLACE_LABELS).map(
-                    ([value, label]) => ({
-                      value,
-                      label,
-                      checked: (block.placesOn as string[]).includes(value),
-                    }),
-                  ),
+                  items: pluginPlaceSwitches(block.placesOn, block.everyFolder),
                 },
               ]),
         ]}

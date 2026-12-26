@@ -1,7 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps } from 'react';
 
-import { pluginBlock, pluginResult } from '../__fixtures__/plugin-blocks';
+import {
+  pluginBlock,
+  pluginPart,
+  pluginResult,
+} from '../__fixtures__/plugin-blocks';
 import {
   type AgentMcpListingDto,
   AgentMcpServerScopeEnum,
@@ -691,12 +695,10 @@ function DeskInspector({
           agentName: (memberId) => NAMES[memberId] ?? memberId,
         }}
         plugins={{
-          blocks,
-          runs,
+          parts: [pluginPart({ blocks, runs })],
           api: null,
           onOpenFile: noop,
           onOpenLarge: noop,
-          onStale: noop,
           onOpenSettings: noop,
         }}
       />

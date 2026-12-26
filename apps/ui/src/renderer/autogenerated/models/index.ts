@@ -17827,6 +17827,12 @@ export interface PluginBlock {
      */
     summary: PluginSummaryReading | null;
     /**
+     * Set to every folder, so it stands by no project
+     * @type {boolean}
+     * @memberof PluginBlock
+     */
+    everyFolder: boolean;
+    /**
      * Where it stands: what the approved and the current plugin.yaml both name
      * @type {Array<string>}
      * @memberof PluginBlock

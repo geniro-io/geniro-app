@@ -7,13 +7,19 @@ import {
   PluginSummaryFigure,
   pluginSummaryWords,
 } from '../components/plugin-summary';
+import { PaletteDot } from '../components/ui/palette-dot';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useSoftKeyboardOpen } from '../components/use-soft-keyboard-open';
 import { SHELF_FADE_CLASS, ShelfEdge } from './composer-shelf';
 import { type PluginNeed, pluginNeedOf } from './plugin-body';
+import {
+  PLUGIN_PART_PROBLEMS,
+  type PluginPart,
+  pluginPartKey,
+} from './plugin-parts';
 import { hadPluginStrip, rememberPluginStrip } from './plugin-strip-folders';
-import { SHELF_WIDE_ONLY_CLASS } from './shelf-chip';
+import { SHELF_LAST_TO_GO_CLASS, SHELF_WIDE_ONLY_CLASS } from './shelf-chip';
 import { useShelfFit } from './shelf-fit';
 import {
   type PluginRuns,
@@ -26,39 +32,52 @@ const HEIGHT_CLASS = 'mb-[6px] h-[32px] max-sm:h-[40px]';
 const SCROLLER_CLASS =
   'flex min-w-0 flex-1 scroll-px-[40px] overflow-x-auto overflow-y-hidden rounded-[inherit] [scrollbar-width:none]';
 
-const standsInStrip = ({ places, summary }: PluginBlock): boolean =>
-  summary !== null && places.includes('strip');
+const SEGMENT_CLASS =
+  'flex h-full shrink-0 cursor-pointer items-center gap-[8px] rounded-lg border-y border-transparent bg-clip-padding px-[8px] text-[13px] leading-none whitespace-nowrap transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent max-sm:min-w-touch max-sm:gap-[7px] max-sm:px-[6px]';
+
+/** The parts the line draws, each with its plugins that have a place in it. */
+function standingParts(parts: readonly PluginPart[]): PluginPart[] {
+  return parts.flatMap((part) => {
+    const place = part.id === null ? 'strip' : 'project';
+    const blocks = part.blocks.filter(
+      ({ places, summary }) => summary !== null && places.includes(place),
+    );
+    return blocks.length === 0 && part.problem === null
+      ? []
+      : [{ ...part, blocks }];
+  });
+}
 
 /**
  * The thread's plugins in one line above the composer's shelf, each a button
- * that opens its block. While it is mounted their commands run with the panel
- * closed too. What does not fit goes in this order: the texts, the bars, and
- * then the line scrolls sideways.
+ * that opens its block; at the manager those of every project, one part per
+ * project. While it is mounted their commands run with the panel closed too.
+ * What does not fit goes in this order: the texts, the bars, the projects'
+ * names, and then the line scrolls sideways.
  *
  * Mounted under the thread's id: its place is held from the first frame when
  * this folder had the line last time.
  */
 export function PluginStrip({
-  blocks,
+  parts,
   known,
-  runs,
   folder,
   offline = false,
   onOpen,
 }: {
-  blocks: readonly PluginBlock[];
-  /** Whether `blocks` is the daemon's answer, not an empty stand-in for it. */
+  parts: readonly PluginPart[];
+  /** Whether `parts` is the daemon's answer, not an empty stand-in for it. */
   known: boolean;
-  runs: PluginRuns;
   /** The thread's folder. */
   folder: string | null;
   offline?: boolean;
-  onOpen: (slug: string) => void;
+  /** Open one plugin, or a part, by its key. */
+  onOpen: (key: string) => void;
 }): React.JSX.Element | null {
   const [had] = useState(() => hadPluginStrip(folder));
   const phone = useNarrowViewport();
   const keyboard = useSoftKeyboardOpen();
-  const standing = blocks.filter(standsInStrip);
+  const standing = standingParts(parts);
   const stands = standing.length > 0;
   useEffect(() => {
     if (known) {
@@ -77,11 +96,13 @@ export function PluginStrip({
   }
   return (
     <>
-      {standing.map(({ slug }) => (
-        <Want key={slug} runs={runs} slug={slug} />
-      ))}
+      {standing.flatMap(({ blocks, runs }) =>
+        blocks.map(({ slug }) => (
+          <Want key={runs.keyOf(slug)} runs={runs} slug={slug} />
+        )),
+      )}
       {phone && keyboard ? null : (
-        <Line blocks={standing} runs={runs} offline={offline} onOpen={onOpen} />
+        <Line parts={standing} offline={offline} onOpen={onOpen} />
       )}
     </>
   );
@@ -89,21 +110,73 @@ export function PluginStrip({
 
 /** Apart from the line, so a keyboard coming up does not stop and start the commands. */
 function Want({ runs, slug }: { runs: PluginRuns; slug: string }): null {
-  usePluginWant(runs, slug, 'data');
+  usePluginWant(runs, slug, runs.listHasData ? 'data' : 'summary');
   return null;
 }
 
+/** The names of plugins that stand in more than one part, which only the project tells apart. */
+function sharedNames(parts: readonly PluginPart[]): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const { blocks } of parts) {
+    for (const name of new Set(blocks.map((block) => block.name))) {
+      (seen.has(name) ? shared : seen).add(name);
+    }
+  }
+  return shared;
+}
+
+function Hairline({ apart = false }: { apart?: boolean }): React.JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('h-[16px] w-px shrink-0 bg-border', apart && 'mx-[4px]')}
+    />
+  );
+}
+
+function PartHeading({
+  heading,
+  keepsName,
+}: {
+  heading: NonNullable<PluginPart['heading']>;
+  /** Draw the name however little room there is. */
+  keepsName: boolean;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="plugin-strip-part"
+      title={heading.name}
+      className="flex shrink-0 items-center gap-[6px] pr-[2px] pl-[8px] text-[12px] text-muted-foreground max-sm:pl-[6px]">
+      {heading.color === null ? (
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full bg-muted-foreground"
+        />
+      ) : (
+        <PaletteDot color={heading.color} size="sm" />
+      )}
+      <span
+        className={cn(
+          'max-w-[160px] truncate max-sm:max-w-[110px]',
+          !keepsName && [SHELF_LAST_TO_GO_CLASS, 'max-sm:hidden'],
+        )}>
+        {heading.name}
+      </span>
+    </span>
+  );
+}
+
 function Line({
-  blocks,
-  runs,
+  parts,
   offline,
   onOpen,
 }: {
-  blocks: readonly PluginBlock[];
-  runs: PluginRuns;
+  parts: readonly PluginPart[];
   offline: boolean;
-  onOpen: (slug: string) => void;
+  onOpen: (key: string) => void;
 }): React.JSX.Element {
+  const shared = sharedNames(parts);
   const row = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fit = useShelfFit(row, scroller);
@@ -131,20 +204,50 @@ function Line({
               'flex shrink-0 items-center',
               offline && 'opacity-50',
             )}>
-            {blocks.map((block, index) => (
-              <Fragment key={block.slug}>
-                {index === 0 ? null : (
-                  <span
-                    aria-hidden="true"
-                    className="h-[16px] w-px shrink-0 bg-border"
+            {parts.map((part, at) => (
+              <Fragment key={pluginPartKey(part)}>
+                {at === 0 ? null : <Hairline apart />}
+                {part.heading === null ? null : (
+                  <PartHeading
+                    heading={part.heading}
+                    keepsName={part.blocks.some(({ name }) => shared.has(name))}
                   />
                 )}
-                <Segment
-                  block={block}
-                  runs={runs}
-                  offline={offline}
-                  onOpen={() => onOpen(block.slug)}
-                />
+                {part.problem === null ? (
+                  part.blocks.map((block, index) => (
+                    <Fragment key={block.slug}>
+                      {index === 0 || part.heading !== null ? null : (
+                        <Hairline />
+                      )}
+                      <Segment
+                        block={block}
+                        project={part.heading?.name ?? null}
+                        runs={part.runs}
+                        offline={offline}
+                        onOpen={() => onOpen(part.runs.keyOf(block.slug))}
+                      />
+                    </Fragment>
+                  ))
+                ) : (
+                  <button
+                    type="button"
+                    data-slot="plugin-strip-problem"
+                    aria-label={`${part.heading?.name}: ${PLUGIN_PART_PROBLEMS[part.problem]}`}
+                    onClick={
+                      part.problem === 'unread'
+                        ? part.refresh
+                        : () => onOpen(pluginPartKey(part))
+                    }
+                    className={SEGMENT_CLASS}>
+                    <span className="flex items-center gap-[5px]">
+                      <CircleX
+                        aria-hidden="true"
+                        className="size-[13px] shrink-0 text-destructive"
+                      />
+                      {PLUGIN_PART_PROBLEMS[part.problem]}
+                    </span>
+                  </button>
+                )}
               </Fragment>
             ))}
           </div>
@@ -204,11 +307,14 @@ function segmentWords(
 
 function Segment({
   block,
+  project,
   runs,
   offline,
   onOpen,
 }: {
   block: PluginBlock;
+  /** The project it stands by, where the line has several. */
+  project: string | null;
   runs: PluginRuns;
   offline: boolean;
   onOpen: () => void;
@@ -218,17 +324,18 @@ function Segment({
   // A changed plugin runs nothing, so how its last run went is not its news.
   const need = pluginNeedOf(block.state, view.approved && view.failed);
   const first = need === null && view.newest === null;
+  const named = project === null ? block.name : `${project}, ${block.name}`;
   return (
     <button
       type="button"
       data-slot="plugin-strip-segment"
-      data-plugin={block.slug}
+      data-plugin={runs.keyOf(block.slug)}
       data-shelf-needs-user={need === 'review' ? '' : undefined}
-      aria-label={segmentWords(block.name, reading, { need, first, offline })}
+      aria-label={segmentWords(named, reading, { need, first, offline })}
       onClick={onOpen}
-      className="flex h-full shrink-0 cursor-pointer items-center gap-[8px] rounded-lg border-y border-transparent bg-clip-padding px-[8px] text-[13px] leading-none whitespace-nowrap transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent max-sm:min-w-touch max-sm:gap-[7px] max-sm:px-[6px]">
+      className={SEGMENT_CLASS}>
       <span
-        title={block.name}
+        title={named}
         className="max-w-[200px] truncate leading-[18px] font-medium max-sm:max-w-[150px]">
         {block.name}
       </span>

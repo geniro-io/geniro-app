@@ -7,12 +7,11 @@ import { PaletteDot } from '../components/ui/palette-dot';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import { FramedPageEnd } from './framed-page-end';
 import { PluginActions, type PluginActionsProps } from './plugin-actions';
-import { PluginBody } from './plugin-body';
+import { PluginBody, PluginNotice } from './plugin-body';
 import { usePluginWant } from './use-plugin-runs';
 
 /**
- * One plugin over the whole page, from its block in a chat or its row on the
- * command center. A second copy of the page with the same data: what was typed
+ * One plugin over the whole page, from its block in the Plugins tab. A second copy of the page with the same data: what was typed
  * into the block's own stays there.
  */
 export function PluginPageDialog({
@@ -23,7 +22,7 @@ export function PluginPageDialog({
   onClose,
   ...actions
 }: Omit<PluginActionsProps, 'onOpenLarge' | 'buttonClassName'> & {
-  /** The project it stands by, outside a chat. */
+  /** The project it stands by, at the manager. */
   project?: { name: string; color: ProfileColor | null } | null;
   /** What happened to its place while it is open: another folder, or none. */
   notice?: string | null;
@@ -68,12 +67,7 @@ export function PluginPageDialog({
       <div className="relative flex h-full min-h-0 flex-col">
         <CoveringNoticeHost />
         {notice === null ? null : (
-          <p
-            role="status"
-            data-slot="plugin-page-notice"
-            className="mx-4 mt-3 shrink-0 rounded-control bg-warning/10 px-[10px] py-[6px] text-[12.5px] text-foreground max-sm:mx-3">
-            {notice}
-          </p>
+          <PluginNotice text={notice} className="mx-4 mt-3 max-sm:mx-3" />
         )}
         {/* The dialog hides the chat's browser pane, so its links go to the system one. */}
         <BrowserPaneContext.Provider value={null}>

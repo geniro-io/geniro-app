@@ -56,9 +56,9 @@ export interface ThreadInspectorProps {
   notes: ComponentProps<typeof NotesBody>;
   /** The lists of the thread the daemon could not be asked for. */
   failedReads?: readonly FailedRead[];
-  /** The thread's plugin blocks; with none the Plugins tab is left out. */
+  /** The thread's plugin blocks, part by part; with none the Plugins tab is left out. */
   plugins: Omit<ComponentProps<typeof PluginBlocks>, 'onNeedChange'> & {
-    /** The plugin whose block to bring to the top of its tab, once. */
+    /** The key of the plugin or the part to bring to the top of its tab, once. */
     reveal?: string | null;
     onRevealed?: () => void;
   };
@@ -73,14 +73,14 @@ interface PluginNeeds {
 
 function countNeeds(
   needs: Readonly<Record<string, PluginNeed>>,
-  slugs: readonly string[],
+  keys: readonly string[],
 ): PluginNeeds {
   let review = 0;
   let failed = 0;
-  for (const slug of slugs) {
-    if (needs[slug] === 'review') {
+  for (const key of keys) {
+    if (needs[key] === 'review') {
       review += 1;
-    } else if (needs[slug] === 'failed') {
+    } else if (needs[key] === 'failed') {
       failed += 1;
     }
   }
@@ -123,19 +123,20 @@ function pluginsTab(
 function tabsFor(
   tab: InspectorTab,
   counts: Partial<Record<InspectorTab, number | string>>,
-  pluginCount: number,
+  /** Null with nothing to show in the Plugins tab. */
+  pluginCount: number | null,
   needs: PluginNeeds,
 ): TabStripTab<InspectorTab>[] {
   const shown = TABS.filter(
     (item) =>
-      (item.id !== 'plugins' || pluginCount > 0) &&
+      (item.id !== 'plugins' || pluginCount !== null) &&
       (item.id !== 'pulls' || Boolean(counts.pulls)),
   );
   const compact = shown.length > 3;
   return shown.map((item) =>
     item.id === 'plugins'
       ? {
-          ...pluginsTab(item, pluginCount, needs),
+          ...pluginsTab(item, pluginCount ?? 0, needs),
           iconOnly: tab !== 'plugins',
         }
       : {
@@ -205,17 +206,21 @@ export function ThreadInspector({
   const pluginsPanel = useRef<HTMLDivElement>(null);
   const [needs, setNeeds] = useState<Readonly<Record<string, PluginNeed>>>({});
   const onNeedChange = useLatestCallback(
-    (slug: string, need: PluginNeed): void =>
+    (key: string, need: PluginNeed): void =>
       setNeeds((current) =>
-        current[slug] === need ? current : { ...current, [slug]: need },
+        current[key] === need ? current : { ...current, [key]: need },
       ),
     [],
   );
-  const pluginCount = plugins.blocks.length;
+  const pluginKeys = plugins.parts.flatMap(({ blocks, runs, problem }) =>
+    problem === null ? blocks.map(({ slug }) => runs.keyOf(slug)) : [],
+  );
+  const hasPlugins = plugins.parts.some(
+    ({ blocks, problem }) => blocks.length > 0 || problem !== null,
+  );
   const pullCount = pullRequests.results.length;
   const shown: InspectorTab =
-    (tab === 'plugins' && pluginCount === 0) ||
-    (tab === 'pulls' && pullCount === 0)
+    (tab === 'plugins' && !hasPlugins) || (tab === 'pulls' && pullCount === 0)
       ? 'agents'
       : tab;
   const counts: Partial<Record<InspectorTab, number | string>> = {
@@ -226,11 +231,8 @@ export function ThreadInspector({
   const tabs = tabsFor(
     shown,
     counts,
-    pluginCount,
-    countNeeds(
-      needs,
-      plugins.blocks.map((block) => block.slug),
-    ),
+    hasPlugins ? pluginKeys.length : null,
+    countNeeds(needs, pluginKeys),
   );
   const revealed = shown === 'plugins' ? reveal : null;
   useLayoutEffect(() => {
@@ -239,9 +241,9 @@ export function ThreadInspector({
       return;
     }
     const block = [
-      ...panel.querySelectorAll<HTMLElement>('[data-plugin-slug]'),
-    ].find((each) => each.dataset.pluginSlug === revealed);
-    const section = block?.closest('section');
+      ...panel.querySelectorAll<HTMLElement>('[data-plugin-key]'),
+    ].find((each) => each.dataset.pluginKey === revealed);
+    const section = block?.closest('section, [data-slot="plugin-part-head"]');
     if (section) {
       panel.scrollTop +=
         section.getBoundingClientRect().top - panel.getBoundingClientRect().top;
@@ -269,14 +271,14 @@ export function ThreadInspector({
           notes={notes}
         />
       )}
-      {pluginCount === 0 ? null : (
+      {!hasPlugins ? null : (
         <div
           ref={pluginsPanel}
           data-slot="thread-inspector-tab"
           data-tab="plugins"
           hidden={shown !== 'plugins'}
           className={cn(
-            'flex min-h-0 flex-1 flex-col overflow-y-auto [&>section:first-child]:border-t-0',
+            'flex min-h-0 flex-1 flex-col overflow-y-auto',
             shown !== 'plugins' && 'hidden',
           )}>
           <PluginBlocks {...pluginProps} onNeedChange={onNeedChange} />

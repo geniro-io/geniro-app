@@ -26,12 +26,12 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import {
   pluginBlock,
   pluginReading,
   pluginResult,
 } from '../__fixtures__/plugin-blocks';
-import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import {
@@ -314,6 +314,7 @@ const pluginsApi = vi.hoisted(() => ({
   listPluginBlocksForRun: vi.fn((): Promise<PluginBlockListDto> =>
     Promise.resolve({ blocks: [] }),
   ),
+  listPluginBlocksForProject: vi.fn(),
   runPlugin: vi.fn(),
 }));
 const suggestedRepliesApi = vi.hoisted(() => ({
@@ -37347,7 +37348,7 @@ describe('Chats — the plugins above the composer', () => {
 
     expect(
       container.querySelector(
-        '[data-tab="plugins"]:not([hidden]) [data-plugin-slug="deploys"]',
+        '[data-tab="plugins"]:not([hidden]) [data-plugin-key="deploys"]',
       )?.textContent,
     ).toContain('Every deploy');
     expect(pluginsApi.runPlugin).toHaveBeenCalledTimes(1);
@@ -37400,6 +37401,67 @@ describe('Chats — the plugins above the composer', () => {
     expect(
       document.querySelector('[role="dialog"][aria-label="Deploys"]'),
     ).toBeNull();
+  });
+
+  it('shows the manager every project’s plugins, and a press opens that project’s block', async () => {
+    const summary = pluginReading({ value: '79%', state: 'ok' });
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'Shop', folder: '/work/shop' }),
+    ]);
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({ blocks: [] });
+    pluginsApi.listPluginBlocksForProject.mockResolvedValue({
+      folder: '/work/shop',
+      folderFound: true,
+      blocks: [
+        pluginBlock({
+          slug: 'deploys',
+          name: 'Deploys',
+          folder: '/work/shop',
+          view: [{ id: 'root', component: 'Text', text: 'Every deploy' }],
+          summary,
+          places: ['project'],
+          placesOn: ['project'],
+        }),
+      ],
+    });
+    const { client } = makeClient();
+    const quiet = (): (() => void) => () => undefined;
+    for (const name of [
+      'onMemoryChanged',
+      'onLessonsChanged',
+      'onKnowledgeChanged',
+      'onSharesChanged',
+    ] as const) {
+      Object.assign(client, { [name]: quiet });
+    }
+    const container = await mount(client, undefined, {
+      hosted: {
+        open: async () => run1,
+        queueScope: 'command-center',
+        emptyText: '',
+        composerLabel: 'Message the manager',
+        composerPlaceholder: '',
+        shelf: true,
+        commandCenterManager: true,
+      },
+    });
+    projectsApi.listProjects.mockResolvedValue([]);
+    expect(segment(container)?.getAttribute('aria-label')).toContain(
+      'Shop, Deploys',
+    );
+
+    await clickEl(segment(container)!);
+
+    expect(
+      container.querySelector(
+        '[data-tab="plugins"]:not([hidden]) [aria-label="Shop"] [data-plugin-key="p1/deploys"]',
+      )?.textContent,
+    ).toContain('Every deploy');
+    expect(
+      pluginsApi.runPlugin.mock.calls.map(
+        ([{ pluginRunRequestDto }]) => pluginRunRequestDto,
+      ),
+    ).toContainEqual({ projectId: 'p1', folder: '/work/shop', force: false });
   });
 
   it('runs nothing for a thread shown on the command center', async () => {

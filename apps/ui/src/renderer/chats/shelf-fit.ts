@@ -15,6 +15,9 @@ import { SHELF_NEEDS_USER_SELECTOR } from './shelf-chip';
 export const SHELF_COMPACT_ATTR = 'data-shelf-compact';
 /** Set before that, on a shelf that fits once the pull request chip drops its words. */
 const SHELF_BRIEF_ATTR = 'data-shelf-brief';
+/** Set after that, on a folded row that still does not fit. */
+const SHELF_TIGHT_ATTR = 'data-shelf-tight';
+const FIT_ATTRS = [SHELF_BRIEF_ATTR, SHELF_COMPACT_ATTR, SHELF_TIGHT_ATTR];
 
 const ShelfCompactContext = createContext(false);
 export const ShelfCompactProvider = ShelfCompactContext.Provider;
@@ -183,9 +186,10 @@ export function useShelfFit(
         shelf.querySelector(POPOVER_PANEL_SELECTOR) !== null;
       if (!held) {
         const scrolled = box.scrollLeft;
-        shelf.removeAttribute(SHELF_COMPACT_ATTR);
-        shelf.removeAttribute(SHELF_BRIEF_ATTR);
-        for (const attr of [SHELF_BRIEF_ATTR, SHELF_COMPACT_ATTR]) {
+        for (const attr of FIT_ATTRS) {
+          shelf.removeAttribute(attr);
+        }
+        for (const attr of FIT_ATTRS) {
           shelf.toggleAttribute(attr, box.scrollWidth > box.clientWidth);
         }
         box.scrollLeft = scrolled;
@@ -247,8 +251,9 @@ export function useShelfFit(
       resize?.disconnect();
       box.removeEventListener('scroll', scrolled);
       area.removeEventListener('wheel', turn);
-      shelf.removeAttribute(SHELF_COMPACT_ATTR);
-      shelf.removeAttribute(SHELF_BRIEF_ATTR);
+      for (const attr of FIT_ATTRS) {
+        shelf.removeAttribute(attr);
+      }
     };
   }, [row, scroller]);
   return fit;

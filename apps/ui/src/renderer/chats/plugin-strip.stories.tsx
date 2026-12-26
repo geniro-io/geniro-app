@@ -106,7 +106,7 @@ function Strip({
 }
 
 const PROJECTS = [
-  { id: 'web', name: 'acme-web', color: 'violet', blocks: THREE },
+  { id: 'web', name: 'acme-web', color: 'purple', blocks: THREE },
   { id: 'api', name: 'acme-api', color: 'blue', blocks: [DEPLOYS] },
   { id: 'docs', name: 'Documentation', color: null, blocks: STATES },
 ] as const;

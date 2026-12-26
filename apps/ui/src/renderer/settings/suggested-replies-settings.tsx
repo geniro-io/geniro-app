@@ -9,7 +9,7 @@ import {
   type SuggestedRepliesSettings,
   type SuggestedReplyWriter,
 } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   CapabilitiesDto,
   SuggestedRepliesStatusDto,
@@ -84,7 +84,7 @@ export function SuggestedRepliesSettingsGroup({
   const track = useSettingsSave();
   const touch = useTouchDevice();
   const identities = useContext(AgentIdentityContext);
-  const nameOf = (agent: string): string => agentDisplayName(identities, agent);
+  const nameOf = (agent: string): string => agentShortName(identities, agent);
 
   const current = setting.value ?? DEFAULT_SUGGESTED_REPLIES;
   const { writer, chosen } = current;

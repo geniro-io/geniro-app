@@ -284,6 +284,7 @@ function element({ apis = {}, open = false, active = true }: Draw) {
         apis={
           {
             teams: { listTeams: () => Promise.resolve([]) },
+            attention: { listUserItems: () => Promise.resolve({ items: [] }) },
             ...apis,
           } as unknown as DaemonApis
         }

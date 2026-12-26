@@ -486,6 +486,7 @@ function inboxAnswer(
     ['/v1/memories?', { memories: [], tracks: [], next: null }],
     ['/v1/lessons/proposals', { proposals: [] }],
     ['/v1/knowledge?', { documents: [], next: null, meaningNote: null }],
+    ['/v1/attention/items', { items: [] }],
   ];
   const answer = answers.find(([path]) => url.includes(path));
   return answer

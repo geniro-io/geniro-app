@@ -9,6 +9,7 @@ import {
   questionOutcomeOf,
   unansweredWords,
 } from './agent-event-rows';
+import { AgentJoinedRow } from './agent-joined-row';
 import { AnswerBlock } from './answer-block';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
@@ -645,6 +646,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       }
       if (view.kind === 'mcp-notes') {
         return <McpNotesRow message={view.message} notes={view.notes} />;
+      }
+      if (view.kind === 'agent-joined') {
+        return <AgentJoinedRow message={view.message} joined={view.joined} />;
       }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.

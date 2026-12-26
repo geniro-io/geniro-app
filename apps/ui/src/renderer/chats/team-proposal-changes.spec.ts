@@ -22,7 +22,11 @@ import {
 
 function library(input: unknown): ParsedLibraryProposal {
   const proposal = readTeamProposal(input);
-  if (proposal === null || isRunProposal(proposal)) {
+  if (
+    proposal === null ||
+    isRunProposal(proposal) ||
+    proposal.mode === 'calls-pause'
+  ) {
     throw new Error('expected a library proposal');
   }
   return proposal;

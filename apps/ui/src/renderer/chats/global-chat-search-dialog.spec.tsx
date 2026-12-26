@@ -47,6 +47,9 @@ const THREAD: ChatSearchThread = {
   agentKind: 'claude',
   teamId: 'dev-team',
   teamOrigin: null,
+  teamChild: null,
+  agentId: null,
+  workerName: null,
   chatTeamSize: null,
   taskIdentifier: 'GEN-12',
   pullRequests: [

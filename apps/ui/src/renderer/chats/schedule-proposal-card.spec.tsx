@@ -52,6 +52,7 @@ const TARGET: ScheduleTarget = {
   modelParameters: {},
   approval: 'acceptEdits',
   configDir: null,
+  agentId: null,
 };
 
 const SNAPSHOT: ScheduleSnapshot = {

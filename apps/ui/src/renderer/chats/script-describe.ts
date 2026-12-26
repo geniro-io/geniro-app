@@ -584,6 +584,12 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
     kind: 'send',
     phrase: named('Notified you', input.title ?? input.message),
   }),
+  list_agents: (_input, answer) => ({
+    kind: 'read',
+    phrase: 'Looked at the agents',
+    note: counted(listOf(answer, 'agents').length, 'agent'),
+  }),
+  save_agent: resource('change', 'Saved', 'agent'),
   save_project: resource('change', 'Saved', 'project'),
   delete_project: resource('delete', 'Deleted', 'project'),
   save_label_instructions: resource('change', 'Saved', 'label instructions'),

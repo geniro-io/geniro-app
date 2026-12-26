@@ -7,6 +7,7 @@ import { browserToolEntryOf, BrowserToolRow } from './browser-tool-row';
 import { flagToolEntryOf, FlagToolRow } from './flag-tool-row';
 import { ANSWER_QUESTION, geniroToolOf } from './geniro-tool';
 import { knowledgeToolEntryOf, KnowledgeToolRow } from './knowledge-tool-row';
+import { listAgentsEntryOf, ListAgentsRow } from './list-agents-row';
 import { memoryToolEntryOf, MemoryToolRow } from './memory-tool-row';
 import { ThreadAnswerCard } from './thread-answer-card';
 import type { ToolPair } from './transcript-groups';
@@ -14,8 +15,8 @@ import { payloadString, type TranscriptNodeMeta } from './transcript-payload';
 
 /**
  * The element a tool call draws in place of a plain tool row: an agent's
- * message or stop, a memory, knowledge or flag row, a browser step, or a
- * thread's question answered for the user.
+ * message or stop, a memory, knowledge, flag or agent list row, a browser
+ * step, or a thread's question answered for the user.
  */
 export type ToolPairElement =
   | { kind: 'action'; action: NonNullable<ReturnType<typeof agentActionOf>> }
@@ -28,6 +29,10 @@ export type ToolPairElement =
       entry: NonNullable<ReturnType<typeof knowledgeToolEntryOf>>;
     }
   | { kind: 'flag'; entry: NonNullable<ReturnType<typeof flagToolEntryOf>> }
+  | {
+      kind: 'list-agents';
+      entry: NonNullable<ReturnType<typeof listAgentsEntryOf>>;
+    }
   | {
       kind: 'browser';
       entry: NonNullable<ReturnType<typeof browserToolEntryOf>>;
@@ -49,7 +54,11 @@ export function liftedToolElementOf(pair: ToolPair): ToolPairElement | null {
     return { kind: 'knowledge', entry: knowledge };
   }
   const flag = flagToolEntryOf(pair);
-  return flag === null ? null : { kind: 'flag', entry: flag };
+  if (flag !== null) {
+    return { kind: 'flag', entry: flag };
+  }
+  const listed = listAgentsEntryOf(pair);
+  return listed === null ? null : { kind: 'list-agents', entry: listed };
 }
 
 /** Every element a tool call can draw inside a script's card. */
@@ -93,6 +102,8 @@ export function ToolPairElementView({
       return <KnowledgeToolRow entry={element.entry} status={status} />;
     case 'flag':
       return <FlagToolRow entry={element.entry} status={status} />;
+    case 'list-agents':
+      return <ListAgentsRow entry={element.entry} status={status} />;
     case 'browser':
       return <BrowserToolRow entry={element.entry} status={status} />;
     case 'thread-answer':

@@ -219,6 +219,7 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   switch_mcp_server: 'resource',
   move_mcp_servers: 'resource',
   knowledge_manage: 'resource',
+  save_agent: 'resource',
   // A read of the settings copy the window pushed: it draws no card, so its row stays hidden.
   read_settings: null,
   // A read of Geniro's MCP list: it draws no card, so its row stays hidden.
@@ -484,6 +485,18 @@ const GENIRO_CARD_KINDS = new Set<string>(
 export function namesGeniroMonitor(name: string): boolean {
   return new RegExp(
     `^(?:mcp__${ANY_GENIRO_SERVER}(?:__monitor)?|${ANY_GENIRO_SERVER}-monitor: monitor)$`,
+  ).test(name);
+}
+
+/** Whether a tool call NAMES geniro's `list_agents` on this run's own geniro server. */
+export function isGeniroListAgentsCall(name: string, runId: string): boolean {
+  return namesToolOnRunServer(name, runId, 'list_agents');
+}
+
+/** Whether a tool call names geniro's `call_agent`, in the two exact spellings of the daemon's `isHostToolCall`. */
+export function namesGeniroCallAgent(name: string): boolean {
+  return new RegExp(
+    `^(?:mcp__${ANY_GENIRO_SERVER}__call_agent|${ANY_GENIRO_SERVER}-call_agent: call_agent)$`,
   ).test(name);
 }
 

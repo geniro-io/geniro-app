@@ -79,6 +79,11 @@ const CardFooterSlotContext = createContext<HTMLDivElement | null>(null);
  */
 export const CardCaptionProvider = CardCaptionContext.Provider;
 
+/** The caption a card with a header of its own draws under it. */
+export function useCardCaption(): React.ReactNode {
+  return useContext(HeaderCaptionContext);
+}
+
 /**
  * A card's header row, 36px: kind icon, title, a muted meta, and whatever the
  * card puts at the right (a count, a state, Open and a menu).

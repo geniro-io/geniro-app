@@ -4,6 +4,9 @@ paths:
   - "apps/daemon/src/v1/suggested-replies/**"
   - "apps/daemon/src/v1/agents/**/thread-excerpt*"
   - "apps/ui/src/main/suggested-replies-config-push*"
+  - "apps/ui/src/renderer/chats/suggested-reply*"
+  - "apps/ui/src/renderer/chats/use-suggested-reply*"
+  - "apps/ui/src/renderer/settings/suggested-replies*"
 ---
 # Suggested replies
 
@@ -26,3 +29,10 @@ paths:
 
 - No text of a suggestion or of a thread is written anywhere, the log included. `suggested_reply_days` holds counts by day, agent, model and the ten the model's percentage fell in; an outcome of one suggestion counts once.
 - The money is a `SideSpend` with purpose `suggested_reply` (`daemon-stats.md` → Money).
+
+## On screen
+
+- `useSuggestedReply` is the one client; a surface with its own composer passes it what it knows and hands `MessageComposer` the `suggestion` it returns. It asks only while somebody looks at the thread with an empty field, and draws nothing about a request under way or a reason for none.
+- The text is a layer over the field, never its placeholder: the field, the transcript and the row of controls keep their size and place while a suggestion comes, stands and goes.
+- A press only puts the text in the field; a key still held from that press sends, stops and moves nothing. On a touch screen Use never raises the keyboard.
+- What stands in the way of suggestions is said in Settings alone, with a count on it (user decision), never over a thread.

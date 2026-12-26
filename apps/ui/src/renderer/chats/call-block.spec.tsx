@@ -81,6 +81,7 @@ const CURSOR_IDENTITY: AgentIdentityCapability = {
   icon: 'terminal',
   callerEscalatesQuestions: false,
   lightModel: null,
+  answersOneOff: false,
 };
 
 let seq = 0;

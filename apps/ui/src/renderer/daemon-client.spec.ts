@@ -1761,6 +1761,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     expect(seen).toBe(1);
   });
 
+  it('hands a bare suggested_replies_changed event to its listeners until they let go', () => {
+    const client = new DaemonClient(handle, {});
+    let seen = 0;
+    const off = client.onSuggestedRepliesChanged(() => {
+      seen += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('suggested_replies_changed', {});
+    off();
+    mocks.ref.any?.('suggested_replies_changed', {});
+
+    expect(seen).toBe(1);
+  });
+
   it('tells its listeners a pull request’s standing moved until they unsubscribe', () => {
     const client = new DaemonClient(handle, {});
     let seen = 0;

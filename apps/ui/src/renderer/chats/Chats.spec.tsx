@@ -297,6 +297,10 @@ const sharesApi = vi.hoisted(() => ({
   listShares: vi.fn(() => Promise.resolve({ shares: [] })),
 }));
 const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
+const suggestedRepliesApi = vi.hoisted(() => ({
+  suggestReply: vi.fn(),
+  reportSuggestedReply: vi.fn(),
+}));
 /** Unset but for a case that reads what geniro does about a thread's pull requests. */
 const pullRequestsApi = vi.hoisted(() => ({
   current: undefined as
@@ -329,6 +333,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     mcpRegistry: mcpRegistryApi,
     tasks: tasksApi,
     pullRequests: pullRequestsApi.current,
+    suggestedReplies: suggestedRepliesApi,
   })),
 }));
 // The module reads `window.geniro` once at import, before this spec installs its
@@ -706,6 +711,7 @@ function makeClient(): {
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
     onPullRequestStandingsChanged: () => () => undefined,
+    onSuggestedRepliesChanged: () => () => undefined,
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {
@@ -1298,6 +1304,16 @@ beforeEach(() => {
   }
   api.listCallMessages.mockResolvedValue({ messages: [], hasOlder: false });
   api.listReviewComments.mockResolvedValue({ comments: [] });
+  suggestedRepliesApi.suggestReply.mockReset().mockResolvedValue({
+    status: 'none',
+    id: null,
+    text: null,
+    reason: 'off',
+    afterSeq: null,
+  });
+  suggestedRepliesApi.reportSuggestedReply
+    .mockReset()
+    .mockResolvedValue({ counted: true });
   // jsdom implements no element scrolling at all; the transcript auto-scroll
   // effect calls `scrollTo` on the scroll box itself — never `scrollIntoView`,
   // which would take every scrollable ancestor, the window included, with it.
@@ -20066,6 +20082,135 @@ describe('Chats queued messages — a team run', () => {
       emitRunStatus({ runId: 'w1', status: 'completed' });
     });
     expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(3);
+  });
+
+  describe('a suggested reply', () => {
+    const offer = (): void => {
+      suggestedRepliesApi.suggestReply.mockResolvedValue({
+        status: 'ready',
+        id: 'sr_1',
+        text: 'Push it and open a draft PR',
+        reason: null,
+        afterSeq: 3,
+      });
+    };
+    const freeLead = (): void => {
+      teamApi.listTeamRuns.mockResolvedValue([
+        {
+          id: 'w1',
+          status: 'running',
+          rootsWorking: 0,
+          title: null,
+          agentKind: null,
+          teamId: 'review-team',
+          cwd: '/proj',
+          model: null,
+          createdAt: 'later',
+          updatedAt: 'later',
+          lastMessage: null,
+        },
+      ]);
+      teamApi.listTeams.mockResolvedValue([
+        {
+          slug: 'review-team',
+          name: 'Review team',
+          description: null,
+          memberCount: 2,
+          updatedAt: 'now',
+        },
+      ]);
+    };
+    const press = async (
+      container: HTMLElement,
+      key: string,
+      extra: KeyboardEventInit = {},
+    ): Promise<void> => {
+      await act(async () => {
+        container.querySelector('textarea')!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            code: key,
+            bubbles: true,
+            cancelable: true,
+            ...extra,
+          }),
+        );
+      });
+    };
+    const drawn = (container: HTMLElement): Promise<HTMLElement> =>
+      vi.waitFor(async () => {
+        await act(async () => undefined);
+        const layer = container.querySelector<HTMLElement>(
+          '[data-slot="suggested-reply"]',
+        );
+        expect(layer).not.toBeNull();
+        return layer!;
+      });
+
+    it('puts the reply in the field on Tab and sends it once, on the Enter after it', async () => {
+      offer();
+      api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+      api.sendChatMessage.mockResolvedValue(
+        msg(4, 'user', 'Push it and open a draft PR'),
+      );
+      const container = await mount(makeClient().client);
+      await clickRun(container, 'My chat');
+      await drawn(container);
+
+      await press(container, 'Enter');
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+      await press(container, 'Tab');
+      expect(container.querySelector('textarea')!.value).toBe(
+        'Push it and open a draft PR',
+      );
+      await press(container, 'Enter', { repeat: true });
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+      await press(container, 'Enter');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(
+        suggestedRepliesApi.reportSuggestedReply.mock.calls.map(
+          ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
+        ),
+      ).toEqual(['shown', 'used', 'sent_as_is']);
+    });
+
+    it('hides on the first Escape and stops the team only on the next press of it', async () => {
+      offer();
+      freeLead();
+      teamApi.cancelTeamRun.mockResolvedValue({ cancelled: true });
+      const container = await mount(makeClient().client);
+      await clickRun(container, 'Review team');
+      await drawn(container);
+
+      await press(container, 'Escape');
+      await press(container, 'Escape', { repeat: true });
+      expect(
+        container.querySelector('[data-slot="suggested-reply"]'),
+      ).toBeNull();
+      expect(teamApi.cancelTeamRun).not.toHaveBeenCalled();
+
+      await press(container, 'Escape');
+      expect(teamApi.cancelTeamRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes as the lead starts working again', async () => {
+      offer();
+      freeLead();
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Review team');
+      await drawn(container);
+
+      await act(async () => {
+        emitRunStatus({ runId: 'w1', status: null, rootsWorking: 1 });
+      });
+
+      expect(
+        container.querySelector('[data-slot="suggested-reply"]'),
+      ).toBeNull();
+    });
   });
 
   it('offers Stop in a team thread opened while a member works after the pass closed, and sends its free lead a message at once', async () => {

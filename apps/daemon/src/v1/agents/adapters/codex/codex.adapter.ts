@@ -124,6 +124,7 @@ import {
   CODEX_UNSAFE_SERVER_NAME,
   CODEX_USER_INPUT_TOOLS_KEY,
   CODEX_USER_INSTRUCTION_FILES,
+  CODEX_WAITING_FOR_NETWORK,
 } from './codex.const';
 import type { CodexThreadFacts } from './codex.types';
 import { CodexSession } from './codex-session';
@@ -932,6 +933,7 @@ export class CodexAdapter extends AgentAdapter {
     options: AgentCommandOptions,
   ): Promise<AgentPlainAnswer> {
     let cwd = '';
+    let said = '';
     try {
       await this.validateModel(input.model);
       const local = this.modelConfiguration(input.model);
@@ -962,15 +964,25 @@ export class CodexAdapter extends AgentAdapter {
             ...this.configDirEnv(input.configDir),
             ...local.env,
           },
+          captureDiagnosis: true,
+          settleWhen: (out) => {
+            said = out;
+            return out.includes(CODEX_WAITING_FOR_NETWORK);
+          },
           timeoutMs: options.timeoutMs ?? PLAIN_ASK_TIMEOUT_MS,
         },
       );
       return this.localAnswer(
         input.model,
-        readCodexExecAnswer(stdout, model, this.listPriceOf(model)),
+        readCodexExecAnswer(
+          stdout ?? said,
+          model,
+          this.listPriceOf(model),
+          (message) => this.plainFailureFrom(message),
+        ),
       );
     } catch {
-      return { text: null, usage: null };
+      return { text: null, usage: null, failure: 'refused' };
     } finally {
       if (cwd !== '') {
         this.removeProbeRoot(cwd);

@@ -1050,6 +1050,11 @@ import { defaultSpawn } from './utils/spawn-cli';
     // model ids and effort levels so an agent filing a card can spell them —
     // through the same cached listings the composer reads.
     ModelsService,
+    // For the suggested replies: what a list said last, how much of an account
+    // is used, and the words a thread's draft is asked from.
+    ModelVocabularyStore,
+    ChatMetricsService,
+    ThreadExcerptService,
     EffortsService,
     // Exported so a TEAM run is filed by the same rule a chat is: a group
     // can claim a team by slug, and the executor is the only place a

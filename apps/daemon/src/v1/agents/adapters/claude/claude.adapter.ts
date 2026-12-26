@@ -45,6 +45,7 @@ import type {
   AgentPlainAnswer,
   AgentPlainAskInput,
   AgentPlanLimits,
+  AgentPlanWindow,
   AgentSessionHistory,
   AgentSessionImportInput,
   AgentSessionListing,
@@ -289,6 +290,7 @@ import {
 import {
   readPlanLimitsReply,
   readPlanLimitsStdout,
+  scopedWindowModel,
   usageRequestLine,
 } from './utils/claude-plan-limits.utils';
 import {
@@ -1481,6 +1483,11 @@ export class ClaudeAdapter extends AgentAdapter {
     });
   }
 
+  override planWindowCovers(window: AgentPlanWindow, model: string): boolean {
+    const only = scopedWindowModel(window);
+    return only === null || model.toLowerCase().includes(only.toLowerCase());
+  }
+
   private async probePlanLimits(
     configDir: string | null,
   ): Promise<AgentPlanLimits | typeof NO_PLAN_LIMITS | null> {
@@ -2355,6 +2362,7 @@ export class ClaudeAdapter extends AgentAdapter {
           cwd: dir,
           timeoutMs: options.timeoutMs ?? PLAIN_ASK_TIMEOUT_MS,
           endStdin: true,
+          captureDiagnosis: true,
           env: {
             ...options.env,
             ...CLAUDE_PLAIN_ASK_ENV,
@@ -2365,10 +2373,12 @@ export class ClaudeAdapter extends AgentAdapter {
       );
       return this.localAnswer(
         input.model,
-        readClaudePlainAnswer(stdout, this.costLedger.prices),
+        readClaudePlainAnswer(stdout, this.costLedger.prices, (message) =>
+          this.plainFailureFrom(message),
+        ),
       );
     } catch {
-      return { text: null, usage: null };
+      return { text: null, usage: null, failure: 'refused' };
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }

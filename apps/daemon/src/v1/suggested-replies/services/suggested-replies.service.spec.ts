@@ -1,0 +1,646 @@
+import { join } from 'node:path';
+
+import type { EntityManager } from '@mikro-orm/sqlite';
+import {
+  defineConfig,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
+import { tempDir } from '../../agents/__tests__/temp-dir';
+import type {
+  AgentPlainAnswer,
+  AgentPlainAskInput,
+} from '../../agents/adapters/adapter.types';
+import type { RunAwaiting, SideSpend } from '../../agents/chat.types';
+import { ItemDao } from '../../agents/dao/item.dao';
+import { NodeStateDao } from '../../agents/dao/node-state.dao';
+import { RunDao } from '../../agents/dao/run.dao';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { ApprovalRegistry } from '../../agents/services/approval-registry';
+import type { ChatMetricsService } from '../../agents/services/chat-metrics.service';
+import type { ConfigDirPinService } from '../../agents/services/config-dir-pin.service';
+import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
+import type { ModelVocabularyStore } from '../../agents/services/model-vocabulary.store';
+import type { ModelsService } from '../../agents/services/models.service';
+import { ThreadExcerptService } from '../../agents/services/thread-excerpt.service';
+import { Item } from '../../runs/entity/item.entity';
+import { NodeState } from '../../runs/entity/node-state.entity';
+import { Run } from '../../runs/entity/run.entity';
+import { AgentKind, type ItemKind } from '../../runs/runs.types';
+import { UsageEventDao } from '../../stats/dao/usage-event.dao';
+import { UsageEvent } from '../../stats/entity/usage-event.entity';
+import { member, teamOf } from '../../teams/__tests__/team-builders';
+import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
+import { SuggestedReplyDayDao } from '../dao/suggested-reply-day.dao';
+import { SuggestedReplyDay } from '../entity/suggested-reply-day.entity';
+import type { SuggestedRepliesConfig } from '../suggested-replies.types';
+import {
+  ASKS_PER_DAY,
+  RESTING_EVERY,
+  SuggestedRepliesService,
+  UNUSED_BEFORE_REST,
+} from './suggested-replies.service';
+import { SuggestedRepliesConfigService } from './suggested-replies-config.service';
+import { SuggestedReplyThreadService } from './suggested-reply-thread.service';
+import { SuggestedReplyWriterService } from './suggested-reply-writer.service';
+
+vi.mock('../../agents/utils/executable-on-path', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isExecutableOnPath: (binary: string) => installed.has(binary),
+}));
+const installed = vi.hoisted(() => new Set<string>());
+
+const OWN = 'this-profile';
+const HAIKU: SuggestedRepliesConfig = {
+  enabled: true,
+  writer: 'chosen',
+  chosen: { agent: AgentKind.Claude, model: 'haiku', configDir: '/p/work' },
+};
+const usage = {
+  costUsd: 0.0012,
+  inputTokens: 1300,
+  outputTokens: 15,
+  contextModel: 'claude-haiku-5-5',
+} as AgentPlainAnswer['usage'];
+const answer = (text: string): AgentPlainAnswer => ({
+  text,
+  usage,
+  failure: null,
+});
+
+describe('suggested replies (in-memory sqlite)', () => {
+  let orm: MikroORM;
+  let runs: RunDao;
+  let items: ItemDao;
+  let nodes: NodeStateDao;
+  let days: SuggestedReplyDayDao;
+  let config: SuggestedRepliesConfigService;
+  let signIns: AccountSignIns;
+  let writers: SuggestedReplyWriterService;
+  let replies: SuggestedRepliesService;
+  let bus: AgentEventBus;
+  let spends: SideSpend[];
+  let asked: ({ agent: AgentKind } & AgentPlainAskInput)[];
+  let reply: () => Promise<AgentPlainAnswer>;
+  let models: { id: string; label: string }[] | null;
+  let planUse: number | null;
+  let awaiting: RunAwaiting | null;
+  let team: { rootsWorking: number; held: boolean };
+  let pin: string | null;
+  let seq: number;
+
+  beforeAll(async () => {
+    orm = await MikroORM.init(
+      defineConfig({
+        ...GENIRO_ORM_RUNTIME,
+        dbName: ':memory:',
+        entities: [Run, Item, NodeState, UsageEvent, SuggestedReplyDay],
+        ignoreUndefinedInQuery: true,
+        allowGlobalContext: true,
+        namingStrategy: UnderscoreNamingStrategy,
+        discovery: { checkDuplicateFieldNames: false },
+      }),
+    );
+    await orm.schema.create();
+  });
+
+  afterAll(async () => {
+    await orm.close(true);
+  });
+
+  beforeEach(async () => {
+    await orm.schema.clear();
+    installed.clear();
+    for (const agent of Object.values(AgentKind)) {
+      installed.add(agent);
+    }
+    seq = 0;
+    asked = [];
+    spends = [];
+    models = [{ id: 'haiku', label: 'Haiku 5.5' }];
+    planUse = null;
+    awaiting = null;
+    pin = null;
+    team = { rootsWorking: 0, held: false };
+    reply = async () => answer('write the tests | 62');
+    build();
+    config.set(HAIKU);
+    await chat();
+    await said('user', 'Add CSV export');
+    await said('assistant', 'Done. Tests next?');
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  /** The services as one daemon launch holds them, over the same database. */
+  function build(): void {
+    const em = orm.em.fork() as EntityManager;
+    items = new ItemDao(em);
+    runs = new RunDao(em);
+    nodes = new NodeStateDao(em);
+    days = new SuggestedReplyDayDao(em);
+    bus = new AgentEventBus();
+    bus.allSideSpends().subscribe((spend) => spends.push(spend));
+    signIns = new AccountSignIns();
+    config = new SuggestedRepliesConfigService();
+    const adapterOf = (agent: AgentKind) => ({
+      getConfig: () => ({
+        lightModel: { claude: 'haiku', codex: 'gpt-6-luna' }[agent as string],
+        oneShotAskUnavailableReason:
+          agent === AgentKind.Claude || agent === AgentKind.Codex
+            ? null
+            : 'cannot',
+      }),
+      askPlain: (input: AgentPlainAskInput) => {
+        asked.push({ agent, ...input });
+        return reply();
+      },
+    });
+    const adapters = {
+      for: adapterOf,
+      all: () =>
+        new Map(
+          Object.values(AgentKind).map((kind) => [kind, adapterOf(kind)]),
+        ),
+    } as unknown as AgentAdapterRegistry;
+    const excerpts = new ThreadExcerptService(
+      em,
+      runs,
+      items,
+      new ItemCallIndexService(
+        items,
+        runs,
+        em,
+        join(tempDir('suggested-'), 'marker'),
+      ),
+    );
+    writers = new SuggestedReplyWriterService(
+      em,
+      config,
+      adapters,
+      { answeredModels: () => models } as unknown as ModelsService,
+      { onChanged: () => () => undefined } as unknown as ModelVocabularyStore,
+      signIns,
+      {
+        forRun: () => (pin === null ? null : { effective: pin, source: '' }),
+      } as unknown as ConfigDirPinService,
+      items,
+      nodes,
+    );
+    writers.onModuleInit();
+    replies = new SuggestedRepliesService(
+      em,
+      config,
+      new SuggestedReplyThreadService(
+        em,
+        runs,
+        profileOwning(OWN),
+        { awaitingFor: () => awaiting } as unknown as ApprovalRegistry,
+        {
+          liveFactsOf: () => ({ rootsWorking: team.rootsWorking }),
+          isLeadHeld: () => team.held,
+        } as unknown as TeamExecutorService,
+        excerpts,
+      ),
+      writers,
+      excerpts,
+      adapters,
+      { knownPlanUse: () => planUse } as unknown as ChatMetricsService,
+      days,
+      new UsageEventDao(em),
+      bus,
+    );
+    replies.onModuleInit();
+  }
+
+  async function chat(id = 'run-1', more: Partial<Run> = {}): Promise<void> {
+    await runs.create({
+      id,
+      status: 'completed',
+      agentKind: AgentKind.Claude,
+      model: 'opus',
+      configDir: '/p/own',
+      profileId: OWN,
+      cwd: '/work',
+      ...more,
+    });
+  }
+
+  async function row(
+    kind: ItemKind,
+    payload: Record<string, unknown>,
+    extra: { role?: Item['role']; memberId?: string; runId?: string } = {},
+  ): Promise<void> {
+    seq += 1;
+    await items.create({
+      runId: extra.runId ?? 'run-1',
+      seq,
+      kind,
+      role: extra.role ?? null,
+      memberId: extra.memberId ?? null,
+      inCall: '',
+      payload: JSON.stringify(payload),
+    });
+  }
+
+  const said = (
+    role: 'user' | 'assistant',
+    text: string,
+    extra: { memberId?: string; runId?: string } = {},
+  ) => row('message', { text }, { role, ...extra });
+
+  const change = (fields: Partial<Run>, id = 'run-1') =>
+    orm.em.fork().nativeUpdate(Run, { id }, fields);
+
+  const reason = async (runId = 'run-1') =>
+    (await replies.suggest(runId)).reason;
+
+  it('asks the chosen model once for an answer, however many devices ask and however often', async () => {
+    const [mac, phone] = await Promise.all([
+      replies.suggest('run-1'),
+      replies.suggest('run-1'),
+    ]);
+    expect(mac).toMatchObject({
+      status: 'ready',
+      text: 'write the tests',
+      reason: null,
+      afterSeq: 2,
+    });
+    expect(phone).toEqual(mac);
+    await expect(replies.suggest('run-1')).resolves.toEqual(mac);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({
+      agent: 'claude',
+      model: 'haiku',
+      configDir: '/p/work',
+    });
+    expect(asked[0]!.prompt).toContain('Assistant: Done. Tests next?');
+
+    await said('user', 'Yes');
+    await said('assistant', 'Tests are green');
+    await replies.suggest('run-1');
+    expect(asked).toHaveLength(2);
+  });
+
+  it('files the spend apart from any turn, and leaves the thread as it stood', async () => {
+    const before = await orm.em.fork().findOneOrFail(Run, 'run-1');
+    await replies.suggest('run-1');
+    expect(spends).toEqual([
+      expect.objectContaining({
+        purpose: 'suggested_reply',
+        runId: 'run-1',
+        agentKind: 'claude',
+        model: 'claude-haiku-5-5',
+        usage,
+      }),
+    ]);
+    const after = await orm.em.fork().findOneOrFail(Run, 'run-1');
+    expect({ ...after }).toEqual({ ...before });
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['working', () => change({ status: 'running' })],
+    ['failed', () => change({ status: 'failed' })],
+    ['stopped', () => change({ status: 'cancelled' })],
+    ['archived', () => change({ archivedAt: new Date() })],
+    ['foreign_run', () => change({ profileId: 'another' })],
+    ['hidden_run', () => change({ analysisPurpose: 'lessons' })],
+    ['card_open', async () => (awaiting = 'question')],
+    ['no_answer_yet', () => said('user', 'And one more thing')],
+    ['near_limit', async () => (planUse = 90)],
+    ['off', async () => config.set({ ...HAIKU, enabled: false })],
+    ['no_model', async () => config.set({ ...HAIKU, writer: null })],
+    [
+      'no_model',
+      async () =>
+        config.set({ ...HAIKU, chosen: { ...HAIKU.chosen!, model: null } }),
+    ],
+    ['model_missing', async () => (models = [{ id: 'sonnet', label: '' }])],
+    ['signed_out', async () => signIns.lapsedOn(AgentKind.Claude, '/p/work')],
+    ['not_installed', async () => installed.delete('claude')],
+  ])('asks no model while a thread or its writer is %s', async (why, set) => {
+    await set();
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'none',
+      text: null,
+      reason: why,
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ['a model list nobody has read', () => (models = null)],
+    ['an empty one', () => (models = [])],
+    ['a limit below 90 percent', () => (planUse = 89)],
+  ])('still asks over %s', async (_what, set) => {
+    set();
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'ready',
+    });
+  });
+
+  it('drops an answer that lands after the user wrote or switched the feature off', async () => {
+    reply = async () => {
+      await said('user', 'Actually, stop');
+      return answer('write the tests | 62');
+    };
+    await expect(reason()).resolves.toBe('no_answer_yet');
+    await said('assistant', 'Stopped');
+    reply = async () => {
+      config.set({ ...HAIKU, enabled: false });
+      return answer('write the tests | 62');
+    };
+    await expect(reason()).resolves.toBe('off');
+  });
+
+  it('takes back a dismissed or used reply on every device, and counts each outcome once', async () => {
+    const { id } = await replies.suggest('run-1');
+    const tell = (outcome: 'shown' | 'used' | 'sent_as_is') =>
+      replies.report('run-1', id!, outcome);
+    await expect(tell('shown')).resolves.toEqual({ counted: true });
+    await expect(tell('shown')).resolves.toEqual({ counted: false });
+    await expect(tell('used')).resolves.toEqual({ counted: true });
+    await expect(tell('sent_as_is')).resolves.toEqual({ counted: true });
+    await expect(reason()).resolves.toBe('dismissed');
+    await expect(replies.report('run-1', 'sr_other', 'shown')).resolves.toEqual(
+      { counted: false },
+    );
+    await orm.em.fork().insert(
+      UsageEvent,
+      Object.assign(new UsageEvent(), {
+        runId: 'run-1',
+        seq: -5,
+        agentKind: 'claude',
+        occurredAt: new Date(),
+        purpose: 'suggested_reply',
+        costUsd: 0.0012,
+      }),
+    );
+    await expect(replies.figures()).resolves.toEqual({
+      days: 30,
+      shown: 1,
+      used: 1,
+      sentAsIs: 1,
+      costUsd: 0.0012,
+      resting: false,
+    });
+    expect(await orm.em.fork().find(SuggestedReplyDay, {})).toEqual([
+      expect.objectContaining({
+        agentKind: 'claude',
+        model: 'haiku',
+        chanceBand: '60',
+        calls: 1,
+        shown: 1,
+        used: 1,
+        sentAsIs: 1,
+        none: 0,
+      }),
+    ]);
+  });
+
+  it('asks once about an answer that suggests nothing, and never keeps its words', async () => {
+    reply = async () => answer('SECRETLY-UNSURE words | 12');
+    await expect(reason()).resolves.toBe('low_chance');
+    await expect(reason()).resolves.toBe('low_chance');
+    expect(asked).toHaveLength(1);
+    const [counted] = await orm.em.fork().find(SuggestedReplyDay, {});
+    expect(counted).toMatchObject({ calls: 1, none: 1, chanceBand: '10' });
+    expect(JSON.stringify(counted)).not.toContain('UNSURE');
+  });
+
+  it('tells the user after three refusals in a row, waits between them, and takes it back on the first answer', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const changes = vi.fn();
+    writers.onStatusChanged(changes);
+    reply = async () => ({ text: null, usage: null, failure: 'refused' });
+    for (let miss = 1; miss <= 3; miss += 1) {
+      await chat(`miss-${miss}`);
+      await said('assistant', 'Done', { runId: `miss-${miss}` });
+      expect(writers.status().state).toBe('ready');
+      await expect(reason(`miss-${miss}`)).resolves.toBe('not_answering');
+      await expect(reason()).resolves.toBe('not_answering');
+      expect(asked).toHaveLength(miss);
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+    }
+    expect(writers.status()).toEqual({
+      state: 'not_answering',
+      needsUser: true,
+      agent: 'claude',
+      model: 'haiku',
+      modelName: 'Haiku 5.5',
+    });
+    expect(changes).toHaveBeenCalledTimes(1);
+
+    reply = async () => answer('write the tests | 62');
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'ready',
+    });
+    expect(writers.status()).toMatchObject({
+      state: 'ready',
+      needsUser: false,
+    });
+    expect(changes).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['limited', 'unreachable'] as const)(
+    'raises no alert over a cause that passes: %s',
+    async (failure) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      reply = async () => ({ text: null, usage: null, failure });
+      for (let miss = 1; miss <= 4; miss += 1) {
+        await chat(`miss-${miss}`);
+        await said('assistant', 'Done', { runId: `miss-${miss}` });
+        await reason(`miss-${miss}`);
+        vi.setSystemTime(Date.now() + 40 * 60_000);
+      }
+      expect(asked).toHaveLength(4);
+      expect(writers.status()).toMatchObject({ state: 'ready' });
+    },
+  );
+
+  it('asks no more than the day allows', async () => {
+    const day = (await import('../../stats/utils/usage-fold')).localDateKey(
+      new Date(),
+    );
+    const key = { day, agentKind: AgentKind.Codex, model: 'm', chanceBand: '' };
+    await days.add(key, ['calls']);
+    await orm.em
+      .fork()
+      .nativeUpdate(SuggestedReplyDay, { day }, { calls: ASKS_PER_DAY });
+    await expect(reason()).resolves.toBe('capped');
+    expect(asked).toEqual([]);
+  });
+
+  it('asks about every fourth answer once twenty shown went unused, after a restart too, until one is used', async () => {
+    const show = async (n: number) => {
+      const runId = `thread-${n}`;
+      await chat(runId);
+      await said('assistant', 'Done', { runId });
+      const suggested = await replies.suggest(runId);
+      if (suggested.id !== null) {
+        await replies.report(runId, suggested.id, 'shown');
+      }
+      return { runId, ...suggested };
+    };
+    for (let n = 1; n <= UNUSED_BEFORE_REST; n += 1) {
+      await expect(show(n)).resolves.toMatchObject({ status: 'ready' });
+    }
+    build();
+    config.set(HAIKU);
+    const resting = [];
+    for (let n = 101; n < 101 + RESTING_EVERY; n += 1) {
+      resting.push(await show(n));
+    }
+    expect(resting.map(({ reason: why }) => why)).toEqual([
+      'resting',
+      'resting',
+      'resting',
+      null,
+    ]);
+    expect(asked).toHaveLength(UNUSED_BEFORE_REST + 1);
+    await expect(replies.figures()).resolves.toMatchObject({ resting: true });
+    const shown = resting.at(-1)!;
+    await replies.report(shown.runId, shown.id!, 'used');
+    await expect(show(200)).resolves.toMatchObject({ status: 'ready' });
+    await expect(show(201)).resolves.toMatchObject({ status: 'ready' });
+  });
+
+  describe('who writes', () => {
+    it.each([
+      ['light', { agent: 'claude', model: 'haiku', configDir: '/p/own' }],
+      ['thread', { agent: 'claude', model: 'opus', configDir: '/p/own' }],
+    ] as const)(
+      "asks the thread's own agent and account under %s",
+      async (writer, expected) => {
+        config.set({ enabled: true, writer, chosen: null });
+        await replies.suggest('run-1');
+        expect(asked).toEqual([expect.objectContaining(expected)]);
+      },
+    );
+
+    it('takes the model the CLI last reported when the thread names none, and the account its folder pins', async () => {
+      await change({ model: null });
+      await row('turn_complete', {
+        usage: { contextModel: 'claude-opus-5-6' },
+      });
+      pin = 'pinned';
+      config.set({ enabled: true, writer: 'thread', chosen: null });
+      await replies.suggest('run-1');
+      expect(asked).toEqual([
+        expect.objectContaining({
+          model: 'claude-opus-5-6',
+          configDir: '/work/pinned',
+        }),
+      ]);
+    });
+
+    it('answers a Cursor thread only from one model chosen for every thread', async () => {
+      await change({ agentKind: AgentKind.CursorAgent, model: 'auto' });
+      for (const writer of ['light', 'thread'] as const) {
+        config.set({ enabled: true, writer, chosen: null });
+        await expect(reason()).resolves.toBe('unsupported_agent');
+      }
+      expect(asked).toEqual([]);
+      config.set(HAIKU);
+      await expect(replies.suggest('run-1')).resolves.toMatchObject({
+        status: 'ready',
+      });
+    });
+
+    it('keeps a local model local', async () => {
+      await change({ model: 'ollama/qwen' });
+      config.set({ enabled: true, writer: 'light', chosen: null });
+      await replies.suggest('run-1');
+      expect(asked).toEqual([
+        expect.objectContaining({ model: 'ollama/qwen' }),
+      ]);
+    });
+
+    describe('in a team', () => {
+      const lead = member('lead', {
+        agent: AgentKind.Claude,
+        model: 'opus',
+        configDir: '/p/one',
+        pool: [
+          { agent: AgentKind.Codex, model: 'gpt-6-sol', configDir: '/p/two' },
+        ],
+      });
+
+      beforeEach(async () => {
+        await change({
+          status: 'running',
+          teamId: 'crew',
+          agentKind: null,
+          model: null,
+          configDir: null,
+          teamSnapshot: teamSnapshotOf(teamOf([lead, member('dev')])),
+        });
+        config.set({ enabled: true, writer: 'light', chosen: null });
+        await said('assistant', 'Dev is on it', { memberId: 'lead' });
+      });
+
+      const stamp = (agentKind: AgentKind, model: string) =>
+        orm.em.fork().insert(
+          NodeState,
+          Object.assign(new NodeState(), {
+            runId: 'run-1',
+            memberId: 'lead',
+            status: 'completed',
+            agentKind,
+            model,
+          }),
+        );
+
+      it('asks under the account of the pool member that wrote the reply, while its callees work', async () => {
+        await row(
+          'system',
+          { nodePoolHandOff: true, member: 2, fromMember: 1 },
+          { memberId: 'lead' },
+        );
+        await stamp(AgentKind.Codex, 'gpt-6-sol');
+        await expect(replies.suggest('run-1')).resolves.toMatchObject({
+          status: 'ready',
+        });
+        expect(asked).toEqual([
+          expect.objectContaining({
+            agent: 'codex',
+            model: 'gpt-6-luna',
+            configDir: '/p/two',
+          }),
+        ]);
+      });
+
+      it('asks nobody when it cannot tell which account wrote the reply', async () => {
+        await stamp(AgentKind.Codex, 'gpt-5');
+        await expect(reason()).resolves.toBe('unsupported_agent');
+        expect(asked).toEqual([]);
+      });
+
+      it.each([
+        ['the lead works', { rootsWorking: 1, held: false }],
+        ['the lead waits for its sub-agents', { rootsWorking: 0, held: true }],
+      ])('asks nobody while %s', async (_what, live) => {
+        await stamp(AgentKind.Claude, 'opus');
+        team = live;
+        await expect(reason()).resolves.toBe('working');
+        expect(asked).toEqual([]);
+      });
+    });
+  });
+});

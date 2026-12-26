@@ -83,7 +83,9 @@ import type {
   AgentModelsInput,
   AgentPlainAnswer,
   AgentPlainAskInput,
+  AgentPlainFailure,
   AgentPlanLimits,
+  AgentPlanWindow,
   AgentReportedCommand,
   AgentSession,
   AgentSessionHistory,
@@ -3198,7 +3200,7 @@ export abstract class AgentAdapter {
     options: AgentCommandOptions = {},
   ): Promise<AgentPlainAnswer> {
     return input.model.trim() === ''
-      ? { text: null, usage: null }
+      ? { text: null, usage: null, failure: 'refused' }
       : this.askNamedModel(input, options);
   }
 
@@ -3207,7 +3209,19 @@ export abstract class AgentAdapter {
     _input: AgentPlainAskInput,
     _options: AgentCommandOptions,
   ): Promise<AgentPlainAnswer> {
-    return Promise.resolve({ text: null, usage: null });
+    return Promise.resolve({ text: null, usage: null, failure: 'refused' });
+  }
+
+  /** A plain question's failure, from the CLI's own message. */
+  protected plainFailureFrom(message: string): AgentPlainFailure {
+    return this.failureFrom(message).class === 'rate_limited'
+      ? 'limited'
+      : 'refused';
+  }
+
+  /** Whether a window of the account's plan counts against `model`; one of another model's own does not. */
+  planWindowCovers(_window: AgentPlanWindow, _model: string): boolean {
+    return true;
   }
 
   /** An offline model's answer cost nothing, whatever hosted price its CLI worked out. */

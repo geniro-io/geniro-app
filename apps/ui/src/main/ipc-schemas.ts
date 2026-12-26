@@ -439,6 +439,19 @@ export const lessonsSchema = z.strictObject({
   checker: lessonChoiceSchema.nullable(),
 });
 
+/**
+ * TWIN PARSER: `SuggestedRepliesConfigSchema` in
+ * `apps/daemon/src/v1/suggested-replies/suggested-replies.types.ts`, which
+ * `suggested-replies-config-push.ts` pushes this to; there `enabled` is settled.
+ */
+export const suggestedRepliesSchema = z.strictObject({
+  enabled: z.boolean().nullable(),
+  writer: z.enum(['chosen', 'thread', 'light']).nullable(),
+  chosen: lessonChoiceSchema
+    .pick({ agent: true, model: true, configDir: true })
+    .nullable(),
+});
+
 /** Twin of the day bound in `MemoryConfigSchema` (`apps/daemon/src/v1/memory/memory.types.ts`). */
 const MAX_AUTO_FORGET_DAYS = 3650;
 
@@ -644,6 +657,7 @@ export const settingsPatchSchema = z.strictObject({
   memory: memorySchema.optional(),
   commitAttribution: commitAttributionSchema.optional(),
   lessons: lessonsSchema.optional(),
+  suggestedReplies: suggestedRepliesSchema.optional(),
   knowledge: knowledgeSchema.optional(),
   semanticSearch: semanticSearchSchema.optional(),
   voiceInput: voiceInputSchema.optional(),
@@ -743,6 +757,7 @@ export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   commitAttribution: commitAttributionSchema.partial().optional(),
   knowledge: knowledgeSchema.partial().optional(),
   lessons: lessonsSchema.partial().optional(),
+  suggestedReplies: suggestedRepliesSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),
   notificationEvents: notificationEventsSchema.partial().optional(),
   pullRequests: pullRequestFixesSchema.partial().optional(),

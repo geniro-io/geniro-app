@@ -27,6 +27,7 @@ import {
   SpeechApi,
   StatsApi,
   StorageApi,
+  SuggestedRepliesApi,
   SystemAnalysesApi,
   TasksApi,
   TeamsApi,
@@ -454,6 +455,7 @@ export interface DaemonApis {
   speech: SpeechApi;
   /** Lessons reflections and the user's save or reject of their lessons (`/v1/lessons`). */
   lessons: LessonsApi;
+  suggestedReplies: SuggestedRepliesApi;
   /** What the data folder holds and its clean-ups (`/v1/storage`) — desktop only. */
   storage: StorageApi;
   /** The work geniro does in the background, running and finished (`/v1/background-jobs`). */
@@ -627,6 +629,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     embeddings: new EmbeddingsApi(config),
     speech: new SpeechApi(config),
     lessons: new LessonsApi(config),
+    suggestedReplies: new SuggestedRepliesApi(config),
     storage: new StorageApi(config),
     backgroundJobs: new BackgroundJobsApi(config),
     commandCenter: new CommandCenterApi(config),

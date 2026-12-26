@@ -126,6 +126,23 @@ export class ModelsService {
     );
   }
 
+  /**
+   * The newest list this CLI itself answered for the profile, or null when none
+   * is known: a read that failed files nothing, so a model missing here is
+   * missing from a real answer. Never spawns.
+   */
+  answeredModels(
+    kind: AgentKind,
+    configDir: string | null,
+  ): AgentModelWire[] | null {
+    return this.store.readAnyVersion(
+      kind,
+      null,
+      this.adapters.for(kind).vocabularyProfile(configDir),
+      isModelList,
+    );
+  }
+
   async list(
     kind: AgentKind,
     configDir: string | null = null,

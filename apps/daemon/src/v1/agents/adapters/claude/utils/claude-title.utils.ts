@@ -1,6 +1,7 @@
-import { asRecord } from '../../../utils/json-util';
-import type { AgentPlainAnswer } from '../../adapter.types';
+import { asRecord, asString } from '../../../utils/json-util';
+import type { AgentPlainAnswer, AgentPlainFailure } from '../../adapter.types';
 import { readTitleAnswer } from '../../utils/title-prompt.utils';
+import { CLAUDE_CONNECTION_FAILED } from '../claude.const';
 import type { ClaudeListPrices } from './claude-delegate-cost.utils';
 import { ClaudeSessionCostLedger, readClaudeUsage } from './claude-usage.utils';
 
@@ -31,18 +32,33 @@ export function readClaudeResultText(stdout: string | null): string | null {
   return resultTextOf(readResultRow(stdout));
 }
 
-/** What an `askPlain` reply said, and what the CLI says it spent, failed or not. */
+/**
+ * What an `askPlain` reply said, and what the CLI says it spent, failed or not.
+ * `output` holds what the CLI wrote to stderr too, after its one line of reply.
+ */
 export function readClaudePlainAnswer(
-  stdout: string | null,
+  output: string | null,
   prices: ClaudeListPrices,
+  failureFrom: (message: string) => AgentPlainFailure,
 ): AgentPlainAnswer {
-  const row = readResultRow(stdout);
+  const row = readResultRow(
+    output?.split('\n').find((line) => line.startsWith('{')) ?? null,
+  );
+  const usage =
+    asRecord(row?.usage) === null
+      ? null
+      : readClaudeUsage(row!, new ClaudeSessionCostLedger(prices));
+  const text = resultTextOf(row);
+  if (text !== null) {
+    return { text, usage, failure: null };
+  }
   return {
-    text: resultTextOf(row),
-    usage:
-      asRecord(row?.usage) === null
-        ? null
-        : readClaudeUsage(row!, new ClaudeSessionCostLedger(prices)),
+    text,
+    usage,
+    failure:
+      row?.api_error === CLAUDE_CONNECTION_FAILED
+        ? 'unreachable'
+        : failureFrom(asString(row?.result) ?? ''),
   };
 }
 

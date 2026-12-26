@@ -936,6 +936,28 @@ describe('sharing settings', () => {
   );
 });
 
+describe('suggested replies settings', () => {
+  it('keep the choices they can read beside one they cannot', () => {
+    const chosen = { agent: 'claude', model: 'haiku', configDir: null };
+    writeRaw({
+      suggestedReplies: { enabled: 'yes', writer: 'chosen', chosen },
+    });
+    expect(readSettings().suggestedReplies).toEqual({
+      enabled: null,
+      writer: 'chosen',
+      chosen,
+    });
+    writeRaw({
+      suggestedReplies: { enabled: false, writer: 'newest', chosen: 'haiku' },
+    });
+    expect(readSettings().suggestedReplies).toEqual({
+      enabled: false,
+      writer: null,
+      chosen: null,
+    });
+  });
+});
+
 describe('memory settings', () => {
   it('settings salvage keeps the key and a corrupt value reads as null', () => {
     expect(readSettings().memoryAutoForgetAfterDays).toBeNull();

@@ -64,8 +64,12 @@ describe('app settings patch', () => {
 describe('remote refusal of a card change', () => {
   it('names the patched keys the phone may not set', () => {
     expect(
-      refusedRemoteSettingsKeys({ lessons: { mode: 'off' }, theme: 'dark' }),
-    ).toEqual(['lessons']);
+      refusedRemoteSettingsKeys({
+        lessons: { mode: 'off' },
+        suggestedReplies: { enabled: false },
+        theme: 'dark',
+      }),
+    ).toEqual(['lessons', 'suggestedReplies']);
     expect(refusedRemoteSettingsKeys({ theme: 'dark' })).toEqual([]);
   });
 });

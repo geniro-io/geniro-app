@@ -28,6 +28,13 @@ export interface ThreadExcerpt {
   lastUserMessage: string | null;
 }
 
+/** The end of a thread's own conversation; `memberId` is the member of a team that spoke last. */
+export interface ThreadStanding {
+  afterSeq: number;
+  agentSpokeLast: boolean;
+  memberId: string | null;
+}
+
 /**
  * What a person and their agent said to each other, for a short request to a
  * model: no steps, command output, files or pictures. The newest agent reply is

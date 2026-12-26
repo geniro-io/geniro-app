@@ -1088,13 +1088,18 @@ export const CLAUDE_PLAIN_ASK_ARGS: readonly string[] = [
 /**
  * An hour-long cache write costs twice the input price, and nothing reads it
  * back. `--tools ""` leaves the browser tools in for an account that has them on
- * by default: 20 of them, 12,000 tokens (2.1.354).
+ * by default: 20 of them, 12,000 tokens (2.1.354). Left to itself the CLI
+ * retries a dead network past the ask's deadline and never says it was that.
  */
 export const CLAUDE_PLAIN_ASK_ENV: Readonly<Record<string, string>> = {
   DISABLE_PROMPT_CACHING: '1',
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
   [CLAUDE_BROWSER_TOOLS_ENV]: '0',
+  CLAUDE_CODE_MAX_RETRIES: '2',
 };
+
+/** The result row's `api_error` when no server answered. */
+export const CLAUDE_CONNECTION_FAILED = 'connection_failed';
 
 // ── Agent-to-agent calls (MCP) ────────────────────────────────────────────
 

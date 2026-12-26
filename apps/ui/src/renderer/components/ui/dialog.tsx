@@ -156,6 +156,7 @@ export function Dialog({
   fullScreen = false,
   viewer = false,
   flush = false,
+  bare = false,
   initialFocus,
   coversBrowser = true,
   dismissible = true,
@@ -183,6 +184,11 @@ export function Dialog({
    * scrolls its own parts (a hosted chat screen's transcript over its composer).
    */
   flush?: boolean;
+  /**
+   * No card, header or ✕ of the dialog's own, for a full-screen view that draws
+   * its surfaces over the dimmed page and closes through `ViewerCloseContext`.
+   */
+  bare?: boolean;
   /**
    * What takes focus as the dialog opens, in place of its first focusable
    * child — for a view whose first control is not where a reader starts (a
@@ -426,6 +432,7 @@ export function Dialog({
           // edge went unused, so the list showed fewer rows than it could.
           'relative z-10 flex max-h-full w-full max-w-[400px] animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
           fullScreen && 'h-full max-w-none rounded-none border-0 shadow-none',
+          bare && 'border-0 bg-transparent',
           leaving && 'pointer-events-none opacity-0',
           className,
         )}
@@ -437,6 +444,7 @@ export function Dialog({
               'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[6px] pl-[max(1.25rem,env(safe-area-inset-left),var(--window-controls-inset,0px))]',
             viewer && !fullScreen && 'py-[6px] pr-[8px] pl-[20px]',
             !isViewer && 'min-h-[48px] py-[8px] pr-[10px] pl-[18px]',
+            bare && 'hidden',
           )}>
           {/* `min-w-0` so a long title (an image viewer's file path) can be
               truncated or wrapped by the title node itself — a flex item
@@ -494,7 +502,7 @@ export function Dialog({
             </Button>
           ) : null}
         </div>
-        {fullScreen ? <CoveredAlertStrip modal /> : null}
+        {fullScreen && !bare ? <CoveredAlertStrip modal /> : null}
         {/* The body SCROLLS, so it clips: a picker inside it whose panel opens
             past an edge is cut, and `overflow-x: visible` cannot be restored on
             a box that scrolls vertically. Declaring it here is what lets every

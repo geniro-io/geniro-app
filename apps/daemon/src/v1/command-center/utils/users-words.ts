@@ -1,0 +1,101 @@
+/** Text as it is compared: one case, one kind of space and quote, `ё` as `е`. */
+export function comparable(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[“”„«»]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const EDGE_MARKS = /^["'.,!?;:\s]+|["'.,!?;:\s]+$/g;
+const WORD = /[\p{L}\p{N}_]/u;
+
+/** Where `words` stand whole in `text`, or null. */
+export function wordsWithin(
+  text: string,
+  words: string,
+): { from: number; to: number } | null {
+  const source = comparable(text);
+  const quote = comparable(words).replace(EDGE_MARKS, '');
+  if (quote === '') {
+    return null;
+  }
+  for (
+    let from = source.indexOf(quote);
+    from !== -1;
+    from = source.indexOf(quote, from + 1)
+  ) {
+    const to = from + quote.length;
+    const whole =
+      !(WORD.test(source[from - 1] ?? '') && WORD.test(quote[0]!)) &&
+      !(WORD.test(source[to] ?? '') && WORD.test(quote.at(-1)!));
+    if (whole) {
+      return { from, to };
+    }
+  }
+  return null;
+}
+
+const IRREVERSIBLE = new RegExp(
+  `(?<!\\p{L})(?:${[
+    'merg(?:e|es|ed|ing)(?!\\p{L})',
+    'с?мерж',
+    'с?мердж',
+    'сли(?:ть|ва|я|т|в(?!\\p{L})|л)',
+    'сле(?:й|йте)(?!\\p{L})',
+    'сол(?:ью|ьем|ьет)',
+    'delet',
+    'удал',
+    'стер(?:е|л|т|ет)',
+    'стир',
+    'сотр(?:и|у|ет|ем)',
+    'releas',
+    'выпус',
+    'выпущ',
+    '(?:за)?рели[зж]',
+    'deploy',
+    '(?:за|пере)?депло',
+    'выкат',
+    'выкач',
+    'prod(?!\\p{L})',
+    'production',
+    'прод(?:а|е|у|ом|акшн\\p{L}*|акшен\\p{L}*|уктив\\p{L}*)?(?!\\p{L})',
+    'publish',
+    '(?:о|за)?публик',
+    'sen(?:d|ds|ding|t)(?!\\p{L})',
+    'отправ',
+    'pa(?:y|ys|id|ying|yment|yments)(?!\\p{L})',
+    '(?:о|за)?пла(?:т|ч)',
+    'forc(?:e|es|ed|ing)(?!\\p{L})',
+    '(?:за)?форс',
+    'reset',
+    'сброс',
+    'сбрас',
+  ].join('|')})`,
+  'u',
+);
+
+/** Whether a text speaks of an act that cannot be taken back. */
+export function speaksOfIrreversible(...texts: (string | null)[]): boolean {
+  return texts.some(
+    (text) => text !== null && IRREVERSIBLE.test(comparable(text)),
+  );
+}
+
+const ASSENT = new Set(
+  (
+    'yes yep yeah yup ok okay sure agreed agree fine right correct go ahead do it please the take pick recommended first second one no nope ' +
+    'да ага угу ок окей хорошо ладно давай давайте согласен согласна подтверждаю конечно верно делай делайте пожалуйста бери возьми рекомендованный рекомендованное первый первое второй второе нет'
+  ).split(' '),
+);
+
+/** Whether the words only agree, refuse or point, naming nothing that says which question they answer. */
+export function isBareAssent(words: string): boolean {
+  const tokens = comparable(words).match(/[\p{L}\p{N}+]+/gu) ?? [];
+  return tokens.every(
+    (token) => ASSENT.has(token) || /^(?:[\p{N}+]+|\p{L})$/u.test(token),
+  );
+}

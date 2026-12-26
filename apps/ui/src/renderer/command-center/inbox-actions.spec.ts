@@ -12,7 +12,6 @@ const ALL: Readonly<Record<InboxAction, boolean>> = {
   archive: true,
   unarchive: true,
   retry: true,
-  'open-chat': true,
   'go-to-thread': true,
   dismiss: true,
 };
@@ -22,12 +21,9 @@ const NONE: Readonly<Record<InboxAction, boolean>> = {
   archive: false,
   unarchive: false,
   retry: false,
-  'open-chat': false,
   'go-to-thread': false,
   dismiss: false,
 };
-
-const OPENERS: InboxAction[] = ['open-chat', 'go-to-thread'];
 
 type ActionCase = {
   name: string;
@@ -55,7 +51,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       state: card('decision', { archived: true }),
       expected: {
         primary: 'unarchive',
-        row: ['reply', ...OPENERS],
+        row: ['reply', 'go-to-thread'],
         apart: 'dismiss',
         more: [],
       },
@@ -65,18 +61,18 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       state: card('finished', { archived: true }),
       expected: {
         primary: 'unarchive',
-        row: ['reply', ...OPENERS],
+        row: ['reply', 'go-to-thread'],
         apart: 'dismiss',
         more: [],
       },
     },
     {
-      name: 'an archived failed card: unarchive first, nothing apart',
+      name: 'an archived failed card: unarchive first, dismiss apart',
       state: card('failed', { archived: true }),
       expected: {
         primary: 'unarchive',
-        row: ['reply', ...OPENERS],
-        apart: null,
+        row: ['reply', 'go-to-thread'],
+        apart: 'dismiss',
         more: [],
       },
     },
@@ -85,7 +81,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       state: card('decision'),
       expected: {
         primary: 'reply',
-        row: ['archive', ...OPENERS],
+        row: ['archive', 'go-to-thread'],
         apart: 'dismiss',
         more: [],
       },
@@ -95,28 +91,28 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       state: card('finished'),
       expected: {
         primary: 'archive',
-        row: ['reply', ...OPENERS],
+        row: ['reply', 'go-to-thread'],
         apart: 'dismiss',
         more: [],
       },
     },
     {
-      name: 'a reply that did not go out: reply first, the two ways in, dismiss apart',
+      name: 'a reply that did not go out: reply first, the way in, dismiss apart',
       state: card('unsent'),
       expected: {
         primary: 'reply',
-        row: [...OPENERS],
+        row: ['go-to-thread'],
         apart: 'dismiss',
         more: [],
       },
     },
     {
-      name: 'a failed solo chat: retry first, archive apart',
+      name: 'a failed solo chat: retry first, archive in the row, dismiss apart',
       state: card('failed'),
       expected: {
         primary: 'retry',
-        row: ['reply', ...OPENERS],
-        apart: 'archive',
+        row: ['reply', 'archive', 'go-to-thread'],
+        apart: 'dismiss',
         more: [],
       },
     },
@@ -124,11 +120,11 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
     expect(inboxActionsOf(state, ALL)).toEqual(expected);
   });
 
-  it('gives a failed team run no retry: reply first, archive in the row, nothing apart', () => {
+  it('gives a failed team run no retry: reply first, archive in the row, dismiss apart', () => {
     expect(inboxActionsOf(card('failed'), allow({ retry: false }))).toEqual({
       primary: 'reply',
-      row: ['archive', ...OPENERS],
-      apart: null,
+      row: ['archive', 'go-to-thread'],
+      apart: 'dismiss',
       more: [],
     });
   });
@@ -146,7 +142,7 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
   it('promotes the first row action when reply is unavailable on a decision card', () => {
     expect(inboxActionsOf(card('decision'), allow({ reply: false }))).toEqual({
       primary: 'archive',
-      row: [...OPENERS],
+      row: ['go-to-thread'],
       apart: 'dismiss',
       more: [],
     });
@@ -171,14 +167,14 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
   });
 });
 
-describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind ⋯', () => {
+describe('inboxActionsOf on a phone — Reply, the way in, the rest behind ⋯', () => {
   it.each<ActionCase>([
     {
       name: 'a decision: Dismiss and Archive move into ⋯',
       state: card('decision'),
       expected: {
         primary: 'reply',
-        row: [...OPENERS],
+        row: ['go-to-thread'],
         apart: null,
         more: ['dismiss', 'archive'],
       },
@@ -188,7 +184,7 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
       state: card('finished'),
       expected: {
         primary: 'reply',
-        row: [...OPENERS],
+        row: ['go-to-thread'],
         apart: null,
         more: ['dismiss', 'archive'],
       },
@@ -198,19 +194,19 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
       state: card('unsent'),
       expected: {
         primary: 'reply',
-        row: [...OPENERS],
+        row: ['go-to-thread'],
         apart: null,
         more: ['dismiss'],
       },
     },
     {
-      name: 'a failed solo chat: Reply leads, Retry and Archive move into ⋯',
+      name: 'a failed solo chat: Reply leads, Retry, Dismiss and Archive move into ⋯',
       state: card('failed'),
       expected: {
         primary: 'reply',
-        row: [...OPENERS],
+        row: ['go-to-thread'],
         apart: null,
-        more: ['retry', 'archive'],
+        more: ['retry', 'dismiss', 'archive'],
       },
     },
     {
@@ -218,7 +214,7 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
       state: card('finished', { archived: true }),
       expected: {
         primary: 'reply',
-        row: [...OPENERS],
+        row: ['go-to-thread'],
         apart: null,
         more: ['unarchive', 'dismiss'],
       },
@@ -232,7 +228,7 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
       inboxActionsOf(card('finished'), allow({ reply: false }), true),
     ).toEqual({
       primary: 'archive',
-      row: [...OPENERS],
+      row: ['go-to-thread'],
       apart: null,
       more: ['dismiss'],
     });

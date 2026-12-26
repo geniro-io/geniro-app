@@ -165,6 +165,7 @@ describe('threadOutcomeOf', () => {
         at: null,
         divergesFromGoals: false,
         needsYou: null,
+        action: null,
         mainPage: null,
       },
     );
@@ -176,6 +177,7 @@ describe('threadOutcomeOf', () => {
       at: null,
       divergesFromGoals: false,
       needsYou: null,
+      action: null,
       mainPage: null,
     });
     expect(threadOutcomeOf(null, [])).toBeNull();

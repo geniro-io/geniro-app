@@ -132,6 +132,7 @@ describe('runStatusRowFields', () => {
       seq: 12,
       at: '2026-12-11T10:00:00.000Z',
       memberId: null,
+      action: null,
     };
     expect(runStatusRowFields(announce({ flag }))).toEqual({ flag });
     expect(runStatusRowFields(announce({ flag: null }))).toEqual({

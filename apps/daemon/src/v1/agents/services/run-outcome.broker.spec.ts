@@ -695,6 +695,7 @@ describe('RunOutcomeBroker — how the thread ended', () => {
           at: '2026-12-04T12:00:01.000Z',
           divergesFromGoals: false,
           needsYou: null,
+          action: null,
           mainPage: null,
         },
       },
@@ -797,6 +798,28 @@ describe('RunOutcomeBroker — how the thread ended', () => {
       await harness.broker.recordThread('run-1', 'agent', 'agent', input),
     ).toEqual({ status: 'unchanged', seq: 101 });
     expect(harness.rows).toHaveLength(1);
+  });
+
+  it('records a repeat that changes only what the user is asked to do', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: 'Look at it.',
+      mainPage: null,
+    };
+    await harness.broker.recordThread('run-1', 'agent', 'agent', input);
+
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', {
+        ...input,
+        action: 'merge',
+      }),
+    ).toEqual({ status: 'recorded', seq: 102 });
+    expect(JSON.parse(harness.run!.threadOutcome!)).toMatchObject({
+      action: 'merge',
+    });
   });
 
   it('says it cannot record without a sink for the asker', async () => {

@@ -75,12 +75,12 @@ Each card gets its own worktree and branch, unless you switch that off, and runs
 
 <img src="docs/screenshots/tasks-board.png" alt="The tasks board with a card open: its description, its properties and the run configuration it will use; the agent's report is on its Result tab" width="100%">
 
-### Command center
+### Manager and Inbox
 
-One agent that runs every thread at work for you, and one picture of them all.
-The page is a live graph of every active thread, sorted by what needs you, with the manager's chat a click away. [Command center in detail](docs/features/command-center.md).
+Everything that waits on you is a stack of cards at the top of your chats, with one number for the whole app.
+Below it stands the manager: one agent that starts, steers and answers your threads in plain words. [Manager and Inbox in detail](docs/features/command-center.md).
 
-<img src="docs/screenshots/command-center.png" alt="The command center: the manager and every active thread as a card on one live graph" width="100%">
+<img src="docs/screenshots/command-center.png" alt="The Chats page: the Inbox as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
 
 ### Cost and run analysis
 

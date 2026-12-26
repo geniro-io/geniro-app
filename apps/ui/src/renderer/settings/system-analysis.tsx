@@ -83,7 +83,7 @@ const KIND_LABEL: Record<AgentFlagRunKind, string> = {
   system_analysis: 'System analysis',
   builder: 'Builder',
   project: 'Project',
-  command_center: 'Command center',
+  command_center: 'Manager',
 };
 
 const STATUS_TEXT: Record<

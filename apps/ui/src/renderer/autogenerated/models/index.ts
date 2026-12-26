@@ -2911,6 +2911,17 @@ export const ArtifactKind = {
 } as const;
 export type ArtifactKind = typeof ArtifactKind[keyof typeof ArtifactKind];
 
+
+/**
+ * 
+ * @export
+ */
+export const AskAction = {
+    Check: 'check',
+    Merge: 'merge'
+} as const;
+export type AskAction = typeof AskAction[keyof typeof AskAction];
+
 /**
  * 
  * @export
@@ -4945,6 +4956,12 @@ export interface CommandCenterBoardDto {
      */
     manager: ThreadOverviewDtoAnalysisAnalysis | null;
     /**
+     * 
+     * @type {RunAwaiting}
+     * @memberof CommandCenterBoardDto
+     */
+    managerAwaiting: RunAwaiting | null;
+    /**
      * Threads the manager asked to start that wait on the user's Start
      * @type {number}
      * @memberof CommandCenterBoardDto
@@ -4957,6 +4974,8 @@ export interface CommandCenterBoardDto {
      */
     cards: Array<CommandCenterCard>;
 }
+
+
 /**
  * 
  * @export
@@ -5042,7 +5061,7 @@ export interface CommandCenterCard {
      */
     reply: CommandCenterCardReply | null;
     /**
-     * Whether something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since — so the outcome's needsYou is no longer open and its summary may be out of date
+     * Whether the outcome's needsYou is no longer open: something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since, so its summary may be out of date — or it asked to merge and every pull request of the thread is merged
      * @type {boolean}
      * @memberof CommandCenterCard
      */
@@ -5872,114 +5891,6 @@ export const CommandCenterThreadStartStateStateEnum = {
     Failed: 'failed'
 } as const;
 export type CommandCenterThreadStartStateStateEnum = typeof CommandCenterThreadStartStateStateEnum[keyof typeof CommandCenterThreadStartStateStateEnum];
-
-/**
- * 
- * @export
- * @interface CommandCenterTimelineDto
- */
-export interface CommandCenterTimelineDto {
-    /**
-     * 
-     * @type {Array<CommandCenterTimelineEvent>}
-     * @memberof CommandCenterTimelineDto
-     */
-    events: Array<CommandCenterTimelineEvent>;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineDto
-     */
-    nextBefore: string | null;
-}
-/**
- * 
- * @export
- * @interface CommandCenterTimelineEvent
- */
-export interface CommandCenterTimelineEvent {
-    /**
-     * `<kind>:<source row id>`, stable across pages
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    id: string;
-    /**
-     * When it happened, ISO 8601
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    at: string;
-    /**
-     * 
-     * @type {CommandCenterTimelineKind}
-     * @memberof CommandCenterTimelineEvent
-     */
-    kind: CommandCenterTimelineKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    threadRunId: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    threadTitle: string | null;
-    /**
-     * 
-     * @type {CommandCenterTaskRef}
-     * @memberof CommandCenterTimelineEvent
-     */
-    task: CommandCenterTaskRef | null;
-    /**
-     * 
-     * @type {RunProjectRef}
-     * @memberof CommandCenterTimelineEvent
-     */
-    project: RunProjectRef | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    text: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    detail: string | null;
-    /**
-     * The manager waits on the thread to answer this message
-     * @type {boolean}
-     * @memberof CommandCenterTimelineEvent
-     */
-    awaitingReply: boolean;
-}
-
-
-
-/**
- * 
- * @export
- */
-export const CommandCenterTimelineKind = {
-    UserMessage: 'user_message',
-    ManagerMessage: 'manager_message',
-    ThreadMessage: 'thread_message',
-    ThreadStarted: 'thread_started',
-    StartRequested: 'start_requested',
-    PullRequest: 'pull_request',
-    Question: 'question',
-    Approval: 'approval',
-    Stage: 'stage',
-    Outcome: 'outcome',
-    Failed: 'failed'
-} as const;
-export type CommandCenterTimelineKind = typeof CommandCenterTimelineKind[keyof typeof CommandCenterTimelineKind];
 
 
 /**
@@ -7047,6 +6958,45 @@ export interface CreateTeamDto {
      */
     team: Team;
 }
+/**
+ * 
+ * @export
+ * @interface CreateUserItemDto
+ */
+export interface CreateUserItemDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    text: string;
+    /**
+     * 
+     * @type {AskAction}
+     * @memberof CreateUserItemDto
+     */
+    action?: AskAction | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    runId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    projectId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    prUrl?: string | null;
+}
+
+
 
 /**
  * 
@@ -29994,6 +29944,18 @@ export interface ThreadOutcome {
     needsYou: string | null;
     /**
      * 
+     * @type {AskAction}
+     * @memberof ThreadOutcome
+     */
+    action: AskAction | null;
+    /**
+     * When every pull request of the thread was seen merged, which ends a needsYou asking to merge; absent until then
+     * @type {string}
+     * @memberof ThreadOutcome
+     */
+    mergedAt?: string;
+    /**
+     * 
      * @type {string}
      * @memberof ThreadOutcome
      */
@@ -32120,6 +32082,25 @@ export interface UpdateTaskDto {
 /**
  * 
  * @export
+ * @interface UpdateUserItemDto
+ */
+export interface UpdateUserItemDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateUserItemDto
+     */
+    text?: string;
+    /**
+     * True ticks it off; false opens it again
+     * @type {boolean}
+     * @memberof UpdateUserItemDto
+     */
+    done?: boolean;
+}
+/**
+ * 
+ * @export
  * @interface UploadChatFileDto
  */
 export interface UploadChatFileDto {
@@ -32345,6 +32326,112 @@ export interface UserFlag {
      * @memberof UserFlag
      */
     memberId: string | null;
+    /**
+     * 
+     * @type {AskAction}
+     * @memberof UserFlag
+     */
+    action: AskAction | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface UserItem
+ */
+export interface UserItem {
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    text: string;
+    /**
+     * 
+     * @type {UserItemAction}
+     * @memberof UserItem
+     */
+    action: UserItemAction | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    prUrl: string | null;
+    /**
+     * 
+     * @type {UserItemAuthor}
+     * @memberof UserItem
+     */
+    createdBy: UserItemAuthor;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    doneAt: string | null;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const UserItemAction = {
+    Check: 'check',
+    Merge: 'merge'
+} as const;
+export type UserItemAction = typeof UserItemAction[keyof typeof UserItemAction];
+
+
+/**
+ * 
+ * @export
+ */
+export const UserItemAuthor = {
+    User: 'user',
+    Manager: 'manager'
+} as const;
+export type UserItemAuthor = typeof UserItemAuthor[keyof typeof UserItemAuthor];
+
+/**
+ * 
+ * @export
+ * @interface UserItemsDto
+ */
+export interface UserItemsDto {
+    /**
+     * The open items, oldest first
+     * @type {Array<UserItem>}
+     * @memberof UserItemsDto
+     */
+    items: Array<UserItem>;
 }
 /**
  * 

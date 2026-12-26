@@ -66,6 +66,28 @@ describe('ThreadInboxService.accept — refusals', () => {
     },
   );
 
+  it("takes into a project's own chat a reply to what it sent, and nothing from a thread it never wrote to", async () => {
+    const h = await threadInboxDb();
+    await h.seedRun(TARGET, { editsProjectId: 'project-1' });
+    await h.seedRun('sender');
+    await h.seedRun('stranger');
+    await h.service.accept({
+      ...send('how is it going?', { toRunId: 'sender' }),
+      from: { ...FROM, runId: TARGET },
+    });
+    at(1_000);
+
+    await expect(h.service.accept(send('nearly done'))).resolves.toMatchObject({
+      text: 'nearly done',
+    });
+    await expect(
+      h.service.accept({
+        ...send('hello'),
+        from: { ...FROM, runId: 'stranger' },
+      }),
+    ).rejects.toMatchObject({ errorCode: 'THREAD_NOT_FOUND' });
+  });
+
   it('refuses an archived thread as THREAD_ARCHIVED', async () => {
     const h = await threadInboxDb();
     await h.seedRun(TARGET, { archivedAt: T0 });

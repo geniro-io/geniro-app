@@ -248,6 +248,7 @@ describe('boardColumnOf', () => {
     seq: 9,
     at: '2026-12-11T10:00:00.000Z',
     memberId: null,
+    action: null,
   };
 
   it('keeps a flagged thread working while a monitor, a command or a sub-agent is out', () => {
@@ -309,6 +310,7 @@ describe('finishStands', () => {
     seq: 9,
     at: '2026-12-11T10:00:00.000Z',
     memberId: null,
+    action: null,
   };
 
   it('names a finish for a done thread, flagged or not', () => {

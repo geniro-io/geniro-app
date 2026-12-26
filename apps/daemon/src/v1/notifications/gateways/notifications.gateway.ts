@@ -208,7 +208,7 @@ export class NotificationsGateway
   private reviewCommentsSubscription?: Subscription;
   private suggestedRepliesClosedSubscription?: Subscription;
   private commandCenterSubscription?: Subscription;
-  private commandCenterContactSubscription?: Subscription;
+  private userItemsSubscription?: Subscription;
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
   private teamLibrarySubscription?: Subscription;
@@ -430,22 +430,22 @@ export class NotificationsGateway
         error: (err: unknown) =>
           this.logger.error(`command center bus errored: ${String(err)}`),
       });
-    this.commandCenterContactSubscription = this.commandCenter
-      ?.allContacts()
+    // The user's own list, to EVERY client, paired devices included: the phone
+    // reads and ticks it too. No payload; clients read the list over HTTP.
+    this.userItemsSubscription = this.commandCenter
+      ?.allItemChanges()
       .subscribe({
-        next: (contact) => {
+        next: () => {
           try {
-            server.emit('command_center_contact', contact);
+            server.emit('user_items_changed');
           } catch (err) {
             this.logger.error(
-              `failed to broadcast command_center_contact: ${err instanceof Error ? err.message : String(err)}`,
+              `failed to broadcast user_items_changed: ${err instanceof Error ? err.message : String(err)}`,
             );
           }
         },
         error: (err: unknown) =>
-          this.logger.error(
-            `command center contact bus errored: ${String(err)}`,
-          ),
+          this.logger.error(`user items bus errored: ${String(err)}`),
       });
     // Goes to EVERY client, paired devices included: the phone shows the same
     // alert strip. No payload; clients read the list over HTTP.
@@ -832,7 +832,7 @@ export class NotificationsGateway
     this.reviewCommentsSubscription?.unsubscribe();
     this.suggestedRepliesClosedSubscription?.unsubscribe();
     this.commandCenterSubscription?.unsubscribe();
-    this.commandCenterContactSubscription?.unsubscribe();
+    this.userItemsSubscription?.unsubscribe();
     this.projectSubscription?.unsubscribe();
     this.resourceAlertSubscription?.unsubscribe();
     this.deletedSubscription?.unsubscribe();

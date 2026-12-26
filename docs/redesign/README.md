@@ -25,7 +25,7 @@ Colour never comes from an image or a mock's hex: it comes from the theme tokens
 ## The owner's four rules
 
 1. A coloured accent never follows a rounded corner: "needs you" is a short straight bar or a dot.
-2. Everything is smooth and nothing jumps: space for what appears later is reserved, transitions take 120–220 ms, hover and press change tone only.
+2. Everything is smooth and nothing jumps: space for what appears later is reserved (but for the Inbox stack on the chat list), transitions take 120–220 ms, hover and press change tone only.
 3. Things that differ in kind differ in colour too, not by icon alone.
 4. Whatever stands in one row stands on one line: text, icon, state and button share one centre line.
 

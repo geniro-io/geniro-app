@@ -21,3 +21,18 @@ export async function readRunById(
   ]);
   return [...chats, ...teamRuns].find((run) => run.id === runId);
 }
+
+/** One existing thread by id; throws when it is gone. */
+export async function readThread(
+  apis: {
+    chats: Pick<ChatsApi, 'listChats'>;
+    teams: Pick<TeamsApi, 'listTeamRuns'>;
+  },
+  runId: string,
+): Promise<RunDto> {
+  const run = await readRunById(apis.chats, apis.teams, runId);
+  if (run === undefined) {
+    throw new Error('This thread no longer exists.');
+  }
+  return run;
+}

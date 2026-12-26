@@ -5,6 +5,7 @@ import {
   PullRequestFollowViewSchema,
   RunPullRequestFixSchema,
 } from '../agents/chat.types';
+import type { Run } from '../runs/entity/run.entity';
 
 /**
  * A pull request as Electron main asks its host about it: `kind`, `host` and
@@ -33,6 +34,12 @@ export const DueFollowsSchema = z.object({
     ),
 });
 export type DueFollows = z.infer<typeof DueFollowsSchema>;
+
+/** A thread waiting for its pull requests to be merged. */
+export interface MergeAsk {
+  run: Run;
+  prKeys: string[];
+}
 
 export const RunFollowsSchema = z.object({
   follows: z.array(PullRequestFollowViewSchema),

@@ -1209,6 +1209,8 @@ export interface RecordedVerdict {
    * option the CLI was actually sent.
    */
   optionLabel: string | null;
+  /** What the user said to the manager that passed this answer on, or null for a press. */
+  userWords: string | null;
   /** When the verdict row was written. */
   at: string;
 }
@@ -1241,6 +1243,7 @@ export function collectVerdicts(
           answer: payloadString(item.payload, 'answer'),
           outcome: outcome ?? null,
           optionLabel: verdictOptionLabel(item.payload),
+          userWords: payloadString(item.payload, 'userWords'),
           at: item.createdAt,
         });
       }

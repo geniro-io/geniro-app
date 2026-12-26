@@ -20,11 +20,7 @@ import {
   type ThreadStartReader,
   ThreadStartReaderContext,
 } from './thread-start-card';
-import {
-  type ThreadDestinations,
-  ThreadDestinationsContext,
-  ThreadOpenContext,
-} from './thread-title';
+import { ThreadOpenContext } from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { type ToolPair } from './transcript-groups';
 import { type TaskReader, TaskReaderContext } from './use-live-task';
@@ -454,15 +450,12 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
   async function renderThread(
     reader: ThreadStartReader | null,
     open: ((runId: string) => void) | null = null,
-    destinations: ThreadDestinations | null = null,
   ): Promise<void> {
     await act(async () => {
       root.render(
         <ThreadStartReaderContext.Provider value={reader}>
           <ThreadOpenContext.Provider value={open}>
-            <ThreadDestinationsContext.Provider value={destinations}>
-              <ThreadStartCard pair={pair(STARTED_ANSWER, ARGS)} />
-            </ThreadDestinationsContext.Provider>
+            <ThreadStartCard pair={pair(STARTED_ANSWER, ARGS)} />
           </ThreadOpenContext.Provider>
         </ThreadStartReaderContext.Provider>,
       );
@@ -602,53 +595,6 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
     expect(button).not.toBeNull();
     act(() => button!.click());
     expect(open).toHaveBeenCalledWith('run-7');
-  });
-
-  describe('the presses into the thread that started', () => {
-    const startedReader = () =>
-      fakeThreadReader(() =>
-        Promise.resolve(start('started', { runId: 'run-7' })),
-      ).reader;
-    const pressSlot = (name: string): void =>
-      act(() =>
-        container
-          .querySelector<HTMLButtonElement>(`[data-slot="${name}"]`)!
-          .click(),
-      );
-
-    it('with destinations, Open chat opens in the chat window, New popup pops out from its top line and Go to thread goes to the page, each with the run', async () => {
-      const open = vi.fn<(runId: string) => void>();
-      const destinations = {
-        openChat: vi.fn<(runId: string) => void>(),
-        popOut: vi.fn<(runId: string) => void>(),
-        goToPage: vi.fn<(runId: string) => void>(),
-      };
-      await renderThread(startedReader(), open, destinations);
-
-      pressSlot('thread-start-open-chat');
-      expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('run-7');
-      expect(open).not.toHaveBeenCalled();
-
-      pressSlot('thread-start-new-popup');
-      expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('run-7');
-      expect(open).not.toHaveBeenCalled();
-
-      pressSlot('thread-start-go');
-      expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('run-7');
-      expect(open).not.toHaveBeenCalled();
-    });
-
-    it('on a phone, where Open chat has no window, opens the thread in place through the view', async () => {
-      const open = vi.fn<(runId: string) => void>();
-      await renderThread(startedReader(), open, {
-        openChat: null,
-        popOut: null,
-        goToPage: vi.fn(),
-      });
-
-      pressSlot('thread-start-open-chat');
-      expect(open).toHaveBeenCalledExactlyOnceWith('run-7');
-    });
   });
 
   it('reads the start again when a start change names its manager run, and not another', async () => {

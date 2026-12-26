@@ -5233,13 +5233,23 @@ describe('TeamExecutorService', () => {
       },
     );
 
-    it('answers the CLI with the pick and records the verdict', async () => {
+    it('answers the CLI with the pick and records the verdict, the manager who passed it on included', async () => {
       const { approvals, run, lead, rows, awaitingEvents } = await goingOn();
       const { respond } = lead.askOffTurn('q-1', 'AskUserQuestion', QUESTION);
       await drain();
 
       const card = cardIdFor(approvals, run.id, 'q-1');
-      expect(approvals.resolve(run.id, card, true, 'Yes')).toBe(true);
+      expect(
+        approvals.resolve(
+          run.id,
+          card,
+          true,
+          'Yes',
+          undefined,
+          'manager',
+          'yes, ship it',
+        ),
+      ).toBe(true);
       await drain();
 
       expect(respond).toHaveBeenCalledTimes(1);
@@ -5248,7 +5258,13 @@ describe('TeamExecutorService', () => {
         expect.objectContaining({ answers: { 'Ship it?': 'Yes' } }),
       );
       expect(rows('approval_verdict')).toEqual([
-        expect.objectContaining({ id: card, allow: true, answer: 'Yes' }),
+        expect.objectContaining({
+          id: card,
+          allow: true,
+          answer: 'Yes',
+          via: 'manager',
+          userWords: 'yes, ship it',
+        }),
       ]);
       expect(awaitingEvents.at(-1)?.awaiting).toBeNull();
     });

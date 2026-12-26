@@ -21,7 +21,6 @@ import type {
   CommandCenterInstructionsConfig,
   CommandCenterStart,
   CommandCenterThreadStartState,
-  CommandCenterTimeline,
   SettingsNotice,
   SettingsNotices,
 } from '../command-center.types';
@@ -34,8 +33,6 @@ import {
   CommandCenterStartsDto,
   CommandCenterStartsQueryDto,
   CommandCenterThreadStartStateDto,
-  CommandCenterTimelineDto,
-  CommandCenterTimelineQueryDto,
   DismissThreadDoneDto,
   SettingsNoticeDto,
   SettingsNoticeReadingsDto,
@@ -47,7 +44,6 @@ import { CommandCenterService } from '../services/command-center.service';
 import { CommandCenterChatService } from '../services/command-center-chat.service';
 import { CommandCenterNoticesService } from '../services/command-center-notices.service';
 import { CommandCenterStartsService } from '../services/command-center-starts.service';
-import { CommandCenterTimelineService } from '../services/command-center-timeline.service';
 
 @Controller('v1/command-center')
 @ApiTags('command-center')
@@ -57,7 +53,6 @@ export class CommandCenterController {
     private readonly board: CommandCenterService,
     private readonly managers: CommandCenterChatService,
     private readonly starts: CommandCenterStartsService,
-    private readonly timelines: CommandCenterTimelineService,
     private readonly notices: CommandCenterNoticesService,
   ) {}
 
@@ -69,18 +64,6 @@ export class CommandCenterController {
     @Query() query: CommandCenterBoardQueryDto,
   ): Promise<CommandCenterBoard> {
     return this.board.board(query.runIds);
-  }
-
-  @Get('timeline')
-  @ApiOperation({ operationId: 'listCommandCenterTimeline' })
-  @ZodResponse({ status: 200, type: CommandCenterTimelineDto })
-  timeline(
-    @Query() query: CommandCenterTimelineQueryDto,
-  ): Promise<CommandCenterTimeline> {
-    return this.timelines.page(
-      query.before === undefined ? null : new Date(query.before),
-      query.limit,
-    );
   }
 
   /** The manager's chat — the one that exists, or a new one with these chips. */

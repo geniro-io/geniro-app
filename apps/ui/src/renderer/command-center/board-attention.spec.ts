@@ -5,9 +5,9 @@ import type { SettingsNoticesStore } from '../chats/settings-notices-context';
 import { threadDoneDismissalsOf } from '../chats/thread-done-context';
 import type { ManagerNotices } from '../chats/use-manager-notices';
 import {
+  boardAttentionOf,
   boardWaitsOf,
   decisionTextOf,
-  needsDecision,
   outcomeOutdatedOf,
 } from './board-attention';
 import { settledBoardWaits } from './command-center-shared';
@@ -26,6 +26,10 @@ function noticesOf(finishes: [string, string][] = []): ManagerNotices {
     dismissDone: () => undefined,
   };
 }
+
+const needsDecision = (card: Parameters<typeof boardAttentionOf>[0]) =>
+  boardAttentionOf(card, threadDoneDismissalsOf(noticesOf(), null), true) ===
+  'decision';
 
 const decision = (runId: string) =>
   boardCard(runId, {
@@ -56,9 +60,11 @@ describe('boardWaitsOf', () => {
     const inbox = attentionCardsOf({
       requests: [],
       boardCards: CARDS,
+      items: [],
       waiting: null,
       notices: { notices: new Map() } as unknown as SettingsNoticesStore,
       doneDismissals: threadDoneDismissalsOf(notices, null),
+      unseen: new Set(),
     }).flatMap((card) =>
       card.kind === 'decision' || card.kind === 'failed'
         ? [[card.card.run.id, card.kind] as const]
@@ -110,6 +116,21 @@ describe('a flag raised after a Dismiss', () => {
     ).toBe(true);
     expect(boardWaitsOf([finished(null)], dismissed).has('r-again')).toBe(
       false,
+    );
+  });
+});
+
+describe('a failed thread the user dismissed', () => {
+  const failed = (finishKey: string) =>
+    boardCard('r-again', { status: 'failed', finishKey });
+  const dismissed = noticesOf([['r-again', 'fk-first']]);
+
+  it('waits on nothing until it fails again, which puts its card back', () => {
+    expect(boardWaitsOf([failed('fk-first')], dismissed).has('r-again')).toBe(
+      false,
+    );
+    expect(boardWaitsOf([failed('fk-second')], dismissed).has('r-again')).toBe(
+      true,
     );
   });
 });

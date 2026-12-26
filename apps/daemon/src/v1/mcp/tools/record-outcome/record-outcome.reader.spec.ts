@@ -160,6 +160,21 @@ describe('readThreadOutcomeCall', () => {
     ).toMatchObject({ needsYou: '' });
   });
 
+  it('reads what the user is asked to do, and drops a word that names neither', () => {
+    const asked = {
+      outcome: 'success',
+      summary: 'Done.',
+      needs_you: 'Merge #1.',
+    };
+
+    expect(readThreadOutcomeCall({ ...asked, action: 'merge' })).toMatchObject({
+      action: 'merge',
+    });
+    expect(
+      readThreadOutcomeCall({ ...asked, action: 'deploy' }),
+    ).not.toHaveProperty('action');
+  });
+
   it('refuses a needs_you past one sentence', () => {
     const long = readThreadOutcomeCall({
       outcome: 'success',

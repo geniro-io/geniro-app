@@ -4,7 +4,7 @@ import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS } from './nav-rail';
 
 /**
- * The phone's More page: the views its five tabs leave out (`MORE_ITEMS`),
+ * The phone's More page: the views its tabs leave out (`MORE_ITEMS`),
  * one row each.
  */
 export function MorePage({
@@ -44,7 +44,9 @@ export function MorePage({
                 className="size-[20px] shrink-0 text-muted-foreground"
               />
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {count > 0 ? <NavCount count={count} className="static" /> : null}
+              {count > 0 ? (
+                <NavCount count={count} quiet={item.quiet} className="static" />
+              ) : null}
               <ChevronRight
                 aria-hidden="true"
                 className="size-[16px] shrink-0 text-hint"

@@ -1,5 +1,6 @@
 import {
   AnswerMessageSchema,
+  AskActionSchema,
   RunOutcomeAcceptanceSchema,
   THREAD_NEEDS_YOU_MAX,
   THREAD_OUTCOME_SUMMARY_MAX,
@@ -61,6 +62,12 @@ export function recordOutcomeSchema(): Record<string, unknown> {
         maxLength: THREAD_NEEDS_YOU_MAX,
         description:
           'With `outcome` only: one plain sentence saying what the user must decide or do next ("Decide whether to merge PR #412."), or an empty string when nothing is needed from them.',
+      },
+      action: {
+        type: 'string',
+        enum: [...AskActionSchema.options],
+        description:
+          'With `needs_you` only: "check" when it asks to look at or try something, "merge" when it asks to merge the pull request. Omit it for a plain decision.',
       },
       main_page: {
         type: 'string',

@@ -205,6 +205,33 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     );
   }
 
+  /** Every pull request of the thread is merged, so what outcome `seq` asked for is done. */
+  async closeMerged(runId: string, seq: number): Promise<void> {
+    await this.writes.run(runId, async () => {
+      const em = this.em.fork();
+      const run = await this.runDao.getById(runId, em);
+      const standing = readThreadOutcome(run?.threadOutcome ?? null);
+      if (
+        run === null ||
+        standing?.seq !== seq ||
+        standing.mergedAt !== undefined
+      ) {
+        return;
+      }
+      const outcome = { ...standing, mergedAt: new Date().toISOString() };
+      await this.runDao.updateWithoutActivity(
+        runId,
+        { threadOutcome: writeThreadOutcome(outcome) },
+        em,
+      );
+      this.bus.publishRunStatus({
+        runId,
+        status: null,
+        outcome: threadOutcomeOf(outcome, readRunGoals(run.goals)),
+      });
+    });
+  }
+
   forgetRun(runId: string): void {
     this.writes.forget(runId);
     this.refused.delete(runId);
@@ -286,12 +313,15 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     }
     const mainPage = published ? input.mainPage : null;
     const standing = readThreadOutcome(run.threadOutcome);
+    const action = input.needsYou ? (input.action ?? null) : null;
     if (
       standing?.seq !== null &&
       standing?.seq !== undefined &&
       standing.kind === input.kind &&
       standing.summary === input.summary &&
       (standing.needsYou ?? null) === input.needsYou &&
+      (standing.action ?? null) === action &&
+      standing.mergedAt === undefined &&
       (standing.mainPage ?? null) === mainPage &&
       !(await this.history.repeatIsNews(
         runId,
@@ -330,6 +360,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       seq: item.seq,
       at: item.createdAt,
       ...asked,
+      ...(action === null ? {} : { action }),
     };
     try {
       await this.runDao.updateWithoutActivity(

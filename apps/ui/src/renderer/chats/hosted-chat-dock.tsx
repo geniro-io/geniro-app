@@ -41,7 +41,7 @@ export function HostedChatDock({
   thread,
   label,
   panelName,
-  storageKey,
+  storageKey = label,
   handle,
   client,
   hidden = false,
@@ -56,8 +56,8 @@ export function HostedChatDock({
   label: string;
   /** What its Hide and resize controls call it, e.g. "team chat panel". */
   panelName: string;
-  /** Where the dock's height is remembered. */
-  storageKey: string;
+  /** Where the dock's height is remembered; `fill` has none. */
+  storageKey?: string;
   handle: DaemonHandle;
   client: DaemonClient;
   /** Closed by the user but still following its conversation — see above. */
@@ -155,8 +155,10 @@ export function HostedChatDock({
     <aside
       hidden={hidden}
       className={cn(
-        'relative flex flex-col bg-sidebar',
-        fill ? 'min-h-0 flex-1' : 'shrink-0 border-t border-border',
+        'relative flex flex-col',
+        fill
+          ? 'min-h-0 flex-1 bg-background'
+          : 'shrink-0 border-t border-border bg-sidebar',
       )}
       style={fill ? undefined : { height }}
       aria-label={label}>

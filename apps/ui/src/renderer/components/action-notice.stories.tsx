@@ -11,7 +11,6 @@ import {
   NoticeHostProvider,
   useNotice,
 } from './action-notice';
-import { FloatingWindow } from './floating-window';
 
 /** Long enough that the notice stays for the screenshot; setTimeout tops out near 24.8 days. */
 const STAYS_OPEN_MS = 2_000_000_000;
@@ -94,12 +93,10 @@ function NoticeOverPhoneChat({ held }: { held: boolean }): JSX.Element {
   return (
     <div className="relative h-[calc(100vh-var(--tab-bar-height))] w-full bg-background text-foreground">
       <NoticeHost />
-      <FloatingWindow
-        label="Manager chat"
-        title="Manager"
-        open
-        phone
-        onClose={() => undefined}>
+      <div
+        role="dialog"
+        aria-label="Inbox"
+        className="absolute inset-0 flex flex-col bg-background">
         <div className="flex-1 overflow-y-auto p-4 text-sm">
           {Array.from({ length: 30 }, (_, index) => (
             <p key={index} className="py-1">
@@ -111,12 +108,12 @@ function NoticeOverPhoneChat({ held }: { held: boolean }): JSX.Element {
           What should your threads do?
         </div>
         {held ? <CoveringNoticeHost /> : null}
-      </FloatingWindow>
+      </div>
     </div>
   );
 }
 
-/** A window that fills a phone holds the notice itself, clear of its message box. */
+/** A surface that fills a phone holds the notice itself, clear of its message box. */
 export const OverPhoneChat: StoryObj<{ held: boolean }> = {
   args: { held: true },
   parameters: { layout: 'fullscreen' },

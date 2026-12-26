@@ -11,7 +11,7 @@ import {
 import { mountRoots } from '../__tests__/mount-into-document';
 import { TranscriptCardFooter } from '../components/transcript-card';
 import { ZoomableImage } from '../components/ui/image-viewer';
-import { AttentionGallery } from './attention-gallery';
+import { ACTION_GUARD_MS, AttentionGallery } from './attention-gallery';
 import { type AttentionCard, attentionCountsOf } from './use-attention-cards';
 
 (
@@ -52,6 +52,7 @@ const REVIEW: AttentionCard = {
   kind: 'review',
   review: 'lesson',
   id: 'l-1',
+  line: 'Lesson to review',
 };
 const FINISHED: AttentionCard = {
   key: 'finished:t1',
@@ -230,26 +231,77 @@ describe('AttentionGallery', () => {
     expect(counter()).toBe('1 of 4');
   });
 
-  it('lets only the card in view take focus, and brings a neighbour into view on a press', () => {
+  it('lets only the card in view take focus', () => {
     paint([QUESTION, APPROVAL]);
-    const bodies = [
-      ...document.body.querySelectorAll<HTMLElement>(
-        '[data-slot="attention-card-body"]',
-      ),
-    ];
 
-    expect(bodies.map((body) => body.hasAttribute('inert'))).toEqual([
-      false,
-      true,
-    ]);
-    const peek = document.body.querySelectorAll<HTMLElement>(
-      '[data-slot="attention-card-peek"]',
-    );
-    expect(peek).toHaveLength(1);
+    expect(
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[data-slot="attention-card-stack"]',
+        ),
+      ].map((stack) => stack.hasAttribute('inert')),
+    ).toEqual([false, true]);
+  });
 
-    act(() => peek[0]!.click());
+  it('opens on the card it was asked for, not the first', () => {
+    paint([QUESTION, APPROVAL, FINISHED], vi.fn(), false, true, undefined, {
+      startKey: APPROVAL.key,
+    });
 
     expect(current()).toBe(APPROVAL.key);
+    expect(counter()).toBe('2 of 3');
+  });
+
+  it('closes itself once the last card is dealt with, and stays open over a failed read', () => {
+    const onClose = vi.fn();
+    const onCleared = vi.fn();
+    paint([QUESTION], onClose, false, true, undefined, { onCleared });
+
+    paint([], onClose, false, true, undefined, {
+      onCleared,
+      error: 'daemon down',
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    paint([], onClose, false, true, undefined, { onCleared });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCleared).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes no press on a card’s buttons right as the card comes into view, so a second tap answers nothing unread', () => {
+    vi.useFakeTimers();
+    const answer = vi.fn();
+    paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
+      <div data-slot="transcript-card-footer">
+        <button type="button" data-testid={card.key} onClick={answer}>
+          Send answer
+        </button>
+      </div>
+    ));
+    const send = (card: AttentionCard): void =>
+      act(() =>
+        document.body
+          .querySelector<HTMLButtonElement>(`[data-testid="${card.key}"]`)!
+          .click(),
+      );
+
+    send(QUESTION);
+    expect(answer).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(ACTION_GUARD_MS);
+    });
+    send(QUESTION);
+    expect(answer).toHaveBeenCalledTimes(1);
+
+    press('attention-gallery-next');
+    send(APPROVAL);
+    expect(answer).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(ACTION_GUARD_MS);
+    });
+    send(APPROVAL);
+    expect(answer).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
   });
 
   it('never blocks a sideways finger swipe on the track or a card', () => {
@@ -352,250 +404,79 @@ describe('AttentionGallery', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('heads the gallery with the split by kind, each count with its icon, a failed card counted under a red tag of its own', () => {
+  it('numbers what needs you apart from what can wait, and names the kinds in the pager', () => {
     paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
-    const tags = [
-      ...document.body.querySelectorAll<HTMLElement>(
-        '[data-slot="attention-gallery-split"] [data-slot="tag"]',
-      ),
-    ];
-
-    expect(tags.map((tag) => [tag.dataset.group, tag.textContent])).toEqual([
-      ['questions', '1 question'],
-      ['approvals', '1 approval'],
-      ['failed', '1 failed'],
-      ['finished', '1 finished'],
-      ['reviews', '1 review'],
-    ]);
-    for (const tag of tags) {
-      expect(tag.querySelector('svg')).not.toBeNull();
-    }
-    const failed = tags.find((tag) => tag.dataset.group === 'failed')!;
-    expect(failed.className).toContain('bg-destructive-soft');
-    expect(failed.querySelector('span')!.className).toContain(
-      'text-destructive',
-    );
-    const reviews = tags.find((tag) => tag.dataset.group === 'reviews')!;
-    expect(reviews.querySelector('svg')!.getAttribute('class')).toContain(
-      'lucide-inbox',
-    );
-  });
-});
-
-describe('AttentionGallery header on a narrow screen', () => {
-  it('keeps every count on one line: the row never wraps, what cannot fit scrolls sideways', () => {
-    paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
-    const split = document.body.querySelector<HTMLElement>(
-      '[data-slot="attention-gallery-split"]',
+    const pager = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-pager"]',
     )!;
-    const classes = split.className.split(' ');
 
-    expect(classes.filter((name) => /(^|:)flex-wrap$/.test(name))).toEqual([]);
-    expect(classes).toContain('overflow-x-auto');
-    expect(classes).not.toContain('overflow-hidden');
-  });
-
-  const tags = (): HTMLElement[] => [
-    ...document.body.querySelectorAll<HTMLElement>(
-      '[data-slot="attention-gallery-split"] [data-slot="tag"]',
-    ),
-  ];
-  const none = {
-    total: 0,
-    questions: 0,
-    decisions: 0,
-    finished: 0,
-    approvals: 0,
-    failed: 0,
-    reviews: 0,
-    unsent: 0,
-    other: 0,
-  };
-
-  it('puts each number under its icon when several kinds wait, so seven three-digit counts stand side by side', () => {
-    paint([QUESTION], vi.fn(), true, true, undefined, {
-      counts: {
-        total: 6993,
-        questions: 999,
-        decisions: 999,
-        finished: 999,
-        approvals: 999,
-        failed: 999,
-        reviews: 999,
-        unsent: 0,
-        other: 999,
-      },
-    });
-
-    expect(tags()).toHaveLength(7);
-    for (const tag of tags()) {
-      expect(tag.textContent).toContain('999');
-      expect(tag.className).toContain('max-sm:flex-col');
-    }
-  });
-
-  it('drops the words, not a count, where the gallery is too narrow for them, and names each kind in its tooltip', () => {
-    const wordsOf = (kinds: Partial<typeof none>): string[] => {
-      paint([QUESTION], vi.fn(), false, true, undefined, {
-        counts: { ...none, ...kinds },
-      });
-      return tags().map(
-        (tag) => tag.querySelector('span:last-child')!.className,
-      );
-    };
-    const six = {
-      questions: 3,
-      decisions: 4,
-      failed: 3,
-      finished: 5,
-      reviews: 4,
-      other: 2,
-    };
-
-    expect(wordsOf(six)).toEqual(Array(6).fill('max-lg:sr-only'));
-    expect(tags().map((tag) => tag.title)).toContain('2 other');
-    expect(wordsOf({ ...six, approvals: 1, unsent: 1 })).toEqual(
-      Array(8).fill('max-xl:sr-only'),
+    expect(counter()).toBe('1 of 4 · 1 later');
+    expect(pager.title).toBe(
+      '1 question · 1 approval · 1 failed · 1 finished · 1 later: 1 review',
     );
-    expect(wordsOf({ other: 2 })).toEqual(['']);
-  });
-
-  it('leaves a lone kind on one line beside its word', () => {
-    paint([QUESTION], vi.fn(), true, true, undefined, {
-      counts: { ...none, total: 1, questions: 1 },
-    });
-
-    expect(tags()).toHaveLength(1);
-    expect(tags()[0]!.className).not.toContain('max-sm:flex-col');
+    for (let step = 0; step < 4; step += 1) {
+      press('attention-gallery-next');
+    }
+    expect(counter()).toBe('Later 1 of 1');
   });
 });
 
 describe('AttentionGallery across a width change', () => {
-  const CARDS = [QUESTION, APPROVAL, FAILED, REVIEW, FINISHED];
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** The geometry jsdom does not lay out: the track's width and each slide's place and width. */
-  function layOut(
-    slide: number,
-    stride: number,
-    viewport: number,
-  ): HTMLElement {
+  it('stays on the card in view, both ways, though the browser first moves the track', () => {
+    let observed: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(): void {
+          observed.push(this.callback);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          observed = observed.filter((each) => each !== this.callback);
+        }
+      },
+    );
+    let width = 400;
+    paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
     const track = document.querySelector<HTMLElement>(
       '[data-slot="attention-gallery-track"]',
     )!;
     Object.defineProperty(track, 'clientWidth', {
       configurable: true,
-      get: () => viewport,
+      get: () => width,
     });
     Object.defineProperty(track, 'scrollLeft', {
       configurable: true,
       writable: true,
-      value: track.scrollLeft,
+      value: 0,
     });
-    track.querySelectorAll<HTMLElement>('[data-card-key]').forEach((el, at) => {
-      Object.defineProperty(el, 'offsetLeft', {
-        configurable: true,
-        get: () => at * stride,
+    const relayout = (next: number, snapped: number): void => {
+      width = next;
+      act(() => {
+        track.scrollLeft = snapped;
+        track.dispatchEvent(new Event('scroll'));
+        observed.forEach((callback) => callback());
       });
-      Object.defineProperty(el, 'clientWidth', {
-        configurable: true,
-        get: () => slide,
-      });
-    });
-    return track;
-  }
-
-  /** The browser's own scroll: it snaps to a neighbour and reports the scroll. */
-  function snapped(track: HTMLElement, left: number): void {
-    act(() => {
-      track.scrollLeft = left;
-      track.dispatchEvent(new Event('scroll'));
-    });
-  }
-
-  function settle(track: HTMLElement): void {
-    act(() => {
-      track.dispatchEvent(new Event('scroll'));
-      vi.advanceTimersByTime(120);
-    });
-  }
-
-  function windowWidth(width: number): void {
-    Object.defineProperty(window, 'innerWidth', {
-      configurable: true,
-      writable: true,
-      value: width,
-    });
-    act(() => {
-      window.dispatchEvent(new Event('resize'));
-    });
-  }
-
-  it('keeps the card in view when the layout turns into the phone one, though the browser first snaps to a neighbour', () => {
-    vi.useFakeTimers();
-    paint(CARDS, vi.fn(), false);
-    let track = layOut(300, 320, 400);
+    };
     press('attention-gallery-next');
     press('attention-gallery-next');
     press('attention-gallery-next');
-    expect(current()).toBe(REVIEW.key);
-    expect(track.scrollLeft).toBe(910);
+    expect(track.scrollLeft).toBe(1200);
 
-    track = layOut(360, 380, 380);
-    snapped(track, 750);
-    paint(CARDS, vi.fn(), true);
-    expect(track.scrollLeft).toBe(1130);
-    settle(track);
-    expect(current()).toBe(REVIEW.key);
-    expect(counter()).toBe('4 of 5');
-  });
+    relayout(380, 750);
+    expect(track.scrollLeft).toBe(1140);
+    expect(current()).toBe(FINISHED.key);
 
-  it('keeps the card in view when the window changes width, both ways, though the browser first snaps to a neighbour', () => {
-    vi.useFakeTimers();
-    paint(CARDS, vi.fn(), false);
-    let track = layOut(300, 320, 400);
-    press('attention-gallery-next');
-    press('attention-gallery-next');
-    press('attention-gallery-next');
-    expect(track.scrollLeft).toBe(910);
-
-    track = layOut(360, 380, 380);
-    snapped(track, 750);
-    windowWidth(380);
-    expect(track.scrollLeft).toBe(1130);
-    settle(track);
-    expect(current()).toBe(REVIEW.key);
-    expect(counter()).toBe('4 of 5');
-
-    track = layOut(300, 320, 400);
-    snapped(track, 1230);
-    windowWidth(400);
-    expect(track.scrollLeft).toBe(910);
-    settle(track);
-    expect(current()).toBe(REVIEW.key);
-    expect(counter()).toBe('4 of 5');
+    relayout(400, 1230);
+    expect(track.scrollLeft).toBe(1200);
+    expect(current()).toBe(FINISHED.key);
+    expect(counter()).toBe('4 of 4 · 1 later');
+    vi.unstubAllGlobals();
   });
 });
 
 describe('AttentionGallery as one large card', () => {
-  it('puts the card under the header on a phone, with the position right under the card', () => {
-    paint([QUESTION, APPROVAL], vi.fn(), true);
-    const slide = document.body.querySelector<HTMLElement>(
-      '[data-slot="attention-card"]',
-    )!;
-    const column = document.body.querySelector<HTMLElement>(
-      '[data-slot="attention-gallery-column"]',
-    )!;
-
-    expect(slide.className).toContain('justify-start');
-    expect(slide.className).not.toContain('justify-center');
-    expect(column.className).toContain('flex-initial');
-    expect(column.className.split(' ')).not.toContain('flex-1');
-  });
-
   it('scrolls a long card inside its slide and keeps its actions on the slide', () => {
     paint([QUESTION, APPROVAL]);
     const body = document.body.querySelector<HTMLElement>(

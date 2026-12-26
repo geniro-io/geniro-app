@@ -35,7 +35,11 @@ function draw(
     root.render(
       <CardLayoutProvider value="gallery">
         <ThreadReportsContext.Provider value={reports}>
-          <AttentionCardBody card={card} onAnswer={() => undefined} />
+          <AttentionCardBody
+            card={card}
+            onAnswer={() => undefined}
+            onCloseItem={() => undefined}
+          />
         </ThreadReportsContext.Provider>
       </CardLayoutProvider>,
     ),

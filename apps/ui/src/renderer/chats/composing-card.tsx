@@ -11,6 +11,7 @@ import {
   ListPlus,
   PanelsTopLeft,
   Puzzle,
+  Reply,
   Settings2,
   Sparkles,
   Table2,
@@ -76,6 +77,7 @@ const KIND_META: Record<
     label: 'Proposed schedule',
   },
   'thread-start': { icon: ListPlus, noun: 'a new thread', label: 'New thread' },
+  'thread-answer': { icon: Reply, noun: 'an answer', label: 'Answer' },
   script: { icon: Braces, noun: 'a script', label: 'Script' },
   resource: {
     icon: Settings2,
@@ -262,6 +264,8 @@ function Skeleton({ kind }: { kind: GeniroCardKind }): React.JSX.Element {
           ))}
         </div>
       );
+    case 'thread-answer':
+      return <Bar className="h-3 w-2/3" />;
     case 'thread-start':
       return (
         <div className="flex flex-col gap-2">

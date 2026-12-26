@@ -1,10 +1,7 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { type Observable, Subject } from 'rxjs';
 
-import type {
-  CommandCenterChangedEvent,
-  CommandCenterContactEvent,
-} from '../command-center.types';
+import type { CommandCenterChangedEvent } from '../command-center.types';
 
 /** How long changes gather before one event names them all. */
 export const CHANGED_DEBOUNCE_MS = 500;
@@ -12,13 +9,12 @@ export const CHANGED_DEBOUNCE_MS = 500;
 /**
  * The command center's live events, for the single fan-out subscriber (the
  * gateway). Changes are gathered per reason for {@link CHANGED_DEBOUNCE_MS}
- * and published once, naming every run that moved; a contact is published at
- * once, since it is what lights the graph.
+ * and published once, naming every run that moved.
  */
 @Injectable()
 export class CommandCenterEventBus implements OnModuleDestroy {
   private readonly changes = new Subject<CommandCenterChangedEvent>();
-  private readonly contacts = new Subject<CommandCenterContactEvent>();
+  private readonly itemChanges = new Subject<void>();
   private readonly pending = new Map<
     CommandCenterChangedEvent['reason'],
     Set<string>
@@ -40,16 +36,17 @@ export class CommandCenterEventBus implements OnModuleDestroy {
     this.timer ??= setTimeout(() => this.flush(), CHANGED_DEBOUNCE_MS);
   }
 
-  publishContact(event: CommandCenterContactEvent): void {
-    this.contacts.next(event);
+  /** The user's list changed: subscribers read it again. */
+  publishItemsChanged(): void {
+    this.itemChanges.next();
+  }
+
+  allItemChanges(): Observable<void> {
+    return this.itemChanges.asObservable();
   }
 
   allChanges(): Observable<CommandCenterChangedEvent> {
     return this.changes.asObservable();
-  }
-
-  allContacts(): Observable<CommandCenterContactEvent> {
-    return this.contacts.asObservable();
   }
 
   onModuleDestroy(): void {

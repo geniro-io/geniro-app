@@ -1,5 +1,5 @@
 ---
-description: Chats page — thread UI memory, the thread inspector, browser pane and side panes, what looks redundant but is not, and what not to reintroduce (command center included)
+description: Chats page — thread UI memory, the thread inspector, browser pane and side panes, what looks redundant but is not, the manager on Chats, the Inbox and what not to reintroduce
 paths:
   - "apps/ui/src/renderer/chats/thread-ui-memory*"
   - "apps/ui/src/renderer/chats/panel-flags*"
@@ -19,7 +19,7 @@ paths:
   - "apps/ui/src/renderer/components/browser-occlusion*"
   - "apps/ui/src/renderer/components/color-rename-menu*"
 ---
-# Chats — layout, thread UI memory and the command center
+# Chats — layout, thread UI memory, the manager and the Inbox
 
 A line marked (user decision) is not reopened without asking the user.
 
@@ -56,36 +56,31 @@ A line marked (user decision) is not reopened without asking the user.
 
 - Centring the landing view on the window; always-visible controls for an absent axis; the run's folder in the composer (it belongs in the header).
 - A list of finished threads above the manager chat's composer: they are the Inbox's.
-- A timeline strip on the chat screen, on a command center card or inside `subagent-block.tsx`. The command center's timeline is one page-level panel with no filters.
-- A second view of the command center's threads (cards, board, a switch): the page is always the graph.
-- Endless canvas motion (looping borders, glows, flowing wires): it kept the GPU busy while threads worked. Only the app's `Spinner` loops.
+- A timeline strip on the chat screen or inside `subagent-block.tsx`.
+- A Command center page: its map, its feed of every thread, its thread windows (user decision 2026-12-26).
+- A second list of the Inbox's cards, a Later pile, a stack that shrinks or pins itself while the list scrolls, an answer sent straight from the list.
 
-## Command center: threads
+## The manager on Chats
 
-- Every in-page way to a thread goes through `CommandCenter`'s `showThread`; from the manager's window through `showThreadFromWindow`. The one exception (user decision): the graph corner's working-threads tile only points at its thread (`pointAtThread`: filter, pan, flash) and opens a card on a phone alone, with no other way to open one. Only Go to thread, Open in Chats and the off-board toast leave the page. A thread is open in one place only.
-- A thread opened on the graph turns its node into one card in its own place, any number at once; the card's chat is `Chats` with `hosted`, behind `memo`. On a phone it fills the pane, one at a time. A thread window (`thread-window.tsx`) is a desktop surface only; Escape closes the windows front first.
-- Bands come from `attentionOf` over `threadStateOf` (`ATTENTION_ORDER`): a question is caramel, never blocked; only a failure is crimson. A running thread never moves its card. An order, a pin or a block place the user set by dragging is kept per device until Reset layout.
-- Archiving always asks first and offers Undo, through the one `ThreadArchiveContext`; one archive control per card. Undo puts the thread back in its pin slot (`unarchiveChat`'s `pinnedPosition`) and on its place on the map, which this device keeps while Undo is offered, whatever another archive does meanwhile until its own notice replaces it; every other way out of the archive returns it unpinned.
-- The manager's window stays mounted while closed. Its button counts unresolved Settings notices; there is no header counter.
-- On a phone that window covers the page's `NoticeHost`, so while it is open it draws the notices itself (`CoveringNoticeHost`), at the top, clear of its composer. A new surface that covers the page and raises notices does the same.
-- An answer popover holds the thread's cards through the gallery's own `RequestCard`, never a window.
+- There is no Command center page (user decision 2026-12-26): no map, no feed of every thread, no thread windows. `#/command-center` and a search hit in the manager's chat open the Manager row on Chats.
+- The manager's chat is `Chats` with `hosted`, drawn through `ManagerPane` into the slot of the main `Chats`, never opened as one of its runs: the daemon lists it in no chat list, so the queue's own check would take it for a deleted thread and erase the queue. It stays mounted, hidden, once opened, and mounts at once when a stored queue waits, since its queue goes out only while it is there. It is never mounted before the board names a manager: opening it would make one.
+- While the manager is open the thread under it is not open: not read, not notified as watched.
+- The Manager row is always there, first, whatever the filter; it is neither moved nor archived and takes no part in ⇧⌘J. It is marked only by a question of the manager's own (`managerAwaiting`), never by a thread's question relayed into its chat, which is counted at its thread.
+- A thread link in the manager's chat, a card or the working-threads tile opens the thread in Chats. There is no second way into a thread.
+- The header's project list opens a project's newest chat not archived, as an ordinary thread, else the setup of a first one. A project chat's own header has the same list, where All projects opens the manager.
+- Archiving from a card asks first and offers Undo, through the one `ThreadArchiveContext`, which wraps the gallery and the manager's chat alone: around all of Chats it would add Archive to other threads' cards in ordinary transcripts. Undo puts the thread back in its pin slot (`unarchiveChat`'s `pinnedPosition`).
 
-## Command center: the graph
+## The Inbox
 
-- React Flow laid out by `graph-layout.ts`: the manager on top, one block per project, one wire per block. A project's colour is only a dot, never a frame or a stripe; there is no legend of project colours. Blocks are never React Flow parent nodes: pins, wires and slots are absolute flow coordinates.
-- Opening or resizing a card never moves the manager, its own block or any block before it; a pinned block moves only the blocks it would overlap. Each node reports its drawn height (`useReportHeight`), so a card never cuts its head.
-- An open card is drawn by `thread-card-layer.tsx`, a sibling of `<ReactFlow>` and never inside a node or the transformed viewport, which would capture fixed overlays. It scales by CSS `zoom`: overlays undo it with `counterZoomStyle`, and scroll arithmetic divides rect differences by `cssZoomOf`.
-- Layers are `command-center/layers.ts`: wires under blocks and cards, cards over the corner controls, the manager's window over cards, thread windows on top.
-- Every drag or resize runs through `components/use-pointer-gesture.ts`, which ends it on a release the window never saw.
-- A wheel gesture is latched to what it started on (`wheel-latch.ts`). The canvas pans without bounds. The view refits on a width change only until the user pans or zooms.
-- A phone never drags nodes and draws no wires; its flow pane yields vertical panning through the unlayered `.cc-touch-scroll` (a Tailwind utility cannot beat xyflow's own).
-- Nodes need `onNodeClick`, or React Flow sets `pointer-events: none` on them.
-- While the page is hidden `GraphView` keeps the last real size, so nothing re-reads on return; on a phone the graph is held while the manager's window covers it. Board announces are gathered (`BOARD_CHANGES_GATHER_MS`), and unchanged cards keep their objects.
-
-## Command center: the Inbox
-
-- A gallery of one card at a time (`attention-gallery.tsx`), never a sidebar list, a swipe deck, a Later pile or an Undo. No `touch-action` on the track or a card: it kills the tablet swipe. Moving never changes a card.
-- Cards come from `use-attention-cards.ts` over sources the page already reads, questions and approvals first, and are drawn by the manager chat's own components. Kinds, icons and hues come from the one map `attention-kinds.ts`; its button counts every card.
+- **One reading** (`InboxHost`, in the shell): `use-attention-cards.ts` over the board, the open requests, the reviews, the notices and the user's items, held in `InboxStore`. The stack, the rows' words, Waiting, Chats, the title bar, a phone's thread header and the Dock all show its `needsYou`; never count again beside it. Cards are counted, not threads. While a source is unread or failed the number is not shown, never 0.
+- `needsYou` holds questions, approvals, replies not sent, decisions, failures, the user's items and finished threads nobody opened. Reviews and notices are `later`, and so is a finished thread the daemon holds no mark of (`isUnmarked`: it finished before the marks were kept, or was stopped after its outcome): nothing says it is unread, so it stays a card, in no number, until it is read or dismissed. Opening a finished thread takes it out, on every device; a decision and a failure stay until dealt with. A thread that only replied stands under New replies with a dot and in no number.
+- **The stack** (`inbox-stack.tsx`) is the first item inside the list's own scroller (user decision). It gets no handler that answers anything: a press only opens a card, with the pressed option marked when no answer was begun. The two-line card of the All filter is one line under Waiting and Working.
+- Its height depends only on whether there are none, one or more cards, never on scrolling (user decision). When it changes: at the top of a resting list it moves once; scrolled past, it changes at once and the rows in sight stay; otherwise it waits (`use-stack-motion.ts`). Rows move by `transform` after one layout, never by an animated height. A list still rolling is stopped first, or Safari loses the scroll correction. The end of a touch is heard on the element it began on, which may have left the list meanwhile.
+- The cards button in the list's header hides the stack on this device alone and then carries the number.
+- **The open card** (`attention-gallery.tsx`) is one card at a time over the page; the next lies under it. The track's snap points are empty marks, never the sticky cards, or Safari returns to the first card after any layout. No `touch-action` on the track or a card: it kills the tablet swipe. Action buttons ignore presses for the first 300 ms after a card comes up.
+- Whatever leaves a card for another page closes the Inbox, which stands over every page: a thread, Memory, Knowledge, a link in a card's words, a notification.
+- Cards are drawn by the manager chat's own components. Kinds, icons and hues come from the one map `attention-kinds.ts`.
 - Needs decision is read from `needsYou`, never inferred from text. Action order is one everywhere (`inboxActionsOf`); on a phone secondary presses wait in ⋯ and every press is 44px tall.
 - A Reply that did not go out is held on this device and survives a reload (`unsent-replies.ts`: reason, id, text, pictures within a size budget). While one is listed or on its way, the thread's box reads and writes that record alone, words and pictures together; the stored draft holds only what was never sent, and takes the words back on Dismiss. One cut off mid-send by a reload reads as not confirmed and goes again under its id. Whatever storage has no room for is named in the card, and no listed reply is ever evicted. Its thread is listed as Not sent (`unsent-reply`) while no finished or failed card holds it, until the Reply lands or Dismiss, which forgets the reason alone; emptying the field never removes the card.
 - Each tab writes only its own records (`tab-records.ts`), so two tabs never overwrite each other's; another's record goes only while it still holds a version sent or dismissed here (same message id, words and pictures, or what was reworded from it), or with its thread, so an unsent edit made elsewhere stays. A thread deleted unheard is forgotten (Reply and draft) once a load or reconnect reads it as gone; an archived or unreadable one is kept.
+- What was typed or queued in a thread's card on the old map is moved into that thread's own draft and queue once, before Chats mounts (`retire-thread-cards.ts`).

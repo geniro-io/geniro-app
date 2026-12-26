@@ -76,16 +76,23 @@ function waiting(memoryAt: string): WaitingItemsStore {
   } as unknown as WaitingItemsStore;
 }
 
+/** Every board thread unread unless `over.unseen` says otherwise. */
 function sources(over: Partial<AttentionSources> = {}): AttentionSources {
+  const boardCards = over.boardCards === undefined ? [] : over.boardCards;
   return {
     requests: [],
     requestsLoaded: true,
-    boardCards: [],
+    boardCards,
+    items: [],
     waiting: null,
     notices: noticeStore([]),
     noticesRead: true,
     doneDismissals: doneDismissals(),
     ...over,
+    unseen:
+      over.unseen === undefined
+        ? new Set((boardCards ?? []).map((card) => card.run.id))
+        : over.unseen,
   };
 }
 
@@ -93,8 +100,9 @@ const kinds = (s: AttentionSources): string[] =>
   attentionCardsOf(s).map((card) => card.kind);
 
 describe('attentionSourcesAnswered', () => {
-  it('holds until the requests, the board, the notices and every waiting list answered', () => {
+  it('holds until the requests, the board, the own items, the notices and every waiting list answered', () => {
     expect(attentionSourcesAnswered(sources())).toBe(true);
+    expect(attentionSourcesAnswered(sources({ items: null }))).toBe(false);
     expect(attentionSourcesAnswered(sources({ requestsLoaded: false }))).toBe(
       false,
     );
@@ -102,6 +110,7 @@ describe('attentionSourcesAnswered', () => {
     expect(attentionSourcesAnswered(sources({ noticesRead: false }))).toBe(
       false,
     );
+    expect(attentionSourcesAnswered(sources({ unseen: null }))).toBe(false);
     expect(
       attentionSourcesAnswered(
         sources({
@@ -173,6 +182,7 @@ describe('attentionReadFailure', () => {
     requestsError: null,
     boardCards: [],
     boardError: null,
+    itemsFailed: false,
     waiting: null,
     noticesFailed: false,
   };
@@ -223,6 +233,47 @@ describe('attentionCardsOf', () => {
       'review',
       'notice',
     ]);
+  });
+
+  it('keeps a finish with no mark for later, out of the number, until it is read or dismissed', () => {
+    const board = {
+      boardCards: [
+        boardCard('old', {
+          column: 'done',
+          finishKey: 'old-finish',
+          lastActivityAt: '2026-09-01T10:00:00.000Z',
+        }),
+        boardCard('new', { column: 'done' }),
+        boardCard('quiet'),
+      ],
+      waiting: waiting('2026-08-01T08:00:00.000Z'),
+      unseen: new Set(['new']),
+      unmarked: new Set(['old', 'quiet']),
+    };
+    const keysAndCounts = (over: Partial<AttentionSources>) => {
+      const cards = attentionCardsOf(sources({ ...board, ...over }));
+      const { needsYou, later, finished } = attentionCountsOf(cards);
+      return [cards.map((card) => card.key), { needsYou, later, finished }];
+    };
+    const split = attentionSplitText(
+      attentionCountsOf(attentionCardsOf(sources(board))),
+    );
+    expect(split).toBe('1 finished · 2 later: 1 finished, 1 review');
+
+    expect(keysAndCounts({})).toEqual([
+      ['finished:new', 'finished:old', 'review:memory:m1'],
+      { needsYou: 1, later: 2, finished: 1 },
+    ]);
+    const without = [
+      ['finished:new', 'review:memory:m1'],
+      { needsYou: 1, later: 1, finished: 1 },
+    ];
+    expect(keysAndCounts({ unmarked: new Set(['quiet']) })).toEqual(without);
+    expect(
+      keysAndCounts({
+        doneDismissals: doneDismissals(new Map([['old', 'old-finish']])),
+      }),
+    ).toEqual(without);
   });
 
   it('leaves out a finished thread whose finish was dismissed, and shows a new finish again', () => {
@@ -397,13 +448,38 @@ describe('an answer refused because its question had closed', () => {
       ['request:old:q-old', 'unsent'],
     ]);
     const counts = attentionCountsOf(cards);
-    expect([counts.total, counts.questions, counts.unsent]).toEqual([2, 1, 1]);
+    expect([counts.needsYou, counts.questions, counts.unsent]).toEqual([
+      2, 1, 1,
+    ]);
     expect(attentionSplitText(counts)).toBe('1 question · 1 not sent');
   });
 });
 
+describe('a thread that finished', () => {
+  const boardCards = [
+    boardCard('plain', { column: 'done' }),
+    boardCard('asked', {
+      column: 'done',
+      outcome: { summary: 'Shipped.', needsYou: 'Merge it.' },
+    }),
+    boardCard('broken', { status: 'failed' }),
+  ];
+
+  it('stands in the Inbox only until it is opened, while its decision and a failure stand either way', () => {
+    expect(kinds(sources({ boardCards, unseen: new Set(['plain']) }))).toEqual([
+      'decision',
+      'failed',
+      'finished',
+    ]);
+    expect(kinds(sources({ boardCards, unseen: new Set() }))).toEqual([
+      'decision',
+      'failed',
+    ]);
+  });
+});
+
 describe('attentionCountsOf', () => {
-  it('splits the total into questions, approvals, failed, finished, reviews and other, failed apart from other and reviews apart from approvals', () => {
+  it('counts what stands until the user deals with it apart from reviews and notices, which can wait', () => {
     const counts = attentionCountsOf(
       attentionCardsOf(
         sources({
@@ -419,18 +495,20 @@ describe('attentionCountsOf', () => {
     );
 
     expect(counts).toEqual({
-      total: 6,
+      needsYou: 4,
+      later: 2,
       questions: 1,
       decisions: 0,
       finished: 1,
       approvals: 1,
       unsent: 0,
       failed: 1,
+      yours: 0,
       reviews: 1,
       other: 1,
     });
     expect(attentionSplitText(counts)).toBe(
-      '1 question · 1 approval · 1 failed · 1 finished · 1 review · 1 other',
+      '1 question · 1 approval · 1 failed · 1 finished · 2 later: 1 review, 1 other',
     );
   });
 });

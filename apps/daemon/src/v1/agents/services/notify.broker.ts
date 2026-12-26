@@ -9,6 +9,7 @@ import type { Subscription } from 'rxjs';
 
 import type { ItemKind } from '../../runs/runs.types';
 import type {
+  AskAction,
   HostNotifyOutcome,
   HostRowWire,
   ItemWire,
@@ -19,6 +20,7 @@ import type {
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
+import { speaksForUser } from '../utils/host-command-center';
 import { asRecord } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
 import { persistItemAndEmit } from '../utils/persist-item';
@@ -157,6 +159,7 @@ export class NotifyBroker
     caller: string,
     message: string,
     origin?: RowOrigin,
+    action: AskAction | null = null,
   ): Promise<HostNotifyOutcome> {
     return this.deliver(
       runId,
@@ -165,7 +168,7 @@ export class NotifyBroker
       'raise a flag for the user',
       (sink) =>
         this.writes.run(runId, () =>
-          this.raiseNow(runId, memberId, caller, message, sink, origin),
+          this.raiseNow(runId, memberId, caller, message, action, sink, origin),
         ),
     );
   }
@@ -220,7 +223,7 @@ export class NotifyBroker
             payload,
           },
         );
-        await this.stand(runId, message, item);
+        await this.stand(runId, message, null, item);
         return item.seq;
       });
     } catch (err) {
@@ -251,7 +254,8 @@ export class NotifyBroker
         for (const message of await this.messages.listByIds(messageIds, em)) {
           const sender = await this.runDao.getById(message.fromRunId, em);
           if (
-            sender?.commandCenter === true &&
+            sender !== null &&
+            speaksForUser(sender) &&
             message.createdAt.getTime() >= raisedAt
           ) {
             return true;
@@ -307,6 +311,7 @@ export class NotifyBroker
     memberId: string,
     caller: string,
     message: string,
+    action: AskAction | null,
     sink: NotifySink,
     origin: RowOrigin | undefined,
   ): Promise<HostNotifyOutcome> {
@@ -322,7 +327,7 @@ export class NotifyBroker
       await this.runDao.userFlagOf(runId, this.em.fork()).catch(() => null),
     );
     const item = await sink.persistItem(memberId, 'user_flag', null, payload);
-    await this.stand(runId, message, item);
+    await this.stand(runId, message, action, item);
     if (replaced !== null) {
       this.tellLowered({ runId, seq: replaced.seq, by: 'replaced' });
     }
@@ -332,6 +337,7 @@ export class NotifyBroker
   private async stand(
     runId: string,
     message: string,
+    action: AskAction | null,
     item: ItemWire,
   ): Promise<void> {
     const flag: UserFlag = {
@@ -339,6 +345,7 @@ export class NotifyBroker
       seq: item.seq,
       at: item.createdAt,
       memberId: item.memberId,
+      action,
     };
     try {
       await this.runDao.updateWithoutActivity(

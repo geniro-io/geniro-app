@@ -141,11 +141,15 @@ export function outcomeClosedBy(
   return after?.reply ?? after?.laterTurn ?? null;
 }
 
+/** The finish a board card is put away by: its failure while it stands failed, else the finish it names. */
 export function boardFinishKey(
   run: RunWire,
   column: CommandCenterColumn,
   after: AfterOutcome | null | undefined,
 ): string | null {
+  if (run.status === 'failed') {
+    return failureKeyHash(run);
+  }
   return finishStands(run, column)
     ? finishKeyHash(run, outcomeClosedBy(after))
     : null;

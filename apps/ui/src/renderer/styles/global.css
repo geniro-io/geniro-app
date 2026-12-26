@@ -1212,22 +1212,7 @@
   scroll-padding-bottom: var(--keyboard-actions-room, 0px);
 }
 
-/* The command center's graph: a node's entrance and a shown card's flash, each played once. */
-@keyframes cc-node-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.cc-node-in {
-  animation: cc-node-in 320ms ease-out both;
-}
-
+/* The flash of a card just shown, played once. */
 @keyframes cc-flash {
   0%,
   100% {
@@ -1256,7 +1241,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cc-node-in,
   .cc-flash {
     animation: none;
   }

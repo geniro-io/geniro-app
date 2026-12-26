@@ -56,7 +56,6 @@ describe('NavRail', () => {
       buttons(el).map((button) => button.getAttribute('aria-label')),
     ).toEqual([
       'Chats',
-      'Command center',
       'Teams',
       'Tasks',
       'Scheduled',
@@ -93,10 +92,17 @@ describe('NavRail', () => {
     ).toBeNull();
   });
 
+  it('marks what waits in Settings with a dot, leaving the one figure to what needs you', () => {
+    const el = rail('chats', { counts: { settings: 2 } });
+    const settings = byName(el, 'Settings, 2 waiting');
+
+    expect(settings.querySelector('[data-slot="nav-dot"]')).not.toBeNull();
+    expect(settings.querySelector('[data-slot="nav-count"]')).toBeNull();
+  });
+
   it('reaches every view but More, each through its own destination', () => {
     const LABELS: Record<Exclude<AppView, 'more'>, string> = {
       chats: 'Chats',
-      'command-center': 'Command center',
       teams: 'Teams',
       tasks: 'Tasks',
       scheduled: 'Scheduled',

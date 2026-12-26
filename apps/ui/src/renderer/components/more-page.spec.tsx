@@ -65,7 +65,7 @@ describe('MorePage', () => {
     ]);
   });
 
-  it('announces a row’s count and what it is made of, and draws the count on that row', () => {
+  it('announces a row’s count and what it is made of, and draws the count on that row, a dot on Settings', () => {
     const el = render({
       counts: { projects: 2, settings: 4 },
       details: { settings: '1 account needs sign-in' },
@@ -82,8 +82,7 @@ describe('MorePage', () => {
     expect(
       projects?.querySelector('[data-slot="nav-count"]')?.textContent,
     ).toBe('2');
-    expect(
-      settings?.querySelector('[data-slot="nav-count"]')?.textContent,
-    ).toBe('4');
+    expect(settings?.querySelector('[data-slot="nav-dot"]')).not.toBeNull();
+    expect(settings?.querySelector('[data-slot="nav-count"]')).toBeNull();
   });
 });

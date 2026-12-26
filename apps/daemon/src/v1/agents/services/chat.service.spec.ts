@@ -4738,6 +4738,48 @@ describe('ChatService', () => {
       await settle(cursor);
     });
 
+    it('records on the verdict that the manager passed it on, with the words of the user', async () => {
+      const { service, cursor, userQuestions, approvals, itemDao } = setup();
+      const run = await service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await service.sendMessage(run.id, 'hello');
+      void userQuestions.ask(
+        run.id,
+        SINGLE_AGENT_NODE,
+        [{ question: 'Which database?', options: [{ label: 'Postgres' }] }],
+        null,
+      );
+      await drain();
+      const { requestId } = approvals.listByRun(run.id)[0]!;
+
+      approvals.resolve(
+        run.id,
+        requestId,
+        true,
+        'Postgres',
+        undefined,
+        'manager',
+        'take postgres',
+      );
+      await drain();
+
+      expect(
+        JSON.parse(
+          itemDao.items.find((item) => item.kind === 'approval_verdict')!
+            .payload,
+        ),
+      ).toEqual({
+        id: requestId,
+        allow: true,
+        answer: 'Postgres',
+        via: 'manager',
+        userWords: 'take postgres',
+      });
+      await settle(cursor);
+    });
+
     it('keeps an unanswered card standing when the turn completes, and sends its answer as the next message', async () => {
       const { service, cursor, userQuestions, approvals, itemDao, runDao } =
         setup();
@@ -24443,7 +24485,10 @@ describe('ChatService — the command center manager', () => {
     cancelFor: vi.fn(async () => undefined),
   } as unknown as ThreadInboxService;
 
-  it('approves tell_threads in a command-center chat, in an ask chat, with no card', async () => {
+  it.each([
+    ['the command-center chat', { commandCenter: true }],
+    ["a project's own chat", { editsProjectId: 'web' }],
+  ])('approves tell_threads in %s in ask, with no card', async (_, own) => {
     const { service, claude, itemDao, approvals } = setup({
       threadInbox: inbox,
     });
@@ -24451,7 +24496,7 @@ describe('ChatService — the command center manager', () => {
       agentKind: 'claude',
       cwd: dir,
       approval: 'ask',
-      commandCenter: true,
+      ...own,
     });
     await service.sendMessage(run.id, 'hi');
 

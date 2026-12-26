@@ -4834,7 +4834,7 @@ export interface CloseRunGoalDto {
      */
     evidence: string;
     /**
-     * Needed for achieved on a goal only the user confirms: what was on the screen. Anything else there now is refused
+     * Sent with achieved from a screen where only the user confirms the goal, and needed while that is so: anything else there now is refused
      * @type {CloseRunGoalDtoGoalSeen}
      * @memberof CloseRunGoalDto
      */
@@ -4867,12 +4867,20 @@ export interface CloseRunGoalDtoGoalSeen {
      */
     text: string;
     /**
+     * The `check.kind` it was confirmed by
+     * @type {GoalCheckKind}
+     * @memberof CloseRunGoalDtoGoalSeen
+     */
+    kind: GoalCheckKind;
+    /**
      * 
      * @type {string}
      * @memberof CloseRunGoalDtoGoalSeen
      */
     shown: string | null;
 }
+
+
 /**
  * 
  * @export

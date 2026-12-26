@@ -7471,6 +7471,7 @@ export type RunGoalCheckOutput = z.infer<typeof RunGoalCheckOutputSchema>;
 export const GoalSeenSchema = z
   .object({
     text: z.string().describe('The goal in its own words'),
+    kind: GoalCheckKindSchema.describe('The `check.kind` it was confirmed by'),
     shown: z
       .string()
       .nullable()
@@ -7491,7 +7492,7 @@ export const RunGoalCloseSchema = z.object({
       'holds a control or format character',
     ),
   seen: GoalSeenSchema.optional().describe(
-    'Needed for achieved on a goal only the user confirms: what was on the screen. Anything else there now is refused',
+    'Sent with achieved from a screen where only the user confirms the goal, and needed while that is so: anything else there now is refused',
   ),
 });
 export type RunGoalClose = z.infer<typeof RunGoalCloseSchema>;

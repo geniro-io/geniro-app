@@ -140,7 +140,11 @@ const goalRow = cva(
 );
 
 function seenOf({ text, check }: RunGoal): CloseRunGoalDtoGoalSeen {
-  return { text, shown: check?.shown?.id ?? null };
+  return {
+    text,
+    kind: check?.kind ?? GoalCheckKind.Command,
+    shown: check?.shown?.id ?? null,
+  };
 }
 
 /** The evidence of a goal the user confirmed with nothing put before them. */

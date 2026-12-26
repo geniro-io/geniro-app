@@ -479,10 +479,8 @@ export class GoalsService implements OnModuleInit {
       if (
         actor.kind === 'user' &&
         status === 'achieved' &&
-        check !== undefined &&
-        userDecides(check) &&
-        (seen?.text !== goal.text ||
-          seen.shown !== (readShown(check.shown)?.id ?? null))
+        (seen !== null || userDecides(check)) &&
+        !isAsSeen(goal, check, seen)
       ) {
         return refuse(
           'GOAL_SHOWN_CHANGED',
@@ -1597,6 +1595,21 @@ function settle(
       goal.unprovenAtTurnEnd = null;
     }
   }
+}
+
+/** Whether a goal and its check are still what the user's screen showed. */
+function isAsSeen(
+  goal: Goal,
+  check: GoalCheck | undefined,
+  seen: GoalSeen | null,
+): boolean {
+  return (
+    check !== undefined &&
+    seen !== null &&
+    seen.text === goal.text &&
+    seen.kind === checkKind(check) &&
+    seen.shown === (readShown(check.shown)?.id ?? null)
+  );
 }
 
 /** End a check that is out: whatever its command answers is no result of this goal. */

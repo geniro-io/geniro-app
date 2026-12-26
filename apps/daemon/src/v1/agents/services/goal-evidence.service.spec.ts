@@ -27,6 +27,7 @@ import {
   type GoalCheckDraft,
   type GoalCheckKind,
   type GoalShown,
+  type RunGoalCheckInput,
   SINGLE_AGENT_NODE,
 } from '../chat.types';
 import { GoalsController } from '../controllers/goals.controller';
@@ -87,12 +88,23 @@ describe('a goal only the user confirms', () => {
   const press = (
     shown: string | null | undefined,
     goalText = 'The screen is right',
+    kind?: GoalCheckKind,
   ) =>
-    routes.close(RUN, 'g1', {
-      status: 'achieved',
-      evidence: 'The new screen',
-      ...(shown === undefined ? {} : { seen: { text: goalText, shown } }),
-    });
+    db.goal(RUN, 'g1').then(({ check }) =>
+      routes.close(RUN, 'g1', {
+        status: 'achieved',
+        evidence: 'The new screen',
+        ...(shown === undefined
+          ? {}
+          : {
+              seen: {
+                text: goalText,
+                kind: kind ?? check?.kind ?? 'command',
+                shown,
+              },
+            }),
+      }),
+    );
   const shown = async (): Promise<GoalShown> => {
     const found = (await db.goal(RUN, 'g1')).check?.shown;
     if (found === undefined) {
@@ -290,6 +302,24 @@ describe('a goal only the user confirms', () => {
 
       await press(id, text);
       expect((await db.goal(RUN, 'g1')).status).toBe('achieved');
+    },
+  );
+
+  it.each<[string, RunGoalCheckInput | null]>([
+    ['a picture', { kind: 'picture' }],
+    ['a page', { kind: 'page' }],
+    ['a command', { command: 'true' }],
+    ['nothing', null],
+  ])(
+    'a press on the user’s own decision proves no goal that is by %s since',
+    async (_name, check) => {
+      await addGoal('person');
+      await routes.edit(RUN, 'g1', { check });
+
+      await expect(
+        press(null, 'The screen is right', 'person'),
+      ).rejects.toMatchObject({ errorCode: 'GOAL_SHOWN_CHANGED' });
+      expect((await db.goal(RUN, 'g1')).status).toBe('open');
     },
   );
 

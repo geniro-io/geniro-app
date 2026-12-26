@@ -755,12 +755,14 @@ describe('a check the user decides', () => {
     expect(
       await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', {
         text: 'The screen is right',
+        kind: 'picture',
         shown: 'first',
       }),
     ).toMatchObject({ status: 'refused', code: 'GOAL_SHOWN_CHANGED' });
     ok(
       await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', {
         text: 'The screen is right',
+        kind: 'picture',
         shown: 'second',
       }),
     );

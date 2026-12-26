@@ -753,7 +753,7 @@ describe('GoalsList — goals only the user confirms', () => {
       'g1',
       'achieved',
       'The new settings page',
-      { text: 'the export saves a csv', shown: 'second' },
+      { text: 'the export saves a csv', kind: 'picture', shown: 'second' },
     );
   });
 
@@ -882,6 +882,7 @@ describe('GoalsList — goals only the user confirms', () => {
     );
     expect(hand.close).toHaveBeenCalledWith('g1', 'achieved', 'looks right', {
       text: 'the export saves a csv',
+      kind: 'picture',
       shown: 'first',
     });
   });
@@ -899,7 +900,7 @@ describe('GoalsList — goals only the user confirms', () => {
       'g1',
       'achieved',
       'Confirmed in the app.',
-      { text: 'the export saves a csv', shown: null },
+      { text: 'the export saves a csv', kind: 'person', shown: null },
     );
   });
 

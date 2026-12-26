@@ -386,13 +386,9 @@ const SLIDE_SHOTS = [
   ),
   slide(
     'command-center',
-    DESK,
-    [
-      { go: '#/command-center' },
-      { waitText: 'Needs your approval' },
-      { pause: 1500 },
-    ],
-    [slot('manager-slot')],
+    FULL_WIDTH_PANEL,
+    [{ go: '#/chats' }, { waitText: 'Manager' }, { pause: 1500 }],
+    [slot('chat-list')],
     0,
     { height: 414 },
   ),

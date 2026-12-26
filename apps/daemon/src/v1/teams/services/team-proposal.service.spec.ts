@@ -45,6 +45,7 @@ import type { ProjectInstructionChangeDao } from '../../projects/dao/project-ins
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { knownCliProfiles } from '../__tests__/known-cli-profiles';
+import { keepInProject, keptChanges } from '../__tests__/based-teams';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamChangeLogDao } from '../dao/team-change-log.dao';
 import type {
@@ -67,7 +68,6 @@ import type { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import type { TeamExecutorService } from './team-executor.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamProposalService } from './team-proposal.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -262,7 +262,6 @@ describe('TeamProposalService', () => {
   let applyRows: Map<string, string[]>;
   let markRows: Map<string, string[]>;
   let logged: TeamChangeLogRecord[];
-  let overlayStore: TeamOverlayStoreService;
   let service: TeamProposalService;
   let build: (
     teamCards?: ReturnType<typeof fakeChats>,
@@ -292,19 +291,15 @@ describe('TeamProposalService', () => {
     applyRows = new Map();
     markRows = new Map();
     logged = [];
-    overlayStore = new TeamOverlayStoreService({ teamsDir: dir });
     const overlays = new TeamOverlayService(
-      overlayStore,
       store,
       {
-        getById: async (id: string) =>
-          id === 'p1'
-            ? { id, name: 'Geniro', teamSlug: 'team' }
-            : id === 'p2'
-              ? { id, name: 'Manifest', teamSlug: 'other-team' }
-              : null,
+        getById: async (id: string) => {
+          const row = projectRows.get(id);
+          return row === undefined ? null : { ...row };
+        },
       } as unknown as ProjectDao,
-      { fork: () => ({}) } as never,
+      { fork: () => ({ flush: async () => undefined }) } as never,
     );
     projectRows = new Map([
       [
@@ -394,7 +389,7 @@ describe('TeamProposalService', () => {
           { fork: () => ({}) } as unknown as EntityManager,
           changeLog,
           { getById: () => Promise.resolve(null) } as unknown as ProjectDao,
-          overlayStore,
+          overlays,
         ),
         teamCards as unknown as TeamCardsService | undefined,
         chatTeams as unknown as ChatTeamService | undefined,
@@ -599,7 +594,7 @@ describe('TeamProposalService', () => {
 
   it('backs up then saves a replacement; reports changed without a backup when the file moved', async () => {
     await store.create(TEAM, 'team');
-    const before = await readFile(store.locate('team').path, 'utf8');
+    const before = (await store.whole('team'))!.source;
     const replacement = await proposed({ team: FASTER, replaces: 'team' });
     expect(replacement).toMatchObject({
       mode: 'replace',
@@ -720,7 +715,7 @@ describe('TeamProposalService', () => {
         const spoofed = withMember(TEAM, 'coder', { configDir });
         const edits = [{ path: 'members/coder/configDir', value: configDir }];
         await store.create(TEAM, 'team');
-        await overlayStore.save('team', 'p1', {});
+        await keepInProject(store, 'team', 'p1', {});
 
         for (const refused of [
           await service.prepare({ team: spoofed }),
@@ -1236,7 +1231,7 @@ describe('TeamProposalService', () => {
           overlay: { projectId: 'p1', projectName: 'Geniro' },
         },
       });
-      await expect(overlayStore.get('team', 'p1')).resolves.toBeNull();
+      await expect(keptChanges(store, 'team', 'p1')).resolves.toBeNull();
       expect((await store.get('team')).team).toEqual(TEAM);
 
       approvals.resolve('run-1', standingCard('run-1'), true);
@@ -1244,7 +1239,7 @@ describe('TeamProposalService', () => {
 
       expect(verdict).toMatchObject({ kind: 'saved', slug: 'team' });
       expect((await store.get('team')).team).toEqual(FASTER);
-      expect((await overlayStore.get('team', 'p1'))?.overlay).toEqual(
+      expect((await keptChanges(store, 'team', 'p1'))?.overlay).toMatchObject(
         CODER_AUTO,
       );
     });
@@ -1320,12 +1315,12 @@ describe('TeamProposalService', () => {
           },
         },
       });
-      await expect(overlayStore.get('team', 'p1')).resolves.toBeNull();
+      await expect(keptChanges(store, 'team', 'p1')).resolves.toBeNull();
     });
 
     it('refuses a project that does not exist, one with no default team, and an overlay that changes nothing', async () => {
       await store.create(TEAM, 'team');
-      await overlayStore.save('team', 'p1', CODER_AUTO);
+      await keepInProject(store, 'team', 'p1', CODER_AUTO);
       projectRows.set('p3', {
         id: 'p3',
         name: 'Solo',
@@ -1355,14 +1350,14 @@ describe('TeamProposalService', () => {
         status: 'shown',
         proposal: { slug: 'team', overlay: { projectId: 'p1' } },
       });
-      await expect(overlayStore.get('team', 'p1')).resolves.toBeNull();
+      await expect(keptChanges(store, 'team', 'p1')).resolves.toBeNull();
       approvals.resolve('run-1', standingCard('run-1'), true);
       const { outcome: verdict, message } = await verdictAfterPress();
       expect(verdict).toMatchObject({ kind: 'saved', slug: 'team' });
       expect(message).toBe(
         "(Approved — the shared team 'team' stays as it is. The overlay of Geniro is saved.)",
       );
-      expect((await overlayStore.get('team', 'p1'))?.overlay).toEqual(
+      expect((await keptChanges(store, 'team', 'p1'))?.overlay).toMatchObject(
         CODER_AUTO,
       );
       expect((await store.get('team')).hash).toBe(hash);
@@ -1454,7 +1449,7 @@ describe('TeamProposalService', () => {
 
         expect(applied.outcome).toBe('saved');
         expect((await store.get('team')).team).toEqual(FASTER);
-        expect((await overlayStore.get('team', 'p1'))?.overlay).toEqual(
+        expect((await keptChanges(store, 'team', 'p1'))?.overlay).toMatchObject(
           CODER_AUTO,
         );
         expect(logged.map((entry) => entry.projectId)).toEqual([null, 'p1']);
@@ -1462,7 +1457,7 @@ describe('TeamProposalService', () => {
 
       it('puts the overlay back when the team write fails', async () => {
         await store.create(TEAM, 'team');
-        const before = await overlayStore.save('team', 'p1', {
+        const before = await keepInProject(store, 'team', 'p1', {
           members: { reviewer: { extraInstructions: 'keep' } },
         });
         const prepared = await service.prepareChange({
@@ -1479,7 +1474,9 @@ describe('TeamProposalService', () => {
         await expect(service.apply(prepared.proposal)).rejects.toThrow(
           'disk full',
         );
-        expect((await overlayStore.get('team', 'p1'))?.hash).toBe(before.hash);
+        expect((await keptChanges(store, 'team', 'p1'))?.hash).toBe(
+          before.hash,
+        );
         expect((await store.get('team')).team).toEqual(TEAM);
       });
 
@@ -1494,7 +1491,7 @@ describe('TeamProposalService', () => {
         if (!prepared.ok) {
           throw new Error(prepared.message);
         }
-        await overlayStore.save('team', 'p1', {
+        await keepInProject(store, 'team', 'p1', {
           members: { reviewer: { extraInstructions: 'typed meanwhile' } },
         });
 
@@ -1504,7 +1501,7 @@ describe('TeamProposalService', () => {
         });
         expect((await store.get('team')).team).toEqual(TEAM);
         expect(
-          (await overlayStore.get('team', 'p1'))?.overlay.members?.reviewer,
+          (await keptChanges(store, 'team', 'p1'))?.overlay.members?.reviewer,
         ).toEqual({ extraInstructions: 'typed meanwhile' });
       });
 
@@ -1839,7 +1836,7 @@ describe('TeamProposalService', () => {
 
     it('saves exactly the carded change on Approve, backing the file up first', async () => {
       await store.create(TEAM, 'team');
-      const before = await readFile(store.locate('team').path, 'utf8');
+      const before = (await store.whole('team'))!.source;
 
       await expect(
         service.proposeChange('run-1', {

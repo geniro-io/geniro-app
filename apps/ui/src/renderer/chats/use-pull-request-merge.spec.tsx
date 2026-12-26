@@ -145,6 +145,15 @@ function press(name: string, within: ParentNode = document): void {
   act(() => button!.click());
 }
 
+function pressAt(name: string, clientX: number): void {
+  const button = [...dialog()!.querySelectorAll('button')].find(
+    (candidate) => candidate.textContent.trim() === name,
+  );
+  act(() => {
+    button!.dispatchEvent(new MouseEvent('click', { clientX, bubbles: true }));
+  });
+}
+
 const pressInDialog = async (name: string): Promise<void> => {
   press(name, dialog()!);
   await settle();
@@ -230,15 +239,21 @@ describe('merging from a thread', () => {
     expect(readStates).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps a refusal on screen, asks again about the new commit, and shows it on the row until the pull request changes', async () => {
+  it('keeps a refusal on screen with no merge to press, asks anew about the commit it then reads, and shows it on the row until the pull request changes', async () => {
     merge.mockResolvedValueOnce(refusal());
     await openDialog();
     readMerge.mockResolvedValue({ ...FACTS, headSha: NEWER });
     await pressInDialog('Merge');
 
     expect(dialog()?.textContent).toContain('a new commit arrived');
-    expect(dialog()?.textContent).toContain(NEWER.slice(0, 7));
     expect(row()).toContain('GitHub refused: a new commit arrived');
+    await pressInDialog('Merge');
+    expect(merge).toHaveBeenCalledOnce();
+
+    // Away from the Merge button, where a second quick press is swallowed.
+    pressAt('Check again', 200);
+    await settle();
+    expect(dialog()?.textContent).toContain(NEWER.slice(0, 7));
 
     merge.mockResolvedValueOnce(refusal({ text: 'the policy prohibits it' }));
     await pressInDialog('Merge');

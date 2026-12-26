@@ -133,7 +133,7 @@ export const WithoutReview: Story = {
   },
 };
 
-/** Press Merge to see the refusal; the dialog reads the pull request again and asks anew. */
+/** Press Merge to see the refusal; Check again reads the pull request and asks anew. */
 export const Refused: Story = {
   args: {
     reading: FACTS,

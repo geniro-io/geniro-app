@@ -43,49 +43,6 @@ export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
 const KEEP_OPEN = (): void => undefined;
 
 /**
- * Keeps a centred card's bottom edge, and so the buttons on it, where they were
- * when it opened: what its content gains or loses since then moves the top.
- * A window without that much room above moves the bottom by the rest.
- */
-function useHeldBottom(
-  cardRef: React.RefObject<HTMLElement | null>,
-  held: boolean,
-): void {
-  const opened = React.useRef<number | null>(null);
-  React.useLayoutEffect(() => {
-    const card = cardRef.current;
-    const frame = card?.parentElement;
-    if (!held || !card || !frame) {
-      opened.current = null;
-      return;
-    }
-    const { height } = card.getBoundingClientRect();
-    opened.current ??= height;
-    const { paddingTop, paddingBottom } = getComputedStyle(frame);
-    const room =
-      frame.clientHeight -
-      parseFloat(paddingTop) -
-      parseFloat(paddingBottom) -
-      height;
-    const grown = height - opened.current;
-    card.style.marginBottom = `${Math.max(0, Math.min(grown, room))}px`;
-    card.style.marginTop = `${Math.max(0, -grown)}px`;
-  });
-  React.useEffect(() => {
-    if (!held) {
-      return;
-    }
-    const recentre = (): void => {
-      cardRef.current?.style.removeProperty('margin-top');
-      cardRef.current?.style.removeProperty('margin-bottom');
-      opened.current = cardRef.current?.getBoundingClientRect().height ?? null;
-    };
-    window.addEventListener('resize', recentre);
-    return () => window.removeEventListener('resize', recentre);
-  }, [cardRef, held]);
-}
-
-/**
  * True inside a surface the platform's Back closes (a viewer, a bottom sheet, a
  * phone page): a dialog opened there takes Back first.
  */
@@ -203,7 +160,6 @@ export function Dialog({
   coversBrowser = true,
   dismissible = true,
   closeHeld = false,
-  holdBottom = false,
   draft,
   label,
 }: {
@@ -250,8 +206,6 @@ export function Dialog({
    * (`usePhoneBackHold`).
    */
   closeHeld?: boolean;
-  /** Content that arrives after it opened moves the card's top, never the buttons at its bottom. */
-  holdBottom?: boolean;
   /**
    * Edits the dialog keeps until its own Save, which `onClose` asks about
    * before it drops them. The phone's tab bar asks for itself while they are
@@ -263,7 +217,6 @@ export function Dialog({
   draft?: { unsaved: () => boolean; asking: boolean; drop: () => void };
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
-  useHeldBottom(cardRef, open && holdBottom);
   const titleId = React.useId();
   const takesBack = React.useContext(DialogTakesBackContext);
   const isViewer = fullScreen || viewer;

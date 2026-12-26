@@ -6,7 +6,7 @@ import {
   TriangleAlert,
   Users,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type {
   PullRequestInfo,
@@ -57,7 +57,11 @@ const SHORT_SHA_CHARS = 7;
 type Reading =
   | { state: 'reading' }
   | { state: 'ready'; facts: PullRequestMergeFacts }
+  /** The press was refused: it is read again before the next one. */
+  | { state: 'refused'; why: string }
   | { state: 'held'; why: string };
+
+const READING: Reading = { state: 'reading' };
 
 function Fact({
   icon = Check,
@@ -80,6 +84,9 @@ function Fact({
   );
 }
 
+/** The bar is always drawn: without it cut words read as the end of them. */
+const SCROLLER = 'scroll-y-visible overflow-y-auto';
+
 /** A fact on its way, in the height of a read one; `long` is one that names what failed. */
 function Unread({
   className,
@@ -101,9 +108,12 @@ function Unread({
 
 function Callout({
   failed = false,
+  scrolls = false,
   children,
 }: {
   failed?: boolean;
+  /** Takes the room that is left, and scrolls words longer than it. */
+  scrolls?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const Icon = failed ? CircleX : TriangleAlert;
@@ -112,7 +122,8 @@ function Callout({
       data-slot="merge-callout"
       role={failed ? 'alert' : undefined}
       className={cn(
-        'flex items-start gap-[8px] rounded-lg px-[10px] py-[8px] text-foreground',
+        'flex min-h-0 items-start gap-[8px] rounded-lg px-[10px] py-[8px] text-foreground',
+        !scrolls && 'shrink-0',
         failed ? 'bg-destructive-soft' : 'bg-attention-soft',
       )}>
       <Icon
@@ -122,7 +133,13 @@ function Callout({
           failed ? 'text-destructive' : 'text-attention',
         )}
       />
-      <span className="min-w-0 wrap-anywhere">{children}</span>
+      <span
+        className={cn(
+          'min-w-0 wrap-anywhere',
+          scrolls && [SCROLLER, 'self-stretch'],
+        )}>
+        {children}
+      </span>
     </div>
   );
 }
@@ -155,10 +172,200 @@ const listed = (names: readonly string[]): string =>
     ? names.join('')
     : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 
+/** What the dialog says of one reading: it scrolls when longer than the room it is given, above the choices. */
+function MergeBody({
+  pullRequest,
+  info,
+  reading,
+  skipReview,
+  working,
+  method,
+  onMethod,
+  squash,
+  onSquash,
+  busy,
+  onOpen,
+  onCheckAgain,
+}: {
+  pullRequest: PullRequestRef;
+  info: PullRequestInfo;
+  reading: Reading;
+  skipReview: boolean;
+  working: boolean;
+  method: PullRequestMergeMethod | null;
+  onMethod: (method: PullRequestMergeMethod | null) => void;
+  squash: boolean;
+  onSquash: (squash: boolean) => void;
+  busy: boolean;
+  onOpen: () => void;
+  onCheckAgain: () => void;
+}): React.JSX.Element {
+  const host = hostNameOf(pullRequest);
+  const facts = reading.state === 'ready' ? reading.facts : null;
+  const project = facts?.project ?? null;
+  const stopped = reading.state === 'held' || reading.state === 'refused';
+  const base = facts?.base ?? info.baseRefName ?? 'the base branch';
+  const headSha = stopped ? undefined : (facts?.headSha ?? info.headRefOid);
+  return (
+    <div className="flex h-full flex-col gap-[10px]">
+      <div className={cn('flex min-h-0 flex-1 flex-col gap-[10px]', SCROLLER)}>
+        <div className="flex min-w-0 shrink-0 flex-col gap-[4px]">
+          <p className="m-0 font-medium wrap-anywhere text-foreground">
+            {facts?.title ?? info.title}
+          </p>
+          <p className="m-0 flex flex-wrap items-center gap-x-[6px] gap-y-[4px]">
+            <Branch>{facts?.head ?? info.headRefName}</Branch>
+            into
+            <Branch>{base}</Branch>
+            {headSha === undefined ? null : (
+              <span
+                className="font-mono text-[11.5px] text-hint"
+                title="The commit that is merged">
+                {headSha.slice(0, SHORT_SHA_CHARS)}
+              </span>
+            )}
+          </p>
+        </div>
+        {reading.state === 'refused' ? (
+          <Callout failed scrolls>
+            {host} refused: {reading.why}.
+          </Callout>
+        ) : reading.state === 'held' ? (
+          <Callout scrolls>{reading.why}</Callout>
+        ) : (
+          <ul className="m-0 flex shrink-0 list-none flex-col gap-[4px] p-0 text-foreground">
+            {facts === null ? (
+              <Unread
+                className="w-[128px]"
+                long={info.landing?.checks === 'optional-failed'}
+                role="status"
+                aria-label={`Reading ${pullRequestLabel(pullRequest)} from ${host}`}
+              />
+            ) : facts.optionalFailed ? (
+              <Fact icon={TriangleAlert} tone="text-attention">
+                {facts.checks}
+              </Fact>
+            ) : (
+              <Fact>{facts.checks}</Fact>
+            )}
+            <Fact>No conflict with {base}</Fact>
+            {facts === null ? (
+              <Unread className="w-[96px]" />
+            ) : facts.approvedBy.length === 0 ? (
+              <Fact icon={Users} tone="text-hint">
+                No approvals
+              </Fact>
+            ) : (
+              <Fact>Approved by {listed(facts.approvedBy)}</Fact>
+            )}
+            {working ? (
+              <Fact icon={Clock} tone="text-hint">
+                The agent is still working in this thread
+              </Fact>
+            ) : null}
+          </ul>
+        )}
+        {skipReview && !stopped ? (
+          <Callout>
+            {base} asks for an approving review, and{' '}
+            {facts === null || facts.approvedBy.length === 0
+              ? 'there is none'
+              : 'it does not have enough'}
+            . GitHub lets your account skip this rule.
+          </Callout>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 flex-col gap-[10px]">
+        {stopped ? (
+          <div className="flex min-h-[39px] items-center border-t border-border pt-[10px] max-sm:min-h-[45px]">
+            {reading.state === 'refused' ? (
+              <Button type="button" variant="secondary" onClick={onCheckAgain}>
+                Check again
+              </Button>
+            ) : (
+              <Button type="button" variant="secondary" onClick={onOpen}>
+                Open on {host}
+              </Button>
+            )}
+          </div>
+        ) : facts === null ? (
+          <>
+            <Choice name="Method">
+              <Skeleton variant="button" className="w-[136px]" />
+            </Choice>
+            {host === 'GitLab' ? (
+              <Choice name="Squash commits">
+                <Skeleton variant="button" className="w-[64px]" />
+              </Choice>
+            ) : null}
+          </>
+        ) : project === null ? (
+          <Choice name="Method">
+            {method !== null && facts.methods.length > 1 ? (
+              <Select
+                className="w-auto"
+                aria-label="Method"
+                align="end"
+                disabled={busy}
+                groups={[
+                  {
+                    items: facts.methods.map((value) => ({
+                      value,
+                      label: METHODS[value],
+                    })),
+                  },
+                ]}
+                value={method}
+                onValueChange={(value) =>
+                  onMethod(
+                    facts.methods.find((allowed) => allowed === value) ?? null,
+                  )
+                }
+              />
+            ) : (
+              <span className="text-muted-foreground">
+                {method === null ? null : METHODS[method]}
+              </span>
+            )}
+          </Choice>
+        ) : (
+          <>
+            <Choice name="Method">
+              <span className="text-right text-muted-foreground">
+                {PROJECT_METHODS[project.method]}
+              </span>
+            </Choice>
+            <Choice name="Squash commits">
+              {project.mayTurnSquashOn ? (
+                <Select
+                  className="w-auto"
+                  aria-label="Squash commits"
+                  align="end"
+                  disabled={busy}
+                  groups={SQUASHES}
+                  value={squash ? 'yes' : 'no'}
+                  onValueChange={(value) => onSquash(value === 'yes')}
+                />
+              ) : (
+                <span className="text-right text-muted-foreground">
+                  {project.squash
+                    ? 'Yes, set in the merge request'
+                    : 'No, set by the project'}
+                </span>
+              )}
+            </Choice>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The one place a merge starts from. It reads the host afresh as it opens and
- * states what will be merged and how; the press sends the commit it showed, and
- * a refusal keeps it open, reads again and asks anew.
+ * states what will be merged and how; the press sends the commit it showed. A
+ * refusal keeps it open, to read the host again and ask anew. An unseen copy of
+ * its loading state sets its height, so nothing the host says moves a control.
  */
 export function MergePullRequestDialog({
   pullRequest,
@@ -183,7 +390,6 @@ export function MergePullRequestDialog({
 }): React.JSX.Element {
   const [reading, setReading] = useState<Reading>({ state: 'reading' });
   const [asked, setAsked] = useState(0);
-  const [refusal, setRefusal] = useState<string | null>(null);
   const [method, setMethod] = useState<PullRequestMergeMethod | null>(null);
   const [squash, setSquash] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -191,6 +397,8 @@ export function MergePullRequestDialog({
   const [skipReview] = useState(
     () => mergeOfferOf(info, Date.now()) === 'skip-review',
   );
+  const [workedAtOpen] = useState(working);
+  const bodyBox = useRef<HTMLDivElement>(null);
   const pane = useBrowserPane();
   const outdated = useLatestCallback(onHeld, [onHeld]);
 
@@ -225,17 +433,12 @@ export function MergePullRequestDialog({
     };
   }, [pullRequest, asked, skipReview, outdated]);
 
-  const host = hostNameOf(pullRequest);
   const label = pullRequestLabel(pullRequest);
   const facts = reading.state === 'ready' ? reading.facts : null;
-  const base = facts?.base ?? info.baseRefName ?? 'the base branch';
-  const headSha =
-    reading.state === 'held' ? undefined : (facts?.headSha ?? info.headRefOid);
   const picked =
     facts?.methods.find((allowed) => allowed === method) ??
     facts?.method ??
     null;
-  const held = reading.state === 'held' ? reading.why : null;
 
   const openOnHost = (): void => {
     if (!openInChatBrowserByDefault(pane, info.url)) {
@@ -249,7 +452,6 @@ export function MergePullRequestDialog({
       return;
     }
     setBusy(true);
-    setRefusal(null);
     const result = await merge({
       headSha: facts.headSha,
       base: facts.base,
@@ -264,12 +466,27 @@ export function MergePullRequestDialog({
       onClose();
       return;
     }
-    setRefusal(result.text);
-    setReading({ state: 'reading' });
+    setReading({ state: 'refused', why: result.text });
+  };
+
+  const checkAgain = (): void => {
+    bodyBox.current?.focus();
+    setReading(READING);
     setAsked((n) => n + 1);
   };
 
-  const project = facts?.project ?? null;
+  const body = {
+    pullRequest,
+    info,
+    skipReview,
+    method: picked,
+    onMethod: setMethod,
+    squash,
+    onSquash: setSquash,
+    busy,
+    onOpen: openOnHost,
+    onCheckAgain: checkAgain,
+  };
   return (
     <ConfirmDialog
       open
@@ -277,13 +494,12 @@ export function MergePullRequestDialog({
       title={
         skipReview ? `Merge ${label} without a review?` : `Merge ${label}?`
       }
-      asks={JSON.stringify([reading.state, headSha])}
+      asks={JSON.stringify([reading.state, facts?.headSha])}
       className="max-w-[440px]"
       confirmVariant="default"
       confirmLabel={skipReview ? 'Merge without review' : 'Merge'}
       busyLabel="Merging…"
       confirmDisabled={facts === null}
-      holdActions
       note={
         <>
           <span className="max-sm:hidden">Can’t be undone from Geniro</span>
@@ -292,156 +508,17 @@ export function MergePullRequestDialog({
       }
       onCancel={onClose}
       onConfirm={() => void press()}>
-      <div className="flex flex-col gap-[10px]">
-        <div className="flex min-w-0 flex-col gap-[4px]">
-          <p className="m-0 font-medium wrap-anywhere text-foreground">
-            {facts?.title ?? info.title}
-          </p>
-          <p className="m-0 flex flex-wrap items-center gap-x-[6px] gap-y-[4px]">
-            <Branch>{facts?.head ?? info.headRefName}</Branch>
-            into
-            <Branch>{base}</Branch>
-            {headSha === undefined ? null : (
-              <span
-                className="font-mono text-[11.5px] text-hint"
-                title="The commit that is merged">
-                {headSha.slice(0, SHORT_SHA_CHARS)}
-              </span>
-            )}
-          </p>
+      <div className="relative">
+        <div className="invisible" inert aria-hidden="true">
+          <MergeBody {...body} reading={READING} working={workedAtOpen} />
         </div>
-        {held !== null ? null : (
-          <ul className="m-0 flex list-none flex-col gap-[4px] p-0 text-foreground">
-            {facts === null ? (
-              <Unread
-                className="w-[128px]"
-                long={info.landing?.checks === 'optional-failed'}
-                role="status"
-                aria-label={`Reading ${label} from ${host}`}
-              />
-            ) : facts.optionalFailed ? (
-              <Fact icon={TriangleAlert} tone="text-attention">
-                {facts.checks}
-              </Fact>
-            ) : (
-              <Fact>{facts.checks}</Fact>
-            )}
-            <Fact>No conflict with {base}</Fact>
-            {facts === null ? (
-              <Unread className="w-[96px]" />
-            ) : facts.approvedBy.length === 0 ? (
-              <Fact icon={Users} tone="text-hint">
-                No approvals
-              </Fact>
-            ) : (
-              <Fact>Approved by {listed(facts.approvedBy)}</Fact>
-            )}
-            {working ? (
-              <Fact icon={Clock} tone="text-hint">
-                The agent is still working in this thread
-              </Fact>
-            ) : null}
-          </ul>
-        )}
-        {skipReview && held === null ? (
-          <Callout>
-            {base} asks for an approving review, and{' '}
-            {facts === null || facts.approvedBy.length === 0
-              ? 'there is none'
-              : 'it does not have enough'}
-            . GitHub lets your account skip this rule.
-          </Callout>
-        ) : null}
-        {refusal !== null ? (
-          <Callout failed>
-            {host} refused: {refusal}.
-            {held === null || sameWords(held, refusal) ? null : ` ${held}`}
-          </Callout>
-        ) : held !== null ? (
-          <Callout>{held}</Callout>
-        ) : null}
-        {held !== null ? (
-          <Button
-            type="button"
-            variant="secondary"
-            className="self-start max-sm:h-touch"
-            onClick={openOnHost}>
-            Open on {host}
-          </Button>
-        ) : facts === null ? (
-          <>
-            <Choice name="Method">
-              <Skeleton variant="button" className="w-[136px]" />
-            </Choice>
-            {host === 'GitLab' ? (
-              <Choice name="Squash commits">
-                <Skeleton variant="button" className="w-[64px]" />
-              </Choice>
-            ) : null}
-          </>
-        ) : project === null ? (
-          <Choice name="Method">
-            {picked !== null && facts.methods.length > 1 ? (
-              <Select
-                className="w-auto"
-                aria-label="Method"
-                align="end"
-                disabled={busy}
-                groups={[
-                  {
-                    items: facts.methods.map((value) => ({
-                      value,
-                      label: METHODS[value],
-                    })),
-                  },
-                ]}
-                value={picked}
-                onValueChange={(value) =>
-                  setMethod(
-                    facts.methods.find((allowed) => allowed === value) ?? null,
-                  )
-                }
-              />
-            ) : (
-              <span className="text-muted-foreground">
-                {picked === null ? null : METHODS[picked]}
-              </span>
-            )}
-          </Choice>
-        ) : (
-          <>
-            <Choice name="Method">
-              <span className="text-right text-muted-foreground">
-                {PROJECT_METHODS[project.method]}
-              </span>
-            </Choice>
-            <Choice name="Squash commits">
-              {project.mayTurnSquashOn ? (
-                <Select
-                  className="w-auto"
-                  aria-label="Squash commits"
-                  align="end"
-                  disabled={busy}
-                  groups={SQUASHES}
-                  value={squash ? 'yes' : 'no'}
-                  onValueChange={(value) => setSquash(value === 'yes')}
-                />
-              ) : (
-                <span className="text-right text-muted-foreground">
-                  {project.squash
-                    ? 'Yes, set in the merge request'
-                    : 'No, set by the project'}
-                </span>
-              )}
-            </Choice>
-          </>
-        )}
+        <div
+          ref={bodyBox}
+          tabIndex={-1}
+          className="absolute inset-0 outline-none">
+          <MergeBody {...body} reading={reading} working={working} />
+        </div>
       </div>
     </ConfirmDialog>
   );
-}
-
-/** Whether the fresh reading only repeats the refusal. */
-function sameWords(held: string, refusal: string): boolean {
-  return held.toLowerCase() === `${refusal}.`.toLowerCase();
 }

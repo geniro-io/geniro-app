@@ -106,7 +106,6 @@ export function ConfirmDialog({
   note,
   actions = true,
   pinActions = false,
-  holdActions = false,
   alternative,
   className,
   onCancel,
@@ -158,8 +157,6 @@ export function ConfirmDialog({
    * them, for a question that can be taller than a phone's window.
    */
   pinActions?: boolean;
-  /** Its text changes while it is open (a reading arrives), and the buttons stay where they are. */
-  holdActions?: boolean;
   alternative?: {
     label: string;
     busyLabel: string;
@@ -223,8 +220,7 @@ export function ConfirmDialog({
       closeHeld={working}
       initialFocus={alternative === undefined ? undefined : cancelButton}
       title={<span className="wrap-anywhere">{title}</span>}
-      className={className}
-      holdBottom={holdActions}>
+      className={className}>
       <div className="flex flex-col">
         <div className="relative">
           <div

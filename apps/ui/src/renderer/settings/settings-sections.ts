@@ -132,7 +132,7 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
     'Share a page as an encrypted link anyone holding it can open — uploaded through your own gcloud, aws or command, never a Geniro server.',
   general: 'How the app looks and behaves. Changes are saved automatically.',
   voice:
-    'Dictate into the message field. Speech is turned into text on this Mac and never sent anywhere.',
+    'Dictate messages, answers and task descriptions. Speech is turned into text on this Mac and never sent anywhere.',
   'system-analysis':
     'An agent reads the troubled threads of a period — flags agents raised, failed tools, unmet goals — and proposes what to fix in Geniro, your agent instructions and memory.',
   storage:

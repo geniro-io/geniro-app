@@ -37,9 +37,8 @@ export const VOICE_SETTINGS = defineSettings('voice', {
   },
   projectWords: {
     label: 'Add names from the project',
-    description:
-      'The project, branch, team members and changed files of the thread you dictate into.',
-    hint: 'They follow your own words in the hint, as many as fit. They stay on this Mac and are not written to the log.',
+    description: 'The project, branch, team members and changed files.',
+    hint: 'Those of the thread, card or schedule you dictate into. They follow your own words in the hint, as many as fit. They stay on this Mac and are not written to the log.',
     desktopOnly: true,
   },
   sendAfterPause: {

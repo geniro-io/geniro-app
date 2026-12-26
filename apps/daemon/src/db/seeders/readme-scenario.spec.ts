@@ -205,12 +205,13 @@ describe('the readme scenario', () => {
       }
     });
 
-    it('writes ten acme-web cards, and card 8 is the release dashboard both ways, with its report', async () => {
+    it('writes ten acme-web tasks and an epic, and card 8 is the release dashboard both ways, with its report', async () => {
       await seed(['readme']);
       const em = orm.em.fork();
       const web = await em.findOneOrFail(Project, WEB_PROJECT);
       const cards = await em.find(Task, { projectId: web.id });
-      expect(cards).toHaveLength(10);
+      expect(cards.filter((each) => each.type === 'epic')).toHaveLength(1);
+      expect(cards.filter((each) => each.type !== 'epic')).toHaveLength(10);
       const card = cards.find((each) => each.number === 8);
       expect(card).toMatchObject({ runId: README_RELEASE_RUN_ID });
       expect(card?.report).toContain('## Done');
@@ -379,7 +380,7 @@ describe('the readme scenario', () => {
       const first = await readmeCounts();
       expect(first).toMatchObject({
         projects: 2,
-        cards: 10,
+        cards: 11,
         shares: 1,
         schedules: 2,
       });
@@ -396,7 +397,7 @@ describe('the readme scenario', () => {
     it('removes the README runs, projects, cards, usage rows and share, and keeps its usage activity rows (no seed deletes those)', async () => {
       await seed(['readme']);
       const before = await readmeCounts();
-      expect(before).toMatchObject({ projects: 2, cards: 10 });
+      expect(before).toMatchObject({ projects: 2, cards: 11 });
       expect(before.activity).toBeGreaterThan(0);
 
       await seed([]);

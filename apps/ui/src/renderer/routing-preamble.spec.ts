@@ -18,6 +18,7 @@ const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   scheduled: false,
   projects: true,
   knowledge: true,
+  mcp: true,
   'command-center': true,
   settings: true,
   stats: true,

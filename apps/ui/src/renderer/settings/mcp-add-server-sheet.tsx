@@ -1,6 +1,7 @@
-import { X } from 'lucide-react';
+import { Globe, X } from 'lucide-react';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { ProfileColor } from '../../shared/contracts';
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   McpDiscoveredSource,
@@ -28,9 +29,11 @@ import { Dialog } from '../components/ui/dialog';
 import { FieldError, Input } from '../components/ui/input';
 import { Row } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { Textarea } from '../components/ui/textarea';
 import { describeDaemonError } from '../daemon-api';
+import { ProjectDot } from '../teams/project-mark';
 import type { CliProfileDir } from './cli-profile-dirs';
 import {
   checkDraft,
@@ -55,6 +58,15 @@ import {
 } from './mcp-server-draft';
 
 type View = 'form' | 'json';
+
+const GLOBAL_PLACE = 'global';
+
+/** Every place a new server can be added to, for a page that shows them all. */
+export interface McpAddPlaces {
+  projects: readonly { id: string; name: string; color?: ProfileColor }[];
+  /** The names a place's own list already holds; null is the global one. */
+  takenIn: (projectId: string | null) => ReadonlySet<string>;
+}
 
 const VIEW_OPTIONS: readonly { id: View; label: string }[] = [
   { id: 'form', label: 'Form' },
@@ -144,10 +156,13 @@ export function McpAddServerSheet({
   initial,
   editing = null,
   onSaved,
-  project = null,
+  project: startProject = null,
+  places,
 }: {
+  /** Offers the place as a field, starting from `project`; without it the place is `project` alone. */
+  places?: McpAddPlaces;
   /** The project a new server is added to, for its chats alone; null adds it to the global list. */
-  project?: { id: string; name: string } | null;
+  project?: { id: string; name: string; color?: ProfileColor } | null;
   api: Pick<
     McpRegistryApi,
     | 'addMcpRegistryServer'
@@ -174,6 +189,11 @@ export function McpAddServerSheet({
   const [draft, setDraft] = useState<McpServerDraft>(() =>
     editing === null ? { ...EMPTY_DRAFT, ...initial } : draftOfServer(editing),
   );
+  const [placeId, setPlaceId] = useState(startProject?.id ?? GLOBAL_PLACE);
+  const project =
+    places === undefined
+      ? startProject
+      : (places.projects.find((place) => place.id === placeId) ?? null);
   const [view, setView] = useState<View>(() =>
     editing === null || formFits(editing) ? 'form' : 'json',
   );
@@ -259,7 +279,9 @@ export function McpAddServerSheet({
 
   const check = checkDraft(
     draft,
-    editing === null ? takenNames : new Set<string>(),
+    editing === null
+      ? (places?.takenIn(project?.id ?? null) ?? takenNames)
+      : new Set<string>(),
     stored,
   );
   const trimmedName = draft.name.trim();
@@ -463,6 +485,45 @@ export function McpAddServerSheet({
             onChange={(event) => update({ name: event.target.value })}
           />
           <DraftError message={shown.name} />
+        </Field>
+      )}
+      {editing !== null ||
+      places === undefined ||
+      places.projects.length === 0 ? null : (
+        <Field label="Works in" htmlFor="mcp-server-place">
+          <Select
+            id="mcp-server-place"
+            aria-label="Works in"
+            className="h-field"
+            value={project?.id ?? GLOBAL_PLACE}
+            onValueChange={setPlaceId}
+            leadingIcon={
+              project === null ? (
+                <Globe aria-hidden="true" className="size-[14px] shrink-0" />
+              ) : (
+                <ProjectDot color={project.color} />
+              )
+            }
+            groups={[
+              {
+                items: [
+                  {
+                    value: GLOBAL_PLACE,
+                    label: 'Global — every project',
+                    icon: <Globe aria-hidden="true" />,
+                  },
+                ],
+              },
+              {
+                label: 'Only one project',
+                items: places.projects.map((place) => ({
+                  value: place.id,
+                  label: place.name,
+                  icon: <ProjectDot color={place.color} />,
+                })),
+              },
+            ]}
+          />
         </Field>
       )}
 

@@ -100,7 +100,7 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
                     stand (a message, Move stage, Run now) starts a real agent on your account; this flag
                     spends it, and working-threads needs it unless a seed stubs that agent. Every stand runs
                     under its own HOME (<profile>/home) with claude's account connectors off, so its agents
-                    and Settings → MCP servers show only the MCP servers of that folder; this flag links the
+                    and the MCP servers page show only the MCP servers of that folder; this flag links the
                     Mac's Keychain folder and codex auth.json into it, just before the app starts, so the real
                     CLIs stay signed in. A CLI writes through those links into the real stores, as it would under
                     your own home (a refreshed token has to land there); the agents still run as you, so this

@@ -81,7 +81,8 @@ function movedRegistryServer(cli: string): McpRegistryServer {
 interface Mounted {
   fixOf: (p: MemberProblem) => MemberFix | undefined;
   openMember: ReturnType<typeof vi.fn>;
-  openSettings: ReturnType<typeof vi.fn>;
+  openAgentSettings: ReturnType<typeof vi.fn>;
+  openMcpServers: ReturnType<typeof vi.fn>;
   openMemberMcp: ReturnType<typeof vi.fn>;
   /** Hands the screen new parts for the pool member, as a team edit does. */
   setPoolWindow: (parts: McpWindowParts) => void;
@@ -92,12 +93,14 @@ function mount(
   poolWindow: McpWindowParts = {},
 ): Mounted {
   const openMember = vi.fn();
-  const openSettings = vi.fn();
+  const openAgentSettings = vi.fn();
+  const openMcpServers = vi.fn();
   const openMemberMcp = vi.fn();
   let parts = poolWindow;
   const mounted = {
     openMember,
-    openSettings,
+    openAgentSettings,
+    openMcpServers,
     openMemberMcp,
     setPoolWindow: (next: McpWindowParts) => {
       parts = next;
@@ -108,7 +111,8 @@ function mount(
     const { fixOf, dialogs } = useMemberFixes({
       apis,
       openMember,
-      openSettings,
+      openAgentSettings,
+      openMcpServers,
       openMemberMcp,
       poolMcpWindowOf: () => parts,
       onFixed: () => {},
@@ -147,7 +151,7 @@ describe('useMemberFixes', () => {
   });
 
   it('sends an account macOS withholds the login of to Settings, never to a sign-in', () => {
-    const { fixOf, openSettings } = mount({} as DaemonApis);
+    const { fixOf, openAgentSettings } = mount({} as DaemonApis);
     const fix = fixOf(
       problem({
         kind: 'sign_in_unknown',
@@ -157,7 +161,7 @@ describe('useMemberFixes', () => {
     );
     expect(fix?.label).toBe('Open Settings');
     act(() => fix!.run());
-    expect(openSettings).toHaveBeenCalledWith('agents');
+    expect(openAgentSettings).toHaveBeenCalledTimes(1);
   });
 
   it('opens the MCP dialog over a pool member for the problem’s agent and profile', async () => {
@@ -318,9 +322,9 @@ describe('useMemberFixes', () => {
     expect(switchOf()).toBe('false');
   });
 
-  it('offers a duplicate MCP server the window that holds it and a Geniro problem the MCP settings', () => {
+  it('offers a duplicate MCP server the window that holds it and a Geniro problem the MCP servers page', () => {
     const apis = { agents: {}, cliAuth: {} } as unknown as DaemonApis;
-    const { fixOf, openSettings } = mount(apis);
+    const { fixOf, openMcpServers } = mount(apis);
     expect(
       fixOf(
         problem({ kind: 'mcp_duplicate', agent: 'claude', server: 'sentry' }),
@@ -329,8 +333,8 @@ describe('useMemberFixes', () => {
     const geniro = fixOf(
       problem({ kind: 'mcp_geniro_problem', server: 'linear' }),
     )!;
-    expect(geniro.label).toBe('Open Settings');
+    expect(geniro.label).toBe('Open MCP servers');
     act(() => geniro.run());
-    expect(openSettings).toHaveBeenCalledWith('mcp');
+    expect(openMcpServers).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
+import { ProjectDot } from '../teams/project-mark';
 import { SettingsGroup } from './settings-group';
 import { SettingsPanel, SettingsPanelRow } from './settings-panel';
 import { Button } from './ui/button';
@@ -69,6 +70,26 @@ export const WithHelp: Story = {
           <SettingsPanelRow label="Approval">auto-approve</SettingsPanelRow>
         </SettingsPanel>
       </SettingsGroup>
+    </ThemePair>
+  ),
+};
+
+/** A project's group: its dot, its count and a few words about it, with an action at the right. */
+export const OfAProject: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="w-[560px]">
+        <SettingsGroup
+          title="Storefront"
+          titleDot={<ProjectDot color="green" />}
+          count={2}
+          about="Only this project's agents"
+          actions={<Button variant="ghost">Add server</Button>}>
+          <SettingsPanel>
+            <SettingsPanelRow label="tracker">Ready · 6 tools</SettingsPanelRow>
+          </SettingsPanel>
+        </SettingsGroup>
+      </div>
     </ThemePair>
   ),
 };

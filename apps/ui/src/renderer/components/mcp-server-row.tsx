@@ -30,6 +30,10 @@ export interface McpServerRowProps {
   tag?: string | null;
   /** The whole story behind the tag, read on hover; the tag itself by default. */
   tagTitle?: string;
+  /** A project's dot before the tag. */
+  tagDot?: React.ReactNode;
+  /** Draws the tag on a phone too; without it `phonePlace` says where the server comes from. */
+  tagOnPhone?: boolean;
   /** The second line of a regular row: its address, or why it waits on the user. */
   line?: string | null;
   lineBad?: boolean;
@@ -37,6 +41,10 @@ export interface McpServerRowProps {
   lineTail?: string | null;
   /** Shows the line on a phone too, under the row, two lines at most. */
   lineOnPhone?: boolean;
+  /** What a phone says under the row in place of the line. */
+  phoneLine?: string | null;
+  /** Starts the phone's line: where the server comes from. */
+  phonePlace?: string | null;
   /** A quiet fact that stands before the line whatever it says, as where the server is switched off. */
   lineLead?: string | null;
   /** A server that is off here: its name reads quieter. */
@@ -72,10 +80,14 @@ export function McpServerRow({
   name,
   tag = null,
   tagTitle,
+  tagDot,
+  tagOnPhone = true,
   line = null,
   lineBad = false,
   lineTail = null,
   lineOnPhone = false,
+  phoneLine: phoneText = null,
+  phonePlace = null,
   lineLead = null,
   dim = false,
   struck = false,
@@ -97,13 +109,14 @@ export function McpServerRow({
         variant="neutral"
         title={tagTitle ?? title ?? (tag.length > 14 ? tag : undefined)}
         data-slot="mcp-server-source"
-        className={where}>
+        className={cn(where, tagDot !== undefined && 'max-w-[150px]')}>
+        {tagDot}
         <span className="min-w-0 truncate">{tag}</span>
       </Tag>
     );
   const wholeLine = [line, lineTail].filter(Boolean).join(' · ');
   const shownLine = compact || wholeLine === '' ? null : wholeLine;
-  const phoneLine = lineOnPhone && !compact && line ? line : null;
+  const reason = lineOnPhone && !compact && line ? line : null;
   const lineText = (text: string): React.ReactNode => (
     <>
       {lineLead === null ? null : `${lineLead} · `}
@@ -157,7 +170,7 @@ export function McpServerRow({
             word={word}
             className={cn('min-w-0', compact && 'text-[11.5px]')}
           />
-          {source('shrink-0', tag ?? undefined)}
+          {tagOnPhone ? source('shrink-0', tag ?? undefined) : null}
         </span>
       </span>
     </>
@@ -233,12 +246,18 @@ export function McpServerRow({
           {control}
         </span>
       </div>
-      {phoneLine === null ? null : (
+      {phoneText === null && reason === null ? null : (
         <p
           data-slot="mcp-server-phone-line"
           onClick={open?.onPress}
           className="-mt-[4px] mb-[8px] line-clamp-2 pr-[14px] pl-[54px] text-[12px] break-words text-muted-foreground sm:hidden">
-          {lineText(phoneLine)}
+          {phonePlace === null ? null : (
+            <>
+              <span className="font-medium text-foreground">{phonePlace}</span>
+              {' · '}
+            </>
+          )}
+          {phoneText ?? (reason === null ? null : lineText(reason))}
         </p>
       )}
       {children}

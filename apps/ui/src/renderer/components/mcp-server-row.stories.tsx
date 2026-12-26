@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
+import { ProjectDot } from '../teams/project-mark';
 import { McpServerRow } from './mcp-server-row';
 import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
@@ -69,6 +70,44 @@ function Rows(): React.JSX.Element {
         open={{ title: 'Details', onPress: noop }}
         edits={{ onDelete: noop }}
         control={<Switch checked={false} onCheckedChange={noop} />}
+      />
+    </SettingsList>
+  );
+}
+
+/** Rows of one list that hold servers of several places. */
+function PlacedRows(): React.JSX.Element {
+  return (
+    <SettingsList>
+      <McpServerRow
+        slot="story"
+        name="acme-search"
+        tag="Global"
+        tagOnPhone={false}
+        phonePlace="Global"
+        phoneLine="the server did not accept the key"
+        line="The server did not accept the key. Paste a new one."
+        tone="warn"
+        word="Key not accepted"
+        open={{ title: 'Details', onPress: noop }}
+        edits={edits}
+        control={<Switch checked onCheckedChange={noop} />}
+      />
+      <McpServerRow
+        slot="story"
+        name="acme-warehouse"
+        tag="Storefront and its back office"
+        tagDot={<ProjectDot color="green" />}
+        tagOnPhone={false}
+        phonePlace="Storefront and its back office"
+        phoneLine="connection refused"
+        line="Connection refused"
+        lineBad
+        tone="bad"
+        word="Can't connect"
+        open={{ title: 'Details', onPress: noop }}
+        edits={edits}
+        control={<Switch checked onCheckedChange={noop} />}
       />
     </SettingsList>
   );
@@ -152,6 +191,25 @@ export const Compact: Story = {
         <CompactRows />
       </div>
     </ThemePair>
+  ),
+};
+
+/** Servers of several places in one list: each row names its own. */
+export const Placed: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="w-[680px]">
+        <PlacedRows />
+      </div>
+    </ThemePair>
+  ),
+};
+
+export const PlacedPhone: Story = {
+  render: () => (
+    <PhoneWidth>
+      <PlacedRows />
+    </PhoneWidth>
   ),
 };
 

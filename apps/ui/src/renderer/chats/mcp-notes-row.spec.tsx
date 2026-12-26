@@ -154,16 +154,14 @@ describe('McpNotesRow', () => {
     expect(project?.querySelector('a')?.getAttribute('href')).toBe(
       '#/projects/p-1/tools',
     );
-    expect(global?.querySelector('a')?.getAttribute('href')).toBe(
-      '#/settings/mcp',
-    );
+    expect(global?.querySelector('a')?.getAttribute('href')).toBe('#/mcp');
     expect(row.textContent).toContain(
       'The CLI’s own copy stays on for playwright, google-docs.',
     );
     act(() => {
       global?.querySelector('a')?.click();
     });
-    expect(window.location.hash).toBe('#/settings/mcp');
+    expect(window.location.hash).toBe('#/mcp');
   });
 
   it('keeps each link in the sentence’s flow, wrapping by words, never on a line of its own or cut', () => {

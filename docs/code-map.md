@@ -80,7 +80,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | Memory, knowledge, lessons, search by meaning | `memory/`, `knowledge/`, `lessons/`, `embeddings/` | `daemon-memory.md`, `daemon-knowledge.md`, `daemon-lessons.md`, `daemon-embeddings.md` | ui `settings/` |
 | Thread, team and system analysis | `system-analysis/`, `mcp/tools/read-analyzed-thread/` | `daemon-thread-analysis.md` | ui `components/recommendations-card.tsx` |
 | Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |
-| Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `settings/` |
+| Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `mcp/` (the page), `settings/mcp-*`, `settings/use-*mcp*` |
 | Share links, custom plugins | `shares/`, `plugins/` | `shares.md`, `plugins.md` | ui `chats/plugin-blocks.tsx` |
 | Where new data is stored | `../db/`, `migrations/` | `storage-split.md`, `apps/daemon/AGENTS.md` → Migrations | `pnpm generate:api` |
 

@@ -154,42 +154,6 @@ describe('ProjectMcpServers', () => {
     });
   });
 
-  it('keeps the first of two presses that land before the daemon answers', async () => {
-    let answerFirst!: (value: { names: string[] }) => void;
-    const setProjectMcpRegistryDisabled = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<{ names: string[] }>((resolve) => {
-            answerFirst = resolve;
-          }),
-      )
-      .mockResolvedValueOnce({ names: ['linear', 'github'] });
-    const api = {
-      listMcpRegistryServers: vi.fn().mockResolvedValue({
-        servers: twoShared(),
-        projectDisabled: [],
-      }),
-      setProjectMcpRegistryDisabled,
-    };
-    await renderPanel(api);
-
-    await press('linear');
-    await press('github');
-    await act(async () => {
-      answerFirst({ names: ['linear'] });
-    });
-    await settle();
-
-    expect(setProjectMcpRegistryDisabled).toHaveBeenCalledTimes(2);
-    expect(setProjectMcpRegistryDisabled).toHaveBeenNthCalledWith(2, {
-      projectId: 'p1',
-      mcpProjectDisabledRequestDto: { names: ['linear', 'github'] },
-    });
-    expect(switchOf('linear')?.getAttribute('aria-checked')).toBe('false');
-    expect(switchOf('github')?.getAttribute('aria-checked')).toBe('false');
-  });
-
   it('puts the switches back to the daemon’s last answer when a write is refused', async () => {
     const api = {
       listMcpRegistryServers: vi

@@ -6,7 +6,6 @@ import {
   GitCommitHorizontal,
   HardDrive,
   Mic,
-  Plug,
   Puzzle,
   ScanSearch,
   ScrollText,
@@ -18,8 +17,6 @@ import {
   Zap,
 } from 'lucide-react';
 
-import { MCP_REGISTRY_VISIBLE } from './mcp-registry-visible';
-
 /**
  * Which pane of Settings is on screen. A union rather than an index: other
  * screens link straight to a section by name.
@@ -29,7 +26,6 @@ export type SettingsSection =
   | 'instructions'
   | 'fast-actions'
   | 'plugins'
-  | 'mcp'
   | 'git-commits'
   | 'memory'
   | 'knowledge'
@@ -59,7 +55,6 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
       'instructions',
       'fast-actions',
       'plugins',
-      ...(MCP_REGISTRY_VISIBLE ? (['mcp'] as const) : []),
       'git-commits',
     ],
   },
@@ -75,7 +70,6 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   instructions: 'Instructions',
   'fast-actions': 'Fast actions',
   plugins: 'Plugins',
-  mcp: 'MCP servers',
   'git-commits': 'Git & commits',
   memory: 'Memory',
   knowledge: 'Knowledge',
@@ -94,7 +88,6 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   instructions: ScrollText,
   'fast-actions': Zap,
   plugins: Puzzle,
-  mcp: Plug,
   'git-commits': GitCommitHorizontal,
   memory: Brain,
   knowledge: BookOpen,
@@ -117,7 +110,6 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
     'Your own buttons under the composer. Each one is a name and a piece of text; pressing it writes that text into the message box.',
   plugins:
     'Panels an agent builds for a chat’s right side. Each runs a command you approved and shows its result.',
-  mcp: 'The MCP servers every agent can use through Geniro, whatever its CLI. Servers your CLIs already have can move here.',
   'git-commits':
     'How your team members’ commits are marked, and what Geniro does with pull requests.',
   memory:

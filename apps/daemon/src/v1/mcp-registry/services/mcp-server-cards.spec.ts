@@ -30,7 +30,7 @@ import type {
 } from './mcp-server-store.service';
 
 const KEYS_NOTICE =
-  'The agent never sees a key: you type each one in Settings → MCP servers, where it goes to the macOS Keychain.';
+  'The agent never sees a key: you type each one on the MCP servers page, where it goes to the macOS Keychain.';
 const COMMAND_RUNS_NOTICE =
   'Approving lets agents start this command on your Mac, with your files and logins, whenever they use the server.';
 const MOVE_COMMANDS_NOTICE =

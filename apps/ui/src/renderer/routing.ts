@@ -19,6 +19,7 @@ export type Route =
   | { view: 'scheduled'; scheduleId: string | null }
   | { view: 'projects'; projectId: string | null; section?: ProjectSection }
   | { view: 'knowledge'; documentId: string | null }
+  | { view: 'mcp'; projectId: string | null }
   | { view: 'command-center' }
   | { view: 'settings'; section: SettingsSection | null }
   | { view: 'stats' }
@@ -26,6 +27,9 @@ export type Route =
 
 /** The teams view's hash before the rename, still found in saved links. */
 const LEGACY_TEAMS_VIEW = 'workflows';
+
+/** The settings section the MCP servers page was, still named by links in old messages. */
+const LEGACY_MCP_SECTION = 'mcp';
 
 /**
  * Decode a hash's id segment, folding a malformed percent-escape into `null`
@@ -71,7 +75,12 @@ export function parseRoute(hash: string): Route | null {
         return projectRoute(id, rawSection);
       case 'knowledge':
         return { view: 'knowledge', documentId: id };
+      case 'mcp':
+        return { view: 'mcp', projectId: id };
       case 'settings': {
+        if (id === LEGACY_MCP_SECTION) {
+          return { view: 'mcp', projectId: null };
+        }
         const section = sectionNamed(id);
         return section === null ? null : { view: 'settings', section };
       }
@@ -95,6 +104,8 @@ export function parseRoute(hash: string): Route | null {
       return { view: 'projects', projectId: null };
     case 'knowledge':
       return { view: 'knowledge', documentId: null };
+    case 'mcp':
+      return { view: 'mcp', projectId: null };
     case 'command-center':
       return { view: 'command-center' };
     case 'settings':
@@ -153,6 +164,7 @@ function idOf(route: Route): string | null {
       return route.slug;
     case 'tasks':
     case 'projects':
+    case 'mcp':
       return route.projectId;
     case 'scheduled':
       return route.scheduleId;

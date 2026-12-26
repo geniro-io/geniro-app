@@ -14,7 +14,9 @@ import { cn } from './ui/utils';
  */
 export function SettingsGroup({
   title,
+  titleDot,
   count,
+  about,
   description,
   note,
   help,
@@ -23,8 +25,12 @@ export function SettingsGroup({
   children,
 }: {
   title: string;
+  /** A project's dot before the title, which then gives way in a short row. */
+  titleDot?: React.ReactNode;
   /** How many the group holds, drawn after the title. */
   count?: React.ReactNode;
+  /** A few words after the count, where the row is wide; a phone leaves them out. */
+  about?: string;
   /** One line: what this group is for. */
   description?: React.ReactNode;
   /** A line of text on the title row, after the title, in the hint colour. */
@@ -42,9 +48,18 @@ export function SettingsGroup({
       aria-label={title}
       className={cn('flex min-w-0 flex-col gap-[8px]', className)}>
       <header className="flex min-h-[28px] min-w-0 flex-wrap items-center gap-[8px] max-sm:gap-y-[11px]">
-        <h2 className="max-w-full shrink-0 truncate type-group-title">
-          {title}
-        </h2>
+        {titleDot === undefined ? (
+          <h2 className="max-w-full shrink-0 truncate type-group-title">
+            {title}
+          </h2>
+        ) : (
+          <span className="flex max-w-full min-w-0 items-center gap-[7px]">
+            {titleDot}
+            <h2 title={title} className="min-w-0 truncate type-group-title">
+              {title}
+            </h2>
+          </span>
+        )}
         {help === undefined || help === null ? null : (
           <HelpHint subject={title} slot="settings-group-help" reach="words">
             {help}
@@ -58,6 +73,13 @@ export function SettingsGroup({
         {count === undefined || count === null ? null : (
           <span className="text-[12px]/[16px] text-hint tabular-nums">
             {count}
+          </span>
+        )}
+        {about === undefined ? null : (
+          <span
+            title={about}
+            className="min-w-0 flex-1 basis-0 truncate text-[12px]/[16px] text-hint max-sm:hidden">
+            {about}
           </span>
         )}
         {actions === undefined || actions === null ? null : (

@@ -84,6 +84,7 @@ import { useHeldRuns } from './held-runs/use-held-runs';
 import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
+import { useMcpOverview } from './mcp/use-mcp-overview';
 import { useScheduleNotifications } from './notifications/use-schedule-notifications';
 import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
@@ -150,6 +151,7 @@ import {
 import { useSampleRemoval } from './practice/removal-dialog';
 import { usePractice } from './practice/use-practice';
 import { addInitialOf, type McpAddInitial } from './settings/mcp-server-draft';
+import { waitsOnUser as serverWaitsOnUser } from './settings/mcp-server-needs';
 import { useSearchModelFailureNotice } from './settings/search';
 import type { SettingsSection } from './settings/Settings';
 import {
@@ -177,6 +179,7 @@ const Projects = lazy(() =>
 const Knowledge = lazy(() =>
   import('./knowledge/Knowledge').then((m) => ({ default: m.Knowledge })),
 );
+const Mcp = lazy(() => import('./mcp/Mcp').then((m) => ({ default: m.Mcp })));
 const CommandCenter = lazy(() =>
   import('./command-center/CommandCenter').then((m) => ({
     default: m.CommandCenter,
@@ -212,6 +215,7 @@ function currentRoute(
   shownDocumentId: string | null,
   settingsPage: SettingsSection | null,
   shownScheduleId: string | null,
+  mcpProjectId: string | null,
 ): Route {
   switch (view) {
     case 'chats':
@@ -226,6 +230,8 @@ function currentRoute(
       return { view: 'projects', projectId: shownProjectId };
     case 'knowledge':
       return { view: 'knowledge', documentId: shownDocumentId };
+    case 'mcp':
+      return { view: 'mcp', projectId: mcpProjectId };
     case 'command-center':
       return { view: 'command-center' };
     case 'settings':
@@ -343,6 +349,10 @@ export function App(): React.JSX.Element {
     );
   const [shownDocumentId, setShownDocumentId] = useState<string | null>(() =>
     initialRoute?.view === 'knowledge' ? initialRoute.documentId : null,
+  );
+  /** The project the MCP servers page is narrowed to. */
+  const [mcpPlace, setMcpPlace] = useState<string | null>(
+    initialRoute?.view === 'mcp' ? initialRoute.projectId : null,
   );
   const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
   const knowledgeDraft = useRef<KnowledgeDraft | null>(null);
@@ -779,6 +789,13 @@ export function App(): React.JSX.Element {
       .catch(() => undefined);
   }, [remote, phase, migrationSettled, migrationOpen]);
 
+  /** Opens a view from the menu or another page. MCP always opens on every server, where whatever its count calls to stands. */
+  const openView = useLatestCallback((next: AppView): void => {
+    if (next === 'mcp') {
+      setMcpPlace(null);
+    }
+    setView(next);
+  }, []);
   const closeMigration = useLatestCallback((): void => {
     setMigrationOpen(false);
     void window.geniro
@@ -792,11 +809,9 @@ export function App(): React.JSX.Element {
     (server: McpDiscoveredServer): void => {
       closeMigration();
       setMcpAddRequest(addInitialOf(server));
-      setSettingsSection('mcp');
-      setSettingsSectionOpen(true);
-      setView('settings');
+      openView('mcp');
     },
-    [closeMigration],
+    [closeMigration, openView],
   );
 
   const closeGuide = useLatestCallback((): void => {
@@ -1189,6 +1204,14 @@ export function App(): React.JSX.Element {
     }
   }, [openRunId]);
   const knowledgeCounts = useKnowledgeCounts(apis, clientRef.current);
+  const mcpOverview = useMcpOverview(
+    apis?.mcpRegistry ?? null,
+    clientRef.current,
+    view === 'mcp',
+  );
+  const mcpWaiting = (mcpOverview.servers ?? []).filter(
+    serverWaitsOnUser,
+  ).length;
   const schedules = useSchedules(apis, clientRef.current);
   const ackScheduleNotice = useLatestCallback(
     (scheduleId: string, kind: 'missed' | 'paused'): Promise<unknown> =>
@@ -1361,12 +1384,14 @@ export function App(): React.JSX.Element {
     () => ({
       chats: owedCount(waiting),
       knowledge: knowledgeCounts?.waiting ?? 0,
+      mcp: mcpWaiting,
       scheduled: attentionCount(schedules.schedules),
       settings: settingsWaitingCounts(settingsWaitingInput).total,
     }),
     [
       waiting,
       knowledgeCounts,
+      mcpWaiting,
       schedules.schedules,
       memoryWaiting,
       cliAttention.updatesAvailable,
@@ -1375,8 +1400,16 @@ export function App(): React.JSX.Element {
   );
   const navDetails = useMemo<Partial<Record<AppView, string>>>(() => {
     const total = settingsWaitingTitles(settingsWaitingInput).total;
-    return total === '' ? {} : { settings: total };
+    return {
+      ...(total === '' ? {} : { settings: total }),
+      ...(mcpWaiting === 0
+        ? {}
+        : {
+            mcp: `${mcpWaiting} ${mcpWaiting === 1 ? 'server waits' : 'servers wait'} on you`,
+          }),
+    };
   }, [
+    mcpWaiting,
     memoryWaiting,
     cliAttention.updatesAvailable,
     cliAttention.signInsNeeded,
@@ -1409,6 +1442,7 @@ export function App(): React.JSX.Element {
         shownDocumentId,
         settingsSectionOpen ? settingsSection : null,
         shownScheduleId,
+        mcpPlace,
       ),
     );
     if (hash !== window.location.hash) {
@@ -1423,6 +1457,7 @@ export function App(): React.JSX.Element {
     shownProjectId,
     shownDocumentId,
     shownScheduleId,
+    mcpPlace,
     settingsSection,
     settingsSectionOpen,
     linkArrivals,
@@ -1458,6 +1493,9 @@ export function App(): React.JSX.Element {
       }
       if (route.view === 'scheduled') {
         setScheduleRequest({ scheduleId: route.scheduleId });
+      }
+      if (route.view === 'mcp') {
+        setMcpPlace(route.projectId);
       }
       if (route.view === 'knowledge' && route.documentId !== null) {
         setKnowledgeRequest({ documentId: route.documentId });
@@ -1661,7 +1699,7 @@ export function App(): React.JSX.Element {
                       <div className="flex max-sm:hidden">
                         <NavRail
                           view={view}
-                          onNavigate={setView}
+                          onNavigate={openView}
                           counts={navCounts}
                           details={navDetails}
                         />
@@ -1843,6 +1881,7 @@ export function App(): React.JSX.Element {
                                       setSettingsSectionOpen(true);
                                       setView('settings');
                                     }}
+                                    onOpenMcpServers={() => openView('mcp')}
                                     onOpenProject={(projectId) => {
                                       setProjectRequest({ projectId });
                                       setView('projects');
@@ -1991,6 +2030,24 @@ export function App(): React.JSX.Element {
                                   />
                                 </div>
                               ) : null}
+                              {view === 'mcp' && !showStartup ? (
+                                <div className="min-h-0 flex-1">
+                                  <Mcp
+                                    api={apis?.mcpRegistry ?? null}
+                                    projects={apis?.projects ?? null}
+                                    teams={apis?.teams ?? null}
+                                    client={clientRef.current}
+                                    store={mcpOverview}
+                                    place={mcpPlace}
+                                    onPlaceChange={setMcpPlace}
+                                    onBack={() => setView('more')}
+                                    addRequest={mcpAddRequest}
+                                    onAddRequestDone={() =>
+                                      setMcpAddRequest(null)
+                                    }
+                                  />
+                                </div>
+                              ) : null}
                               {/* Unmounted when hidden, like Settings and unlike Chats/Teams:
               the page holds no unsaved edit and no live subscription, and a
               fresh mount is how a revisit gets figures that are current
@@ -2009,7 +2066,7 @@ export function App(): React.JSX.Element {
                                   <MorePage
                                     counts={navCounts}
                                     details={navDetails}
-                                    onNavigate={setView}
+                                    onNavigate={openView}
                                   />
                                 </div>
                               ) : null}
@@ -2037,10 +2094,7 @@ export function App(): React.JSX.Element {
                                     onOpenThread={openThreadFromPage}
                                     section={settingsSection}
                                     onSectionChange={setSettingsSection}
-                                    mcpAddRequest={mcpAddRequest}
-                                    onMcpAddRequestDone={() =>
-                                      setMcpAddRequest(null)
-                                    }
+                                    onAddMcpByHand={addMcpByHand}
                                     onLeave={() => setView('more')}
                                     onOpenKnowledge={() => openKnowledge({})}
                                     onRunOnboarding={runOnboardingAgain}
@@ -2121,7 +2175,7 @@ export function App(): React.JSX.Element {
                             [next]: (signals[next] ?? 0) + 1,
                           }));
                         }
-                        setView(next);
+                        openView(next);
                       }}
                     />
                   </div>

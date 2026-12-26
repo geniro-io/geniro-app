@@ -2830,7 +2830,7 @@ describe('TranscriptItem — a Geniro MCP server a turn could not use', () => {
       container.querySelector('[data-slot="mcp-notes-row"]'),
     ).not.toBeNull();
     expect(container.querySelector('[data-role="warning"]')).toBeNull();
-    expect(container.querySelector('a[href="#/settings/mcp"]')).not.toBeNull();
+    expect(container.querySelector('a[href="#/mcp"]')).not.toBeNull();
   });
 });
 

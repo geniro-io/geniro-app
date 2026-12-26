@@ -731,6 +731,58 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     expect(onSheet).not.toHaveBeenCalled();
   });
 
+  it('closes the place picked in sheets, then the page, one per Back, where the address names the place', async () => {
+    const onPage = vi.fn();
+    const onPlace = vi.fn();
+    function Places({
+      place,
+      sheet,
+    }: {
+      place: string | null;
+      sheet: boolean;
+    }): null {
+      usePhoneBackEntry('list', true, onPage, {
+        stackedOwners: ['place'],
+        addressFollowsPicks: true,
+      });
+      usePhoneBackEntry('place', place !== null, onPlace, {
+        addressFollowsPicks: true,
+      });
+      usePhoneBackEntry('bottom-sheet', sheet, () => undefined, {
+        passWhenClosed: true,
+      });
+      useEffect(() => {
+        const address = place === null ? '#/list' : `#/list/${place}`;
+        history.replaceState(history.state, '', address);
+      }, [place]);
+      return null;
+    }
+    const drawPlaces = async (
+      place: string | null,
+      sheet: boolean,
+    ): Promise<void> => {
+      await act(async () => {
+        root.render(<Places place={place} sheet={sheet} />);
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 5);
+        });
+      });
+    };
+    await drawPlaces(null, false);
+    await drawPlaces(null, true);
+    await drawPlaces('a', false);
+    await drawPlaces('a', true);
+    await drawPlaces('b', false);
+
+    await backAndSettle();
+    expect(onPlace).toHaveBeenCalledTimes(1);
+    expect(onPage).not.toHaveBeenCalled();
+
+    await drawPlaces(null, false);
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves its entry under a viewer the pick opened later, so Back closes the viewer alone, and the next Back the page', async () => {
     const onPage = vi.fn();
     const onOther = vi.fn();

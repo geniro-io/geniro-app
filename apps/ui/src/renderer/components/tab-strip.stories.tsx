@@ -105,7 +105,7 @@ export const WithMarks: Story = {
   ),
 };
 
-/** A project's colour dot inside each tab before its name: Settings → MCP servers, one tab per project. */
+/** A project's colour dot inside each tab before its name, one tab per project. */
 export const WithDots: Story = {
   render: () => (
     <ThemePair>

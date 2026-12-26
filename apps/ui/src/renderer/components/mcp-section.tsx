@@ -364,7 +364,7 @@ function RowSwitch({
   if (copy !== undefined) {
     const locked =
       server.toggleUnavailableReason ??
-      'Geniro switches this copy; change it in Settings → MCP servers';
+      'Geniro switches this copy; change it on the MCP servers page';
     return onSetCopy === undefined ? (
       <span
         aria-label={locked}
@@ -864,8 +864,8 @@ function GeniroRow({
             )}
             <Fact label="From">
               {server.scope === 'project'
-                ? 'Geniro, this project only — Settings → MCP servers'
-                : 'Geniro, every project — Settings → MCP servers'}
+                ? 'Geniro, this project only — see MCP servers'
+                : 'Geniro, every project — see MCP servers'}
             </Fact>
             {replaces.length === 0 ? null : (
               <Fact label="Replaces">

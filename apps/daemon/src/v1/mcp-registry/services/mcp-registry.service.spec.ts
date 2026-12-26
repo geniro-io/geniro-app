@@ -1077,6 +1077,7 @@ describe('McpRegistryService', () => {
       expect(await service.check(null, 'loopback')).toMatchObject({
         name: 'loopback',
         status: 'ready',
+        offered: true,
         toolCount: 3,
       });
       await expect(service.check(null, 'ghost')).rejects.toMatchObject({

@@ -474,8 +474,26 @@ function endHold(token: string): void {
  * one step further, so the Back that popped the closed sheet's entry closes
  * the page under it.
  */
-const passing = new Map<string, string>();
+const passing = new Map<string, { href: string; withinView: boolean }>();
 let passingHeard = false;
+
+/** The open pages whose address names what is picked on them (`addressFollowsPicks`). */
+const pickedByAddress = new Set<string>();
+
+function viewOf(href: string): string {
+  return /#\/[^/]*/.exec(href)?.[0] ?? '';
+}
+
+/** Whether `href` is still the page a sheet closed on. */
+function stillOn(
+  href: string,
+  step: { href: string; withinView: boolean },
+): boolean {
+  return (
+    href === step.href ||
+    (step.withinView && viewOf(href) === viewOf(step.href))
+  );
+}
 
 /**
  * The address of the entry a Back just popped, where the browser lists this
@@ -541,10 +559,10 @@ function hearPassing(): void {
     if (typeof under !== 'string' || !passing.has(under) || holdsEntry(state)) {
       return;
     }
-    const href = passing.get(under);
+    const step = passing.get(under)!;
     passing.delete(under);
     const popped = poppedHref();
-    if (popped === null || popped === href) {
+    if (popped === null || (popped !== false && stillOn(popped, step))) {
       goBack(1);
     }
   });
@@ -613,6 +631,7 @@ export function usePhoneBackEntry(
     overFrame = false,
     onLeaving,
     passWhenClosed = false,
+    addressFollowsPicks = false,
   }: {
     stackedOwners?: readonly string[];
     /**
@@ -625,6 +644,12 @@ export function usePhoneBackEntry(
      * the address, it leaves the Back to land where it lands.
      */
     passWhenClosed?: boolean;
+    /**
+     * The page's address names what is picked on it, so a sheet's pick that
+     * changes it within the page's view is still a pick, not a navigation: the
+     * Back that pops that sheet's entry closes the page under it too.
+     */
+    addressFollowsPicks?: boolean;
     /**
      * A frame inside the page may add entries above the page's own. Where the
      * browser has no Navigation API, every way back steps back over as many
@@ -639,6 +664,8 @@ export function usePhoneBackEntry(
   const stacked = stackedOwners.join(' ');
   const passWhenClosedRef = useRef(passWhenClosed);
   passWhenClosedRef.current = passWhenClosed;
+  const addressFollowsPicksRef = useRef(addressFollowsPicks);
+  addressFollowsPicksRef.current = addressFollowsPicks;
   useEffect(() => {
     if (passWhenClosed) {
       hearPassing();
@@ -737,6 +764,9 @@ export function usePhoneBackEntry(
     pushedRef.current = true;
     heldLengthRef.current = history.length;
     held.add(token);
+    if (addressFollowsPicksRef.current) {
+      pickedByAddress.add(token);
+    }
   };
   // Every hook's popstate listener sees one pop: a token is let go after the
   // dispatch, unless this page has taken it again by then.
@@ -751,6 +781,7 @@ export function usePhoneBackEntry(
         return;
       }
       held.delete(token);
+      pickedByAddress.delete(token);
       forget(token);
       if (tokenRef.current === token) {
         tokenRef.current = null;
@@ -769,12 +800,19 @@ export function usePhoneBackEntry(
     ) {
       const href = hrefRef.current;
       setTimeout(() => {
-        if (
-          !pushedRef.current &&
-          stackOf(entryState()).includes(token) &&
-          location.href === href
-        ) {
-          passing.set(token, href);
+        const stack = stackOf(entryState());
+        if (pushedRef.current || !stack.includes(token)) {
+          return;
+        }
+        const page = stack
+          .slice(0, stack.indexOf(token))
+          .findLast((under) => held.has(under));
+        const step = {
+          href,
+          withinView: page !== undefined && pickedByAddress.has(page),
+        };
+        if (stillOn(location.href, step)) {
+          passing.set(token, step);
         }
       }, 0);
     }

@@ -10,7 +10,7 @@ import {
 import { Button } from '../components/ui/button';
 import type { DaemonClient } from '../daemon-client';
 import type { CliProfileDir, TeamsClient } from './cli-profile-dirs';
-import { McpAddServerSheet } from './mcp-add-server-sheet';
+import { type McpAddPlaces, McpAddServerSheet } from './mcp-add-server-sheet';
 import { addInitialOf, type McpAddInitial } from './mcp-server-draft';
 import type { McpRegistryPageClient } from './use-mcp-registry-controller';
 
@@ -38,6 +38,8 @@ export function useMcpPlaceTools({
   onChanged,
   addRequest = null,
   onAddRequestDone,
+  places,
+  onAddByHand,
 }: {
   api: McpPlaceToolsClient | null;
   /** The project the buttons add to and move into; null for the global list. */
@@ -54,9 +56,15 @@ export function useMcpPlaceTools({
   /** Opens Add server filled in from elsewhere. */
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
+  /** Lets Add server pick another place than `project`. */
+  places?: McpAddPlaces;
+  /** Told before Add server opens for a CLI server the move window could not copy. */
+  onAddByHand?: () => void;
 }): {
   actions: React.ReactNode;
   overlays: React.ReactNode;
+  /** Opens Add server; absent on a paired phone. */
+  openAdd: (() => void) | undefined;
   /** Opens the move window; absent where the move cannot happen (a paired phone). */
   openMove: (() => void) | undefined;
 } {
@@ -105,6 +113,7 @@ export function useMcpPlaceTools({
           <McpAddServerSheet
             api={api}
             project={project}
+            places={places}
             takenNames={takenNames}
             readProfiles={readProfiles}
             initial={shownAdd}
@@ -126,6 +135,7 @@ export function useMcpPlaceTools({
             }}
             onAddByHand={(server: McpDiscoveredServer) => {
               setMoving(false);
+              onAddByHand?.();
               setAdding(addInitialOf(server));
             }}
             api={api}
@@ -141,6 +151,7 @@ export function useMcpPlaceTools({
   return {
     actions,
     overlays,
+    openAdd: canChange ? () => setAdding({}) : undefined,
     openMove: canChange ? () => setMoving(true) : undefined,
   };
 }

@@ -12,7 +12,7 @@ const LINK_CLASS =
  * The daemon's line about the Geniro MCP servers left out of a turn, or kept
  * beside the CLI's own copy, as a compact service row: one line per list, the
  * project's own or the global one, each ending in the link to it — a project's
- * Settings tab, or Settings → MCP servers. A row whose notes name no server
+ * Tools page, or the MCP servers page. A row whose notes name no server
  * draws the daemon's own line.
  */
 export function McpNotesRow({
@@ -65,7 +65,7 @@ function PlaceLink({
     <ChatLink
       href={
         project === null
-          ? '#/settings/mcp'
+          ? formatRoute({ view: 'mcp', projectId: null })
           : formatRoute({
               view: 'projects',
               projectId: project.id,

@@ -4,8 +4,8 @@ import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS } from './nav-rail';
 
 /**
- * The phone's More page: the views its five tabs leave out — Scheduled,
- * Projects, Knowledge, Stats and Settings — one row each.
+ * The phone's More page: the views its five tabs leave out (`MORE_ITEMS`),
+ * one row each.
  */
 export function MorePage({
   onNavigate,

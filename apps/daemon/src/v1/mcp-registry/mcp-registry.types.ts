@@ -223,7 +223,9 @@ export const McpRegistryServerSchema = z
     status: z.enum(MCP_SERVER_STATUSES),
     offered: z
       .boolean()
-      .describe('Agents are given it, unless a project or a member switches it off'),
+      .describe(
+        'Agents are given it, unless a project or a member switches it off',
+      ),
     detail: z.string().nullable(),
     checking: z.boolean().describe('A connection check of it is under way'),
     hash: z.string(),
@@ -639,13 +641,13 @@ export interface McpAgentSaveArgs extends McpAgentPlaceArgs {
   args?: string[];
   /** Settings written into the file; a value that looks like a key is refused. */
   env?: Record<string, string>;
-  /** Env names whose values the user types in Settings, kept in the Keychain. */
+  /** Env names whose values the user types on the MCP servers page, kept in the Keychain. */
   secretEnv?: string[];
   url?: string;
   transport?: McpTransport;
   /** Headers written into the file with their values; a value that looks like a key is refused. */
   headers?: Record<string, string>;
-  /** Header names whose values the user types in Settings, kept in the Keychain. */
+  /** Header names whose values the user types on the MCP servers page, kept in the Keychain. */
   secretHeaders?: string[];
   auth?: (typeof MCP_AUTH_KINDS)[number];
   enabled?: boolean;

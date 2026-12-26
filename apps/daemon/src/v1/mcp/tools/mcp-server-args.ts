@@ -38,4 +38,4 @@ export const mcpServerPlaceArgs = {
 
 /** The sentence every MCP server tool ends with about keys. */
 export const MCP_KEYS_NEVER_PASS =
-  'A key never passes through you: the user types it in Settings → MCP servers, and no answer shows one.';
+  'A key never passes through you: the user types it on the MCP servers page, and no answer shows one.';

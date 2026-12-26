@@ -17,6 +17,9 @@ export function aRegistryServer(
     signIn: 'none',
     approval: 'approved',
     status: 'ready',
+    offered: ['ready', 'not_checked', 'failed'].includes(
+      overrides.status ?? 'ready',
+    ),
     detail: null,
     hash: 'h-linear',
     text: '',

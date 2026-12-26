@@ -917,11 +917,11 @@ describe('sending after a pause', () => {
   });
 
   let seconds = 0;
-  const record = async (sends = true): Promise<void> => {
+  const record = async (sends = true, typedIn?: HTMLElement): Promise<void> => {
     seconds = 0;
     field = fieldFor('a');
     dictation.register(sends ? { ...field, send } : field);
-    field.area.focus();
+    (typedIn ?? field.area).focus();
     dictation.press(field.place, 0);
     await settle();
     dictation.release(HOLD_MS - 1);
@@ -1030,6 +1030,18 @@ describe('sending after a pause', () => {
         const other = fieldFor('b');
         dictation.register({ ...other, send });
         other.area.focus();
+        await speaks();
+        await pauses();
+      },
+    ],
+    [
+      'the user was typing in another field when it began, and left it since',
+      async () => {
+        const comment = document.createElement('textarea');
+        document.body.append(comment);
+        await record(true, comment);
+        comment.remove();
+        field.area.focus();
         await speaks();
         await pauses();
       },

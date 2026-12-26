@@ -14,6 +14,7 @@ import { runtime } from '../__tests__/remote-runtime';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
 import { QueueButton, SendButton } from '../chats/send-button';
+import { SecretField } from '../components/secret-field';
 import {
   type DictationProgress,
   HEAR_TOO_SLOW_MS,
@@ -308,6 +309,33 @@ describe('dictating into a message field', () => {
     expect(dictation.state.get().active?.key).toBe('thread');
     expect(fakes.start).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['masked', <input key="secret" type="password" aria-label="secret" />],
+    ['shown', <SecretField key="secret" aria-label="secret" />],
+  ])(
+    '⌘D in a field for a secret, %s, records nowhere and only ends what is recorded',
+    async (state, secretField) => {
+      await show(secretField, <Field key="thread" id="thread" thread />);
+      const secret = container.querySelector<HTMLInputElement>(
+        '[aria-label="secret"]',
+      )!;
+      if (state === 'shown') {
+        act(() => button('Show secret')!.click());
+        expect(secret.type).toBe('text');
+      }
+      secret.focus();
+      await press(secret, COMMAND_D);
+      expect(fakes.start).not.toHaveBeenCalled();
+      expect(dictation.state.get().active).toBeNull();
+
+      await press(field('thread'), COMMAND_D);
+      expect(dictation.state.get().active?.phase).toBe('recording');
+      await press(secret, COMMAND_D);
+      expect(dictation.state.get().active).toBeNull();
+      expect(fakes.start).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('a click on the microphone starts one recording and goes on after it', async () => {
     await show(<Field key="a" id="a" />);

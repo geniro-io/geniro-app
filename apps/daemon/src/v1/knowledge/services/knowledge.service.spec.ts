@@ -178,6 +178,25 @@ describe('KnowledgeService', () => {
     });
   });
 
+  describe('what another team takes along', () => {
+    it('copies a team’s documents to another once, however often asked', async () => {
+      applied(await service.create(doc({ place: 'team:t1' })));
+
+      await service.copyTeam('t1', 't2');
+      await service.copyTeam('t1', 't2');
+
+      expect((await service.list({ place: 'team:t2' })).documents).toHaveLength(
+        1,
+      );
+    });
+  });
+
+  it('puts an imported document up for review even when agent writes apply at once', async () => {
+    service.setConfig({ enabled: true, agentWrites: 'direct' });
+
+    expect((await service.create(doc(), 'import')).kind).toBe('proposed');
+  });
+
   describe('visibility', () => {
     beforeEach(async () => {
       applied(

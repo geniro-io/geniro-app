@@ -898,7 +898,11 @@ export const BIG_TEAM_CHANGE: unknown = {
 /** A library card's parsed proposal, for stories and checks that read one as the card does. */
 export function parsedLibraryOf(input: unknown): ParsedLibraryProposal {
   const proposal = readTeamProposal(input);
-  if (proposal === null || isRunProposal(proposal)) {
+  if (
+    proposal === null ||
+    isRunProposal(proposal) ||
+    proposal.mode === 'calls-pause'
+  ) {
     throw new Error('expected a library proposal');
   }
   return proposal;

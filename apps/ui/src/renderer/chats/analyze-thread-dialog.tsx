@@ -37,6 +37,7 @@ import { AttachmentStrip } from './attachment-strip';
 import { isChatApprovalMode, targetAgentKind } from './composer-values';
 import { shortenPath } from './directory-select';
 import { setupFieldsOf } from './improvement-chat-setup';
+import { isTeamThread } from './thread-row-parts';
 import { formatDuration } from './turn-duration';
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -207,7 +208,8 @@ export function AnalyzeThreadDialog({
 
   const kind = config.agent;
   const isTeam =
-    team !== null || (source?.teamId !== null && source?.teamId !== undefined);
+    team !== null ||
+    (source !== null && source !== undefined && isTeamThread(source));
   const approval: ChatApprovalMode = isChatApprovalMode(config.approval)
     ? config.approval
     : ANALYSIS_DEFAULT_APPROVAL;

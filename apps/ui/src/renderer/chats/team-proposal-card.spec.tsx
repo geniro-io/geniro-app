@@ -357,7 +357,9 @@ describe('TeamProposalCard', () => {
     expect(
       shared?.querySelector('[data-slot="team-change-chips"]'),
     ).not.toBeNull();
-    expect(overlay?.querySelector('h4')?.textContent).toBe('Billing overlay');
+    expect(overlay?.querySelector('h4')?.textContent).toBe(
+      'Review Pair · Billing',
+    );
     expect(
       overlay?.querySelector('[data-slot="unified-diff"]')?.textContent,
     ).toContain('+    model: opus');
@@ -367,7 +369,7 @@ describe('TeamProposalCard', () => {
       ),
     ).toHaveLength(1);
     expect(el.textContent).toContain(
-      'Approving overwrites Review Pair and changes Billing’s overlay of it',
+      'Approving overwrites Review Pair and changes Review Pair · Billing',
     );
   });
 
@@ -379,10 +381,54 @@ describe('TeamProposalCard', () => {
       el.querySelector('[data-slot="team-proposal-overlay"]'),
     ).not.toBeNull();
     expect(el.textContent).toContain(
-      'Approving changes Billing’s overlay of Review Pair; the shared team stays as it is.',
+      'Approving changes Review Pair · Billing; the shared team stays as it is.',
     );
     expect(el.textContent).toContain('Review Pair stays as it is');
     expect(el.textContent).not.toContain('Replaces Review Pair');
+  });
+
+  it('names every team a change reaches, and keeps it to the project’s own team when picked', () => {
+    const onRespond = vi.fn();
+    const replace = REPLACE_WITH_OVERLAY_PROPOSAL as { overlay: object };
+    const el = render(
+      card({
+        input: {
+          ...replace,
+          overlay: undefined,
+          reaches: ['Payments Pair', 'Mobile Pair'],
+          onlyHere: replace.overlay,
+        },
+        onRespond,
+      }),
+    );
+    expect(el.textContent).toContain('Reaches Review Pair and 2 teams');
+
+    click(el.querySelector<HTMLElement>('[role="switch"]')!);
+    expect(el.querySelector('[data-slot="team-proposal-shared"]')).toBeNull();
+    expect(el.textContent).not.toContain('Reaches Review Pair');
+    click(buttonNamed(el, 'Approve')!);
+
+    expect(onRespond).toHaveBeenCalledWith(
+      true,
+      undefined,
+      undefined,
+      'only-here',
+    );
+  });
+
+  it('asks to go on after many calls, and Finish without calls refuses', () => {
+    const onRespond = vi.fn();
+    const pause = {
+      ...(REPLACE_TO_AUTO_PROPOSAL as object),
+      mode: 'calls-pause',
+      calls: 20,
+    };
+    const el = render(card({ toolName: RUN_TEAM, input: pause, onRespond }));
+
+    expect(el.textContent).toContain('20 calls since your message');
+    click(buttonNamed(el, 'Finish without calls')!);
+
+    expect(onRespond).toHaveBeenCalledWith(false);
   });
 
   it('draws the team change and the project’s instructions diff under one Approve, saying the instructions are put back on a failed team write', () => {
@@ -740,7 +786,9 @@ describe('TeamProposalCard', () => {
       );
       openFold(el);
       expect(verdictOf(el).dataset.outcome).toBe('yes');
-      expect(verdictOf(el).textContent).toContain('Saved Billing’s overlay');
+      expect(verdictOf(el).textContent).toContain(
+        'Saved Review Pair · Billing',
+      );
       expect(verdictOf(el).textContent).not.toContain('Saved as');
       expect(buttonNamed(el, 'Open team')).toBeUndefined();
       click(buttonNamed(el, 'Open project')!);

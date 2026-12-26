@@ -117,6 +117,9 @@ export function byLine(
   if (source.actor === 'user') {
     return 'You';
   }
+  if (source.actor === 'import') {
+    return 'an import';
+  }
   if (source.agentKind === null) {
     return source.model ? `an agent · ${source.model}` : 'an agent';
   }
@@ -130,6 +133,9 @@ export function whoOf(
 ): string {
   if (source.actor === 'user') {
     return 'you';
+  }
+  if (source.actor === 'import') {
+    return 'an import';
   }
   return source.agentKind === null
     ? 'an agent'
@@ -199,6 +205,9 @@ export function revisionLabel(
 ): string {
   if (revision.source.actor === 'user') {
     return 'Saved by you';
+  }
+  if (revision.source.actor === 'import') {
+    return 'Imported';
   }
   const from =
     revision.source.agentKind === null

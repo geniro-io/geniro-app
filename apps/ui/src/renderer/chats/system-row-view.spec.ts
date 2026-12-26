@@ -219,3 +219,24 @@ describe('readSystemRowView', () => {
     ).toEqual({ kind: 'info-note', message: 'geniro.call_agent finished' });
   });
 });
+
+describe('a saved agent that joins a run', () => {
+  it('is a plain note of its own, never drawn as a warning under another agent', () => {
+    const payload = {
+      severity: 'info',
+      message: 'Rosa joined this chat, added by Ada',
+      agentJoined: {
+        memberId: 'rosa',
+        agentId: 'rosa',
+        phase: 'joined',
+        by: 'agent',
+      },
+    };
+
+    expect(readSystemRowView(payload)).toMatchObject({
+      kind: 'agent-joined',
+      joined: { memberId: 'rosa', agentId: 'rosa', phase: 'joined' },
+    });
+    expect(isPlainNoteRow({ kind: 'system', payload })).toBe(true);
+  });
+});

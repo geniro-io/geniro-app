@@ -48,6 +48,9 @@ import {
   FIELD_KINDS,
   useDictatingInto,
 } from '../dictation/field-dictation';
+import { AgentCallCard } from './agent-call-card';
+import { readAgentCallRequest } from './agent-call-payload';
+import { savedAgentOfCard } from './agent-resource-card';
 import { AnswerRefusalNote } from './answer-refusal';
 import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
@@ -102,6 +105,7 @@ import {
   SETTINGS_APPLY_ANSWER,
   wasAppliedByThisWindow,
 } from './resource-change-card';
+import { SavedAgentsContext } from './run-agents-context';
 import { ScheduleProposalCard } from './schedule-proposal-card';
 import { readScheduleProposal } from './schedule-proposal-payload';
 import {
@@ -1693,11 +1697,13 @@ function PermissionCard({
   headline,
   fold,
   onRespond,
+  onOpenAgent,
 }: {
   toolName: string;
   input: unknown;
   /** Who asks, as the card names it; absent, "Agent". */
   requester: string | null;
+  onOpenAgent?: (agentId: string) => void;
   /** The request's id: a settled settings card names this window's own Apply, and the card's fold is kept under it. */
   requestId: string | null;
   /** The fold, when the card around it owns it. */
@@ -1737,6 +1743,11 @@ function PermissionCard({
   const resource = isResourceChangeTool(toolName)
     ? resourceCardOf(input)
     : null;
+  const savedAgents = useContext(SavedAgentsContext);
+  const savedAgent =
+    resource?.resource === 'agent' && verdict === true && outcome === 'saved'
+      ? savedAgentOfCard(resource, savedAgents)
+      : null;
   const resourceHeader =
     resource === null ? null : resourceHeaderOf(requester ?? 'Agent', resource);
   const changeCard = isProposedChange(toolName) || resource !== null;
@@ -1863,6 +1874,18 @@ function PermissionCard({
       time={verdictTime}>
       {appliedHere ? (
         <p className="m-0 text-[12.5px] text-hint">Applied by this window.</p>
+      ) : null}
+      {savedAgent !== null && onOpenAgent !== undefined ? (
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="max-sm:min-h-11"
+            onClick={() => onOpenAgent(savedAgent.id)}>
+            Open agent
+          </Button>
+        </div>
       ) : null}
     </CardVerdict>
   );
@@ -2224,6 +2247,7 @@ function ApprovalCardBody({
   onRespond,
   onOpenTeam,
   onOpenProject,
+  onOpenAgent,
   fold,
   attached,
   runId,
@@ -2311,6 +2335,8 @@ function ApprovalCardBody({
   fold?: CardFold;
   /** Open the project a team card saved without touching the team; absent, nothing offers to. */
   onOpenProject?: (projectId: string) => void;
+  /** Open the agent a `save_agent` card saved; absent, nothing offers to. */
+  onOpenAgent?: (agentId: string) => void;
   /**
    * `images` arrive only from the QUESTION body, and only as a SEPARATE
    * delivery — see its `onRespond` note. A permission card never sends any:
@@ -2420,6 +2446,25 @@ function ApprovalCardBody({
         fold={fold}
         headline={headline}
         onRespond={(allow) => onRespond(allow)}
+      />
+    );
+  }
+  const agentCall =
+    questions.length > 0 ? null : readAgentCallRequest(toolName, input);
+  if (agentCall !== null) {
+    return (
+      <AgentCallCard
+        request={agentCall}
+        requestId={requestId ?? null}
+        options={readApprovalOptions(options)}
+        verdict={verdict}
+        verdictOption={verdictOption}
+        verdictTime={verdictTime}
+        expired={expired}
+        requester={requester}
+        headline={headline}
+        fold={fold}
+        onRespond={onRespond}
       />
     );
   }
@@ -2533,6 +2578,7 @@ function ApprovalCardBody({
       headline={headline}
       fold={fold}
       onRespond={onRespond}
+      onOpenAgent={onOpenAgent}
     />
   );
 }

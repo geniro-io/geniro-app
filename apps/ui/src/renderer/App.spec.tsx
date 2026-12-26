@@ -279,6 +279,11 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
     isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
   };
 });
+vi.mock('./agents/agents-page', () => ({
+  AgentsPage: (props: { phoneHomeSignal?: number }) => (
+    <output data-slot="agents-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  ),
+}));
 vi.mock('./teams/Teams', () => ({
   Teams: (props: { phoneHomeSignal?: number; openRequest?: string | null }) => (
     <>
@@ -3381,13 +3386,13 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('More');
   });
 
-  it('bumps only the Teams view’s home signal when its tab is pressed again', async () => {
+  it('bumps only the Agents view’s home signal when its tab is pressed again', async () => {
     const signal = (): string | null | undefined =>
-      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
-    await pressTab('Teams');
+      container.querySelector('[data-slot="agents-home-signal"]')?.textContent;
+    await pressTab('Agents');
     expect(signal()).toBe('0');
 
-    await pressTab('Teams');
+    await pressTab('Agents');
 
     expect(signal()).toBe('1');
     expect(
@@ -3593,7 +3598,7 @@ describe('App — phone pages and the tab bar', () => {
     await waitUntil(() => teamRequestShown() !== undefined);
 
     expect(teamRequestShown()).toBe('stand-team');
-    expect(currentTab()).toBe('Teams');
+    expect(currentTab()).toBe('Agents');
   });
 
   it('selects the project a link names on the board', async () => {
@@ -3959,7 +3964,7 @@ describe('App — the menu counts what waits on you', () => {
     );
     expect(railCount('Settings')).toBeNull();
     expect(railCount('Projects')).toBeNull();
-    expect(railCount('Teams')).toBeNull();
+    expect(railCount('Agents')).toBeNull();
     expect(railCount('Stats')).toBeNull();
   });
 

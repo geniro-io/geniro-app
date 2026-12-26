@@ -85,7 +85,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
       'A lead takes your message and calls the others as the work needs them. Teams are YAML files you can edit, export and share.',
     example:
       'Planner plans, Builder builds, Reviewer checks — one message from you.',
-    where: [{ view: 'teams' }],
+    where: [{ view: 'agents', within: 'Teams' }],
     animated: true,
   },
   {

@@ -22,6 +22,7 @@ import { cn } from './ui/utils';
  */
 export type AppView =
   | 'chats'
+  | 'agents'
   | 'teams'
   | 'tasks'
   | 'scheduled'
@@ -52,6 +53,12 @@ const ITEM: Record<AppView, NavItem> = {
     shortLabel: 'Chats',
     icon: MessageSquare,
     tour: 'nav-chats',
+  },
+  agents: {
+    view: 'agents',
+    label: 'Agents',
+    shortLabel: 'Agents',
+    icon: TeamIcon,
   },
   teams: { view: 'teams', label: 'Teams', shortLabel: 'Teams', icon: TeamIcon },
   tasks: {
@@ -108,7 +115,7 @@ const ITEM: Record<AppView, NavItem> = {
 
 const RAIL_TOP: readonly NavItem[] = [
   ITEM.chats,
-  ITEM.teams,
+  ITEM.agents,
   ITEM.tasks,
   ITEM.scheduled,
   ITEM.projects,
@@ -117,6 +124,11 @@ const RAIL_TOP: readonly NavItem[] = [
   ITEM.stats,
 ];
 const RAIL_BOTTOM: readonly NavItem[] = [ITEM.settings];
+
+/** The destination a view stands under: the Teams tab is part of the Agents section. */
+export function railViewOf(view: AppView): AppView {
+  return view === 'teams' ? 'agents' : view;
+}
 
 /** One view's name and icon, as the rail draws them. */
 export function navItem(view: AppView): NavItem {
@@ -130,7 +142,7 @@ export const NAV_ITEMS: readonly NavItem[] = [...RAIL_TOP, ...RAIL_BOTTOM];
 export const PHONE_TABS: readonly NavItem[] = [
   ITEM.chats,
   ITEM.tasks,
-  ITEM.teams,
+  ITEM.agents,
   ITEM.more,
 ];
 
@@ -218,7 +230,7 @@ export function NavRail({
     <NavButton
       key={item.view}
       item={item}
-      active={view === item.view}
+      active={railViewOf(view) === item.view}
       count={counts[item.view] ?? 0}
       detail={details[item.view]}
       onSelect={onNavigate}

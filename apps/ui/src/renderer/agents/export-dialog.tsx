@@ -214,10 +214,10 @@ function TeamContents({
   const rows: [string, string][] = [
     ...(options.baseTeam === null
       ? []
-      : [
+      : ([
           [options.baseTeam, 'The team it is based on'],
           [options.name, 'What is different in it'],
-        ] satisfies [string, string][]),
+        ] satisfies [string, string][])),
     ['Agents', `${options.agents.length}, with all their texts`],
     ...(counts === null
       ? []

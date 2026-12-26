@@ -713,6 +713,7 @@ function makeClient(): {
     onMcpRegistryChanged: () => () => undefined,
     onPullRequestStandingsChanged: () => () => undefined,
     onSuggestedRepliesChanged: () => () => undefined,
+    onSuggestedReplyClosed: () => () => undefined,
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {

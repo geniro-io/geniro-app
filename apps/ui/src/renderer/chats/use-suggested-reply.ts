@@ -44,7 +44,10 @@ export function useSuggestedReply({
   >;
   client: Pick<
     DaemonClient,
-    'onReconnect' | 'onDisconnect' | 'onSuggestedRepliesChanged'
+    | 'onReconnect'
+    | 'onDisconnect'
+    | 'onSuggestedRepliesChanged'
+    | 'onSuggestedReplyClosed'
   >;
   /** Null on a surface that suggests nothing. */
   runId: string | null;
@@ -107,10 +110,15 @@ export function useSuggestedReply({
       again();
     });
     const offChanged = client.onSuggestedRepliesChanged(again);
+    const offClosed = client.onSuggestedReplyClosed(({ id }) => {
+      closed.current.add(id);
+      setHeld((before) => (before?.id === id ? null : before));
+    });
     return () => {
       offLost();
       offBack();
       offChanged();
+      offClosed();
     };
   }, [client]);
 

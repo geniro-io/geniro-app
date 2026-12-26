@@ -206,6 +206,7 @@ export class NotificationsGateway
   private embeddingsSubscription?: Subscription;
   private threadMessagesSubscription?: Subscription;
   private reviewCommentsSubscription?: Subscription;
+  private suggestedRepliesClosedSubscription?: Subscription;
   private commandCenterSubscription?: Subscription;
   private commandCenterContactSubscription?: Subscription;
   private projectSubscription?: Subscription;
@@ -395,6 +396,22 @@ export class NotificationsGateway
         },
         error: (err: unknown) =>
           this.logger.error(`review comment bus errored: ${String(err)}`),
+      });
+    // Goes to EVERY client, the one that closed it included.
+    this.suggestedRepliesClosedSubscription = this.bus
+      .allSuggestedRepliesClosed()
+      .subscribe({
+        next: (closed) => {
+          try {
+            server.emit('suggested_reply_closed', closed);
+          } catch (err) {
+            this.logger.error(
+              `failed to broadcast suggested_reply_closed (${closed.id}): ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        },
+        error: (err: unknown) =>
+          this.logger.error(`suggested reply bus errored: ${String(err)}`),
       });
     // Goes to EVERY client, paired devices included: the command center reads
     // the same board on the phone. Run ids and message ends only, never text.
@@ -813,6 +830,7 @@ export class NotificationsGateway
     this.embeddingsSubscription?.unsubscribe();
     this.threadMessagesSubscription?.unsubscribe();
     this.reviewCommentsSubscription?.unsubscribe();
+    this.suggestedRepliesClosedSubscription?.unsubscribe();
     this.commandCenterSubscription?.unsubscribe();
     this.commandCenterContactSubscription?.unsubscribe();
     this.projectSubscription?.unsubscribe();

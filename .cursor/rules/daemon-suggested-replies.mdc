@@ -23,7 +23,7 @@ alwaysApply: false
 
 ## What is kept
 
-- No text of a suggestion or of a thread is written anywhere, the log included. `suggested_reply_days` holds counts by day, agent, model and the ten the model's percentage fell in; an outcome of one suggestion counts once.
+- No text of a suggestion or of a thread is written anywhere, the log included. `suggested_reply_days` holds counts by day, agent, model and the ten the model's percentage fell in; an outcome of one suggestion counts once. Taking or hiding one goes to every device as `suggested_reply_closed` with its id, so none goes on offering it.
 - The money is a `SideSpend` with purpose `suggested_reply` (`daemon-stats.md` → Money).
 
 ## On screen

@@ -35,6 +35,7 @@ const heard = {
   lost: () => undefined as void,
   back: () => undefined as void,
   changed: () => undefined as void,
+  closed: (_event: { id: string }) => undefined as void,
 };
 const client = {
   onDisconnect: (listener: () => void) => {
@@ -47,6 +48,10 @@ const client = {
   },
   onSuggestedRepliesChanged: (listener: () => void) => {
     heard.changed = listener;
+    return () => undefined;
+  },
+  onSuggestedReplyClosed: (listener: (event: { id: string }) => void) => {
+    heard.closed = listener;
     return () => undefined;
   },
 };
@@ -204,6 +209,36 @@ describe('useSuggestedReply', () => {
     act(() => heard.changed());
     await wait();
 
+    expect(now().suggestion).toBeNull();
+  });
+
+  it('takes down a reply another device closed, though nobody looks at this one, and leaves any other', async () => {
+    const { now, set } = surface();
+    set({});
+    await wait();
+    set({ watched: false });
+    act(() => heard.closed({ id: 'sr_of_another_thread' }));
+    expect(now().suggestion?.text).toBe('Run the tests');
+
+    act(() => heard.closed({ id: READY.id }));
+    expect(now().suggestion).toBeNull();
+    expect(suggestReply).toHaveBeenCalledTimes(1);
+    expect(outcomes()).toEqual([]);
+  });
+
+  it('never draws a reply closed elsewhere while its own request was on the way', async () => {
+    let settle: (reply: typeof READY) => void = () => undefined;
+    suggestReply.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const { now, set } = surface();
+    set({});
+    await wait();
+    act(() => heard.closed({ id: READY.id }));
+    await act(async () => settle(READY));
     expect(now().suggestion).toBeNull();
   });
 

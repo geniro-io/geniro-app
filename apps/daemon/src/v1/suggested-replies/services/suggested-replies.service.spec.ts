@@ -369,6 +369,20 @@ describe('suggested replies (in-memory sqlite)', () => {
     await expect(reason()).resolves.toBe('off');
   });
 
+  it.each(['used', 'dismissed'] as const)(
+    'tells every device that a reply was %s, and nothing of one only shown',
+    async (outcome) => {
+      const closed: string[] = [];
+      bus.allSuggestedRepliesClosed().subscribe(({ id }) => closed.push(id));
+      const { id } = await replies.suggest('run-1');
+      await replies.report('run-1', id!, 'shown');
+      expect(closed).toEqual([]);
+      await replies.report('run-1', id!, outcome);
+      await replies.report('run-1', id!, outcome);
+      expect(closed).toEqual([id]);
+    },
+  );
+
   it('takes back a dismissed or used reply on every device, and counts each outcome once', async () => {
     const { id } = await replies.suggest('run-1');
     const tell = (outcome: 'shown' | 'used' | 'sent_as_is') =>

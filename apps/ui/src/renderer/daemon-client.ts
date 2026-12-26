@@ -1763,6 +1763,27 @@ export function parseReviewCommentsChanged(
   return typeof runId === 'string' ? { runId } : null;
 }
 
+/** A suggested reply was taken or hidden on one device: every other takes it down. */
+export interface SuggestedReplyClosedEvent {
+  id: string;
+}
+
+/**
+ * Read a `suggested_reply_closed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `SuggestedReplyClosed`
+ * (`apps/daemon/src/v1/agents/chat.types.ts`). Change one and change the other.
+ */
+export function parseSuggestedReplyClosed(
+  data: unknown,
+): SuggestedReplyClosedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { id } = data as Record<string, unknown>;
+  return typeof id === 'string' ? { id } : null;
+}
+
 /** A thread's waiting messages changed: its chip re-reads them. */
 export interface ThreadMessagesChangedEvent {
   runId: string;
@@ -1948,6 +1969,9 @@ export class DaemonClient {
   >();
   private readonly reviewCommentsChangedListeners = new Set<
     (event: ReviewCommentsChangedEvent) => void
+  >();
+  private readonly suggestedReplyClosedListeners = new Set<
+    (event: SuggestedReplyClosedEvent) => void
   >();
   private readonly commandCenterChangedListeners = new Set<
     (event: CommandCenterChangedEvent) => void
@@ -2307,6 +2331,14 @@ export class DaemonClient {
           }
         }
       }
+      if (event === 'suggested_reply_closed') {
+        const closed = parseSuggestedReplyClosed(data);
+        if (closed) {
+          for (const listener of this.suggestedReplyClosedListeners) {
+            listener(closed);
+          }
+        }
+      }
       if (event === 'thread_messages_changed') {
         const change = parseThreadMessagesChanged(data);
         if (change) {
@@ -2651,6 +2683,15 @@ export class DaemonClient {
     this.reviewCommentsChangedListeners.add(listener);
     return () => {
       this.reviewCommentsChangedListeners.delete(listener);
+    };
+  }
+
+  onSuggestedReplyClosed(
+    listener: (event: SuggestedReplyClosedEvent) => void,
+  ): () => void {
+    this.suggestedReplyClosedListeners.add(listener);
+    return () => {
+      this.suggestedReplyClosedListeners.delete(listener);
     };
   }
 

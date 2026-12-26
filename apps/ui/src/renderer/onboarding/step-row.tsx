@@ -31,6 +31,7 @@ export function StepRow({
   layout,
   disabled = false,
   macOnly = false,
+  attention,
   children,
 }: {
   entry: CatalogEntry;
@@ -44,6 +45,8 @@ export function StepRow({
   disabled?: boolean;
   /** A setting a paired phone may not change; a catalog `desktopOnly` entry is one already. */
   macOnly?: boolean;
+  /** See `SettingsPanelRow`. */
+  attention?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const [why, setWhy] = useState(false);
@@ -59,6 +62,7 @@ export function StepRow({
         label={label ?? entry.label}
         htmlFor={htmlFor}
         layout={layout}
+        attention={attention}
         error={error}
         description={
           <>

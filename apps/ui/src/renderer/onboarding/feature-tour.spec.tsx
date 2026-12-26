@@ -32,7 +32,8 @@ const FEATURE_TITLES = [
   'And more',
 ];
 
-const REVEAL_LAST_CUE = CHATS_CUES[CHATS_CUES.length - 1]!;
+// The last cue of the Chats scene presses Tab; the block before it appears first.
+const REVEAL_LAST_CUE = CHATS_CUES[CHATS_CUES.length - 2]!;
 
 let container: HTMLDivElement;
 let root: Root | null;
@@ -136,6 +137,18 @@ describe('FeatureTour', () => {
 
     await advance(60_000);
     expect(shownCues().every((shown) => shown === 'true')).toBe(true);
+  });
+
+  it('takes the suggested reply at the end of the Chats scene', async () => {
+    await mount();
+    const suggestion = (): string | undefined =>
+      container.querySelector<HTMLElement>('[data-slot="tour-suggestion"]')
+        ?.dataset.taken;
+
+    await advance(CHATS_CUES[CHATS_CUES.length - 1]! - 1);
+    expect(suggestion()).toBe('false');
+    await advance(1);
+    expect(suggestion()).toBe('true');
   });
 
   it('under reduced motion shows the last frame at once', async () => {

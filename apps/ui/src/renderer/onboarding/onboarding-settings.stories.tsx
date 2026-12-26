@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { ONBOARDING_REPLIES } from '../__fixtures__/onboarding-replies';
 import { OnboardingSettings } from './onboarding-settings';
 
 const meta = {
   title: 'Onboarding/OnboardingSettings',
   component: OnboardingSettings,
   args: {
+    ...ONBOARDING_REPLIES,
     enqueue: (write) => write(),
     onError: () => undefined,
   },
@@ -15,7 +17,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The Settings step: six groups of the fourteen settings, each with its "Why?". */
+/** The Settings step: six groups of settings, each with its "Why?". */
 export const Default: Story = {};
 
 /** A phone-width column: the rows keep their controls under their labels. */

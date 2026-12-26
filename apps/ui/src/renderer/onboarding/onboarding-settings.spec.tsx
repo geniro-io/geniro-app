@@ -19,6 +19,7 @@ import {
   type SettingsDeepPatch,
 } from '../../shared/contracts';
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
+import { ONBOARDING_REPLIES } from '../__fixtures__/onboarding-replies';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { GENERAL_SETTINGS } from '../settings/catalog/general';
@@ -28,9 +29,11 @@ import { THEME_OPTIONS } from '../theme/theme-choice';
 import { OnboardingSettings } from './onboarding-settings';
 import type { SettingsWriteQueue } from './step-row';
 
+const device = vi.hoisted(() => ({ paired: false }));
+
 vi.mock('../remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<typeof remoteSessionModule>()),
-  isRemoteRuntime: () => false,
+  isRemoteRuntime: () => device.paired,
 }));
 
 (
@@ -71,7 +74,13 @@ async function mount(): Promise<void> {
   const mounted = createRoot(container);
   root = mounted;
   await act(async () => {
-    mounted.render(<OnboardingSettings enqueue={enqueue} onError={onError} />);
+    mounted.render(
+      <OnboardingSettings
+        {...ONBOARDING_REPLIES}
+        enqueue={enqueue}
+        onError={onError}
+      />,
+    );
   });
 }
 
@@ -171,6 +180,7 @@ function remoteState(
 }
 
 beforeEach(() => {
+  device.paired = false;
   stubMatchMedia();
   settings = {
     ...DEFAULT_SETTINGS,
@@ -231,6 +241,10 @@ describe('OnboardingSettings', () => {
       ['onboarding-agents-share', { sharing: { agentsMayShare: true } }],
       ['onboarding-check-updates', { checkForUpdates: false }],
       ['onboarding-remote-access', { remoteAccessEnabled: true }],
+      [
+        'onboarding-suggested-replies',
+        { suggestedReplies: { enabled: false } },
+      ],
     ];
 
     for (const [id, patch] of cases) {
@@ -330,6 +344,36 @@ describe('OnboardingSettings', () => {
     expect(
       switchById('onboarding-notifications').getAttribute('aria-checked'),
     ).toBe('false');
+  });
+
+  it('saves who writes suggested replies as it is picked', async () => {
+    await mount();
+
+    await pickOption(
+      container.querySelector('[aria-label="Written by"]'),
+      'Same model as the thread',
+    );
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      suggestedReplies: { writer: 'thread' },
+    });
+  });
+
+  it('lets a paired phone read the suggested reply rows and change neither', async () => {
+    device.paired = true;
+    await mount();
+
+    for (const id of [
+      GENERAL_SETTINGS.suggestedReplies.id,
+      GENERAL_SETTINGS.suggestedRepliesWriter.id,
+    ]) {
+      expect(rowOf(id).textContent).toContain('Change this on your Mac.');
+    }
+    expect(switchById('onboarding-suggested-replies').disabled).toBe(true);
+    expect(
+      container.querySelector<HTMLButtonElement>('[aria-label="Written by"]')!
+        .disabled,
+    ).toBe(true);
   });
 
   it('writes Agent notes as a memory patch', async () => {

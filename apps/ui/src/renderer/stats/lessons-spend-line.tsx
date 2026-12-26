@@ -43,9 +43,45 @@ export function LessonsSpendLine({
     check === undefined ? null : stepText('check', check),
   ].filter((step): step is string => step !== null);
   return (
-    <p data-slot="lessons-spend" className="mt-[10px] text-[12px] text-hint">
-      <span className="font-medium text-foreground">Lessons</span> —{' '}
-      {steps.join(' · ')} in this period.
+    <SpendLine slot="lessons-spend" name="Lessons">
+      {steps.join(' · ')}
+    </SpendLine>
+  );
+}
+
+/** The period's spend on suggested replies; nothing when none cost anything. */
+export function SuggestedRepliesSpendLine({
+  groups,
+}: {
+  groups: readonly UsageGroup[];
+}): React.JSX.Element | null {
+  const totals = groups.find(
+    (group) => group.key === 'suggested_reply',
+  )?.totals;
+  if (totals === undefined || totals.costUsd === null) {
+    return null;
+  }
+  return (
+    <SpendLine slot="suggested-replies-spend" name="Suggested replies">
+      drafts spent{' '}
+      {markEstimate(formatUsd(totals.costUsd), totals.estimatedCostUsd)}
+    </SpendLine>
+  );
+}
+
+function SpendLine({
+  slot,
+  name,
+  children,
+}: {
+  slot: string;
+  name: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <p data-slot={slot} className="mt-[10px] text-[12px] text-hint">
+      <span className="font-medium text-foreground">{name}</span> — {children}{' '}
+      in this period.
     </p>
   );
 }

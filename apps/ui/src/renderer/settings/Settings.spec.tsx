@@ -134,6 +134,19 @@ const knowledgeApi = vi.hoisted(() => ({
     Promise.resolve({ active: 0, waiting: 0, places: [] }),
   ),
 }));
+const suggestedRepliesApi = vi.hoisted(() => ({
+  suggestedReplyFigures: vi.fn(() =>
+    Promise.resolve({
+      days: 30,
+      shown: 0,
+      used: 0,
+      sentAsIs: 0,
+      costUsd: null,
+      resting: false,
+      unusedBeforeRest: 20,
+    }),
+  ),
+}));
 const GIB = 1024 ** 3;
 const agentsApi = vi.hoisted(() => ({
   readAgentMcpConfig: vi.fn(),
@@ -174,6 +187,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     systemAnalyses: systemAnalysesApi,
     knowledge: knowledgeApi,
     mcpRegistry: mcpRegistryApi,
+    suggestedReplies: suggestedRepliesApi,
   })),
 }));
 

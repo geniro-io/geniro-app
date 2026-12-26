@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS,
   type Settings,
 } from '../../shared/contracts';
+import { ONBOARDING_REPLIES } from '../__fixtures__/onboarding-replies';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { OnboardingSettings } from './onboarding-settings';
@@ -78,7 +79,13 @@ describe('onboarding settings — typing redraws the field, not the step rows', 
     });
     root = openRoot().root;
     await act(async () => {
-      root!.render(<OnboardingSettings enqueue={enqueue} onError={vi.fn()} />);
+      root!.render(
+        <OnboardingSettings
+          {...ONBOARDING_REPLIES}
+          enqueue={enqueue}
+          onError={vi.fn()}
+        />,
+      );
     });
     const field = document.body.querySelector<HTMLInputElement>(
       '#onboarding-reply-language',
@@ -113,7 +120,13 @@ describe('onboarding settings — typing redraws the field, not the step rows', 
     });
     root = openRoot().root;
     await act(async () => {
-      root!.render(<OnboardingSettings enqueue={enqueue} onError={vi.fn()} />);
+      root!.render(
+        <OnboardingSettings
+          {...ONBOARDING_REPLIES}
+          enqueue={enqueue}
+          onError={vi.fn()}
+        />,
+      );
     });
     const field = document.body.querySelector<HTMLTextAreaElement>(
       '#onboarding-custom-instructions',

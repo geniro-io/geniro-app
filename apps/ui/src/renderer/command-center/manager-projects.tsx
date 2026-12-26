@@ -14,25 +14,47 @@ import type { InboxView } from './inbox-store';
 const ALL_PROJECTS = 'all';
 const ALL_PROJECTS_LABEL = 'All projects';
 
+function ProjectDot({
+  color,
+}: {
+  color: WhereProject['color'];
+}): React.JSX.Element {
+  return color === undefined ? (
+    <span className="size-2 shrink-0 rounded-full bg-muted-foreground" />
+  ) : (
+    <PaletteDot color={color} size="sm" />
+  );
+}
+
 /**
- * Whose threads the manager's chat is about, in its header: all of them. A
- * project opens its own chat, the newest one not archived, or the setup of a
- * first one.
+ * Whose threads the chat runs, in the header of the manager's chat and of a
+ * project's own: all of them, or that project's. A project opens its own chat,
+ * the newest one not archived, or the setup of a first one.
  */
 export function ManagerProjects({
   apis,
   view,
   projects,
+  current = null,
   active,
+  onOpenAll,
   onOpenThread,
 }: {
   apis: DaemonApis;
   view: LiveValue<InboxView>;
   projects: readonly WhereProject[];
+  /** The project whose own chat this is; null in the manager's. */
+  current?: string | null;
   /** False while another thread is on show: an answer still out opens nothing. */
   active: boolean;
+  /** Back to the manager's chat, from a project's. */
+  onOpenAll?: () => void;
   onOpenThread: (runId: string) => void;
 }): React.JSX.Element {
+  const shown = projects.find(({ id }) => id === current);
+  const label =
+    current === null ? ALL_PROJECTS_LABEL : (shown?.name ?? 'Project');
+  const value = current === null ? ALL_PROJECTS : `project:${current}`;
   const waits = useLiveValueFact(view, (inbox) => inbox.projectWaits);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(
@@ -79,18 +101,17 @@ export function ManagerProjects({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-busy={opening || undefined}
-        aria-label={`Projects: ${ALL_PROJECTS_LABEL}`}
+        aria-label={`Projects: ${label}`}
         title="Open a project’s own chat"
         className={cn(
           PHONE_TOUCH_REACH_CLASS,
           'inline-flex min-w-0 cursor-pointer items-center gap-[6px] rounded-sm text-[12px] whitespace-nowrap text-muted-foreground transition-colors duration-fast focus-outline is-hover:text-foreground max-sm:gap-[3px]',
         )}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
-        <span
-          aria-hidden="true"
-          className="size-2 shrink-0 rounded-full bg-muted-foreground max-sm:hidden"
-        />
-        <span className="min-w-0 truncate">{ALL_PROJECTS_LABEL}</span>
+        <span aria-hidden="true" className="inline-flex shrink-0 max-sm:hidden">
+          <ProjectDot color={shown?.color} />
+        </span>
+        <span className="max-w-[160px] min-w-0 truncate">{label}</span>
         <ChevronDown aria-hidden="true" className="size-[12px] shrink-0" />
       </button>
       <Menu
@@ -99,7 +120,7 @@ export function ManagerProjects({
         align="end"
         anchor="viewport"
         triggerRef={triggerRef}
-        value={ALL_PROJECTS}
+        value={value}
         groups={[
           {
             items: [
@@ -113,21 +134,23 @@ export function ManagerProjects({
                 return {
                   value: `project:${project.id}`,
                   label: project.name,
-                  icon:
-                    project.color === undefined ? (
-                      <span className="size-2 shrink-0 rounded-full bg-muted-foreground" />
-                    ) : (
-                      <PaletteDot color={project.color} size="sm" />
-                    ),
+                  icon: <ProjectDot color={project.color} />,
                   ...(waiting === 0 ? {} : { hint: `${waiting} waiting` }),
                 };
               }),
             ],
           },
         ]}
-        onSelect={(value) => {
+        onSelect={(chosen) => {
           setOpen(false);
-          const project = projects.find(({ id }) => `project:${id}` === value);
+          if (chosen === value) {
+            return;
+          }
+          if (chosen === ALL_PROJECTS) {
+            onOpenAll?.();
+            return;
+          }
+          const project = projects.find(({ id }) => `project:${id}` === chosen);
           if (project !== undefined) {
             setPicked({ id: project.id, name: project.name });
           }

@@ -89,6 +89,7 @@ import {
   needsYouOf,
   NO_CHROME,
 } from '../command-center/inbox-store';
+import { ManagerProjects } from '../command-center/manager-projects';
 import { ManagerRow } from '../command-center/manager-row';
 import {
   UserItemsSection,
@@ -16284,10 +16285,26 @@ export function Chats({
                               browserEnabled={browserEnabled}
                               label={openThreadLabel(activeRun)}
                               wherePicker={
-                                hosted?.headerWhere?.({
-                                  projects: whereProjects,
-                                  active,
-                                }) ?? null
+                                activeSystemKind === 'project' &&
+                                inbox !== null ? (
+                                  <ManagerProjects
+                                    key={activeRun.id}
+                                    apis={apis}
+                                    view={inbox.view}
+                                    projects={whereProjects}
+                                    current={activeRun.editsProjectId ?? ''}
+                                    active={active && !managerOpen}
+                                    onOpenAll={() =>
+                                      onManagerOpenChange?.(true)
+                                    }
+                                    onOpenThread={handleActivateRun}
+                                  />
+                                ) : (
+                                  (hosted?.headerWhere?.({
+                                    projects: whereProjects,
+                                    active,
+                                  }) ?? null)
+                                )
                               }
                               systemKind={
                                 isHosted ? null : systemKindLabelOf(activeRun)

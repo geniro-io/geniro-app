@@ -48,15 +48,18 @@ const chat = (runId: string, archivedAt: string | null = null): object => ({
 let container: HTMLDivElement;
 let root: Root;
 const onOpenThread = vi.fn();
+const onOpenAll = vi.fn();
 
-const draw = (active = true): Promise<void> =>
+const draw = (active = true, current?: string): Promise<void> =>
   act(async () =>
     root.render(
       <ManagerProjects
         apis={APIS}
         view={VIEW}
         projects={PROJECTS}
+        current={current}
         active={active}
+        onOpenAll={onOpenAll}
         onOpenThread={onOpenThread}
       />,
     ),
@@ -83,6 +86,7 @@ beforeEach(() => {
     getSettings: () => Promise.resolve({ ...DEFAULT_SETTINGS }),
   });
   onOpenThread.mockReset();
+  onOpenAll.mockReset();
   listProjectChats.mockReset();
   reopenProjectChat.mockReset().mockResolvedValue({});
   container = document.createElement('div');
@@ -150,6 +154,23 @@ describe('ManagerProjects', () => {
         ?.click(),
     );
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('newest');
+  });
+
+  it('stands on the project in its own chat: All projects leads back to the manager, the same project nowhere', async () => {
+    await draw(true, 'web');
+    expect(
+      container
+        .querySelector('[data-slot="manager-projects"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Projects: web');
+
+    await pick('web');
+    expect(onOpenAll).not.toHaveBeenCalled();
+    expect(listProjectChats).not.toHaveBeenCalled();
+
+    await pick('All projects');
+    expect(onOpenAll).toHaveBeenCalledTimes(1);
+    expect(onOpenThread).not.toHaveBeenCalled();
   });
 
   it('opens nothing once the reader has left the manager', async () => {

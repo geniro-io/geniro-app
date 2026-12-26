@@ -1419,6 +1419,7 @@ export function ChatHeader({
     systemSource?.label,
     systemActions.map((action) => action.label).join('/'),
     actions === null,
+    wherePicker === null,
     archived,
     pill.label,
     figureShape(pill.settled ? formatRelativeTime(lastActivityAt) : null),
@@ -1792,7 +1793,10 @@ export function ChatHeader({
             <div
               ref={measureStatusLine}
               data-slot="chat-header-status-line"
-              className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[3px] overflow-hidden text-[12px] text-muted-foreground">
+              className={cn(
+                'flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[3px] overflow-hidden text-[12px] text-muted-foreground',
+                wherePicker !== null && 'max-w-[65%] shrink-0',
+              )}>
               <span className="flex w-[15px] shrink-0">
                 <PillGlyph reading={phonePill} />
               </span>

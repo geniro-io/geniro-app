@@ -52,7 +52,7 @@ A line marked (user decision) is not reopened without asking the user.
 - While the manager is open the thread under it is not open: not read, not notified as watched.
 - The Manager row is always there, first, whatever the filter; it is neither moved nor archived and takes no part in ⇧⌘J. It is marked only by a question of the manager's own (`managerAwaiting`), never by a thread's question relayed into its chat, which is counted at its thread.
 - A thread link in the manager's chat, a card or the working-threads tile opens the thread in Chats. There is no second way into a thread.
-- The header's project list opens a project's newest chat not archived, as an ordinary thread, else the setup of a first one.
+- The header's project list opens a project's newest chat not archived, as an ordinary thread, else the setup of a first one. A project chat's own header has the same list, where All projects opens the manager.
 - Archiving from a card asks first and offers Undo, through the one `ThreadArchiveContext`, which wraps the gallery and the manager's chat alone: around all of Chats it would add Archive to other threads' cards in ordinary transcripts. Undo puts the thread back in its pin slot (`unarchiveChat`'s `pinnedPosition`).
 
 ## The Inbox

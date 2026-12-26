@@ -697,6 +697,7 @@ import {
   withDurableChatTurn,
   withDurableOpenTurns,
 } from './turn-duration';
+import { isUnmarked } from './unread';
 import {
   type GoneFromPlace,
   goneRecipientWords,
@@ -14137,6 +14138,7 @@ export function Chats({
     }
     inbox.list.set({
       unseen,
+      unmarked: new Set(notifiedRuns.filter(isUnmarked).map((run) => run.id)),
       known: new Set(notifiedRuns.map((run) => run.id)),
       systemAsking: notifiedRuns.flatMap((run) =>
         isSystemChat(run) &&

@@ -33760,6 +33760,30 @@ describe('Chats — reporting what waits on the user', () => {
     ).toEqual([['analysis', 'question']]);
   });
 
+  it('tells the Inbox of a finished thread no device has marked, until it is read', async () => {
+    const old = { ...run1, status: 'completed' as const };
+    api.listChats.mockResolvedValue([
+      { ...old, title: 'Old' },
+      { ...old, id: 'opened', title: 'Opened', lastReadRootSeq: 4 },
+      {
+        ...old,
+        id: 'looked',
+        title: 'Looked at',
+        attentionAt: '2026-10-21T10:00:00.000Z',
+        seenAt: '2026-10-21T10:00:00.000Z',
+      },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'shipped')]);
+    const inbox = inboxStoreOf();
+    const container = await mount(makeClient().client, undefined, { inbox });
+    const unmarked = (): string[] => [...(inbox.list.get()?.unmarked ?? [])];
+    expect(unmarked()).toEqual(['r1']);
+
+    await clickRun(container, 'Old');
+
+    expect(unmarked()).toEqual([]);
+  });
+
   it('counts working system chats under Working and opens the System section to show them', async () => {
     api.listChats.mockResolvedValue([
       { ...run1, id: 'busy', title: 'Busy', status: 'running' },

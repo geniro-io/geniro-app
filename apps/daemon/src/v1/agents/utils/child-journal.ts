@@ -113,6 +113,9 @@ export class ChildJournal {
 
   private readonly commandGroups = new Map<number, JournaledCommandGroups>();
 
+  /** Apart from {@link commandGroups}: a CLI of this launch may reuse a dead one's pid. */
+  private readonly carried: JournaledCommandGroups[] = [];
+
   /** Read once, when the journal is configured at boot, never on a spawn. */
   private readonly ownerStartedAt: number;
 
@@ -183,6 +186,18 @@ export class ChildJournal {
     }
   }
 
+  carryCommandGroups(entry: JournaledCommandGroups): () => void {
+    this.carried.push(entry);
+    this.flush();
+    return () => {
+      const at = this.carried.indexOf(entry);
+      if (at !== -1) {
+        this.carried.splice(at, 1);
+        this.flush();
+      }
+    };
+  }
+
   /** Groups this instance believes are live — the in-memory half. */
   live(): JournaledChild[] {
     return [...this.children.values()];
@@ -194,7 +209,7 @@ export class ChildJournal {
       ownerPid: process.pid,
       ownerStartedAt: this.ownerStartedAt,
       children: [...this.children.values()],
-      commandGroups: [...this.commandGroups.values()],
+      commandGroups: [...this.commandGroups.values(), ...this.carried],
     };
     try {
       atomicWriteSync(this.path, JSON.stringify(file));

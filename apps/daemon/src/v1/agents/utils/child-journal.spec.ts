@@ -150,6 +150,32 @@ describe('ChildJournal command groups', () => {
   });
 });
 
+describe('ChildJournal carried command groups', () => {
+  const earlier = {
+    cliPid: 30,
+    runId: 'run-a',
+    groups: [{ pgid: 300, members: [{ pid: 301, startedAt: 9_000 }] }],
+  };
+
+  it('keeps an earlier launch’s entry beside a CLI of this launch that reuses its pid', () => {
+    const journal = new ChildJournal(path);
+    const release = journal.carryCommandGroups(earlier);
+    const own = { pgid: 400, members: [{ pid: 401, startedAt: 1 }] };
+
+    journal.recordCommandGroups(30, 'run-b', [own]);
+    expect(readRaw().commandGroups).toEqual([
+      { cliPid: 30, runId: 'run-b', groups: [own] },
+      earlier,
+    ]);
+
+    journal.forgetCommandGroups(30);
+    expect(readRaw().commandGroups).toEqual([earlier]);
+
+    release();
+    expect(readRaw().commandGroups).toEqual([]);
+  });
+});
+
 describe('readChildJournal', () => {
   it('round-trips what a previous launch wrote', () => {
     new ChildJournal(path, undefined, () => 55).record(99, '/bin/cursor-agent');

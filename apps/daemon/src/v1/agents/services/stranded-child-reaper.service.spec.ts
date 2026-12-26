@@ -122,6 +122,74 @@ describe('StrandedChildReaper', () => {
     expect(readChildJournal(path)).toBeNull();
   });
 
+  it('keeps what a dead CLI left on record until its stop has run, so a daemon that dies first leaves it to the next launch', async () => {
+    const tagged = { cliPid: 1, runId: 'run-a', groups: [LEFT_GROUP] };
+    const untagged = {
+      cliPid: 2,
+      runId: null,
+      groups: [{ pgid: 950, members: [{ pid: 951, startedAt: 8_000 }] }],
+    };
+    writeJournal(
+      [{ pid: 1, startedAt: 1_000, command: 'claude' }],
+      424_242,
+      1,
+      [tagged, untagged],
+    );
+    const finish = new Map<string, (stopped: number[]) => void>();
+    const r = new StrandedChildReaper(
+      path,
+      (runId) =>
+        new Promise((resolve) => {
+          finish.set(runId, resolve);
+        }),
+      {
+        logger: silent,
+        startTimes: () => new Map([[1, 1_000]]),
+        killGroup: () => {},
+        journal: () => new ChildJournal(path),
+      },
+    );
+
+    r.reap();
+
+    const written = readChildJournal(path);
+    expect(written?.ownerPid).toBe(process.pid);
+    expect(written?.children).toEqual([]);
+    expect(written?.commandGroups).toEqual([tagged, untagged]);
+
+    finish.get('run-a')?.([901]);
+    await vi.waitFor(() =>
+      expect(readChildJournal(path)?.commandGroups).toEqual([untagged]),
+    );
+    finish.get('untagged')?.([]);
+    await vi.waitFor(() =>
+      expect(readChildJournal(path)?.commandGroups).toEqual([]),
+    );
+  });
+
+  it('keeps what a stop could not act on, for the next launch', async () => {
+    const entry = { cliPid: 1, runId: 'run-a', groups: [LEFT_GROUP] };
+    writeJournal([], 424_242, 1, [entry]);
+    let settled = false;
+    const r = new StrandedChildReaper(
+      path,
+      () =>
+        Promise.resolve(null).finally(() => {
+          settled = true;
+        }),
+      {
+        logger: silent,
+        startTimes: () => new Map(),
+        journal: () => new ChildJournal(path),
+      },
+    );
+
+    r.reap();
+    await vi.waitFor(() => expect(settled).toBe(true));
+
+    expect(readChildJournal(path)?.commandGroups).toEqual([entry]);
+  });
+
   it('kills a confirmed stray group and clears the journal', () => {
     writeJournal([
       { pid: 500, startedAt: 1_000, command: '/bin/cursor-agent' },

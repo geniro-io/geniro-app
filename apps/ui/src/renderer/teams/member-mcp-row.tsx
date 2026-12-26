@@ -102,7 +102,8 @@ export function MemberMcpRow({
         <NoteBox aria-label="Config directory" className="text-xs">
           <span className="block">{configDirUnavailableReason}</span>
           <span className="block text-warning">
-            This {subject} names {configDir}, which will be ignored when it runs.
+            This {subject} names {configDir}, which will be ignored when it
+            runs.
           </span>
         </NoteBox>
       ) : null}

@@ -60,7 +60,10 @@ export function LibraryHeader({
       />
       {narrow ? (
         <div
-          className={cn(PEOPLE_PAGE_COLUMN, 'flex flex-col gap-[8px] pt-[10px]')}>
+          className={cn(
+            PEOPLE_PAGE_COLUMN,
+            'flex flex-col gap-[8px] pt-[10px]',
+          )}>
           {tabs}
           {search}
         </div>

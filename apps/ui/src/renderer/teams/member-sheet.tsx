@@ -218,7 +218,9 @@ function BaseText({
   text: string | undefined;
 }): React.JSX.Element {
   return (
-    <div data-slot="member-base-text" className="flex min-w-0 flex-col gap-[6px]">
+    <div
+      data-slot="member-base-text"
+      className="flex min-w-0 flex-col gap-[6px]">
       <Label className="text-[12px] font-normal text-muted-foreground">
         {label}
       </Label>
@@ -552,7 +554,10 @@ export function MemberSheet({
     </>
   );
 
-  const fromBase = (label: string, text: string | undefined): React.ReactNode =>
+  const fromBase = (
+    label: string,
+    text: string | undefined,
+  ): React.ReactNode =>
     base === null ? null : (
       <>
         <BaseText label={label} text={text} />
@@ -663,7 +668,8 @@ export function MemberSheet({
         };
       case 'instructions':
         return {
-          title: base === null ? 'Instructions' : `Instructions from ${base.name}`,
+          title:
+            base === null ? 'Instructions' : `Instructions from ${base.name}`,
           sub: `Only ${person.name} reads this`,
           body:
             base === null ? (

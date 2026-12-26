@@ -12,13 +12,13 @@ import { NoteBox } from '../components/note-box';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { cn } from '../components/ui/utils';
 import {
   VALUE_ROW_CLASS,
   VALUE_ROW_PRESS_CLASS,
   ValueRowControl,
   ValueRows,
 } from '../components/ui/value-row';
-import { cn } from '../components/ui/utils';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { plural } from '../plural';
 import { announceTeamsChanged } from '../teams/team-write-signals';
@@ -106,7 +106,8 @@ export function ImportDialog({
     preview?.items.filter((item) => item.kind === 'team' && !item.main) ?? [];
   const main = preview?.items.find((item) => item.main) ?? null;
   const added = preview?.items.some(
-    (item) => item.kind === 'agent' && item.state !== 'same' && item.state !== 'mine',
+    (item) =>
+      item.kind === 'agent' && item.state !== 'same' && item.state !== 'mine',
   );
   const rows = (items: readonly LibraryImportItem[]): React.ReactNode => (
     <ValueRows>

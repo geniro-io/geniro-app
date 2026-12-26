@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
-import { SearchField } from './search-panel';
 import {
   LibraryHeader,
   LibraryImportAction,
@@ -10,6 +9,7 @@ import {
   type LibraryTab,
 } from './library-header';
 import { useOwnLiveValue } from './live-value';
+import { SearchField } from './search-panel';
 
 const actions = (
   <>

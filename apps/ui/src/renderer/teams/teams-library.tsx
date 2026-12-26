@@ -16,7 +16,10 @@ import {
   LibraryNewButton,
 } from '../components/library-header';
 import { DataState } from '../components/load-state';
-import { PAGE_BODY_SCROLL, PEOPLE_PAGE_COLUMN } from '../components/page-header';
+import {
+  PAGE_BODY_SCROLL,
+  PEOPLE_PAGE_COLUMN,
+} from '../components/page-header';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { ProjectTargetRef } from '../projects/use-projects';

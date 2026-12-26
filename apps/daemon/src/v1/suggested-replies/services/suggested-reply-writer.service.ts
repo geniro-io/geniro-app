@@ -104,9 +104,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
       model: about?.model ?? null,
       modelName: !about?.model
         ? null
-        : (this.models
-            .answeredModels(about.agent, about.configDir)
-            ?.find((model) => model.id === about.model)?.label ?? about.model),
+        : this.nameOf(about.agent, about.model, about.configDir),
     };
   }
 
@@ -185,6 +183,20 @@ export class SuggestedReplyWriterService implements OnModuleInit {
           },
       unanswered: this.unanswered,
     });
+  }
+
+  private nameOf(
+    agent: AgentKind,
+    model: string,
+    configDir: string | null,
+  ): string {
+    const listed = this.models.answeredModels(agent, configDir) ?? [];
+    const named =
+      listed.find(({ id }) => id === model) ??
+      listed.find(
+        ({ id, resolvedModel }) => id !== 'default' && resolvedModel === model,
+      );
+    return named?.label ?? model;
   }
 
   private canAsk(agent: AgentKind): boolean {

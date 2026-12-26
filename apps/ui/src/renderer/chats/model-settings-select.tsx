@@ -248,6 +248,8 @@ export interface ModelSettingsSelectProps {
   customModel?: boolean;
   /** The surface needs a model named, so none is offered as the CLI's default and an unset one asks to be picked. */
   namedModelOnly?: boolean;
+  /** What to call the chosen model, from a surface that remembers its name after the list drops it. */
+  modelName?: string | null;
   /** The model list is still being fetched — the trigger says so. */
   loading?: boolean;
   /**
@@ -325,6 +327,7 @@ export function modelSettingsRows(
     onCustomModel,
     customModel = false,
     namedModelOnly = false,
+    modelName = null,
   } = p;
   const efforts = p.efforts.map((entry) => ({
     ...entry,
@@ -589,7 +592,7 @@ export function modelSettingsRows(
             inherited?.model,
             namedModelOnly ? 'not picked' : 'default',
           )
-        : optionLabel(models, model),
+        : (modelName ?? optionLabel(models, model)),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -952,6 +955,7 @@ export function ModelSettingsSelect(
     settingsLoading = false,
     nextTurnOnly = false,
     namedModelOnly = false,
+    modelName = null,
     inherited,
   } = props;
   /**
@@ -1065,7 +1069,7 @@ export function ModelSettingsSelect(
   const pick = (next: string): void => modelSettingsPick(props, next);
   const modelText =
     model !== null
-      ? optionLabel(models, model)
+      ? (modelName ?? optionLabel(models, model))
       : inherited?.model
         ? optionLabel(models, inherited.model)
         : namedModelOnly

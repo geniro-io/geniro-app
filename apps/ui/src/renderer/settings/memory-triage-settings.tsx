@@ -73,6 +73,7 @@ export function MemoryTriageSettings({
   configProfiles,
   agentLabel = 'Agent that sorts',
   modelOnly = false,
+  modelName = null,
 }: {
   agents: readonly AgentKind[];
   value: MemoryTriageConfig;
@@ -85,6 +86,8 @@ export function MemoryTriageSettings({
   agentLabel?: string;
   /** See `ChoiceModelSettings`. */
   modelOnly?: boolean;
+  /** See `ModelSettingsSelect`. */
+  modelName?: string | null;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const agentKind = value.agent;
@@ -128,6 +131,7 @@ export function MemoryTriageSettings({
         recentConfigDirs={recentConfigDirs}
         configProfiles={configProfiles}
         modelOnly={modelOnly}
+        modelName={modelName}
         showProfile={modelOnly}
       />
     </div>

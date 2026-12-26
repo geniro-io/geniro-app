@@ -945,7 +945,7 @@ describe('suggested replies settings', () => {
     expect(readSettings().suggestedReplies).toEqual({
       enabled: null,
       writer: 'chosen',
-      chosen,
+      chosen: { ...chosen, modelName: null },
     });
     writeRaw({
       suggestedReplies: { enabled: false, writer: 'newest', chosen: 'haiku' },

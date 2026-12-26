@@ -571,6 +571,8 @@ export interface SuggestedRepliesSettings {
   chosen: {
     agent: CliKind;
     model: string | null;
+    /** What the agent's list called the model when it was picked, for when the list drops it; null when it had no name but its id. */
+    modelName: string | null;
     configDir: string | null;
   } | null;
 }

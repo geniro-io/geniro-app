@@ -70,6 +70,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onAutoCompactChange,
   offersContextWindow = true,
   modelOnly = false,
+  modelName = null,
   inherited,
   allowCustom = false,
   pending = null,
@@ -92,6 +93,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   offersContextWindow?: boolean;
   /** For a surface that stores a named model and its profile alone: no other axis, and no "default model". */
   modelOnly?: boolean;
+  /** See `ModelSettingsSelect`. */
+  modelName?: string | null;
   /** What an unset field takes from a level above (a card from its project). */
   inherited?: InheritedModelSettings;
   /** A "Custom…" model row opening free-text entry, for a team that names a model the CLI does not list. Mount with a `key` per member. */
@@ -180,6 +183,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
           : models.models
       }
       namedModelOnly={modelOnly}
+      modelName={modelName}
       model={customMode ? model : (listedAs?.id ?? model)}
       onModelChange={(next) => {
         setCustom(false);

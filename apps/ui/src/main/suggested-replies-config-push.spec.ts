@@ -17,4 +17,19 @@ describe('suggestedRepliesConfigOf', () => {
       }),
     ).toMatchObject({ enabled: false });
   });
+
+  it('hands over the chosen model without the name the screen keeps for it', () => {
+    const chosen = {
+      agent: 'claude',
+      model: 'haiku',
+      configDir: '/work',
+    } as const;
+    expect(
+      suggestedRepliesConfigOf({
+        enabled: null,
+        writer: 'chosen',
+        chosen: { ...chosen, modelName: 'Haiku 5.5' },
+      }).chosen,
+    ).toEqual(chosen);
+  });
 });

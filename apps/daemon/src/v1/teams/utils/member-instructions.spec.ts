@@ -188,7 +188,13 @@ describe('memberInstructionFields', () => {
     expect(fields.callSurfacePrompt).not.toContain('MANAGER-INSTRUCTIONS');
   });
 
-  it('gives no call surface to a member with nobody to call', () => {
-    expect(fieldsOf({ callees: [] }).callSurfacePrompt).toBeNull();
+  it('gives no call surface to a member its run lets call nobody at all', () => {
+    expect(fieldsOf({ callees: undefined }).callSurfacePrompt).toBeNull();
+  });
+
+  it('tells a lead with no teammate of the user’s saved agents', () => {
+    expect(fieldsOf({ callees: [], leads: true }).callSurfacePrompt).toContain(
+      'list_agents',
+    );
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { TeamOverlayMemberSchema, TeamOverlaySchema } from '../teams.types';
+import { TeamChangesSchema, TeamOverlayMemberSchema } from '../teams.types';
 import {
   overlayKeysInWords,
   unknownOverlayKeys,
@@ -59,10 +59,10 @@ describe('unknownOverlayKeys', () => {
 describe('the refusal for keys an overlay does not hold', () => {
   it('lists what an overlay takes as its schema has it', () => {
     expect(overlayKeysInWords()).toBe(
-      'allMembers, instructionBlocks and members.<id> with settings, extraInstructions, pool, mcpDisabled, mcpAllowed and mcpRegistryDisabled',
+      'allMembers, instructionBlocks, lead, without, add, blocksOff, members.<id> with forAgent, settings, extraInstructions, pool, mcpDisabled, mcpAllowed and mcpRegistryDisabled and blockTexts.<id> with title, text and audience',
     );
     for (const key of [
-      ...Object.keys(TeamOverlaySchema.shape),
+      ...Object.keys(TeamChangesSchema.shape),
       ...Object.keys(TeamOverlayMemberSchema.shape),
     ]) {
       expect(overlayKeysInWords()).toContain(key);
@@ -75,7 +75,7 @@ describe('the refusal for keys an overlay does not hold', () => {
     });
     expect(paths).toEqual(['members.reviewer.instructions']);
     expect(unknownOverlayKeysRefusal('overlay', paths)).toBe(
-      "overlay sets members.reviewer.instructions, which a project overlay does not hold, so it would change nothing — an overlay takes only allMembers, instructionBlocks and members.<id> with settings, extraInstructions, pool, mcpDisabled, mcpAllowed and mcpRegistryDisabled. Text added to a member's instructions in that project is members.<id>.extraInstructions.",
+      "overlay sets members.reviewer.instructions, which a project overlay does not hold, so it would change nothing — an overlay takes only allMembers, instructionBlocks, lead, without, add, blocksOff, members.<id> with forAgent, settings, extraInstructions, pool, mcpDisabled, mcpAllowed and mcpRegistryDisabled and blockTexts.<id> with title, text and audience. Text added to a member's instructions in that project is members.<id>.extraInstructions.",
     );
   });
 });

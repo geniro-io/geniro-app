@@ -96,7 +96,7 @@ describe('SchedulesService (in-memory sqlite)', () => {
     });
 
     it('refuses a target nothing can resolve', async () => {
-      const bare = await db.seedProject({ agentKind: null });
+      const bare = await db.seedProject({ agentId: null });
 
       await expect(
         h.schedules.create(input({ projectId: bare.id })),
@@ -104,7 +104,7 @@ describe('SchedulesService (in-memory sqlite)', () => {
     });
 
     it('accepts a target the schedule itself names when the project names none', async () => {
-      const bare = await db.seedProject({ agentKind: null });
+      const bare = await db.seedProject({ agentId: null });
 
       const wire = await h.schedules.create(
         input({ projectId: bare.id, target: { agentKind: 'claude' } }),

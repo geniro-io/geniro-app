@@ -76,10 +76,7 @@ import { Task } from '../../v1/tasks/entity/task.entity';
 import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
-import {
-  readTeamSnapshot,
-  teamSnapshotOf,
-} from '../../v1/teams/utils/team-snapshot';
+import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import {
   ANSWERED_CARDS_RUN_ID,
@@ -3590,7 +3587,7 @@ describe('StandScenariosSeeder', () => {
       ]);
       const { team } = await store.get(LIBRARY_TEAM);
       const run = await db.em.fork().findOneOrFail(Run, { id: TEAM });
-      expect(teamSnapshotOf(team)).toBe(run.teamSnapshot);
+      expect(JSON.parse(run.teamSnapshot!)).toEqual(team);
     });
 
     it('is replaced by a second seed rather than listed twice', async () => {

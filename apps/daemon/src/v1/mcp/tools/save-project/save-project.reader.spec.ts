@@ -8,11 +8,11 @@ describe('readSaveProjectArgs', () => {
       readSaveProjectArgs({
         name: 'Atlas',
         folder: '/work/atlas',
-        approval: 'auto',
+        agentId: 'rosa',
       }),
     ).toEqual({
       ok: true,
-      query: { name: 'Atlas', folder: '/work/atlas', approval: 'auto' },
+      query: { name: 'Atlas', folder: '/work/atlas', agentId: 'rosa' },
     });
     expect(
       readSaveProjectArgs({

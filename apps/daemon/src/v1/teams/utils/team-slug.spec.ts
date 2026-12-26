@@ -26,7 +26,7 @@ describe('TeamsController static routes', () => {
       .map((path) => path.replace(/^\//, '').split('/')[0]!)
       .filter((segment) => segment !== '' && !segment.startsWith(':'));
 
-    expect(segments).toContain('project-overlays');
+    expect(segments).toContain('project-cli-profiles');
     expect(segments.filter((segment) => !isReservedTeamSlug(segment))).toEqual(
       [],
     );

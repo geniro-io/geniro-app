@@ -222,6 +222,7 @@ describe('the daemon boots and serves', () => {
       'backgroundWorkNote',
       'customInstructions',
       'instructions',
+      'callSurface',
     ]);
   });
 

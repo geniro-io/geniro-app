@@ -1,13 +1,6 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,13 +11,13 @@ import type { ThreadAnalysisService } from '../../agents/services/thread-analysi
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
+import { keepInProject } from '../__tests__/based-teams';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { StartTeamChatInput, Team } from '../teams.types';
 import { teamJsonSchema } from '../utils/team-json-schema';
 import { TeamChatService } from './team-chat.service';
 import type { TeamExecutorService } from './team-executor.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
 
 const WF: Team = teamOf([member('lead')], { name: 'Dev Team' });
@@ -42,7 +35,6 @@ function runWire(id: string): RunWire {
 describe('TeamChatService', () => {
   let dir: string;
   let store: TeamStoreService;
-  let overlays: TeamOverlayStoreService;
   let chats: {
     findTeamChat: ReturnType<typeof vi.fn>;
     createChat: ReturnType<typeof vi.fn>;
@@ -99,7 +91,6 @@ describe('TeamChatService', () => {
       useTeamLookup: vi.fn(),
       useTeamTexts: vi.fn(),
     };
-    overlays = new TeamOverlayStoreService({ teamsDir: dir });
     const projects = {
       getById: async (id: string) =>
         id === 'p1' ? { id, name: 'Geniro', teamSlug: null } : null,
@@ -112,7 +103,6 @@ describe('TeamChatService', () => {
       memory as unknown as MemoryService,
       knowledge as unknown as KnowledgeService,
       new TeamOverlayService(
-        overlays,
         store,
         projects as unknown as ProjectDao,
         { fork: () => ({}) } as never,
@@ -263,7 +253,7 @@ describe('TeamChatService', () => {
 
   it('starts a builder chat bound to no project, and unbinds a reopened one bound before', async () => {
     const { slug } = await store.create(WF);
-    await overlays.save(slug, 'p1', {});
+    await keepInProject(store, slug, 'p1');
 
     await service.start(slug, CHIPS);
 
@@ -453,16 +443,14 @@ describe('TeamChatService', () => {
     expect(chats.deleteTeamChats).toHaveBeenCalledWith('already-deleted');
   });
 
-  it('deletes a team, its project overlays, the chat about it and its analyses, and settles its memories as the user chose', async () => {
+  it('deletes a team, the chat about it and its analyses, and settles its memories as the user chose', async () => {
     const { slug } = await store.create(WF);
-    await overlays.save(slug, 'p1', { members: {} });
 
     const asked = new Date('2026-12-25T10:00:00.000Z');
 
     await service.deleteTeam(slug, 'forget', 'global', asked);
 
     await expect(store.get(slug)).rejects.toThrow(NotFoundException);
-    expect(await overlays.listForTeam(slug)).toEqual([]);
     expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
     expect(analyses.deleteTeamAnalyses).toHaveBeenCalledWith(slug);
     expect(memory.settleDeletedTeam).toHaveBeenCalledWith(
@@ -472,16 +460,28 @@ describe('TeamChatService', () => {
     );
   });
 
+  it('refuses to delete a team others are based on, destroying nothing about it', async () => {
+    const { slug } = await store.create(WF);
+    await keepInProject(store, slug, 'p1');
+
+    await expect(service.deleteTeam(slug, 'forget')).rejects.toMatchObject({
+      errorCode: 'TEAM_HAS_BASED',
+    });
+
+    await expect(store.get(slug)).resolves.toBeDefined();
+    expect(chats.deleteTeamChats).not.toHaveBeenCalled();
+    expect(analyses.deleteTeamAnalyses).not.toHaveBeenCalled();
+    expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
+  });
+
   it('deletes a team whose file does not load like any other, its file kept in the backups', async () => {
     const { slug } = await store.create(WF);
-    await overlays.save(slug, 'p1', { members: {} });
     const { directory, path } = store.locate(slug);
     await writeFile(path, 'name: [');
 
     await service.deleteTeam(slug, 'keep');
 
     await expect(store.get(slug)).rejects.toThrow(NotFoundException);
-    expect(await overlays.listForTeam(slug)).toEqual([]);
     expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
     const copies = await readdir(join(directory, '.backups'));
     expect(copies).toHaveLength(1);
@@ -545,10 +545,15 @@ describe('TeamChatService', () => {
     });
 
     const broken = join(store.directory, 'broken.team.yaml');
-    const overlay = join(store.directory, 'overlays', slug, 'p1.overlay.yaml');
-    await mkdir(dirname(overlay), { recursive: true });
-    for (const path of [broken, overlay]) {
-      await writeFile(path, 'members: [');
+    const unread = join(store.directory, 'dev-web.team.yaml');
+    for (const [path, content] of [
+      [broken, 'members: ['],
+      [
+        unread,
+        `name: Dev web\nproject: p1\nbasedOn: ${slug}\nchanges: {}\nunread: it did not parse\n`,
+      ],
+    ] as const) {
+      await writeFile(path, content);
       const partly = await source.referencesTo(['release-guide']);
       expect(partly.sources, path).toHaveLength(1);
       expect(partly.unread, path).toEqual([

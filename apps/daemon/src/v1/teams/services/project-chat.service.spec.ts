@@ -11,11 +11,11 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { ProjectWire } from '../../projects/projects.types';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
+import { keepInProject } from '../__tests__/based-teams';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { StartProjectChatInput } from '../teams.types';
 import { ProjectChatService } from './project-chat.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
 
 const CHIPS: StartProjectChatInput = {
@@ -31,7 +31,6 @@ describe('ProjectChatService', () => {
   let dir: string;
   let folder: string;
   let store: TeamStoreService;
-  let overlays: TeamOverlayStoreService;
   let project: ProjectWire | null;
   let events: ProjectEventBus;
   let chats: {
@@ -57,7 +56,6 @@ describe('ProjectChatService', () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-project-chat-'));
     folder = await mkdtemp(join(tmpdir(), 'geniro-project-folder-'));
     store = new TeamStoreService({ teamsDir: dir });
-    overlays = new TeamOverlayStoreService({ teamsDir: dir });
     project = {
       id: 'p1',
       name: 'Billing',
@@ -99,7 +97,6 @@ describe('ProjectChatService', () => {
       projects as unknown as ProjectsService,
       store,
       new TeamOverlayService(
-        overlays,
         store,
         projectDao as unknown as ProjectDao,
         { fork: () => ({}) } as never,
@@ -163,7 +160,7 @@ describe('ProjectChatService', () => {
     expect(brief()).toContain('<project-instructions revision="3">');
     expect(brief()).toContain('"text": "Use pnpm."');
     expect(brief()).toContain('The billing service.');
-    expect(brief()).toContain('the codex agent');
+    expect(brief()).toContain('Nobody works here by default yet');
     expect(brief()).not.toContain('ITS TEAM');
   });
 
@@ -180,7 +177,7 @@ describe('ProjectChatService', () => {
       ),
     );
     project = { ...project!, teamSlug: slug };
-    await overlays.save(slug, 'p1', {
+    await keepInProject(store, slug, 'p1', {
       members: { lead: { settings: { effort: 'max' } } },
     });
 
@@ -189,7 +186,7 @@ describe('ProjectChatService', () => {
     expect(brief()).toContain('ITS TEAM');
     expect(brief()).toContain('with read_teams');
     expect(brief()).not.toContain(store.locate(slug).path);
-    expect(brief()).toContain(overlays.pathOf(slug, 'p1'));
+    expect(brief()).toContain(`own team is "${slug}-p1"`);
     expect(brief()).toContain('effort: max');
     expect(brief()).toMatch(/model: gpt-5/);
   });

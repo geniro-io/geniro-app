@@ -308,14 +308,11 @@ export class TeamChatService implements OnModuleInit {
    * Cut a based team loose: it takes a copy of the documents and memory it
    * shared, then everything it runs with now.
    */
-  async makeIndependent(slug: string): Promise<TeamWire> {
-    const { basedOn } = await this.store.get(slug);
-    const made = await this.store.makeIndependent(slug);
-    if (basedOn !== null) {
+  makeIndependent(slug: string): Promise<TeamWire> {
+    return this.store.makeIndependent(slug, async (basedOn) => {
       await this.knowledge.copyTeam(basedOn, slug);
       await this.memory.copyTeam(basedOn, slug);
-    }
-    return made;
+    });
   }
 
   /**

@@ -13,6 +13,7 @@ import {
   type FileWrite,
   writeFilesTogether,
 } from '../../../utils/write-files-together';
+import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import { moveTeamToBackups } from '../../teams/utils/team-backup';
 import { teamFileHash } from '../../teams/utils/team-hash';
 import { withForAgent } from '../../teams/utils/team-overlay';
@@ -349,8 +350,10 @@ export class AgentLibraryStore {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '')
         .slice(0, 64) || 'agent';
+    // A chat's own agent answers to that id in every run.
     const held = new Set(
       [
+        SINGLE_AGENT_NODE,
         ...files.agents.keys(),
         ...files.unreadable.map((entry) => entry.id),
         ...taken,

@@ -6,7 +6,7 @@ import {
   type SnapshotPoolProfile,
 } from './snapshot-config-dirs';
 
-type HandOffRow = { memberId: string | null; payload: string };
+export type HandOffRow = { memberId: string | null; payload: string };
 
 function memberOf(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value > 0

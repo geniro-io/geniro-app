@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Team, TeamOverlay } from '../teams.types';
-import { applyTeamOverlay, overlayCounts } from './team-overlay';
-import {
-  parseTeamOverlayYaml,
-  serializeTeamOverlayYaml,
-} from './team-overlay-yaml';
+import { applyTeamOverlay } from './team-overlay';
+import { parseTeamOverlayYaml } from './team-overlay-yaml';
 
 const TEAM: Team = {
   name: 'Dev',
@@ -49,7 +46,7 @@ const TEAM: Team = {
 };
 
 function apply(overlay: TeamOverlay) {
-  return applyTeamOverlay(TEAM, overlay, 'p1');
+  return applyTeamOverlay(TEAM, overlay, 'project:p1');
 }
 
 describe('applyTeamOverlay', () => {
@@ -247,7 +244,7 @@ describe('applyTeamOverlay', () => {
     expect(team.instructionBlocks[1]!.audience).toEqual(['lead']);
   });
 
-  it('namespaces overlay block ids', () => {
+  it('files the based team’s blocks under its scope, never colliding with the base’s', () => {
     const { team } = apply({
       instructionBlocks: [
         {
@@ -272,57 +269,21 @@ describe('applyTeamOverlay', () => {
   });
 });
 
-describe('overlayCounts', () => {
-  it('counts overridden fields, pools, blocks and notes', () => {
-    expect(
-      overlayCounts({
-        allMembers: { claude: { effort: 'low' } },
-        members: {
-          lead: {
-            settings: { model: 'opus', effort: 'max' },
-            pool: [],
-            mcpDisabled: [],
-            mcpRegistryDisabled: [],
-            extraInstructions: 'x',
-          },
-        },
-        instructionBlocks: [
-          { id: 'o', title: '', text: '', audience: 'everyone' },
-        ],
-      }),
-    ).toEqual({ overrides: 6, blocks: 1, notes: 1 });
-  });
-});
-
 describe('team overlay YAML', () => {
-  it('round-trips an overlay and drops empty sections', () => {
-    const text = serializeTeamOverlayYaml({
-      allMembers: { codex: {} },
+  it('reads an overlay file, a member’s empty switches included', () => {
+    expect(
+      parseTeamOverlayYaml(
+        'members:\n  lead:\n    settings:\n      effort: max\n    mcpRegistryDisabled:\n      - global/notes\n  reviewer:\n    mcpDisabled: []\n    mcpRegistryDisabled: []\n',
+      ),
+    ).toEqual({
       members: {
-        lead: { settings: { effort: 'max' }, extraInstructions: '  ' },
-        reviewer: { mcpDisabled: [] },
+        lead: {
+          settings: { effort: 'max' },
+          mcpRegistryDisabled: ['global/notes'],
+        },
+        reviewer: { mcpDisabled: [], mcpRegistryDisabled: [] },
       },
     });
-
-    expect(parseTeamOverlayYaml(text)).toEqual({
-      members: {
-        lead: { settings: { effort: 'max' } },
-        reviewer: { mcpDisabled: [] },
-      },
-    });
-  });
-
-  it('keeps a member’s registry switches, [] included', () => {
-    const overlay = {
-      members: {
-        lead: { mcpRegistryDisabled: ['global/notes'] },
-        reviewer: { mcpRegistryDisabled: [] },
-      },
-    };
-
-    expect(parseTeamOverlayYaml(serializeTeamOverlayYaml(overlay))).toEqual(
-      overlay,
-    );
   });
 
   it('reads a file written with stage addenda, dropping them', () => {

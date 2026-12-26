@@ -15,6 +15,8 @@ export async function writeTeam(
   open: OpenTeam,
   baseHash: string | null,
   savedName: string | null,
+  /** Told once a new name is written, before what comes after it: that write may still fail. */
+  onNamed: (file: TeamFileDto) => void,
 ): Promise<TeamFileDto> {
   const { slug } = open;
   const over = (hash: string | null): { baseHash?: string } =>
@@ -42,6 +44,9 @@ export async function writeTeam(
           slug,
           placeTeamDto: { name, ...over(baseHash) },
         });
+  if (named !== null) {
+    onNamed(named);
+  }
   return api.saveTeamChanges({
     slug,
     saveTeamChangesDto: {

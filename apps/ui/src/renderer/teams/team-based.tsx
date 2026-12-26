@@ -11,7 +11,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
-import { projectColorsOf } from '../projects/use-projects';
+import { projectColorsOf } from '../command-center/project-colors';
 import type { ProjectTargetRef } from '../projects/use-projects';
 import { ProjectDot } from './project-mark';
 import { differenceWords } from './team-file';
@@ -229,18 +229,18 @@ export function InUseDialog({
   );
 }
 
-/** The files of the teams based on this one, each read again as the library changes. */
+export type BasedTeamFiles = ReadonlyMap<string, TeamFileDto | null>;
+
+/** The files of the teams based on this one, each read again as the library changes; null for one that cannot be put together. */
 export function useBasedTeams(
   api: Pick<TeamsApi, 'getTeam'> | null,
   places: TeamPlacesReading,
-): ReadonlyMap<string, TeamFileDto> {
+): BasedTeamFiles {
   const slugs = (places.places ?? [])
     .filter((place) => place.kind === 'team')
     .map((team) => team.id)
     .join('\n');
-  const [files, setFiles] = useState<ReadonlyMap<string, TeamFileDto>>(
-    () => new Map(),
-  );
+  const [files, setFiles] = useState<BasedTeamFiles>(() => new Map());
   useEffect(() => {
     if (api === null || slugs === '') {
       setFiles((held) => (held.size === 0 ? held : new Map()));
@@ -251,12 +251,12 @@ export function useBasedTeams(
       slugs.split('\n').map((slug) =>
         api.getTeam({ slug }).then(
           (file) => [slug, file] as const,
-          () => null,
+          () => [slug, null] as const,
         ),
       ),
     ).then((read) => {
       if (live) {
-        setFiles(new Map(read.filter((entry) => entry !== null)));
+        setFiles(new Map(read));
       }
     });
     return () => {
@@ -268,7 +268,7 @@ export function useBasedTeams(
 
 /** How far a base's block reaches, or nothing while no team is based on it. */
 export function blockReach(
-  files: ReadonlyMap<string, TeamFileDto>,
+  files: BasedTeamFiles,
   blockId: string,
 ): string | undefined {
   const count = files.size;
@@ -276,15 +276,28 @@ export function blockReach(
     return undefined;
   }
   const own = [...files.values()].filter(
-    ({ changes }) =>
-      changes?.blockTexts?.[blockId] !== undefined ||
-      changes?.blocksOff?.includes(blockId) === true,
+    (file) =>
+      file?.changes?.blockTexts?.[blockId] !== undefined ||
+      file?.changes?.blocksOff?.includes(blockId) === true,
   ).length;
   return `reaches the ${count === 1 ? 'team' : `${count} teams`} based on it${
     own === 0
       ? ''
       : `, except ${own} with ${own === 1 ? 'its' : 'their'} own version`
   }`;
+}
+
+/** The teams based on this one that would have nobody to take the first message once `memberId` leads it. */
+export function leftWithoutLead(
+  files: BasedTeamFiles,
+  memberId: string,
+): string[] {
+  return [...files.values()].flatMap((file) =>
+    file?.changes?.without?.includes(memberId) === true &&
+    !file.team.members.some(({ id }) => id === file.changes?.lead)
+      ? [file.team.name]
+      : [],
+  );
 }
 
 /** The teams based on this one, each with what it changed; a press opens it. */
@@ -294,7 +307,7 @@ export function TeamsBasedOnIt({
   projects,
   onOpen,
 }: {
-  files: ReadonlyMap<string, TeamFileDto>;
+  files: BasedTeamFiles;
   places: TeamPlacesReading;
   projects: readonly ProjectTargetRef[];
   onOpen: (slug: string) => void;
@@ -322,9 +335,15 @@ export function TeamsBasedOnIt({
   if (teams.length === 0) {
     return <EmptyState>No team is based on it yet.</EmptyState>;
   }
-  const words = (file: TeamFileDto | undefined): string | undefined => {
-    if (file === undefined || file.changes === null) {
-      return undefined;
+  const words = (file: TeamFileDto | null | undefined): string => {
+    if (file === undefined) {
+      return 'Reading…';
+    }
+    if (file === null || file.changes === null) {
+      return 'Cannot be put together. Open it to see why';
+    }
+    if (file.team.triggers.length === 0) {
+      return 'Has no lead. Open it to pick one';
     }
     const nameOf = (id: string): string =>
       file.under.members.find((member) => member.id === id)?.name ?? id;
@@ -350,7 +369,7 @@ export function TeamsBasedOnIt({
               )
             }
             label={team.name}
-            text={words(files.get(team.id)) ?? 'Reading…'}
+            text={words(files.get(team.id))}
             onClick={() => onOpen(team.id)}
           />
         ))}

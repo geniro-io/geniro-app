@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ModelPriceRates } from '../../agents/utils/model-prices';
 import {
   POLLED_SPEND_SEQ,
-  PROMPT_CACHE_WARMUP_SEQ,
+  SIDE_SPEND_SEQ,
   type ThreadLedgerRow,
 } from '../stats.types';
 import {
@@ -49,6 +49,7 @@ function thread(runId: string, occurredAt: Date = NOW): ThreadLedgerRow {
     runId,
     occurredAt,
     slug: 'dev-team',
+    child: null,
     version: null,
     inferred: null,
   };
@@ -180,7 +181,7 @@ describe('spendFiguresOf — a turn’s bill by token class', () => {
     const turn = row({ runId: 'run-a', seq: 1, inputTokens: 1_000 });
     const warmup = row({
       runId: 'run-a',
-      seq: PROMPT_CACHE_WARMUP_SEQ,
+      seq: SIDE_SPEND_SEQ,
       costUsd: 0.05,
       estimatedCostUsd: 0.05,
       cacheReadTokens: 200_000,

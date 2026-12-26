@@ -132,7 +132,7 @@ describe('applyRunConfig', () => {
     expect(applied).toEqual({
       target: 'cursor-agent',
       agentKind: 'cursor-agent',
-      isTeam: false,
+      isCli: true,
       cwd: '/Users/dev/geniro-app',
       configDir: '/Users/dev/.config/work',
       model: 'auto-smart',
@@ -142,6 +142,7 @@ describe('applyRunConfig', () => {
       approval: ChatApprovalMode.AcceptEdits,
       branch: 'feat/x',
       projectId: null,
+      prompt: null,
     });
   });
 
@@ -168,16 +169,54 @@ describe('applyRunConfig', () => {
     expect(applied?.cwd).toBe('/Users/dev/geniro-app');
   });
 
-  it('flags a team so the caller does not write the per-CLI choices', () => {
-    // The flag is the whole guard against a real data loss: `agentKind` is
-    // `claude` for a team, and the composer's model/effort setters PERSIST,
-    // so writing the nulls below through them deletes the user's own remembered
-    // claude model. A CLI configuration that merely names no model is the
-    // opposite case and must stay writable.
-    expect(applyRunConfig(config({ target: 'team:ship-it' }))?.isTeam).toBe(
-      true,
+  it('writes the per-CLI choices only for a CLI target', () => {
+    // The composer's model and effort setters PERSIST, so writing a team's or a
+    // saved agent's nulls through them would delete the remembered CLI model.
+    expect(applyRunConfig(config({ target: 'team:ship-it' }))?.isCli).toBe(
+      false,
     );
-    expect(applyRunConfig(config({ target: 'claude' }))?.isTeam).toBe(false);
+    expect(applyRunConfig(config({ target: 'agent:ada' }))?.isCli).toBe(false);
+    expect(applyRunConfig(config({ target: 'claude' }))?.isCli).toBe(true);
+  });
+
+  it('resolves “as the project does” to the project’s worker, keeping none of a CLI’s settings', () => {
+    const stored = config({
+      target: 'project',
+      model: 'claude-opus-5',
+      approval: ChatApprovalMode.Ask,
+    });
+
+    expect(applyRunConfig(stored, 'agent:ada')).toMatchObject({
+      target: 'agent:ada',
+      isCli: false,
+      model: null,
+      approval: null,
+    });
+    expect(applyRunConfig(stored)?.target).toBe('project');
+  });
+
+  it('keeps a saved agent’s model and approvals for this chat only', () => {
+    expect(
+      applyRunConfig(
+        config({
+          target: 'agent:ada',
+          model: 'claude-opus-5',
+          effort: 'high',
+          approval: ChatApprovalMode.Ask,
+        }),
+      ),
+    ).toMatchObject({
+      model: 'claude-opus-5',
+      effort: null,
+      approval: ChatApprovalMode.Ask,
+    });
+  });
+
+  it('carries the default prompt, and an empty one as none', () => {
+    expect(applyRunConfig(config({ prompt: 'Triage the queue' }))?.prompt).toBe(
+      'Triage the queue',
+    );
+    expect(applyRunConfig(config({ prompt: '   ' }))?.prompt).toBeNull();
   });
 
   it('carries projectId for a chat and a team, and reads an entry saved before it as none', () => {

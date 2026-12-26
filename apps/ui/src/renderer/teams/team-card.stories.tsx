@@ -24,6 +24,9 @@ const SUMMARY: TeamSummary = {
     { id: 'barbara', name: 'Barbara' },
   ],
   updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  projectId: null,
+  basedOn: null,
+  insteadOf: null,
 };
 
 const meta = {

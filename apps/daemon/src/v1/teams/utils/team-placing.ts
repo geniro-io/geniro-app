@@ -10,7 +10,7 @@ import {
 } from '../teams.types';
 import { OVERLAY_MODEL_FIELDS, overlayBlockId } from './team-overlay';
 import { triggerMemberId } from './team-roster';
-import { sameJson } from './team-split';
+import { sameJson, settingsOver } from './team-split';
 
 const LIST_FIELDS = [
   'pool',
@@ -90,7 +90,19 @@ export function placeEdit(input: {
   placeMembers(base, changes, before, after);
   placeBlocks(base, changes, before, after, scope);
   const edit = { base, changes };
-  if (!sameJson(input.assembled(edit), after)) {
+  const known = new Set(before.instructionBlocks.map((block) => block.id));
+  const landed: Team = {
+    ...after,
+    instructionBlocks: after.instructionBlocks.map((block) =>
+      known.has(block.id)
+        ? block
+        : {
+            ...block,
+            id: overlayBlockId(scope, localBlockId(scope, block.id)),
+          },
+    ),
+  };
+  if (!sameJson(input.assembled(edit), landed)) {
     return notPlaced(
       'This edit cannot be split between the shared team and this one',
     );
@@ -132,11 +144,7 @@ function placeMembers(
     const change = { ...own, settings: { ...own?.settings } };
     const cliMoved = member.agent !== next.agent;
     if (cliMoved && own?.settings !== undefined) {
-      change.settings = Object.fromEntries(
-        SETTING_FIELDS.flatMap((field) =>
-          next[field] === undefined ? [] : [[field, next[field]]],
-        ),
-      );
+      change.settings = settingsOver(target ?? next, next);
       delete change.forAgent;
     } else {
       for (const field of SETTING_FIELDS) {
@@ -148,7 +156,7 @@ function placeMembers(
           own?.settings?.[field] !== undefined ||
           own?.settings?.agent !== undefined
         ) {
-          put(change.settings, field, next[field]);
+          put(change.settings, field, next[field] ?? null);
         } else {
           put(target, field, next[field]);
         }
@@ -209,6 +217,12 @@ function placeMembers(
   }
 }
 
+/** The id a team's own block is stored under, from the one it runs under. */
+function localBlockId(scope: string, id: string): string {
+  const prefix = overlayBlockId(scope, '');
+  return id.startsWith(prefix) ? id.slice(prefix.length) : id;
+}
+
 function placeBlocks(
   base: Team,
   changes: TeamChanges,
@@ -220,10 +234,7 @@ function placeBlocks(
     before.instructionBlocks.map((block) => [block.id, block]),
   );
   const sharedIds = new Set(base.instructionBlocks.map((block) => block.id));
-  const localId = (id: string): string =>
-    id.startsWith(overlayBlockId(scope, ''))
-      ? id.slice(overlayBlockId(scope, '').length)
-      : id;
+  const localId = (id: string): string => localBlockId(scope, id);
   const own = new Map(
     (changes.instructionBlocks ?? []).map((block) => [block.id, block]),
   );

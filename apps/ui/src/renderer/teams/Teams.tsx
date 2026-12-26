@@ -51,6 +51,7 @@ import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
+import { projectColorsOf } from '../command-center/project-colors';
 import { useNotice } from '../components/action-notice';
 import {
   CommitMarkingRow,
@@ -79,6 +80,7 @@ import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
+import { Select } from '../components/ui/select';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
@@ -99,7 +101,6 @@ import { renamedNotice } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { plural } from '../plural';
 import {
-  projectColorsOf,
   type ProjectTargetRef,
   useProjectRefs,
 } from '../projects/use-projects';
@@ -148,19 +149,20 @@ import { stageTitle, validateStageFields } from './stage-validate';
 import { StagesDialog } from './stages-dialog';
 import { TeamAnalysisChooser } from './team-analysis-chooser';
 import {
-  TeamDeleteDialog,
-  TeamDeleteMenu,
-  type TeamDeleteQuestion,
-  useTeamDelete,
-} from './team-delete';
-import {
   blockReach,
+  leftWithoutLead,
   MakeIndependentDialog,
   NewBasedDialog,
   TeamsBasedOnIt,
   useBasedTeams,
   WorksByDefaultIn,
 } from './team-based';
+import {
+  TeamDeleteDialog,
+  TeamDeleteMenu,
+  type TeamDeleteQuestion,
+  useTeamDelete,
+} from './team-delete';
 import {
   defaultMemberAgent,
   nextBlockId,
@@ -206,13 +208,6 @@ import {
 } from './team-knowledge';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
-import { TeamOpening, TeamPage, type TeamSection } from './team-page';
-import {
-  AddAgentCard,
-  LivesInRow,
-  ruleWords,
-  TeamAsideRow,
-} from './team-page-rows';
 import {
   cliDefaultsOf,
   setsAnything,
@@ -221,6 +216,13 @@ import {
   withMemberPatch,
   withTeamSettings,
 } from './team-overlay-doc';
+import { TeamOpening, TeamPage, type TeamSection } from './team-page';
+import {
+  AddAgentCard,
+  LivesInRow,
+  ruleWords,
+  TeamAsideRow,
+} from './team-page-rows';
 import { repeatedBlockIssues, validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
 import { announceTeamsChanged, teamLibraryWrites } from './team-write-signals';
@@ -248,9 +250,9 @@ import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
 import { useTeamPlaces } from './use-team-places';
-import { writeAsNewTeam, writeTeam } from './write-team';
 import { useTeamFigures, useTeamStats } from './use-team-stats';
 import { useTeamVersions } from './use-team-versions';
+import { writeAsNewTeam, writeTeam } from './write-team';
 
 /** A picture belongs to the agent, on its own page. */
 const NO_UPLOAD = (): Promise<string> =>
@@ -392,6 +394,8 @@ type Selection = {
   backup?: { index: number };
 } | null;
 
+const NOT_SAVED_FIRST = 'The team’s latest edits could not be saved first.';
+
 /** An inspector edit to a member: any field but its id. */
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
@@ -529,6 +533,12 @@ export function Teams({
       live = false;
     };
   }, [analyzeOpen, cliDetections]);
+  const opened = openFile.current;
+  const basedOn = opened?.basedOn ?? null;
+  const baseName =
+    opened === null || basedOn === null ? null : (opened.under.name ?? basedOn);
+  /** Where the team's documents, memory, versions and analyses live: its base's, for one based on another. */
+  const homeSlug = basedOn ?? activeSlug;
   const versions = useTeamVersions(
     apis,
     versionsOpen ? activeSlug : null,
@@ -564,11 +574,11 @@ export function Teams({
   // The team's analysis, followed the same way: its turn may have changed the team.
   const teamAnalysis = useFollowedChat({
     client,
-    lookupKey: api === null || activeSlug === null ? null : activeSlug,
+    lookupKey: api === null ? null : homeSlug,
     lookup: async () =>
-      api === null || activeSlug === null
+      api === null || homeSlug === null
         ? null
-        : ((await api.getTeamAnalysis({ slug: activeSlug })).analysis ?? null),
+        : ((await api.getTeamAnalysis({ slug: homeSlug })).analysis ?? null),
     onTurnEnded: () => void readBack(AGENT_CHANGED),
   });
   const hasAnalysis = teamAnalysis.reading !== null;
@@ -624,12 +634,6 @@ export function Teams({
     setStatsSlug(statsKey);
   }
   const teamStats = useTeamStats(apis, statsKey, client, active && statsShown);
-  const opened = openFile.current;
-  const basedOn = opened?.basedOn ?? null;
-  const baseName =
-    opened === null || basedOn === null ? null : (opened.under.name ?? basedOn);
-  /** Where the team's documents and memory live: its base's, for one based on another. */
-  const homeSlug = basedOn ?? activeSlug;
   const teamMemories = useTeamMemories(apis, homeSlug, memoryQuery, client);
   const teamKnowledge = useTeamKnowledge(apis, client, homeSlug);
   const teamPlaces = useTeamPlaces(api, activeSlug, active);
@@ -645,6 +649,7 @@ export function Teams({
   const appCommitMarking = useAppCommitAttribution();
   /** The member whose taking out of the team is asked about. */
   const [removing, setRemoving] = useState<string | null>(null);
+  const [leadAsked, setLeadAsked] = useState<string | null>(null);
   const sheetView = useMemo(
     (): MemberView | null =>
       selection?.backup !== undefined
@@ -921,6 +926,12 @@ export function Teams({
           next,
           loadedHashRef.current,
           savedName.current,
+          (named) => {
+            if (openGeneration.current === generation) {
+              loadedHashRef.current = named.hash;
+              savedName.current = named.team.name;
+            }
+          },
         );
         if (openGeneration.current !== generation) {
           return true;
@@ -1085,7 +1096,7 @@ export function Teams({
           holdStale(false);
           const mine = openFile.current;
           if (mine !== null && !sameBelow(mine, loaded)) {
-            loadTeam(rebased(loaded, mine));
+            loadTeam(autosave.unsaved() ? rebased(loaded, mine) : loaded);
           }
           if (onDisk === live) {
             blocksOnDisk.current = loaded.team.instructionBlocks;
@@ -1446,12 +1457,6 @@ export function Teams({
     }
   }, [activeSlug, opening, deleteTeam, backToLibrary]);
 
-  // An analysis belongs to the team it was opened on.
-  useEffect(() => {
-    setAnalyzeOpen(false);
-    setAnalysisChoice(null);
-  }, [activeSlug]);
-
   /** A new team's first builder chat, on the agent its setup picked and with its brief as the draft. */
   const startBuilderChat = useLatestCallback(
     async (slug: string, agent: CliKind, draft: string): Promise<void> => {
@@ -1565,13 +1570,16 @@ export function Teams({
           },
           {
             value: 'versions',
-            label: 'Versions…',
+            label: baseName === null ? 'Versions…' : `Versions of ${baseName}…`,
             icon: <History />,
             action: true,
           },
           {
             value: 'analyze',
-            label: 'Analyze & improve…',
+            label:
+              baseName === null
+                ? 'Analyze & improve…'
+                : `Analyze & improve ${baseName}…`,
             icon: <Sparkles />,
             action: true,
           },
@@ -1583,7 +1591,7 @@ export function Teams({
         ],
       },
     ];
-  }, [activeSlug, basedOn, teamDelete.asking]);
+  }, [activeSlug, basedOn, baseName, teamDelete.asking]);
 
   const importTeam = useLatestCallback(async (): Promise<void> => {
     if (!api) {
@@ -1703,15 +1711,14 @@ export function Teams({
       setBasing(true);
       setError(null);
       try {
+        if (!(await flushTeam())) {
+          throw new Error(NOT_SAVED_FIRST);
+        }
         const made = await api.createBasedTeam({
           slug: activeSlug,
           createBasedTeamDto: { name, projectId },
         });
         announceTeamsChanged();
-        if (!(await flushTeam())) {
-          setBasedDialog(false);
-          return;
-        }
         setBasedDialog(false);
         setSection(null);
         await openTeam(made.slug);
@@ -1732,7 +1739,7 @@ export function Teams({
     setError(null);
     try {
       if (!(await flushTeam())) {
-        throw new Error('The team’s latest edits could not be saved first.');
+        throw new Error(NOT_SAVED_FIRST);
       }
       await api.makeTeamIndependent({ slug: activeSlug });
       announceTeamsChanged();
@@ -1748,11 +1755,14 @@ export function Teams({
   /** Moves the team to one project, or out of it. */
   const moveTeam = useLatestCallback(
     async (projectId: string | null): Promise<void> => {
-      if (!api || activeSlug === null || !(await flushTeam())) {
+      if (!api || activeSlug === null) {
         return;
       }
       setError(null);
       try {
+        if (!(await flushTeam())) {
+          throw new Error(NOT_SAVED_FIRST);
+        }
         await api.placeTeam({
           slug: activeSlug,
           placeTeamDto: { projectId },
@@ -1779,6 +1789,35 @@ export function Teams({
     },
     [flushTeam, openTeam],
   );
+
+  /** What was asked for on a based team's page and stands on its base's. */
+  const askedOfBase = useRef<{
+    slug: string;
+    what: 'versions' | 'analyze';
+  } | null>(null);
+  const openOwnOrBase = useLatestCallback(
+    (what: 'versions' | 'analyze'): void => {
+      if (basedOn !== null) {
+        askedOfBase.current = { slug: basedOn, what };
+        void goToTeam(basedOn);
+      } else if (what === 'versions') {
+        setVersionsOpen(true);
+      } else {
+        void openAnalysis();
+      }
+    },
+    [basedOn, goToTeam, openAnalysis],
+  );
+  // An analysis belongs to the team it was opened on.
+  useEffect(() => {
+    setAnalyzeOpen(false);
+    setAnalysisChoice(null);
+    const asked = askedOfBase.current;
+    askedOfBase.current = null;
+    if (asked !== null && asked.slug === activeSlug) {
+      openOwnOrBase(asked.what);
+    }
+  }, [activeSlug, openOwnOrBase]);
 
   const editFile = useLatestCallback(
     (change: (current: OpenTeam) => OpenTeam): void => {
@@ -1809,6 +1848,18 @@ export function Teams({
       setSelection({ kind: 'member', id: memberId });
     },
     [editFile],
+  );
+
+  /** Makes a member the lead, asking first when a team based on this one would be left without any. */
+  const pickLead = useLatestCallback(
+    (memberId: string): void => {
+      if (leftWithoutLead(basedTeams, memberId).length > 0) {
+        setLeadAsked(memberId);
+        return;
+      }
+      editFile((current) => withLead(current, memberId));
+    },
+    [basedTeams, editFile],
   );
 
   const removeMember = useLatestCallback(
@@ -2021,7 +2072,7 @@ export function Teams({
   );
   const freshSessionBases = useFreshSessionBases(
     api,
-    activeSlug ?? null,
+    homeSlug,
     active && section === 'stats',
   );
   const leaveForPhone = usePhoneBackEntry(
@@ -2103,7 +2154,12 @@ export function Teams({
       <NewAgentDialog
         api={apis.agentLibrary}
         agents={savedAgents.agents}
-        projects={projects}
+        // A team takes only the agents of every project and of its own one.
+        projects={
+          opened === null
+            ? projects
+            : projects.filter(({ id }) => id === opened.projectId)
+        }
         defaultAgent={defaultMemberAgent(capabilities?.agents ?? [])}
         onClose={() => setNewAgentOpen(false)}
         onCreated={(wire) => {
@@ -2227,8 +2283,11 @@ export function Teams({
       : (problems.members.get(selected.id) ?? [])
           .filter((issue) => issue.field === field)
           .map((issue) => issue.message);
+  const noLead = baseName !== null && team.triggers.length === 0;
   const teamWideProblems = [
-    ...problems.team.errors.map((issue) => issue.message),
+    ...problems.team.errors
+      .filter(({ code }) => !noLead || code !== 'TEAM_TRIGGER_COUNT')
+      .map((issue) => issue.message),
     ...problems.stageFields.map((issue) => issue.message),
   ];
   const stages = team.stages ?? [];
@@ -2299,6 +2358,12 @@ export function Teams({
       ]);
     }
   }
+  const leaderless =
+    leadAsked === null ? [] : leftWithoutLead(basedTeams, leadAsked);
+  const leadAskedName =
+    leadAsked === null
+      ? ''
+      : (memberLabels(members).get(leadAsked) ?? leadAsked);
   const removingName =
     removing === null ? '' : (memberLabels(members).get(removing) ?? removing);
   const removeWarningOf = (memberId: string): string | null => {
@@ -2389,9 +2454,9 @@ export function Teams({
               } else if (value === 'rename') {
                 setRenameOpen(true);
               } else if (value === 'versions') {
-                setVersionsOpen(true);
+                openOwnOrBase('versions');
               } else if (value === 'analyze') {
-                void openAnalysis();
+                openOwnOrBase('analyze');
               } else if (value === 'delete' && activeSlug !== null) {
                 setError(null);
                 void teamDelete.ask({
@@ -2492,11 +2557,44 @@ export function Teams({
     </>
   );
   const banner = (
-    <HeldProblems
-      problems={teamWideProblems}
-      slot="team-problems"
-      className="rounded-card p-4"
-    />
+    <div className="flex flex-col gap-3 empty:hidden">
+      {noLead ? (
+        <HeldProblems
+          heading="This team has no lead"
+          problems={[
+            {
+              key: 'no-lead',
+              message: `The lead of ${baseName} is not in this team. It will not start, and nothing here is saved, until someone takes the first message.`,
+              level: 'error',
+              control: (
+                <Select
+                  aria-label="Pick the lead"
+                  placeholder="Pick the lead"
+                  value={null}
+                  side="bottom"
+                  align="end"
+                  groups={[
+                    {
+                      items: [...memberLabels(members)].map(
+                        ([value, label]) => ({ value, label }),
+                      ),
+                    },
+                  ]}
+                  onValueChange={pickLead}
+                />
+              ),
+            },
+          ]}
+          slot="team-no-lead"
+          className="rounded-card p-4"
+        />
+      ) : null}
+      <HeldProblems
+        problems={teamWideProblems}
+        slot="team-problems"
+        className="rounded-card p-4"
+      />
+    </div>
   );
 
   const toFix = (count: number): React.ReactNode => (
@@ -2506,7 +2604,7 @@ export function Teams({
     (issues) => issues.length > 0,
   ).length;
   const stagesToFix =
-    problems.stageFields.length + (handlerKnown === null ? 1 : 0);
+    problems.stageFields.length + (handlerKnown === null && !noLead ? 1 : 0);
   const runs = teamFigures.data?.runs;
   const projectColors = new Map(
     projectColorsOf(projects).map((row) => [row.id, row.color]),
@@ -2615,6 +2713,8 @@ export function Teams({
               <AddAgentCard
                 agents={offered}
                 loading={!savedAgents.loaded}
+                failed={savedAgents.failed && !savedAgents.loaded}
+                onRetry={savedAgents.reload}
                 onAdd={addAgent}
                 onNew={() => setNewAgentOpen(true)}
               />
@@ -2809,9 +2909,7 @@ export function Teams({
                       }))}
                       triggerMemberId={handlerKnown}
                       warningStageIds={warningStageIds}
-                      onPickTrigger={(memberId) =>
-                        editFile((current) => withLead(current, memberId))
-                      }
+                      onPickTrigger={(memberId) => pickLead(memberId)}
                       onOpenStage={(stageId) => {
                         if (basedOn === null) {
                           setStagesDialog({ stageId, add: false });
@@ -3306,7 +3404,7 @@ export function Teams({
                 ]}
                 onMenu={(value) => {
                   if (value === 'lead') {
-                    editFile((current) => withLead(current, selected.id));
+                    pickLead(selected.id);
                   } else if (value === 'remove') {
                     setRemoving(selected.id);
                   }
@@ -3462,9 +3560,31 @@ export function Teams({
         onConfirm={() => void makeIndependent()}
       />
       <ConfirmDialog
+        open={leadAsked !== null}
+        title={`Make ${leadAskedName} the lead?`}
+        confirmLabel="Make the lead"
+        busyLabel="Making the lead…"
+        confirmVariant="default"
+        onCancel={() => setLeadAsked(null)}
+        onConfirm={() => {
+          if (leadAsked !== null) {
+            editFile((current) => withLead(current, leadAsked));
+          }
+          setLeadAsked(null);
+        }}>
+        <p>
+          {`${leadAskedName} is not in ${leaderless.join(', ')}. ${
+            leaderless.length === 1
+              ? 'That team will have no lead and will not start until you pick one on its page.'
+              : 'Those teams will have no lead and will not start until you pick one on their pages.'
+          }`}
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
         open={removing !== null}
         title={`Take ${removingName} out of the team?`}
         confirmLabel="Take out"
+        busyLabel="Taking out…"
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
           if (removing !== null) {

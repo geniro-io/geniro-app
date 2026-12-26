@@ -901,6 +901,12 @@ export interface AgentIdentityCapability {
      * @memberof AgentIdentityCapability
      */
     lightModel: string | null;
+    /**
+     * Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks
+     * @type {boolean}
+     * @memberof AgentIdentityCapability
+     */
+    answersOneOff: boolean;
 }
 
 
@@ -2898,6 +2904,12 @@ export interface AppSettingsSnapshotDtoSettingsRunConfigsInner {
      * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
      */
     projectId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    prompt?: string;
 }
 /**
  * 
@@ -20773,6 +20785,33 @@ export type ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = type
 /**
  * 
  * @export
+ * @interface ReportSuggestedReplyDto
+ */
+export interface ReportSuggestedReplyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportSuggestedReplyDto
+     */
+    outcome: ReportSuggestedReplyDtoOutcomeEnum;
+}
+
+
+/**
+ * @export
+ */
+export const ReportSuggestedReplyDtoOutcomeEnum = {
+    Shown: 'shown',
+    Used: 'used',
+    SentAsIs: 'sent_as_is',
+    SentEdited: 'sent_edited',
+    Dismissed: 'dismissed'
+} as const;
+export type ReportSuggestedReplyDtoOutcomeEnum = typeof ReportSuggestedReplyDtoOutcomeEnum[keyof typeof ReportSuggestedReplyDtoOutcomeEnum];
+
+/**
+ * 
+ * @export
  * @interface ResetWakesCancelledDto
  */
 export interface ResetWakesCancelledDto {
@@ -28113,6 +28152,295 @@ export interface StorageUsageDtoChats {
 /**
  * 
  * @export
+ * @interface SuggestedRepliesConfigAckDto
+ */
+export interface SuggestedRepliesConfigAckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    writer: SuggestedRepliesConfigAckDtoWriterEnum | null;
+    /**
+     * 
+     * @type {SuggestedRepliesConfigDtoChosen}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    chosen: SuggestedRepliesConfigDtoChosen | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesConfigAckDtoWriterEnum = {
+    Chosen: 'chosen',
+    Thread: 'thread',
+    Light: 'light'
+} as const;
+export type SuggestedRepliesConfigAckDtoWriterEnum = typeof SuggestedRepliesConfigAckDtoWriterEnum[keyof typeof SuggestedRepliesConfigAckDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigDto
+ */
+export interface SuggestedRepliesConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    writer: SuggestedRepliesConfigDtoWriterEnum | null;
+    /**
+     * 
+     * @type {SuggestedRepliesConfigDtoChosen}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    chosen: SuggestedRepliesConfigDtoChosen | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesConfigDtoWriterEnum = {
+    Chosen: 'chosen',
+    Thread: 'thread',
+    Light: 'light'
+} as const;
+export type SuggestedRepliesConfigDtoWriterEnum = typeof SuggestedRepliesConfigDtoWriterEnum[keyof typeof SuggestedRepliesConfigDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigDtoChosen
+ */
+export interface SuggestedRepliesConfigDtoChosen {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesStatusDto
+ */
+export interface SuggestedRepliesStatusDto {
+    /**
+     * whether replies can be suggested, or why none is; `no_writer`: no CLI on this Mac answers a one-off question
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    state: SuggestedRepliesStatusDtoStateEnum;
+    /**
+     * true when only the user can put it right, in Settings
+     * @type {boolean}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    needsUser: boolean;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    agent: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    modelName: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesStatusDtoStateEnum = {
+    Off: 'off',
+    Ready: 'ready',
+    NoModel: 'no_model',
+    ModelMissing: 'model_missing',
+    SignedOut: 'signed_out',
+    NotInstalled: 'not_installed',
+    CannotAsk: 'cannot_ask',
+    NotAnswering: 'not_answering',
+    NoWriter: 'no_writer'
+} as const;
+export type SuggestedRepliesStatusDtoStateEnum = typeof SuggestedRepliesStatusDtoStateEnum[keyof typeof SuggestedRepliesStatusDtoStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyDto
+ */
+export interface SuggestedReplyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    status: SuggestedReplyDtoStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    id: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    text: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    reason: SuggestedReplyDtoReasonEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyDto
+     */
+    afterSeq: number | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedReplyDtoStatusEnum = {
+    Ready: 'ready',
+    None: 'none'
+} as const;
+export type SuggestedReplyDtoStatusEnum = typeof SuggestedReplyDtoStatusEnum[keyof typeof SuggestedReplyDtoStatusEnum];
+
+/**
+ * @export
+ */
+export const SuggestedReplyDtoReasonEnum = {
+    Off: 'off',
+    NoModel: 'no_model',
+    ModelMissing: 'model_missing',
+    SignedOut: 'signed_out',
+    NotInstalled: 'not_installed',
+    CannotAsk: 'cannot_ask',
+    NotAnswering: 'not_answering',
+    Dismissed: 'dismissed',
+    Working: 'working',
+    CardOpen: 'card_open',
+    Failed: 'failed',
+    Stopped: 'stopped',
+    Archived: 'archived',
+    NoAnswerYet: 'no_answer_yet',
+    ForeignRun: 'foreign_run',
+    HiddenRun: 'hidden_run',
+    UnsupportedAgent: 'unsupported_agent',
+    NearLimit: 'near_limit',
+    Capped: 'capped',
+    Resting: 'resting',
+    LowChance: 'low_chance',
+    Nothing: 'nothing'
+} as const;
+export type SuggestedReplyDtoReasonEnum = typeof SuggestedReplyDtoReasonEnum[keyof typeof SuggestedReplyDtoReasonEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyFiguresDto
+ */
+export interface SuggestedReplyFiguresDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    days: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    shown: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    used: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    sentAsIs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    costUsd: number | null;
+    /**
+     * true while fewer are asked for, the last ones having gone unused
+     * @type {boolean}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    resting: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyReportedDto
+ */
+export interface SuggestedReplyReportedDto {
+    /**
+     * false when the reply is no longer held, or this outcome of it was counted before
+     * @type {boolean}
+     * @memberof SuggestedReplyReportedDto
+     */
+    counted: boolean;
+}
+/**
+ * 
+ * @export
  * @interface SurfaceDto
  */
 export interface SurfaceDto {
@@ -29696,6 +30024,12 @@ export interface TeamFileDto {
      */
     changes: TeamChanges | null;
     /**
+     * 
+     * @type {TeamFileDtoUnder}
+     * @memberof TeamFileDto
+     */
+    under: TeamFileDtoUnder;
+    /**
      * Differences naming a member the base team no longer has, e.g. `members.reviewer`
      * @type {Array<string>}
      * @memberof TeamFileDto
@@ -29707,6 +30041,55 @@ export interface TeamFileDto {
      * @memberof TeamFileDto
      */
     asleep: Array<string>;
+}
+/**
+ * What this team's own differences are laid over: its agents as they are, or the base team as it runs, with the members and blocks this one leaves out
+ * @export
+ * @interface TeamFileDtoUnder
+ */
+export interface TeamFileDtoUnder {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDtoUnder
+     */
+    name: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDtoUnder
+     */
+    lead: string | null;
+    /**
+     * 
+     * @type {Array<TeamMember>}
+     * @memberof TeamFileDtoUnder
+     */
+    members: Array<TeamMember>;
+    /**
+     * How many of `members` lead the list as the base team's own
+     * @type {number}
+     * @memberof TeamFileDtoUnder
+     */
+    baseCount: number;
+    /**
+     * Saved agent behind each of the base team’s members
+     * @type {{ [key: string]: string; }}
+     * @memberof TeamFileDtoUnder
+     */
+    uses: { [key: string]: string; };
+    /**
+     * 
+     * @type {Array<InstructionBlock>}
+     * @memberof TeamFileDtoUnder
+     */
+    instructionBlocks: Array<InstructionBlock>;
+    /**
+     * What the base team adds to each member, by member id
+     * @type {{ [key: string]: string; }}
+     * @memberof TeamFileDtoUnder
+     */
+    extraInstructions: { [key: string]: string; };
 }
 /**
  * 
@@ -30132,35 +30515,35 @@ export type TeamNotesSheetLinePullRequestChecksEnum = typeof TeamNotesSheetLineP
  */
 export interface TeamOverlayAgentDefaults {
     /**
-     * Model alias; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    model?: string;
+    model?: string | null;
     /**
-     * Reasoning-effort level; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    effort?: string;
+    effort?: string | null;
     /**
-     * Context-window size; omitted = the model's own default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    contextWindow?: string;
+    contextWindow?: string | null;
     /**
-     * Other model settings, keyed by the CLI's own parameter id; omitted = the model's own defaults
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof TeamOverlayAgentDefaults
      */
-    modelParameters?: { [key: string]: string; };
+    modelParameters?: { [key: string]: string; } | null;
     /**
-     * Auto-compact threshold (% of the context window); omitted = never
+     * 
      * @type {number}
      * @memberof TeamOverlayAgentDefaults
      */
-    autoCompactPercent?: number;
+    autoCompactPercent?: number | null;
     /**
      * Tool-approval mode; omitted = the team’s
      * @type {ApprovalMode}
@@ -30168,11 +30551,11 @@ export interface TeamOverlayAgentDefaults {
      */
     approval?: ApprovalMode;
     /**
-     * Absolute path to the agent config directory this member runs under
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    configDir?: string;
+    configDir?: string | null;
 }
 
 
@@ -30234,35 +30617,35 @@ export interface TeamOverlayMember {
  */
 export interface TeamOverlayMemberSettings {
     /**
-     * Model alias; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    model?: string;
+    model?: string | null;
     /**
-     * Reasoning-effort level; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    effort?: string;
+    effort?: string | null;
     /**
-     * Context-window size; omitted = the model's own default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    contextWindow?: string;
+    contextWindow?: string | null;
     /**
-     * Other model settings, keyed by the CLI's own parameter id; omitted = the model's own defaults
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof TeamOverlayMemberSettings
      */
-    modelParameters?: { [key: string]: string; };
+    modelParameters?: { [key: string]: string; } | null;
     /**
-     * Auto-compact threshold (% of the context window); omitted = never
+     * 
      * @type {number}
      * @memberof TeamOverlayMemberSettings
      */
-    autoCompactPercent?: number;
+    autoCompactPercent?: number | null;
     /**
      * Tool-approval mode; omitted = the team’s
      * @type {ApprovalMode}
@@ -30270,11 +30653,11 @@ export interface TeamOverlayMemberSettings {
      */
     approval?: ApprovalMode;
     /**
-     * Absolute path to the agent config directory this member runs under
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    configDir?: string;
+    configDir?: string | null;
     /**
      * CLI agent this member runs in the project; omitted = the team’s
      * @type {AgentKind}
@@ -33481,7 +33864,7 @@ export interface UsageStatsDto {
      */
     byTeam: Array<UsageGroup>;
     /**
-     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads; the user's own work is in no row
+     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message; the user's own work is in no row
      * @type {Array<UsageGroup>}
      * @memberof UsageStatsDto
      */

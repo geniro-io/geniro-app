@@ -68,6 +68,7 @@ import { TEAM_SUFFIX, TEAMS_DIR_NAME } from '../utils/team-library-paths';
 import { settingsAsleep, withForAgent } from '../utils/team-overlay';
 import {
   type AgentReader,
+  ledTeam,
   resolveBasedTeam,
   type ResolvedTeam,
   resolveOwnTeam,
@@ -388,15 +389,19 @@ export class TeamStoreService {
     const broken: LibraryEntry[] = [];
     await Promise.all(
       (await this.slugs()).map(async (slug) => {
-        const source = await readFile(
-          join(this.dir, `${slug}${TEAM_SUFFIX}`),
-          'utf8',
-        ).catch((error: unknown) => {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            unreadable.set(slug, messageOf(error));
-          }
-          return null;
-        });
+        const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
+        const source = await readFile(path, 'utf8').catch(
+          async (error: unknown) => {
+            // A link to a file that is gone still holds its name.
+            if (
+              (error as NodeJS.ErrnoException).code !== 'ENOENT' ||
+              (await this.exists(path))
+            ) {
+              unreadable.set(slug, messageOf(error));
+            }
+            return null;
+          },
+        );
         if (source === null) {
           return;
         }
@@ -459,8 +464,9 @@ export class TeamStoreService {
 
   /**
    * One team put together from its files. Refuses `TEAM_NOT_FOUND`,
-   * `TEAM_YAML_INVALID`, `TEAM_BASE_UNREADABLE`, `TEAM_LEAD_MISSING`, an
-   * agent it names that cannot be read, and `TEAM_CHANGES_UNREAD`.
+   * `TEAM_YAML_INVALID`, `TEAM_BASE_UNREADABLE`, an agent it names that cannot
+   * be read, and `TEAM_CHANGES_UNREAD`. A based team whose lead is gone comes
+   * without a trigger, so its page can pick one.
    */
   wireOf(files: TeamFiles, slug: string): TeamWire {
     const held = files.teams.get(slug);
@@ -531,7 +537,7 @@ export class TeamStoreService {
       ...place,
       uses: resolved.uses,
       memberChanges: {},
-      changes: definition.changes,
+      changes: resolved.changes,
       under: {
         name: base.team.name,
         lead: triggerMemberId(base.team),
@@ -542,7 +548,7 @@ export class TeamStoreService {
         extraInstructions: extrasOf(files.teams.get(definition.basedOn)),
       },
       orphans: resolved.orphans,
-      asleep: Object.entries(definition.changes.members ?? {}).flatMap(
+      asleep: Object.entries(resolved.changes.members ?? {}).flatMap(
         ([id, change]) => {
           const under = base.team.members.find((member) => member.id === id);
           return under !== undefined && settingsAsleep(change, under.agent)
@@ -773,7 +779,9 @@ export class TeamStoreService {
       projectId: string | null;
       changes?: TeamChanges;
     },
-    slug?: string,
+    /** A slug to take, or the next free one after it. */
+    wanted?: string,
+    baseToCome?: Team,
   ): Promise<TeamWire> {
     return libraryLock.run(async () => {
       const files = await this.files();
@@ -784,14 +792,14 @@ export class TeamStoreService {
           projectId: input.projectId,
         }),
       );
-      const landed = slug ?? (await this.freeDerivedSlug(input.name));
+      const landed = await this.freeDerivedSlug(wanted ?? input.name);
       const definition: BasedTeamDefinition = {
         name: input.name,
         ...(input.projectId === null ? {} : { project: input.projectId }),
         basedOn: input.basedOn,
         changes: input.changes ?? {},
       };
-      return this.landBased(files, landed, definition, null);
+      return this.landBased(files, landed, definition, null, baseToCome);
     });
   }
 
@@ -929,12 +937,14 @@ export class TeamStoreService {
     this.checkUses(files, child.projectId, [
       ...new Set((changes.add ?? []).map((ref) => ref.uses)),
     ]);
-    return resolveBasedTeam(
-      child,
-      { team: base.team, uses: this.ownTeamOf(files, base.slug).uses },
-      changes,
-      this.agentReader(files),
-    ).team;
+    return ledTeam(
+      resolveBasedTeam(
+        child,
+        { team: base.team, uses: this.ownTeamOf(files, base.slug).uses },
+        changes,
+        this.agentReader(files),
+      ).team,
+    );
   }
 
   /**
@@ -945,6 +955,8 @@ export class TeamStoreService {
     slug: string,
     changes: TeamChanges,
     fileHash: string,
+    /** The base as it is about to be written with it, whose CLIs the settings were chosen for. */
+    baseToCome?: Team,
   ): Promise<{ hash: string; backup: string; before: string }> {
     return libraryLock.run(async () => {
       const files = await this.files();
@@ -961,6 +973,7 @@ export class TeamStoreService {
         slug,
         { ...held.definition, changes },
         held.source,
+        baseToCome,
       );
       const written = await this.readSource(this.fileFor(slug), slug);
       return { hash: teamFileHash(written), backup, before: held.source };
@@ -1088,7 +1101,11 @@ export class TeamStoreService {
    * Give a based team everything it runs with now, so it follows its base no
    * more. In its own project it goes on standing in the base's place.
    */
-  async makeIndependent(slug: string): Promise<TeamWire> {
+  async makeIndependent(
+    slug: string,
+    /** What it takes along from its base, done once nothing refuses the cut and before it. */
+    takeAlong: (basedOn: string) => Promise<void> = () => Promise.resolve(),
+  ): Promise<TeamWire> {
     return libraryLock.run(async () => {
       const files = await this.files();
       const wire = this.wireOf(files, slug);
@@ -1126,6 +1143,7 @@ export class TeamStoreService {
         );
       }
       this.checkDefinition(files, definition);
+      await takeAlong(wire.basedOn);
       return this.land(slug, [
         { path: this.fileFor(slug), content: serializeOwnTeam(definition) },
       ]);
@@ -1232,12 +1250,27 @@ export class TeamStoreService {
     this.checkUses(files, definition.project ?? null, [
       ...new Set((definition.changes.add ?? []).map((ref) => ref.uses)),
     ]);
-    return resolveBasedTeam(
-      { slug, name: definition.name, projectId: definition.project ?? null },
-      base,
-      definition.changes,
-      this.agentReader(files),
-    ).team;
+    return ledTeam(
+      resolveBasedTeam(
+        { slug, name: definition.name, projectId: definition.project ?? null },
+        base,
+        definition.changes,
+        this.agentReader(files),
+      ).team,
+    );
+  }
+
+  /** What a based team changes, by the ids its members run under; as written while it cannot be put together. */
+  private changesHere(files: TeamFiles, slug: string): TeamChanges {
+    const document = files.teams.get(slug)?.document;
+    if (document?.kind !== 'based') {
+      return {};
+    }
+    try {
+      return this.wireOf(files, slug).changes ?? {};
+    } catch {
+      return document.definition.changes;
+    }
   }
 
   private landBased(
@@ -1245,16 +1278,16 @@ export class TeamStoreService {
     slug: string,
     definition: BasedTeamDefinition,
     source: string | null,
+    baseToCome?: Team,
   ): Promise<TeamWire> {
-    const held = files.teams.get(slug)?.document;
-    const before = held?.kind === 'based' ? held.definition.changes : {};
+    const before = this.changesHere(files, slug);
     checkRepeatedBlocks(
       definition.changes.instructionBlocks ?? [],
       () => before.instructionBlocks ?? [],
     );
-    const base = this.ownTeamOf(files, definition.basedOn);
+    const base = baseToCome ?? this.ownTeamOf(files, definition.basedOn).team;
     const cliOf = new Map(
-      base.team.members.map((member) => [member.id, member.agent]),
+      base.members.map((member) => [member.id, member.agent]),
     );
     for (const ref of definition.changes.add ?? []) {
       if (!cliOf.has(ref.id)) {
@@ -1353,12 +1386,13 @@ export class TeamStoreService {
         `Team '${slug}' would not read back as it was sent, so nothing was written`,
       );
     }
+    // The team last: cut off between the two, no file names an agent that is not there yet.
     return [
+      ...writes,
       {
         path: this.fileFor(slug),
         content: serializeOwnTeam(definition, held.source),
       },
-      ...writes,
     ];
   }
 
@@ -1374,7 +1408,7 @@ export class TeamStoreService {
     const kept = new Set(
       writes.flatMap(({ content }) => [...avatarIdsIn(content)]),
     );
-    if (before[0] !== null) {
+    if ((before.at(-1) ?? null) !== null) {
       void this.avatars?.sweep(
         new Set(
           before
@@ -1392,31 +1426,33 @@ export class TeamStoreService {
    * stays where it is. Its pictures stay with it: the copy names them.
    */
   async delete(slug: string): Promise<void> {
-    if (!(await this.slugs()).includes(slug)) {
-      throw this.notFound(slug);
-    }
-    const based = await this.basedOn(slug);
-    if (based.length > 0) {
-      throw new ConflictException(
-        'TEAM_HAS_BASED',
-        `${namesOf(based)} ${based.length === 1 ? 'is' : 'are'} based on it`,
-      );
-    }
-    try {
-      await moveTeamToBackups(
-        this.dir,
-        slug,
-        join(this.dir, `${slug}${TEAM_SUFFIX}`),
-      );
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    await libraryLock.run(async () => {
+      if (!(await this.slugs()).includes(slug)) {
         throw this.notFound(slug);
       }
-      throw new BadRequestException(
-        'TEAM_COPY_FAILED',
-        `Not deleted, because no copy of its file could be kept: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
+      const based = await this.basedOn(slug);
+      if (based.length > 0) {
+        throw new ConflictException(
+          'TEAM_HAS_BASED',
+          `${namesOf(based)} ${based.length === 1 ? 'is' : 'are'} based on it`,
+        );
+      }
+      try {
+        await moveTeamToBackups(
+          this.dir,
+          slug,
+          join(this.dir, `${slug}${TEAM_SUFFIX}`),
+        );
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          throw this.notFound(slug);
+        }
+        throw new BadRequestException(
+          'TEAM_COPY_FAILED',
+          `Not deleted, because no copy of its file could be kept: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    });
     await this.announce(slug);
   }
 

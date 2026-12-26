@@ -75,6 +75,7 @@ vi.mock('./chats/Chats', async () => {
       useEffect(() => {
         inbox?.list.set({
           unseen: new Set(),
+          unmarked: new Set(),
           known: new Set(),
           systemAsking: [],
         });
@@ -224,6 +225,9 @@ vi.mock('./daemon-client', () => ({
     onSignInsChanged(): () => void {
       return () => {};
     }
+    onSuggestedRepliesChanged(): () => void {
+      return () => {};
+    }
     onReconnect(listener: () => void): () => void {
       this.reconnectListeners.push(listener);
       return () => {};
@@ -278,6 +282,11 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
     isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
   };
 });
+vi.mock('./agents/agents-page', () => ({
+  AgentsPage: (props: { phoneHomeSignal?: number }) => (
+    <output data-slot="agents-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  ),
+}));
 vi.mock('./teams/Teams', () => ({
   Teams: (props: { phoneHomeSignal?: number; openRequest?: string | null }) => (
     <>
@@ -3380,13 +3389,13 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('More');
   });
 
-  it('bumps only the Teams view’s home signal when its tab is pressed again', async () => {
+  it('bumps only the Agents view’s home signal when its tab is pressed again', async () => {
     const signal = (): string | null | undefined =>
-      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
-    await pressTab('Teams');
+      container.querySelector('[data-slot="agents-home-signal"]')?.textContent;
+    await pressTab('Agents');
     expect(signal()).toBe('0');
 
-    await pressTab('Teams');
+    await pressTab('Agents');
 
     expect(signal()).toBe('1');
     expect(
@@ -3592,7 +3601,7 @@ describe('App — phone pages and the tab bar', () => {
     await waitUntil(() => teamRequestShown() !== undefined);
 
     expect(teamRequestShown()).toBe('stand-team');
-    expect(currentTab()).toBe('Teams');
+    expect(currentTab()).toBe('Agents');
   });
 
   it('selects the project a link names on the board', async () => {
@@ -3648,11 +3657,15 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     since: '2026-10-21T10:02:00.000Z',
   };
 
-  async function boot(cards: readonly CommandCenterCard[] = []): Promise<void> {
+  async function boot(
+    cards: readonly CommandCenterCard[] = [],
+    preload: Parameters<typeof createPreloadStub>[0] = {},
+  ): Promise<void> {
     chatsMock.opened = [];
     runtimeOverride.remote = false;
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
+      ...preload,
     });
     vi.stubGlobal(
       'fetch',
@@ -3754,6 +3767,40 @@ describe('App — ⇧⌘J to what waits on the user', () => {
         ).not.toBeNull(),
       ),
     );
+  });
+
+  it('leaves the Inbox for the page a link in a card or a notification opens, the one under it too', async () => {
+    let activate: Parameters<
+      typeof window.geniro.onNotificationActivated
+    >[0] = () => undefined;
+    await boot([], {
+      onNotificationActivated: (callback) => {
+        activate = callback;
+        return () => undefined;
+      },
+    });
+    await report([]);
+    const inboxOpen = (): boolean =>
+      document.querySelector('[data-slot="attention-gallery"]') !== null;
+    const leaves = async (go: () => void): Promise<void> => {
+      await pressCount();
+      expect(inboxOpen()).toBe(true);
+      await act(async () => go());
+      await flush();
+      expect(inboxOpen()).toBe(false);
+    };
+
+    await leaves(() => {
+      location.hash = '#/settings/memory';
+    });
+    expect(location.hash).toBe('#/settings/memory');
+
+    // As a link to the address already shown does.
+    await leaves(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    expect(location.hash).toBe('#/settings/memory');
+
+    await leaves(() => activate({ kind: 'run', runId: 'finished' }));
+    expect(location.hash).toBe('#/chats');
   });
 
   it('carries on down the queue past a thread the jump opened and the user then dealt with', async () => {
@@ -3920,7 +3967,7 @@ describe('App — the menu counts what waits on you', () => {
     );
     expect(railCount('Settings')).toBeNull();
     expect(railCount('Projects')).toBeNull();
-    expect(railCount('Teams')).toBeNull();
+    expect(railCount('Agents')).toBeNull();
     expect(railCount('Stats')).toBeNull();
   });
 

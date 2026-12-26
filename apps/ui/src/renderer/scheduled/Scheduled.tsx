@@ -311,7 +311,11 @@ export function Scheduled({
   };
 
   const whoOf = (schedule: Schedule): string =>
-    runsAsWord(schedule.target, { identities, teams: sources.teams });
+    runsAsWord(schedule.target, {
+      identities,
+      teams: sources.teams,
+      agents: sources.agents,
+    });
 
   const visible = (schedules ?? []).filter(
     (schedule) => filter === ALL_PROJECTS || schedule.projectId === filter,
@@ -505,6 +509,7 @@ export function Scheduled({
           saved={editing.scheduleId === null ? null : editing.draft}
           projects={projects ?? []}
           teams={sources.teams}
+          agents={sources.agents}
           cliDetections={sources.cliDetections}
           settings={{
             apis,

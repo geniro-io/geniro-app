@@ -560,6 +560,35 @@ export const DEFAULT_LESSONS: LessonsSettings = {
   checker: null,
 };
 
+/** Whose model writes a suggested reply: one named for every thread, the thread's own, or the light one of the thread's agent. */
+export type SuggestedReplyWriter = 'chosen' | 'thread' | 'light';
+
+/**
+ * Suggested replies. A null `enabled` is "as Geniro decides", so a default
+ * that changes later never overrides a choice; a null `writer`, or a chosen
+ * one with no model, writes nothing until the user picks.
+ */
+export interface SuggestedRepliesSettings {
+  enabled: boolean | null;
+  writer: SuggestedReplyWriter | null;
+  chosen: {
+    agent: CliKind;
+    model: string | null;
+    /** What the agent's list called the model when it was picked, for when the list drops it; null when it had no name but its id. */
+    modelName: string | null;
+    configDir: string | null;
+  } | null;
+}
+
+export const DEFAULT_SUGGESTED_REPLIES: SuggestedRepliesSettings = {
+  enabled: null,
+  writer: null,
+  chosen: null,
+};
+
+/** What a null {@link SuggestedRepliesSettings.enabled} means. */
+export const SUGGESTED_REPLIES_ON_BY_DEFAULT = true;
+
 /** What an agent's document save does: used at once, held for the user's review, or refused. */
 export type KnowledgeAgentWrites = 'review' | 'direct' | 'off';
 
@@ -883,6 +912,11 @@ export interface Settings {
    */
   lessons: LessonsSettings;
   /**
+   * Whether the likely next message is suggested in a thread, and which model
+   * writes it. Owned here and pushed to every daemon this app starts.
+   */
+  suggestedReplies: SuggestedRepliesSettings;
+  /**
    * Whether agents get knowledge tools and an index, and what happens to a
    * document an agent saves. Owned here (settings.json) and pushed to every
    * daemon this app starts; the daemon keeps it in memory only.
@@ -1205,6 +1239,7 @@ export const NESTED_SETTINGS_KEYS = [
   'memory',
   'knowledge',
   'lessons',
+  'suggestedReplies',
   'resourceAlerts',
   'notificationEvents',
   'sharing',
@@ -1289,6 +1324,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sharing: DEFAULT_SHARING,
   memory: DEFAULT_MEMORY,
   lessons: DEFAULT_LESSONS,
+  suggestedReplies: DEFAULT_SUGGESTED_REPLIES,
   knowledge: DEFAULT_KNOWLEDGE,
   semanticSearch: DEFAULT_SEMANTIC_SEARCH,
   voiceInput: DEFAULT_VOICE_INPUT,

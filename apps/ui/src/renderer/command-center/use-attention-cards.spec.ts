@@ -235,6 +235,47 @@ describe('attentionCardsOf', () => {
     ]);
   });
 
+  it('keeps a finish with no mark for later, out of the number, until it is read or dismissed', () => {
+    const board = {
+      boardCards: [
+        boardCard('old', {
+          column: 'done',
+          finishKey: 'old-finish',
+          lastActivityAt: '2026-09-01T10:00:00.000Z',
+        }),
+        boardCard('new', { column: 'done' }),
+        boardCard('quiet'),
+      ],
+      waiting: waiting('2026-08-01T08:00:00.000Z'),
+      unseen: new Set(['new']),
+      unmarked: new Set(['old', 'quiet']),
+    };
+    const keysAndCounts = (over: Partial<AttentionSources>) => {
+      const cards = attentionCardsOf(sources({ ...board, ...over }));
+      const { needsYou, later, finished } = attentionCountsOf(cards);
+      return [cards.map((card) => card.key), { needsYou, later, finished }];
+    };
+    const split = attentionSplitText(
+      attentionCountsOf(attentionCardsOf(sources(board))),
+    );
+    expect(split).toBe('1 finished · 2 later: 1 finished, 1 review');
+
+    expect(keysAndCounts({})).toEqual([
+      ['finished:new', 'finished:old', 'review:memory:m1'],
+      { needsYou: 1, later: 2, finished: 1 },
+    ]);
+    const without = [
+      ['finished:new', 'review:memory:m1'],
+      { needsYou: 1, later: 1, finished: 1 },
+    ];
+    expect(keysAndCounts({ unmarked: new Set(['quiet']) })).toEqual(without);
+    expect(
+      keysAndCounts({
+        doneDismissals: doneDismissals(new Map([['old', 'old-finish']])),
+      }),
+    ).toEqual(without);
+  });
+
   it('leaves out a finished thread whose finish was dismissed, and shows a new finish again', () => {
     const dismissed = doneDismissals(new Map([['t1', 'first']]));
 
@@ -467,7 +508,7 @@ describe('attentionCountsOf', () => {
       other: 1,
     });
     expect(attentionSplitText(counts)).toBe(
-      '1 question · 1 approval · 1 failed · 1 finished · 1 review · 1 other',
+      '1 question · 1 approval · 1 failed · 1 finished · 2 later: 1 review, 1 other',
     );
   });
 });

@@ -11,6 +11,7 @@ import type {
 import { baseRefusal } from '../../agent-library/utils/library-scope';
 import { agentPartOf } from '../../agent-library/utils/saved-agent-resolve';
 import { compactChanges } from '../../agent-library/utils/saved-agent-yaml';
+import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import {
   type ExchangedAgent,
   type ExchangedBasedAgent,
@@ -154,10 +155,41 @@ function sharedTeamChanges(changes: TeamChanges): TeamChanges {
   });
 }
 
+const BLOCK_SCOPE_RE = /^(?:project|team):[^:]+:/;
+
+/** Each block's id without the project or team it was written for, which a team made independent keeps in it. */
+function plainBlockIds(
+  blocks: OwnTeamDefinition['instructionBlocks'],
+): Map<string, string> {
+  const ids = new Map<string, string>();
+  const taken = new Set(
+    (blocks ?? []).map(({ id }) => id).filter((id) => !BLOCK_SCOPE_RE.test(id)),
+  );
+  for (const { id } of blocks ?? []) {
+    const plain = id.replace(BLOCK_SCOPE_RE, '');
+    let next = plain;
+    for (let at = 2; plain !== id && taken.has(next); at += 1) {
+      next = `${plain}-${at}`;
+    }
+    taken.add(next);
+    ids.set(id, next);
+  }
+  return ids;
+}
+
 export function sharedOwnTeam(definition: OwnTeamDefinition): ExchangedOwnTeam {
   const { project: _project, insteadOf: _insteadOf, ...rest } = definition;
+  const blockIds = plainBlockIds(definition.instructionBlocks);
   return {
     ...rest,
+    ...(definition.instructionBlocks === undefined
+      ? {}
+      : {
+          instructionBlocks: definition.instructionBlocks.map((block) => ({
+            ...block,
+            id: blockIds.get(block.id)!,
+          })),
+        }),
     members: definition.members.map(({ changes, ...ref }) => {
       const kept = changes === undefined ? {} : sharedMemberChange(changes);
       return Object.keys(kept).length === 0 ? ref : { ...ref, changes: kept };
@@ -167,11 +199,25 @@ export function sharedOwnTeam(definition: OwnTeamDefinition): ExchangedOwnTeam {
 
 export function sharedBasedTeam(
   definition: BasedTeamDefinition,
+  base: OwnTeamDefinition,
 ): ExchangedBasedTeam {
+  const blockIds = plainBlockIds(base.instructionBlocks);
+  const plain = (id: string): string => blockIds.get(id) ?? id;
+  const { blockTexts, blocksOff, ...changes } = definition.changes;
   return {
     name: definition.name,
     basedOn: definition.basedOn,
-    changes: sharedTeamChanges(definition.changes),
+    changes: sharedTeamChanges({
+      ...changes,
+      ...(blockTexts === undefined
+        ? {}
+        : {
+            blockTexts: Object.fromEntries(
+              Object.entries(blockTexts).map(([id, text]) => [plain(id), text]),
+            ),
+          }),
+      ...(blocksOff === undefined ? {} : { blocksOff: blocksOff.map(plain) }),
+    }),
   };
 }
 
@@ -249,7 +295,14 @@ function fromWhole(team: Team): ExchangeFile {
     for (let at = 2; agents.has(key); at += 1) {
       key = `${slugOf(agent.name, 'agent')}-${at}`;
     }
-    agents.set(key, { id: key, ...sharedAgent(agent) });
+    agents.set(
+      key,
+      parsed(
+        ExchangedOwnAgentSchema,
+        { id: key, ...sharedAgent(agent) },
+        agent.name,
+      ),
+    );
     members.push({ id, uses: key });
   }
   const { members: _members, triggers: _triggers, ...shell } = team;
@@ -396,6 +449,7 @@ export function planImport(
   const local: LocalAgent[] = [...files.agents.agents.values()];
   const agentNames = lowered(local.map(({ definition }) => definition.name));
   const agentIds = lowered([
+    SINGLE_AGENT_NODE,
     ...files.agents.agents.keys(),
     ...files.agents.unreadable.map(({ id }) => id),
   ]);

@@ -35,7 +35,8 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
 | Inspector, shelf, browser pane, the manager, the Inbox | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
 | Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
-| Teams page | `teams/Teams.tsx`, `teams/team-page.tsx` | `ui-teams.md` | daemon `teams/` |
+| Agents page, import and export | `agents/Agents.tsx` | `ui-teams.md`, `agents-library.md` | daemon `agent-library/` |
+| Teams page | `teams/Teams.tsx`, `teams/team-page.tsx`, `teams/team-file.ts` | `ui-teams.md` | daemon `teams/` |
 | Settings pages, Knowledge | `settings/Settings.tsx`, `knowledge/Knowledge.tsx` | `ui-settings.md` | main `settings.ts` |
 | Projects and the board | `projects/project-detail.tsx`, `tasks/use-board.ts` | `daemon-projects-tasks.md` | daemon `projects/`, `tasks/` |
 | Menus, popovers, dialogs, sheets | `components/ui/menu.tsx`, `components/ui/popover.tsx`, `components/ui/dialog.tsx` | `renderer-overlay-primitives.md` | |
@@ -62,6 +63,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | Task | Open first | Rule | Crosses into |
 | --- | --- | --- | --- |
 | Team calls: the broker, pools, a call rebuilt after a daemon restart | `teams/services/call-broker.service.ts`; the rebuild is `agents/utils/call-seed.ts` (`agents/utils/call-seed.spec.ts`, and `teams/services/call-broker.service.spec.ts` for the result given once) | `daemon-team-calls.md` | ui `chats/call-block.tsx` |
+| Saved agents, a team's file, inheritance, who an id means in a project, calls from a chat | `agent-library/services/agent-library-store.service.ts`, `teams/services/team-store.service.ts`, `teams/services/team-overlay.service.ts`, `teams/services/agent-calls.service.ts` | `agents-library.md` | ui `teams/team-file.ts` |
 | Team passes, an interrupted run continued after a daemon restart, the run's team copy | `teams/services/team-executor.service.ts`, `teams/services/restart-continuation.service.ts`, `teams/services/restart-continuation.service.spec.ts`, `agents/utils/run-restart-continuation.ts`, `teams/services/run-team.service.ts` | `daemon-teams-passes.md` | ui `teams/Teams.tsx` |
 | Agent turns, follow-ups, off-turn work, sub-agent recovery | `agents/services/chat.service.ts`, `agents/services/subagent-recovery.service.ts` | `daemon-agent-turns.md` | ui `chats/use-chat-run.ts` |
 | Runs, items, runtime columns | `agents/dao/run.dao.ts`, `agents/dao/item.dao.ts` | `daemon-run-state.md` | ui `chats/use-run-state.ts` |
@@ -78,6 +80,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | Scheduled tasks | `schedules/` | `daemon-schedules.md` | main `schedule-conductor.ts` |
 | Dictation | `speech/` | `daemon-speech.md` | ui `dictation/`, `chats/message-composer.tsx`, `settings/voice.tsx`; main `speech-model/`, `microphone-access.ts` |
 | Memory, knowledge, lessons, search by meaning | `memory/`, `knowledge/`, `lessons/`, `embeddings/` | `daemon-memory.md`, `daemon-knowledge.md`, `daemon-lessons.md`, `daemon-embeddings.md` | ui `settings/` |
+| Suggested replies: the user's likely next message | `suggested-replies/`, `agents/services/thread-excerpt.service.ts` | `daemon-suggested-replies.md` | ui `chats/use-suggested-reply.ts`, `chats/suggested-reply.tsx`, `settings/suggested-replies-settings.tsx`; main `suggested-replies-config-push.ts` |
 | Thread, team and system analysis | `system-analysis/`, `mcp/tools/read-analyzed-thread/` | `daemon-thread-analysis.md` | ui `components/recommendations-card.tsx` |
 | Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |
 | Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `mcp/` (the page), `settings/mcp-*`, `settings/use-*mcp*` |

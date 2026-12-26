@@ -26,7 +26,7 @@ describe('TeamsController static routes', () => {
       .map((path) => path.replace(/^\//, '').split('/')[0]!)
       .filter((segment) => segment !== '' && !segment.startsWith(':'));
 
-    expect(segments).toContain('project-overlays');
+    expect(segments).toContain('project-cli-profiles');
     expect(segments.filter((segment) => !isReservedTeamSlug(segment))).toEqual(
       [],
     );
@@ -44,19 +44,15 @@ describe('slugifyTeamName', () => {
 });
 
 describe('RESERVED_TEAM_SLUGS', () => {
-  // `GET /v1/teams/runs` is the run list, `POST /v1/teams/import`
-  // the importer and `POST /v1/teams/instruction-sizes` the inspector's
-  // size readout, `/v1/teams/avatars` the picture upload and read,
-  // `GET /v1/teams/unreadable` the files that do not load, and the project-wide
-  // `/v1/teams/project-overlays` and `/project-cli-profiles` reads — static
-  // routes Fastify matches before `:slug`.
+  // Static routes Fastify matches before `:slug`; `import` stays reserved for
+  // a route that may come back under it.
   it('reserves the static segments the teams controller owns', () => {
     expect([...RESERVED_TEAM_SLUGS].sort()).toEqual([
       'avatars',
       'import',
       'instruction-sizes',
+      'of-agents',
       'project-cli-profiles',
-      'project-overlays',
       'runs',
       'unreadable',
     ]);

@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents (Claude Code, Codex, Cursor) working in this repository.
 
-- Guidance lives only in `AGENTS.md` files (this one, `apps/daemon/AGENTS.md`, `apps/ui/AGENTS.md`, `apps/ui/src/main/AGENTS.md`) and the path-scoped rules in `.claude/rules/`. `.geniro/instructions/` holds the Geniro plugin's own run rules (Claude Code only).
+- Guidance lives only in `AGENTS.md` files (this one, `apps/daemon/AGENTS.md`, `apps/ui/AGENTS.md`, `apps/ui/src/main/AGENTS.md`) and the path-scoped rules in `.claude/rules/`.
 - Beside each `AGENTS.md` stands a `CLAUDE.md` that is exactly one line, `@AGENTS.md`: Claude Code reads nested guides only through it. Never write guidance in a `CLAUDE.md`.
 - Codex reads only the `AGENTS.md` files from the root down to its start directory; it reaches the rules and the nested guides as the skills `rule-<name>` and `guide-<dir>`. `.codex/config.toml` raises its size limit only in a project the user trusted, so keep what an agent must not miss near the top.
 - State each fact once, where the reader who needs it already is; elsewhere link to it.
@@ -132,6 +132,8 @@ pnpm full-check         # must pass
 - It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration (`build:tests`, `test:integration` and `test:e2e*` are placeholders). It runs `lint` without fixing, as CI does: on a failure run `pnpm lint:fix` and commit what it changed. CI also runs `pnpm build-storybook`, the only gate that compiles story files.
 - To time its steps, or run them on a cold cache: `scripts/perf/README.md`.
 - `turbo.json` sets `agentGuidance: false`. If turbo ever injects a managed block into `AGENTS.md`, delete it by hand.
+- A guard, cleanup or fix added on one path: check every sibling path that reaches the same operation, failure branches included.
+- "Verified" means seen working in the app the user runs; name evidence from a stand, a harness or a spec as exactly that. Never kill the user's daemon to get there while `isBusy` is true or errors: a killed turn cannot be recovered.
 
 ### Packaging, changelog and releases
 
@@ -183,7 +185,7 @@ pnpm commit             # conventional commit via commitizen
 - Throw the custom exceptions from `@packages/common` (`NotFoundException`, `BadRequestException`, …). Never swallow errors silently.
 - Import shared packages as `@packages/*`.
 - Statistics of a run, thread, call conversation, agent or sub-agent are counted by the daemon over every row of the run, never folded from the renderer's loaded window or bounded by a listing cap (`.claude/rules/daemon-stats.md` → _Whole-history figures_).
-- "Team" is the thing, in code, wire, storage and copy (`Team`, `TeamsApi`, `TeamStoreService`, the daemon's `v1/teams/`). A team is members (each with a public `role`, private `instructions` and an optional `character`), one first-message trigger naming a member, instruction blocks addressed to an audience, and optional stages with responsible members; nothing is wired — any member may call any other. New code says "member". "Graph" and "node" survive for teams written before that (the legacy reader, `teamFromWorkflow`), the stage graph, the stored payload keys `nodeId` / `callerNodeId` / `calleeNodeId`, and the run-state code over the `node_state` table. "Workflow" stays only where it is someone else's word: Claude Code's own dynamic workflows, GitHub Actions, and the readers of rows stored before the rename.
+- "Team" is the thing, in code, wire, storage and copy (`Team`, `TeamsApi`, `TeamStoreService`, the daemon's `v1/teams/`). A saved agent is a file of its own; a team is members (each a saved agent, by `uses`, with a public `role`, private `instructions` and an optional `character`), one first-message trigger naming a member, instruction blocks addressed to an audience, and optional stages with responsible members; nothing is wired — any member may call any other. An agent or a team may be based on another and hold only what differs (`.claude/rules/agents-library.md`). New code says "member" for an agent's place in a team, "saved agent" for the agent. "Graph" and "node" survive for teams written before that (the legacy reader, `teamFromWorkflow`), the stage graph, the stored payload keys `nodeId` / `callerNodeId` / `calleeNodeId`, and the run-state code over the `node_state` table. "Workflow" stays only where it is someone else's word: Claude Code's own dynamic workflows, GitHub Actions, and the readers of rows stored before the rename.
 
 ---
 
@@ -214,7 +216,7 @@ pnpm commit             # conventional commit via commitizen
 - Child env: `buildChildEnv` (`utils/child-env.ts`) strips every `GENIRO_`-prefixed key, the daemon's own `ELECTRON_RUN_AS_NODE` and every adapter's `auth.isolatedEnvKeys`, then each adapter re-injects only its own `auth.inheritedEnvKeys`. Never un-strip a name: an inherited user credential must not reach another CLI's child. It gives a child without a locale one (`utils/child-locale.ts`), and adds the kill guard last (`utils/child-kill-guard.ts`; what a child's shell then refuses to kill: `.claude/rules/daemon-run-processes.md` → _Kill guard_).
 - Every child process the daemon spawns registers with `ProcessRegistry`, and every detached group is recorded in the child journal; never spawn an unmanaged child. The resident owners (`AgentSessionRegistry`, `EmbeddingProcessService`, `SpeechProcessService`, `McpServerProcesses`) stay out of the registry, never out of the journal, and close what they own on shutdown. The reaper never kills on a pid alone: it re-confirms identity through `utils/process-identity` and leaves an unconfirmable entry alone.
 - Run-scoped kills (archive, delete, the sweeps) follow `.claude/rules/daemon-run-processes.md`; never widen them.
-- Team definitions are YAML; SQLite holds runtime and history only. Where every kind of data lives and what outlives a run's teardown: `.claude/rules/storage-split.md`.
+- Agent and team definitions are YAML; SQLite holds runtime and history only. Where every kind of data lives and what outlives a run's teardown: `.claude/rules/storage-split.md`.
 - Persist, then emit: a streamed, replayable row gets its monotonic `seq` and is written before it is published.
 - The daemon binds `127.0.0.1` only and gates every non-public route with the per-launch token.
 - No tmux or PTY scraping for graph execution. Inspection is a handoff to the user's own terminal (`v1/handoff/`).

@@ -14,7 +14,12 @@ describe('readExportTeamArgs', () => {
       { slug: 'release-crew', path: 'crew.yml' },
       false,
     ],
-    ['refuses a missing slug', { path: '/Users/me/crew.yml' }, false],
+    [
+      'accepts an agent instead of a team',
+      { agent: 'iris', path: '/Users/me/iris.yml' },
+      true,
+    ],
+    ['refuses a missing path', { slug: 'release-crew' }, false],
   ];
 
   it.each(cases)('%s', (_title, args, ok) => {

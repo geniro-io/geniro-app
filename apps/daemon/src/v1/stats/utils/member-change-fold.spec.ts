@@ -103,6 +103,7 @@ describe('foldMemberChanges', () => {
     {
       slug: 'dev-team',
       projectId: null,
+      teamChild: null,
       changedAt: at(2),
       source: 'analysis',
       fromVersion: 'v1',

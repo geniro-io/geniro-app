@@ -1180,7 +1180,7 @@ describe('the column surface', () => {
   });
 
   it('offers the user’s named profiles in New task and creates the card on the one picked', async () => {
-    mocks.listProjects.mockResolvedValue([aProject({ agentKind: 'claude' })]);
+    mocks.listProjects.mockResolvedValue([aProject()]);
     mocks.capabilities = {
       getCapabilities: vi.fn(async () => ({
         configDirs: [{ agent: 'claude', unavailableReason: null }],
@@ -1189,7 +1189,10 @@ describe('the column surface', () => {
         followUps: [],
       })),
     };
+    const detected = await createPreloadStub().detectClis();
     window.geniro = createPreloadStub({
+      detectClis: () =>
+        Promise.resolve(detected.map((cli) => ({ ...cli, found: true }))),
       getSettings: () =>
         Promise.resolve({
           ...DEFAULT_SETTINGS,
@@ -1219,6 +1222,22 @@ describe('the column surface', () => {
           '[aria-label="Runs as"]',
         ) as HTMLButtonElement
       ).click();
+    });
+    await act(async () => {
+      (
+        document.body.querySelector(
+          '[aria-label="Who works on this task"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ]
+        .find((row) => row.textContent?.trim() === 'claude')!
+        .click();
     });
     openModelChip();
     press(settingRow('Profile'));

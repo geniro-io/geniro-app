@@ -482,6 +482,7 @@ import {
   geniroSideFailure,
   readCalleeFailure,
 } from '../utils/callee-failure';
+import { joinedCalleesLine } from '../utils/callee-text';
 import {
   callerConversationOf,
   callerKey,
@@ -1539,7 +1540,8 @@ export class TeamExecutorService
           `run ${runId}: could not add a prompt-cache warm-up to ${memberId}'s spend: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
-    this.bus.publishPromptCacheWarmup({
+    this.bus.publishSideSpend({
+      purpose: 'cache_warmup',
       runId,
       memberId,
       agentKind: parked.adapter.getConfig().kind,
@@ -1851,6 +1853,23 @@ export class TeamExecutorService
    */
   private readonly workingRoots = new Map<string, Set<string>>();
 
+  /** Per run, the leads that have replied and now only wait for their background sub-agents. */
+  private readonly heldRoots = new Map<string, Set<string>>();
+
+  private setRootHeld(runId: string, memberId: string, held: boolean): void {
+    const roots = this.heldRoots.get(runId) ?? new Set<string>();
+    if (held) {
+      this.heldRoots.set(runId, roots.add(memberId));
+    } else if (roots.delete(memberId) && roots.size === 0) {
+      this.heldRoots.delete(runId);
+    }
+  }
+
+  /** Whether a lead's turn is held open for its background sub-agents. */
+  isLeadHeld(runId: string): boolean {
+    return this.heldRoots.has(runId);
+  }
+
   private setRootWorking(
     runId: string,
     memberId: string,
@@ -1946,6 +1965,7 @@ export class TeamExecutorService
     this.bus.allDeleted().subscribe((runId) => {
       this.forgetCompactions(runId);
       this.workingRoots.delete(runId);
+      this.heldRoots.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
       this.callScopes.delete(runId);
@@ -3534,12 +3554,15 @@ export class TeamExecutorService
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
     resends?: readonly string[],
-    /** {@link SendExtras.byPerson}. */
-    byPerson = false,
+    /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
+    byPerson?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
+    if (byPerson !== undefined) {
+      await this.runDao.noteAttended(run, byPerson, em);
+    }
     const byPersonActs = byPerson
       ? {
           beforeHandOff: () => {
@@ -7227,12 +7250,22 @@ export class TeamExecutorService
     );
     // What its instructions name, which an agent joining must not change: that
     // would restart every member's kept process.
-    const namedCallees = (memberId: string): readonly TeamMember[] | null => {
+    const namedCallees = (memberId: string): readonly TeamMember[] => {
+      const { joined } = this.scopeOf(runId, run.lead);
+      return (calleesOf.get(memberId) ?? []).filter(
+        (callee) => !joined.has(callee.id),
+      );
+    };
+
+    // Told in every message instead: who joined a saved team while it ran.
+    const joinedLineOf = (memberId: string): string | null => {
       const scope = this.scopeOf(runId, run.lead);
       return scope.kind === 'chat'
         ? null
-        : (calleesOf.get(memberId) ?? []).filter(
-            (callee) => !scope.joined.has(callee.id),
+        : joinedCalleesLine(
+            (calleesOf.get(memberId) ?? []).filter((callee) =>
+              scope.joined.has(callee.id),
+            ),
           );
     };
 
@@ -8990,6 +9023,7 @@ export class TeamExecutorService
         : null;
       const stageLine =
         plainTurn && stageMap !== null ? await this.stageNoticeOf(runId) : null;
+      const joinedLine = plainTurn ? joinedLineOf(node.id) : null;
       // A call's opening notes carry the sheet themselves.
       const notesSheet =
         plainTurn && !callContext?.opening
@@ -9576,6 +9610,7 @@ export class TeamExecutorService
       const teamFields = memberInstructionFields(node, {
         blocks: blocksOf.get(node.id),
         callees: namedCallees(node.id),
+        chat: this.scopeOf(runId, run.lead).kind === 'chat',
         leads: node.id === run.lead,
         answeringACall: callContext !== undefined,
         config: adapter.getConfig(),
@@ -9706,6 +9741,7 @@ export class TeamExecutorService
               ? null
               : threadMessagesPrompt(threadMessages),
             pullRequestPrompt,
+            joinedLine,
             stageLine,
           ]
             .filter((part): part is string => part !== null)
@@ -9869,8 +9905,10 @@ export class TeamExecutorService
           }
           if (leadIds.has(node.id)) {
             if (event.type === 'turn_held') {
+              this.setRootHeld(runId, node.id, event.open > 0);
               markRootWorking(node.id, event.open === 0);
             } else if (ended) {
+              this.setRootHeld(runId, node.id, false);
               markRootWorking(node.id, true);
             }
           }

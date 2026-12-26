@@ -271,6 +271,7 @@ export function Projects({
           error={listed.error}
           onRetry={listed.reload}
           teams={sources.teams}
+          agents={sources.agents}
           queues={queues}
           onOpen={(projectId) => {
             setDetailsOnOpen(false);
@@ -408,11 +409,9 @@ export function Projects({
       <NewProjectDialog
         open={creating}
         teams={sources.teams}
-        cliDetections={sources.cliDetections}
+        agents={sources.agents}
         agentsApi={apis?.agents ?? null}
-        capabilitiesApi={apis?.capabilities ?? null}
-        recentConfigDirs={sources.recentConfigDirs}
-        configProfiles={sources.configProfiles}
+        teamsApi={apis?.teams ?? null}
         preset={practicePreset}
         onClose={() => setCreating(false)}
         onCreate={(input, fromPreset) =>

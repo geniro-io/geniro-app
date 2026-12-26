@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
+import type { Dirent } from 'node:fs';
 import {
-  cp,
+  copyFile,
   mkdir,
   readdir,
   readFile,
+  readlink,
   rename,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -82,6 +85,7 @@ interface Tables {
   tasks: LaunchRow & {
     id: string;
     project_id: string;
+    run_id: string | null;
     status: string;
     team_slug: string | null;
     deleted_at: string | null;
@@ -97,6 +101,7 @@ interface Tables {
     id: string;
     team_id: string | null;
     team_child: string | null;
+    agent_id: string | null;
     worker_name: string | null;
     team_overlay_snapshot: string | null;
   };
@@ -147,6 +152,39 @@ function digest(text: string): string {
 
 function blankToNull(value: string | null): string | null {
   return value === null || value.trim() === '' ? null : value.trim();
+}
+
+/**
+ * A copy of what stands at `from`. A file that cannot be opened keeps nobody
+ * from starting the app: the step does not read or write it either. Answers
+ * the paths left out.
+ */
+async function copyTree(from: string, to: string): Promise<string[]> {
+  let entries: Dirent[];
+  try {
+    entries = await readdir(from, { withFileTypes: true });
+  } catch {
+    return [from];
+  }
+  await mkdir(to, { recursive: true });
+  const left: string[] = [];
+  for (const entry of entries.filter(({ name }) => !name.startsWith('.'))) {
+    const source = join(from, entry.name);
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) {
+      left.push(...(await copyTree(source, target)));
+      continue;
+    }
+    try {
+      await copyFile(source, target);
+    } catch {
+      left.push(source);
+      if (entry.isSymbolicLink()) {
+        await symlink(await readlink(source), target);
+      }
+    }
+  }
+  return left;
 }
 
 async function namesIn(dir: string): Promise<string[]> {
@@ -253,6 +291,7 @@ async function readBefore(
 
 function launchesOf(project: ProjectBefore): boolean {
   return (
+    project.agentKind !== null ||
     project.model !== null ||
     project.effort !== null ||
     project.approval !== null ||
@@ -265,6 +304,8 @@ function launchesOf(project: ProjectBefore): boolean {
 interface Settled {
   table: SettledTable;
   id: string;
+  /** The project's larger window a card has no column for. */
+  lostWindow: boolean;
   before: Record<string, string | null>;
   after: Record<string, string | null>;
 }
@@ -331,10 +372,13 @@ function settle(
       (row as unknown as Record<string, string | null>)[column] ?? null,
     ]),
   );
-  return Object.keys(after).some(
-    (column) => blankToNull(after[column]!) !== blankToNull(before[column]!),
-  )
-    ? { table, id: row.id, before, after }
+  const lostWindow =
+    table === 'tasks' && own.model === null && project.contextWindow !== null;
+  return lostWindow ||
+    Object.keys(after).some(
+      (column) => blankToNull(after[column]!) !== blankToNull(before[column]!),
+    )
+    ? { table, id: row.id, lostWindow, before, after }
     : null;
 }
 
@@ -421,24 +465,55 @@ async function restoreFiles(
   await writeFilesTogether(writes);
 }
 
-/** A launch cut off before the rows were written: its copy goes back, an unfinished copy goes away. */
+/** Whether every file is still what the step wrote, or what it found: nobody has worked in the library since. */
+async function untouched(
+  userDataDir: string,
+  dir: string,
+  manifest: Manifest,
+): Promise<boolean> {
+  for (const { path, copied, wrote } of manifest.files) {
+    const now = await textOf(join(userDataDir, path));
+    const same =
+      now === null
+        ? !copied
+        : digest(now) === wrote ||
+          (copied && now === (await textOf(join(dir, path))));
+    if (!same) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * A launch cut off before the rows were written: its copy goes back, an
+ * unfinished copy goes away. A finished step whose journal is gone (the
+ * database was replaced) left a library people worked in since: its files
+ * stay, and what it made is answered, for the rows alone.
+ */
 async function recover({
   userDataDir,
   log,
-}: LibraryMigrationContext): Promise<void> {
+}: LibraryMigrationContext): Promise<Manifest | null> {
   for (const { dir, complete } of await copiesOf(userDataDir)) {
     if (!complete) {
       await rm(dir, { recursive: true, force: true });
       continue;
     }
-    await restoreFiles(userDataDir, dir, await manifestIn(dir), true);
+    const manifest = await manifestIn(dir);
+    if (!(await untouched(userDataDir, dir, manifest))) {
+      log('the library was moved before this database: its files stay');
+      return manifest;
+    }
+    await restoreFiles(userDataDir, dir, manifest, true);
     await rename(join(dir, COMPLETE_MARK), join(dir, RESTORED_MARK));
     log(`put the library back from ${dir} after a launch that was cut off`);
   }
+  return null;
 }
 
 async function backUp(
-  { userDataDir, now }: LibraryMigrationContext,
+  { userDataDir, now, log }: LibraryMigrationContext,
   after: LibraryAfter,
   settled: readonly Settled[],
   projects: readonly ProjectBefore[],
@@ -450,13 +525,9 @@ async function backUp(
   );
   const teams = join(userDataDir, TEAMS_DIR_NAME);
   await mkdir(dir, { recursive: true });
-  for (const name of await namesIn(teams)) {
-    if (!name.startsWith('.')) {
-      await cp(join(teams, name), join(dir, TEAMS_DIR_NAME, name), {
-        recursive: true,
-        dereference: true,
-        preserveTimestamps: true,
-      });
+  if ((await namesIn(teams)).length > 0) {
+    for (const path of await copyTree(teams, join(dir, TEAMS_DIR_NAME))) {
+      log(`not copied, it cannot be opened: ${path}`);
     }
   }
   const moved = new Set([
@@ -554,14 +625,15 @@ function slices<T>(values: readonly T[]): T[][] {
 
 async function writeRows(
   db: Kysely<Tables>,
-  after: LibraryAfter,
+  after: Pick<LibraryAfter, 'based' | 'projectAgents'>,
   settled: readonly Settled[],
 ): Promise<void> {
-  for (const { projectId, slug } of after.based) {
+  for (const { projectId, slug, basedOn } of after.based) {
     await db
       .updateTable('projects')
       .set({ team_slug: slug })
       .where('id', '=', projectId)
+      .where('team_slug', '=', basedOn)
       .execute();
   }
   for (const { projectId, id, worker } of after.projectAgents) {
@@ -575,6 +647,29 @@ async function writeRows(
   }
   for (const { table, id, after: values } of settled) {
     await setRow(db, table, id, values);
+  }
+  // A card its project's CLI worked goes on in the same thread under the agent that CLI became.
+  for (const { projectId, id, worker } of after.projectAgents) {
+    if (!worker) {
+      continue;
+    }
+    const cards = await db
+      .selectFrom('tasks')
+      .select('run_id')
+      .where('project_id', '=', projectId)
+      .where('agent_kind', 'is', null)
+      .where('team_slug', 'is', null)
+      .where('run_id', 'is not', null)
+      .where('deleted_at', 'is', null)
+      .execute();
+    for (const ids of slices(cards.flatMap((card) => card.run_id ?? []))) {
+      await db
+        .updateTable('runs')
+        .set({ agent_id: id })
+        .where('id', 'in', ids)
+        .where('team_id', 'is', null)
+        .execute();
+    }
   }
   const runs = await childRuns(db, after.based);
   for (const { slug, name, basedOn, projectId } of after.based) {
@@ -645,7 +740,14 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
   async up(context) {
     const { userDataDir, now, log } = context;
     const db = context.db as Kysely<Tables>;
-    await recover(context);
+    const moved = await recover(context);
+    if (moved !== null) {
+      const names = new Set(await namesIn(join(userDataDir, TEAMS_DIR_NAME)));
+      const based = moved.based.filter(({ slug }) =>
+        names.has(`${slug}${TEAM_SUFFIX}`),
+      );
+      return (tx) => writeRows(tx, { based, projectAgents: [] }, []);
+    }
     const before = await readBefore(db, userDataDir);
     const after = convertLibrary(before);
     const settled = await settledRows(db, before.projects);
@@ -653,10 +755,23 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
       return () => Promise.resolve();
     }
     const { dir } = await backUp(context, after, settled, before.projects);
+    const lostWindows = settled.filter((row) => row.lostWindow).length;
     const report: AgentLibraryMigrationReport = {
       at: now.toISOString(),
       backupDir: dir,
       ...after.report,
+      notApplied: [
+        ...after.report.notApplied,
+        ...(lostWindows === 0
+          ? []
+          : [
+              {
+                what: `The larger context window of ${lostWindows} open ${lostWindows === 1 ? 'card' : 'cards'}`,
+                reason:
+                  'it came from the project, and a card has no window of its own: give the card a saved agent that has it',
+              },
+            ]),
+      ],
       settled: {
         tasks: settled.filter(({ table }) => table === 'tasks').length,
         schedules: settled.filter(({ table }) => table === 'schedules').length,
@@ -724,6 +839,11 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
       for (const { table, id, before } of manifest.settled) {
         await setRow(db, table, id, before);
       }
+      await db
+        .updateTable('runs')
+        .set({ agent_id: null })
+        .where('agent_id', 'is not', null)
+        .execute();
       const children = manifest.based.map(({ slug }) => slug);
       if (children.length > 0) {
         await db

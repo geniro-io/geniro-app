@@ -54,6 +54,7 @@ import type { CliProfile } from '../../teams/services/cli-profiles.service';
 import type { RunTeamService } from '../../teams/services/run-team.service';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
@@ -174,6 +175,14 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       labelInstructions,
       teams,
       {
+        list: async () => ({
+          agents: [
+            { id: 'helper', agent: { name: 'Helper' }, projectId: null },
+          ],
+          unreadable: [],
+        }),
+      } as never,
+      {
         all: () =>
           new Map([
             [
@@ -231,6 +240,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         {} as ItemDao,
         {} as AgentEventBus,
         {} as TaskWorkplaceService,
+        {} as TeamOverlayService,
       ),
       new TaskFilesService(em, taskDao, tasks, attachments),
       teams,
@@ -373,9 +383,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     // What it will run as, and what of that is the project's, so the agent
     // can report it.
     expect(answer.text).toContain(
-      'It runs on claude, in folder /tmp/geniro-task-board-tool-spec (from the project), with model=(not set), effort=(not set), approval=(not set), configDir=' +
-        configDirToken('/tmp/profiles/work') +
-        ' (from the project).',
+      'It runs on claude, in folder /tmp/geniro-task-board-tool-spec (from the project), with model=(not set), effort=(not set), approval=(not set), configDir=(not set).',
     );
     const [stored] = await taskDao.listForProject(project.id, orm.em.fork());
     expect(stored).toMatchObject({
@@ -426,8 +434,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(moved.text).toContain('AUTOPILOT');
   });
 
-  it('names only what the card really inherits — a project pinned to another agent lends it no model', async () => {
+  it('names what the card inherits — the project’s agent, never the CLI settings it used to hold', async () => {
     const row = await projectDao.getById(project.id, em);
+    row!.agentId = 'rosa';
     row!.agentKind = 'cursor-agent';
     row!.model = 'kimi-k3';
     await em.flush();
@@ -445,9 +454,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(lead).toContain('It runs on claude,');
     expect(lead).not.toContain('kimi-k3');
     expect(inherited.text).toContain(
-      'It runs on cursor-agent (from the project),',
+      'It runs as the saved agent `rosa` (from the project)',
     );
-    expect(inherited.text).toContain('model=kimi-k3 (from the project)');
+    expect(inherited.text.split('\n\n')[0]).not.toContain('kimi-k3');
   });
 
   it('refuses an `ask` chat a card in an ARMED intake — the autopilot would run it unattended — and changes nothing', async () => {
@@ -1759,6 +1768,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         { label: 'ui', cards: 1, projects: ['GEN'], instructionsFor: [] },
       ]),
       teams: [{ slug: 'dev-team', name: 'Dev Team', description: 'A team' }],
+      savedAgents: [
+        { id: 'helper', name: 'Helper', role: null, project: null },
+      ],
       agents: [
         {
           agentKind: 'claude',

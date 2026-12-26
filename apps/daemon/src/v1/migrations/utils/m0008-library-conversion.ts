@@ -12,7 +12,10 @@ import {
   parseAgentYaml,
   serializeAgentYaml,
 } from '../../agent-library/utils/saved-agent-yaml';
-import { CHAT_DEFAULT_APPROVAL } from '../../agents/chat.types';
+import {
+  CHAT_DEFAULT_APPROVAL,
+  SINGLE_AGENT_NODE,
+} from '../../agents/chat.types';
 import {
   type BasedTeamDefinition,
   MAX_MEMBER_NAME_LENGTH,
@@ -32,6 +35,7 @@ import { TEAM_SUFFIX } from '../../teams/utils/team-library-paths';
 import { applyTeamOverlay, withForAgent } from '../../teams/utils/team-overlay';
 import { parseTeamOverlayYaml } from '../../teams/utils/team-overlay-yaml';
 import {
+  ledTeam,
   resolveBasedTeam,
   type ResolvedTeam,
   resolveOwnTeam,
@@ -175,8 +179,10 @@ export function convertLibrary(before: LibraryBefore): LibraryAfter {
   const projects = new Map(before.projects.map((entry) => [entry.id, entry]));
 
   const addAgent = (definition: OwnAgentDefinition, team: string): string => {
-    const id = freeName(slugOf(definition.name, 'agent'), 64, (name) =>
-      agentIds.has(name),
+    const id = freeName(
+      slugOf(definition.name, 'agent'),
+      64,
+      (name) => name === SINGLE_AGENT_NODE || agentIds.has(name),
     );
     agentIds.add(id);
     const planned = OwnAgentDefinitionSchema.parse(definition);
@@ -356,14 +362,15 @@ export function convertLibrary(before: LibraryBefore): LibraryAfter {
         () =>
           applyTeamOverlay(base.before, changes, `project:${project.id}`).team,
       );
-      const next = attempt(
-        () =>
+      const next = attempt(() =>
+        ledTeam(
           resolveBasedTeam(
             { slug, name, projectId: project.id },
             base.after,
             back.definition.changes,
             agentOf,
           ).team,
+        ),
       );
       if ('refusal' in now) {
         report.notApplied.push({ what, reason: now.refusal });
@@ -393,7 +400,10 @@ export function convertLibrary(before: LibraryBefore): LibraryAfter {
       name,
       project: project.id,
       agent: project.agentKind,
-      approval: project.approval ?? CHAT_DEFAULT_APPROVAL,
+      approval:
+        project.approval === null || project.approval === 'plan'
+          ? CHAT_DEFAULT_APPROVAL
+          : project.approval,
       ...present('model', project.model),
       ...present('effort', project.effort),
       ...present('contextWindow', project.contextWindow),
@@ -414,6 +424,12 @@ export function convertLibrary(before: LibraryBefore): LibraryAfter {
     const id = addAgent(definition.data, '');
     const worker = project.teamSlug === null;
     projectAgents.push({ id, projectId: project.id, worker });
+    if (project.approval === 'plan') {
+      report.notApplied.push({
+        what: `Plan mode of ${project.name}`,
+        reason: `a saved agent has no Plan mode, so ${name} starts in Ask: pick Plan in a chat of its CLI`,
+      });
+    }
     report.projectAgents.push({ id, name, projectName: project.name, worker });
   }
   return { files, based, projectAgents, report };

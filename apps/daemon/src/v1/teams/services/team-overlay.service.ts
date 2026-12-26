@@ -41,7 +41,7 @@ import {
   overlayDiffText,
 } from '../utils/team-overlay';
 import { placeEdit } from '../utils/team-placing';
-import { blockScopeOf } from '../utils/team-resolve';
+import { blockScopeOf, ledTeam } from '../utils/team-resolve';
 import { slugifyTeamName } from '../utils/team-slug';
 import { asOwnChanges } from '../utils/team-split';
 import { underHome } from '../utils/under-home';
@@ -446,6 +446,7 @@ export class TeamOverlayService
     projectId: string,
     overlay: TeamChanges,
     baseHash: string | null,
+    baseToCome?: Team,
   ): Promise<WrittenOverlay> {
     const files = await this.store.files();
     const { child } = await this.placeOf(files, slug, projectId);
@@ -454,6 +455,7 @@ export class TeamOverlayService
         child.id,
         overlay,
         baseHash ?? '',
+        baseToCome,
       );
       return {
         child: child.id,
@@ -469,7 +471,11 @@ export class TeamOverlayService
       );
     }
     const project = await this.requireProject(projectId);
-    const made = await this.createFor(slug, { projectId, changes: overlay });
+    const made = await this.createFor(
+      slug,
+      { projectId, changes: overlay },
+      baseToCome,
+    );
     const file = this.store.changesOf(await this.store.files(), made.slug)!;
     return {
       child: made.slug,
@@ -488,6 +494,7 @@ export class TeamOverlayService
   async createFor(
     slug: string,
     input: { name?: string; projectId: string | null; changes?: TeamChanges },
+    baseToCome?: Team,
   ): Promise<TeamWire> {
     const base = await this.store.get(slug);
     const project =
@@ -504,13 +511,12 @@ export class TeamOverlayService
         ...(input.changes === undefined ? {} : { changes: input.changes }),
       },
       input.name === undefined && project !== null
-        ? await this.store.freeDerivedSlug(
-            `${slug}-${slugifyTeamName(project.name)}`.slice(
-              0,
-              TEAM_SLUG_MAX_LENGTH,
-            ),
+        ? `${slug}-${slugifyTeamName(project.name)}`.slice(
+            0,
+            TEAM_SLUG_MAX_LENGTH,
           )
         : undefined,
+      baseToCome,
     );
     if (project?.teamSlug === slug) {
       await this.setWorker(project.id, made.slug);
@@ -538,9 +544,16 @@ export class TeamOverlayService
     projectId: string,
     overlay: TeamChanges,
     baseHash: string | null,
+    team: Team,
     writeTeam: () => Promise<T>,
   ): Promise<{ overlay: WrittenOverlay; team: T }> {
-    const written = await this.writeOverlay(slug, projectId, overlay, baseHash);
+    const written = await this.writeOverlay(
+      slug,
+      projectId,
+      overlay,
+      baseHash,
+      team,
+    );
     try {
       return { overlay: written, team: await writeTeam() };
     } catch (error) {
@@ -669,6 +682,23 @@ export class TeamOverlayService
     if (found.kind === 'missing') {
       return { slug, base: team, team, overlay: null };
     }
+    const own = project?.teamSlug ?? null;
+    if (
+      own !== null &&
+      found.kind !== 'several' &&
+      own !== found.id &&
+      files.unreadable.has(own) &&
+      !entries.some(({ id }) => id === own)
+    ) {
+      throw new BaseException('TEAM_OVERLAY_UNREADABLE', 400, {
+        description: `The file of the team that works in this project by default cannot be opened, so nothing says whether it stands in for ${clipCardText(team.name, SENTENCE_NAME_MAX)} here.`,
+        fields: [
+          detailField(
+            `${underHome(this.store.locate(own).path)}\n${files.unreadable.get(own)}`,
+          ),
+        ],
+      });
+    }
     if (found.kind === 'elsewhere') {
       throw new BadRequestException(
         'TEAM_NOT_HERE',
@@ -699,7 +729,7 @@ export class TeamOverlayService
       return {
         slug: entry.basedOn,
         base: this.store.wireOf(files, entry.basedOn).team,
-        team: wire.team,
+        team: ledTeam(wire.team),
         overlay: {
           projectId: entry.projectId ?? '',
           hash: file.hash,
@@ -730,6 +760,23 @@ export class TeamOverlayService
       projectId,
       project?.agentId ?? null,
     );
+    const own = project?.agentId ?? null;
+    const unopened = files.agents.unreadable.find(({ id }) => id === own);
+    if (
+      unopened !== undefined &&
+      agentId !== own &&
+      !files.agents.broken.some(({ id }) => id === own)
+    ) {
+      throw new BaseException('AGENT_UNREADABLE', 400, {
+        description:
+          'The file of the agent that works in this project by default cannot be opened, so nothing says whether it stands in for this one here.',
+        fields: [
+          detailField(
+            `${underHome(this.store.agents.pathOf(unopened.id))}\n${unopened.reason}`,
+          ),
+        ],
+      });
+    }
     if (found.kind === 'missing') {
       throw new NotFoundException(
         'AGENT_NOT_FOUND',
@@ -804,6 +851,17 @@ export class TeamOverlayService
       }
       return { reason: error.message };
     }
+  }
+
+  /** The library's current copy of `slug` as its page shows it, and the project it lives in: a lead may be missing. */
+  async asWritten(
+    slug: string,
+  ): Promise<{ team: Team; projectId: string | null }> {
+    const { team, projectId } = this.store.wireOf(
+      await this.store.files(),
+      slug,
+    );
+    return { team, projectId };
   }
 
   /** {@link effective} for the library's current copy of `slug`. */

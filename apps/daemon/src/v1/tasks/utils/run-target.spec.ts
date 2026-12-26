@@ -136,6 +136,28 @@ describe('resolveRunTarget', () => {
     });
   });
 
+  it('reads a saved agent as the whole answer, dropping the CLI-only fields', () => {
+    expect(
+      resolveRunTarget([
+        press(),
+        { agentId: 'rosa' },
+        { agentKind: 'claude', model: 'opus', approval: 'ask' },
+      ]),
+    ).toEqual({ kind: 'saved-agent', agentId: 'rosa' });
+  });
+
+  it('decides on the most specific level, and takes a team over an agent named beside it', () => {
+    expect(
+      resolveRunTarget([{ agentKind: 'codex' }, { agentId: 'rosa' }]),
+    ).toMatchObject({ kind: 'agent', agentKind: 'codex' });
+    expect(
+      resolveRunTarget([{ agentId: 'rosa' }, { teamSlug: 'dev-team' }]),
+    ).toEqual({ kind: 'saved-agent', agentId: 'rosa' });
+    expect(
+      resolveRunTarget([{ teamSlug: 'dev-team', agentId: 'rosa' }]),
+    ).toEqual({ kind: 'team', teamSlug: 'dev-team' });
+  });
+
   it('reads a team as the whole answer, dropping the CLI-only fields', () => {
     const target = resolveRunTarget([
       press(),

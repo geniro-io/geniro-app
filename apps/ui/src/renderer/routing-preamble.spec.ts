@@ -14,6 +14,7 @@ import { SETTINGS_SECTIONS } from './settings/settings-sections';
 const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   chats: true,
   teams: true,
+  agents: false,
   tasks: true,
   scheduled: false,
   projects: true,

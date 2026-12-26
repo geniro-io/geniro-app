@@ -73,7 +73,7 @@ export function PersonCard({
       contentClassName="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-[12px] gap-y-[14px] max-sm:flex max-sm:flex-row max-sm:gap-[12px]">
       <span className="flex shrink-0">{avatar(narrow ? 40 : 44)}</span>
       <span className="contents max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:flex-wrap max-sm:items-center max-sm:gap-x-[12px] max-sm:gap-y-[3px]">
-        <span className="flex min-w-0 flex-col gap-[3px] max-sm:flex-auto">
+        <span className="flex min-w-0 flex-col gap-[3px] max-sm:min-w-[40%] max-sm:flex-auto">
           <span
             title={name}
             className="truncate text-[14px] leading-[20px] font-semibold max-sm:text-[15px] max-sm:leading-[1.45] max-sm:font-medium">

@@ -140,45 +140,33 @@ describe('ProjectsService (in-memory sqlite)', () => {
     vi.useRealTimers();
   });
 
-  describe('run defaults', () => {
-    it('keeps the context window and model parameters it was created with', async () => {
+  describe('who works here by default', () => {
+    it('is a team or a saved agent, one at a time, and either is cleared by null', async () => {
       const project = await service.create({
         name: 'Board',
         folder,
-        agentKind: 'claude',
-        model: 'opus',
-        contextWindow: '1m',
-        modelParameters: { fast: 'on' },
+        teamSlug: 'ship-it',
       });
 
-      expect(project).toMatchObject({
-        contextWindow: '1m',
-        modelParameters: { fast: 'on' },
-      });
+      const agent = await service.update(project.id, { agentId: 'rosa' });
+      expect(agent).toMatchObject({ agentId: 'rosa', teamSlug: null });
+
+      const team = await service.update(project.id, { teamSlug: 'ship-it' });
+      expect(team).toMatchObject({ teamSlug: 'ship-it', agentId: null });
+
+      const none = await service.update(project.id, { teamSlug: null });
+      expect(none).toMatchObject({ teamSlug: null, agentId: null });
     });
 
-    it('clears them with an explicit null and leaves them alone when omitted', async () => {
+    it('takes the team when a create names both', async () => {
       const project = await service.create({
         name: 'Board',
         folder,
-        contextWindow: '1m',
-        modelParameters: { fast: 'on' },
+        teamSlug: 'ship-it',
+        agentId: 'rosa',
       });
 
-      const untouched = await service.update(project.id, { effort: 'high' });
-      expect(untouched).toMatchObject({
-        contextWindow: '1m',
-        modelParameters: { fast: 'on' },
-      });
-
-      const cleared = await service.update(project.id, {
-        contextWindow: null,
-        modelParameters: null,
-      });
-      expect(cleared).toMatchObject({
-        contextWindow: null,
-        modelParameters: {},
-      });
+      expect(project).toMatchObject({ teamSlug: 'ship-it', agentId: null });
     });
   });
 
@@ -857,13 +845,13 @@ describe('ProjectsService (in-memory sqlite)', () => {
     const project = await service.create({
       name: 'Board',
       folder,
-      model: 'sonnet',
+      description: 'A billing service',
       teamSlug: 'ship-it',
     });
 
-    const updated = await service.update(project.id, { model: null });
+    const updated = await service.update(project.id, { description: null });
 
-    expect(updated.model).toBeNull();
+    expect(updated.description).toBeNull();
     // The omitted key is the half that is easy to break: a patch that rebuilds
     // the row from its own fields would blank this too.
     expect(updated.teamSlug).toBe('ship-it');
@@ -873,39 +861,39 @@ describe('ProjectsService (in-memory sqlite)', () => {
     const project = await service.create({
       name: 'Board',
       folder,
-      model: 'sonnet',
+      teamSlug: 'ship-it',
     });
 
     const updated = await service.update(
       project.id,
-      { model: 'opus' },
+      { teamSlug: 'dev' },
       undefined,
-      { model: 'sonnet' },
+      { teamSlug: 'ship-it' },
     );
 
-    expect(updated.model).toBe('opus');
+    expect(updated.teamSlug).toBe('dev');
   });
 
   it('refuses a change over a shown value that moved, with PROJECT_CHANGED and nothing written', async () => {
     const project = await service.create({
       name: 'Board',
       folder,
-      model: 'sonnet',
+      teamSlug: 'ship-it',
     });
-    await service.update(project.id, { model: 'haiku' });
+    await service.update(project.id, { teamSlug: 'ops' });
 
     await expect(
       service.update(
         project.id,
-        { name: 'Renamed', model: 'opus' },
+        { name: 'Renamed', teamSlug: 'dev' },
         undefined,
-        { name: 'Board', model: 'sonnet' },
+        { name: 'Board', teamSlug: 'ship-it' },
       ),
     ).rejects.toMatchObject({ errorCode: 'PROJECT_CHANGED' });
 
     const stored = await service.get(project.id);
     expect(stored.name).toBe('Board');
-    expect(stored.model).toBe('haiku');
+    expect(stored.teamSlug).toBe('ops');
   });
 
   it('checks a change or a create without writing, refusing a folder another project holds', async () => {
@@ -936,7 +924,7 @@ describe('ProjectsService (in-memory sqlite)', () => {
     expect(off.lessons).toBe('off');
     expect(await storedLessons()).toBe('off');
 
-    const kept = await service.update(project.id, { model: 'sonnet' });
+    const kept = await service.update(project.id, { createWorktree: false });
     expect(kept.lessons).toBe('off');
 
     const on = await service.update(project.id, { lessons: 'on' });

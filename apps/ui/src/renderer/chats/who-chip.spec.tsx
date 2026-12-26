@@ -610,10 +610,10 @@ describe('WhoChip', () => {
     expect(row(el, 'cursor-agent')).not.toBeNull();
   });
 
-  it('searches agents only where no team can be picked', () => {
+  it('searches the CLIs alone where there is no agent or team to pick', () => {
     const el = render({ teams: [] });
     expect(
-      el.querySelector('input[placeholder="Search agents…"]'),
+      el.querySelector('input[placeholder="Search CLIs…"]'),
     ).not.toBeNull();
   });
 
@@ -688,7 +688,7 @@ describe('WhoChip', () => {
         'axis:approval:',
         'axis:autocompact:',
       ]);
-      expect(row(document.body, 'who').textContent).toContain('Agent');
+      expect(row(document.body, 'who').textContent).toContain('CLI');
       expect(row(document.body, 'who').textContent).toContain(
         agentDisplayName(PUBLISHED_IDENTITIES, 'claude'),
       );
@@ -708,9 +708,9 @@ describe('WhoChip', () => {
         document.querySelector('input[aria-label="Search agents and teams"]'),
       ).not.toBeNull();
       expect(rowKeys()).toEqual([
-        ...CLI_KINDS,
         'team:dev-team',
         'team:figures',
+        ...CLI_KINDS,
       ]);
 
       act(() => {

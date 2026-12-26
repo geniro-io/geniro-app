@@ -216,6 +216,7 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, type ItemKind } from '../../runs/runs.types';
+import { keepInProject } from '../__tests__/based-teams';
 import { errorOf } from '../__tests__/call-envelope';
 import { member, teamOf } from '../__tests__/team-builders';
 import {
@@ -253,8 +254,7 @@ import { StageService } from './stage.service';
 import { TeamExecutorService } from './team-executor.service';
 import type { TeamHealthService } from './team-health.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
-import type { TeamStoreService } from './team-store.service';
+import { TeamStoreService } from './team-store.service';
 
 vi.mock('../utils/call-endpoint-self-check', () => ({
   probeCallEndpoint: vi.fn(async () => null),
@@ -2243,7 +2243,9 @@ function setup(
       ...opts.projectScope,
     } as unknown as ProjectScopeService,
     (opts.overlays ?? {
-      effective: async (_slug: string, team: Team) => ({
+      effective: async (slug: string, team: Team) => ({
+        slug,
+        base: team,
         team,
         overlay: null,
       }),
@@ -3002,7 +3004,7 @@ describe('TeamExecutorService', () => {
         cacheKeepAlive,
       });
       const spent: unknown[] = [];
-      bus.allPromptCacheWarmups().subscribe((event) => spent.push(event));
+      bus.allSideSpends().subscribe((event) => spent.push(event));
       const run = await service.startRun({
         slug: 'c',
         team: callTeam,
@@ -13106,8 +13108,10 @@ describe('TeamExecutorService — agent calls', () => {
 
     await service.sendMessage(run.id, 'are the tests green?');
     await drain();
+    expect(service.isLeadHeld(run.id)).toBe(false);
     claude.starts[2]!.emit({ type: 'turn_held', open: 1 });
     await drain();
+    expect(service.isLeadHeld(run.id)).toBe(true);
     expect(idles.at(-1)).toEqual({
       runId: run.id,
       status: null,
@@ -20000,7 +20004,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     await drain();
   });
 
-  it('gives a lone auto member that can call nobody its question tool: ask posture, silent permissions, an answerable card', async () => {
+  it('gives a lone auto member its question tool: ask posture, silent permissions, an answerable card', async () => {
     const { service, claude, approvals, itemDao } = setup();
     const run = await service.startRun({
       slug: 'plain',
@@ -20011,7 +20015,8 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     await drain();
     const lone = claude.starts[0]!;
     expect(lone.input.approvalMode).toBe('ask');
-    expect(lone.input.callSurfacePrompt ?? null).toBeNull();
+    // No teammate to call, but the user’s saved agents from outside the team.
+    expect(lone.input.callSurfacePrompt).toContain('list_agents');
 
     lone.emit({
       type: 'approval_request',
@@ -31107,21 +31112,24 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       { name: 'shared' },
     );
 
-    async function overlaysFor(defaults: Record<string, string | null>) {
-      const overlayStore = new TeamOverlayStoreService({
+    async function overlaysFor(
+      defaults: Record<string, string | null>,
+      base: Team = SHARED,
+    ) {
+      const library = new TeamStoreService({
         teamsDir: mkdtempSync(join(tmpdir(), 'geniro-overlay-run-')),
       });
+      await library.create(base, 'dev');
       const projects = {
         getById: async (id: string) =>
           id in defaults ? { id, name: 'Web', teamSlug: defaults[id] } : null,
       };
       const service = new TeamOverlayService(
-        overlayStore,
-        {} as never,
+        library,
         projects as never,
         { fork: () => ({}) } as never,
       );
-      return { overlayStore, service };
+      return { library, service };
     }
 
     function placedIn(projectId: string | null) {
@@ -31140,10 +31148,10 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       new ClaudeAdapter().listEfforts()[index]!.id;
 
     it('runs the project’s default team on its overlay, keeping the shared team as the base', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p1', {
         members: {
           a: {
             settings: { effort: level(1) },
@@ -31184,9 +31192,6 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     });
 
     it('runs a board card’s team with every member and pool member in auto, whatever the team or the overlay says, and leaves the base and overlay copies as authored', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
-        p1: 'dev',
-      });
       const asking: Team = teamOf(
         [
           member('a', { approval: 'ask' }),
@@ -31198,7 +31203,11 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
         { name: 'shared' },
       );
       const overlay = { members: { c: { settings: { approval: 'ask' } } } };
-      await overlayStore.save('dev', 'p1', overlay as never);
+      const { library, service: overlays } = await overlaysFor(
+        { p1: 'dev' },
+        asking,
+      );
+      await keepInProject(library, 'dev', 'p1', overlay as never);
       const { service, claude, runDao, approvals } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -31234,10 +31243,10 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     });
 
     it('hands the lead on to the pool the project’s overlay gives it, not the team’s', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p1', {
         members: { a: { pool: [{ agent: 'cursor-agent' }] } },
       });
       const { service, claude, cursor } = setup(4870, {
@@ -31268,11 +31277,11 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       await drain();
     });
 
-    it('ignores the overlay for a team that is not the project’s default team', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
-        p1: 'other',
+    it('runs the shared team in a project without a team of its own, whatever another project changes', async () => {
+      const { library, service: overlays } = await overlaysFor({
+        p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p2', {
         members: { a: { settings: { effort: level(1) } } },
       });
       const { service, claude, runDao } = setup(4870, {
@@ -31314,12 +31323,15 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       expect(row.teamOverlaySnapshot).toBeNull();
     });
 
-    it('refuses a run whose default team’s overlay cannot be read, creating no run', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+    it('refuses a run whose project team’s old differences were never read, creating no run', async () => {
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {});
-      writeFileSync(overlayStore.pathOf('dev', 'p1'), 'members: [');
+      const { path } = await keepInProject(library, 'dev', 'p1');
+      writeFileSync(
+        path,
+        'name: Dev web\nproject: p1\nbasedOn: dev\nchanges: {}\nunread: it did not parse\n',
+      );
       const { service, runDao } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -31327,20 +31339,28 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
 
       await expect(
         service.startRun({ slug: 'dev', team: SHARED, cwd: dir, prompt: 'go' }),
-      ).rejects.toMatchObject({ errorCode: 'TEAM_OVERLAY_UNREADABLE' });
+      ).rejects.toMatchObject({ errorCode: 'TEAM_CHANGES_UNREAD' });
       expect(runDao.runs.size).toBe(0);
     });
 
     it('refuses a run whose overlay makes the team invalid', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
-        instructionBlocks: [
-          { id: 'b', title: 'One', text: 'x', audience: 'everyone' },
-          { id: 'b', title: 'Two', text: 'y', audience: 'everyone' },
-        ],
-      });
+      const { path } = await keepInProject(library, 'dev', 'p1');
+      writeFileSync(
+        path,
+        [
+          'name: Dev web',
+          'project: p1',
+          'basedOn: dev',
+          'changes:',
+          '  instructionBlocks:',
+          '    - { id: b, title: One, text: x, audience: everyone }',
+          '    - { id: b, title: Two, text: y, audience: everyone }',
+          '',
+        ].join('\n'),
+      );
       const { service, runDao } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -33794,6 +33814,53 @@ describe('TeamExecutorService — chat teams', () => {
     expect(resumed.input.prompt.endsWith('\n\ngo on')).toBe(true);
   });
 
+  it('tells a member who joined in its next message, without moving its session key', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a'), member('b')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    await service.changeRunTeam(
+      run.id,
+      teamOf([member('a'), member('b'), member('c', { name: 'Checker' })], {
+        name: 'one',
+      }),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      [],
+      [
+        {
+          memberId: 'c',
+          agentId: 'c',
+          callable: true,
+          joinedAt: '2026-10-01T10:00:00.000Z',
+          by: 'user',
+        },
+      ],
+    );
+    await service.sendMessage(run.id, 'go on');
+    await drain();
+
+    const [first, next] = [
+      claude.starts[0]!.input,
+      claude.starts.at(-1)!.input,
+    ];
+    const keyOf = (input: AgentTurnInput): string =>
+      (
+        new ClaudeAdapter() as unknown as {
+          sessionKey(turn: AgentTurnInput): string;
+        }
+      ).sessionKey(input);
+    expect(next.prompt).toContain('Checker');
+    expect(keyOf(next)).toBe(keyOf(first));
+  });
+
   it('owes the note from what the run row recorded, so a change made before a restart still reaches the resumed conversation', async () => {
     const { service, claude, runDao } = setup();
     const run = await service.startRun({
@@ -33824,8 +33891,8 @@ describe('TeamExecutorService — chat teams', () => {
 
     const resumed = claude.starts[1]!;
     expect(resumed.input.resumeSessionId).toBe('sess-a');
-    expect(resumed.input.prompt).toBe(
-      'Your team instructions have changed. The block below replaces the team instructions you were given earlier in this conversation, if any; follow it from now on:\n<team-instructions>\nYou review.\n</team-instructions>\n\nagain',
+    expect(resumed.input.prompt).toMatch(
+      /^Your team instructions have changed\. The block below replaces the team instructions you were given earlier in this conversation, if any; follow it from now on:\n<team-instructions>\nYou review\.\n[\s\S]*\n<\/team-instructions>\n\nagain$/,
     );
     expect(
       JSON.parse(runDao.runs.get(run.id)!.conversationInstructions!),

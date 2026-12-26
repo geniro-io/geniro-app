@@ -26,7 +26,11 @@ import {
 } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { type DaemonApis, daemonErrorCode, describeDaemonError } from '../daemon-api';
+import {
+  type DaemonApis,
+  daemonErrorCode,
+  describeDaemonError,
+} from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
@@ -162,14 +166,17 @@ export function AgentPanel({
   });
   const saveState = useLiveValue(autosave.status);
 
-  const adopt = useLatestCallback((next: SavedAgentWire): void => {
-    const read = docOf(next);
-    hashRef.current = next.hash;
-    setDoc(read);
-    autosave.markSaved(snapshotOf(read));
-    setStale(false);
-    setError(null);
-  }, [autosave]);
+  const adopt = useLatestCallback(
+    (next: SavedAgentWire): void => {
+      const read = docOf(next);
+      hashRef.current = next.hash;
+      setDoc(read);
+      autosave.markSaved(snapshotOf(read));
+      setStale(false);
+      setError(null);
+    },
+    [autosave],
+  );
 
   useEffect(() => {
     autosave.markSaved(snapshotOf(docRef.current));
@@ -278,15 +285,11 @@ export function AgentPanel({
           ownRole: doc.changes.role !== undefined,
           ownCharacter: doc.changes.character !== undefined,
           onOwnText: (field, text) =>
-            edit((current) =>
-              patchDoc(current, { [field]: text }, base.agent),
-            ),
+            edit((current) => patchDoc(current, { [field]: text }, base.agent)),
           extraInstructions: doc.changes.extraInstructions ?? '',
           onExtraInstructions: (text) =>
             edit((current) => withExtra(current, text)),
-          onReset: differsFromBase(doc)
-            ? () => edit(followingBase)
-            : null,
+          onReset: differsFromBase(doc) ? () => edit(followingBase) : null,
           asleep: wire.settingsAsleep
             ? `Its own model settings were written for another CLI than ${base.agent.name} runs now, so they do not apply.`
             : null,
@@ -339,11 +342,7 @@ export function AgentPanel({
   const saveTrouble = stale ? (
     <SaveState state="changed-elsewhere" onReload={reload} />
   ) : saveState === 'failed' && error !== null ? (
-    <SaveState
-      state="error"
-      errorReason={error}
-      onRetry={() => void flush()}
-    />
+    <SaveState state="error" errorReason={error} onRetry={() => void flush()} />
   ) : undefined;
 
   const toolsRow = (
@@ -604,7 +603,8 @@ export function AgentPanel({
         onCancel={() => setAsking(null)}
         onConfirm={() => void confirm()}>
         It keeps everything it has now and stops following{' '}
-        {base?.agent.name ?? 'its base'}. Later changes there no longer reach it.
+        {base?.agent.name ?? 'its base'}. Later changes there no longer reach
+        it.
         {project === undefined
           ? ''
           : ` In ${project.name} it is still offered instead of ${base?.agent.name ?? 'its base'}.`}

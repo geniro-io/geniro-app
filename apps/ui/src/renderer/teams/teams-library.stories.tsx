@@ -23,6 +23,9 @@ const SUMMARIES: TeamSummary[] = [
       { id: 'margaret', name: 'Margaret' },
     ],
     updatedAt: at(2),
+    projectId: null,
+    basedOn: null,
+    insteadOf: null,
   },
   {
     slug: 'research',
@@ -37,6 +40,9 @@ const SUMMARIES: TeamSummary[] = [
       { id: 'checker', name: 'Fact checker' },
     ],
     updatedAt: at(30),
+    projectId: null,
+    basedOn: null,
+    insteadOf: null,
   },
   {
     slug: 'docs',
@@ -47,6 +53,9 @@ const SUMMARIES: TeamSummary[] = [
     agentCounts: [],
     portrait: [{ id: 'writer', name: 'Writer' }],
     updatedAt: at(200),
+    projectId: null,
+    basedOn: null,
+    insteadOf: null,
   },
 ];
 

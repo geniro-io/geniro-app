@@ -56,6 +56,7 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
     target: {
       agentKind: null,
       teamSlug: null,
+      agentId: null,
       model: null,
       effort: null,
       contextWindow: null,
@@ -350,7 +351,7 @@ describe('the schedule dialog: the agent that runs it', () => {
   it('saves the agent with the model and effort picked in its settings', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
 
     press(modelChip());
@@ -372,7 +373,7 @@ describe('the schedule dialog: the agent that runs it', () => {
   it('offers the approval as a menu, and saves the mode picked there', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
 
     expect(
@@ -393,7 +394,7 @@ describe('the schedule dialog: the agent that runs it', () => {
   it('clears the model and effort when the agent changes', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
     press(modelChip());
     press(settingRow('Model'));
@@ -402,7 +403,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(settingRow('Effort'));
     press(valueRow('High'));
 
-    pick('Agent or team for this schedule', 'cursor-agent');
+    pick('Who runs this schedule', 'cursor-agent');
     press(saveButton());
     await settle();
 
@@ -449,7 +450,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     offerContextWindows();
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
 
     openModelChip();
@@ -506,7 +507,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     offerContextWindows();
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
     openModelChip();
     press(settingRow('Model'));
@@ -515,7 +516,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(settingRow('Context window'));
     press(valueRow('1M'));
 
-    pick('Agent or team for this schedule', 'cursor-agent');
+    pick('Who runs this schedule', 'cursor-agent');
     press(saveButton());
     await settle();
 
@@ -529,7 +530,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     offerContextWindows();
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
     openModelChip();
     press(settingRow('Model'));
@@ -560,11 +561,11 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
   it('drops an approval the new agent does not offer', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
     pick('Approval', 'accept edits');
 
-    pick('Agent or team for this schedule', 'cursor-agent');
+    pick('Who runs this schedule', 'cursor-agent');
     await settle();
     press(saveButton());
     await settle();
@@ -578,11 +579,11 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
   it('keeps an approval the new agent offers', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Agent or team for this schedule', 'claude');
+    pick('Who runs this schedule', 'claude');
     await settle();
     pick('Approval', 'ask');
 
-    pick('Agent or team for this schedule', 'cursor-agent');
+    pick('Who runs this schedule', 'cursor-agent');
     await settle();
     press(saveButton());
     await settle();
@@ -611,7 +612,7 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     press(menuEntry('Edit'));
     await settle();
 
-    pick('Agent or team for this schedule', 'cursor-agent');
+    pick('Who runs this schedule', 'cursor-agent');
     press(saveButton());
     await settle();
 
@@ -621,26 +622,6 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     expect(input.updateScheduleDto.target).toMatchObject({
       agentKind: 'cursor-agent',
       approval: 'acceptEdits',
-    });
-  });
-
-  it('drops an approval the new project’s agent does not offer', async () => {
-    projectsApi.listProjects.mockResolvedValue([
-      aProject({ id: 'p1', name: 'Alpha', agentKind: 'claude' }),
-      aProject({ id: 'p2', name: 'Beta', agentKind: 'cursor-agent' }),
-    ]);
-    await openNewSchedule();
-    fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Project', 'Alpha');
-    pick('Approval', 'accept edits');
-
-    pick('Project', 'Beta');
-    press(saveButton());
-    await settle();
-
-    expect(savedDto()).toMatchObject({
-      projectId: 'p2',
-      target: { agentKind: null, approval: 'auto' },
     });
   });
 });

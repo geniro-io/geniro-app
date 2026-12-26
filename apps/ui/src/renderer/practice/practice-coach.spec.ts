@@ -148,13 +148,6 @@ describe('the ways into the project and configuration steps', () => {
       'Open Projects.',
     ],
     [
-      "the sample project's Runs with while it names no model",
-      'project' as const,
-      named,
-      '<button data-tour="project-run-config" data-run-set="false">Runs with</button>',
-      'Open Runs with and pick an agent and a model.',
-    ],
-    [
       'the arrow beside New chat',
       'config' as const,
       named,
@@ -210,42 +203,14 @@ describe('the team and project rule steps', () => {
       'Open Projects.',
     ],
     [
-      'Runs with on the project page',
+      'Works here by default on the project page',
       'team' as const,
       sample,
-      '<div data-slot="project-page"><button data-tour="project-run-config">Runs with</button></div>',
-      'Open Runs with.',
+      '<div data-slot="project-page"><button data-tour="project-run-config">Nobody</button></div>',
+      'Open Works here by default and pick a team.',
     ],
     [
-      'the agent-or-team field of Runs with once it is open',
-      'team' as const,
-      sample,
-      '<div data-slot="project-page"><button data-tour="project-run-config">Runs with</button></div><button aria-label="Agent or team for this project">Claude</button>',
-      'Open Agent or team and pick a team. Its members then run this project.',
-    ],
-    [
-      "the Reviewer in the project's team",
-      'rule' as const,
-      { ...sample, runsAsTeam: true },
-      '<div data-slot="project-team"><button aria-label="Open Builder">B</button><button aria-label="Open Reviewer">R</button></div>',
-      'Open a member to give it a rule only for this project.',
-    ],
-    [
-      "the member's own row for this project once its panel is open",
-      'rule' as const,
-      { ...sample, runsAsTeam: true },
-      '<div data-slot="project-team"><button aria-label="Open Reviewer">R</button></div><div data-slot="side-sheet"><button data-view="extra">Only in Shop website (sample)</button></div>',
-      'Open Only in Shop website (sample) to give this member a rule for it.',
-    ],
-    [
-      "the member's extra instructions once that row is open",
-      'rule' as const,
-      { ...sample, runsAsTeam: true },
-      '<div data-slot="project-team"><button aria-label="Open Reviewer">R</button></div><textarea id="member-project-instructions"></textarea>',
-      'Write a rule, for example: also run the end-to-end tests. It saves by itself.',
-    ],
-    [
-      'the Instructions row when the project runs as no team',
+      'the Instructions row on the project page',
       'rule' as const,
       sample,
       '<div data-slot="project-page"><button data-section-row="instructions">Instructions</button></div>',
@@ -256,7 +221,7 @@ describe('the team and project rule steps', () => {
       'rule' as const,
       sample,
       '<button data-tour="project-add-instruction">Add instruction</button>',
-      'Press Add instruction, pick Every run, then write a rule, for example: run the end-to-end tests.',
+      'Press Add instruction, then write a rule, for example: run the end-to-end tests.',
     ],
   ])('points at %s', (_case, step, context, markup, text) => {
     html(markup);
@@ -264,23 +229,14 @@ describe('the team and project rule steps', () => {
     expect(coachTarget(step, context)?.text).toBe(text);
   });
 
-  it('points at the sample team in the open team picker first', () => {
-    html('<button aria-label="Agent or team for this project">Claude</button>');
-    menu('Mine', 'Plan, build, review (sample)');
+  it('points at the sample team in the open picker first', () => {
+    html(
+      '<div data-slot="composer-panel"><button data-slot="composer-panel-row"><span data-slot="row-text">Mine</span></button><button data-slot="composer-panel-row"><span data-slot="row-text">Plan, build, review (sample)</span></button></div>',
+    );
 
     const target = coachTarget('team', sample);
 
-    expect(label(target)).toBe('Plan, build, review (sample)');
+    expect(target?.element.textContent).toBe('Plan, build, review (sample)');
     expect(target?.text).toBe('Pick “Plan, build, review (sample)”.');
-  });
-
-  it('points at the Reviewer row rather than the first member', () => {
-    html(
-      '<div data-slot="project-team"><button aria-label="Open Builder">B</button><button aria-label="Open Reviewer">R</button></div>',
-    );
-
-    expect(label(coachTarget('rule', { ...sample, runsAsTeam: true }))).toBe(
-      'R',
-    );
   });
 });

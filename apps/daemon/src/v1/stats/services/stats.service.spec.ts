@@ -939,7 +939,7 @@ describe('StatsService (in-memory sqlite)', () => {
       await new UsageActivityDao(orm.em.fork()).stampThreadVersion(
         runId,
         new Date(2026, 7, 10, 8),
-        { slug, version: 'v1', inferred: false },
+        { slug, child: null, version: 'v1', inferred: false },
       );
     }
 

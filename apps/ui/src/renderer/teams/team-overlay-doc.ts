@@ -34,11 +34,11 @@ function forModel<T extends { model?: string }>(
   target: T,
   layers: readonly (TeamOverlayAgentDefaults | undefined)[],
 ): T {
-  const model = layers.reduce<string | undefined>(
-    (picked, layer) => layer?.model ?? picked,
+  const model = layers.reduce<string | null | undefined>(
+    (picked, layer) => (layer?.model === undefined ? picked : layer.model),
     undefined,
   );
-  if (model === undefined || model === target.model) {
+  if (model === undefined || model === (target.model ?? null)) {
     return target;
   }
   const out = { ...target };
@@ -57,7 +57,9 @@ function withDefaults<T extends object>(
   }
   const out = { ...target } as Record<string, unknown>;
   for (const field of OVERLAY_MODEL_FIELDS) {
-    if (values[field] !== undefined) {
+    if (values[field] === null) {
+      delete out[field];
+    } else if (values[field] !== undefined) {
       out[field] = values[field];
     }
   }
@@ -197,15 +199,21 @@ function withOwn(
 }
 
 /**
- * Write a sheet patch as the member's override. A changed agent replaces the
- * whole Model group, so every CLI-bound override goes with it.
+ * Write a sheet patch as the member's override of `below`. A changed agent
+ * replaces the whole Model group, so every CLI-bound override goes with it. A
+ * setting cleared where `below` has one is kept as null, the CLI's own default.
  */
 export function withMemberSettings(
   overlay: TeamOverlay,
-  memberId: string,
+  below: TeamMember,
   patch: Partial<Pick<TeamMember, OverlaySettingsField>>,
 ): TeamOverlay {
-  return withOwn(overlay, memberId, (own) => {
+  const under = effectiveMemberOf(below, {
+    ...(overlay.allMembers === undefined
+      ? {}
+      : { allMembers: overlay.allMembers }),
+  });
+  return withOwn(overlay, below.id, (own) => {
     let settings: TeamOverlayMemberSettings = { ...own.settings };
     if (patch.agent !== undefined) {
       settings = { agent: patch.agent, approval: settings.approval };
@@ -213,13 +221,16 @@ export function withMemberSettings(
         delete settings.approval;
       }
     }
+    const held = (field: OverlayModelField): boolean =>
+      under[field] !== undefined &&
+      (settings.agent ?? under.agent) === under.agent;
     for (const field of OVERLAY_MODEL_FIELDS) {
       if (field in patch) {
         const value = patch[field];
-        if (value === undefined) {
+        if (value === undefined && !held(field)) {
           delete settings[field];
         } else {
-          (settings as Record<string, unknown>)[field] = value;
+          (settings as Record<string, unknown>)[field] = value ?? null;
         }
       }
     }
@@ -343,7 +354,7 @@ export function withMemberPatch(
     Object.entries(patch).filter(([field]) => SETTING_FIELDS.includes(field)),
   ) as Partial<Pick<TeamMember, OverlaySettingsField>>;
   if (Object.keys(settings).length > 0) {
-    out = withMemberSettings(out, id, settings);
+    out = withMemberSettings(out, below, settings);
   }
   if ('pool' in patch) {
     out = withMemberPool(

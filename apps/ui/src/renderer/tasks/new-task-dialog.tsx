@@ -79,6 +79,7 @@ const INHERIT_RUN_CONFIG = {
   folder: null,
   agentKind: null,
   teamSlug: null,
+  agentId: null,
   model: null,
   effort: null,
   modelParameters: {},
@@ -273,6 +274,7 @@ export function NewTaskDialog({
       folder,
       agentKind,
       teamSlug,
+      agentId,
       model,
       effort,
       modelParameters,
@@ -294,6 +296,7 @@ export function NewTaskDialog({
       ...(folder === null ? {} : { folder }),
       ...(agentKind === null ? {} : { agentKind }),
       ...(teamSlug === null ? {} : { teamSlug }),
+      ...(agentId === null ? {} : { agentId }),
       ...(model === null ? {} : { model }),
       ...(effort === null ? {} : { effort }),
       ...(Object.keys(modelParameters).length === 0 ? {} : { modelParameters }),
@@ -318,6 +321,7 @@ export function NewTaskDialog({
     own ?? context.project.target,
     context.teams ?? [],
     identities,
+    context.agents ?? [],
   );
   const where = draft.folder ?? context.project.folder;
   const attachedCount = files.length + uploads.length;

@@ -15,6 +15,7 @@ import { json } from 'node:stream/consumers';
 import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { AgentLibraryStore } from '../../v1/agent-library/services/agent-library-store.service';
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
 import {
   ACTION_LABEL_MAX,
@@ -76,10 +77,7 @@ import { Task } from '../../v1/tasks/entity/task.entity';
 import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
-import {
-  readTeamSnapshot,
-  teamSnapshotOf,
-} from '../../v1/teams/utils/team-snapshot';
+import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import {
   ANSWERED_CARDS_RUN_ID,
@@ -164,6 +162,7 @@ describe('standScenariosFrom', () => {
       'long-lists',
       'agent-authored',
       'changes-by-pr',
+      'saved-agents',
     ]);
   });
 
@@ -557,6 +556,7 @@ describe('StandScenariosSeeder', () => {
       versionDao,
       changeLog,
       new MemberCommitDao(em),
+      new TeamStoreService({ teamsDir: libraryDir }),
     );
   }
 
@@ -1502,6 +1502,29 @@ describe('StandScenariosSeeder', () => {
           false,
         );
       }
+    });
+  });
+
+  describe('saved-agents', () => {
+    it('writes agents and teams the library puts together, each project on a team of its own', async () => {
+      await seed(['saved-agents']);
+      const store = new TeamStoreService(
+        { teamsDir: join(userDataRoot, 'teams') },
+        undefined,
+        undefined,
+        new AgentLibraryStore({ agentsDir: join(userDataRoot, 'agents') }),
+      );
+
+      expect(await store.listUnreadable()).toEqual([]);
+      const { name, members } = (await store.get('dev-team-web')).team;
+      expect([name, members.map(({ id }) => id)]).toEqual([
+        'Dev Team · acme-web',
+        ['ada', 'linus', 'grace', 'margaret', 'iris'],
+      ]);
+      const projects = await db.em
+        .fork()
+        .find(Project, { teamSlug: { $like: 'dev-team-%' } });
+      expect(projects).toHaveLength(2);
     });
   });
 
@@ -3590,7 +3613,7 @@ describe('StandScenariosSeeder', () => {
       ]);
       const { team } = await store.get(LIBRARY_TEAM);
       const run = await db.em.fork().findOneOrFail(Run, { id: TEAM });
-      expect(teamSnapshotOf(team)).toBe(run.teamSnapshot);
+      expect(JSON.parse(run.teamSnapshot!)).toEqual(team);
     });
 
     it('is replaced by a second seed rather than listed twice', async () => {

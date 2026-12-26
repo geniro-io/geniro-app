@@ -359,7 +359,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
     name: 'board_vocabulary',
     description:
       'The values a card field can take that belong to this machine rather than to the schema: the labels already ' +
-      'used on the board (and which carry instructions for the agent), the saved teams (slugs), the CLI agents ' +
+      'used on the board (and which carry instructions for the agent), the saved teams (slugs), the saved agents (handles), the CLI agents ' +
       'installed with the approval modes each offers, the config directories already in use, and — when you pass ' +
       '`agentKind` — that CLI’s model ids and effort levels, for its default profile and for each named one. `profiles` names ' +
       'the CLI profiles (accounts) Geniro knows, for the `configDir` of an agent in `run_team` or `propose_team`. Use it when you are about to set labels, a model, an ' +

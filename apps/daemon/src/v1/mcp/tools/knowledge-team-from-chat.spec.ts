@@ -56,7 +56,9 @@ describe("a team's knowledge from an ordinary chat", () => {
     const db = await knowledgeDb();
     orm = db.orm;
     knowledge = db.service;
-    knowledge.useTeamLookup(async (slug) => TEAMS.includes(slug));
+    knowledge.useTeamPlace(async (slug) =>
+      TEAMS.includes(slug) ? slug : null,
+    );
     agentWrites('direct');
     const em = orm.em.fork();
     em.persist(
@@ -223,7 +225,7 @@ describe("a team's knowledge from an ordinary chat", () => {
       teamOf([member('lead')], { name: 'QA team' }),
       'qa-team',
     );
-    knowledge.useTeamLookup((slug) => store.has(slug));
+    knowledge.useTeamPlace((slug) => store.baseSlugOf(slug));
 
     expect(
       await call('chat', 'knowledge_save', { ...DOCUMENT, team: 'QA-Team' }),

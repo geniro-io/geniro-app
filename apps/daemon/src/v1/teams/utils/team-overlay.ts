@@ -60,11 +60,11 @@ function forModel<T extends { model?: string }>(
   target: T,
   layers: readonly (TeamOverlayAgentDefaults | undefined)[],
 ): T {
-  const model = layers.reduce<string | undefined>(
-    (picked, layer) => layer?.model ?? picked,
+  const model = layers.reduce<string | null | undefined>(
+    (picked, layer) => (layer?.model === undefined ? picked : layer.model),
     undefined,
   );
-  if (model === undefined || model === target.model) {
+  if (model === undefined || model === (target.model ?? null)) {
     return target;
   }
   const out = { ...target };
@@ -83,7 +83,9 @@ function withDefaults<T extends object>(
   }
   const out = { ...target } as Record<string, unknown>;
   for (const field of OVERLAY_MODEL_FIELDS) {
-    if (values[field] !== undefined) {
+    if (values[field] === null) {
+      delete out[field];
+    } else if (values[field] !== undefined) {
       out[field] = values[field];
     }
   }
@@ -272,14 +274,28 @@ export function applyTeamOverlay(
   return { team: parsed.data, orphans };
 }
 
+/** The differences without the note of which CLI each was written for, which nobody writes by hand. */
+function asWritten(changes: TeamChanges): TeamChanges {
+  return changes.members === undefined
+    ? changes
+    : {
+        ...changes,
+        members: Object.fromEntries(
+          Object.entries(changes.members).map(
+            ([id, { forAgent: _, ...change }]) => [id, change],
+          ),
+        ),
+      };
+}
+
 /** A unified diff of what a based team changes, as its file would hold it; empty when the two read alike. */
 export function overlayDiffText(
   slug: string,
   before: TeamChanges,
   after: TeamChanges,
 ): string {
-  const from = changesText(before);
-  const to = changesText(after);
+  const from = changesText(asWritten(before));
+  const to = changesText(asWritten(after));
   if (from === to) {
     return '';
   }

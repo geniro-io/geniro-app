@@ -358,6 +358,56 @@ export async function startCardPress(
   }
 }
 
+export interface EpicPress {
+  epicId: string;
+  kind: 'plan' | 'check';
+}
+
+async function startEpicRun(
+  deps: RunStartDeps,
+  handle: DaemonHandle,
+  { epicId, kind }: EpicPress,
+  startedBy: 'user' | 'autopilot',
+): Promise<void> {
+  const { folder } = await readWorkplace(deps, handle, epicId);
+  await daemonPost(
+    handle,
+    `/v1/epics/${encodeURIComponent(epicId)}/runs`,
+    { kind, startedBy, ...(await runSnapshotOf(deps, folder)) },
+    deps.fetchTimeoutMs,
+  );
+}
+
+export async function startEpicPress(
+  deps: RunStartDeps,
+  handle: DaemonHandle,
+  press: EpicPress,
+): Promise<TaskRunStartResult> {
+  try {
+    await startEpicRun(deps, handle, press, 'user');
+    return { ok: true };
+  } catch (error) {
+    return refusedPress(error);
+  }
+}
+
+/** Start the whole-epic checks the daemon says are due; it decides the slots. */
+export async function startDueEpicChecks(
+  deps: RunStartDeps,
+  handle: DaemonHandle,
+  projectId: string,
+): Promise<string[]> {
+  const { epicIds } = await daemonRead<{ epicIds: string[] }>(
+    handle,
+    `/v1/epics/due-checks?projectId=${encodeURIComponent(projectId)}`,
+    deps.fetchTimeoutMs,
+  );
+  for (const epicId of epicIds) {
+    await startEpicRun(deps, handle, { epicId, kind: 'check' }, 'autopilot');
+  }
+  return epicIds;
+}
+
 function refusedPress(error: unknown): TaskRunStartResult {
   const detail = error instanceof DaemonRefusal ? error.technical : null;
   return {

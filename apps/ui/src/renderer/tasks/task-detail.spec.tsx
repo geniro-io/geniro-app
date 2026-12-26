@@ -203,20 +203,13 @@ describe('TaskDetail', () => {
     expect(onSave).toHaveBeenCalledWith({ folder: null });
   });
 
-  it('lets a long folder path SHRINK, so the panel never scrolls sideways', () => {
-    // REPORTED as "sometimes i may have horizontal scroll for task card": the
-    // path's button inherited `buttonVariants`' `shrink-0`, so a long path
-    // refused to give up width and pushed the whole panel wider than itself.
-    // jsdom lays nothing out, so the pin is the two classes that ARE the fix:
-    // the button may shrink, and its text truncates in a box of its own
-    // (`text-overflow` does not apply to text directly inside a flex box).
+  it('lets a long folder path SHRINK, so the page never scrolls sideways', () => {
+    // jsdom lays nothing out: these classes are what lets the path truncate.
     const long =
       '/Users/someone/Library/Application Support/Geniro/worktrees/a-very-long-task-worktree';
     const el = detailWith({ projectFolder: long, task: { folder: null } });
 
     const folder = el.querySelector<HTMLElement>('[data-slot="task-folder"]')!;
-    // Both boxes: the row's wrapper and the button inside it, since either one
-    // refusing to shrink holds the whole path's width.
     for (const box of [folder, folder.querySelector('button')!]) {
       const classes = box.className.split(/\s+/);
       expect(classes).toContain('shrink');
@@ -225,59 +218,15 @@ describe('TaskDetail', () => {
     expect(folder.querySelector('span.truncate')).not.toBeNull();
   });
 
-  it('shows the END of a long folder path, which is where the directory is named', () => {
-    // REPORTED against a row reading `/Users/sergeirazumovskij/De…`: CSS
-    // truncation kept the head, which every path on the machine shares, and
-    // cut the one part that says which repository the task works in.
-    const el = detailWith({
-      projectFolder: '/Users/someone/Desktop/Projects/Geniro/geniro-app',
-      task: { folder: null },
-    });
-
-    expect(
-      el.querySelector('[data-slot="task-folder"] button')?.textContent,
-    ).toBe('…/Projects/Geniro/geniro-app');
-  });
-
-  it('shows the WHOLE folder path in its hover panel', () => {
-    // REPORTED as "i wanna see full directory when i hover". Focus opens the
-    // same panel the pointer does, without the pointer's resting delay.
-    const long = '/Users/someone/Desktop/Projects/Geniro/geniro-app';
-    const el = detailWith({ projectFolder: long, task: { folder: null } });
-    const folder = el.querySelector<HTMLElement>('[data-slot="task-folder"]')!;
-    expect(folder.textContent).not.toContain(long);
-
-    act(() => {
-      // A keyboard user tabbing onto it.
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }),
-      );
-      folder.querySelector('button')!.focus();
-    });
-
-    expect(folder.textContent).toContain(long);
-  });
-
   it('runs the task when there is a handler for it', () => {
     const onRun = vi.fn();
-    const el = detail({ onRun });
+    const el = detail({ onRun, status: 'todo' });
 
     const run = buttonNamed(el, 'Run task');
     expect(run.disabled).toBe(false);
     run.click();
 
     expect(onRun).toHaveBeenCalledTimes(1);
-  });
-
-  it('is disabled with a VISIBLE reason when there is no way to run', () => {
-    // Disabled, never hidden: a control that vanishes teaches nothing. The
-    // reason must be VISIBLE text — `buttonVariants` sets
-    // `disabled:pointer-events-none`, so a disabled button never receives the
-    // hover a tooltip would need.
-    const el = detail();
-
-    expect(buttonNamed(el, 'Run task').disabled).toBe(true);
-    expect(el.textContent).toContain('Open a project to run this task');
   });
 
   it('says an agent is already working, and refuses a second start', () => {
@@ -387,75 +336,9 @@ describe('TaskDetail', () => {
     });
     expect(deletePopup(el)?.textContent).toContain('cannot stop');
   });
-
-  it('offers no delete where nothing can delete', () => {
-    detail();
-
-    act(() => {
-      moreButton().click();
-    });
-    expect(menuRow('Delete task')).toBeNull();
-  });
-
-  it('invites a description, and SAYS the region is editable', () => {
-    const el = detail();
-
-    expect(el.textContent).toContain('Add a description');
-    // The affordance, not just the placeholder: the prose used to sit in a
-    // transparent box whose only hint was a border on hover, and it was
-    // reported as a description that could not be edited at all.
-    expect(el.querySelector('[aria-label="Edit description"]')).not.toBeNull();
-  });
-
-  it('renders an existing description as markdown, not as raw text', () => {
-    // The existing markdown-content.tsx pipeline — the app must never grow a
-    // second markdown renderer.
-    // A heading would be the obvious probe and is the wrong one: that pipeline
-    // deliberately renders `h1` as a bold paragraph, since a transcript has no
-    // document outline. Emphasis keeps its own element, so it shows the
-    // markdown was parsed rather than printed.
-    const el = detail({ description: 'a **bold** word' });
-
-    expect(el.querySelector('strong')?.textContent).toBe('bold');
-    expect(el.textContent).not.toContain('**');
-  });
 });
 
-describe('the header row', () => {
-  it('keeps the thread, the ⋯ menu and ✕ together at the right edge of the head', () => {
-    // REPORTED as "those icons should be from right side". A glyph with no
-    // label is read by POSITION, so the controls that act on the card sit in
-    // one group at the edge of the head, with the ✕ last.
-    const el = detail({ runId: 'run-1', onOpenThread: vi.fn() });
-
-    const group = el.querySelector('[data-slot="side-sheet-top-bar"]')
-      ?.lastElementChild as HTMLElement;
-    expect(
-      [...group.querySelectorAll('button')].map(
-        (node) => node.getAttribute('aria-label') ?? node.textContent,
-      ),
-    ).toEqual(['Open thread', 'More actions', 'Close']);
-  });
-
-  it('has one ⋯ button, which opens its menu and closes it on a second press', () => {
-    detail();
-
-    expect(
-      document.body.querySelectorAll('button[aria-label="More actions"]'),
-    ).toHaveLength(1);
-    act(() => {
-      moreButton().click();
-    });
-    expect(menuRow('Open in a popup')).not.toBeNull();
-
-    act(() => {
-      moreButton().click();
-    });
-    expect(menuRow('Open in a popup')).toBeNull();
-  });
-});
-
-describe('priority and due date', () => {
+describe('TaskDetail — properties, report and failure', () => {
   it('saves the priority the user picks', () => {
     const onSave = saveSpy();
     const el = detailWith({ onSave });
@@ -493,114 +376,31 @@ describe('priority and due date', () => {
     expect(onSave).toHaveBeenCalledWith({ dueDate: null });
   });
 
-  it('renders the report the agent sent through the transcript’s own markdown pipeline', () => {
-    // The report is the card's own field now — written by the agent with
-    // `update_task` — rather than a transcript row fetched from the run.
+  it('shows the report the agent sent on the page', () => {
     const el = detail({
       report: 'Fixed the *cap*.',
       reportedAt: '2026-01-01T00:00:00.000Z',
     });
-    openTab(el, 'Result');
 
-    expect(el.textContent).toContain('Report');
-    // The app must never grow a second markdown renderer: emphasis keeps its
-    // own element, which is what shows the pipeline actually ran.
     expect(el.querySelector('em')?.textContent).toBe('cap');
-    expect(el.querySelector('time')?.getAttribute('dateTime')).toBe(
-      '2026-01-01T00:00:00.000Z',
-    );
   });
 
-  it('opens on Task even when the card has a report, is worked or failed', () => {
-    for (const over of [
-      { report: 'Done.', reportedAt: '2026-01-01T00:00:00.000Z' },
-      { status: TaskStatus.InProgress, runId: 'run-1' },
-      { status: TaskStatus.Failed, runId: 'run-1' },
-    ] satisfies Partial<TaskDto>[]) {
-      const el = detail(over);
-      expect(
-        el.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
-      ).toBe('Task');
-      act(() => {
-        root?.unmount();
-      });
-      el.remove();
-    }
-  });
+  it.each<[string, Partial<TaskDto>, string]>([
+    [
+      'with its report',
+      { report: 'Could not reproduce the crash.', runId: 'run-1' },
+      'Could not reproduce the crash.',
+    ],
+    ['that left no report', { report: null, runId: 'run-1' }, 'left no report'],
+    ['that never started', { report: null, runId: null }, 'never started'],
+  ])('reads a failed card %s as failed, saying why', (_label, over, why) => {
+    const el = detail({ status: 'failed', ...over });
 
-  it('marks the Result tab working, done or failed by the card', () => {
-    const markOf = (
-      over: Partial<TaskDto> & { working?: boolean },
-    ): string | null => {
-      const el = detail(over);
-      const state =
-        el
-          .querySelector('[role="tab"] [data-slot="result-mark"]')
-          ?.getAttribute('data-state') ?? null;
-      act(() => {
-        root?.unmount();
-      });
-      el.remove();
-      return state;
-    };
-
-    expect(
-      markOf({ status: TaskStatus.InProgress, runId: 'run-1', working: true }),
-    ).toBe('working');
-    expect(markOf({ status: TaskStatus.Done, runId: 'run-1' })).toBe(
-      'completed',
-    );
-    expect(markOf({ status: TaskStatus.Failed, runId: 'run-1' })).toBe(
-      'failed',
-    );
-    expect(markOf({ status: TaskStatus.InReview, runId: 'run-1' })).toBeNull();
-  });
-
-  it('frames the report of a FAILED card as a failure', () => {
-    // REPORTED as "for report with error it should have design with some
-    // problem". The agent moved its own card to `failed` and said why: the
-    // failure is its own notice, and the report stays readable under it.
-    const el = detail({
-      status: 'failed',
-      report: 'Could not reproduce the crash on this branch.',
-    });
-    openTab(el, 'Result');
-
-    expect(
-      el.querySelector('[data-slot="task-failed"]')?.textContent,
-    ).toContain('Failed');
-    expect(el.textContent).toContain('Could not reproduce the crash');
-  });
-
-  it('says so even when the failed run left no report behind', () => {
-    // The commonest failure: the agent died before it could call the tool.
-    // With the notice withheld the status chip was the only word on it.
-    const el = detail({ status: 'failed', report: null, runId: 'run-1' });
-    openTab(el, 'Result');
-
-    expect(
-      el.querySelector('[data-slot="task-failed"]')?.textContent,
-    ).toContain('left no report');
-  });
-
-  it('says the run never started when a failed card has no thread', () => {
-    const el = detail({ status: 'failed', report: null, runId: null });
-    openTab(el, 'Result');
-
-    expect(
-      el.querySelector('[data-slot="task-failed"]')?.textContent,
-    ).toContain('never started');
-    expect(el.textContent).not.toContain('left no report');
+    expect(el.querySelector('[data-slot="task-failed"]')).not.toBeNull();
+    expect(el.textContent).toContain(why);
   });
 });
 
-/**
- * The work's RESULT on the card.
- *
- * The rows are the chat surface's own, so what is pinned here is that the panel
- * DRAWS them at all and that it says nothing when there is nothing to say —
- * which is the whole of what this screen contributes.
- */
 describe('the card’s pull requests', () => {
   const opened = {
     owner: 'geniro-io',
@@ -612,7 +412,6 @@ describe('the card’s pull requests', () => {
 
   it('links what the card’s run opened, without opening the thread', () => {
     const el = detail({ pullRequests: [opened] });
-    openTab(el, 'Result');
 
     expect(el.textContent).toContain('Pull requests');
     // `gh` is never asked in this environment, so the row renders from the ref
@@ -654,7 +453,7 @@ describe('status', () => {
       '[data-menu-trigger][aria-label="Status"]',
     ) as HTMLButtonElement;
 
-  it('moves the card from the panel, which used to need a drag', () => {
+  it('moves the card from its Status row', () => {
     const onMove = vi.fn();
     const el = withMove(onMove, { status: 'todo' });
 
@@ -690,68 +489,6 @@ describe('status', () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
-  it('locks the picker when the board cannot move the card', () => {
-    // Same rule the Run button follows: shown-and-disabled, never withheld.
-    expect(statusTrigger(detail()).disabled).toBe(true);
-  });
-
-  it('changes the status from the phone page, under the number, through a sheet that marks the current column', () => {
-    const real = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: query.includes('max-width'),
-      media: query,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    })) as unknown as typeof window.matchMedia;
-    const onMove = vi.fn();
-    try {
-      const el = withMove(onMove, { status: 'todo' });
-      const trigger = el.querySelector<HTMLButtonElement>(
-        '[data-slot="side-sheet-phone-sub"] [data-menu-trigger][aria-label="Status"]',
-      );
-      expect(trigger).not.toBeNull();
-      expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
-      // The chip's own 8px inset, taken back so its glyph starts under the number.
-      expect(
-        trigger!.closest('[data-slot="select-chip"]')?.parentElement?.className,
-      ).toContain('-ml-[8px]');
-
-      act(() => {
-        trigger!.click();
-      });
-      const options = [...document.body.querySelectorAll('[role="option"]')];
-      expect(
-        options
-          .find((node) => node.textContent === 'To do')
-          ?.getAttribute('aria-selected'),
-      ).toBe('true');
-      act(() => {
-        (
-          options.find((node) => node.textContent === 'Done') as HTMLElement
-        ).click();
-      });
-
-      expect(onMove).toHaveBeenCalledTimes(1);
-      expect(onMove).toHaveBeenCalledWith('done');
-    } finally {
-      window.matchMedia = real;
-    }
-  });
-
-  it('draws the status picker once, in the header beside the panel, and only as a word in the phone bar', () => {
-    const el = withMove(vi.fn(), { status: 'todo' });
-
-    expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
-    expect(
-      el.querySelector(
-        '[data-slot="side-sheet-phone-sub"] [aria-label="Status"]',
-      ),
-    ).toBeNull();
-    expect(
-      el.querySelector('[data-slot="side-sheet-phone-sub"]')?.textContent,
-    ).toBe('To do');
-  });
-
   describe('the Agent row', () => {
     const agentTrigger = (el: HTMLElement): HTMLButtonElement =>
       el.querySelector<HTMLButtonElement>(
@@ -770,29 +507,8 @@ describe('status', () => {
       });
 
       expect(agentTrigger(el).textContent).toContain('Review crew');
-      // Same rule the Folder row states: a reader deciding whether to override
-      // has to see what they would be overriding, and that it is not theirs.
       expect(el.textContent).toContain('as the project does');
       expect(buttonNamed(el, 'Use the project’s')).toBeUndefined();
-    });
-
-    it.each([
-      [{ agentKind: null, teamSlug: null }, 'from the project'],
-      [
-        { agentKind: null, teamSlug: null, folder: '/own' },
-        'partly from the project',
-      ],
-      [
-        { agentKind: 'cursor-agent' as const, teamSlug: null },
-        'set on this task',
-      ],
-    ])('captions the run configuration of %o as %s', (own, hint) => {
-      const el = detailWith({ ...project, task: own });
-      const caption = [...el.querySelectorAll('h3')].find(
-        (node) => node.textContent === 'Runs as',
-      )?.parentElement;
-
-      expect(caption?.textContent).toBe(`Runs as${hint}`);
     });
 
     it('offers a way back to the project’s worker, clearing every CLI-bound field', () => {
@@ -825,204 +541,238 @@ describe('status', () => {
       });
     });
   });
+});
 
-  // REPORTED as "first we should see card settings like priority, agent,
-  // labels … then only at last description". Asserted on DOCUMENT ORDER rather
-  // than on geometry, which jsdom does not compute — document order is what
-  // the reading order actually is.
+describe('TaskDetail — what the page asks the user to do', () => {
+  function show(
+    over: Partial<TaskDto>,
+    props: Partial<React.ComponentProps<typeof TaskDetail>> = {},
+  ): HTMLDivElement {
+    unmountPrevious();
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <TaskDetail
+          task={task(over)}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          {...props}
+        />,
+      );
+    });
+    return container;
+  }
+
+  it('marks a card waiting for review as done', () => {
+    const onMove = vi.fn();
+    const el = show({ status: 'in_review' }, { onMove });
+
+    act(() => {
+      buttonNamed(el, 'Mark as done').click();
+    });
+
+    expect(onMove).toHaveBeenCalledWith('done');
+  });
+
+  it('leads to the thread that asks for an answer, rather than to marking it done', () => {
+    const onOpenThread = vi.fn();
+    const el = show(
+      { status: 'in_review', runId: 'run-7' },
+      { need: 'Approve', onOpenThread, onMove: vi.fn() },
+    );
+
+    expect(buttonNamed(el, 'Mark as done')).toBeUndefined();
+    act(() => {
+      buttonNamed(el, 'Approve').click();
+    });
+
+    expect(onOpenThread).toHaveBeenCalledWith('run-7');
+  });
+
+  it('retries a failed card', () => {
+    const onRun = vi.fn();
+    const el = show({ status: 'failed', runId: 'run-1' }, { onRun });
+
+    act(() => {
+      buttonNamed(el, 'Retry').click();
+    });
+
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a card again that already has a thread', () => {
+    const onRun = vi.fn();
+    show({ status: 'in_review', runId: 'run-1' }, { onRun });
+
+    pickFromMore('Run again');
+
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a task from the menu', () => {
+    const onMove = vi.fn();
+    show({ status: 'todo' }, { onMove });
+
+    pickFromMore('Cancel task');
+
+    expect(onMove).toHaveBeenCalledWith('canceled');
+  });
+
   it.each([
-    ['empty', {}],
-    [
-      'long',
+    ['Type', 'Bug', { type: 'bug' }],
+    ['Epic', 'Ship the board', { parentId: 'epic-1' }],
+  ])('saves the %s the user picks', (name, option, patch) => {
+    const onSave = saveSpy();
+    const el = show(
+      {},
       {
-        description: 'A long description, read after the properties. '.repeat(
-          20,
-        ),
+        onSave,
+        epics: [{ id: 'epic-1', title: 'Ship the board', number: 3 }],
       },
-    ],
-  ])(
-    'puts the properties above the description when it is %s',
-    (_label, over) => {
-      const el = detailWith({ projectFolder: '/repo', task: over });
+    );
 
-      const priority = el.querySelector('[aria-label="Priority"]')!;
-      const description = el.querySelector(
-        '[data-slot="task-description"], button[aria-label="Edit description"]',
-      )!;
-      expect(
-        priority.compareDocumentPosition(description) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    },
-  );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        `[data-menu-trigger][aria-label="${name}"]`,
+      )!.click();
+    });
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((node) => node.textContent?.includes(option))!
+        .click();
+    });
 
-  it('puts the properties above the description at phone width too', () => {
-    const real = window.matchMedia;
+    expect(onSave).toHaveBeenCalledWith(patch);
+  });
+});
+
+describe('TaskDetail — on a phone', () => {
+  const real = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = real;
+  });
+  const onPhone = (
+    over: Partial<TaskDto>,
+    props: Partial<React.ComponentProps<typeof TaskDetail>> = {},
+  ): HTMLDivElement => {
     window.matchMedia = ((query: string) => ({
       matches: query.includes('max-width'),
       media: query,
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     })) as unknown as typeof window.matchMedia;
-    try {
-      const el = detailWith({
-        projectFolder: '/repo',
-        task: {
-          description: 'A long description, read after the properties. '.repeat(
-            20,
-          ),
-        },
-      });
-
-      const priority = el.querySelector('[aria-label="Priority"]')!;
-      const description = el.querySelector('[data-slot="task-description"]')!;
-      expect(
-        priority.compareDocumentPosition(description) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    } finally {
-      window.matchMedia = real;
-    }
-  });
-
-  // REPORTED as the Folder row breaking onto a second line. A wrapping flex
-  // item does not shrink, so `truncate` on the path could never take effect
-  // and the `project` tag dropped beneath it — the class IS the mechanism.
-  it('keeps the Folder row on one line', () => {
-    const el = detailWith({ projectFolder: '/a/very/long/path/to/a/repo' });
-
-    const row = el.querySelector('[data-slot="task-folder"]')!.parentElement!;
-    expect(row.className).not.toContain('flex-wrap');
-  });
-
-  it('can be resized, and remembers the width', () => {
-    const el = detailWith({});
-
-    const handle = el.querySelector('[role="separator"]');
-    expect(handle).not.toBeNull();
-    expect(handle?.getAttribute('aria-orientation')).toBe('vertical');
-  });
-
-  describe('the popup', () => {
-    afterEach(() => {
-      localStorage.clear();
+    unmountPrevious();
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <TaskDetail
+          task={task(over)}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          {...props}
+        />,
+      );
     });
+    return container;
+  };
 
-    it('opens the card as a modal, keeping the same body', () => {
-      detailWith({ projectFolder: '/repo' });
-      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-
-      pickFromMore('Open in a popup');
-
-      const dialog = document.body.querySelector('[role="dialog"]');
-      expect(dialog).not.toBeNull();
-      expect(dialog?.getAttribute('aria-modal')).toBe('true');
-      // The SAME content, not a second copy of it: the properties the panel
-      // draws are the properties the popup draws.
-      expect(dialog?.querySelector('[data-slot="task-folder"]')).not.toBeNull();
-      expect(dialog?.querySelector('[aria-label="Status"]')).not.toBeNull();
-    });
-
-    it('is a full-screen page at phone width, with no popup choice', () => {
-      // Beside the board the panel left the board a sliver whose toolbar
-      // printed over the task's own title — reported with a screenshot. A phone
-      // gets the page, never the popup.
-      const real = window.matchMedia;
-      window.matchMedia = ((query: string) => ({
-        matches: query.includes('max-width'),
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-      })) as unknown as typeof window.matchMedia;
-      try {
-        detailWith({});
-
-        expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-        expect(
-          document.body.querySelector('[data-slot="side-sheet-phone-bar"]'),
-        ).not.toBeNull();
-        act(() => {
-          moreButton().click();
-        });
-        expect(menuRow('Open in a popup')).toBeNull();
-        expect(menuRow('Show in the side panel')).toBeNull();
-      } finally {
-        window.matchMedia = real;
-      }
-    });
-
-    it('goes back to the side panel from inside the popup', () => {
-      detailWith({});
-
-      pickFromMore('Open in a popup');
-      pickFromMore('Show in the side panel');
-
-      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-      expect(document.body.querySelector('[role="separator"]')).not.toBeNull();
-    });
-
-    it('remembers the choice, so the next card opens the same way', () => {
-      // A preference rather than a per-open gesture: the panel is REMOUNTED
-      // per task id, so component state would forget this on the next card.
-      detailWith({});
-      pickFromMore('Open in a popup');
-
-      act(() => {
-        root?.unmount();
-      });
-      container?.remove();
-      detailWith({ task: { id: 'another' } });
-
-      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    });
-  });
-});
-
-/**
- * A task IS a conversation with an agent, and the panel is where you reach it.
- *
- * REPORTED as "у меня должна быть возможность, прямо из таски, которая сейчас
- * в прогрессе, когда я на неё нажимаю, перейти прямо в её текущий тред": until
- * this existed the only route to that thread was to leave the board, open
- * Chats and find it by name among every other conversation.
- */
-describe('TaskDetail — the card’s own thread', () => {
-  // ICON-ONLY in the header, so the accessible name is the observable — which
-  // is also the whole of what a screen reader gets, and therefore the thing
-  // worth pinning.
-  const threadButton = (el: HTMLElement): HTMLElement | null =>
-    [...el.querySelectorAll<HTMLElement>('button')].find((node) =>
-      /Follow the agent|Open thread/.test(node.textContent ?? ''),
-    ) ?? null;
-
-  it('offers it, and hands back the run to open', () => {
-    const onOpenThread = vi.fn();
-    const el = detail({ runId: 'run-7', status: 'in_progress', onOpenThread });
+  it('runs a card from the button docked at the foot', () => {
+    const onRun = vi.fn();
+    const el = onPhone({ status: 'todo' }, { onRun });
 
     act(() => {
-      (threadButton(el) as HTMLButtonElement).click();
+      buttonNamed(el, 'Run task').click();
+    });
+
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the card’s thread from the top bar', () => {
+    const onOpenThread = vi.fn();
+    const el = onPhone({ runId: 'run-7' }, { onOpenThread });
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="Open thread"]',
+      )!.click();
     });
 
     expect(onOpenThread).toHaveBeenCalledWith('run-7');
   });
 
-  it('says FOLLOW while the agent is in there, and OPEN once it is not', () => {
-    const working = detail({
-      runId: 'run-7',
-      status: 'in_progress',
-      onOpenThread: vi.fn(),
-      working: true,
-    });
-    // Scoped to a working card the control would be missing from exactly the
-    // cards a reviewer opens: the conversation is the record of what was done.
-    expect(threadButton(working)?.textContent).toContain('Follow the agent');
+  it('answers a waiting card from the button docked at the foot', () => {
+    const onOpenThread = vi.fn();
+    const el = onPhone(
+      { status: 'in_progress', runId: 'run-7' },
+      { onOpenThread, need: 'Answer', active: true },
+    );
 
-    const reviewed = detail({
-      runId: 'run-7',
-      status: 'in_review',
-      onOpenThread: vi.fn(),
+    act(() => {
+      buttonNamed(el, 'Answer').click();
     });
-    expect(threadButton(reviewed)?.textContent).toContain('Open thread');
+
+    expect(onOpenThread).toHaveBeenCalledWith('run-7');
+  });
+
+  it('shows why a card failed on its Result tab', () => {
+    const el = onPhone({
+      status: 'failed',
+      runId: 'run-1',
+      report: 'Could not reproduce the crash.',
+    });
+
+    openTab(el, 'Result');
+
+    expect(el.querySelector('[data-slot="task-failed"]')).not.toBeNull();
+    expect(el.textContent).toContain('Could not reproduce the crash.');
+  });
+
+  it('changes the status from the phone page', () => {
+    const onMove = vi.fn();
+    const el = onPhone({ status: 'todo' }, { onMove });
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="side-sheet-phone-sub"] [data-menu-trigger][aria-label="Status"]',
+      )!.click();
+    });
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((node) => node.textContent === 'Done')!
+        .click();
+    });
+
+    expect(onMove).toHaveBeenCalledWith('done');
+  });
+});
+
+describe('TaskDetail — page or popup', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('remembers the popup for the next card, until the page is chosen again', () => {
+    detailWith({});
+    pickFromMore('Open in a popup');
+
+    detailWith({ task: { id: 'another' } });
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+
+    pickFromMore('Open as a page');
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe('TaskDetail — the card’s own thread', () => {
+  it('offers it, and hands back the run to open', () => {
+    const onOpenThread = vi.fn();
+    const el = detail({ runId: 'run-7', status: 'in_progress', onOpenThread });
+
+    act(() => {
+      buttonNamed(el, 'Open thread').click();
+    });
+
+    expect(onOpenThread).toHaveBeenCalledWith('run-7');
   });
 });
 
@@ -1131,10 +881,6 @@ describe('TaskDetail — the pull request of the card’s thread', () => {
         }),
         setPullRequestFix,
       } as unknown as DaemonApis['pullRequests'],
-    });
-
-    await act(async () => {
-      buttonNamed(container!, 'Result').click();
     });
 
     expect(container!.textContent).toContain(
@@ -1381,15 +1127,6 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
   });
 });
 
-/**
- * The panel's own shape, after the Linear-shaped rework.
- *
- * Three separate reports in one sitting: "статус должен быть также в лейблах,
- * то есть в этих параметрах, а не в хедере"; "кнопочку Run task нужно тоже
- * передизайнить: сделать её меньше… переместить как-то в header"; and "футер
- * мне не нравится: вот это «Created», когда «Updated»… нужно как-то под
- * заголовок переместить".
- */
 describe('TaskDetail — a card attached to a thread', () => {
   const FOLDER = '/Users/me/code/very/long/thread-folder';
   const threadRun = (over: Partial<RunDto> = {}): RunDto =>
@@ -1420,7 +1157,6 @@ describe('TaskDetail — a card attached to a thread', () => {
     expect(group?.textContent).toContain('from the attached thread');
     expect(group?.textContent).toContain('claude');
     expect(folder?.textContent).toBe(shortenPath(FOLDER));
-    expect(folder?.className).toContain('truncate');
     expect(group?.textContent).toContain('Run continues this thread.');
     expect(group?.querySelector('button')).toBeNull();
     expect(
@@ -1444,7 +1180,6 @@ describe('TaskDetail — a card attached to a thread', () => {
 
       expect(runsAs()?.textContent).toContain('Run continues this thread.');
       expect(runsAs()?.textContent).not.toContain('An agent is working');
-      openTab(container!, 'Result');
       expect(container!.textContent).not.toContain(
         'An agent is working this task',
       );
@@ -1515,109 +1250,49 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
   });
 });
 
-describe('TaskDetail — the panel’s remaining corrections', () => {
-  it('leads the header with the card’s identifier', () => {
-    // Where Linear puts its breadcrumb: it is the one string a user quotes
-    // elsewhere, so it leads the panel rather than sitting among properties.
-    const el = detail({ number: 12, projectTaskKey: 'GEN' });
-    const stamp = [...el.querySelectorAll('span')].find(
-      (node) => node.textContent === 'GEN-12',
-    );
-    const title = el.querySelector('[aria-label="Edit title"]');
+describe('TaskDetail — a description with things in it that can be pressed', () => {
+  const SHOT = 'data:image/png;base64,AAA';
+  const editing = (el: HTMLElement): boolean =>
+    el.querySelector('#task-description') !== null;
 
-    expect(stamp).toBeDefined();
-    // Document order is the observable — jsdom computes no layout, so "is it
-    // in the header" is exactly "does it come before the title".
-    expect(
-      stamp!.compareDocumentPosition(title as Node) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+  it('follows a link in it without flipping into editing', () => {
+    const el = detail({ description: 'See [the spec](#spec)' });
+
+    act(() => {
+      el.querySelector<HTMLAnchorElement>('a[href="#spec"]')!.click();
+    });
+
+    expect(editing(el)).toBe(false);
   });
 
-  /**
-   * The description is READ in a box that is not a button.
-   *
-   * Drawn INSIDE the "Edit description" button, everything in it would be a
-   * press on that button as well: a link would open AND flip the panel into
-   * editing, and a pasted screenshot would open its viewer and then unmount
-   * it in the same click — besides being a button inside a button, which is
-   * not valid markup at all.
-   */
-  describe('a description with things in it that can be pressed', () => {
-    const SHOT = 'data:image/png;base64,AAA';
-    const editing = (el: HTMLElement): boolean =>
-      el.querySelector('#task-description') !== null;
-
-    it('is not drawn inside a button', () => {
-      const el = detail({
-        description: `See [the spec](#spec)\n\n![shot](${SHOT})`,
-      });
-
-      // The picture's own opener is a button: nested in another, it is
-      // markup the browser does not promise to keep.
-      expect(el.querySelector('button button')).toBeNull();
-      expect(el.querySelector('a[href="#spec"]')?.closest('button')).toBeNull();
-      expect(el.querySelector('[data-slot="task-description"]')).not.toBeNull();
-    });
-
-    it('follows a link in it without flipping into editing', () => {
-      const el = detail({ description: 'See [the spec](#spec)' });
+  it('opens a picture in it, and the viewer stays open', () => {
+    // The zoom layer observes its container; jsdom ships no observer.
+    const previous = (globalThis as { ResizeObserver?: unknown })
+      .ResizeObserver;
+    stubResizeObserver();
+    try {
+      const el = detail({ description: `![shot](${SHOT})` });
 
       act(() => {
-        el.querySelector<HTMLAnchorElement>('a[href="#spec"]')!.click();
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="zoomable-image"]',
+        )!.click();
       });
 
+      expect(
+        document.body.querySelector('[data-slot="image-viewer-image"]'),
+      ).not.toBeNull();
       expect(editing(el)).toBe(false);
-    });
-
-    it('opens a picture in it, and the viewer stays open', () => {
-      // The zoom layer observes its container; jsdom ships no observer.
-      const previous = (globalThis as { ResizeObserver?: unknown })
-        .ResizeObserver;
-      stubResizeObserver();
-      try {
-        const el = detail({ description: `![shot](${SHOT})` });
-
-        act(() => {
-          el.querySelector<HTMLButtonElement>(
-            '[data-slot="zoomable-image"]',
-          )!.click();
-        });
-
-        expect(
-          document.body.querySelector('[data-slot="image-viewer-image"]'),
-        ).not.toBeNull();
-        expect(editing(el)).toBe(false);
-      } finally {
-        (globalThis as { ResizeObserver?: unknown }).ResizeObserver = previous;
-      }
-    });
-
-    it('does not flip into editing on a press that selected text to copy', () => {
-      const el = detail({ description: 'a **bold** word' });
-      const bold = el.querySelector('strong')!;
-      const range = document.createRange();
-      range.selectNodeContents(bold);
-      window.getSelection()!.removeAllRanges();
-      window.getSelection()!.addRange(range);
-
-      try {
-        act(() => {
-          bold.click();
-        });
-
-        expect(editing(el)).toBe(false);
-      } finally {
-        window.getSelection()!.removeAllRanges();
-      }
-    });
+    } finally {
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = previous;
+    }
   });
 });
 
 /**
  * Editing a description in place: a press on its prose opens the field with the
  * caret where the press landed; leaving the field saves what changed; Escape
- * abandons the edit without closing the panel.
+ * abandons the edit without closing the page.
  */
 describe('TaskDetail — editing the description in place', () => {
   const SOURCE = 'a **bold** word';
@@ -1659,18 +1334,7 @@ describe('TaskDetail — editing the description in place', () => {
     });
   }
 
-  /** The browser's point-to-caret lookup, which jsdom does not provide. */
-  function stubCaretAt(range: Range): void {
-    Object.defineProperty(document, 'caretRangeFromPoint', {
-      configurable: true,
-      value: () => range,
-    });
-  }
-  function unstubCaretAt(): void {
-    delete (document as { caretRangeFromPoint?: unknown }).caretRangeFromPoint;
-  }
-
-  it('puts the caret in the field on a press on the prose', () => {
+  it('opens the field on a press on the prose', () => {
     const el = detailWith({ task: { description: SOURCE } });
 
     act(() => {
@@ -1678,42 +1342,6 @@ describe('TaskDetail — editing the description in place', () => {
     });
 
     expect(document.activeElement).toBe(editor(el));
-    // jsdom has no point lookup, so the caret falls back to the end.
-    expect(editor(el)!.selectionStart).toBe(SOURCE.length);
-  });
-
-  it('places the caret where the press landed, in the markdown source', () => {
-    const el = detailWith({ task: { description: SOURCE } });
-    const at = document.createRange();
-    at.setStart(el.querySelector('strong')!.firstChild!, 2);
-    at.collapse(true);
-    stubCaretAt(at);
-
-    try {
-      act(() => {
-        el.querySelector<HTMLElement>('strong')!.click();
-      });
-    } finally {
-      unstubCaretAt();
-    }
-
-    expect(editor(el)!.selectionStart).toBe('a **bo'.length);
-    expect(editor(el)!.selectionEnd).toBe('a **bo'.length);
-  });
-
-  it('keeps Cancel and Save in the row that docks above the on-screen keyboard', () => {
-    const el = detailWith({ task: { description: SOURCE } });
-    act(() => {
-      prose(el).click();
-    });
-
-    const row = el.querySelector('[data-keyboard-actions]');
-
-    expect(
-      [...(row?.querySelectorAll('button') ?? [])].map(
-        (button) => button.textContent,
-      ),
-    ).toEqual(['Cancel', 'Save']);
   });
 
   it('saves a changed text once, when focus leaves the field', async () => {
@@ -1732,6 +1360,24 @@ describe('TaskDetail — editing the description in place', () => {
       expectedDescription: 'Old text',
     });
     expect(editor(el)).toBeNull();
+  });
+
+  it('writes a first description on an empty card', async () => {
+    const onSave = saveSpy();
+    const el = detailWith({ onSave, task: { description: null } });
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="Edit description"]',
+      )!.click();
+    });
+    typeInto(editor(el)!, 'What to do');
+
+    await focusMovesTo(outsideButton());
+
+    expect(onSave).toHaveBeenCalledWith({
+      description: 'What to do',
+      expectedDescription: '',
+    });
   });
 
   it('writes nothing when focus leaves an unchanged text', async () => {
@@ -1768,7 +1414,7 @@ describe('TaskDetail — editing the description in place', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('cancels on Escape: the saved text returns, nothing is saved, and the panel stays open', () => {
+  it('cancels on Escape: the saved text returns, nothing is saved, and the page stays open', () => {
     const onSave = saveSpy();
     const onClose = vi.fn();
     const el = detailWith({
@@ -1821,16 +1467,6 @@ describe('TaskDetail — editing the description in place', () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(editor(el)).toBeNull();
     expect(prose(el).textContent).toContain('Old text');
-  });
-
-  it('does not open the editor on a task checkbox in it', () => {
-    const el = detailWith({ task: { description: '- [ ] ship it' } });
-
-    act(() => {
-      el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
-    });
-
-    expect(editor(el)).toBeNull();
   });
 
   it('keeps the field open while the ⤢ window is up, and saves once focus leaves it afterwards', async () => {

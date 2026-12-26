@@ -16,7 +16,9 @@
 import * as runtime from '../runtime';
 import type {
   DeclineEpicPlanDto,
+  DueEpicChecksDto,
   EpicDto,
+  EpicOfThreadDto,
   StartEpicRunDto,
   TaskDto,
 } from '../models/index';
@@ -32,8 +34,16 @@ export interface EpicsApiDeclineEpicPlanRequest {
     declineEpicPlanDto: DeclineEpicPlanDto;
 }
 
+export interface EpicsApiListDueEpicChecksRequest {
+    projectId: string;
+}
+
 export interface EpicsApiReadEpicRequest {
     epicId: string;
+}
+
+export interface EpicsApiReadEpicOfThreadRequest {
+    runId: string;
 }
 
 export interface EpicsApiStartEpicRunRequest {
@@ -165,6 +175,54 @@ export class EpicsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async listDueEpicChecksRaw(requestParameters: EpicsApiListDueEpicChecksRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DueEpicChecksDto>> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling listDueEpicChecks().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['projectId'] != null) {
+            queryParameters['projectId'] = requestParameters['projectId'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/epics/due-checks`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listDueEpicChecks(requestParameters: EpicsApiListDueEpicChecksRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DueEpicChecksDto> {
+        const response = await this.listDueEpicChecksRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async readEpicRaw(requestParameters: EpicsApiReadEpicRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EpicDto>> {
         if (requestParameters['epicId'] == null) {
             throw new runtime.RequiredError(
@@ -204,6 +262,54 @@ export class EpicsApi extends runtime.BaseAPI {
      */
     async readEpic(requestParameters: EpicsApiReadEpicRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EpicDto> {
         const response = await this.readEpicRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readEpicOfThreadRaw(requestParameters: EpicsApiReadEpicOfThreadRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EpicOfThreadDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readEpicOfThread().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['runId'] != null) {
+            queryParameters['runId'] = requestParameters['runId'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/epics/of-thread`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readEpicOfThread(requestParameters: EpicsApiReadEpicOfThreadRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EpicOfThreadDto> {
+        const response = await this.readEpicOfThreadRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

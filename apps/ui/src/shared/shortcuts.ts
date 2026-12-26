@@ -6,10 +6,11 @@ export interface Chord {
   shift?: boolean;
 }
 
-export type ShortcutArea = 'threads' | 'window' | 'composer';
+export type ShortcutArea = 'threads' | 'tasks' | 'window' | 'composer';
 
 export const SHORTCUT_AREA_LABELS: Record<ShortcutArea, string> = {
   threads: 'Threads',
+  tasks: 'Tasks',
   window: 'Window and panels',
   composer: 'Message composer',
 };
@@ -23,6 +24,7 @@ export const SHORTCUT_IDS = [
   'next-waiting',
   'archive-thread',
   'rename-thread',
+  'new-task',
   'transcript-top',
   'transcript-bottom',
   'find-in-thread',
@@ -159,6 +161,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
       { code: 'KeyF', meta: true, shift: true },
       { code: 'KeyF', ctrl: true, shift: true },
     ],
+  },
+  {
+    id: 'new-task',
+    area: 'tasks',
+    label: 'New task on the board',
+    chords: [{ code: 'KeyC' }],
   },
   {
     id: 'toggle-sidebar',

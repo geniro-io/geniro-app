@@ -106,6 +106,7 @@ import { attentionCount } from './scheduled/schedule-model';
 import type { ScheduledRequest } from './scheduled/Scheduled';
 import { useSchedules } from './scheduled/use-schedules';
 import { answerLineFlush } from './stats/line-flush';
+import { EpicAskContext } from './tasks/epic-thread-ask';
 import type { BoardRequest } from './tasks/Tasks';
 import { announceTeamsChanged } from './teams/team-write-signals';
 import { TerminalPanel } from './terminal/terminal-panel';
@@ -1302,6 +1303,17 @@ export function App(): React.JSX.Element {
     },
     [],
   );
+  const epicAskHost = useMemo(
+    () => ({
+      apis,
+      client: clientRef.current,
+      onOpenEpic: (projectId: string, epicId: string) => {
+        inbox.opening.set(null);
+        openTaskFromTitleBar(projectId, epicId);
+      },
+    }),
+    [apis, inbox, openTaskFromTitleBar],
+  );
   const openChatSearch = useLatestCallback((): void => {
     if (handle === null) {
       return;
@@ -1475,10 +1487,6 @@ export function App(): React.JSX.Element {
     cliAttention.updatesAvailable,
     cliAttention.signInsNeeded,
   ]);
-  const waitingByRun = useMemo(
-    () => new Map(waiting.map((reading) => [reading.runId, reading.state])),
-    [waiting],
-  );
 
   /**
    * Keep the address bar naming the open view/thread. `history.replaceState`
@@ -1651,7 +1659,7 @@ export function App(): React.JSX.Element {
     return onboarding;
   }
 
-  const shell = (
+  const screens = (
     <CapabilitiesContext.Provider value={capabilities}>
       <PracticeSampleContext.Provider value={practice.sampleItems}>
         <PracticeProjectPresetContext.Provider value={practice.projectPreset}>
@@ -2039,12 +2047,7 @@ export function App(): React.JSX.Element {
                                         handle={handle}
                                         client={clientRef.current}
                                         active={view === 'tasks'}
-                                        waitingByRun={waitingByRun}
-                                        projectQueues={
-                                          narrowViewport
-                                            ? undefined
-                                            : agentSlots.queues
-                                        }
+                                        inbox={inbox}
                                         // Both writes, in this order: the request is what `Chats`
                                         // acts on, and switching first would show the previous
                                         // thread for a frame.
@@ -2368,6 +2371,11 @@ export function App(): React.JSX.Element {
         </PracticeProjectPresetContext.Provider>
       </PracticeSampleContext.Provider>
     </CapabilitiesContext.Provider>
+  );
+  const shell = (
+    <EpicAskContext.Provider value={epicAskHost}>
+      {screens}
+    </EpicAskContext.Provider>
   );
   return (
     <ReconnectContext.Provider value={clientRef.current}>

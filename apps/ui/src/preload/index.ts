@@ -405,6 +405,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.startTaskRun, press) as ReturnType<
       GeniroApi['startTaskRun']
     >,
+  startEpicRun: (press) =>
+    ipcRenderer.invoke(IPC.startEpicRun, press) as ReturnType<
+      GeniroApi['startEpicRun']
+    >,
   getTaskStartPlace: (taskId) =>
     ipcRenderer.invoke(IPC.getTaskStartPlace, taskId) as ReturnType<
       GeniroApi['getTaskStartPlace']

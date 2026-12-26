@@ -41,6 +41,7 @@ import {
   useCardLayout,
 } from '../components/transcript-card';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { EpicThreadAsk } from '../tasks/epic-thread-ask';
 import { decisionTextOf, outcomeOutdatedOf } from './board-attention';
 import {
   type InboxAction,
@@ -280,6 +281,13 @@ export function InboxThreadCard({
               reply={reply}
               memoryKey={`attention:${cardKey}:summary`}
             />
+            {kind === 'decision' ? (
+              <EpicThreadAsk
+                runId={runId}
+                flag={card.run.flag}
+                fallback={null}
+              />
+            ) : null}
             {pages === null ? null : (
               <InboxCardPages
                 runId={runId}

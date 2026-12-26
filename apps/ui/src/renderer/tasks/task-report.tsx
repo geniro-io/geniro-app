@@ -125,7 +125,7 @@ export function TaskReport({
               </time>
             )
           }>
-          <div className="rounded-card bg-card px-[14px] py-[12px] text-[13px]">
+          <div className="rounded-card bg-card ring-1 ring-border/60 px-[14px] py-[12px] text-[13px]">
             <MarkdownContent content={report} />
           </div>
         </PanelSection>

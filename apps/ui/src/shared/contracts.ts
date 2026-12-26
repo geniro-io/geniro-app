@@ -3139,6 +3139,11 @@ export interface GeniroApi {
     /** The presser was shown what {@link getTaskStartPlace} warns of and starts it anyway. */
     confirmed?: boolean;
   }): Promise<TaskRunStartResult>;
+  /** Plan an epic, or check it as a whole. */
+  startEpicRun(press: {
+    epicId: string;
+    kind: 'plan' | 'check';
+  }): Promise<TaskRunStartResult>;
   /** Where a Run press would start the card now, and whether its checkout is free. */
   getTaskStartPlace(taskId: string): Promise<TaskStartPlaceResult>;
   /**
@@ -3575,6 +3580,7 @@ export const IPC = {
   lineMeasurementsFlushed: 'geniro:lineMeasurementsFlushed',
   editsSaved: 'geniro:editsSaved',
   startTaskRun: 'geniro:startTaskRun',
+  startEpicRun: 'geniro:startEpicRun',
   getTaskStartPlace: 'geniro:getTaskStartPlace',
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',

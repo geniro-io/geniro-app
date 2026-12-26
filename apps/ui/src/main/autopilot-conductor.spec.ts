@@ -34,6 +34,8 @@ interface QueueBody {
    * this many — what the real queue does with a card it holds in `blocked`.
    */
   freeSlots?: number;
+  /** Epics whose whole-epic check is due. */
+  checks?: string[];
 }
 
 /** The folder the stand-in daemon resolves a card to unless a test says. */
@@ -96,6 +98,23 @@ function daemon(queues: Record<string, QueueBody>) {
           ok: true,
           status: 200,
           json: async () => ({ id: cardId, status: card }),
+        } as Response;
+      }
+      if (path === '/v1/epics/due-checks') {
+        const projectId = new URL(String(url)).searchParams.get('projectId');
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            epicIds: queues[projectId ?? '']?.checks ?? [],
+          }),
+        } as Response;
+      }
+      if (path.endsWith('/workplace')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ place: 'worktree', folder: QUEUE_FOLDER }),
         } as Response;
       }
       const id = /\/v1\/projects\/([^/]+)\/queue/.exec(path)?.[1] ?? '';
@@ -179,6 +198,26 @@ describe('AutopilotConductor', () => {
     expect(starts.map((start) => start.path)).toEqual([
       '/v1/tasks/t1/runs',
       '/v1/tasks/t2/runs',
+    ]);
+  });
+
+  it('starts the check of an epic the daemon says is due, as the autopilot', async () => {
+    const { fetchMock, starts } = daemon({
+      p1: { projectId: 'p1', eligible: [], checks: ['e1'] },
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new AutopilotConductor(deps()).tick();
+
+    expect(starts).toEqual([
+      {
+        path: '/v1/epics/e1/runs',
+        body: expect.objectContaining({
+          kind: 'check',
+          startedBy: 'autopilot',
+          startSha: START_SHA,
+        }),
+      },
     ]);
   });
 
@@ -959,7 +998,9 @@ describe('AutopilotConductor', () => {
     conductor.nudge();
     await vi.advanceTimersByTimeAsync(1_100);
 
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/queue')),
+    ).toHaveLength(1);
     conductor.stop();
   });
 

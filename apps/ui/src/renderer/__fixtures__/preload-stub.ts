@@ -446,6 +446,10 @@ export function createPreloadStub(
       note('startTaskRun');
       return Promise.resolve({ ok: true });
     },
+    startEpicRun: (): Promise<TaskRunStartResult> => {
+      note('startEpicRun');
+      return Promise.resolve({ ok: true });
+    },
     getTaskStartPlace: (): Promise<TaskStartPlaceResult> => {
       note('getTaskStartPlace');
       return Promise.resolve({

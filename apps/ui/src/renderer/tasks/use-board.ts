@@ -1,5 +1,5 @@
 import { FolderGit2 } from 'lucide-react';
-import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 
 import {
   type ActiveTask,
@@ -20,7 +20,6 @@ import type { DaemonApis } from '../daemon-api';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useAutopilotLimitLapse } from '../projects/use-autopilot-limit-lapse';
-import { useProjectQueues } from '../projects/use-project-queues';
 import { failureCause } from '../strip-failure';
 import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
@@ -38,7 +37,8 @@ const NOTHING_STAGED: NewTaskAttachments = {
   uploads: [],
 };
 
-const NO_PROJECT_IDS: readonly string[] = [];
+/** The project the board was last left on, so it opens there again. */
+const LAST_PROJECT_KEY = 'geniro:board:project';
 
 /** Bind files on this machine to a card; every answer is the whole card. */
 function bindPaths(
@@ -186,12 +186,19 @@ interface EditInFlight {
  * looked up among `cards` and the blockers those already carry.
  */
 function editedFields(
-  { blockedBy, ...dto }: UpdateTaskDto,
+  { blockedBy, parentId, ...dto }: UpdateTaskDto,
   cards: readonly TaskDto[],
 ): Partial<TaskDto> {
   const fields: Partial<TaskDto> = Object.fromEntries(
     Object.entries(dto).filter(([, value]) => value !== undefined),
   );
+  if (parentId !== undefined) {
+    const epic = cards.find((card) => card.id === parentId);
+    fields.parent =
+      epic === undefined
+        ? null
+        : { id: epic.id, number: epic.number, title: epic.title };
+  }
   if (blockedBy === undefined) {
     return fields;
   }
@@ -300,7 +307,7 @@ export interface BoardApi {
   errorTaskId: string | null;
   /** `error` is a conflict the card's open description editor shows itself. */
   errorIsConflict: boolean;
-  selectProject: (projectId: string | null) => void;
+  selectProject: (projectId: string) => void;
   /** Rejects when the daemon refused it: the form that asked shows why and keeps its text. */
   createProject: (dto: CreateProjectDto) => Promise<ProjectDto>;
   /**
@@ -424,7 +431,6 @@ export interface BoardApi {
 export function useBoard(
   apis: DaemonApis | null,
   client: DaemonClient | null,
-  sharedQueues?: ReadonlyMap<string, ProjectQueueDto>,
 ): BoardApi {
   const [heldQueue, setHeldQueue] = useState<{
     projectId: string;
@@ -480,7 +486,8 @@ export function useBoard(
     },
     [],
   );
-  const selectProject = useLatestCallback((projectId: string | null) => {
+  const selectProject = useLatestCallback((projectId: string) => {
+    localStorage.setItem(LAST_PROJECT_KEY, projectId);
     setSelectedProjectId(projectId);
     setFailure((current) => (current?.projectId === null ? null : current));
   }, []);
@@ -522,28 +529,6 @@ export function useBoard(
 
   useAutopilotLimitLapse(projects, refreshProjects);
 
-  // Sorted, so a re-ordered project list reads nothing again.
-  const everyProjectIds = useMemo(
-    () => projects.map((row) => row.id).sort(),
-    [projects],
-  );
-  const ownQueues = useProjectQueues(
-    apis,
-    client,
-    selectedProjectId === null && sharedQueues === undefined
-      ? everyProjectIds
-      : NO_PROJECT_IDS,
-  );
-  const projectQueues = sharedQueues ?? ownQueues;
-  const everyProjectBlocked = useMemo(
-    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.blocked ?? []),
-    [everyProjectIds, projectQueues],
-  );
-  const everyProjectWorking = useMemo(
-    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.working ?? []),
-    [everyProjectIds, projectQueues],
-  );
-
   useEffect(() => {
     if (!client) {
       return;
@@ -579,13 +564,17 @@ export function useBoard(
         setProjectsError(null);
         // A selection pointing at a project that is no longer here has to GO:
         // the Projects page can delete the project this board is showing, and the
-        // screen is latch-mounted so it never remounts to notice. Null is the
-        // every-project board, which is also where the board opens.
-        setSelectedProjectId((current) =>
-          current !== null && !rows.some((row) => row.id === current)
-            ? null
-            : current,
-        );
+        // screen is latch-mounted so it never remounts to notice.
+        setSelectedProjectId((current) => {
+          const standing = (id: string | null): boolean =>
+            rows.some((row) => row.id === id);
+          const last = localStorage.getItem(LAST_PROJECT_KEY);
+          return standing(current)
+            ? current
+            : standing(last)
+              ? last
+              : (rows[0]?.id ?? null);
+        });
       })
       .catch((err: unknown) => {
         if (cancelled) {
@@ -608,7 +597,7 @@ export function useBoard(
   // answers. Another board, or a new connection, starts a read of its own at
   // once and lets the old one go.
   useEffect(() => {
-    if (!apis) {
+    if (!apis || selectedProjectId === null) {
       setHeldCards(null);
       setHeldQueue(null);
       setTasksFailure(null);
@@ -625,8 +614,7 @@ export function useBoard(
     const readCards = async (): Promise<void> => {
       try {
         const rows = await apis.tasks.reconcileTasks({
-          reconcileTasksDto:
-            selectedProjectId === null ? {} : { projectId: selectedProjectId },
+          reconcileTasksDto: { projectId: selectedProjectId },
         });
         if (!current) {
           return;
@@ -663,9 +651,6 @@ export function useBoard(
     // line of it. A failed read keeps the last one, or every working card
     // would read as free until the next.
     const readQueue = async (): Promise<void> => {
-      if (selectedProjectId === null) {
-        return;
-      }
       const read = await apis.projects
         .readProjectQueue({ projectId: selectedProjectId })
         .catch(() => null);
@@ -1421,18 +1406,13 @@ export function useBoard(
         : null,
     selectedProjectId,
     tasks,
-    activeTasks:
-      selectedProjectId === null
-        ? everyProjectWorking
-        : (queue?.working ?? NO_WORKING),
-    blocked:
-      selectedProjectId === null
-        ? everyProjectBlocked
-        : (queue?.blocked ?? NO_BLOCKED),
+    activeTasks: queue?.working ?? NO_WORKING,
+    blocked: queue?.blocked ?? NO_BLOCKED,
     loading:
       reading ||
       (apis !== null &&
         !answered &&
+        (selectedProjectId !== null || !projectsLoaded) &&
         tasksFailure?.projectId !== selectedProjectId),
     error: shownFailure?.message ?? null,
     errorDetail: shownFailure?.detail ?? null,

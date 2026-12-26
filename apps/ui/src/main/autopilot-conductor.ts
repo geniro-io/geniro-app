@@ -11,6 +11,7 @@ import {
   type RunStartDeps,
   type RunTask,
   sentenceOf,
+  startDueEpicChecks,
   startRunIn,
   startRunOn,
   workPlaceOf,
@@ -233,6 +234,13 @@ export class AutopilotConductor {
     // running alone rather than being answered by a batch that half-failed.
     for (const task of queue.eligible) {
       await this.startOne(handle, task);
+    }
+    for (const epicId of await startDueEpicChecks(
+      this.deps,
+      handle,
+      project.id,
+    )) {
+      this.deps.log(`autopilot started the check of epic ${epicId}`);
     }
   }
 

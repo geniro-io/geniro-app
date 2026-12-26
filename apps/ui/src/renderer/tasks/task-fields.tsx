@@ -24,7 +24,6 @@ import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { HoverPopover } from '../components/hover-popover';
 import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
-import { Chip } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
@@ -42,7 +41,7 @@ import {
   PRIORITY_ORDER,
   priorityMeta,
 } from './task-priority';
-import { TASK_STATUS_META, taskStatusMeta } from './task-status';
+import { isClosed, TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
   AGENT_APPROVAL_TEXT,
   runConfigSource,
@@ -108,7 +107,7 @@ export function PropertyRow({
   children: React.ReactNode;
 }): React.JSX.Element {
   const stacked = align === 'top';
-  const rowHeight = dense ? 'min-h-[32px]' : 'min-h-[34px]';
+  const rowHeight = dense ? 'min-h-[32px]' : 'min-h-[40px]';
   return (
     <div
       className={cn(
@@ -160,7 +159,7 @@ export function PropertyGroup({
           )}
         </div>
       )}
-      <div className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px]">
+      <div className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px] ring-1 ring-border/60">
         {children}
       </div>
     </section>
@@ -368,6 +367,36 @@ function PriorityTrigger({
   );
 }
 
+export function PriorityPicker({
+  value,
+  onChange,
+}: {
+  value: TaskDto['priority'];
+  onChange: (priority: TaskDto['priority']) => void;
+}): React.JSX.Element {
+  return (
+    <Select
+      aria-label="Priority"
+      variant="ghost"
+      value={value}
+      triggerLabel={<PriorityTrigger value={value} />}
+      groups={[
+        {
+          items: PRIORITY_ORDER.map((item) => {
+            const meta = PRIORITY_META[item];
+            return {
+              value: item,
+              label: meta.label,
+              icon: <meta.icon className={cn('size-4', meta.className)} />,
+            };
+          }),
+        },
+      ]}
+      onValueChange={(next) => onChange(next as TaskDto['priority'])}
+    />
+  );
+}
+
 /**
  * The card's status as a picker. The panel draws it in its head, where the
  * status reads first; `onChange` is absent where the board cannot move the card.
@@ -428,7 +457,10 @@ export function TaskBasicRows({
   value,
   onChange,
   knownLabels = [],
+  withDue = true,
 }: {
+  /** Off while the card has no due date and nobody asked for one. */
+  withDue?: boolean;
   value: TaskFieldsValue;
   onChange: (patch: TaskFieldsPatch) => void;
   /**
@@ -440,40 +472,6 @@ export function TaskBasicRows({
 }): React.JSX.Element {
   return (
     <>
-      <PropertyRow name="Priority">
-        <Select
-          aria-label="Priority"
-          variant="ghost"
-          value={value.priority}
-          triggerLabel={<PriorityTrigger value={value.priority} />}
-          groups={[
-            {
-              items: PRIORITY_ORDER.map((item) => {
-                const meta = PRIORITY_META[item];
-                return {
-                  value: item,
-                  label: meta.label,
-                  icon: <meta.icon className={cn('size-4', meta.className)} />,
-                };
-              }),
-            },
-          ]}
-          onValueChange={(next) => {
-            onChange({ priority: next as TaskDto['priority'] });
-          }}
-        />
-      </PropertyRow>
-
-      <PropertyRow name="Due">
-        <DueDatePicker
-          value={value.dueDate}
-          finished={value.status === TaskStatus.Done}
-          onCommit={(dueDate) => {
-            onChange({ dueDate });
-          }}
-        />
-      </PropertyRow>
-
       <PropertyRow name="Labels" wrap>
         <LabelEditor
           labels={value.labels}
@@ -483,6 +481,27 @@ export function TaskBasicRows({
           }}
         />
       </PropertyRow>
+
+      <PropertyRow name="Priority">
+        <PriorityPicker
+          value={value.priority}
+          onChange={(priority) => {
+            onChange({ priority });
+          }}
+        />
+      </PropertyRow>
+
+      {withDue ? (
+        <PropertyRow name="Due">
+          <DueDatePicker
+            value={value.dueDate}
+            finished={isClosed(value.status)}
+            onCommit={(dueDate) => {
+              onChange({ dueDate });
+            }}
+          />
+        </PropertyRow>
+      ) : null}
     </>
   );
 }
@@ -553,6 +572,12 @@ export function TaskRunConfigRows({
   // Every CLI-bound field of a card goes when who works it changes: a model,
   // an effort, an approval and a config directory belong to the CLI that
   // offered them, and two of them are rows the screen would not even draw.
+  const approvalText =
+    choice !== null || effectiveTarget === null
+      ? null
+      : savedAgentIdOf(effectiveTarget) === null
+        ? TEAM_APPROVAL_TEXT
+        : AGENT_APPROVAL_TEXT;
   const retarget = (target: string | null): void => {
     onChange({
       ...targetPatch(target),
@@ -605,13 +630,13 @@ export function TaskRunConfigRows({
         ) : null}
       </PropertyRow>
 
-      {choice === null && effectiveTarget !== null ? (
+      {approvalText !== null ? (
         <PropertyRow name="Approval">
-          <Chip>
-            {savedAgentIdOf(effectiveTarget) === null
-              ? TEAM_APPROVAL_TEXT
-              : AGENT_APPROVAL_TEXT}
-          </Chip>
+          <span
+            className="min-w-0 truncate px-2"
+            title={approvalText}>
+            {approvalText}
+          </span>
         </PropertyRow>
       ) : null}
       {choice === null ? null : (

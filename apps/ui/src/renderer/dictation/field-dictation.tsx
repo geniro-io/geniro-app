@@ -280,7 +280,7 @@ export function DictatedField({
     ) : (
       <DictationInsertButton
         phase={phase}
-        className="size-[28px] rounded-[8px]"
+        className="size-[28px] rounded-[8px] max-sm:size-[28px] max-sm:rounded-[8px]"
       />
     );
   return (

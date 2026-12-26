@@ -8,6 +8,11 @@ import { FieldWriter } from './field-writer';
 import { LiveDraft } from './live-draft';
 import { type HeardLive, LiveWords, wordsOf } from './live-words';
 import {
+  type NamesAround,
+  type ReadNamesAround,
+  wordsToHear,
+} from './names-around';
+import {
   DICTATION_SAMPLE_RATE,
   type Recorder,
   type RecorderFailure,
@@ -26,6 +31,9 @@ const HEAR_FROM_SECONDS = 1;
 /** A Mac that takes this long twice in a row for the open words alone is too slow: the text comes when the recording ends. */
 export const HEAR_TOO_SLOW_MS = 3_000;
 
+/** Silence this long after speech sends the message, for a user who asked for that. */
+export const SEND_AFTER_SECONDS = 3;
+
 /** This long after the last text landed in the field, a press to send is taken for one more press to finish. */
 export const LANDED_MS = 1_000;
 
@@ -35,6 +43,7 @@ export interface DictationPlace {
   key: string;
   /** Changes the draft while its field is not on screen; false when the draft is gone. */
   rewrite: (change: (text: string) => string) => boolean;
+  names?: ReadNamesAround | null;
 }
 
 export interface DictationField {
@@ -43,6 +52,8 @@ export interface DictationField {
   field: () => HTMLTextAreaElement | null;
   /** The open thread's own field, which the shortcut falls back to. */
   thread: boolean;
+  /** Does what Enter does there; absent where nothing is ever sent by itself. */
+  send?: () => void;
 }
 
 export type DictationPhase = 'asking' | 'recording' | 'transcribing';
@@ -51,8 +62,16 @@ export type DictationNotice =
   RecorderFailure | 'no-speech' | 'failed' | 'lost' | 'full' | 'missed';
 
 export interface DictationState {
-  /** `textAtEnd`: the words stopped coming while the recording goes on. */
-  active: { key: string; phase: DictationPhase; textAtEnd?: true } | null;
+  /**
+   * `textAtEnd`: the words stopped coming while the recording goes on.
+   * `sends`: as things stand, a pause sends the message.
+   */
+  active: {
+    key: string;
+    phase: DictationPhase;
+    textAtEnd?: true;
+    sends?: boolean;
+  } | null;
   notices: Readonly<Record<string, DictationNotice>>;
   /** The draft whose last text landed less than {@link LANDED_MS} ago: nothing sends it yet. */
   landed: string | null;
@@ -70,21 +89,30 @@ export interface DictationProgress extends SpeechProgress {
   of: number;
 }
 
+/** How a recording is to be heard. */
+export type Hearing = Pick<VoiceInputSettings, 'language' | 'words'>;
+
 export interface DictationDeps {
   startRecorder: StartRecorder;
   /** The words, empty when nobody spoke; `missed` when some speech got none. */
   transcribe: (
     pcm: Int16Array,
-    settings: VoiceInputSettings,
+    how: Hearing,
     cancelled: AbortSignal,
     onProgress: (progress: SpeechProgress) => void,
   ) => Promise<{ text: string; missed: boolean }>;
-  /** The words so far, and how many samples the next hearing leaves out. */
+  /** The words so far, how many samples the next hearing leaves out, and where the last speech in these ended. */
   hear: (
     pcm: Int16Array,
-    settings: VoiceInputSettings,
+    how: Hearing,
     cancelled: AbortSignal,
-  ) => Promise<HeardLive & { settledSamples: number; missed: boolean }>;
+  ) => Promise<
+    HeardLive & {
+      settledSamples: number;
+      spokenSamples: number | null;
+      missed: boolean;
+    }
+  >;
   prepare: () => Promise<void>;
   askAccess: () => Promise<MicrophoneAccess>;
   settings: () => VoiceInputSettings;
@@ -102,7 +130,7 @@ interface Written {
   closed: number;
 }
 
-interface Hearing {
+interface LiveHearing {
   /** Not before this, on `performance.now()`'s clock. */
   next: number;
   slow: number;
@@ -117,6 +145,8 @@ interface Heard {
   settled: string[];
   /** Some of that speech got no words. */
   missed: boolean;
+  /** The sample the last speech ended at; null while nobody has spoken. */
+  spokenUntil: number | null;
   words: LiveWords;
 }
 
@@ -125,16 +155,20 @@ interface Run {
   controller: AbortController;
   recorder: Recorder | null;
   /** Null when speech is not heard while it goes on: the text comes at the end. */
-  hearing: Hearing | null;
+  hearing: LiveHearing | null;
   heard: Heard;
   written: Written | null;
+  around: NamesAround;
   retried: boolean;
+  /** A pause ended it, so its message goes out once the text is whole. */
+  sends: boolean;
 }
 
 interface KeptRecording {
   place: DictationPlace;
   heard: Heard;
   written: Written | null;
+  around: NamesAround;
   /** What no hearing settled. */
   pcm: Int16Array;
   after: 'lost' | 'full' | null;
@@ -144,6 +178,9 @@ const SILENT: DictationMeter = {
   levels: Array.from({ length: LEVEL_BARS }, () => 0),
   seconds: 0,
 };
+
+const isTypedIn = (element: Element): boolean =>
+  element.matches('input, textarea, [contenteditable="true"]');
 
 /** The control beside the field that the user has tabbed to. */
 function tabbedBeside(target: DictationField | null): HTMLElement | null {
@@ -277,6 +314,9 @@ export class Dictation {
     if (pressedAt !== null && at - pressedAt >= HOLD_MS) {
       this.finish();
     }
+    if (this.run !== null) {
+      this.showWhetherItSends(this.run);
+    }
   }
 
   async start(place: DictationPlace): Promise<void> {
@@ -288,9 +328,17 @@ export class Dictation {
       controller: new AbortController(),
       recorder: null,
       hearing: null,
-      heard: { from: 0, settled: [], missed: false, words: new LiveWords() },
+      heard: {
+        from: 0,
+        settled: [],
+        missed: false,
+        spokenUntil: null,
+        words: new LiveWords(),
+      },
       written: null,
+      around: {},
       retried: false,
+      sends: false,
     };
     this.run = run;
     this.meter.set(SILENT);
@@ -303,6 +351,7 @@ export class Dictation {
         return;
       }
       this.deps.prepare().catch(() => undefined);
+      void this.readNames(run);
       const recorder = await this.deps.startRecorder(
         this.deps.settings().microphoneId,
         {
@@ -327,6 +376,7 @@ export class Dictation {
       }
       run.hearing = { next: 0, slow: 0, running: null };
       this.show(run, 'recording', null);
+      this.showWhetherItSends(run);
     } catch (err) {
       this.end(
         run,
@@ -339,7 +389,11 @@ export class Dictation {
   finish(after: KeptRecording['after'] = null): void {
     const { run } = this;
     this.pressedAt = null;
-    if (run === null || this.state.get().active?.phase === 'transcribing') {
+    if (run === null) {
+      return;
+    }
+    run.sends = false;
+    if (this.state.get().active?.phase === 'transcribing') {
       return;
     }
     if (run.recorder === null) {
@@ -381,7 +435,9 @@ export class Dictation {
       hearing: null,
       heard: kept.heard,
       written: kept.written,
+      around: kept.around,
       retried: true,
+      sends: false,
     };
     this.run = run;
     this.show(run, 'transcribing', null);
@@ -433,7 +489,7 @@ export class Dictation {
           ? last
           : await this.deps.transcribe(
               pcm,
-              this.deps.settings(),
+              this.howToHear(run),
               run.controller.signal,
               ({ step, seconds }) => {
                 if (this.run === run) {
@@ -443,8 +499,8 @@ export class Dictation {
             );
     } catch {
       if (this.run === run) {
-        const { heard, written } = run;
-        this.kept.set(place.key, { place, heard, written, pcm, after });
+        const { heard, written, around } = run;
+        this.kept.set(place.key, { place, heard, written, around, pcm, after });
         this.end(run, 'failed');
         if (this.shownAt(place) === null) {
           this.deps.onUnseenFailure(place.key);
@@ -462,11 +518,93 @@ export class Dictation {
       this.end(run, after === 'lost' ? 'no-microphone' : 'no-speech');
       return;
     }
-    const written = this.writeLast(run, spoken);
     const missed = run.heard.missed || last.missed ? 'missed' : null;
+    // Words past the pause mean the user was talking again as it ended.
+    const send =
+      run.sends && missed === null && last.text === ''
+        ? this.senderOf(run)
+        : null;
+    const written = this.writeLast(run, spoken);
     this.end(run, written ? (missed ?? after) : null);
     if (!written) {
       this.deps.onHomeless(spoken);
+    } else if (send !== null) {
+      this.land(null);
+      send();
+    }
+  }
+
+  private howToHear({ around }: Run): Hearing {
+    const { language, words, projectWords } = this.deps.settings();
+    return {
+      language,
+      words: wordsToHear(words, projectWords ? around : {}),
+    };
+  }
+
+  private async readNames(run: Run): Promise<void> {
+    if (!this.deps.settings().projectWords) {
+      return;
+    }
+    try {
+      run.around = (await run.place.names?.()) ?? {};
+    } catch {
+      // The names only help the spelling: without them the recording is heard as it is.
+    }
+  }
+
+  /**
+   * Does what Enter does in the field of this recording, or null when its
+   * message is the user's to send: they did not ask for it, hold the key, wrote
+   * something themselves, or are somewhere else.
+   */
+  private senderOf(run: Run): (() => void) | null {
+    if (!this.deps.settings().sendAfterPause || this.pressedAt !== null) {
+      return null;
+    }
+    const target = this.shownAt(run.place);
+    const field = target?.field() ?? null;
+    if (target?.send === undefined || field === null || field.disabled) {
+      return null;
+    }
+    this.follow(run);
+    const focused = document.activeElement;
+    const isElsewhere =
+      focused !== null &&
+      focused !== document.body &&
+      focused !== field &&
+      (isTypedIn(focused) || target.root()?.contains(focused) !== true);
+    return isElsewhere || run.written?.draft.untouched !== true
+      ? null
+      : target.send;
+  }
+
+  /** Says on screen whether a pause will send, which it can only while speech is heard as it goes on. */
+  private showWhetherItSends(run: Run): void {
+    if (this.state.get().active?.phase !== 'recording') {
+      return;
+    }
+    const sends =
+      run.hearing !== null && !run.heard.missed && this.senderOf(run) !== null;
+    this.state.set((state) =>
+      state.active === null || (state.active.sends ?? false) === sends
+        ? state
+        : { ...state, active: { ...state.active, sends } },
+    );
+  }
+
+  /** Ends the recording once the user has spoken and then kept silent up to its `heardUntil`-th sample. */
+  private endAtPause(run: Run, heardUntil: number): void {
+    const { spokenUntil, missed, settled } = run.heard;
+    if (
+      spokenUntil !== null &&
+      heardUntil - spokenUntil >= SEND_AFTER_SECONDS * DICTATION_SAMPLE_RATE &&
+      settled.some((text) => text !== '') &&
+      !missed &&
+      this.senderOf(run) !== null
+    ) {
+      this.finish();
+      run.sends = true;
     }
   }
 
@@ -483,6 +621,7 @@ export class Dictation {
       return;
     }
     this.follow(run);
+    this.showWhetherItSends(run);
     const { hearing } = run;
     if (
       hearing !== null &&
@@ -495,20 +634,25 @@ export class Dictation {
   }
 
   /** Hears the speech since the last pause once more, and writes what it is now. One at a time: a slow Mac hears less often. */
-  private async hear(run: Run, hearing: Hearing): Promise<void> {
+  private async hear(run: Run, hearing: LiveHearing): Promise<void> {
     const running = new AbortController();
     const startedAt = performance.now();
     hearing.running = running;
     try {
+      const pcm = run.recorder!.heardSince(run.heard.from);
       const heard = await this.deps.hear(
-        run.recorder!.heardSince(run.heard.from),
-        this.deps.settings(),
+        pcm,
+        this.howToHear(run),
         running.signal,
       );
       if (running.signal.aborted || this.run !== run) {
         return;
       }
       const now = performance.now();
+      const heardUntil = run.heard.from + pcm.length;
+      if (heard.spokenSamples !== null) {
+        run.heard.spokenUntil = run.heard.from + heard.spokenSamples;
+      }
       run.heard.from += heard.settledSamples;
       run.heard.settled.push(heard.settled);
       run.heard.missed ||= heard.missed;
@@ -523,6 +667,7 @@ export class Dictation {
         this.stopHearing(run);
       }
       this.writePartial(run);
+      this.endAtPause(run, heardUntil);
     } catch {
       if (running.signal.aborted) {
         run.hearing = null;

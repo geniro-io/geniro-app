@@ -106,6 +106,7 @@ const toMs = (sample: number): number => (sample * 1_000) / SPEECH_SAMPLE_RATE;
 
 interface HearingOptions {
   language?: string;
+  vocabulary?: string[];
 }
 type Hearing = (
   samples: Float32Array,
@@ -149,6 +150,9 @@ const whisperOn =
     };
   };
 
+/** One token to a letter, so a spec can see where the prompt is full. */
+const model = { tokenize: (text: string) => [...text] };
+
 const transcriberOn = (
   hearing: Hearing,
   finder: unknown = detector,
@@ -157,7 +161,7 @@ const transcriberOn = (
     '/models/whisper',
     {},
     finder,
-    {},
+    model,
     { run: hearing },
   ]) as Transcriber;
 const bytesOf = (pcm: Int16Array): Uint8Array =>
@@ -605,4 +609,63 @@ describe('speech that goes on without a pause past what is heard at a time', () 
       told.findLastIndex(({ step }) => step === 'reading') + 1,
     );
   });
+});
+
+describe('the words the model is told to spell', () => {
+  const { pcm, sentences, spoken } = recordingOf([['ru', 4, 0]]);
+  const honest = whisperOn(spoken);
+
+  it('are the first of the given ones that fit its prompt, a sentence still', async () => {
+    const hearing = vi.fn(honest);
+    const words = Array.from({ length: 40 }, (_, i) => `word-${i}`.padEnd(20));
+    await transcriberOn(hearing).transcribe(bytesOf(pcm), null, words, never);
+    const given = hearing.mock.calls[0]![1]!.vocabulary!;
+    expect(given.length).toBeGreaterThan(5);
+    expect(given.length).toBeLessThan(words.length);
+    expect(given.join(', ').length).toBeLessThanOrEqual(223);
+    expect(given.slice(0, -1)).toEqual(words.slice(0, given.length - 1));
+    expect(given.at(-1)).toMatch(/\.$/);
+  });
+
+  it('are left out when what it hears with them could not have been said', async () => {
+    const hearing: Hearing = async (samples, options) =>
+      options?.vocabulary === undefined
+        ? honest(samples, options)
+        : { language: 'ru', text: 'дальше '.repeat(120), segments: [] };
+    const heard = await transcriberOn(hearing).transcribe(
+      bytesOf(pcm),
+      null,
+      ['Geniro'],
+      never,
+    );
+    expect(heard).toMatchObject({ text: sentences[0], missed: false });
+  });
+});
+
+it('says where the last speech of a recording that goes on ended, or that there was none', async () => {
+  const { pcm, spoken } = recordingOf([
+    ['ru', 2, 1],
+    ['ru', 2, 3],
+  ]);
+  const transcriber = transcriberOn(whisperOn(spoken));
+  const after = async (seconds: number): Promise<number | null> =>
+    (
+      await transcriber.partial(
+        bytesOf(pcm.slice(0, seconds * SPEECH_SAMPLE_RATE)),
+        null,
+        [],
+        never,
+      )
+    ).spokenSamples;
+  expect(await after(8)).toBe(5 * SPEECH_SAMPLE_RATE);
+  expect(
+    (
+      await transcriber.partial(
+        bytesOf(new Int16Array(SPEECH_SAMPLE_RATE)),
+        null,
+        [],
+        never,
+      )
+    ).spokenSamples,
+  ).toBeNull();
 });

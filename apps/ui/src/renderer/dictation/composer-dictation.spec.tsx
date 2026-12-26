@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_VOICE_INPUT,
   type SpeechModelState,
+  type VoiceInputSettings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
@@ -195,6 +196,7 @@ const clickWithMouse = async (pressed: HTMLElement): Promise<void> => {
 function onThisMac(
   mode: 'offer' | 'on' | 'off',
   phase: SpeechModelState['phase'] = 'ready',
+  over: Partial<VoiceInputSettings> = {},
 ): ReturnType<typeof vi.fn> {
   const model: SpeechModelState = {
     phase,
@@ -210,7 +212,7 @@ function onThisMac(
     getSettings: () =>
       Promise.resolve({
         ...DEFAULT_SETTINGS,
-        voiceInput: { ...DEFAULT_VOICE_INPUT, mode },
+        voiceInput: { ...DEFAULT_VOICE_INPUT, ...over, mode },
       }),
     getSpeechModelState: () => Promise.resolve(model),
     downloadSpeechModel: download,
@@ -631,6 +633,79 @@ describe('dictating into a message field', () => {
   });
 });
 
+describe('with sending after a pause on', () => {
+  const speakThenPause = async (): Promise<void> => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const rate = 16_000;
+    let length = 0;
+    fakes.start.mockImplementation(
+      async (_microphoneId: string | null, events: RecorderEvents) => {
+        fakes.events = events;
+        return {
+          heardSince: (sample: number) => new Int16Array(length - sample),
+          finish: async () => new Int16Array(length),
+          discard: () => undefined,
+        };
+      },
+    );
+    fakes.transcribe.mockResolvedValue({ text: '', missed: false });
+    field('a').focus();
+    await press(field('a'), COMMAND_D);
+    await press(field('a'), { key: 'd', code: 'KeyD' }, 'keyup');
+    for (const [seconds, answer] of [
+      [
+        3,
+        {
+          settled: 'сделай commit',
+          settledSamples: rate,
+          spokenSamples: 2 * rate,
+        },
+      ],
+      [6, { settled: '', settledSamples: 0, spokenSamples: null }],
+    ] as const) {
+      length = seconds * rate;
+      now += 20_000;
+      fakes.hear.mockResolvedValueOnce({ ...answer, tail: '', missed: false });
+      act(() => fakes.events!.onLevel(0.5, seconds));
+      await flush();
+    }
+  };
+
+  it.each([
+    ['sends the message', false],
+    ['queues it while the agent works', true],
+  ])('a pause does what Enter does there, once: %s', async (_what, working) => {
+    onThisMac('on', 'ready', { sendAfterPause: true });
+    await show(<Field key="a" id="a" working={working} />);
+    let text = '';
+    send.mockImplementation(() => {
+      text = field('a').value;
+    });
+    await speakThenPause();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(text).toBe('сделай commit');
+  });
+
+  it('says while recording that a pause sends, and says nothing of it once the user has typed', async () => {
+    onThisMac('on', 'ready', { sendAfterPause: true });
+    await show(<Field key="a" id="a" />);
+    const says = (): boolean =>
+      container.querySelector('[data-slot="dictation-sends"]') !== null;
+    field('a').focus();
+    await press(field('a'), COMMAND_D);
+    expect(says()).toBe(false);
+    await press(field('a'), { key: 'd', code: 'KeyD' }, 'keyup');
+    expect(says()).toBe(true);
+    act(() => {
+      field('a').setRangeText('typed', 0, 0, 'end');
+      field('a').dispatchEvent(new Event('input', { bubbles: true }));
+      fakes.events!.onLevel(0.5, 0.5);
+    });
+    expect(says()).toBe(false);
+  });
+});
+
 describe('when the words stop coming while you speak', () => {
   const AT_END = 'New words appear when you stop';
   const note = (): string | null =>
@@ -643,7 +718,13 @@ describe('when the words stop coming while you speak', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     fakes.hear.mockImplementation(async () => {
       now += ms;
-      return { settled: '', tail: 'one', settledSamples: 0, missed: false };
+      return {
+        settled: '',
+        tail: 'one',
+        settledSamples: 0,
+        spokenSamples: null,
+        missed: false,
+      };
     });
     return async (seconds) => {
       now += 20_000;

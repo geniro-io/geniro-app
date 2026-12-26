@@ -431,6 +431,12 @@ function salvageVoiceInput(value: unknown): VoiceInputSettings {
         return parsed.success ? [parsed.data] : [];
       })
       .slice(0, DICTATION_WORDS_MAX),
+    projectWords: shape.projectWords
+      .catch(DEFAULT_VOICE_INPUT.projectWords)
+      .parse(record.projectWords),
+    sendAfterPause: shape.sendAfterPause
+      .catch(DEFAULT_VOICE_INPUT.sendAfterPause)
+      .parse(record.sendAfterPause),
   };
 }
 

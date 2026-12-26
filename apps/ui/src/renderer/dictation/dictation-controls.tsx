@@ -164,12 +164,17 @@ function DictationOffer({
 export function DictationButton({
   view,
   disabled,
+  atInsert = false,
 }: {
   view: ComposerDictationView;
   disabled: boolean;
+  /** It stands where the check mark stood, so a second press of that one must not record again. */
+  atInsert?: boolean;
 }): React.JSX.Element {
   const ref = useRef<HTMLButtonElement>(null);
   const { place, elsewhere, notice, focusField } = view;
+  const isSecondPress = (): boolean =>
+    atInsert && dictation.hasJustLanded(place.key);
   const title = elsewhere
     ? 'Dictating into another field'
     : notice === 'failed'
@@ -183,7 +188,7 @@ export function DictationButton({
         variant="ghost"
         size="icon"
         data-slot="dictation-button"
-        className={cn(ROUND_CLASS, '-mr-[4px]')}
+        className={cn(ROUND_CLASS, !atInsert && '-mr-[4px]')}
         aria-label={title}
         title={title}
         disabled={disabled || elsewhere || notice === 'failed'}
@@ -193,12 +198,17 @@ export function DictationButton({
             // This button leaves on the way down: the rest of the press would take the focus to whatever comes under the pointer.
             event.preventDefault();
             focusField();
-            pressDictation(place, event.timeStamp);
+            if (!isSecondPress()) {
+              pressDictation(place, event.timeStamp);
+            }
           }
         }}
         onClick={(event) => {
           // A pointer already started it on the way down; this is the keyboard, or the offer.
-          if (pressedByKey(event) || !isVoiceInputReady()) {
+          if (
+            (pressedByKey(event) || !isVoiceInputReady()) &&
+            !isSecondPress()
+          ) {
             pressDictation(place, event.timeStamp);
             dictation.release(event.timeStamp);
           }
@@ -302,12 +312,17 @@ function Asking(): React.JSX.Element {
   );
 }
 
-/** What stands in for the composer's bottom row while it is dictated into. */
+const SENDS_AFTER_PAUSE = 'Sends after a pause';
+
+/** What stands in for the field's bottom row while it is dictated into. */
 export function DictationRow({
   phase,
+  sends = false,
   className,
 }: {
   phase: DictationPhase;
+  /** A pause sends the message, which the row says. */
+  sends?: boolean;
   className?: string;
 }): React.JSX.Element {
   return (
@@ -340,6 +355,14 @@ export function DictationRow({
         <>
           <LevelBars live />
           <RecordedTime />
+          {sends ? (
+            <span
+              aria-hidden="true"
+              data-slot="dictation-sends"
+              className="shrink-0 text-[13px] whitespace-nowrap text-foreground">
+              {SENDS_AFTER_PAUSE}
+            </span>
+          ) : null}
         </>
       ) : (
         <Transcribing />
@@ -393,15 +416,14 @@ const TEXT_AT_END = 'New words appear when you stop';
 
 /** What a screen reader hears of the recording. */
 export function DictationAnnouncer({
-  phase,
-  textAtEnd,
+  view: { phase, textAtEnd, sends },
 }: {
-  phase: DictationPhase | null;
-  textAtEnd: boolean;
+  view: ComposerDictationView;
 }): React.JSX.Element {
   return (
     <span className="sr-only" aria-live="polite">
       {phase === null ? '' : PHASE_SAID[phase]}
+      {sends ? <span>. {SENDS_AFTER_PAUSE}</span> : null}
       {textAtEnd ? <span>. {TEXT_AT_END}</span> : null}
     </span>
   );

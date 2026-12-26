@@ -97,6 +97,8 @@ export const SpeechPartialSchema = z.object({
   missed: z.boolean(),
   /** How much of the sent sound the next partial leaves out. */
   settledSamples: z.number().int().nonnegative(),
+  /** Where in the sent sound the last speech ended; null when nobody spoke in it. */
+  spokenSamples: z.number().int().nonnegative().nullable(),
   /** Speech that may still go on, so its words may still change. */
   tail: z.string(),
 });

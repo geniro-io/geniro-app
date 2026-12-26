@@ -1,5 +1,5 @@
 import { Folder } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 
 import { AgentIdentityContext } from '../agent-identity';
 import {
@@ -24,6 +24,10 @@ import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
+import {
+  DICTATING_TITLE,
+  useDictatingInto,
+} from '../dictation/field-dictation';
 import { TaskAttachments } from './task-attachments';
 import {
   PropertyGroup,
@@ -209,6 +213,14 @@ export function NewTaskDialog({
   const [failure, setFailure] = useState<string | null>(null);
   const paste = useStagedDescriptionPaste();
   const { reset: resetPaste } = paste;
+  // Every opening is a card of its own: words said for the last one never land in this one.
+  const dialogId = useId();
+  const [opening, setOpening] = useState(0);
+  const descriptionDraft = `${dialogId}:${opening}`;
+  const dictating = useDictatingInto([
+    descriptionDraft,
+    `${descriptionDraft}:editor`,
+  ]);
   const titled = useLiveValueFact(title, (text) => text.trim().length > 0);
   const overLimit = useLiveValueFact(description, descriptionOverLimit);
   const ready = titled && overLimit === 0 && goneProject === null;
@@ -241,6 +253,7 @@ export function NewTaskDialog({
       setUploads([]);
       setCreating(false);
       setFailure(null);
+      setOpening((count) => count + 1);
       resetPaste();
     }
   }, [open, status, resetPaste, title, description]);
@@ -315,7 +328,11 @@ export function NewTaskDialog({
 
   const landsIn = goneProject === null ? projectName : null;
   const submitButton = (
-    <Button disabled={!ready} busy={creating} onClick={() => void submit()}>
+    <Button
+      disabled={!ready || dictating}
+      busy={creating}
+      title={dictating ? DICTATING_TITLE : undefined}
+      onClick={() => void submit()}>
       {phone ? 'Add' : 'Add task'}
     </Button>
   );
@@ -460,6 +477,8 @@ export function NewTaskDialog({
             placeholder="What should the agent do? Paste a screenshot or a file to reference it."
             className="border-transparent bg-transparent shadow-none"
             onPaste={paste.onPaste}
+            dictation={{ id: descriptionDraft, look: 'row' }}
+            boxClassName="bg-transparent shadow-none"
           />
           {pictures.length === 0 ? null : (
             <p

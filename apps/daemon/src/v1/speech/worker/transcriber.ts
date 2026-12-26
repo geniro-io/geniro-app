@@ -92,7 +92,7 @@ interface Recording {
   speech: readonly SampleRange[];
   /** Null leaves it to Whisper. */
   language: string | null;
-  words: readonly string[];
+  hint: string[];
   signal: AbortSignal;
   onProgress: (progress: SpeechProgress) => void;
   /** Every hearing so far: the same sound is never heard twice. */
@@ -209,6 +209,24 @@ function floatsOf(pcm: Uint8Array): Float32Array {
   return samples;
 }
 
+/** All that Whisper's prompt holds. The library would drop the words past it by itself, and with them the full stop that ends the list. */
+const HINT_TOKENS = 223;
+
+function heardIn(
+  chunk: readonly SampleRange[],
+  { text, language, segments }: transcribeCpp.TranscriptionResult,
+): Heard {
+  return {
+    text: text.trim(),
+    language: language === '' ? null : language,
+    stretches: segments.map((segment) => ({
+      start: placeIn(chunk, (segment.t0Ms * SPEECH_SAMPLE_RATE) / 1_000),
+      end: placeIn(chunk, (segment.t1Ms * SPEECH_SAMPLE_RATE) / 1_000),
+      text: segment.text,
+    })),
+  };
+}
+
 /** Whisper goes on in the style of its hint: a bare list makes it drop capitals and full stops, so the list ends as a sentence does. */
 export function vocabularyHint(words: readonly string[]): string[] {
   return words.map((word, i) =>
@@ -293,7 +311,7 @@ export class Transcriber {
       samples,
       speech,
       language,
-      words,
+      hint: this.hintOf(words),
       signal,
       onProgress,
       heard: new Map(),
@@ -324,7 +342,7 @@ export class Transcriber {
       samples,
       speech,
       language,
-      words,
+      hint: this.hintOf(words),
       signal,
       onProgress: () => undefined,
       heard: new Map(),
@@ -347,6 +365,7 @@ export class Transcriber {
         settledSamples,
         heard.open[0]?.start ?? settledSamples,
       ),
+      spokenSamples: speech.at(-1)?.end ?? null,
     };
   }
 
@@ -538,31 +557,42 @@ export class Transcriber {
     chunk: readonly SampleRange[],
     inLanguage = recording.language,
   ): Promise<Heard> {
-    const { samples, words, signal, heard } = recording;
+    const { samples, speech, hint, signal, heard } = recording;
     const key = JSON.stringify([inLanguage, chunk]);
     const before = heard.get(key);
     if (before !== undefined) {
       return before;
     }
-    const result = await this.session
-      .run(chunkSamples(samples, chunk), {
-        timestamps: 'segment',
-        signal,
-        ...(inLanguage === null ? {} : { language: inLanguage }),
-        ...(words.length === 0 ? {} : { vocabulary: vocabularyHint(words) }),
-      })
-      .catch((err: unknown) => heardBefore(err, signal));
-    const now = {
-      text: result.text.trim(),
-      language: result.language === '' ? null : result.language,
-      stretches: result.segments.map(({ t0Ms, t1Ms, text }) => ({
-        start: placeIn(chunk, (t0Ms * SPEECH_SAMPLE_RATE) / 1_000),
-        end: placeIn(chunk, (t1Ms * SPEECH_SAMPLE_RATE) / 1_000),
-        text,
-      })),
-    };
+    const run = (vocabulary: string[]): Promise<Heard> =>
+      this.session
+        .run(chunkSamples(samples, chunk), {
+          timestamps: 'segment',
+          signal,
+          ...(inLanguage === null ? {} : { language: inLanguage }),
+          ...(vocabulary.length === 0 ? {} : { vocabulary }),
+        })
+        .catch((err: unknown) => heardBefore(err, signal))
+        .then((result) => heardIn(chunk, result));
+    let now = await run(hint);
+    // Given words to go on with, Whisper now and then makes a page of text up for one "Mm.".
+    if (hint.length > 0 && !isSayable(now.text, common(speech, chunk))) {
+      now = await run([]);
+    }
     heard.set(key, now);
     return now;
+  }
+
+  /** The words the model is told to spell, the first of them that fit its prompt. */
+  private hintOf(words: readonly string[]): string[] {
+    let fitting: string[] = [];
+    for (let count = 1; count <= words.length; count += 1) {
+      const hint = vocabularyHint(words.slice(0, count));
+      if (this.model.tokenize(hint.join(', ')).length > HINT_TOKENS) {
+        break;
+      }
+      fitting = hint;
+    }
+    return fitting;
   }
 
   dispose(): void {

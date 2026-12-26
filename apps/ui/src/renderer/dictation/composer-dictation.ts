@@ -1,4 +1,5 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
+import { type RefObject, use, useEffect, useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 
 import { isComposerSendKey } from '../chats/composer-keys';
 import { useLiveValueFact } from '../components/live-value';
@@ -9,6 +10,7 @@ import type {
   DictationPhase,
   DictationPlace,
 } from './dictation';
+import { NamesAroundContext } from './names-around';
 import { useVoiceInput } from './voice-input';
 import { dictation } from './window-dictation';
 
@@ -26,32 +28,68 @@ export interface ComposerDictationView {
   notice: DictationNotice | null;
   /** The words stopped coming while this field records. */
   textAtEnd: boolean;
+  /** A pause sends the message being dictated here. */
+  sends: boolean;
   /** Its last text has only just landed: the presses that send read as unavailable, and are. */
   landed: boolean;
   offered: boolean;
   focusField: () => void;
 }
 
-function fieldIn(root: HTMLElement | null): HTMLTextAreaElement | null {
-  return (
-    root?.querySelector<HTMLTextAreaElement>(
-      'textarea[data-slot="composer-field"]',
-    ) ?? null
-  );
+/** A kind of field that can be dictated into. Its objects are constants: the hook subscribes by them. */
+export interface DictatedFieldKind {
+  /** Finds the field among what its root holds. */
+  selector: string;
+  /** The key press that sends or saves what the field holds. */
+  submits: (event: KeyboardEvent) => boolean;
+  /** Its Enter sends a message, which a pause may do for a user who asked for it. */
+  sendsByPause: boolean;
 }
 
+const MESSAGE_FIELD: DictatedFieldKind = {
+  selector: 'textarea[data-slot="composer-field"]',
+  submits: isComposerSendKey,
+  sendsByPause: true,
+};
+
+function fieldIn(
+  root: HTMLElement | null,
+  { selector }: DictatedFieldKind,
+): HTMLTextAreaElement | null {
+  return root?.querySelector<HTMLTextAreaElement>(selector) ?? null;
+}
+
+/** What holds the field: its dialog, whose every other control would act on a text half said, else the field's own root. */
+const surfaceOf = (root: HTMLElement | null): HTMLElement | null =>
+  root?.closest<HTMLElement>('[role="dialog"]') ?? root;
+
+const pressEnterIn = (field: HTMLTextAreaElement | null): void => {
+  // The words landed a moment ago: until they are drawn, the screen would take this Enter as one of the recording's.
+  flushSync(() => undefined);
+  field?.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+};
+
 /**
- * One message field's side of the window's dictation: it offers itself as the
- * place to write, and while it is being dictated into it takes Escape and Enter
- * before anything else on the screen, and for a moment after it, Enter and the
- * send that took the check mark's place, never Stop. Null where there is no
+ * One field's side of the window's dictation: it offers itself as the place to
+ * write, and while it is being dictated into it takes Escape and Enter before
+ * anything else on the screen, its dialog included, and for a moment after it,
+ * the key and the press that send or save, never Stop. Null where there is no
  * dictation: on a phone, and with voice input off.
  */
 export function useComposerDictation(
   place: ComposerDictation | undefined,
   root: RefObject<HTMLElement | null>,
   empty: boolean,
+  kind: DictatedFieldKind = MESSAGE_FIELD,
 ): ComposerDictationView | null {
+  const names = use(NamesAroundContext);
   const { settings } = useVoiceInput();
   const available =
     place !== undefined && !isRemoteRuntime() && settings.mode !== 'off';
@@ -72,6 +110,10 @@ export function useComposerDictation(
     dictation.state,
     ({ active }) => active?.key === key && active.textAtEnd === true,
   );
+  const sends = useLiveValueFact(
+    dictation.state,
+    ({ active }) => active?.key === key && active.sends === true,
+  );
   const landed = useLiveValueFact(
     dictation.state,
     (state) => key !== null && state.landed === key,
@@ -87,12 +129,15 @@ export function useComposerDictation(
       return;
     }
     return dictation.register({
-      place: { key, rewrite },
+      place: { key, rewrite, names },
       root: () => root.current,
-      field: () => fieldIn(root.current),
+      field: () => fieldIn(root.current, kind),
       thread,
+      ...(kind.sendsByPause
+        ? { send: () => pressEnterIn(fieldIn(root.current, kind)) }
+        : {}),
     });
-  }, [available, key, rewrite, thread, root]);
+  }, [available, key, rewrite, names, thread, root, kind]);
 
   // The pressed control leaves with its row and would drop focus to the page.
   const drawn = useRef({ key, phase });
@@ -104,9 +149,9 @@ export function useComposerDictation(
       before.phase !== phase &&
       document.activeElement === document.body
     ) {
-      fieldIn(root.current)?.focus();
+      fieldIn(root.current, kind)?.focus();
     }
-  }, [phase, key, root]);
+  }, [phase, key, root, kind]);
 
   useEffect(() => {
     if (phase === null) {
@@ -117,14 +162,17 @@ export function useComposerDictation(
       if (
         event.isComposing ||
         (target !== document.body &&
-          !(target instanceof Node && root.current?.contains(target) === true))
+          !(
+            target instanceof Node &&
+            surfaceOf(root.current)?.contains(target) === true
+          ))
       ) {
         return;
       }
       const cancels = event.key === 'Escape';
       const inserts =
         isComposerSendKey(event) &&
-        (target === document.body || target === fieldIn(root.current));
+        (target === document.body || target === fieldIn(root.current, kind));
       if (!cancels && !inserts) {
         return;
       }
@@ -153,7 +201,7 @@ export function useComposerDictation(
       window.removeEventListener('compositionstart', onCompose, true);
       window.removeEventListener('compositionend', onCompose, true);
     };
-  }, [phase, root]);
+  }, [phase, root, kind]);
 
   useEffect(() => {
     if (!available || key === null) {
@@ -168,7 +216,7 @@ export function useComposerDictation(
       const { target } = event;
       const sends =
         event instanceof KeyboardEvent
-          ? (isComposerSendKey(event) && target === fieldIn(root.current)) ||
+          ? (kind.submits(event) && target === fieldIn(root.current, kind)) ||
             (['Enter', ' '].includes(event.key) && isSend(target))
           : isSend(target);
       if (!sends || !dictation.hasJustLanded(key)) {
@@ -186,7 +234,7 @@ export function useComposerDictation(
       window.removeEventListener('keydown', guard, true);
       window.removeEventListener('click', guard, true);
     };
-  }, [available, key, root]);
+  }, [available, key, root, kind]);
 
   // A notice about words "in the message" goes with the message.
   useEffect(() => {
@@ -199,13 +247,14 @@ export function useComposerDictation(
     return null;
   }
   return {
-    place: { key, rewrite },
+    place: { key, rewrite, names },
     phase,
     elsewhere,
     notice,
     textAtEnd,
+    sends,
     landed,
     offered,
-    focusField: () => fieldIn(root.current)?.focus(),
+    focusField: () => fieldIn(root.current, kind)?.focus(),
   };
 }

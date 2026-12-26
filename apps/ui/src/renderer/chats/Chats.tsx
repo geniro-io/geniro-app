@@ -122,6 +122,7 @@ import {
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
+import type { NamesAround } from '../dictation/names-around';
 import { openResolvedTarget as openResolvedHandoff } from '../handoff-open';
 import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import {
@@ -14852,6 +14853,31 @@ export function Chats({
     }),
     [dictationScope, composerBox, rewriteDraft],
   );
+  /** What this chat's fields stand among, for a dictation that starts in one. */
+  const namesAround = useLatestCallback(async (): Promise<NamesAround> => {
+    if (!activeRun) {
+      const { projectName, setup } = newChatPlace();
+      return {
+        project: projectName,
+        branch: setup.branch,
+        members: teamSlug ? teamTargetMembers.map(({ name }) => name) : [],
+      };
+    }
+    const { cwd, project, teamId } = activeRun;
+    const around: NamesAround = {
+      project:
+        projects.find(({ id }) => id === project?.id)?.name ?? project?.name,
+      members: teamId === null ? [] : wfNodes.agents.map(({ name }) => name),
+      files: chatChanges.folders.flatMap(({ changes }) =>
+        changes.map(({ path }) => path),
+      ),
+    };
+    const git =
+      cwd === null
+        ? null
+        : await window.geniro.getGitInfo(cwd).catch(() => null);
+    return { ...around, branch: git?.branch };
+  }, []);
   const sendPending = pendingSends.boxes.has(composerBox);
   const shownSendFailure =
     sendFailure !== null &&
@@ -15023,6 +15049,7 @@ export function Chats({
       <OpenReviewCommentContext.Provider
         value={isHosted ? null : openReviewComment}>
         <ChatProviders
+          namesAround={namesAround}
           runCommitMembers={runCommitMembers}
           jumpMark={mark}
           queuedMessages={openQueued}

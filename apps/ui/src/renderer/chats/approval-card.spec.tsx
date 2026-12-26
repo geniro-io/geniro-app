@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
@@ -42,6 +43,10 @@ function cardRow(input: unknown): { input: unknown; questions: unknown } {
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
+
+beforeEach(() => {
+  window.geniro = createPreloadStub();
+});
 
 function render(element: React.ReactElement): HTMLDivElement {
   ({ root, container } = openRoot());

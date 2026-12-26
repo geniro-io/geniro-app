@@ -4,8 +4,8 @@ import { defineSettings } from '../settings-catalog';
 export const VOICE_SETTINGS = defineSettings('voice', {
   voiceInput: {
     label: 'Voice input',
-    description: 'Adds a microphone to the message field.',
-    hint: 'The words appear where the caret stands while you speak. Nothing is sent until you send it. Speech is turned into text on this Mac: the sound never leaves it and is not saved.',
+    description: 'Adds a microphone to the fields you write in.',
+    hint: 'Messages, answers to questions, queued messages, card descriptions and schedules. The words appear where the caret stands while you speak. Speech is turned into text on this Mac: the sound never leaves it and is not saved.',
     desktopOnly: true,
   },
   model: {
@@ -35,10 +35,23 @@ export const VOICE_SETTINGS = defineSettings('voice', {
     hint: 'They are given to the model as a hint, so it writes them as you do instead of as they sound.',
     desktopOnly: true,
   },
+  projectWords: {
+    label: 'Add names from the project',
+    description:
+      'The project, branch, team members and changed files of the thread you dictate into.',
+    hint: 'They follow your own words in the hint, as many as fit. They stay on this Mac and are not written to the log.',
+    desktopOnly: true,
+  },
+  sendAfterPause: {
+    label: 'Send after a pause',
+    description: 'Sends without letting you check the recognised text.',
+    hint: 'After a short press and 3 seconds of silence, the message goes out as Enter would send it. Never when you hold the key, type meanwhile, finish it yourself, or when some of the speech got no text. Other fields only get the words.',
+    desktopOnly: true,
+  },
   shortcut: {
     label: 'Shortcut',
     description: 'Press to start and stop, or hold to talk.',
-    hint: 'Works in the message field with the caret, or in the open thread’s field. Enter finishes the recording and leaves its words, Esc takes them out again.',
+    hint: 'Works in the field with the caret, or in the open thread’s field. Enter finishes the recording and leaves its words, Esc takes them out again.',
     desktopOnly: true,
   },
   otherDictation: {

@@ -160,6 +160,7 @@ export class SpeechService {
       );
     }
     const seconds = samples.byteLength / 2 / SPEECH_SAMPLE_RATE;
+    const given = usableWords(words);
     const startedAt = Date.now();
     const controller = new AbortController();
     const leave = (): void => controller.abort();
@@ -173,7 +174,7 @@ export class SpeechService {
         modelDir,
         pcm: samples,
         language: language === 'auto' ? null : language,
-        words: usableWords(words),
+        words: given,
       } as Extract<SpeechWorkerRequest, { op: Op }>,
       transcribeTimeoutMs(seconds),
       controller.signal,
@@ -196,7 +197,7 @@ export class SpeechService {
       ),
     };
     this.current = current;
-    const measured = `${seconds.toFixed(1)} s, ${samples.byteLength} bytes`;
+    const measured = `${seconds.toFixed(1)} s, ${samples.byteLength} bytes, ${given.length} words given`;
     try {
       const result = await work;
       done(result, `${measured} in ${Date.now() - startedAt} ms`);

@@ -25383,6 +25383,12 @@ export interface SpeechPartialDto {
     settledSamples: number;
     /**
      * 
+     * @type {number}
+     * @memberof SpeechPartialDto
+     */
+    spokenSamples: number | null;
+    /**
+     * 
      * @type {string}
      * @memberof SpeechPartialDto
      */

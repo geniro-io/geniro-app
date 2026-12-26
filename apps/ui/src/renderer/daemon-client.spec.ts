@@ -1109,6 +1109,42 @@ describe('parseRunStatus — the run_status twin', () => {
     });
   });
 
+  describe('pull request follows', () => {
+    const follow = {
+      id: 'f',
+      url: 'https://github.com/o/r/pull/482',
+      headSha: null,
+      toldSha: null,
+      phase: 'waiting',
+      waitsFor: 'question',
+      needsUser: null,
+      problem: 'checks',
+      tries: 1,
+      maxTries: 3,
+      fix: { on: true, from: 'app' },
+      elsewhere: false,
+    };
+
+    it('reads the whole list and the thread switch, and drops a list it cannot read whole', () => {
+      const event = parseRunStatus({
+        runId: 'r1',
+        status: null,
+        pullRequestFollows: [follow],
+        pullRequestFix: { on: false, from: 'chat' },
+      });
+
+      expect(event?.pullRequestFollows).toEqual([follow]);
+      expect(event?.pullRequestFix).toEqual({ on: false, from: 'chat' });
+      expect(
+        parseRunStatus({
+          runId: 'r1',
+          status: null,
+          pullRequestFollows: [follow, { ...follow, phase: 'sleeping' }],
+        }),
+      ).not.toHaveProperty('pullRequestFollows');
+    });
+  });
+
   describe('stages', () => {
     const progress = {
       rev: 2,

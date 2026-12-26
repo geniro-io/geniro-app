@@ -1400,6 +1400,32 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     expect(openPullRequests).toHaveBeenCalledTimes(1);
   });
 
+  it('switches the automatic fixes of the thread from the phone sheet, which stays open', () => {
+    stubPhoneViewport();
+    const toggle = vi.fn();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        fixPullRequests={{ on: true, disabled: false, toggle }}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+    const control =
+      document.querySelector<HTMLButtonElement>('li [role="switch"]')!;
+
+    expect(control.getAttribute('aria-checked')).toBe('true');
+    expect(control.closest('button:not([role="switch"])')).toBeNull();
+    act(() => control.click());
+
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('li [role="switch"]')).not.toBeNull();
+  });
+
   it('adds the comments not sent to the phone sheet Changes row', () => {
     stubPhoneViewport();
     const el = render(
@@ -1437,6 +1463,50 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
 
     expect(el.querySelector('button[aria-label="Changes"]')).toBeNull();
     expect(el.textContent).not.toContain('Changes 2');
+  });
+});
+
+describe('ChatHeader — the automatic fixes of the thread', () => {
+  it('checks Fix pull requests in the ⋯ menu while they are on, switches them from there, and has no such row without a switch', () => {
+    const toggle = vi.fn();
+    const menuRows = (el: HTMLElement): HTMLElement[] => {
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    };
+    const fixRow = (rows: HTMLElement[]): HTMLElement | undefined =>
+      rows.find(
+        (row) =>
+          row.querySelector('[data-slot="menu-item-label"]')?.textContent ===
+          'Fix pull requests',
+      );
+
+    const row = fixRow(
+      menuRows(
+        render(
+          <ChatHeader
+            {...baseProps}
+            agentKind="claude"
+            onRename={vi.fn()}
+            fixPullRequests={{ on: true, disabled: false, toggle }}
+          />,
+        ),
+      ),
+    )!;
+    expect(row.getAttribute('aria-selected')).toBe('true');
+    act(() => row.click());
+    expect(toggle).toHaveBeenCalledTimes(1);
+
+    const without = menuRows(
+      render(
+        <ChatHeader {...baseProps} agentKind="claude" onRename={vi.fn()} />,
+      ),
+    );
+    expect(without.length).toBeGreaterThan(0);
+    expect(fixRow(without)).toBeUndefined();
   });
 });
 

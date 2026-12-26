@@ -31,6 +31,7 @@ import {
   onSettingsWritten,
   patchSettings,
   readSettings,
+  stampFollowSince,
   updateSettings,
   updateSettingsIfHeld,
 } from './settings';
@@ -1598,5 +1599,62 @@ describe('practice settings', () => {
     writeRaw({ onboardingComplete: true });
 
     expect(readSettings().practice).toEqual(DEFAULT_PRACTICE);
+  });
+});
+
+describe('pull request fix settings', () => {
+  const stored = {
+    autoFix: true,
+    offSince: null,
+    followSince: '2026-12-01T00:00:00.000Z',
+  };
+
+  it('dates the first launch that follows pull requests once, and keeps it', () => {
+    stampFollowSince();
+    const first = readSettings().pullRequests.followSince;
+    stampFollowSince();
+
+    expect(first).not.toBeNull();
+    expect(readSettings().pullRequests.followSince).toBe(first);
+  });
+
+  it('dates switching the fixes off, from a full write or a paired phone patch', () => {
+    writeRaw({ pullRequests: stored });
+
+    patchSettings({ pullRequests: { autoFix: false } });
+    const off = readSettings().pullRequests.offSince;
+
+    expect(off).not.toBeNull();
+    updateSettings({ pullRequests: { ...stored, autoFix: false } });
+    expect(readSettings().pullRequests.offSince).toBe(off);
+    updateSettings({ pullRequests: stored });
+    expect(readSettings().pullRequests).toEqual({
+      autoFix: true,
+      offSince: off,
+      followSince: stored.followSince,
+    });
+  });
+
+  it('keeps the two dates main wrote, whatever a write says of them', () => {
+    writeRaw({ pullRequests: stored });
+
+    patchSettings({
+      pullRequests: {
+        offSince: '2027-01-01T00:00:00.000Z',
+        followSince: '2027-01-01T00:00:00.000Z',
+      },
+    });
+
+    expect(readSettings().pullRequests).toEqual(stored);
+  });
+
+  it('keeps the rest of the block when one field is unreadable', () => {
+    writeRaw({
+      pullRequests: { autoFix: 'no', followSince: stored.followSince },
+      onboardingComplete: true,
+    });
+
+    expect(readSettings().pullRequests).toEqual(stored);
+    expect(readSettings().onboardingComplete).toBe(true);
   });
 });

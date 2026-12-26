@@ -37,6 +37,9 @@ Every git call this app makes belongs to main; the daemon runs none.
 - `pull-requests.ts` (`gh`, `glab`) fails closed: every ref comes back, with `pullRequest: null` and its reason (`access` with the fixing command, or `unread`: `rate-limit`, `failed`, `not-found`, `too-many`). Nothing unreadable is ever reported as open.
 - **Merge watcher**: a card is reported merged only once none of its pull requests is open or unreadable, and only for a merge after its `lastDoneAt` (`endsCard`, twin of the daemon's `mergedSince`). The daemon moves the card.
 - **States for team notes** (`pull-request-state-watcher.ts`): only those the daemon calls due.
+- **Followed pull requests** (`pull-request-follow-watcher.ts`, a loop of its own): what the daemon calls due every 10 s, one host beside the others, at most 30 reads a minute over all of them. A host that refuses or fails is held on its own (`pull-request-follow-reader.ts`), and what is not read is not reported, so it stays due. It decides nothing: the daemon does (`daemon-pull-requests.md` → _Following_). The daemon is kept alive while one is followed (`daemon-keepalive.ts`).
+- What a check, a job or a merge status means is read in one place per host (`pull-request-github-checks.ts`, `pull-request-gitlab-checks.ts`), for the row and for following alike. A status not named there has not finished. GitLab's `MERGEABLE` can stand on a failed pipeline and `MANUAL` hides a failed job, so neither is ever read alone. A changed GraphQL selection for GitLab is measured again (`complexity`, limit 250 a query).
+- `PullRequestInfo.landing` is null when the host did not answer it all; the row then says nothing rather than guessing.
 
 ## Task worktrees
 

@@ -13,6 +13,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { isInertRunRefusal } from '../../agents/utils/inert-run-refusal';
 import { stoppedMonitorsText } from '../../agents/utils/monitor-text';
 import { runBusy } from '../../agents/utils/run-busy';
@@ -69,6 +70,7 @@ export class RestartContinuationService implements OnModuleInit {
     private readonly sessions: AgentSessionRegistry,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {}
 
   onModuleInit(): void {
@@ -149,6 +151,7 @@ export class RestartContinuationService implements OnModuleInit {
       held.delete(runId),
     );
     for (const runId of continued) {
+      await this.pullRequestNews?.personActed(runId);
       await this.continueRun(runId, true);
     }
     for (const runId of declined) {

@@ -5,11 +5,20 @@ import {
   type DisplayedPullRequest,
   type ItemDto as ChatItem,
   PromptCacheTtlReason,
+  type PullRequestFixState,
+  PullRequestFixStateFromEnum,
+  type PullRequestFollowView,
+  PullRequestFollowViewNeedsUserEnum,
+  PullRequestFollowViewPhaseEnum,
+  PullRequestFollowViewProblemEnum,
+  PullRequestFollowViewWaitsForEnum,
   type PullRequestOutcome,
   RunAwaiting,
   RunCallsWait,
   type RunDto,
   type RunGoal,
+  type RunPullRequestFix,
+  RunPullRequestFixFromEnum,
   type RunResetWake,
   RunStatus,
   type RunTaskGroup,
@@ -264,6 +273,112 @@ function readStageProgress(raw: unknown): StageProgress | null {
     entries.push(entry);
   }
   return { rev, current, position: { index, total }, stages: entries };
+}
+
+function isOneOf<T extends string>(
+  values: Record<string, T>,
+  value: unknown,
+): value is T {
+  return (Object.values(values) as unknown[]).includes(value);
+}
+
+function readFixState(raw: unknown): PullRequestFixState | null {
+  if (raw === null || typeof raw !== 'object') {
+    return null;
+  }
+  const { on, from } = raw as Record<string, unknown>;
+  return typeof on === 'boolean' && isOneOf(PullRequestFixStateFromEnum, from)
+    ? { on, from }
+    : null;
+}
+
+function readRunPullRequestFix(raw: unknown): RunPullRequestFix | null {
+  if (raw === null || typeof raw !== 'object') {
+    return null;
+  }
+  const { on, from } = raw as Record<string, unknown>;
+  return typeof on === 'boolean' && isOneOf(RunPullRequestFixFromEnum, from)
+    ? { on, from }
+    : null;
+}
+
+function isNullOr<T extends string>(
+  values: Record<string, T>,
+  value: unknown,
+): value is T | null {
+  return value === null || isOneOf(values, value);
+}
+
+function isStringOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function readPullRequestFollow(raw: unknown): PullRequestFollowView | null {
+  if (raw === null || typeof raw !== 'object') {
+    return null;
+  }
+  const {
+    id,
+    url,
+    headSha,
+    toldSha,
+    phase,
+    waitsFor,
+    needsUser,
+    problem,
+    tries,
+    maxTries,
+    fix,
+    elsewhere,
+  } = raw as Record<string, unknown>;
+  const state = readFixState(fix);
+  if (
+    !isStringOrNull(id) ||
+    typeof url !== 'string' ||
+    !isStringOrNull(headSha) ||
+    !isStringOrNull(toldSha) ||
+    !isOneOf(PullRequestFollowViewPhaseEnum, phase) ||
+    !isNullOr(PullRequestFollowViewWaitsForEnum, waitsFor) ||
+    !isNullOr(PullRequestFollowViewNeedsUserEnum, needsUser) ||
+    !isNullOr(PullRequestFollowViewProblemEnum, problem) ||
+    !isOutcomeCount(tries) ||
+    !isOutcomeCount(maxTries) ||
+    typeof elsewhere !== 'boolean' ||
+    state === null
+  ) {
+    return null;
+  }
+  return {
+    id,
+    url,
+    headSha,
+    toldSha,
+    phase,
+    waitsFor,
+    needsUser,
+    problem,
+    tries,
+    maxTries,
+    fix: state,
+    elsewhere,
+  };
+}
+
+/**
+ * What geniro does about each pull request a run opened, replacing the list.
+ *
+ * TWIN PARSER: `PullRequestFollowViewSchema` in the daemon's
+ * `v1/agents/chat.types.ts`. An unreadable entry drops the whole list, so a
+ * skewed daemon never leaves half of it standing.
+ */
+export function readPullRequestFollows(
+  raw: unknown,
+): PullRequestFollowView[] | null {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  const follows = raw.map(readPullRequestFollow);
+  return follows.every((follow) => follow !== null) ? follows : null;
 }
 
 /**
@@ -576,6 +691,10 @@ export interface RunStatusEvent {
   taskList?: RunTaskGroup[];
   /** TWIN PARSER: RunStatusEvent.stages in the daemon. */
   stages?: StageProgress;
+  /** TWIN PARSER: RunStatusEvent.pullRequestFollows in the daemon; the list is replaced whole. */
+  pullRequestFollows?: PullRequestFollowView[];
+  /** TWIN PARSER: RunStatusEvent.pullRequestFix in the daemon, sent with the list above. */
+  pullRequestFix?: RunPullRequestFix;
   /** TWIN PARSER: RunStatusEvent.goals in the daemon (`chats/run-goals.ts`). */
   goals?: RunGoal[];
   /** TWIN PARSER: RunStatusEvent.outcome in the daemon (`chats/run-goals.ts`). */
@@ -823,6 +942,8 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     pullRequests,
     taskList,
     stages,
+    pullRequestFollows,
+    pullRequestFix,
     goals,
     outcome,
     flag,
@@ -853,6 +974,8 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     return null;
   }
   const readStages = readStageProgress(stages);
+  const readFollows = readPullRequestFollows(pullRequestFollows);
+  const readFix = readRunPullRequestFix(pullRequestFix);
   const readGoals = readRunGoals(goals);
   const readOutcome = readThreadOutcome(outcome);
   const readFlag = readUserFlag(flag);
@@ -974,6 +1097,8 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // snapshot that cleared it) is a real reading the chip has to act on.
     ...(Array.isArray(taskList) ? { taskList: readTaskGroups(taskList) } : {}),
     ...(readStages === null ? {} : { stages: readStages }),
+    ...(readFollows === null ? {} : { pullRequestFollows: readFollows }),
+    ...(readFix === null ? {} : { pullRequestFix: readFix }),
     ...(readGoals === undefined ? {} : { goals: readGoals }),
     ...(readOutcome === undefined ? {} : { outcome: readOutcome }),
     ...(readFlag === undefined ? {} : { flag: readFlag }),

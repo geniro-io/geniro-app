@@ -1,0 +1,484 @@
+{
+  "passed": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:46Z",
+    "updatedAt": "2026-12-25T18:28:46Z",
+    "targetBranch": "main",
+    "diffHeadSha": "7459f9015371b3bdb1168112152e92535a4d3fe8",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247605205",
+      "iid": "1",
+      "status": "SUCCESS",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247605205",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTMzMjUxIn0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313533251",
+            "name": "lint",
+            "status": "SUCCESS",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313533251"
+          }
+        ]
+      }
+    }
+  },
+  "failed": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:47Z",
+    "updatedAt": "2026-12-25T18:28:48Z",
+    "targetBranch": "main",
+    "diffHeadSha": "15a1e202610459493f7e026f54250040284d8c08",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247605228",
+      "iid": "2",
+      "status": "FAILED",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247605228",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTMzMzY4In0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313593545",
+            "name": "unit",
+            "status": "FAILED",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313593545"
+          },
+          {
+            "id": "gid://gitlab/Ci::Build/19313533368",
+            "name": "lint",
+            "status": "SUCCESS",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313533368"
+          }
+        ]
+      }
+    }
+  },
+  "optional-failed": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:48Z",
+    "updatedAt": "2026-12-25T18:28:49Z",
+    "targetBranch": "main",
+    "diffHeadSha": "947276c2579219426b6529be0fd3972b87547136",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247605267",
+      "iid": "3",
+      "status": "SUCCESS",
+      "warnings": true,
+      "path": "/acme/web/-/pipelines/3247605267",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTMzNTA0In0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313533505",
+            "name": "flaky",
+            "status": "FAILED",
+            "allowFailure": true,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313533505"
+          },
+          {
+            "id": "gid://gitlab/Ci::Build/19313533504",
+            "name": "lint",
+            "status": "SUCCESS",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313533504"
+          }
+        ]
+      }
+    }
+  },
+  "manual": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:49Z",
+    "updatedAt": "2026-12-25T18:28:50Z",
+    "targetBranch": "main",
+    "diffHeadSha": "832fd8bed31ca186290630d749283d69cbdc86ca",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247606006",
+      "iid": "8",
+      "status": "MANUAL",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247606006",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTM3Mjk3In0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313537297",
+            "name": "approve",
+            "status": "MANUAL",
+            "allowFailure": false,
+            "manualJob": true,
+            "webPath": "/acme/web/-/jobs/19313537297"
+          }
+        ]
+      }
+    }
+  },
+  "manual-hides-failed": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:50Z",
+    "updatedAt": "2026-12-25T18:30:20Z",
+    "targetBranch": "main",
+    "diffHeadSha": "34d2af43214c6e7c0d55327de3fa7f50a96200d3",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "UNCHECKED",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247608538",
+      "iid": "11",
+      "status": "MANUAL",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247608538",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTUwNjExIn0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313550612",
+            "name": "approve",
+            "status": "MANUAL",
+            "allowFailure": false,
+            "manualJob": true,
+            "webPath": "/acme/web/-/jobs/19313550612"
+          },
+          {
+            "id": "gid://gitlab/Ci::Build/19313550611",
+            "name": "unit",
+            "status": "FAILED",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313550611"
+          }
+        ]
+      }
+    }
+  },
+  "running-after-failed": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:51Z",
+    "updatedAt": "2026-12-25T18:28:52Z",
+    "targetBranch": "main",
+    "diffHeadSha": "b954468d2bf1a7e404f8f101bc373bb83f52e0e9",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247605367",
+      "iid": "6",
+      "status": "RUNNING",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247605367",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTM0MTE5In0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313534120",
+            "name": "slow",
+            "status": "RUNNING",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313534120"
+          },
+          {
+            "id": "gid://gitlab/Ci::Build/19313534119",
+            "name": "quick",
+            "status": "FAILED",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313534119"
+          }
+        ]
+      }
+    }
+  },
+  "broken-ci": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:52Z",
+    "updatedAt": "2026-12-25T18:28:53Z",
+    "targetBranch": "main",
+    "diffHeadSha": "165147e3ef3fb43f0c13c9337da9aa74ec07e22c",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247606120",
+      "iid": "10",
+      "status": "FAILED",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247606120",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": []
+      }
+    }
+  },
+  "no-ci": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:54Z",
+    "updatedAt": "2026-12-25T18:28:54Z",
+    "targetBranch": "main",
+    "diffHeadSha": "0a204d3795a7db9b85f34746cdb7e742852fa062",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": null
+  },
+  "conflict": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:28:55Z",
+    "updatedAt": "2026-12-25T18:28:55Z",
+    "targetBranch": "main",
+    "diffHeadSha": "bc85a923af7f62a22507da1d045e375d621f4b64",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": true,
+    "detailedMergeStatus": "CONFLICT",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": null
+  },
+  "skipped": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:30:27Z",
+    "updatedAt": "2026-12-25T18:30:27Z",
+    "targetBranch": "main",
+    "diffHeadSha": "1b51dab090dbf7c07e6be9155905db4a312a9834",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247608718",
+      "iid": "15",
+      "status": "SKIPPED",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247608718",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": []
+      }
+    }
+  },
+  "canceled": {
+    "state": "opened",
+    "draft": false,
+    "createdAt": "2026-12-25T18:30:28Z",
+    "updatedAt": "2026-12-25T18:30:29Z",
+    "targetBranch": "main",
+    "diffHeadSha": "8abb2cf9f43029448e4bd5e003f1d3b5eb1b43df",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "MERGEABLE",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247608622",
+      "iid": "13",
+      "status": "CANCELED",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247608622",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTUxMDQxIn0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313551042",
+            "name": "slow",
+            "status": "CANCELED",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313551042"
+          },
+          {
+            "id": "gid://gitlab/Ci::Build/19313551041",
+            "name": "quick",
+            "status": "SUCCESS",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313551041"
+          }
+        ]
+      }
+    }
+  },
+  "draft": {
+    "state": "opened",
+    "draft": true,
+    "createdAt": "2026-12-25T18:30:29Z",
+    "updatedAt": "2026-12-25T18:30:30Z",
+    "targetBranch": "main",
+    "diffHeadSha": "f8a1e7c8c9a457688106e8a7e4a885ab1c3a5f10",
+    "author": {
+      "username": "ada"
+    },
+    "conflicts": false,
+    "detailedMergeStatus": "DRAFT_STATUS",
+    "approved": false,
+    "userPermissions": {
+      "canMerge": true
+    },
+    "resolvableDiscussionsCount": 0,
+    "resolvedDiscussionsCount": 0,
+    "headPipeline": {
+      "id": "gid://gitlab/Ci::Pipeline/3247608681",
+      "iid": "14",
+      "status": "SUCCESS",
+      "warnings": false,
+      "path": "/acme/web/-/pipelines/3247608681",
+      "jobs": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJpZCI6IjE5MzEzNTUxNTM5In0"
+        },
+        "nodes": [
+          {
+            "id": "gid://gitlab/Ci::Build/19313551539",
+            "name": "lint",
+            "status": "SUCCESS",
+            "allowFailure": false,
+            "manualJob": false,
+            "webPath": "/acme/web/-/jobs/19313551539"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -20,6 +20,20 @@ export async function rateLimitEndingOf(
   agentKind: AgentKind | null,
   em: EntityManager,
 ): Promise<AgentTurnFailure | null> {
+  return (
+    (await rateLimitRowOf(itemDao, adapters, runId, agentKind, em))?.failure ??
+    null
+  );
+}
+
+/** {@link rateLimitEndingOf} with when the CLI said it: "6pm" names an instant only beside that. */
+export async function rateLimitRowOf(
+  itemDao: ItemDao,
+  adapters: AgentAdapterRegistry,
+  runId: string,
+  agentKind: AgentKind | null,
+  em: EntityManager,
+): Promise<{ failure: AgentTurnFailure; at: Date } | null> {
   const last = await itemDao.getOne(
     { runId, kind: 'error' },
     { orderBy: { seq: 'desc' }, disableIdentityMap: true },
@@ -33,9 +47,10 @@ export async function rateLimitEndingOf(
     agentKind !== null
       ? [adapters.for(agentKind)]
       : [...adapters.all().values()];
-  return (
-    readers
-      .map((adapter) => adapter.failureFrom(message))
-      .find((failure) => failure.class === 'rate_limited') ?? null
-  );
+  const failure = readers
+    .map((adapter) => adapter.failureFrom(message))
+    .find((candidate) => candidate.class === 'rate_limited');
+  return failure === undefined || last === null
+    ? null
+    : { failure, at: last.createdAt };
 }

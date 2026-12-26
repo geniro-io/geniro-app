@@ -4,6 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import {
+  CLEAR_LANDING,
+  PULL_REQUEST_URL,
+  pullRequestFixing,
+  pullRequestResult,
+} from '../__fixtures__/pull-request-follows';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
@@ -450,6 +456,41 @@ describe('ThreadPullRequestChips with groups', () => {
     expect(
       document.querySelector('[data-slot="pull-request-review"]'),
     ).toBeNull();
+  });
+});
+
+describe('ThreadPullRequestChips — automatic fixes', () => {
+  it('names on the chip that the pull request waits for the user, and its list sends it to the agent again', async () => {
+    const send = vi.fn();
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[
+          pullRequestResult({
+            landing: { ...CLEAR_LANDING, checks: 'failed' },
+          }),
+        ]}
+        fixing={pullRequestFixing({ follow: { needsUser: 'tries' }, send })}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="pull-request-chip"]')!.textContent,
+    ).toContain('needs you');
+
+    await press(el, 'pull-request-chip');
+
+    const list = document.querySelector<HTMLElement>(
+      '[data-slot="thread-pull-request-list"]',
+    )!;
+    expect(list.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(
+      list.querySelector('[data-slot="pull-request-line"]')!.textContent,
+    ).toContain('CI still fails after 3 tries');
+    await act(async () => {
+      [...list.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Try again')!
+        .click();
+    });
+    expect(send).toHaveBeenCalledWith(PULL_REQUEST_URL);
   });
 });
 
@@ -1021,13 +1062,16 @@ describe('WaitingMessagesChip', () => {
 
 describe('ComposerShelf — words while they fit, glyphs when they do not', () => {
   let shelfWidth = 400;
-  /** Each chip's width with its words and folded to its glyph, by test item or slot. */
-  let widths: Record<string, [number, number]> = {};
+  /** Each chip's width with its words, folded to its glyph and without its status word, by test item or slot. */
+  let widths: Record<string, [number, number, number?]> = {};
   const widthOf = (chip: Element): number => {
     const key =
       chip.getAttribute('data-item') ?? chip.getAttribute('data-slot') ?? '';
-    const [wide, folded] = widths[key] ?? [0, 0];
-    return chip.closest('[data-shelf-compact]') === null ? wide : folded;
+    const [wide, folded, brief = wide] = widths[key] ?? [0, 0];
+    if (chip.closest('[data-shelf-compact]') !== null) {
+      return folded;
+    }
+    return chip.closest('[data-shelf-brief]') === null ? wide : brief;
   };
   beforeEach(() => {
     shelfWidth = 400;
@@ -1165,6 +1209,23 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
       expect(chip.hasAttribute('aria-hidden')).toBe(false);
     }
     expect(el.textContent).not.toMatch(/more|Show less/);
+  });
+
+  it('keeps a neighbour’s button in place when only the pull request’s status word does not fit', () => {
+    widths['pull-request-chip'] = [170, 38, 60];
+    const el = mount(
+      <ComposerShelf status={item('goals', 90, 38)}>
+        {item('changes', 150, 40)}
+        <ThreadPullRequestChips results={[pullRequest('open')]} />
+      </ComposerShelf>,
+    );
+    const word = trigger(el, 'pull-request-chip').querySelector(
+      '.in-data-shelf-brief\\:sr-only',
+    )!;
+
+    expect(folded(el)).toBe(false);
+    expect(word.textContent).toBe('open');
+    expect(word.closest('[data-shelf-brief]')).not.toBeNull();
   });
 
   it('unfolds again once the row has room', async () => {

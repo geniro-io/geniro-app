@@ -1,6 +1,11 @@
 import { readAgentCallEvents } from './agent-event-payload';
 import { compactionFacts } from './compaction-payload';
 import { readMonitorNotice } from './monitor-payload';
+import {
+  type PullRequestNews,
+  pullRequestWakeRest,
+  readPullRequestNews,
+} from './pull-request-news-payload';
 import { readSettingsNoticeRow } from './settings-notice-payload';
 import {
   isCliAuthored,
@@ -71,6 +76,10 @@ type McpNotesOf = ReturnType<typeof readMcpNotes>;
  */
 export type SystemRowView =
   | { readonly kind: 'empty' }
+  | {
+      readonly kind: 'pull-request-news';
+      readonly news: readonly PullRequestNews[];
+    }
   | { readonly kind: 'late-result'; readonly tools: readonly string[] }
   | { readonly kind: 'settings-notice'; readonly row: SettingsNoticeOf }
   | {
@@ -115,14 +124,20 @@ export function isPlainNoteRow(item: {
     kind === 'info-note' ||
     kind === 'system-line' ||
     kind === 'late-result' ||
+    kind === 'pull-request-news' ||
     kind === 'goal-event'
   );
 }
 
 export function readSystemRowView(payload: unknown): SystemRowView {
-  const message = payloadString(payload, 'message');
-  if (message === null) {
+  const message =
+    pullRequestWakeRest(payload) ?? payloadString(payload, 'message');
+  if (message === null || message === '') {
     return { kind: 'empty' };
+  }
+  const news = readPullRequestNews(payload);
+  if (news !== null) {
+    return { kind: 'pull-request-news', news };
   }
   const lateResult = readLateResultWake(payload);
   if (lateResult !== null) {

@@ -4,6 +4,7 @@ import type {
   PullRequestAccess,
   PullRequestChecks,
   PullRequestInfo,
+  PullRequestLanding,
   PullRequestState,
   PullRequestUnread,
 } from '../shared/contracts';
@@ -16,7 +17,7 @@ import {
   githubCommit,
   type ProviderCommits,
 } from './pull-request-commits';
-import { numberOrNull, timeOrUndefined } from './pull-request-fields';
+import { numberOrNull, objectOf, timeOrUndefined } from './pull-request-fields';
 import {
   collectFiles,
   failureSentence,
@@ -24,7 +25,16 @@ import {
   parseJson,
   readSideBySide,
 } from './pull-request-files';
+import { readGithubFollowed } from './pull-request-follow-github';
+import {
+  GITHUB_SUITE_FIELDS,
+  githubChecks,
+  githubContextFields,
+  githubLandingChecks,
+  githubSuites,
+} from './pull-request-github-checks';
 import type {
+  CliResult,
   ProviderAnswer,
   ProviderChanges,
   ProviderContext,
@@ -40,8 +50,18 @@ import type {
  * The names are gh's own `--json` names, which are GitHub's GraphQL field
  * names, so the row reader is the same for both.
  */
-const PULL_REQUEST_SELECTION =
-  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt closedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { conclusion status } ... on StatusContext { state } } } } } } }';
+const PULL_REQUEST_FIELDS =
+  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt closedAt additions deletions changedFiles';
+
+const PULL_REQUEST_SELECTION = `${PULL_REQUEST_FIELDS} commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { conclusion status } ... on StatusContext { state } } } } } } }`;
+
+/**
+ * The fields above with what `landing` reads. A schema that lacks any of them
+ * refuses the whole query, so the one without them is asked instead.
+ */
+function landingSelection(number: number): string {
+  return `${PULL_REQUEST_FIELDS} mergeable mergeStateStatus reviewDecision viewerCanMergeAsAdmin isInMergeQueue isMergeQueueEnabled viewerDidAuthor reviewThreads(first: 100) { totalCount nodes { isResolved } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { ${githubContextFields(number)} } } } checkSuites(first: 100) { nodes { ${GITHUB_SUITE_FIELDS} } } } } }`;
+}
 
 /**
  * GitHub's `StatusState`, which a head commit's rollup and a status context
@@ -167,7 +187,129 @@ function checksOf(commits: unknown): PullRequestChecks | null {
   return foldedState(CHECK_STATES, state);
 }
 
-function readPullRequestRow(entry: unknown): PullRequestInfo | null {
+const MAY_MERGE = new Set(['ADMIN', 'MAINTAIN', 'WRITE']);
+
+const REVIEWS: Record<string, PullRequestLanding['review']> = {
+  APPROVED: 'approved',
+  REVIEW_REQUIRED: 'required',
+  CHANGES_REQUESTED: 'changes-requested',
+};
+
+function openThreadsOf(threads: unknown): number | null {
+  const connection = objectOf(threads);
+  const nodes = connection?.nodes;
+  if (!Array.isArray(nodes) || connection?.totalCount !== nodes.length) {
+    return null;
+  }
+  return nodes.filter((node) => objectOf(node)?.isResolved === false).length;
+}
+
+function landingChecksOf(commits: unknown): {
+  checks: PullRequestLanding['checks'];
+  requiredPassed: boolean;
+} {
+  const nodes = objectOf(commits)?.nodes;
+  const commit = objectOf(
+    objectOf(Array.isArray(nodes) ? (nodes[0] as unknown) : null)?.commit,
+  );
+  const rollup = objectOf(commit?.statusCheckRollup);
+  const contexts = objectOf(rollup?.contexts);
+  const listed = Array.isArray(contexts?.nodes) ? contexts.nodes : [];
+  const whole =
+    typeof contexts?.totalCount !== 'number' ||
+    contexts.totalCount <= listed.length;
+  const suites = objectOf(commit?.checkSuites)?.nodes;
+  const list = githubChecks(listed);
+  const folded = githubLandingChecks(
+    list,
+    githubSuites(Array.isArray(suites) ? suites : []),
+  );
+  // Past the listed hundred only the rollup has seen every check.
+  const hidden = whole ? null : foldedState(CHECK_STATES, rollup?.state);
+  const checks =
+    hidden === 'running'
+      ? 'running'
+      : hidden === 'failing' && folded !== 'running'
+        ? 'failed'
+        : folded;
+  return {
+    checks,
+    requiredPassed:
+      whole &&
+      checks !== 'running' &&
+      list.every(
+        (check) =>
+          !check.required ||
+          check.state === 'passed' ||
+          check.state === 'skipped',
+      ),
+  };
+}
+
+/** Null for a closed pull request, and for a row read without these fields. */
+function landingOf(
+  row: Record<string, unknown>,
+  permission: unknown,
+): PullRequestLanding | null {
+  if (row.state !== 'OPEN' || typeof row.mergeStateStatus !== 'string') {
+    return null;
+  }
+  const { checks, requiredPassed } = landingChecksOf(row.commits);
+  const conflict =
+    row.mergeable === 'CONFLICTING'
+      ? true
+      : row.mergeable === 'MERGEABLE'
+        ? false
+        : null;
+  const review =
+    typeof row.reviewDecision === 'string' &&
+    Object.hasOwn(REVIEWS, row.reviewDecision)
+      ? (REVIEWS[row.reviewDecision] as PullRequestLanding['review'])
+      : 'none';
+  const queue = row.isInMergeQueue === true || row.isMergeQueueEnabled === true;
+  const explained =
+    row.isDraft === true ||
+    conflict === true ||
+    review === 'required' ||
+    review === 'changes-requested' ||
+    checks === 'failed' ||
+    checks === 'running' ||
+    checks === 'cancelled' ||
+    checks === 'waits-for-press';
+  const rule =
+    row.mergeStateStatus === 'BEHIND'
+      ? 'behind'
+      : queue
+        ? 'queue'
+        : row.mergeStateStatus === 'UNKNOWN'
+          ? 'unknown'
+          : row.mergeStateStatus === 'BLOCKED' && !explained
+            ? 'blocked'
+            : 'clear';
+  const openThreads = openThreadsOf(row.reviewThreads);
+  return {
+    checks,
+    conflict,
+    review,
+    rule,
+    mine: row.viewerDidAuthor === true,
+    openThreads,
+    mayMerge: typeof permission === 'string' && MAY_MERGE.has(permission),
+    maySkipReview:
+      review === 'required' &&
+      row.viewerCanMergeAsAdmin === true &&
+      row.isDraft !== true &&
+      requiredPassed &&
+      conflict === false &&
+      openThreads === 0 &&
+      (rule === 'clear' || rule === 'blocked'),
+  };
+}
+
+function readPullRequestRow(
+  entry: unknown,
+  permission: unknown,
+): PullRequestInfo | null {
   if (typeof entry !== 'object' || entry === null) {
     return null;
   }
@@ -236,6 +378,7 @@ function readPullRequestRow(entry: unknown): PullRequestInfo | null {
     removed: numberOrNull(row.deletions),
     changedFiles: numberOrNull(row.changedFiles),
     checks: checksOf(row.commits),
+    landing: landingOf(row, permission),
     ...(typeof row.baseRefName === 'string'
       ? { baseRefName: row.baseRefName }
       : {}),
@@ -272,8 +415,12 @@ export function parsePullRequests(stdout: string): PullRequestInfo[] | null {
     return null;
   }
   const rows: PullRequestInfo[] = [];
-  for (const entry of Object.values(repository)) {
-    const row = readPullRequestRow(entry);
+  const { viewerPermission, ...aliases } = repository as Record<
+    string,
+    unknown
+  >;
+  for (const entry of Object.values(aliases)) {
+    const row = readPullRequestRow(entry, viewerPermission);
     if (row !== null) {
       rows.push(row);
     }
@@ -341,14 +488,35 @@ function noAccess(owner: string, repo: string): PullRequestAccess {
   };
 }
 
-function pullRequestsQuery(numbers: readonly number[]): string {
+function pullRequestsQuery(
+  numbers: readonly number[],
+  withLanding: boolean,
+): string {
   const aliases = numbers
     .map(
       (number) =>
-        `p${number}: pullRequest(number: ${number}) { ${PULL_REQUEST_SELECTION} }`,
+        `p${number}: pullRequest(number: ${number}) { ${withLanding ? landingSelection(number) : PULL_REQUEST_SELECTION} }`,
     )
     .join(' ');
-  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${aliases} } }`;
+  const permission = withLanding ? 'viewerPermission ' : '';
+  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${permission}${aliases} } }`;
+}
+
+/**
+ * Whether GitHub refused something the landing fields asked for: an error that
+ * is neither a pull request it could not find nor a spent budget.
+ */
+function landingRefused(stdout: string): boolean {
+  const errors = (parseJson(stdout) as { errors?: unknown } | null | undefined)
+    ?.errors;
+  return (
+    Array.isArray(errors) &&
+    errors.some((error: unknown) => {
+      const { type } = (error ?? {}) as { type?: unknown };
+      return type !== 'NOT_FOUND' && type !== 'RATE_LIMITED';
+    }) &&
+    !repositoryRefused(stdout)
+  );
 }
 
 /** What `gh` prints when no account is signed in; a signed-in `gh` never says any of it. */
@@ -545,16 +713,21 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
         at += PULL_REQUESTS_PER_QUERY
       ) {
         const batch = numbers.slice(at, at + PULL_REQUESTS_PER_QUERY);
-        const result = await run([
-          'api',
-          'graphql',
-          '-f',
-          `query=${pullRequestsQuery(batch)}`,
-          '-f',
-          `owner=${group.owner}`,
-          '-f',
-          `name=${group.name}`,
-        ]);
+        const ask = (withLanding: boolean): Promise<CliResult> =>
+          run([
+            'api',
+            'graphql',
+            '-f',
+            `query=${pullRequestsQuery(batch, withLanding)}`,
+            '-f',
+            `owner=${group.owner}`,
+            '-f',
+            `name=${group.name}`,
+          ]);
+        let result = await ask(true);
+        if (landingRefused(result.stdout)) {
+          result = await ask(false);
+        }
         if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
           signedOut = true;
           break;
@@ -597,6 +770,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
       return why === undefined ? { pullRequest } : { pullRequest, unread: why };
     });
   },
+  readFollowed: readGithubFollowed,
   async readCommits(refs, { run }) {
     const [first, ...rest] = refs;
     if (first === undefined) {

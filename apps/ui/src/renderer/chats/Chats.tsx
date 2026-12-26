@@ -750,6 +750,7 @@ import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
+import { usePullRequestFollows } from './use-pull-request-follows';
 import {
   AnswerRefusalContext,
   requestKeyOf,
@@ -8768,6 +8769,7 @@ export function Chats({
    */
   const {
     byKey: listedPullRequests,
+    refresh: reloadListedPullRequests,
     refreshIfStale: refreshListedPullRequests,
   } = useThreadPullRequests(runs);
   const activeRunRows = useMemo(
@@ -8776,6 +8778,7 @@ export function Chats({
   );
   const {
     byKey: activePullRequests,
+    refresh: reloadActivePullRequests,
     refreshIfStale: refreshActivePullRequests,
   } = useThreadPullRequests(activeRunRows);
   const refreshShelfPullRequests = useLatestCallback((): void => {
@@ -8797,6 +8800,35 @@ export function Chats({
     () => threadPullRequestsOf(activeRun ?? null, resolvedThreadPullRequests),
     [activeRun, resolvedThreadPullRequests],
   );
+  // A system chat opens nothing of its own to fix.
+  const fixingRun =
+    activeRun !== null && !isSystemChat(activeRun) ? activeRun : null;
+  const readPullRequestsAgain = useLatestCallback((): void => {
+    if (isHosted) {
+      reloadListedPullRequests();
+    } else {
+      reloadActivePullRequests();
+    }
+  }, [isHosted, reloadListedPullRequests, reloadActivePullRequests]);
+  const activeFollows = usePullRequestFollows({
+    api: apis.pullRequests ?? null,
+    client,
+    runId: fixingRun?.id ?? null,
+    rowFix: fixingRun?.pullRequestFix,
+    pullRequests: (fixingRun?.pullRequests ?? [])
+      .map((row) => row.url)
+      .join('\n'),
+    onChange: readPullRequestsAgain,
+  });
+  const pullRequestFixing =
+    fixingRun === null
+      ? undefined
+      : { follows: activeFollows, archived: activeRunArchived };
+  const reloadFollows = activeFollows.reload;
+  const openShelfPullRequests = useLatestCallback((): void => {
+    refreshShelfPullRequests();
+    reloadFollows();
+  }, [refreshShelfPullRequests, reloadFollows]);
 
   // ONE read of the run's folder and the worktrees its agents worked in,
   // feeding the header's changes chip AND the dialog behind it. Kept here
@@ -14728,7 +14760,10 @@ export function Chats({
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
         groups={shelfPullRequestGroups}
-        onOpen={refreshShelfPullRequests}
+        fixing={
+          shelfPullRequestGroups === undefined ? pullRequestFixing : undefined
+        }
+        onOpen={openShelfPullRequests}
         onReview={
           shelfPullRequestGroups === undefined ? undefined : openRosterReview
         }
@@ -16141,6 +16176,19 @@ export function Chats({
                                   : () => handleReflectRun(activeRun.id)
                               }
                               onArchive={() => handleArchiveRun(activeRun.id)}
+                              fixPullRequests={
+                                fixingRun === null ||
+                                activeFollows.runFix === null
+                                  ? null
+                                  : {
+                                      on: activeFollows.runFix.on,
+                                      disabled: activeRunArchived,
+                                      toggle: () =>
+                                        activeFollows.setRunFix(
+                                          activeFollows.runFix?.on !== true,
+                                        ),
+                                    }
+                              }
                               onOpenProgress={openProgressTimeline}
                               onBack={
                                 narrowViewport && phoneDetailPage
@@ -17187,6 +17235,7 @@ export function Chats({
                           pullRequests={{
                             results: openedByActiveThread,
                             outcomes: pullRequestOutcomes,
+                            fixing: pullRequestFixing,
                           }}
                           notes={{
                             threadNotes: {

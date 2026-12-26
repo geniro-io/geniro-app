@@ -12,6 +12,7 @@ import { TimestampsEntity } from '@packages/mikroorm';
 import type {
   ChatApprovalMode,
   PromptCacheTtlReason,
+  PullRequestFixChoice,
   RunGroupColor,
 } from '../../agents/chat.types';
 import { PAYLOAD_REFS_VERSION } from '../../agents/utils/payload-refs';
@@ -841,6 +842,13 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'string', nullable: true })
   profileId: string | null = null;
+
+  /** The user's own switch for fixing this thread's pull requests; null follows the general one. */
+  @Property({ type: 'string', nullable: true })
+  pullRequestFix: PullRequestFixChoice | null = null;
+
+  @Property({ type: 'string', nullable: true })
+  pullRequestFixAt: string | null = null;
 
   /**
    * How far {@link pullRequests} has been scanned — the highest item `seq` the

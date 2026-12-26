@@ -633,7 +633,9 @@ describe('readPullRequestsByRef', () => {
 
     const results = await readPullRequestsByRef([ref('acme', 'platform', 1)]);
 
-    expect(ghCalls()[0]).toContain('... on CheckRun { conclusion status }');
+    expect(ghCalls()[0]).toContain(
+      '... on CheckRun { databaseId name status conclusion',
+    );
     expect(results[0]?.pullRequest?.checks).toBe('passing');
   });
 

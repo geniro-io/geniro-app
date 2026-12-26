@@ -47,6 +47,10 @@ describe('TeamReviewService', () => {
       undefined,
       MESSAGE.storedText,
       { payload: MESSAGE.review, ownTurn: true },
+      undefined,
+      false,
+      undefined,
+      true,
     );
   });
 });

@@ -24,6 +24,8 @@ const SHELF_GLYPH_CHIP_CLASS =
 
 /** A chip's words, which a folded shelf keeps only for a screen reader. */
 export const SHELF_LABEL_CLASS = 'in-data-shelf-compact:sr-only';
+/** Words that give way before the shelf folds; a folded shelf is always brief too. */
+export const SHELF_FIRST_TO_GO_CLASS = 'in-data-shelf-brief:sr-only';
 /** What only the wide shelf draws. */
 export const SHELF_WIDE_ONLY_CLASS = 'in-data-shelf-compact:hidden';
 /** What only the folded shelf draws. */

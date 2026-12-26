@@ -46,9 +46,16 @@ import {
 } from './monitor-list';
 import { revealThreadPullRequests, revealWorkflows } from './panel-flags';
 import {
+  lineOfResult,
+  PullRequestEntry,
+  type PullRequestFixing,
+  PullRequestListFixHeader,
+} from './pull-request-entry';
+import {
   failingChecks,
+  PullRequestChipFace,
+  pullRequestChipLabel,
   PullRequestListRow,
-  ThreadPullRequestChip,
 } from './pull-request-row';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
@@ -67,6 +74,7 @@ import {
   SHELF_COMPACT_ONLY_CLASS,
   SHELF_COUNTER_CLASS,
   SHELF_COUNTER_TRIGGER_CLASS,
+  SHELF_FIRST_TO_GO_CLASS,
   SHELF_LABEL_CLASS,
   SHELF_STATIC_COUNTER_CLASS,
   SHELF_STATUS_GROUP_CLASS,
@@ -124,8 +132,9 @@ const SHELF_SCROLLER_CLASS =
  * KIND of thing is one short chip — one pull request shows itself, several are
  * one chip with the list behind it.
  *
- * When the chips do not fit with their words, every one folds to its glyph and
- * figure (`useShelfFit`), and a chip that then says too little to act on opens
+ * When the chips do not fit with their words, the pull requests' one drops its
+ * words first; if that is not enough, every one folds to its glyph and figure
+ * (`useShelfFit`), and a chip that then says too little to act on opens
  * its data first (`ShelfFoldable`). Glyphs that still do not fit scroll
  * sideways, with an arrow on each side that has more; a phone swipes instead.
  *
@@ -652,11 +661,16 @@ function openFirst(
 function PullRequestListChip({
   results,
   onOpen,
+  face,
+  tone = results.some(failingChecks) ? 'destructive' : 'neutral',
   children,
 }: {
   results: readonly PullRequestRefResult[];
   /** Told each time the list opens. */
   onOpen?: () => void;
+  /** What the chip draws and says in place of the count: one pull request's own. */
+  face?: { trigger: React.ReactNode; label: string };
+  tone?: 'neutral' | 'attention' | 'destructive';
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
 }): React.JSX.Element {
   const reportOpen = useLatestCallback((opened: boolean): void => {
@@ -671,37 +685,39 @@ function PullRequestListChip({
     new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
   return (
     <HoverPopover
-      slot="thread-pull-requests"
+      slot={face === undefined ? 'thread-pull-requests' : 'pull-request-chip'}
       openOn="click"
       onOpenChange={reportOpen}
-      label={`${summary} — show the list`}
-      title={`Pull requests · ${open} open of ${results.length}`}
+      label={`${face?.label ?? summary} — show the list`}
+      title={face?.label ?? `Pull requests · ${open} open of ${results.length}`}
       panelLabel="Pull requests"
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={shelfChip({
         role: 'counter',
-        tone: results.some(failingChecks) ? 'destructive' : 'neutral',
+        tone,
         className: 'shrink-0',
       })}
       panelClassName="w-[24rem] max-w-[calc(100vw-2rem)] p-1.5"
       trigger={
-        <>
-          <GitPullRequest
-            aria-hidden="true"
-            className={cn(
-              'size-3.5 shrink-0',
-              open > 0 ? 'text-info' : 'text-muted-foreground',
-            )}
-          />
-          <span className="tabular-nums">
-            {results.length}
-            <span className={SHELF_LABEL_CLASS}>
-              {count.slice(String(results.length).length)}
+        face?.trigger ?? (
+          <>
+            <GitPullRequest
+              aria-hidden="true"
+              className={cn(
+                'size-3.5 shrink-0',
+                open > 0 ? 'text-info' : 'text-muted-foreground',
+              )}
+            />
+            <span className="tabular-nums">
+              {results.length}
+              <span className={SHELF_FIRST_TO_GO_CLASS}>
+                {count.slice(String(results.length).length)}
+              </span>
             </span>
-          </span>
-        </>
+          </>
+        )
       }>
       {(close) => (
         <div data-slot="thread-pull-request-list" className="flex flex-col">
@@ -718,11 +734,11 @@ function PullRequestListChip({
 /**
  * The thread's pull requests as ONE shelf chip.
  *
- * A thread with a single pull request shows it: its state, number and
- * acceptance, a press away from GitHub. With several, the chip is the glyph and
- * how many there are, and the list behind it holds every one — open first —
- * with its title, size and acceptance, and the way to the panel. Drawn while
- * the thread has a pull request worth naming (`shelfThreadPullRequests`).
+ * One pull request names itself on the chip: its number and the word for what
+ * stands in its way. With several, the chip is the glyph and how many there
+ * are. Either way a press opens the list, which holds every one — open first —
+ * with its title, state line and switches, and the way to the panel. Drawn
+ * while the thread has a pull request worth naming (`shelfThreadPullRequests`).
  */
 export function ThreadPullRequestChips({
   results,
@@ -730,6 +746,7 @@ export function ThreadPullRequestChips({
   groups,
   onReview,
   onOpen,
+  fixing,
 }: {
   results: readonly PullRequestRefResult[];
   /** Told each time the list opens, to read the states again. */
@@ -744,6 +761,8 @@ export function ThreadPullRequestChips({
   groups?: readonly PullRequestGroup[];
   /** Opens the review screen on one pull request of a group. */
   onReview?: (group: PullRequestGroup, result: PullRequestRefResult) => void;
+  /** The state lines and switches of the thread's list; absent keeps the rows alone. */
+  fixing?: PullRequestFixing;
 }): React.JSX.Element | null {
   const runId = useContext(ThreadUiMemoryContext);
   if (groups !== undefined) {
@@ -837,28 +856,65 @@ export function ThreadPullRequestChips({
   }
   const outcomeOf = (result: PullRequestRefResult): PullRequestOutcome | null =>
     outcomes.get(pullRequestOutcomeKey(result.ref)) ?? null;
-  if (results.length === 1) {
-    return (
-      <ThreadPullRequestChip
-        result={newest}
-        showRepo={false}
-        outcome={outcomeOf(newest)}
-      />
-    );
-  }
+  const chips = results.map((result) =>
+    fixing === undefined ? null : (lineOfResult(result, fixing)?.chip ?? null),
+  );
+  const tone = chips.some((chip) => chip?.tone === 'attention')
+    ? 'attention'
+    : chips.some((chip) => chip?.tone === 'destructive') ||
+        results.some(failingChecks)
+      ? 'destructive'
+      : 'neutral';
+  const single = results.length === 1;
   return (
-    <PullRequestListChip results={results} onOpen={onOpen}>
+    <PullRequestListChip
+      results={results}
+      onOpen={onOpen}
+      tone={tone}
+      face={
+        single
+          ? {
+              label: pullRequestChipLabel(newest, outcomeOf(newest)),
+              trigger: (
+                <PullRequestChipFace
+                  result={newest}
+                  word={chips[results.indexOf(newest)]?.word ?? null}
+                  outcome={outcomeOf(newest)}
+                />
+              ),
+            }
+          : undefined
+      }>
       {(close, showRepo) => (
         <>
-          <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain">
-            {openFirst(results).map((result) => (
-              <PullRequestListRow
-                key={result.ref.url}
-                result={result}
-                showRepo={showRepo}
-                outcome={outcomeOf(result)}
-              />
-            ))}
+          {fixing === undefined ? null : (
+            <PullRequestListFixHeader results={results} fixing={fixing} />
+          )}
+          <div
+            className={cn(
+              'flex flex-col overflow-y-auto overscroll-contain',
+              fixing === undefined
+                ? 'max-h-80 gap-0.5'
+                : 'max-h-[26rem] divide-y divide-border',
+            )}>
+            {openFirst(results).map((result) =>
+              fixing === undefined ? (
+                <PullRequestListRow
+                  key={result.ref.url}
+                  result={result}
+                  showRepo={showRepo}
+                  outcome={outcomeOf(result)}
+                />
+              ) : (
+                <PullRequestEntry
+                  key={result.ref.url}
+                  result={result}
+                  showRepo={showRepo}
+                  outcome={outcomeOf(result)}
+                  fixing={fixing}
+                />
+              ),
+            )}
           </div>
           <div className="mt-1 border-t border-border/60 pt-1">
             <Button

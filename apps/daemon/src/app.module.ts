@@ -28,6 +28,7 @@ import { NotificationsModule } from './v1/notifications/notifications.module';
 import { WsPresenceService } from './v1/notifications/services/ws-presence.service';
 import { PluginsModule } from './v1/plugins/plugins.module';
 import { ProjectsModule } from './v1/projects/projects.module';
+import { PullRequestsModule } from './v1/pull-requests/pull-requests.module';
 import { RunsModule } from './v1/runs/runs.module';
 import { SchedulesModule } from './v1/schedules/schedules.module';
 import { SharesModule } from './v1/shares/shares.module';
@@ -69,6 +70,7 @@ export class AppModule {
         ProjectsModule,
         TasksModule,
         CommandCenterModule,
+        PullRequestsModule,
         SchedulesModule,
         SharesModule,
         SpeechModule,

@@ -3328,7 +3328,8 @@ export type HostNotifyOutcome =
 /** The `user_flag` row a `notify_user` call writes, drawn as a card where it was raised. TWIN PARSER: `apps/ui/src/renderer/chats/user-flag-payload.ts`. */
 export const UserFlagPayloadSchema = z.object({
   message: z.string(),
-  nodeId: z.string(),
+  /** Absent on a flag geniro raised itself. */
+  nodeId: z.string().optional(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
   scriptCallId: z.string().optional(),
@@ -4628,6 +4629,12 @@ export interface SendExtras {
   answerFor?: string;
   /** Called right before the message is recorded or handed to the agent; throws to call it off. */
   beforeHandOff?: () => void;
+  /**
+   * The user's own act, not the autopilot's, a schedule's, another agent's or
+   * geniro's: once taken, it starts the tries of the thread's pull requests
+   * again (`PullRequestNewsService.personActed`).
+   */
+  byPerson?: boolean;
 }
 
 /** The refusal of a send its sender took back before the agent had it. */
@@ -6327,6 +6334,209 @@ export const PullRequestStandingSchema = z
   })
   .meta({ id: 'PullRequestStanding' });
 export type PullRequestStanding = z.infer<typeof PullRequestStandingSchema>;
+
+/** What one check says of a followed pull request's commit. */
+export const PULL_REQUEST_CHECK_STATES = [
+  'passed',
+  'failed',
+  'optional-failed',
+  'running',
+  'cancelled',
+  'skipped',
+  'waits',
+] as const;
+
+export const PullRequestReadCheckSchema = z.object({
+  id: z.string().max(200),
+  name: z.string().max(500),
+  url: z.string().max(2_000).nullable(),
+  required: z.boolean(),
+  state: z.enum(PULL_REQUEST_CHECK_STATES),
+});
+export type PullRequestReadCheck = z.infer<typeof PullRequestReadCheckSchema>;
+
+/**
+ * One reading of a followed pull request: its commit, every check of it, and
+ * whether it conflicts with its base. Held in memory only.
+ *
+ * TWIN PARSER: `apps/ui/src/main/pull-request-follow-reader.ts`.
+ */
+export const PullRequestReadingSchema = z.object({
+  host: z.enum(['github', 'gitlab']),
+  state: z.enum(['open', ...PullRequestEndingSchema.options]),
+  draft: z.boolean(),
+  author: z.string(),
+  viewer: z.string(),
+  createdAt: z.iso.datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }),
+  headSha: z.string().min(1).max(100),
+  base: z.string().max(500),
+  checks: z.object({
+    finished: z
+      .boolean()
+      .describe("nothing runs on this commit, by the host's own status"),
+    complete: z
+      .boolean()
+      .describe(
+        'false when the list was cut short: failures count, health does not',
+      ),
+    run: z.string().nullable().describe("a GitLab pipeline's id"),
+    list: z.array(PullRequestReadCheckSchema).max(5_000),
+    waitsForPress: z.boolean(),
+    cancelled: z.boolean(),
+  }),
+  conflict: z
+    .boolean()
+    .nullable()
+    .describe('null while the host does not know'),
+});
+export type PullRequestReading = z.infer<typeof PullRequestReadingSchema>;
+
+/** The most pull requests one report answers for. */
+const PULL_REQUEST_READINGS_MAX = 30;
+
+export const PullRequestFollowReadingsSchema = z.object({
+  readings: z
+    .array(
+      z.object({
+        followId: z.string(),
+        reading: PullRequestReadingSchema.nullable(),
+        why: z.string().max(500).optional(),
+      }),
+    )
+    .max(PULL_REQUEST_READINGS_MAX),
+});
+export type PullRequestFollowReadings = z.infer<
+  typeof PullRequestFollowReadingsSchema
+>;
+
+/**
+ * The general switch as Electron main holds it: `offSince` is when it was last
+ * switched off, `followSince` when this Geniro first ran, before which a pull
+ * request is not fixed on its own.
+ *
+ * TWIN PARSER: `Settings.pullRequests` in `apps/ui/src/shared/contracts.ts`.
+ */
+export const PullRequestFixConfigSchema = z.object({
+  autoFix: z.boolean(),
+  offSince: z.iso.datetime({ offset: true }).nullable(),
+  followSince: z.iso.datetime({ offset: true }),
+});
+export type PullRequestFixConfig = z.infer<typeof PullRequestFixConfigSchema>;
+
+export type PullRequestFixChoice = 'on' | 'off';
+
+/** Tries in a row before geniro calls the user. */
+export const PULL_REQUEST_MAX_TRIES = 3;
+
+export const PULL_REQUEST_FOLLOW_PHASES = [
+  'watching',
+  'waiting',
+  'owed',
+  'told',
+  'needs_user',
+  'ended',
+] as const;
+export type PullRequestFollowPhase =
+  (typeof PULL_REQUEST_FOLLOW_PHASES)[number];
+
+/** Why the news of a pull request is not sent to its thread yet. */
+export const PULL_REQUEST_WAITS = [
+  'running_turn',
+  'question',
+  'stopped',
+  'failed',
+  'usage_limit',
+  'held',
+  'agent_watches',
+  'off',
+] as const;
+export type PullRequestWait = (typeof PULL_REQUEST_WAITS)[number];
+
+/** Why geniro calls the user about a pull request instead of its agent. */
+export const PULL_REQUEST_NEEDS_USER = [
+  'tries',
+  'no_push',
+  'unattended',
+  'folder',
+  'start_failed',
+] as const;
+export type PullRequestNeedsUser = (typeof PULL_REQUEST_NEEDS_USER)[number];
+
+export const PULL_REQUEST_PROBLEMS = ['checks', 'conflict'] as const;
+export type PullRequestProblem = (typeof PULL_REQUEST_PROBLEMS)[number];
+
+export const PullRequestFixStateSchema = z
+  .object({
+    on: z.boolean(),
+    from: z
+      .enum(['pull_request', 'chat', 'app', 'opened_before'])
+      .describe('the narrowest choice that decided it'),
+  })
+  .meta({ id: 'PullRequestFixState' });
+export type PullRequestFixState = z.infer<typeof PullRequestFixStateSchema>;
+
+/** Whether geniro fixes a thread's pull requests, before any one of them is asked about. */
+export const RunPullRequestFixSchema = z
+  .object({ on: z.boolean(), from: z.enum(['chat', 'app']) })
+  .meta({ id: 'RunPullRequestFix' });
+export type RunPullRequestFix = z.infer<typeof RunPullRequestFixSchema>;
+
+/**
+ * What geniro does about one pull request a thread opened. What the host says
+ * of it is never here: the screen reads that itself.
+ *
+ * TWIN PARSER: `readPullRequestFollows` in `apps/ui/src/renderer/daemon-client.ts`.
+ */
+export const PullRequestFollowViewSchema = z
+  .object({
+    id: z
+      .string()
+      .nullable()
+      .describe('null while geniro keeps no record of it'),
+    url: z.string(),
+    headSha: z
+      .string()
+      .nullable()
+      .describe('the commit `problem` and the waits below are about'),
+    toldSha: z
+      .string()
+      .nullable()
+      .describe('the commit the agent was last told about'),
+    phase: z.enum(PULL_REQUEST_FOLLOW_PHASES),
+    waitsFor: z.enum(PULL_REQUEST_WAITS).nullable(),
+    needsUser: z.enum(PULL_REQUEST_NEEDS_USER).nullable(),
+    problem: z.enum(PULL_REQUEST_PROBLEMS).nullable(),
+    tries: z.number().int(),
+    maxTries: z.number().int(),
+    fix: PullRequestFixStateSchema,
+    elsewhere: z
+      .boolean()
+      .describe("another thread receives this pull request's news"),
+  })
+  .meta({ id: 'PullRequestFollowView' });
+export type PullRequestFollowView = z.infer<typeof PullRequestFollowViewSchema>;
+
+/**
+ * One pull request of a `pullRequestChecks` row: what the agent was told, word
+ * for word in `text`. `delivery` is what a restart finds the row by.
+ *
+ * TWIN PARSER: `apps/ui/src/renderer/chats/pull-request-news-payload.ts`.
+ */
+export interface PullRequestChecksRow {
+  key: string;
+  delivery: string;
+  /** `#482` or `!482`. */
+  label: string;
+  url: string;
+  /** The names of the failed checks, cleaned and cut as the agent read them. */
+  failed: string[];
+  conflict: boolean;
+  try: number;
+  /** Null when the user sent it with fixing off, which counts no tries on screen. */
+  maxTries: number | null;
+  text: string;
+}
 
 /** A standing with when Electron main read it, ISO-8601. */
 export interface ReadPullRequestStanding extends PullRequestStanding {
@@ -8135,6 +8345,15 @@ export interface HostRowWire {
   lateResultTools?: string[];
   /** The turn only tells the agent that a background command of its own ended. */
   commandEnd?: true;
+  /**
+   * The turn was opened for the news of a pull request, which follows in a row
+   * of its own; never drawn.
+   *
+   * TWIN PARSER: `apps/ui/src/renderer/chats/pull-request-news-payload.ts`.
+   */
+  pullRequestWake?: true;
+  /** What a turn was told about the thread's pull requests. */
+  pullRequestChecks?: PullRequestChecksRow[];
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;
@@ -10508,6 +10727,10 @@ export interface RunStatusEvent {
    */
   taskList?: RunTaskGroup[];
   stages?: StageProgress;
+  /** What geniro does about every pull request the run opened; the client replaces its copy. */
+  pullRequestFollows?: PullRequestFollowView[];
+  /** Whether geniro fixes this thread's pull requests, sent with the list above. */
+  pullRequestFix?: RunPullRequestFix;
   /** The run's whole goal list, sent after every goals write; the client replaces its copy. */
   goals?: RunGoal[];
   /** The thread's outcome as it stands after a goals write or a recorded outcome. */
@@ -11623,7 +11846,10 @@ export const RunWireSchema = z.object({
     'How the thread ended: the newest outcome an agent recorded, else one derived from its goals; null with neither',
   ),
   flag: UserFlagSchema.nullable().describe(
-    'The flag an agent raised with notify_user, standing until the user next writes to the thread or dismisses it; null when none stands',
+    'The flag an agent raised with notify_user, or geniro about a pull request, standing until the user next writes to the thread or dismisses it; null when none stands',
+  ),
+  pullRequestFix: RunPullRequestFixSchema.describe(
+    "Whether geniro sends this thread its pull requests' failed checks and conflicts",
   ),
   /**
    * This chat's worked milliseconds and tool count, TOTALLED across its turns.

@@ -52,6 +52,7 @@ import {
   ThreadAnalysisDto,
   TrustFolderDto,
 } from '../../agents/dto/chat.dto';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { runListPageOf } from '../../agents/utils/run-list-page';
 import type { KnowledgeRenamed } from '../../projects/projects.types';
 import { ProjectCliProfilesDto } from '../dto/project-cli-profiles.dto';
@@ -168,6 +169,7 @@ export class TeamsController {
     private readonly overlays: TeamOverlayService,
     private readonly freshSessionBases: FreshSessionBaseService,
     private readonly reviews: TeamReviewService,
+    private readonly pullRequestNews: PullRequestNewsService,
     private readonly memberSettings: RunMemberSettingsService,
   ) {}
 
@@ -297,18 +299,19 @@ export class TeamsController {
       dto.pressTrace,
       dto.waitForAnswer === true,
       dto.resends,
+      true,
     );
   }
 
   @Post('runs/:runId/stages')
   @ApiOperation({ operationId: 'moveTeamRunStage' })
   @ZodResponse({ status: 201, type: StageMoveResultDto })
-  moveStage(
+  async moveStage(
     @Param('runId') runId: string,
     @Body() dto: MoveTeamRunStageDto,
     @Headers() headers: Record<string, string | string[] | undefined>,
   ): Promise<StageMoveResultWire> {
-    return this.stageWakes.userMove(
+    const moved = await this.stageWakes.userMove(
       runId,
       {
         action: dto.action,
@@ -319,6 +322,8 @@ export class TeamsController {
       cameViaRemote(headers) ? 'remote' : 'desktop',
       dto.expectedRev,
     );
+    await this.pullRequestNews.personActed(runId);
+    return moved;
   }
 
   /**
@@ -398,13 +403,13 @@ export class TeamsController {
   @Post('runs/:runId/nodes/:memberId/calls/:callId/messages')
   @ApiOperation({ operationId: 'sendTeamCallMessage' })
   @ZodResponse({ status: 201, type: ItemDto })
-  sendCallMessage(
+  async sendCallMessage(
     @Param('runId') runId: string,
     @Param('memberId') memberId: string,
     @Param('callId') callId: string,
     @Body() dto: SendMessageDto,
   ): Promise<ItemWire> {
-    return this.executor.sendCallMessage(
+    const sent = await this.executor.sendCallMessage(
       runId,
       memberId,
       callId,
@@ -414,6 +419,8 @@ export class TeamsController {
       undefined,
       dto.resends,
     );
+    await this.pullRequestNews.personActed(runId);
+    return sent;
   }
 
   /**
@@ -430,6 +437,7 @@ export class TeamsController {
     @Param('callId') callId: string,
   ): Promise<{ callId: string }> {
     await this.executor.settleStalledCall(runId, memberId, callId, 'resume');
+    await this.pullRequestNews.personActed(runId);
     return { callId };
   }
 
@@ -462,6 +470,7 @@ export class TeamsController {
     @Param('callId') callId: string,
   ): Promise<{ retried: boolean }> {
     await this.executor.trustCallFolder(runId, memberId, callId);
+    await this.pullRequestNews.personActed(runId);
     return { retried: true };
   }
 
@@ -475,6 +484,7 @@ export class TeamsController {
     @Param('callId') callId: string,
   ): Promise<{ callId: string }> {
     await this.executor.settleStalledCall(runId, memberId, callId, 'stop');
+    await this.pullRequestNews.personActed(runId);
     return { callId };
   }
 

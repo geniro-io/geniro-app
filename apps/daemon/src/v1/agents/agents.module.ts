@@ -50,6 +50,7 @@ import { ItemDao } from './dao/item.dao';
 import { MonitorStopNoteDao } from './dao/monitor-stop-note.dao';
 import { NodeStateDao } from './dao/node-state.dao';
 import { ProfileIdentityDao } from './dao/profile-identity.dao';
+import { PullRequestFollowDao } from './dao/pull-request-follow.dao';
 import { ReviewCommentDao } from './dao/review-comment.dao';
 import { RunDao } from './dao/run.dao';
 import { RunGroupDao } from './dao/run-group.dao';
@@ -181,6 +182,7 @@ import { PromptCacheKeepAliveService } from './services/prompt-cache-keep-alive.
 import { PullRequestAfterDoneService } from './services/pull-request-after-done.service';
 import { PullRequestCaptureService } from './services/pull-request-capture.service';
 import { PullRequestLifecycleService } from './services/pull-request-lifecycle.service';
+import { PullRequestNewsService } from './services/pull-request-news.service';
 import { PullRequestStandings } from './services/pull-request-standings';
 import { QuestionAttachmentsService } from './services/question-attachments.service';
 import { RecommendationsApplyService } from './services/recommendations-apply.service';
@@ -315,6 +317,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     QuestionAttachmentsService,
     ChatTeamNotesService,
     PullRequestStandings,
+    PullRequestFollowDao,
+    PullRequestNewsService,
     TeamNoteEmbeddingSource,
     ChatRunOutcomesService,
     ChatTimelineService,
@@ -901,6 +905,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunOutcomeBroker,
     // For the notifications gateway, which tells every window when one moves.
     PullRequestStandings,
+    PullRequestFollowDao,
+    PullRequestNewsService,
     // For the command center's cards and the team executor's endings.
     ThreadAnswerService,
     FlagBroker,

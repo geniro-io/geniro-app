@@ -94,6 +94,7 @@ export interface PendingApproval {
 export class ApprovalRegistry {
   private readonly logger = new Logger(ApprovalRegistry.name);
   private readonly pending = new Map<string, PendingApproval>();
+  private readonly answered = new Set<(runId: string) => void>();
 
   private key(runId: string, requestId: string): string {
     return `${runId}::${requestId}`;
@@ -185,7 +186,15 @@ export class ApprovalRegistry {
       return false;
     }
     entry.handedOver = accepted === true ? Promise.resolve() : accepted;
+    for (const listener of this.answered) {
+      listener(runId);
+    }
     return true;
+  }
+
+  /** Hear every card a person answered. */
+  onAnswered(listener: (runId: string) => void): void {
+    this.answered.add(listener);
   }
 
   private respondTo(

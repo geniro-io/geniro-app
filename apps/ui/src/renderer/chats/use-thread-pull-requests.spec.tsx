@@ -495,19 +495,24 @@ describe('ThreadPullRequestChips', () => {
       ),
     ].map((detail) => detail.textContent ?? '');
 
-  it('draws a lone pull request as its own chip, linking to it', () => {
+  it('draws a lone pull request as its own chip, which opens the list and not the host', () => {
     render([result('platform', 87, 'open')]);
 
-    const chips = [
-      ...container.querySelectorAll<HTMLAnchorElement>(
-        '[data-slot="pull-request-chip"]',
-      ),
-    ];
-    expect(chips).toHaveLength(1);
-    expect(chips[0]?.textContent).toContain('#87');
-    expect(chips[0]?.href).toBe('https://github.com/acme/platform/pull/87');
-    expect(chips[0]?.textContent).not.toContain('work on platform');
-    expect(trigger()).toBeNull();
+    const chip = container.querySelector<HTMLButtonElement>(
+      '[data-slot="pull-request-chip"] button',
+    );
+    expect(chip?.textContent).toContain('#87');
+    expect(chip?.textContent).not.toContain('work on platform');
+    expect(container.querySelector('a')).toBeNull();
+
+    act(() => chip?.click());
+
+    expect(listed()).toEqual([expect.stringContaining('#87')]);
+    expect(
+      container.querySelector<HTMLAnchorElement>(
+        '[data-slot="pull-request-list-row"]',
+      )?.href,
+    ).toBe('https://github.com/acme/platform/pull/87');
   });
 
   it('collapses several pull requests into ONE chip with their count', () => {

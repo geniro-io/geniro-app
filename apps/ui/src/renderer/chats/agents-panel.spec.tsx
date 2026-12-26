@@ -6,6 +6,11 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { CliKind } from '../../shared/contracts';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import {
+  CLEAR_LANDING,
+  pullRequestFixing,
+  pullRequestResult,
+} from '../__fixtures__/pull-request-follows';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { sharePanelsStub } from '../__tests__/share-panels';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
@@ -4230,6 +4235,26 @@ describe('ThreadPullRequestsSection — a merge request glab could not read', ()
     const detail = el.querySelector('[data-slot="pull-request-list-detail"]');
     expect(detail?.textContent).toBe('!42');
     expect(detail?.classList.contains('text-foreground')).toBe(true);
+  });
+});
+
+describe('ThreadPullRequestsSection — automatic fixes', () => {
+  it('stands the switch of the thread over the list and says under the pull request what waits for the user', () => {
+    const el = render(
+      <ThreadPullRequestsSection
+        outcomes={[]}
+        results={[
+          pullRequestResult({
+            landing: { ...CLEAR_LANDING, checks: 'failed' },
+          }),
+        ]}
+        fixing={pullRequestFixing({ follow: { needsUser: 'tries' } })}
+      />,
+    );
+    expect(el.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(
+      el.querySelector('[data-slot="pull-request-line"]')?.textContent,
+    ).toContain('CI still fails after 3 tries');
   });
 });
 

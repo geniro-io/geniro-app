@@ -2098,6 +2098,62 @@ export class RunDao extends BaseDao<Run> {
     return row?.threadOutcome ?? null;
   }
 
+  /** Every run that opened a pull request, with that list alone: the other columns are large. */
+  async pullRequestsOfAll(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'pullRequests'>[]> {
+    return this.getRepo(txEm).find(
+      { pullRequests: { $ne: null } },
+      { fields: ['id', 'pullRequests'], disableIdentityMap: true },
+    );
+  }
+
+  /** What following a pull request needs of these runs, oldest first, without their large columns. */
+  async pullRequestReceivers(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<
+    Pick<
+      Run,
+      | 'id'
+      | 'profileId'
+      | 'archivedAt'
+      | 'createdAt'
+      | 'pullRequests'
+      | 'pullRequestFix'
+      | 'pullRequestFixAt'
+      | 'commandCenter'
+      | 'editsTeamSlug'
+      | 'editsProjectId'
+      | 'analysisSourceRunId'
+      | 'analysisTeamSlug'
+      | 'analysisPurpose'
+    >[]
+  > {
+    return this.getRepo(txEm).find(
+      { id: { $in: [...runIds] } },
+      {
+        fields: [
+          'id',
+          'profileId',
+          'archivedAt',
+          'createdAt',
+          'pullRequests',
+          'pullRequestFix',
+          'pullRequestFixAt',
+          'commandCenter',
+          'editsTeamSlug',
+          'editsProjectId',
+          'analysisSourceRunId',
+          'analysisTeamSlug',
+          'analysisPurpose',
+        ],
+        orderBy: { createdAt: 'asc', id: 'asc' },
+        disableIdentityMap: true,
+      },
+    );
+  }
+
   async userFlagOf(
     runId: string,
     txEm?: EntityManager,

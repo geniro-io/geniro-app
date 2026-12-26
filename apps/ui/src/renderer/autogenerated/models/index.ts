@@ -5515,6 +5515,12 @@ export interface CommandCenterCardRun {
      */
     flag: UserFlag | null;
     /**
+     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * @type {RunPullRequestFix}
+     * @memberof CommandCenterCardRun
+     */
+    pullRequestFix: RunPullRequestFix;
+    /**
      * 
      * @type {number}
      * @memberof CommandCenterCardRun
@@ -7773,6 +7779,44 @@ export const DuePullRequestDtoKindEnum = {
 } as const;
 export type DuePullRequestDtoKindEnum = typeof DuePullRequestDtoKindEnum[keyof typeof DuePullRequestDtoKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface DuePullRequestFollowsDto
+ */
+export interface DuePullRequestFollowsDto {
+    /**
+     * 
+     * @type {Array<DuePullRequestFollowsDtoFollowsInner>}
+     * @memberof DuePullRequestFollowsDto
+     */
+    follows: Array<DuePullRequestFollowsDtoFollowsInner>;
+    /**
+     * some pull request is still followed for a thread on the desk, so the daemon is held open between readings
+     * @type {boolean}
+     * @memberof DuePullRequestFollowsDto
+     */
+    anyOpen: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface DuePullRequestFollowsDtoFollowsInner
+ */
+export interface DuePullRequestFollowsDtoFollowsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestFollowsDtoFollowsInner
+     */
+    followId: string;
+    /**
+     * 
+     * @type {ReportPullRequestStandingsDtoReadingsInnerPullRequest}
+     * @memberof DuePullRequestFollowsDtoFollowsInner
+     */
+    pullRequest: ReportPullRequestStandingsDtoReadingsInnerPullRequest;
+}
 /**
  * 
  * @export
@@ -18966,6 +19010,193 @@ export type PullRequestEnding = typeof PullRequestEnding[keyof typeof PullReques
 /**
  * 
  * @export
+ * @interface PullRequestFixConfigDto
+ */
+export interface PullRequestFixConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PullRequestFixConfigDto
+     */
+    autoFix: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFixConfigDto
+     */
+    offSince: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFixConfigDto
+     */
+    followSince: string;
+}
+/**
+ * 
+ * @export
+ * @interface PullRequestFixState
+ */
+export interface PullRequestFixState {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PullRequestFixState
+     */
+    on: boolean;
+    /**
+     * the narrowest choice that decided it
+     * @type {string}
+     * @memberof PullRequestFixState
+     */
+    from: PullRequestFixStateFromEnum;
+}
+
+
+/**
+ * @export
+ */
+export const PullRequestFixStateFromEnum = {
+    PullRequest: 'pull_request',
+    Chat: 'chat',
+    App: 'app',
+    OpenedBefore: 'opened_before'
+} as const;
+export type PullRequestFixStateFromEnum = typeof PullRequestFixStateFromEnum[keyof typeof PullRequestFixStateFromEnum];
+
+/**
+ * 
+ * @export
+ * @interface PullRequestFollowView
+ */
+export interface PullRequestFollowView {
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    id: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    headSha: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    toldSha: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    phase: PullRequestFollowViewPhaseEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    waitsFor: PullRequestFollowViewWaitsForEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    needsUser: PullRequestFollowViewNeedsUserEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    problem: PullRequestFollowViewProblemEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof PullRequestFollowView
+     */
+    tries: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof PullRequestFollowView
+     */
+    maxTries: number;
+    /**
+     * 
+     * @type {PullRequestFixState}
+     * @memberof PullRequestFollowView
+     */
+    fix: PullRequestFixState;
+    /**
+     * another thread receives this pull request's news
+     * @type {boolean}
+     * @memberof PullRequestFollowView
+     */
+    elsewhere: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewPhaseEnum = {
+    Watching: 'watching',
+    Waiting: 'waiting',
+    Owed: 'owed',
+    Told: 'told',
+    NeedsUser: 'needs_user',
+    Ended: 'ended'
+} as const;
+export type PullRequestFollowViewPhaseEnum = typeof PullRequestFollowViewPhaseEnum[keyof typeof PullRequestFollowViewPhaseEnum];
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewWaitsForEnum = {
+    RunningTurn: 'running_turn',
+    Question: 'question',
+    Stopped: 'stopped',
+    Failed: 'failed',
+    UsageLimit: 'usage_limit',
+    Held: 'held',
+    AgentWatches: 'agent_watches',
+    Off: 'off'
+} as const;
+export type PullRequestFollowViewWaitsForEnum = typeof PullRequestFollowViewWaitsForEnum[keyof typeof PullRequestFollowViewWaitsForEnum];
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewNeedsUserEnum = {
+    Tries: 'tries',
+    NoPush: 'no_push',
+    Unattended: 'unattended',
+    Folder: 'folder',
+    StartFailed: 'start_failed'
+} as const;
+export type PullRequestFollowViewNeedsUserEnum = typeof PullRequestFollowViewNeedsUserEnum[keyof typeof PullRequestFollowViewNeedsUserEnum];
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewProblemEnum = {
+    Checks: 'checks',
+    Conflict: 'conflict'
+} as const;
+export type PullRequestFollowViewProblemEnum = typeof PullRequestFollowViewProblemEnum[keyof typeof PullRequestFollowViewProblemEnum];
+
+/**
+ * 
+ * @export
  * @interface PullRequestOutcome
  */
 export interface PullRequestOutcome {
@@ -19350,6 +19581,234 @@ export const ReportPrepareFailureDtoTaskPrepareCause = {
     Start: 'start'
 } as const;
 export type ReportPrepareFailureDtoTaskPrepareCause = typeof ReportPrepareFailureDtoTaskPrepareCause[keyof typeof ReportPrepareFailureDtoTaskPrepareCause];
+
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDto
+ */
+export interface ReportPullRequestFollowsDto {
+    /**
+     * 
+     * @type {Array<ReportPullRequestFollowsDtoReadingsInner>}
+     * @memberof ReportPullRequestFollowsDto
+     */
+    readings: Array<ReportPullRequestFollowsDtoReadingsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInner
+ */
+export interface ReportPullRequestFollowsDtoReadingsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInner
+     */
+    followId: string;
+    /**
+     * 
+     * @type {ReportPullRequestFollowsDtoReadingsInnerReading}
+     * @memberof ReportPullRequestFollowsDtoReadingsInner
+     */
+    reading: ReportPullRequestFollowsDtoReadingsInnerReading | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInner
+     */
+    why?: string;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInnerReading
+ */
+export interface ReportPullRequestFollowsDtoReadingsInnerReading {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    host: ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    state: ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    draft: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    author: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    viewer: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    updatedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    headSha: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    base: string;
+    /**
+     * 
+     * @type {ReportPullRequestFollowsDtoReadingsInnerReadingChecks}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    checks: ReportPullRequestFollowsDtoReadingsInnerReadingChecks;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    conflict: boolean | null;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum = typeof ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum[keyof typeof ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum];
+
+/**
+ * @export
+ */
+export const ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum = {
+    Open: 'open',
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum = typeof ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum[keyof typeof ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+ */
+export interface ReportPullRequestFollowsDtoReadingsInnerReadingChecks {
+    /**
+     * nothing runs on this commit, by the host's own status
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    finished: boolean;
+    /**
+     * false when the list was cut short: failures count, health does not
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    complete: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    run: string | null;
+    /**
+     * 
+     * @type {Array<ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner>}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    list: Array<ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    waitsForPress: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    cancelled: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+ */
+export interface ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    required: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    state: ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum = {
+    Passed: 'passed',
+    Failed: 'failed',
+    OptionalFailed: 'optional-failed',
+    Running: 'running',
+    Cancelled: 'cancelled',
+    Skipped: 'skipped',
+    Waits: 'waits'
+} as const;
+export type ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum = typeof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum[keyof typeof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum];
 
 /**
  * 
@@ -20819,6 +21278,12 @@ export interface RunDto {
      */
     flag: UserFlag | null;
     /**
+     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * @type {RunPullRequestFix}
+     * @memberof RunDto
+     */
+    pullRequestFix: RunPullRequestFix;
+    /**
      * 
      * @type {number}
      * @memberof RunDto
@@ -21716,6 +22181,68 @@ export const RunPullRequestKindEnum = {
 } as const;
 export type RunPullRequestKindEnum = typeof RunPullRequestKindEnum[keyof typeof RunPullRequestKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface RunPullRequestFix
+ */
+export interface RunPullRequestFix {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunPullRequestFix
+     */
+    on: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunPullRequestFix
+     */
+    from: RunPullRequestFixFromEnum;
+}
+
+
+/**
+ * @export
+ */
+export const RunPullRequestFixFromEnum = {
+    Chat: 'chat',
+    App: 'app'
+} as const;
+export type RunPullRequestFixFromEnum = typeof RunPullRequestFixFromEnum[keyof typeof RunPullRequestFixFromEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunPullRequestFixAnswerDto
+ */
+export interface RunPullRequestFixAnswerDto {
+    /**
+     * 
+     * @type {Array<PullRequestFollowView>}
+     * @memberof RunPullRequestFixAnswerDto
+     */
+    follows: Array<PullRequestFollowView>;
+    /**
+     * 
+     * @type {RunPullRequestFix}
+     * @memberof RunPullRequestFixAnswerDto
+     */
+    fix: RunPullRequestFix;
+}
+/**
+ * 
+ * @export
+ * @interface RunPullRequestFollowsDto
+ */
+export interface RunPullRequestFollowsDto {
+    /**
+     * 
+     * @type {Array<PullRequestFollowView>}
+     * @memberof RunPullRequestFollowsDto
+     */
+    follows: Array<PullRequestFollowView>;
+}
 /**
  * 
  * @export
@@ -23665,6 +24192,25 @@ export type SendMessageDtoPressTraceRuleEnum = typeof SendMessageDtoPressTraceRu
 /**
  * 
  * @export
+ * @interface SendPullRequestNewsDto
+ */
+export interface SendPullRequestNewsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SendPullRequestNewsDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SendPullRequestNewsDto
+     */
+    url: string;
+}
+/**
+ * 
+ * @export
  * @interface SendReviewDto
  */
 export interface SendReviewDto {
@@ -23757,6 +24303,31 @@ export const SetPoolMemberResultDtoAppliedEnum = {
 } as const;
 export type SetPoolMemberResultDtoAppliedEnum = typeof SetPoolMemberResultDtoAppliedEnum[keyof typeof SetPoolMemberResultDtoAppliedEnum];
 
+/**
+ * 
+ * @export
+ * @interface SetPullRequestFixDto
+ */
+export interface SetPullRequestFixDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetPullRequestFixDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetPullRequestFixDto
+     */
+    url: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SetPullRequestFixDto
+     */
+    on: boolean;
+}
 /**
  * 
  * @export
@@ -23938,6 +24509,19 @@ export interface SetRunPinnedDto {
      * @memberof SetRunPinnedDto
      */
     pinned: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SetRunPullRequestFixDto
+ */
+export interface SetRunPullRequestFixDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SetRunPullRequestFixDto
+     */
+    on: boolean;
 }
 /**
  * 
@@ -29531,6 +30115,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     flag: UserFlag | null;
+    /**
+     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * @type {RunPullRequestFix}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    pullRequestFix: RunPullRequestFix;
     /**
      * 
      * @type {number}

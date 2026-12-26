@@ -16,6 +16,12 @@ export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
       'Placeholders: {member} (required), {team}. A member can have its own on its team page.',
     hint: '{member} is the member’s id and {team} the team’s short name, both as lower-case letters, digits and dashes. {member} is required, so each member signs with its own address. The default ends in .invalid, so it belongs to nobody: GitHub and other tools show no avatar for it.\n\nA member can have its own address on its team page — one on your domain that has a Gravatar, or a GitHub App’s noreply address — and that one wins.',
   },
+  autoFix: {
+    label: 'Fix pull requests automatically',
+    description:
+      'Failed CI and conflicts go back to the agent, up to 3 tries. Each try uses your subscription.',
+    hint: 'On: Geniro watches the pull requests and merge requests your threads open. Once every check has finished, it sends failed checks and conflicts to the agent in the same thread, and calls you after three tries in a row. A thread or a single pull request can be switched off on its own, in its Pull requests tab.\n\nPull requests opened before this version stay off until you switch one on.',
+  },
   agentTrailer: {
     label: 'Add CLI and model line',
     description: 'Adds a Geniro-Agent line, such as “claude · opus”.',

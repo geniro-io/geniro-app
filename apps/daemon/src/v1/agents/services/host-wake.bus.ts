@@ -133,6 +133,9 @@ export function joinHostWakes(wakes: readonly HostWake[]): {
       shares: wakes.flatMap((wake) => wake.row.shares ?? []),
       woke: true,
       ...(threadWake === undefined ? {} : { threadWake }),
+      ...(wakes.some((wake) => wake.row.pullRequestWake === true)
+        ? { pullRequestWake: true as const }
+        : {}),
       ...(threadDone.length === 0 ? {} : { threadDone }),
     },
   };

@@ -1,3 +1,4 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -5,8 +6,14 @@ import {
   notifySinkFor,
 } from '../__tests__/notify-broker';
 import type { ItemWire, RunStatusEvent } from '../chat.types';
+import type { ItemDao } from '../dao/item.dao';
+import type { RunDao } from '../dao/run.dao';
+import type { ThreadMessageDao } from '../dao/thread-message.dao';
 import { writeUserFlag } from '../utils/user-flag';
 import { AgentEventBus } from './agent-events.bus';
+import type { ItemCallIndexService } from './item-call-index.service';
+import type { ItemSeqAllocator } from './item-seq.allocator';
+import { NotifyBroker } from './notify.broker';
 
 function userMessage(extra: Partial<ItemWire> = {}): ItemWire {
   return {
@@ -155,6 +162,51 @@ describe('NotifyBroker', () => {
     expect(clearUserFlag).not.toHaveBeenCalled();
     await notices.clear('run-1', 9);
     expect(clearUserFlag).toHaveBeenCalledTimes(1);
+  });
+
+  it('never puts a flag of geniro’s own over one that stands', async () => {
+    const insert = vi.fn();
+    const notices = new NotifyBroker(
+      { fork: () => ({}) } as unknown as EntityManager,
+      {
+        userFlagOf: async () =>
+          writeUserFlag({
+            message: 'Pick a plan',
+            seq: 9,
+            at: new Date(0).toISOString(),
+            memberId: 'agent',
+          }),
+      } as unknown as RunDao,
+      new AgentEventBus(),
+      {} as ThreadMessageDao,
+      { insert } as unknown as ItemDao,
+      {} as ItemCallIndexService,
+      { reserve: async () => 10 } as unknown as ItemSeqAllocator,
+    );
+
+    await expect(
+      notices.raiseByGeniro('run-1', 'The checks still fail.'),
+    ).resolves.toBeNull();
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('says which flag an agent’s new one replaced', async () => {
+    const notices = notifyBrokerForSpecs(new AgentEventBus(), {
+      userFlagOf: async () =>
+        writeUserFlag({
+          message: 'The checks still fail.',
+          seq: 9,
+          at: new Date(0).toISOString(),
+          memberId: null,
+        }),
+    });
+    const lowered: unknown[] = [];
+    notices.onLowered((event) => lowered.push(event));
+    notices.register('run-1', 'agent', notifySinkFor([]));
+
+    await notices.notify('run-1', 'agent', 'caller', 'Pick a plan');
+
+    expect(lowered).toEqual([{ runId: 'run-1', seq: 9, by: 'replaced' }]);
   });
 
   it('logs a failed lowering and never throws', async () => {

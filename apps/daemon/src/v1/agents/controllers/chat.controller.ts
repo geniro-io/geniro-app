@@ -628,6 +628,7 @@ export class ChatController {
         clientMessageId: message.clientMessageId,
         storedText: message.storedText,
         withheld: message.withheld,
+        byPerson: true,
       });
     });
   }
@@ -808,6 +809,7 @@ export class ChatController {
       backgroundWork: dto.backgroundWork,
       waitForAnswer: dto.waitForAnswer,
       pressTrace: dto.pressTrace,
+      byPerson: true,
     });
   }
 

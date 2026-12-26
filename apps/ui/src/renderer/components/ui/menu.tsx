@@ -329,9 +329,12 @@ export function Menu({
   stayOpenOnPick = false,
   labelledBy,
   id,
+  whole = false,
   className,
 }: {
   open: boolean;
+  /** A short fixed set of actions: every row is shown while the window has the room. */
+  whole?: boolean;
   groups: MenuGroup[];
   /** The current value — gets the checkmark. */
   value?: string;
@@ -1050,7 +1053,10 @@ export function Menu({
       <div
         role="listbox"
         aria-labelledby={labelledBy}
-        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px] max-sm:max-h-[calc(var(--touch-height)*11)]">
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto p-[4px]',
+          !whole && 'max-h-[320px] max-sm:max-h-[calc(var(--touch-height)*11)]',
+        )}>
         {selectable.length === 0 ? (
           <p className="px-[9px] py-[8px] text-[13px] text-muted-foreground">
             {emptyLabel}

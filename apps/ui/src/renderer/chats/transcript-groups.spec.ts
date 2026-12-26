@@ -8360,3 +8360,20 @@ describe('freshLivePayload', () => {
     expect(workingPayloadOf(newest)).toMatchObject({ writingTool: 'Write' });
   });
 });
+
+describe('groupTranscript — a turn Geniro opened for a pull request', () => {
+  it('draws no row for the wake itself, whose news follows in its own row', () => {
+    const wake = {
+      severity: 'info',
+      message: 'Pull request checks',
+      woke: true,
+    };
+
+    expect(
+      groupTranscript([
+        item('system', { ...wake, pullRequestWake: true }, null),
+      ]),
+    ).toEqual([]);
+    expect(groupTranscript([item('system', wake, null)])).toHaveLength(1);
+  });
+});

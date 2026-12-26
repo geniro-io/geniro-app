@@ -165,6 +165,7 @@ import { ProfileIdentityService } from '../../agents/services/profile-identity.s
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import { RunGroupsService } from '../../agents/services/run-groups.service';
@@ -1405,6 +1406,8 @@ export class TeamExecutorService
     /** The checks of the run's goals, and the cards they stand on. Optional for the positional specs. */
     @Optional() private readonly goalChecks?: GoalCheckService,
     @Optional() private readonly goals?: GoalsService,
+    /** News of the thread's pull requests, drained at a lead's turn. Optional for the positional specs. */
+    @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -3066,6 +3069,14 @@ export class TeamExecutorService
       null,
       0,
       projectNames.get(run.projectId ?? '') ?? null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      0,
+      [],
+      this.pullRequestNews?.chatFix(run),
     );
   }
 
@@ -3418,10 +3429,19 @@ export class TeamExecutorService
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
     resends?: readonly string[],
+    /** {@link SendExtras.byPerson}. */
+    byPerson = false,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
+    const byPersonActs = byPerson
+      ? {
+          beforeHandOff: () => {
+            void this.pullRequestNews?.personActed(runId);
+          },
+        }
+      : {};
     if (waitForAnswer) {
       await this.assertLeadCanSignIn(run, em);
     }
@@ -3461,7 +3481,7 @@ export class TeamExecutorService
             answered.memberId,
             said,
             images,
-            { resends },
+            { resends, ...byPersonActs },
             answered.cardId ?? undefined,
           );
         }
@@ -3469,6 +3489,7 @@ export class TeamExecutorService
         // of any wake already scheduled for it.
         void this.memberQuestionCards?.retireForUserMessage(runId);
         if (held) {
+          byPersonActs.beforeHandOff?.();
           const continued = await this.heldContinuation(runId, {
             ...said,
             images,
@@ -3487,7 +3508,7 @@ export class TeamExecutorService
           backgroundWork,
           said.storedText,
           review,
-          { resends },
+          { resends, ...byPersonActs },
         );
       },
       pressTrace,
@@ -4189,7 +4210,12 @@ export class TeamExecutorService
       { leadTurn: true, trustedFolder: folder },
       resend.storedText,
       undefined,
-      { resends: resend.resends },
+      {
+        resends: resend.resends,
+        beforeHandOff: () => {
+          void this.pullRequestNews?.personActed(runId);
+        },
+      },
     );
   }
 
@@ -5827,6 +5853,7 @@ export class TeamExecutorService
         live.callsWaiting,
         this.monitorStops?.count(run.id) ?? 0,
         this.scriptWaits?.toolsOf(run.id) ?? [],
+        this.pullRequestNews?.chatFix(run),
       );
     });
   }
@@ -8787,6 +8814,11 @@ export class TeamExecutorService
           ? ((await this.threadInbox?.takeForTurn(runId, this.em.fork())) ?? [])
           : [];
       let threadMessagesTaken = false;
+      let pullRequestNews =
+        plainTurn && callContext === undefined && leadIds.has(node.id)
+          ? ((await this.pullRequestNews?.takeForTurn(runId)) ?? null)
+          : null;
+      const pullRequestPrompt = pullRequestNews?.prompt ?? null;
       // An automatic carried compaction replaced this conversation: its summary
       // rides this turn, once, and the session it replaced is not resumed.
       const carried = this.carriedSummaries.get(sessionKey) ?? null;
@@ -9480,6 +9512,7 @@ export class TeamExecutorService
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
+            pullRequestPrompt,
             stageLine,
           ]
             .filter((part): part is string => part !== null)
@@ -9832,6 +9865,12 @@ export class TeamExecutorService
               null,
               threadMessagesRow(threadMessages),
             );
+          }
+          if (pullRequestNews !== null && promptTaken) {
+            const news = pullRequestNews;
+            pullRequestNews = null;
+            await persistItem(null, 'system', null, news.row);
+            await this.pullRequestNews?.markTold(runId, news);
           }
           if (event.type === 'slash_commands') {
             // The CLI's own invokable set for this run's cwd — feeds the

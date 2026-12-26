@@ -77,7 +77,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 - `artifact_shares`: the row is the only way to revoke a link. Only a share never uploaded goes with its run.
 - `schedule_fires`: history, kept after its schedule goes; a deleted chat reads as `chatDeleted`.
 
-**Dropped with the run**: `items`, `node_state`, `wall_turns`, `goal_checks` (it holds command output and what the user was shown; the goal itself stays in `run_goals`), `ui_surfaces` (never holds an obscured field's value), `review_comments`, `lesson_segments`, `session_context_readings`, `monitor_stop_notes`, and `thread_messages` (after each waiting one's sender is told).
+**Dropped with the run**: `items`, `node_state`, `wall_turns`, `goal_checks` (it holds command output and what the user was shown; the goal itself stays in `run_goals`), `ui_surfaces` (never holds an obscured field's value), `review_comments`, `pull_request_follows` (handed to the next thread that opened the same pull request first), `lesson_segments`, `session_context_readings`, `monitor_stop_notes`, and `thread_messages` (after each waiting one's sender is told).
 
 - A purged memory stays as an empty tombstone, so its handle is never reused. geniro never writes into any CLI's own memory store. Knowledge documents never leave for a project's repository; a Markdown export the user asks for is the one way out.
 

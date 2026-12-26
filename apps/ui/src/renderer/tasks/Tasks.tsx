@@ -1034,6 +1034,7 @@ export function Tasks({
           tasksApi={apis?.tasks ?? null}
           chatsApi={apis?.chats ?? null}
           teamsApi={apis?.teams ?? null}
+          pullRequestsApi={apis?.pullRequests ?? null}
           runClient={client}
           onClose={closeCard}
           onSave={async (patch) => {

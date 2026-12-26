@@ -19,6 +19,7 @@ import {
   DEFAULT_KNOWLEDGE,
   DEFAULT_LESSONS,
   DEFAULT_MEMORY,
+  DEFAULT_PULL_REQUEST_FIXES,
   DEFAULT_RESOURCE_ALERTS,
   DEFAULT_SEMANTIC_SEARCH,
   DEFAULT_SETTINGS,
@@ -31,6 +32,7 @@ import {
   MAX_RUN_CONFIGS,
   type MemorySettings,
   type MemoryTriageConfig,
+  type PullRequestFixSettings,
   type ResourceAlertSettings,
   type SemanticSearchSettings,
   type SemanticSearchSources,
@@ -51,6 +53,7 @@ import {
   lessonChoiceSchema,
   lessonsSchema,
   memorySchema,
+  pullRequestFixesSchema,
   resourceAlertsSchema,
   semanticSearchSchema,
   semanticSearchSourcesSchema,
@@ -184,6 +187,10 @@ export function readSettings(): Settings {
       }
       if (key === 'resourceAlerts') {
         salvaged[key] = salvageResourceAlerts(record[key]);
+        continue;
+      }
+      if (key === 'pullRequests') {
+        salvaged[key] = salvagePullRequestFixes(record[key]);
         continue;
       }
       if (key === 'configProfiles') {
@@ -546,6 +553,21 @@ function salvageResourceAlerts(value: unknown): ResourceAlertSettings {
   };
 }
 
+function salvagePullRequestFixes(value: unknown): PullRequestFixSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_PULL_REQUEST_FIXES;
+  }
+  const record = value as Record<string, unknown>;
+  const shape = pullRequestFixesSchema.shape;
+  return {
+    autoFix: shape.autoFix
+      .catch(DEFAULT_PULL_REQUEST_FIXES.autoFix)
+      .parse(record.autoFix),
+    offSince: shape.offSince.catch(null).parse(record.offSince),
+    followSince: shape.followSince.catch(null).parse(record.followSince),
+  };
+}
+
 /**
  * A destination with its optional `signIn` cut down to the fields that still
  * parse, so a broken login command or pattern list costs only that field —
@@ -678,9 +700,44 @@ export function writeSettings(
   return next;
 }
 
+/**
+ * `offSince` and `followSince` are main's: a patch from a window or a paired
+ * phone moves only the switch, and switching it off is dated here.
+ */
+function withFixStamps(current: Settings, next: Settings): Settings {
+  const { autoFix: wasOn, offSince, followSince } = current.pullRequests;
+  const { autoFix } = next.pullRequests;
+  return {
+    ...next,
+    pullRequests: {
+      autoFix,
+      offSince: wasOn && !autoFix ? new Date().toISOString() : offSince,
+      followSince,
+    },
+  };
+}
+
+export function stampFollowSince(): void {
+  const current = readSettings();
+  if (current.pullRequests.followSince !== null) {
+    return;
+  }
+  writeSettings(
+    {
+      ...current,
+      pullRequests: {
+        ...current.pullRequests,
+        followSince: new Date().toISOString(),
+      },
+    },
+    new Set(['pullRequests']),
+  );
+}
+
 export function updateSettings(patch: Partial<Settings>): Settings {
+  const current = readSettings();
   return writeSettings(
-    { ...readSettings(), ...patch },
+    withFixStamps(current, { ...current, ...patch }),
     new Set(Object.keys(patch)),
   );
 }
@@ -692,8 +749,9 @@ export function updateSettings(patch: Partial<Settings>): Settings {
  * them.
  */
 export function patchSettings(patch: SettingsDeepPatch): Settings {
+  const current = readSettings();
   return writeSettings(
-    applySettingsDeepPatch(readSettings(), patch),
+    withFixStamps(current, applySettingsDeepPatch(current, patch)),
     new Set(Object.keys(patch)),
   );
 }
@@ -729,6 +787,9 @@ export function updateSettingsIfHeld(
   const keys = Object.keys(patch) as (keyof Settings)[];
   return {
     ok: true,
-    settings: writeSettings({ ...current, ...patch }, new Set(keys)),
+    settings: writeSettings(
+      withFixStamps(current, { ...current, ...patch }),
+      new Set(keys),
+    ),
   };
 }

@@ -327,7 +327,7 @@ function checkText({ check, status }: RunGoal): string {
       check.kind === 'person'
         ? 'the user confirms it'
         : `the user confirms it by a ${check.kind}`;
-    return ` — ${by}${status !== 'open' ? '' : check.shown === undefined ? ': not shown yet, complete it when it is met' : ': shown, waits for the user'}`;
+    return ` — ${by}${status !== 'open' ? '' : check.shown === undefined ? `: they have seen nothing yet. Once it is met, send complete as achieved${check.kind === 'person' ? '' : ` with the ${check.kind}`}: only that puts it before them` : ': shown, waits for the user'}`;
   }
   const state =
     check.activity === 'waiting_approval' || !check.approved
@@ -399,7 +399,7 @@ function waitingLine(
 export function shownResultText(goal: RunGoal): string {
   return jsonAnswer(
     { goal: goal.id, waiting_for_user: true },
-    `The user now sees ${goal.id} with what you sent, and only they can confirm it. No message comes when they do: do not wait, poll or complete it again. Close your other goals, record no success for the thread, and end your turn: once they confirm, the goals say it by themselves.`,
+    `The user now sees ${goal.id} with what you sent, and only they can confirm it. No message comes when they do: do not wait, poll or complete it again. Close your other goals and end your turn. If nothing else is left to do, record no outcome of the thread, \`partial\` and \`needs_you\` included: they would still stand after the user confirms, while the goals say success by themselves.`,
   );
 }
 

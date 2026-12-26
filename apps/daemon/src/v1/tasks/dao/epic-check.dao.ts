@@ -33,6 +33,14 @@ export class EpicCheckDao extends BaseDao<EpicCheck> {
     return this.getOne({ runId, state: 'running' }, {}, txEm);
   }
 
+  async listQueued(txEm?: EntityManager): Promise<EpicCheck[]> {
+    return this.getAll(
+      { state: 'queued' },
+      { orderBy: { createdAt: 'asc' } },
+      txEm,
+    );
+  }
+
   async listRunning(txEm?: EntityManager): Promise<EpicCheck[]> {
     return this.getAll({ state: 'running' }, {}, txEm);
   }

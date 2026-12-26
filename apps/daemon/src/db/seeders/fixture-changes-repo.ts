@@ -31,6 +31,16 @@ function git(dir: string, args: readonly string[]): string {
   }).trim();
 }
 
+/** A git folder with one commit, so cards on its board get worktrees of their own. */
+export function writeProjectRepo(dir: string, readme: string): void {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  git(dir, ['init', '-q', '-b', 'main']);
+  writeFileSync(join(dir, 'README.md'), readme);
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'chore: start the project']);
+}
+
 /**
  * A git folder a chat opened on, with work done since: the commit the chat
  * started on, then a second commit and uncommitted edits. Returns the start.

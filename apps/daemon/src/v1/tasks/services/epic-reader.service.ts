@@ -16,7 +16,12 @@ import {
   isClosedStatus,
   type TaskParent,
 } from '../tasks.types';
-import { epicNeedsOf, epicPhaseOf, epicSteps } from '../utils/epic-phase';
+import {
+  epicNeedsOf,
+  epicPhaseOf,
+  epicSteps,
+  openConditions,
+} from '../utils/epic-phase';
 import { parseBlockedBy } from '../utils/task-blockers';
 import { parseLabels } from '../utils/task-labels';
 
@@ -177,11 +182,9 @@ export class EpicReaderService {
                     ).length,
                     change: approved !== null,
                   },
-            unmet:
-              check?.state === 'finished'
-                ? checkResults(check).filter(({ verdict }) => verdict !== 'met')
-                    .length
-                : null,
+            ...(check?.state === 'finished'
+              ? openConditions(checkResults(check))
+              : { unmet: null, unchecked: null }),
             runId: check?.runId ?? epic.runId,
           },
         ];

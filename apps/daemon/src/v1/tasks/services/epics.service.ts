@@ -23,6 +23,7 @@ import { NotifyBroker } from '../../agents/services/notify.broker';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
+import { limitHoldUntil } from '../../projects/utils/breaker';
 import { taskIdentifier } from '../../projects/utils/project-key';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
@@ -35,6 +36,7 @@ import type { EpicCheck } from '../entity/epic-check.entity';
 import type { EpicPlan } from '../entity/epic-plan.entity';
 import type { Task } from '../entity/task.entity';
 import type {
+  EpicOfThread,
   EpicPlanItem,
   EpicPlanWire,
   EpicToolAnswer,
@@ -56,6 +58,7 @@ import {
   epicPlanBrief,
   epicTaskBrief,
 } from '../utils/epic-brief';
+import { openConditions } from '../utils/epic-phase';
 import { type EpicTaskFacts, readEpicPlan } from '../utils/epic-plan';
 import { composeInstructionRows } from '../utils/label-instructions-prompt';
 import { parseBlockedBy } from '../utils/task-blockers';
@@ -70,6 +73,7 @@ import {
   plansOf,
 } from './epic-reader.service';
 import { LabelInstructionsService } from './label-instructions.service';
+import { TaskQueueService } from './task-queue.service';
 import { TaskRunsService } from './task-runs.service';
 import { TasksService } from './tasks.service';
 
@@ -107,6 +111,7 @@ export class EpicsService
     private readonly reader: EpicReaderService,
     private readonly tasks: TasksService,
     private readonly taskRuns: TaskRunsService,
+    private readonly queue: TaskQueueService,
     private readonly labelInstructions: LabelInstructionsService,
     private readonly labelDao: LabelInstructionDao,
     private readonly chats: ChatService,
@@ -154,12 +159,65 @@ export class EpicsService
     return this.wireOf(await this.requireEpic(epicId, em), em);
   }
 
+  /** The open epic a thread asks the user about: its unanswered plan, or its finished check. */
+  async ofThread(runId: string): Promise<EpicOfThread | null> {
+    const em = this.em.fork();
+    const asked =
+      (await this.planDao.getOne({ runId, state: 'proposed' }, {}, em)) ??
+      (await this.checkDao.getOne({ runId, state: 'finished' }, {}, em));
+    const epic =
+      asked === null ? null : await this.taskDao.getById(asked.epicId, em);
+    if (epic === null || isClosedStatus(epic.status)) {
+      return null;
+    }
+    const { epic: summary } = await this.tasks.get(epic.id);
+    return {
+      id: epic.id,
+      projectId: epic.projectId,
+      title: epic.title,
+      phase: summary?.phase ?? 'draft',
+      autopilot: (await this.requireProject(epic.projectId, em))
+        .autopilotEnabled,
+    };
+  }
+
   /** The runs an epic has: one that plans it and one that checks the whole. */
   async startRun(epicId: string, input: StartEpicRun): Promise<TaskWire> {
     return this.turns.run(epicId, () =>
       input.kind === 'plan'
         ? this.startPlanning(epicId, input)
         : this.startCheck(epicId, input),
+    );
+  }
+
+  /** The checks the armed autopilot may start now; those already running take a slot each. */
+  async dueChecks(projectId: string): Promise<string[]> {
+    const em = this.em.fork();
+    const open = new Set(
+      (await this.taskDao.listOpenEpics(em))
+        .filter((epic) => epic.projectId === projectId)
+        .map((epic) => epic.id),
+    );
+    const due = (await this.checkDao.listQueued(em)).filter((check) =>
+      open.has(check.epicId),
+    );
+    if (due.length === 0) {
+      return [];
+    }
+    const queue = await this.queue.read(projectId);
+    if (
+      !queue.enabled ||
+      queue.breakerOpen ||
+      limitHoldUntil(await this.requireProject(projectId, em)) !== null
+    ) {
+      return [];
+    }
+    const checking = (await this.checkDao.listRunning(em)).filter((check) =>
+      open.has(check.epicId),
+    ).length;
+    return [...new Set(due.map((check) => check.epicId))].slice(
+      0,
+      Math.max(0, queue.cap - queue.running - checking),
     );
   }
 
@@ -467,18 +525,22 @@ export class EpicsService
       check.state = 'finished';
       check.finishedAt = new Date();
       await em.flush();
-      const unmet = results.filter(({ verdict }) => verdict !== 'met').length;
+      const { unmet, unchecked } = openConditions(results);
+      const open = [
+        unmet === 0 ? null : `${unmet} not met`,
+        unchecked === 0 ? null : `${unchecked} not checked`,
+      ].filter((part) => part !== null);
       const project = await this.requireProject(epic.projectId, em);
       await this.setStatus(epic.id, 'in_review');
       await this.raise(
         runId,
-        `${nameOf(epic, project)} “${epic.title}” was checked as a whole: ${unmet === 0 ? 'every condition is met' : `${unmet} not met`}.`,
+        `${nameOf(epic, project)} “${epic.title}” was checked as a whole: ${open.length === 0 ? 'every condition is met' : open.join(', ')}.`,
         'check',
         (flagSeq) =>
           this.checkDao.updateById(check.id, { flagSeq }, this.em.fork()),
       );
       this.tasks.announceInPlace(epic);
-      return { status: 'reported', unmet };
+      return { status: 'reported', unmet, unchecked };
     });
   }
 
@@ -600,8 +662,11 @@ export class EpicsService
     }
     const check = (await this.checkDao.latestOf([epicId], em)).get(epicId);
     if (isClosedStatus(epic.status)) {
-      if (check !== undefined) {
-        await this.lower(check);
+      const { proposed } = plansOf(await this.planDao.listOf([epicId], em));
+      for (const asked of [check, proposed]) {
+        if (asked !== undefined && asked !== null) {
+          await this.lower(asked);
+        }
       }
       return;
     }

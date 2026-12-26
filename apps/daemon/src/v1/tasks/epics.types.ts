@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  type EpicPhase,
   TASK_DESCRIPTION_MAX,
   TASK_LABEL_MAX,
   TASK_LABELS_MAX,
@@ -219,6 +220,14 @@ export const ReportEpicCheckArgsSchema = z.object({
 export type ReportEpicCheckArgs = z.infer<typeof ReportEpicCheckArgsSchema>;
 
 /** What an epic tool answers: the outcome as data, or a refusal by code. */
+export interface EpicOfThread {
+  id: string;
+  projectId: string;
+  title: string;
+  phase: EpicPhase;
+  autopilot: boolean;
+}
+
 export type EpicToolAnswer =
   | {
       status: 'proposed';
@@ -227,6 +236,6 @@ export type EpicToolAnswer =
       cancels: number;
       changes: number;
     }
-  | { status: 'reported'; unmet: number }
+  | { status: 'reported'; unmet: number; unchecked: number }
   | { status: 'refused'; code: string; reason: string }
   | { status: 'failed'; reason: string };

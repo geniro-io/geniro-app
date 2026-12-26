@@ -8,8 +8,44 @@ import {
   ReplyLanguageSchema,
 } from '../../agents/chat.types';
 import { EPIC_NOTE_MAX, EpicWireSchema } from '../epics.types';
+import { EpicPhaseSchema } from '../tasks.types';
 
 export class EpicDto extends createZodDto(EpicWireSchema) {}
+
+export class DueEpicChecksQueryDto extends createZodDto(
+  z.object({ projectId: z.string().min(1) }),
+) {}
+export class DueEpicChecksDto extends createZodDto(
+  z.object({
+    epicIds: z
+      .array(z.string())
+      .describe(
+        'Epics whose tasks are all closed and that the armed autopilot may check as a whole now',
+      ),
+  }),
+) {}
+
+export class EpicOfThreadQueryDto extends createZodDto(
+  z.object({ runId: z.string().min(1) }),
+) {}
+export class EpicOfThreadDto extends createZodDto(
+  z.object({
+    epic: z
+      .object({
+        id: z.string(),
+        projectId: z.string(),
+        title: z.string(),
+        phase: EpicPhaseSchema,
+        autopilot: z
+          .boolean()
+          .describe('Whether its approved tasks would start by themselves'),
+      })
+      .nullable()
+      .describe(
+        'The open epic whose plan or finished check this thread asks the user about; null when it asks about none',
+      ),
+  }),
+) {}
 
 export const declineEpicPlanSchema = z.object({
   answer: z

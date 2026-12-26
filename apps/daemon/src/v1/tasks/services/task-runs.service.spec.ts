@@ -1116,14 +1116,16 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   it('hands the AGENT every label instruction whole, however long', async () => {
     // Past the old 16,000-character cap, which used to leave this row out.
     const huge = 'x'.repeat(20_000);
-    forTask.mockResolvedValueOnce(instructionParts([
-      aLabelInstruction({ id: 'li-1', label: 'huge', instructions: huge }),
-      aLabelInstruction({
-        id: 'li-2',
-        label: 'short',
-        instructions: 'fits fine',
-      }),
-    ]));
+    forTask.mockResolvedValueOnce(
+      instructionParts([
+        aLabelInstruction({ id: 'li-1', label: 'huge', instructions: huge }),
+        aLabelInstruction({
+          id: 'li-2',
+          label: 'short',
+          instructions: 'fits fine',
+        }),
+      ]),
+    );
     const task = await seed();
 
     await service.start(task.id, start());
@@ -1303,23 +1305,25 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     // it and added a label. Read off the row AT the moment of the send, since
     // that is what `ChatService.sendMessage` builds the turn from — and read
     // through a fresh fork, so the row is asserted rather than a cached entity.
-    forTask.mockResolvedValueOnce(instructionParts([
-      aLabelInstruction({ instructions: 'Old wording.' }),
-    ]));
+    forTask.mockResolvedValueOnce(
+      instructionParts([aLabelInstruction({ instructions: 'Old wording.' })]),
+    );
     const task = await seed();
     await service.start(
       task.id,
       start({ customInstructions: 'Always use pnpm.' }),
     );
     await settleAndReturn(task.id);
-    forTask.mockResolvedValueOnce(instructionParts([
-      aLabelInstruction({ instructions: 'New wording.' }),
-      aLabelInstruction({
-        id: 'li-2',
-        label: 'frontend',
-        instructions: 'Added after the first run.',
-      }),
-    ]));
+    forTask.mockResolvedValueOnce(
+      instructionParts([
+        aLabelInstruction({ instructions: 'New wording.' }),
+        aLabelInstruction({
+          id: 'li-2',
+          label: 'frontend',
+          instructions: 'Added after the first run.',
+        }),
+      ]),
+    );
     let atSend: Run | null = null;
     sendMessage.mockImplementationOnce(async (runId: string) => {
       atSend = await new RunDao(orm.em.fork()).getById(runId);
@@ -1353,9 +1357,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     await service.start(task.id, start());
 
     expect(createChat).not.toHaveBeenCalled();
-    expect((atSend as Run | null)?.taskInstructions).not.toContain(
-      '## Label',
-    );
+    expect((atSend as Run | null)?.taskInstructions).not.toContain('## Label');
   });
 
   it('leaves the card where it was when a continued thread’s label lookup fails', async () => {

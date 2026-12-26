@@ -42,6 +42,7 @@ import { EpicsService } from './epics.service';
 import { LabelInstructionsService } from './label-instructions.service';
 import type { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
+import type { TaskQueueService } from './task-queue.service';
 import type { TaskRunsService } from './task-runs.service';
 import { TasksService } from './tasks.service';
 
@@ -64,6 +65,12 @@ describe('EpicsService (in-memory sqlite)', () => {
   let said: [string, string][];
   let flags: { runId: string; action: string }[];
   let lowered: number[];
+  let queue: {
+    enabled: boolean;
+    breakerOpen: boolean;
+    cap: number;
+    running: number;
+  };
 
   beforeAll(async () => {
     orm = await MikroORM.init(
@@ -107,6 +114,7 @@ describe('EpicsService (in-memory sqlite)', () => {
     said = [];
     flags = [];
     lowered = [];
+    queue = { enabled: true, breakerOpen: false, cap: 2, running: 1 };
     broker = new EpicToolsBroker();
     epics = new EpicsService(
       em,
@@ -125,6 +133,7 @@ describe('EpicsService (in-memory sqlite)', () => {
           return { runId };
         },
       } as unknown as TaskRunsService,
+      { read: async () => queue } as unknown as TaskQueueService,
       new LabelInstructionsService(em, labelDao, projectDao),
       labelDao,
       {
@@ -341,6 +350,20 @@ describe('EpicsService (in-memory sqlite)', () => {
     expect((await tasks.get(epic.id)).epic!.phase).toBe('check_waiting');
   });
 
+  it('offers the armed autopilot a check only while a slot is free', async () => {
+    const epic = await approvedEpic();
+    for (const task of await children(epic)) {
+      await tasks.moveStatus(task.id, { from: 'todo', to: 'done' });
+    }
+    await settledChecks();
+
+    expect(await epics.dueChecks(project.id)).toEqual([epic.id]);
+    queue.running = 2;
+    expect(await epics.dueChecks(project.id)).toEqual([]);
+    queue = { ...queue, running: 0, enabled: false };
+    expect(await epics.dueChecks(project.id)).toEqual([]);
+  });
+
   it('takes the answers of the checking thread alone, and waits for the user to close the epic', async () => {
     const epic = await approvedEpic();
     await closeAll(epic);
@@ -362,7 +385,7 @@ describe('EpicsService (in-memory sqlite)', () => {
     ).toMatchObject({ status: 'refused', code: 'CHECK_INCOMPLETE' });
     expect(
       await broker.reportCheck('run-1', { epic: epic.id, results }),
-    ).toEqual({ status: 'reported', unmet: 1 });
+    ).toEqual({ status: 'reported', unmet: 1, unchecked: 0 });
 
     const wire = await tasks.get(epic.id);
     expect(wire.status).toBe('in_review');
@@ -410,6 +433,16 @@ describe('EpicsService (in-memory sqlite)', () => {
         (await checkDao.getAll({}, {}, em.fork())).map((row) => row.state),
       ).toEqual(['superseded', 'queued']);
     });
+  });
+
+  it('closing an epic takes its unanswered plan off what waits for the user', async () => {
+    const epic = await anEpic();
+    await broker.propose(PLANNER, plan(epic));
+    expect(flags).toEqual([{ runId: PLANNER, action: 'approve' }]);
+
+    await tasks.moveStatus(epic.id, { from: 'backlog', to: 'canceled' });
+
+    await vi.waitFor(() => expect(lowered).toEqual([1]));
   });
 
   it('a check whose thread ended without an answer is offered again', async () => {

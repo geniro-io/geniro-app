@@ -2242,6 +2242,7 @@ function writeBoard(
   const cards: Parameters<typeof writeBoardCard>[2][] = [
     {
       key: 'readme-web-1',
+      type: 'bug',
       number: 1,
       status: 'backlog',
       title: 'Dark-mode contrast on the pricing table',
@@ -2262,18 +2263,20 @@ function writeBoard(
     },
     {
       key: 'readme-web-3',
+      type: 'bug',
       number: 3,
       status: 'todo',
       title: 'Safari date picker drops the time zone',
       description:
         'Picking a delivery slot in Safari saves it in UTC, so the courier sees the wrong hour.',
       priority: 'urgent',
-      labels: ['bug', 'checkout'],
+      labels: ['checkout'],
       dueDate: dayFromNow(2),
       unstarted: true,
     },
     {
       key: 'readme-web-4',
+      type: 'bug',
       number: 4,
       status: 'todo',
       title: 'Guest cart merge trusts the client cart id',
@@ -2285,6 +2288,7 @@ function writeBoard(
     },
     {
       key: 'readme-web-5',
+      type: 'improvement',
       number: 5,
       status: 'todo',
       title: 'Lazy-load the chart library',
@@ -2296,6 +2300,7 @@ function writeBoard(
     },
     {
       key: 'readme-web-6',
+      type: 'feature',
       number: 6,
       status: 'in_progress',
       title: 'Webhook replay protection',
@@ -2307,13 +2312,13 @@ function writeBoard(
     },
     {
       key: 'readme-web-7',
+      type: 'feature',
       number: 7,
       status: 'in_progress',
       title: 'Offline cache on SQLite wasm',
       description:
         'The field app keeps working with no signal: reads and writes go to SQLite in the browser.',
       priority: 'high',
-      labels: ['feature'],
       runId: offlineRunId,
     },
     {
@@ -2333,6 +2338,7 @@ function writeBoard(
     },
     {
       key: 'readme-web-9',
+      type: 'feature',
       number: 9,
       status: 'in_review',
       title: 'Translate the checkout into German',
@@ -2344,12 +2350,12 @@ function writeBoard(
     },
     {
       key: 'readme-web-10',
+      type: 'bug',
       number: 10,
       status: 'done',
       title: 'Fix the flaky payment webhook test',
       description: 'Pin both clocks in the webhook retry test.',
       priority: 'medium',
-      labels: ['bug'],
       unstarted: true,
     },
   ];

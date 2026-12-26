@@ -1,4 +1,4 @@
-import type { EpicCheckState } from '../epics.types';
+import type { EpicCheckResult, EpicCheckState } from '../epics.types';
 import {
   type EpicNeed,
   type EpicPhase,
@@ -79,4 +79,13 @@ export function epicSteps(
     stepOf(task.id, new Set([task.id]));
   }
   return steps;
+}
+
+/** What a finished check left open: conditions the work does not meet, and those nobody could check. */
+export function openConditions(
+  results: readonly Pick<EpicCheckResult, 'verdict'>[],
+): { unmet: number; unchecked: number } {
+  const count = (verdict: EpicCheckResult['verdict']): number =>
+    results.filter((result) => result.verdict === verdict).length;
+  return { unmet: count('not_met'), unchecked: count('not_checked') };
 }

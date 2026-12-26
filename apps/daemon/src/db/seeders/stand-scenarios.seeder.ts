@@ -64,7 +64,11 @@ import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
+import { EpicCheck } from '../../v1/tasks/entity/epic-check.entity';
+import { EpicPlan } from '../../v1/tasks/entity/epic-plan.entity';
+import { LabelInstruction } from '../../v1/tasks/entity/label-instruction.entity';
 import { Task } from '../../v1/tasks/entity/task.entity';
+import { TaskView } from '../../v1/tasks/entity/task-view.entity';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { type Team, TeamSchema } from '../../v1/teams/teams.types';
 import {
@@ -85,6 +89,7 @@ import {
   ANSWERED_CARDS_RUN_ID,
   writeAnsweredCards,
 } from './stand-answered-cards';
+import { EPICS_TEAM, EPICS_TEAM_ID, writeEpics } from './stand-epics';
 import {
   RICH_GOAL_LINE,
   writeGoalChecks,
@@ -191,6 +196,7 @@ export const STAND_SCENARIO_NAMES = [
   'busy-team-thread',
   'pool-big-figures',
   'board-states',
+  'epics',
   'chat-cards',
   'command-center-feed',
   'command-center',
@@ -282,7 +288,14 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await clearFixtureRuns(em, STAND_PREFIX, UUID_FIXTURE_RUN_IDS);
     await em.nativeDelete(UsageEvent, STAND_RUN_ROWS);
     await em.nativeDelete(ArtifactShare, STAND_RUN_ROWS);
-    await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });
+    const ofStandBoard = { projectId: { $like: `${STAND_PREFIX}%` } };
+    const ofStandEpic = { epicId: { $like: `${STAND_PREFIX}%` } };
+    const ownRow = { id: { $like: `${STAND_PREFIX}%` } };
+    await em.nativeDelete(Task, { $or: [ownRow, ofStandBoard] });
+    await em.nativeDelete(EpicPlan, ofStandEpic);
+    await em.nativeDelete(EpicCheck, ofStandEpic);
+    await em.nativeDelete(TaskView, ofStandBoard);
+    await em.nativeDelete(LabelInstruction, { $or: [ownRow, ofStandBoard] });
     await em.nativeDelete(Project, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(UiSurface, STAND_RUN_ROWS);
     await em.nativeDelete(LessonProposal, {
@@ -334,6 +347,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
         WATERFALL_TEAM_ID,
         WATERFALL_TEAM,
       );
+    }
+    if (context.scenarios.includes('epics')) {
+      await saveLibraryTeam(context.teamsDir, EPICS_TEAM_ID, EPICS_TEAM);
     }
     if (context.scenarios.includes('crowded-threads')) {
       await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
@@ -473,6 +489,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'busy-team-thread': writeBusyTeamThread,
   'pool-big-figures': writePoolFigures,
   'board-states': writeBoardStates,
+  epics: writeEpics,
   'chat-cards': writeChatCards,
   'command-center-feed': writeCommandCenterFeed,
   'command-center': writeCommandCenter,
@@ -969,6 +986,7 @@ function writeBoardStates(
     states,
     {
       key: 'question',
+      type: 'bug',
       number: 1,
       title: 'Choose the login redirect fix',
       status: 'in_progress',
@@ -1047,6 +1065,7 @@ function writeBoardStates(
     states,
     {
       key: 'pr',
+      type: 'improvement',
       number: 3,
       title: 'Add the retry to the gateway client',
       status: 'in_review',
@@ -1084,6 +1103,7 @@ function writeBoardStates(
     states,
     {
       key: 'gitlab',
+      type: 'improvement',
       number: 10,
       title: 'Retry the web client on 429',
       status: 'in_review',
@@ -1126,6 +1146,7 @@ function writeBoardStates(
 const UNSTARTED_BOARD_CARDS: readonly BoardCard[] = [
   {
     key: 'todo-limits',
+    type: 'feature',
     number: 5,
     title: 'Add rate limits to the export API',
     status: 'todo',
@@ -1138,18 +1159,21 @@ const UNSTARTED_BOARD_CARDS: readonly BoardCard[] = [
   },
   {
     key: 'backlog-audit',
+    type: 'research',
     number: 7,
     title: 'Audit the admin console permissions',
     status: 'backlog',
   },
   {
     key: 'done-alerts',
+    type: 'feature',
     number: 8,
     title: 'Page on a stuck reconciliation',
     status: 'done',
   },
   {
     key: 'done-logs',
+    type: 'improvement',
     number: 9,
     title: 'Trim the gateway access logs',
     status: 'done',
@@ -2243,6 +2267,7 @@ function writeCommandCenter(
     atlas,
     {
       key: 'checkout',
+      type: 'feature',
       number: 41,
       title: 'Checkout: retry failed payments',
       status: 'in_progress',

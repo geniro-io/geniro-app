@@ -5,15 +5,24 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
-import { DeclineEpicPlanDto, EpicDto, StartEpicRunDto } from '../dto/epic.dto';
+import {
+  DeclineEpicPlanDto,
+  DueEpicChecksDto,
+  DueEpicChecksQueryDto,
+  EpicDto,
+  EpicOfThreadDto,
+  EpicOfThreadQueryDto,
+  StartEpicRunDto,
+} from '../dto/epic.dto';
 import { TaskDto } from '../dto/task.dto';
-import type { EpicWire } from '../epics.types';
+import type { EpicOfThread, EpicWire } from '../epics.types';
 import { EpicsService } from '../services/epics.service';
 import type { TaskWire } from '../tasks.types';
 
@@ -22,6 +31,24 @@ import type { TaskWire } from '../tasks.types';
 @ApiBearerAuth()
 export class EpicsController {
   constructor(private readonly epics: EpicsService) {}
+
+  @Get('due-checks')
+  @ApiOperation({ operationId: 'listDueEpicChecks' })
+  @ZodResponse({ status: 200, type: DueEpicChecksDto })
+  async dueChecks(
+    @Query() query: DueEpicChecksQueryDto,
+  ): Promise<{ epicIds: string[] }> {
+    return { epicIds: await this.epics.dueChecks(query.projectId) };
+  }
+
+  @Get('of-thread')
+  @ApiOperation({ operationId: 'readEpicOfThread' })
+  @ZodResponse({ status: 200, type: EpicOfThreadDto })
+  async ofThread(
+    @Query() query: EpicOfThreadQueryDto,
+  ): Promise<{ epic: EpicOfThread | null }> {
+    return { epic: await this.epics.ofThread(query.runId) };
+  }
 
   @Get(':epicId')
   @ApiOperation({ operationId: 'readEpic' })

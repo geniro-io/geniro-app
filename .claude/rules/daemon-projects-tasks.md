@@ -1,5 +1,5 @@
 ---
-description: Projects and tasks — a run's project, project chats, the task board and its runs
+description: Projects and tasks — a run's project, project chats, the task board, its types, epics and views, and its runs
 paths:
   - "apps/daemon/src/v1/projects/**"
   - "apps/daemon/src/v1/tasks/**"
@@ -7,7 +7,9 @@ paths:
   - "apps/daemon/src/v1/teams/**/task-board*"
   - "apps/daemon/src/v1/agents/**/host-board*"
   - "apps/daemon/src/v1/agents/**/project-*"
+  - "apps/daemon/src/v1/agents/**/*epic*"
   - "apps/daemon/src/v1/mcp/tools/board/**"
+  - "apps/daemon/src/v1/mcp/tools/*epic*/**"
   - "apps/daemon/src/utils/stop-cause*"
 ---
 # Projects and tasks
@@ -37,11 +39,30 @@ paths:
 - `create_task` defaults a new card to `backlog`; never default one into an intake column — an armed project starts an agent on it within seconds.
 - `Task.position` is allocated past the column's live max, never from a count; only `reorder` renumbers. A card whose start failed goes back to its position, except the autopilot's, which goes to the end so the next card is handed out.
 - Module direction: `TasksModule` imports `ProjectsModule`, never the reverse; the queue split lives in `v1/tasks` because of that. No cascades: `ProjectsService.remove` deletes tasks itself.
-- **Blocked by**: cards of the SAME project; a loop, itself or an unknown card is refused `TASK_BLOCKED_BY_INVALID` with nothing saved. While armed, the queue holds a card with a live blocker not in `done` (a deleted one is ignored); a Run press or a command-center start is never refused for it (user decision).
+- **Blocked by**: cards of the SAME project; a loop, itself or an unknown card is refused `TASK_BLOCKED_BY_INVALID` with nothing saved. While armed, the queue holds a card with a live blocker that is not closed (a deleted one is ignored); a Run press or a command-center start is never refused for it (user decision).
+- **Closed is `done` or `canceled`** (`isClosedStatus`; user decision): a canceled card holds nobody back, lets its worktree go as a done one does and is never a column the autopilot takes from. Ask that one function, never `status === 'done'`, except where the work itself must have been delivered (an epic's progress, `lastDoneAt`).
+- **Every card has one type** (`TASK_TYPES`; a fixed set, user decision), `task` when none is named. What each is for and must end with is `TASK_TYPE_FACTS`, the one text the prompts read. A label is free text beside it; an agent's label that names a type is refused in a plan unless that label carries instructions.
+- Migration `0009-task-types` read the type off the labels and took off only the label that repeated it, never one with live instructions, whose text would stop arriving. What a card had is in `task_labels_before`, which only the step's `down` reads.
+- **Saved views** (`TaskViewsService`) belong to the project, not to a device: every write announces `projects_changed`, and deleting one touches no card.
 - A card is deleted only through `TaskRunsService.removeCard`: one an agent works, in any column, is refused `409 TASK_AGENT_WORKING` with nothing changed unless the caller asks for the agent to be stopped, judged by the queue's own `working` question at that moment and never by what the caller has read. `delete_task` never stops another card's agent.
 - A delete is announced `task_changed` with `reason: 'deleted'`, and the board prunes the card's worktree off it, keeping a dirty tree and the branch. While a thread works in that worktree the announce carries no reason, and comes again with it once the work ends; `finishedAmong` answers for a deleted card by the same question.
 - A reported merge moves only a card still `in_review`, only for a URL its run captured.
-- Label instructions go into `Run.taskInstructions`, separate from `customInstructions` (forget must not purge them), re-resolved on resume.
+- Instructions of a type and of a label are rows of one table (`label_instructions.kind`), and nothing replaces anything: the type's result, then its instructions, then each label's in the card's own order, every project's before this one's. The narrower comes later and wins, and the card's own text wins over all, which the text itself tells the agent. They go into `Run.taskInstructions`, separate from `customInstructions` (forget must not purge them), re-resolved on resume.
+
+## Epics
+
+An epic is a card of type `epic` that holds other cards (`Task.parentId`). `EpicsService` owns its plan and its check; `epicPhaseOf` is the one place its phase is told.
+
+- **No agent works an epic as a task**: `requireRunnable` refuses the start (`EPIC_NOT_RUNNABLE`), `TaskDao.listForProject`, which the queue reads, leaves epics out (`listBoard` is what a board draws), no thread is attached to one, and neither a settle nor a merge moves one. Its two runs, planning and checking, are the project's own (`startProjectRun`): `Task.runId` names the planner, and that run's `taskId` stays empty.
+- **One level** (user decision): an epic has no parent (`EPIC_NO_PARENT`); a card's epic is an open one of the same project (`EPIC_INVALID`). An epic waits for nothing and nothing waits for one (`EPIC_CANNOT_WAIT`). A card an agent works does not become an epic (`EPIC_CONVERT_BUSY`), and an epic with tasks or an approved plan stays one (`EPIC_HOLDS_TASKS`). Deleting an epic releases its tasks and deletes none.
+- **An agent proposes, only a person approves** (user decision), whatever the approval mode or a label's instructions say: `plan_epic` writes a proposal and never a card, and approval has a route and no tool. A person changes an epic's tasks without a plan.
+- A proposal is the WHOLE composition: an open task it leaves out is canceled on approval, one already started cannot be left out. It names the approved revision it was made from and is refused `PLAN_CHANGED` once that moved; a newer one replaces an unanswered one.
+- **Approval is one transaction**, taken in the project's own line (`TasksService.serialized`): the revision, the cards, what they wait for and the cancels land together, or the autopilot's next tick starts a card before its blocker is written. A second press answers the same epic and creates nothing. A task started since the proposal fails the whole approval.
+- The plan belongs to the epic, not to the thread that made it: archiving or deleting that thread loses nothing, and the epic can still be answered. The thread's flag is raised and lowered by Geniro (`raiseByGeniro`, `flagSeq`), so the Inbox counts one ask once.
+- **A finished task's note** (`Task.handoff`) reaches the later tasks through `epicTaskBrief`, those it waited for first, within `EPIC_NOTES_IN_BRIEF_MAX`; the rest are named, never cut in the middle.
+- **The whole is checked by a fresh agent** (user decision) once the last task closes, however it closed, one check at a time, against the conditions as they stood then. A task reopened or added makes a finished check `superseded`. Only the run Geniro started for the check may report it (`CHECK_ONLY`), with an answer to every condition; one whose run ended without a report is `failed`, never read as met. The armed autopilot may start a due check, within its cap, its breaker and its limit hold; planning is only ever a person's press.
+- Only a person closes an epic (user decision), whatever its check found.
+- What events missed while the daemon was down is read again at boot (`catchUp`).
 
 ## A card's run
 
@@ -68,13 +89,13 @@ paths:
 - A working run, in any approval mode, may move its own card to every column except a waiting one its project's armed autopilot starts from (`restartsFinishedCard`), where it would re-run itself. A paused autopilot (failure breaker, usage limit) still counts as armed.
 - A cancelled card is marked `Task.stoppedAt` and never auto-restarted; only a Run press clears it. A worktree that could not be prepared is held for a while BEFORE the cap, then retried. A start refused for good (a 4xx other than 409) is held BEFORE the cap with no retry (user decision), in memory (`RefusedStartsService`): released by a change of the card or of the project's or team's run settings, a move out of the column (a Run press makes one), an autopilot switch, or a restart. Every `blocked` entry carries a `kind` (where the answer lies).
 - A run ended by a spent usage limit never counts toward the failure breaker; it holds the project until the limit reopens (`Project.autopilotLimitUntil`). A person's press is not held.
-- It takes no card from `done` (user decision): `AutopilotIntakeStatusSchema` refuses that intake on every write, and a project saved with it keeps the value and starts nothing (`takesCardsFrom`) while its screens ask for another column.
+- It takes no card from `done` or `canceled` (user decision): `AutopilotIntakeStatusSchema` refuses that intake on every write, and a project saved with it keeps the value and starts nothing (`takesCardsFrom`) while its screens ask for another column.
 - On a stand it hands out nothing (`AUTOPILOT_OFF_ON_STAND`); a Run press still starts.
 
 ## Settling
 
 - `TaskSettleService` observes only. A run completing moves nothing and writes no report; never automate that. The settle only maps `failed` → `failed`, `cancelled` → `todo` and an interrupted run → the project's intake column, and only for a card still `in_progress`. `run_deleted` clears the link, keeps the report and never touches the worktree.
-- `work-finished` is announced only for a card in `done` with no run working and no live work outside a turn (`RunLiveWork`), re-checked when it is free. Right before the close the card and the run are read again: an archived run, a start in flight or a turn in flight skips both the close and the reap. The CLIs close gracefully, and the reap waits out the kill grace and stops only what `RunLiveWork` does not report.
+- `work-finished` is announced only for a closed card with no run working and no live work outside a turn (`RunLiveWork`), re-checked when it is free. Right before the close the card and the run are read again: an archived run, a start in flight or a turn in flight skips both the close and the reap. The CLIs close gracefully, and the reap waits out the kill grace and stops only what `RunLiveWork` does not report.
 - A card whose run starts or settles without the card moving is announced as `task_changed` with no `reason`, only on the live path, never from a reconcile, which every board load runs.
 - Stop cause (`utils/stop-cause.ts`, twin of the UI's `writeStopCause`): read and deleted once at boot, before the reconciles. `crash` / `unknown` mark interrupted cards stopped (`TASK_INTERRUPTED`), a team run's only once the user declines it; after a `self-update` or `restart`, and for a team run after a `quit` too, the daemon continues the run and its card stays where it is. A chat's card after a `quit` goes back to the intake column, and the next start continues its thread without the brief.
 

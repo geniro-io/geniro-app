@@ -434,7 +434,14 @@ export const EpicSummarySchema = z
       .int()
       .nullable()
       .describe(
-        'How many conditions the last whole-epic check did not find met; null before one finished',
+        'How many conditions the last whole-epic check found not met; null before one finished',
+      ),
+    unchecked: z
+      .number()
+      .int()
+      .nullable()
+      .describe(
+        'How many conditions that check could not check; null before one finished',
       ),
     runId: z
       .string()

@@ -53,6 +53,7 @@ import { GoalConfirm, GoalShownDetails, GoalShownLine } from './goal-evidence';
 import { GoalForm } from './goal-form';
 import { GoalStateMark } from './goal-marks';
 import {
+  codeChangedSince,
   folderLabel,
   goalAuthor,
   goalSecondWords,
@@ -395,6 +396,27 @@ export function GoalsList({
     }
   }, [newOpen]);
 
+  const list = useRef<HTMLUListElement>(null);
+  /** The goal acted on, and where the focus was: the button often leaves with the change. */
+  const acted = useRef<{ goalId: string; from: Element | null } | null>(null);
+  useLayoutEffect(() => {
+    if (acted.current === null || request !== null || closeOpen) {
+      return;
+    }
+    const { goalId, from } = acted.current;
+    const at = document.activeElement;
+    if (at === document.body || at === null) {
+      acted.current = null;
+      list.current
+        ?.querySelector<HTMLElement>(
+          `[data-goal-id="${goalId}"] [data-slot="goal-actions"] button`,
+        )
+        ?.focus();
+    } else if (at !== from && at.closest('[role="dialog"]') === null) {
+      acted.current = null;
+    }
+  });
+
   const checksChat = goalsHaveChecks(goals);
   const busy = request !== null;
   const running = (kind: GoalRequest['kind'], goalId: string | null): boolean =>
@@ -406,6 +428,9 @@ export function GoalsList({
     goalId: string | null,
     work: () => Promise<unknown>,
   ): Promise<boolean> => {
+    const from = document.activeElement;
+    acted.current =
+      goalId === null || from === document.body ? null : { goalId, from };
     setRequest({ kind, goalId });
     setError(null);
     try {
@@ -504,7 +529,7 @@ export function GoalsList({
     <div data-slot="goals-list" className="flex flex-col gap-2">
       {goals.length === 0 ? null : (
         <div>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          <ul ref={list} className="m-0 flex list-none flex-col gap-1.5 p-0">
             {goals.map((goal) => {
               const state = goalStateOf(goal);
               const named = `“${goal.text}”`;
@@ -710,6 +735,13 @@ export function GoalsList({
                             checksChat={checksChat}
                             setterName={setterName}
                           />
+                          {codeChangedSince(goal) ? (
+                            <span
+                              data-slot="goal-code-changed"
+                              className="text-[11px] text-muted-foreground">
+                              Code changed since
+                            </span>
+                          ) : null}
                           {headEvidence === null ? null : (
                             <p
                               data-slot="goal-evidence"

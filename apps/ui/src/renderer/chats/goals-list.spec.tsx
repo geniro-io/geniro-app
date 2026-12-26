@@ -779,6 +779,52 @@ describe('GoalsList — goals only the user confirms', () => {
     expect(byLabel(CONFIRM)!.disabled).toBe(true);
   });
 
+  it('keeps the keyboard on the goal once its button leaves, whichever comes first', async () => {
+    for (const listFirst of [true, false]) {
+      const hand = actions();
+      const pending = unsettled();
+      hand.close.mockReturnValue(pending.promise);
+      const waits = decided({ shown: shown() });
+      const done: RunGoal = { ...waits, status: 'achieved', closedBy: 'user' };
+      await show([waits], hand);
+      byLabel(CONFIRM)!.focus();
+      await act(async () => byLabel(CONFIRM)!.click());
+
+      if (listFirst) {
+        await show([done], hand);
+        await act(async () => pending.settle(undefined));
+      } else {
+        await act(async () => pending.settle(undefined));
+        await show([done], hand);
+      }
+
+      expect(byLabel(CONFIRM)).toBeNull();
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(
+        'Edit “the export saves a csv”',
+      );
+      act(() => (document.activeElement as HTMLElement).blur());
+    }
+  });
+
+  it('says on a line of its own that the code changed since, beside whose goal it is', async () => {
+    await show(
+      [
+        {
+          ...decided({ shown: shown(), proof: 'stale', proven: true }),
+          status: 'achieved',
+          closedBy: 'user',
+        },
+      ],
+      actions(),
+    );
+    expect(
+      container.querySelector('[data-slot="goal-meta"]')?.textContent,
+    ).toBe('Confirmed by you·Agent’s goal');
+    expect(
+      container.querySelector('[data-slot="goal-code-changed"]')?.textContent,
+    ).toBe('Code changed since');
+  });
+
   it.each([
     ['cannot be read as one', decode],
     ['is cut short', drawn],

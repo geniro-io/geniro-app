@@ -200,12 +200,9 @@ describe('TeamOverlayService', () => {
     expect(
       results.find((result) => result.status === 'rejected'),
     ).toMatchObject({ reason: { errorCode: 'TEAM_OVERLAY_CHANGED' } });
-    expect(
-      await readFile(
-        join(dir, (won as PromiseFulfilledResult<typeof first>).value.backup!),
-        'utf8',
-      ),
-    ).toContain('v1');
+    expect(await readFile(join(dir, won.value.backup!), 'utf8')).toContain(
+      'v1',
+    );
   });
 
   it('answers a team that cannot be put together in one short sentence, with the file and first line apart', async () => {

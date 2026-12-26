@@ -44,8 +44,8 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
 import type { ProjectsService } from '../../projects/services/projects.service';
-import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { keepInProject, keptChanges } from '../__tests__/based-teams';
+import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamChangeLogDao } from '../dao/team-change-log.dao';
 import type {

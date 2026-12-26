@@ -86,6 +86,8 @@ describe('InstructionSizesService', () => {
           [reviewer],
           claude.getConfig().questionToolName,
           false,
+          undefined,
+          true,
         ),
       }),
     );

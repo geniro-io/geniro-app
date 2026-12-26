@@ -216,8 +216,8 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, type ItemKind } from '../../runs/runs.types';
-import { errorOf } from '../__tests__/call-envelope';
 import { keepInProject } from '../__tests__/based-teams';
+import { errorOf } from '../__tests__/call-envelope';
 import { member, teamOf } from '../__tests__/team-builders';
 import {
   ApprovalModeSchema,

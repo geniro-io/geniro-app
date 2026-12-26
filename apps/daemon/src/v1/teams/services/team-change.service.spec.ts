@@ -1,15 +1,13 @@
-import { keepInProject, keptChanges } from '../__tests__/based-teams';
 import {
-  mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
-  writeFile,
   utimes,
+  writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -22,6 +20,7 @@ import type { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
+import { keepInProject, keptChanges } from '../__tests__/based-teams';
 import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamChangeLogDao } from '../dao/team-change-log.dao';

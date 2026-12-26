@@ -45,6 +45,7 @@ export type GeniroCardKind =
   | 'plan'
   | 'team'
   | 'thread-start'
+  | 'thread-answer'
   | 'resource'
   | 'schedule'
   | 'script';
@@ -121,6 +122,13 @@ export const BROWSER_SCREENSHOT = 'browser_screenshot';
 export const START_THREAD = 'start_thread';
 
 /**
+ * `answer_question` — a thread's question answered with the user's words, drawn
+ * from its call and its result as {@link START_THREAD} is. TWIN: the daemon's
+ * `HOST_ANSWER_QUESTION_TOOL` in `chat.types.ts`.
+ */
+export const ANSWER_QUESTION = 'answer_question';
+
+/**
  * The `approval_request` row's `toolName` for the first open of a new host in
  * a chat. TWIN: the daemon's `HOST_BROWSER_HOST_CARD` in `chat.types.ts`.
  */
@@ -158,6 +166,7 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   // the way the others' are (`transcript-groups.ts`).
   [BROWSER_SCREENSHOT]: 'screenshot',
   [START_THREAD]: 'thread-start',
+  [ANSWER_QUESTION]: 'thread-answer',
   // Its card is built from the call and its result, as the screenshot's is, and
   // the calls the script made fold into it (`transcript-groups.ts`).
   [EXECUTE]: 'script',

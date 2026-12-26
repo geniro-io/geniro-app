@@ -3,7 +3,7 @@ import { defineSettings } from '../settings-catalog';
 export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
   mode: {
     label: 'Commit marking',
-    hint: 'What the commits made by the members of your teams say about who made them. Off leaves them as each agent’s CLI writes them. Co-author keeps you as the author and adds a Co-authored-by line naming the member. Author makes the member the author and keeps you as the committer.\n\nIt applies to commits made by the members of a team from your Teams library; a team put together in a chat, a chat without a team and the command center are never marked. A project or a team can choose differently on its own page, and commits already made are never rewritten.',
+    hint: 'What the commits made by the members of your teams say about who made them. Off leaves them as each agent’s CLI writes them. Co-author keeps you as the author and adds a Co-authored-by line naming the member. Author makes the member the author and keeps you as the committer.\n\nIt applies to commits made by the members of a team from your Teams library; a team put together in a chat, a chat without a team and the manager are never marked. A project or a team can choose differently on its own page, and commits already made are never rewritten.',
   },
   nameTemplate: {
     label: 'Name',

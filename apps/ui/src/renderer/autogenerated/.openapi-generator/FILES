@@ -1,6 +1,7 @@
 .openapi-generator-ignore
 apis/AgentsApi.ts
 apis/AppSettingsApi.ts
+apis/AttentionApi.ts
 apis/BackgroundJobsApi.ts
 apis/CapabilitiesApi.ts
 apis/ChatsApi.ts

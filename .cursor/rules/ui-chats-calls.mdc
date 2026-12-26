@@ -46,7 +46,7 @@ alwaysApply: false
 
 ## System chats
 
-- An analysis, a team builder chat and a project chat open as ordinary chats, never popups or docks (user decision), told apart by `RunDto.systemKind`. Only the Chats screen passes `includeSystem`; they stand in one **System** section that takes no drop, and their rows never move into a group. The command center's manager stays a hosted dock; lessons reflections are never listed. A system chat offers no Analyze or Reflect.
+- An analysis, a team builder chat and a project chat open as ordinary chats, never popups or docks (user decision), told apart by `RunDto.systemKind`. Only the Chats screen passes `includeSystem`; they stand in one **System** section that takes no drop, and their rows never move into a group. The manager's chat is hosted in the Chats page (`ui-chats-layout.md` → _The manager on Chats_); lessons reflections are never listed. A system chat offers no Analyze or Reflect.
 - Entry points go through `openSystemChat`. A thread's Analyze opens its analysis when it has one (brought back from the archive first), else the setup dialog. A team's analysis and Change with chat, when there are earlier ones, let the user continue or start new, and there an archived one comes back only by its own Restore. Start over asks first, starts the new chat, and only then deletes this one, never the team's or project's others. Header actions are one list, `systemChatActions`, for desktop and phone.
 - A page whose file a system chat edits follows it (`useFollowedChat`) and registers a before-send guard (`BeforeSendGuardsContext`). Chats awaits that guard before EVERY turn it starts there (typed, queued, a button, an Apply, a Retry), so the agent reads what the page holds.
 

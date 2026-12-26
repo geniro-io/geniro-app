@@ -46,6 +46,9 @@ describe('the 40px phone press box of a dense toolbar', () => {
             window={null}
             preset="any"
             onWindowChange={() => {}}
+            projects={[]}
+            projectId={null}
+            onProjectChange={() => {}}
           />
         }
         newChat={

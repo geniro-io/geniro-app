@@ -28,6 +28,7 @@ import type { SubagentRecoveryService } from '../../agents/services/subagent-rec
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
+import { CommandCenterEventBus } from '../../command-center/services/command-center-events.bus';
 import { DebugLogService } from '../../diagnostics/services/debug-log.service';
 import { KnowledgeEventBus } from '../../knowledge/services/knowledge-events.bus';
 import { LessonsEventBus } from '../../lessons/services/lessons-events.bus';
@@ -193,6 +194,41 @@ describe('NotificationsGateway', () => {
     gw.onModuleDestroy();
     emit.mockClear();
     snapshots.announce();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("broadcasts a change of the user's list to every client, bare, and stops on destroy", () => {
+    const commandCenter = new CommandCenterEventBus();
+    const gw = new NotificationsGateway(
+      runtime,
+      new AgentEventBus(),
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+      undefined,
+      commandCenter,
+    );
+    const emit = vi.fn();
+    const to = vi.fn();
+    gw.afterInit({ emit, to } as unknown as Server);
+
+    commandCenter.publishItemsChanged();
+    expect(emit).toHaveBeenCalledWith('user_items_changed');
+    expect(to).not.toHaveBeenCalled();
+
+    gw.onModuleDestroy();
+    emit.mockClear();
+    commandCenter.publishItemsChanged();
     expect(emit).not.toHaveBeenCalled();
   });
 

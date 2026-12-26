@@ -3,20 +3,14 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { boardCard } from '../__fixtures__/board-cards';
 import { questionRequest } from '../__fixtures__/open-requests';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
-import {
-  STORY_DESTINATIONS,
-  STORY_REPLY_SENDER,
-} from '../__fixtures__/thread-destinations';
+import { STORY_REPLY_SENDER } from '../__fixtures__/thread-reply-sender';
 import {
   ThreadDoneDismissalsContext,
   ThreadFinishKeysContext,
 } from '../chats/thread-done-context';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { ThreadReplyContext } from '../chats/thread-reply';
-import {
-  ThreadDestinationsContext,
-  ThreadOpenContext,
-} from '../chats/thread-title';
+import { ThreadOpenContext } from '../chats/thread-title';
 import { ThreadArchiveContext } from '../components/thread-archive';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
@@ -63,6 +57,7 @@ const meta = {
       request: questionRequest('q', 'q-1', { title: 'Fix the login redirect' }),
     },
     onAnswer: () => undefined,
+    onCloseItem: () => undefined,
   },
   decorators: [
     (story) => (
@@ -76,17 +71,13 @@ const meta = {
           }}>
           <ThreadFinishKeysContext.Provider value={new Map([['t1', 'fk-t1']])}>
             <ThreadOpenContext.Provider value={() => undefined}>
-              <ThreadDestinationsContext.Provider value={STORY_DESTINATIONS}>
-                <ThreadReplyContext.Provider value={STORY_REPLY_SENDER}>
-                  <ThreadArchiveContext.Provider value={() => () => undefined}>
-                    <CardLayoutProvider value="gallery">
-                      <div className="w-[560px] bg-background p-4">
-                        {story()}
-                      </div>
-                    </CardLayoutProvider>
-                  </ThreadArchiveContext.Provider>
-                </ThreadReplyContext.Provider>
-              </ThreadDestinationsContext.Provider>
+              <ThreadReplyContext.Provider value={STORY_REPLY_SENDER}>
+                <ThreadArchiveContext.Provider value={() => () => undefined}>
+                  <CardLayoutProvider value="gallery">
+                    <div className="w-[560px] bg-background p-4">{story()}</div>
+                  </CardLayoutProvider>
+                </ThreadArchiveContext.Provider>
+              </ThreadReplyContext.Provider>
             </ThreadOpenContext.Provider>
           </ThreadFinishKeysContext.Provider>
         </ThreadDoneDismissalsContext.Provider>

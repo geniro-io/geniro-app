@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
-import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
+import { type AppView, MORE_ITEMS, type NavItem, PHONE_TABS } from './nav-rail';
 import {
   closeOverlays,
   overlaysHoldInput,
@@ -86,8 +86,8 @@ export function phoneTabOf(view: AppView): AppView {
 }
 
 /**
- * The phone's main navigation: five labelled tabs along the bottom edge —
- * Chats, Command, Tasks, Teams and More, which lists the rest. Drawn only
+ * The phone's main navigation: four labelled tabs along the bottom edge —
+ * Chats, Tasks, Teams and More, which lists the rest. Drawn only
  * below `sm`, where the rail has no room, on every page; the shell puts it
  * out of sight while the on-screen keyboard is up.
  */
@@ -150,10 +150,10 @@ export function BottomTabBar({
       onNavigate(to);
     });
   };
-  const moreCount = MORE_ITEMS.reduce(
-    (sum, item) => sum + (counts[item.view] ?? 0),
-    0,
-  );
+  const sumOf = (items: readonly NavItem[]): number =>
+    items.reduce((sum, item) => sum + (counts[item.view] ?? 0), 0);
+  const moreCount = sumOf(MORE_ITEMS.filter((item) => item.quiet !== true));
+  const moreQuiet = sumOf(MORE_ITEMS.filter((item) => item.quiet === true));
   const moreDetail =
     MORE_ITEMS.map((item) => details[item.view])
       .filter((detail) => detail !== undefined)
@@ -176,7 +176,12 @@ export function BottomTabBar({
           const Icon = item.icon;
           const active = current === item.view;
           const count =
-            item.view === 'more' ? moreCount : (counts[item.view] ?? 0);
+            item.view === 'more'
+              ? moreCount > 0
+                ? moreCount
+                : moreQuiet
+              : (counts[item.view] ?? 0);
+          const quiet = item.view === 'more' && moreCount === 0;
           const detail = item.view === 'more' ? moreDetail : details[item.view];
           return (
             <button
@@ -211,7 +216,12 @@ export function BottomTabBar({
               {count > 0 ? (
                 <NavCount
                   count={count}
-                  className="top-[3px] right-[calc(50%-22px)]"
+                  quiet={quiet}
+                  className={
+                    quiet
+                      ? 'top-[6px] right-[calc(50%-15px)]'
+                      : 'top-[3px] right-[calc(50%-22px)]'
+                  }
                 />
               ) : null}
             </button>

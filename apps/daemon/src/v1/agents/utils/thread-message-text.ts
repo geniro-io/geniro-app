@@ -18,6 +18,8 @@ export const THREAD_INBOX_MAX_WAITING = 50;
 export const THREAD_WAKES_PER_HOUR = 6;
 export const THREAD_JOINS_PER_HOUR = 30;
 export const UNTITLED_THREAD = 'Untitled thread';
+/** The manager's chat, as the threads it writes to and the app name it. */
+export const MANAGER_TITLE = 'Manager';
 export const THREAD_MESSAGE_EXCERPT_MAX_CHARS = 200;
 
 /**

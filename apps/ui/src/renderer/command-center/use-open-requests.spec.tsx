@@ -86,6 +86,7 @@ function fakes() {
   const client = {
     sendVerdict,
     noteVerdictApplied,
+    onReconnect: () => () => undefined,
   } as unknown as DaemonClient;
   return {
     apis,
@@ -186,6 +187,48 @@ describe('useOpenRequests', () => {
 
     expect(listed()).toEqual(['run-1', 'run-2']);
     expect(state.current.error).toBeNull();
+  });
+
+  it('reads again only the thread that changed', async () => {
+    const { apis, client, readRunState } = fakes();
+    await mount(apis, client, THREADS);
+    const Moved = (): null => {
+      useOpenRequests(apis, client, threads);
+      return null;
+    };
+    let threads = THREADS;
+    await act(async () => root!.render(<Moved />));
+    readRunState.mockClear();
+
+    threads = [
+      THREADS[0]!,
+      { ...THREADS[1]!, lastActivityAt: '2026-11-17T12:09:00.000Z' },
+    ];
+    await act(async () => root!.render(<Moved />));
+
+    expect(readRunState.mock.calls).toEqual([[{ runId: 'run-2' }]]);
+  });
+
+  it('leaves out a thread’s question the manager only relays', async () => {
+    const { apis, client, readRunState } = fakes();
+    readRunState.mockImplementation(({ runId }) =>
+      Promise.resolve({
+        openRequests: ['thread_question', 'ask_user_question'].map(
+          (toolName) => ({
+            id: `${runId}-${toolName}`,
+            runId,
+            kind: 'approval_request',
+            payload: { id: toolName, toolName },
+          }),
+        ),
+      }),
+    );
+
+    const state = await mount(apis, client, THREADS.slice(0, 1));
+
+    expect(state.current.requests.map(({ requestId }) => requestId)).toEqual([
+      'ask_user_question',
+    ]);
   });
 
   it('keeps an unreadable thread’s last question, and never brings back one answered from here', async () => {

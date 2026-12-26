@@ -4,6 +4,8 @@ import {
   CalendarRange,
   Clock,
   Filter,
+  Folder,
+  Folders,
   History,
   ListFilter,
   MessageSquare,
@@ -52,6 +54,9 @@ const PRESETS = [
   icon: React.ReactNode;
 }[];
 
+const ALL_PROJECTS = 'all-projects';
+const PROJECT_PREFIX = 'project:';
+
 const isScope = (value: string): value is ChatListScope =>
   SCOPES.some((scope) => scope.value === value);
 
@@ -80,6 +85,9 @@ export function ChatScopeFilter({
   window,
   preset,
   onWindowChange,
+  projects,
+  projectId,
+  onProjectChange,
 }: {
   scope: ChatListScope;
   onChange: (next: ChatListScope) => void;
@@ -89,6 +97,11 @@ export function ChatScopeFilter({
     preset: ActivityPreset,
     window: ActivityWindow | null,
   ) => void;
+  /** The projects of the listed threads, in the menu's order. */
+  projects: readonly { id: string; name: string }[];
+  /** The one project on show; null shows every thread. */
+  projectId: string | null;
+  onProjectChange: (projectId: string | null) => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -99,7 +112,9 @@ export function ChatScopeFilter({
   const currentPreset =
     PRESETS.find((entry) => entry.value === preset) ?? PRESETS[0];
   const range = customWindow(from, to);
-  const narrowed = scope !== 'active' || window !== null;
+  const project = projects.find((entry) => entry.id === projectId);
+  const narrowed =
+    scope !== 'active' || window !== null || project !== undefined;
 
   return (
     <span className="relative inline-flex">
@@ -114,7 +129,7 @@ export function ChatScopeFilter({
         aria-label="Filter chats"
         title={`Filter chats · ${current.label}${
           window === null ? '' : ` · ${currentPreset.label}`
-        }`}
+        }${project === undefined ? '' : ` · ${project.name}`}`}
         className={cn(
           PHONE_TOUCH_REACH_TALL_CLASS,
           narrowed && 'text-primary hover:text-primary',
@@ -149,11 +164,40 @@ export function ChatScopeFilter({
               value: `window:${entry.value}`,
             })),
           },
+          ...(projects.length === 0
+            ? []
+            : [
+                {
+                  label: 'Project',
+                  items: [
+                    {
+                      value: ALL_PROJECTS,
+                      label: 'All projects',
+                      icon: <Folders />,
+                      checked: project === undefined,
+                    },
+                    ...projects.map(({ id, name }) => ({
+                      value: `${PROJECT_PREFIX}${id}`,
+                      label: name,
+                      icon: <Folder />,
+                      checked: id === projectId,
+                    })),
+                  ],
+                },
+              ]),
         ]}
         onSelect={(value) => {
           setOpen(false);
           if (isScope(value)) {
             onChange(value);
+            return;
+          }
+          if (value === ALL_PROJECTS) {
+            onProjectChange(null);
+            return;
+          }
+          if (value.startsWith(PROJECT_PREFIX)) {
+            onProjectChange(value.slice(PROJECT_PREFIX.length));
             return;
           }
           const picked = value.startsWith('window:')

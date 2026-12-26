@@ -26,6 +26,7 @@ import {
   SEND_WITHDRAWN,
   type SendMessageImage,
   SINGLE_AGENT_NODE,
+  type VerdictVia,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -64,6 +65,8 @@ export interface AnswerWithImages {
   images: SendMessageImage[];
   /** The answer as one message with its pictures reads, for when neither was sent. */
   unsentText?: string;
+  /** What the user said to the manager that passes this answer on. */
+  userWords?: string;
 }
 
 export interface CardVerdict {
@@ -115,8 +118,8 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   answer(
     runId: string,
     requestId: string,
-    { text, images, unsentText }: AnswerWithImages,
-    via: ActionVia,
+    { text, images, unsentText, userWords }: AnswerWithImages,
+    via: VerdictVia,
   ): void {
     const key = `${runId}::${requestId}`;
     const digest = digestOf([text, images]);
@@ -128,7 +131,15 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       throw questionClosed();
     }
     this.outbox.holdPictures(asked.runId, asked.requestId, images, unsentText);
-    this.approvals.resolve(runId, requestId, true, text, undefined, via);
+    this.approvals.resolve(
+      runId,
+      requestId,
+      true,
+      text,
+      undefined,
+      via,
+      userWords,
+    );
     if (asked.handedOver === undefined) {
       this.outbox.takePictures(asked.runId, asked.requestId);
       throw questionClosed();

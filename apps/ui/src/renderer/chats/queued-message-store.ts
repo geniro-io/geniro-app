@@ -20,8 +20,6 @@ export interface QueuedMessage {
   pressTrace?: SendMessageDtoPressTrace;
   /** A send of it went unanswered, so the daemon may have taken it already. */
   answerLost?: boolean;
-  /** The queue scope of the surface that queued it and takes it back. */
-  origin?: string;
 }
 
 /** A message refused for good, its text handed back to the field it came from. */
@@ -72,6 +70,13 @@ const STORAGE_KEY = 'geniro.queuedMessages';
  */
 function storageKeyOf(scope: string | null): string {
   return scope === null ? STORAGE_KEY : `${STORAGE_KEY}:${scope}`;
+}
+
+/** Whether this surface left messages queued when it last closed. */
+export function hasStoredQueue(scope: string): boolean {
+  return Object.values(readStoredQueueState(scope).queues).some(
+    (queue) => queue.length > 0,
+  );
 }
 
 /** The stored queue scopes that start with `prefix`. */
@@ -236,6 +241,44 @@ export function writeStoredQueueState(
       );
     } catch {
       // Storage is unavailable: the in-memory queue still works.
+    }
+  }
+}
+
+/**
+ * Moves every stored queue of the scopes that start with `prefix` behind what
+ * `into` holds. A queue stays where it was when the device would not keep it.
+ */
+export function moveStoredQueues(prefix: string, into: string | null): void {
+  for (const scope of storedQueueScopes(prefix)) {
+    const from = readStoredQueueState(scope);
+    const held = readStoredQueueState(into);
+    const queues = { ...held.queues };
+    for (const [key, messages] of Object.entries(from.queues)) {
+      const known = queues[key] ?? [];
+      queues[key] = [
+        ...known,
+        ...messages.filter(({ id }) => !known.some((one) => one.id === id)),
+      ];
+    }
+    writeStoredQueueState(
+      {
+        queues,
+        paused: new Set([...held.paused, ...from.paused]),
+        sending: {},
+        returned: new Map([...from.returned, ...held.returned]),
+      },
+      into,
+    );
+    const now = readStoredQueueState(into);
+    const moved =
+      Object.entries(from.queues).every(([key, messages]) =>
+        messages.every(({ id }) =>
+          now.queues[key]?.some((message) => message.id === id),
+        ),
+      ) && [...from.returned.keys()].every((key) => now.returned.has(key));
+    if (moved) {
+      localStorage.removeItem(storageKeyOf(scope));
     }
   }
 }

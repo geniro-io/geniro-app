@@ -11,7 +11,6 @@ import {
   pickSavedConfiguration,
   savedConfigurationGroups,
 } from '../chats/new-chat-button';
-import { InboxToggle } from '../command-center/inbox-toggle';
 import { PageHeader } from './page-header';
 import { Button } from './ui/button';
 import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
@@ -122,19 +121,5 @@ describe('the phone header actions', () => {
     }
     expect(actions.onCreate).toHaveBeenCalledTimes(1);
     expect(actions.onManage).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws the Inbox on a phone 40px tall and at least 40px wide', () => {
-    const el = render(
-      <InboxToggle
-        count={3}
-        split="3 questions"
-        open={false}
-        phone
-        onOpen={() => {}}
-      />,
-    );
-    const names = el.querySelector('button')!.className.split(/\s+/);
-    expect(names).toEqual(expect.arrayContaining(['h-touch', 'min-w-touch']));
   });
 });

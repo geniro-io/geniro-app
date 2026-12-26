@@ -71,12 +71,17 @@ import { TeamExecutorService } from '../../teams/services/team-executor.service'
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import { callerNodeOf } from '../../teams/utils/caller-key';
 import { resetInstantFrom } from '../../teams/utils/reset-instant';
-import type { DueFollows, MergedPullRequest } from '../pull-requests.types';
+import type {
+  DueFollows,
+  MergeAsk,
+  MergedPullRequest,
+} from '../pull-requests.types';
 import {
   ENDED_FOLLOW,
   type FollowState,
   followStep,
   isUnattended,
+  READ_RARELY_MS,
 } from '../utils/follow-step';
 import { type ReadingVerdict, readingVerdict } from '../utils/reading-verdict';
 import {
@@ -84,6 +89,7 @@ import {
   type ThreadFacts,
   threadGate,
 } from '../utils/thread-gate';
+import { MergeAskService } from './merge-ask.service';
 
 const UNREAD_AGAIN_MS = 5 * 60_000;
 const PRESSED_AGAIN_MS = 60_000;
@@ -125,6 +131,8 @@ export class PullRequestFollowService implements OnModuleInit {
   /** Until when each new commit's checks keep the Mac awake, by follow. */
   private readonly awake = new Map<string, number>();
   private readonly shelved = new Map<string, boolean>();
+  /** The pull requests read as merged, which they stay: what a request to merge is closed by. */
+  private readonly mergedPrKeys = new Set<string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -146,6 +154,7 @@ export class PullRequestFollowService implements OnModuleInit {
     private readonly executor: TeamExecutorService,
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
+    private readonly mergeAsks: MergeAskService,
   ) {}
 
   onModuleInit(): void {
@@ -229,13 +238,19 @@ export class PullRequestFollowService implements OnModuleInit {
     );
   }
 
-  /** The pull requests to read now, longest unread first, and whether any is still open to follow. */
+  /**
+   * The pull requests to read now, longest unread first, and whether any is still open to follow.
+   * A thread asking to merge has its own read whatever the switches say, and its ended ones too.
+   */
   async due(): Promise<DueFollows> {
     if (this.news.fixConfig() === null) {
       return { follows: [], anyOpen: false };
     }
     const em = this.em.fork();
     const now = Date.now();
+    const asked = await this.askedFollows(
+      await this.mergeAsks.settle(this.mergedPrKeys),
+    );
     const open = await this.follows.listOpen(em);
     const receivers = new Map(
       (
@@ -247,20 +262,31 @@ export class PullRequestFollowService implements OnModuleInit {
         )
       ).map((run) => [run.id, run]),
     );
-    const live = open.filter((follow) => {
+    const receiverOf = (follow: PullRequestFollow) => {
       const run = receivers.get(follow.runId);
+      return run?.archivedAt === null ? run : null;
+    };
+    const live = open.filter((follow) => {
+      const run = receiverOf(follow);
       return (
-        run !== undefined &&
-        run.archivedAt === null &&
-        (follow.sendNow || this.news.fixOf(follow, run).on)
+        run !== null && (follow.sendNow || this.news.fixOf(follow, run).on)
       );
     });
+    const read = new Map(
+      [
+        ...live,
+        ...asked.filter(
+          (follow) => follow.phase === 'ended' || receiverOf(follow) !== null,
+        ),
+      ].map((follow) => [follow.id, follow]),
+    );
     return {
-      follows: live
+      follows: [...read.values()]
         .filter(
           (follow) =>
             follow.nextReadAt === null || Date.parse(follow.nextReadAt) <= now,
         )
+        .sort((a, b) => (a.nextReadAt ?? '').localeCompare(b.nextReadAt ?? ''))
         .flatMap((follow) => {
           const ref = parsePullRequestUrl(follow.url);
           return ref === null
@@ -271,6 +297,20 @@ export class PullRequestFollowService implements OnModuleInit {
         (follow) => follow.sendNow || !isUnattended(follow, now),
       ),
     };
+  }
+
+  /** The records of what each request to merge still waits on, made now where there are none. */
+  private async askedFollows(
+    asks: readonly MergeAsk[],
+  ): Promise<PullRequestFollow[]> {
+    const found: PullRequestFollow[] = [];
+    for (const { run } of asks) {
+      const records = await this.news.write(() => this.ensureAll(run));
+      found.push(
+        ...records.filter((follow) => !this.mergedPrKeys.has(follow.prKey)),
+      );
+    }
+    return found;
   }
 
   /** What main read, and everything it leads to. */
@@ -310,7 +350,22 @@ export class PullRequestFollowService implements OnModuleInit {
     const em = this.em.fork();
     const now = Date.now();
     const [found] = await this.follows.byIds([followId], em);
-    if (found === undefined || found.phase === 'ended') {
+    if (found === undefined) {
+      return;
+    }
+    if (reading?.state === 'merged') {
+      this.mergedPrKeys.add(found.prKey);
+    }
+    if (found.phase === 'ended') {
+      await this.follows.patch(
+        followId,
+        {
+          nextReadAt: iso(
+            now + (reading === null ? UNREAD_AGAIN_MS : READ_RARELY_MS),
+          ),
+        },
+        em,
+      );
       return;
     }
     if (reading === null) {
@@ -1062,6 +1117,7 @@ export class PullRequestFollowService implements OnModuleInit {
         }),
       },
     );
+    this.mergedPrKeys.add(prKey);
     this.bus.publishRunStatus({ runId, status: null, pullRequestMerged: url });
     const ended = await this.news.write(async () => {
       const [follow] = await this.follows.byKeys([prKey]);

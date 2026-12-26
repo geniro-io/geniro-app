@@ -220,6 +220,7 @@ export function threadOutcomeOf(
       at: recorded.at ?? null,
       divergesFromGoals: outcomeDivergesFromGoals(recorded, goals),
       needsYou: recorded.needsYou ?? null,
+      action: recorded.action ?? null,
       mainPage: recorded.mainPage ?? null,
     };
   }
@@ -234,6 +235,7 @@ export function threadOutcomeOf(
         at: goalsClosedAt(goals),
         divergesFromGoals: false,
         needsYou: null,
+        action: null,
         mainPage: null,
       };
 }

@@ -13,9 +13,11 @@ import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { HostedThread, ShelfRoster } from '../chats/hosted-thread';
 import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import type { WorkingThread } from '../chats/working-threads-card';
+import { createLiveValue } from '../components/live-value';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { EMPTY_INBOX, NO_CHROME } from './inbox-store';
 import { ManagerDock } from './manager-dock';
 
 (
@@ -142,6 +144,8 @@ const ROSTER: ShelfRoster = {
 };
 
 const WAITING = { readFailed: false } as WaitingItemsStore;
+const CHROME = createLiveValue(NO_CHROME);
+const VIEW = createLiveValue(EMPTY_INBOX);
 
 async function paint(
   workingThreads: readonly WorkingThread[] = [],
@@ -154,6 +158,8 @@ async function paint(
         client={CLIENT}
         choice={CHOICE}
         hidden={false}
+        chrome={CHROME}
+        view={VIEW}
         threadIdentities={IDENTITIES}
         threadReports={REPORTS}
         workingThreads={workingThreads}

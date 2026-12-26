@@ -144,6 +144,28 @@ describe('queued-message-store', () => {
     expect(readStoredQueueState().queues).toEqual({});
   });
 
+  it('reads a queue stored with a field this build no longer writes, losing no message', () => {
+    localStorage.setItem(
+      'geniro.queuedMessages:command-center',
+      JSON.stringify({
+        queues: {
+          'run-1': [
+            { id: 'q1', text: 'first', images: [], origin: 'command-center' },
+            { id: 'q2', text: 'second', images: [], origin: 'command-center' },
+          ],
+        },
+        paused: ['run-1'],
+      }),
+    );
+
+    const restored = readStoredQueueState('command-center');
+    expect(restored.queues['run-1']?.map(({ text }) => text)).toEqual([
+      'first',
+      'second',
+    ]);
+    expect([...restored.paused]).toEqual(['run-1']);
+  });
+
   it('keeps the press trace with the message across a reload', () => {
     const pressTrace = {
       pressedAt: '2026-12-12T10:00:00.000Z',

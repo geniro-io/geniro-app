@@ -22,8 +22,6 @@ import {
   type ThreadReplySender,
 } from '../chats/thread-reply';
 import {
-  type ThreadDestinations,
-  ThreadDestinationsContext,
   ThreadIdentityContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
@@ -50,7 +48,6 @@ const HANDLE: DaemonHandle = {
 type BoardCardOptions = NonNullable<Parameters<typeof boardCard>[1]>;
 
 interface Setup {
-  destinations?: ThreadDestinations;
   reply?: ThreadReplySender | null;
   dismiss?: ThreadDoneDismissals['dismiss'];
   identity?: ThreadIdentity;
@@ -123,38 +120,28 @@ async function draw(
     root.render(
       <CardLayoutProvider value="gallery">
         <ThreadOpenContext.Provider value={vi.fn()}>
-          <ThreadDestinationsContext.Provider
-            value={
-              setup.destinations ?? {
-                openChat: vi.fn(),
-                popOut: vi.fn(),
-                goToPage: vi.fn(),
-              }
-            }>
-            <ThreadReplyContext.Provider value={reply}>
-              <ThreadArchiveContext.Provider value={() => vi.fn()}>
-                <ThreadDoneDismissalsContext.Provider value={dismissals}>
-                  <ThreadFinishKeysContext.Provider
-                    value={new Map([[runId, `fk-${runId}`]])}>
-                    <ThreadIdentityContext.Provider value={identities}>
-                      <ThreadContextReaderContext.Provider
-                        value={
-                          setup.pages === undefined
-                            ? null
-                            : readerOf(setup.pages)
-                        }>
-                        <AttentionCardBody
-                          card={card}
-                          onAnswer={() => undefined}
-                          onRetry={setup.onRetry}
-                        />
-                      </ThreadContextReaderContext.Provider>
-                    </ThreadIdentityContext.Provider>
-                  </ThreadFinishKeysContext.Provider>
-                </ThreadDoneDismissalsContext.Provider>
-              </ThreadArchiveContext.Provider>
-            </ThreadReplyContext.Provider>
-          </ThreadDestinationsContext.Provider>
+          <ThreadReplyContext.Provider value={reply}>
+            <ThreadArchiveContext.Provider value={() => vi.fn()}>
+              <ThreadDoneDismissalsContext.Provider value={dismissals}>
+                <ThreadFinishKeysContext.Provider
+                  value={new Map([[runId, `fk-${runId}`]])}>
+                  <ThreadIdentityContext.Provider value={identities}>
+                    <ThreadContextReaderContext.Provider
+                      value={
+                        setup.pages === undefined ? null : readerOf(setup.pages)
+                      }>
+                      <AttentionCardBody
+                        card={card}
+                        onAnswer={() => undefined}
+                        onCloseItem={() => undefined}
+                        onRetry={setup.onRetry}
+                      />
+                    </ThreadContextReaderContext.Provider>
+                  </ThreadIdentityContext.Provider>
+                </ThreadFinishKeysContext.Provider>
+              </ThreadDoneDismissalsContext.Provider>
+            </ThreadArchiveContext.Provider>
+          </ThreadReplyContext.Provider>
         </ThreadOpenContext.Provider>
       </CardLayoutProvider>,
     );
@@ -410,13 +397,10 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(go.className).toContain('h-[52px]');
   });
 
-  it('on a phone, a finished card leads with Reply, keeps Open chat and Go to thread on the row, and puts Dismiss and Archive behind ⋯', async () => {
+  it('on a phone, a finished card leads with Reply, keeps Go to thread on the row, and puts Dismiss and Archive behind ⋯', async () => {
     stubPhoneViewport();
     const dismiss = vi.fn();
-    const el = await draw(finishedCard('p-1'), 'p-1', {
-      dismiss,
-      destinations: { openChat: null, popOut: null, goToPage: vi.fn() },
-    });
+    const el = await draw(finishedCard('p-1'), 'p-1', { dismiss });
     expect(slot(el, 'inbox-card-primary').textContent).toContain('Reply');
     expect(
       [
@@ -424,9 +408,8 @@ describe('the Inbox thread card, as the user meets it', () => {
           'button',
         ),
       ].map((node) => node.dataset.slot),
-    ).toEqual(['inbox-card-open-chat', 'inbox-card-go', 'inbox-card-more']);
+    ).toEqual(['inbox-card-go', 'inbox-card-more']);
     expect(el.querySelector('[data-slot="inbox-card-apart"]')).toBeNull();
-    expect(el.querySelector('[data-slot="inbox-card-new-popup"]')).toBeNull();
     expect(await rowMenuLabels(slot(el, 'inbox-card-more'))).toEqual([
       'Dismiss',
       'Archive',
@@ -436,14 +419,17 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
   });
 
-  it('a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {
+  it('a solo failed card leads with Retry and keeps Dismiss apart; a team run has no Retry, leads with Reply and keeps Dismiss apart too', async () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const solo = await draw(failedCard('f-1'), 'f-1', { onRetry });
     const primary = slot(solo, 'inbox-card-primary');
     expect(primary.querySelectorAll('button')).toHaveLength(1);
     expect(slot(primary, 'inbox-card-retry').textContent).toContain('Retry');
     expect(
-      slot(slot(solo, 'inbox-card-apart'), 'inbox-card-archive').textContent,
+      slot(slot(solo, 'inbox-card-apart'), 'inbox-card-dismiss').textContent,
+    ).toContain('Dismiss');
+    expect(
+      slot(slot(solo, 'inbox-card-row'), 'inbox-card-archive').textContent,
     ).toContain('Archive');
 
     const team = await draw(failedCard('f-2', 'team-1'), 'f-2', { onRetry });
@@ -452,7 +438,7 @@ describe('the Inbox thread card, as the user meets it', () => {
       slot(slot(team, 'inbox-card-primary'), 'inbox-card-reply').textContent,
     ).toContain('Reply');
     expect(
-      team.querySelectorAll('[data-slot="inbox-card-apart"] button'),
-    ).toHaveLength(0);
+      slot(slot(team, 'inbox-card-apart'), 'inbox-card-dismiss').textContent,
+    ).toContain('Dismiss');
   });
 });

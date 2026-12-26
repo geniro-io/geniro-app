@@ -2057,16 +2057,16 @@ export function Settings({
                     </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup
-                    title="Command center"
-                    description="Standing instructions for the command center manager. They apply from its next turn.">
+                    title="Manager"
+                    description="Standing instructions for the manager in Chats. They apply from its next turn.">
                     <SettingsPanel>
                       <SettingsPanelRow
                         layout="block"
                         settingId={INSTRUCTIONS_SETTINGS.commandCenter.id}>
                         <LiveExpandableTextarea
                           id="settings-command-center-instructions"
-                          title="Command center instructions"
-                          ariaLabel="Command center instructions"
+                          title="Manager instructions"
+                          ariaLabel="Manager instructions"
                           text={commandCenter.text}
                           onChange={commandCenter.schedule}
                           rows={3}

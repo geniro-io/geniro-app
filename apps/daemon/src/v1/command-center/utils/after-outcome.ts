@@ -9,6 +9,14 @@ import {
   replyAfterOutcome,
 } from './finish-key';
 
+/** Whether the outcome's needsYou is no longer open: something came after it, or the merge it asked for happened. */
+export function outcomeOutdatedBy(
+  run: Pick<RunWire, 'outcome'>,
+  after: AfterOutcome | null,
+): boolean {
+  return after !== null || run.outcome?.mergedAt !== undefined;
+}
+
 /**
  * For each run with an outcome, what came after it and closed what it asked:
  * the user's newest message to it when that came after the outcome, and the
@@ -18,7 +26,7 @@ import {
 export async function readAfterOutcome(
   itemDao: ItemDao,
   answers: ThreadAnswerService,
-  runs: readonly RunWire[],
+  runs: readonly Pick<RunWire, 'id' | 'outcome' | 'flag'>[],
   em?: EntityManager,
 ): Promise<Map<string, AfterOutcome>> {
   const finished = runs.filter((run) => (run.outcome ?? null) !== null);

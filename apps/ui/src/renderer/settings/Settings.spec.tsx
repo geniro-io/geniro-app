@@ -1568,7 +1568,7 @@ describe('Settings — custom instructions', () => {
     ).toBe('Lead with the blocked threads.');
     expect(
       container.querySelector<HTMLTextAreaElement>(
-        'textarea[aria-label="Command center instructions"]',
+        'textarea[aria-label="Manager instructions"]',
       )?.id,
     ).toBe('settings-command-center-instructions');
   });

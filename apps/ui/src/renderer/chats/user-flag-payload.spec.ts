@@ -27,11 +27,17 @@ describe('readUserFlag', () => {
     seq: 12,
     at: '2026-12-11T10:00:00.000Z',
     memberId: null,
+    action: null,
   };
 
   it('reads a raised flag, and null as a lowered one', () => {
     expect(readUserFlag(flag)).toEqual(flag);
     expect(readUserFlag(null)).toBeNull();
+  });
+
+  it('keeps the action it knows that a flag asks for, and reads any other as none', () => {
+    expect(readUserFlag({ ...flag, action: 'merge' })?.action).toBe('merge');
+    expect(readUserFlag({ ...flag, action: 'deploy' })?.action).toBeNull();
   });
 
   it('says nothing of an absent or unreadable flag', () => {

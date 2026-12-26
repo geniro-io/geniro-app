@@ -63,6 +63,7 @@ describe('NotifyBroker', () => {
       seq: 1,
       at: new Date(0).toISOString(),
       memberId: 'agent',
+      action: null,
     };
     expect(updateWithoutActivity).toHaveBeenCalledWith(
       'run-1',

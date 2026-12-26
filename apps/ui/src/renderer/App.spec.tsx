@@ -39,6 +39,7 @@ vi.mock('./changelog/changelog-data', async (importOriginal) => {
 vi.mock('./chats/Chats', async () => {
   const { useContext, useEffect } = await import('react');
   const { ReconnectContext } = await import('./components/use-retried-read');
+  const { useNotice } = await import('./components/action-notice');
   return {
     Chats: (props: {
       phoneHomeSignal?: number;
@@ -53,6 +54,9 @@ vi.mock('./chats/Chats', async () => {
       command?: { kind: string; seq: number } | null;
       onToggleTerminal?: (cwd: string) => void;
       onOpenAgentTerminal?: unknown;
+      inbox?: InboxStore | null;
+      managerOpen?: boolean;
+      onOpenManagerMessage?: (message: { runId: string; seq: number }) => void;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
       // reports it open, and clears the request.
@@ -65,8 +69,30 @@ vi.mock('./chats/Chats', async () => {
           onRunOpened?.();
         }
       }, [openRunId, onActiveRunChange, onRunOpened]);
+      // The real screen tells the Inbox which runs it holds and has not opened;
+      // until it has, no number is known.
+      const { inbox } = props;
+      useEffect(() => {
+        inbox?.list.set({
+          unseen: new Set(),
+          unmarked: new Set(),
+          known: new Set(),
+          systemAsking: [],
+        });
+      }, [inbox]);
+      const notice = useNotice();
       return (
         <>
+          <button
+            type="button"
+            onClick={() =>
+              notice.show({ icon: null, title: 'Saved to memory' })
+            }>
+            show a notice
+          </button>
+          <output data-slot="manager-open">
+            {String(props.managerOpen ?? false)}
+          </output>
           <output data-slot="home-signal">{props.phoneHomeSignal ?? 0}</output>
           <output data-slot="chat-search-signal">
             {props.chatSearchSignal ?? 0}
@@ -98,6 +124,13 @@ vi.mock('./chats/Chats', async () => {
           <button type="button" onClick={() => props.onJumpToWaiting?.()}>
             jump to waiting
           </button>
+          <button
+            type="button"
+            onClick={() =>
+              props.onOpenManagerMessage?.({ runId: 'mgr', seq: 12 })
+            }>
+            open the manager’s hit
+          </button>
           <textarea aria-label="mock field" />
           <button
             type="button"
@@ -109,6 +142,24 @@ vi.mock('./chats/Chats', async () => {
     },
   };
 });
+vi.mock('./command-center/manager-pane', () => ({
+  ManagerPane: ({
+    open,
+    managerMessage,
+    onManagerMessageTaken,
+  }: ManagerPaneProps) => (
+    <div data-slot="stub-manager-pane" data-open={open}>
+      <output>
+        {managerMessage
+          ? `${managerMessage.runId}:${managerMessage.seq}`
+          : 'none'}
+      </output>
+      <button type="button" onClick={onManagerMessageTaken}>
+        the message was brought on show
+      </button>
+    </div>
+  ),
+}));
 const daemonClients = vi.hoisted(() => ({
   live: new Set<object>(),
   reconnectsNow: 0,
@@ -212,10 +263,13 @@ vi.mock('./daemon-client', () => ({
     onCommandCenterChanged(): () => void {
       return () => {};
     }
-    onCommandCenterContact(): () => void {
+    onVerdictAck(): () => void {
       return () => {};
     }
-    onVerdictAck(): () => void {
+    onSharesChanged(): () => void {
+      return () => {};
+    }
+    onUserItemsChanged(): () => void {
       return () => {};
     }
   },
@@ -226,54 +280,6 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
   return {
     ...actual,
     isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
-  };
-});
-const dockBadgeReaderMock = vi.hoisted(() => ({ mounts: 0 }));
-vi.mock('./command-center/dock-badge-reader', async () => {
-  const { useEffect } = await import('react');
-  return {
-    DockBadgeReader: () => {
-      useEffect(() => {
-        dockBadgeReaderMock.mounts += 1;
-      }, []);
-      return null;
-    },
-  };
-});
-const commandCenterMock = vi.hoisted(() => ({ mounts: 0 }));
-vi.mock('./command-center/CommandCenter', async () => {
-  const { useEffect } = await import('react');
-  const { useNotice } = await import('./components/action-notice');
-  return {
-    CommandCenter: ({
-      active,
-      phoneHomeSignal,
-    }: {
-      active?: boolean;
-      phoneHomeSignal?: number;
-    }) => {
-      const notice = useNotice();
-      useEffect(() => {
-        commandCenterMock.mounts += 1;
-      }, []);
-      return (
-        <>
-          <output data-slot="command-center-home-signal">
-            {phoneHomeSignal ?? 0}
-          </output>
-          <output data-slot="command-center-stub">
-            {active === undefined ? 'no active prop' : String(active)}
-          </output>
-          <button
-            type="button"
-            onClick={() =>
-              notice.show({ icon: null, title: 'Saved to memory' })
-            }>
-            show a notice
-          </button>
-        </>
-      );
-    },
   };
 });
 vi.mock('./teams/Teams', () => ({
@@ -331,16 +337,19 @@ import {
   type UpdateState,
 } from '../shared/contracts';
 import type { MenuCommand } from '../shared/shortcuts';
+import { boardCard } from './__fixtures__/board-cards';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { aProject } from './__fixtures__/projects';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
 import { App } from './App';
-import { FetchError } from './autogenerated';
+import { type CommandCenterCard, FetchError } from './autogenerated';
 import type * as changelogDataModule from './changelog/changelog-data';
 import { onPullRequestMerged } from './chats/pull-request-merges';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
+import type { InboxStore } from './command-center/inbox-store';
+import type { ManagerPaneProps } from './command-center/manager-pane';
 import {
   CONNECTION_STARTING,
   CoveredAlertStrip,
@@ -480,6 +489,43 @@ const buttonNamed = (label: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll('button')].find(
     (button) => button.textContent?.trim() === label,
   );
+
+/** A thread whose finished turn still waits on a decision, so it counts as needing the user. */
+const needing = (runId: string): CommandCenterCard =>
+  boardCard(runId, {
+    column: 'done',
+    outcome: { summary: 'Done', needsYou: 'Merge the pull request' },
+  });
+
+/** The daemon's answers to every source of the Inbox: the board holds these threads and nothing else waits. */
+function inboxAnswer(
+  url: string,
+  cards: readonly CommandCenterCard[],
+): Response | null {
+  const answers: readonly (readonly [string, unknown])[] = [
+    [
+      '/v1/command-center/board',
+      {
+        generatedAt: '2026-10-21T10:05:00.000Z',
+        manager: null,
+        managerAwaiting: null,
+        pendingStarts: 0,
+        cards,
+      },
+    ],
+    ['/v1/command-center/notices', { notices: [], doneDismissals: [] }],
+    ['/v1/memories?', { memories: [], tracks: [], next: null }],
+    ['/v1/lessons/proposals', { proposals: [] }],
+    ['/v1/knowledge?', { documents: [], next: null, meaningNote: null }],
+    ['/v1/attention/items', { items: [] }],
+  ];
+  const answer = answers.find(([path]) => url.includes(path));
+  return answer
+    ? new Response(JSON.stringify(answer[1]), {
+        headers: { 'content-type': 'application/json' },
+      })
+    : null;
+}
 
 describe('App — the first question to main goes unanswered', () => {
   /** Every answer fails, as a phone's does with no network, until `back`. */
@@ -2613,70 +2659,29 @@ describe('App — the Projects address', () => {
   });
 });
 
-describe('App — the command center between visits', () => {
-  const stub = (): HTMLElement | null =>
-    container.querySelector<HTMLElement>('[data-slot="command-center-stub"]');
-
-  const go = async (hash: string): Promise<void> => {
-    await act(async () => {
-      location.hash = hash;
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20);
-      });
-    });
-    await flush();
-  };
-
-  it('keeps the page mounted and hidden after a visit, so coming back rebuilds nothing', async () => {
-    commandCenterMock.mounts = 0;
-    history.replaceState(null, '', '#/command-center');
+describe('App — what needs the user', () => {
+  async function boot(hash: string): Promise<ReturnType<typeof vi.fn>> {
+    history.replaceState(null, '', hash);
+    runtimeOverride.remote = false;
+    const dock = vi.fn(() => Promise.resolve());
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
+      setDockBadge: dock,
     });
+    // A decision, a failure and a finish already read: two things need the user.
+    const cards = [
+      needing('decide'),
+      boardCard('broke', { status: 'failed', failure: 'The build broke' }),
+      boardCard('read', { column: 'done' }),
+    ];
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
-    );
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
-
-    await act(async () => {
-      root.render(<App />);
-    });
-    for (let tries = 0; tries < 100 && !testOver && !stub(); tries += 1) {
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 20);
-        });
-      });
-    }
-    expect(stub()).not.toBeNull();
-
-    await go('#/chats');
-
-    expect(stub()).not.toBeNull();
-    expect(stub()?.closest('.hidden')).not.toBeNull();
-    expect(stub()?.textContent).toBe('false');
-
-    await go('#/command-center');
-
-    expect(stub()?.textContent).toBe('true');
-    expect(stub()?.closest('.hidden')).toBeNull();
-    expect(commandCenterMock.mounts).toBe(1);
-  });
-});
-
-describe('App — the count on the Dock icon', () => {
-  const mounts = async (remote: boolean): Promise<number> => {
-    runtimeOverride.remote = remote;
-    dockBadgeReaderMock.mounts = 0;
-    window.geniro = createPreloadStub({
-      ensureDaemon: () => Promise.resolve(HANDLE),
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+      vi.fn((input: RequestInfo | URL) => {
+        const answer = inboxAnswer(String(input), cards);
+        return answer
+          ? Promise.resolve(answer)
+          : Promise.reject(new Error('no daemon in this spec'));
+      }),
     );
     onTestFinished(() => {
       runtimeOverride.remote = null;
@@ -2685,19 +2690,73 @@ describe('App — the count on the Dock icon', () => {
     await act(async () => {
       root.render(<App />);
     });
-    await act(() =>
-      vi.waitFor(() => expect(daemonClients.live.size).toBeGreaterThan(0)),
-    );
     await flush();
-    return dockBadgeReaderMock.mounts;
+    return dock;
+  }
+
+  const railCurrent = (): string | null | undefined =>
+    container
+      .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+      ?.getAttribute('aria-label');
+
+  const managerShown = (): string | null | undefined =>
+    container.querySelector('[data-slot="manager-open"]')?.textContent;
+
+  const go = async (hash: string): Promise<void> => {
+    await act(async () => {
+      location.hash = hash;
+    });
+    await flush();
   };
 
-  it('is read on the desktop before the command center was ever opened', async () => {
-    expect(await mounts(false)).toBe(1);
+  it('gives the rail, the title bar and the Dock the Inbox’s one number, from any page', async () => {
+    const dock = await boot('#/settings');
+    await act(() => vi.waitFor(() => expect(dock).toHaveBeenLastCalledWith(2)));
+
+    const rail = [
+      ...container.querySelectorAll<HTMLButtonElement>('nav button'),
+    ].find((button) => button.textContent?.startsWith('Chats'));
+    expect(rail?.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
+      '2',
+    );
+    expect(
+      container.querySelector('[data-slot="titlebar"]')?.textContent,
+    ).toContain('2 need you');
   });
 
-  it('is never read on a paired phone', async () => {
-    expect(await mounts(true)).toBe(0);
+  it('takes a search hit in the manager’s chat to that message there, once', async () => {
+    await boot('#/chats');
+    const pane = (): HTMLElement | null =>
+      container.querySelector('[data-slot="stub-manager-pane"]');
+    await act(() => vi.waitFor(() => expect(pane()).not.toBeNull()));
+    const message = (): string | null | undefined =>
+      pane()?.querySelector('output')?.textContent;
+    expect(message()).toBe('none');
+
+    await act(async () => buttonNamed('open the manager’s hit')!.click());
+    await flush();
+
+    expect(managerShown()).toBe('true');
+    expect(pane()?.dataset.open).toBe('true');
+    expect(message()).toBe('mgr:12');
+
+    await act(async () =>
+      buttonNamed('the message was brought on show')!.click(),
+    );
+    expect(message()).toBe('none');
+  });
+
+  it('opens the manager on the Chats page for its own address, and closes it for a thread’s', async () => {
+    await boot('#/command-center');
+
+    expect(railCurrent()).toMatch(/^Chats/);
+    expect(managerShown()).toBe('true');
+
+    await go('#/chats');
+    expect(managerShown()).toBe('false');
+
+    await go('#/command-center');
+    expect(managerShown()).toBe('true');
   });
 });
 
@@ -3593,15 +3652,24 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     since: '2026-10-21T10:02:00.000Z',
   };
 
-  async function boot(): Promise<void> {
+  async function boot(
+    cards: readonly CommandCenterCard[] = [],
+    preload: Parameters<typeof createPreloadStub>[0] = {},
+  ): Promise<void> {
     chatsMock.opened = [];
     runtimeOverride.remote = false;
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
+      ...preload,
     });
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+      vi.fn((input: RequestInfo | URL) => {
+        const answer = inboxAnswer(String(input), cards);
+        return answer
+          ? Promise.resolve(answer)
+          : Promise.reject(new Error('no daemon in this spec'));
+      }),
     );
     onTestFinished(() => {
       vi.unstubAllGlobals();
@@ -3635,18 +3703,9 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     await flush();
   }
 
-  it('opens the approval first, then the unread reply, and counts both in the title bar', async () => {
+  it('opens the approval first, then the unread reply', async () => {
     await boot();
     await report([approval, reply]);
-
-    expect(
-      container
-        .querySelector('[data-slot="waiting-status"]')
-        ?.getAttribute('aria-label'),
-    ).toContain('1 asking, 1 unread');
-    expect(
-      container.querySelector('[data-slot="waiting-total"]')?.textContent,
-    ).toBe('2 threads waiting');
 
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval']);
@@ -3661,16 +3720,82 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     expect(chatsMock.opened).toEqual(['approval', 'reply', 'approval']);
   });
 
-  it('opens the longest wait from the phone header’s count, as the title bar’s press does', async () => {
-    await boot();
-    await report([approval, reply]);
-
+  async function pressCount(): Promise<void> {
     await act(async () => {
       buttonNamed('jump to waiting')!.click();
     });
     await flush();
+  }
 
-    expect(chatsMock.opened).toEqual(['approval']);
+  it('opens the most urgent thread the count holds, never a new reply', async () => {
+    const decided: WaitReading = {
+      runId: 'decided',
+      state: 'unseen',
+      since: '2026-10-21T10:03:00.000Z',
+    };
+    await boot([needing('decided')]);
+    await report([reply, decided]);
+    await act(() =>
+      vi.waitFor(() =>
+        expect(
+          container.querySelector('[data-slot="titlebar"]')?.textContent,
+        ).toContain('1 needs you'),
+      ),
+    );
+
+    await pressCount();
+
+    expect(chatsMock.opened).toEqual(['decided']);
+  });
+
+  it('opens the Inbox from the count when no thread is counted in it', async () => {
+    await boot();
+    await report([reply]);
+
+    await pressCount();
+
+    expect(chatsMock.opened).toEqual([]);
+    await act(() =>
+      vi.waitFor(() =>
+        expect(
+          document.querySelector('[data-slot="attention-gallery-empty"]'),
+        ).not.toBeNull(),
+      ),
+    );
+  });
+
+  it('leaves the Inbox for the page a link in a card or a notification opens, the one under it too', async () => {
+    let activate: Parameters<
+      typeof window.geniro.onNotificationActivated
+    >[0] = () => undefined;
+    await boot([], {
+      onNotificationActivated: (callback) => {
+        activate = callback;
+        return () => undefined;
+      },
+    });
+    await report([]);
+    const inboxOpen = (): boolean =>
+      document.querySelector('[data-slot="attention-gallery"]') !== null;
+    const leaves = async (go: () => void): Promise<void> => {
+      await pressCount();
+      expect(inboxOpen()).toBe(true);
+      await act(async () => go());
+      await flush();
+      expect(inboxOpen()).toBe(false);
+    };
+
+    await leaves(() => {
+      location.hash = '#/settings/memory';
+    });
+    expect(location.hash).toBe('#/settings/memory');
+
+    // As a link to the address already shown does.
+    await leaves(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    expect(location.hash).toBe('#/settings/memory');
+
+    await leaves(() => activate({ kind: 'run', runId: 'finished' }));
+    expect(location.hash).toBe('#/chats');
   });
 
   it('carries on down the queue past a thread the jump opened and the user then dealt with', async () => {
@@ -3730,14 +3855,6 @@ describe('App — ⇧⌘J to what waits on the user', () => {
 });
 
 describe('App — the menu counts what waits on you', () => {
-  const since = '2026-10-21T10:01:00.000Z';
-  const waits: readonly WaitReading[] = [
-    { runId: 'chat-ask', state: 'asking', since },
-    { runId: 'card-ask', state: 'asking', since },
-    { runId: 'card-reply', state: 'unseen', since },
-    { runId: 'card-busy', state: 'working', since },
-  ];
-
   const jsonResponse = (body: unknown): Response =>
     new Response(JSON.stringify(body), {
       headers: { 'content-type': 'application/json' },
@@ -3749,7 +3866,6 @@ describe('App — the menu counts what waits on you', () => {
     cliUpdates?: number;
     lessonsWaiting?: number;
   }): Promise<void> {
-    chatsMock.waits = [];
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
       detectClis: () =>
@@ -3794,7 +3910,10 @@ describe('App — the menu counts what waits on you', () => {
             }),
           );
         }
-        return Promise.reject(new Error('no daemon in this spec'));
+        const answer = inboxAnswer(url, ['one', 'two', 'three'].map(needing));
+        return answer
+          ? Promise.resolve(answer)
+          : Promise.reject(new Error('no daemon in this spec'));
       }),
     );
     onTestFinished(() => {
@@ -3806,23 +3925,23 @@ describe('App — the menu counts what waits on you', () => {
     await flush();
   }
 
-  async function report(readings: readonly WaitReading[]): Promise<void> {
-    chatsMock.waits = readings;
-    await act(async () => {
-      buttonNamed('report waits')!.click();
-    });
-    await flush();
-  }
-
-  function railCount(label: string): string | null {
+  function railButton(label: string): HTMLButtonElement {
     const button = [
       ...container.querySelectorAll<HTMLButtonElement>('nav button'),
     ].find((candidate) => candidate.textContent?.startsWith(label));
     expect(button, `${label} in the rail`).toBeDefined();
+    return button!;
+  }
+
+  function railCount(label: string): string | null {
     return (
-      button!.querySelector('[data-slot="nav-count"]')?.textContent ?? null
+      railButton(label).querySelector('[data-slot="nav-count"]')?.textContent ??
+      null
     );
   }
+
+  const railName = (label: string): string | null =>
+    railButton(label).getAttribute('aria-label');
 
   function tabLabel(label: string): string | null {
     const tab = container.querySelector<HTMLButtonElement>(
@@ -3832,33 +3951,37 @@ describe('App — the menu counts what waits on you', () => {
     return tab!.getAttribute('aria-label');
   }
 
-  it('counts beside the rail what waits on you for Chats, Knowledge and Settings, and nothing on Tasks or elsewhere', async () => {
+  it('counts beside the rail what waits on you for Chats and Knowledge, marks Settings, and counts nothing on Tasks or elsewhere', async () => {
     await bootWithCounts({ pending: 4, knowledgeWaiting: 5 });
-    await report(waits);
+    await act(() => vi.waitFor(() => expect(railCount('Chats')).toBe('3')));
 
-    expect(railCount('Chats')).toBe('3');
     expect(railCount('Tasks')).toBeNull();
     expect(railCount('Knowledge')).toBe('5');
-    expect(railCount('Settings')).toBe('4');
+    expect(railName('Settings')).toBe(
+      'Settings, 4 waiting: 4 waiting for your review',
+    );
+    expect(railCount('Settings')).toBeNull();
     expect(railCount('Projects')).toBeNull();
     expect(railCount('Teams')).toBeNull();
     expect(railCount('Stats')).toBeNull();
   });
 
-  it('adds the agent CLIs with an update waiting to the Settings count', async () => {
+  it('adds the agent CLIs with an update waiting to what Settings holds', async () => {
     await bootWithCounts({ pending: 4, knowledgeWaiting: 0, cliUpdates: 2 });
 
-    expect(railCount('Settings')).toBe('6');
+    expect(railName('Settings')).toMatch(/^Settings, 6 waiting/);
   });
 
   it('gives the phone’s tab bar the same counts', async () => {
     stubMatchMedia(true);
     await bootWithCounts({ pending: 4, knowledgeWaiting: 5 });
-    await report(waits);
+    await act(() =>
+      vi.waitFor(() => expect(tabLabel('Chats')).toBe('Chats, 3 waiting')),
+    );
 
-    expect(tabLabel('Chats')).toBe('Chats, 3 waiting');
     expect(tabLabel('Tasks')).toBe('Tasks');
-    expect(tabLabel('More')).toBe('More, 9 waiting: 4 waiting for your review');
+    // Settings is marked, not counted, so More counts Knowledge alone.
+    expect(tabLabel('More')).toBe('More, 5 waiting: 4 waiting for your review');
 
     await act(async () => {
       container
@@ -3969,8 +4092,8 @@ describe('App — the title bar, the chat search and the notice host', () => {
   });
 
   it('opens the chat search with ⌘K from another view, and switches to Chats', async () => {
-    await bootAt('#/command-center', false);
-    expect(railCurrent()).toBe('Command center');
+    await bootAt('#/tasks', false);
+    expect(railCurrent()).toBe('Tasks');
 
     await act(async () => {
       window.dispatchEvent(
@@ -3995,7 +4118,7 @@ describe('App — the title bar, the chat search and the notice host', () => {
     ['⌃⇧F', 'KeyF', false],
   ] as const) {
     it(`opens the same chat search on ${keys}`, async () => {
-      await bootAt('#/command-center', false);
+      await bootAt('#/tasks', false);
 
       await act(async () => {
         window.dispatchEvent(
@@ -4017,7 +4140,7 @@ describe('App — the title bar, the chat search and the notice host', () => {
   }
 
   it('opens the chat search from the title bar’s field the same way', async () => {
-    await bootAt('#/command-center', false);
+    await bootAt('#/tasks', false);
 
     await act(async () => {
       container
@@ -4031,7 +4154,7 @@ describe('App — the title bar, the chat search and the notice host', () => {
   });
 
   it('draws an in-app notice inside the window’s main column', async () => {
-    await bootAt('#/command-center', false);
+    await bootAt('#/chats', false);
 
     await act(async () => {
       buttonNamed('show a notice')!.click();

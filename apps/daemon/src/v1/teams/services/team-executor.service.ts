@@ -14698,7 +14698,7 @@ export class TeamExecutorService
         role,
         payload: this.writesCompaction(runId, payload)
           ? withCompactionTurnMark(kind, role, payload)
-          : payload,
+          : this.approvals.verdictRow(runId, kind, payload),
         createdAt,
         ...(id === undefined ? {} : { id }),
       },

@@ -5,6 +5,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { TeamsModule } from '../teams/teams.module';
 import { PullRequestFollowsController } from './controllers/pull-request-follows.controller';
 import { RunPullRequestFixController } from './controllers/run-pull-request-fix.controller';
+import { MergeAskService } from './services/merge-ask.service';
 import { PullRequestFollowService } from './services/pull-request-follow.service';
 
 /**
@@ -15,7 +16,7 @@ import { PullRequestFollowService } from './services/pull-request-follow.service
 @Module({
   imports: [AgentsModule, TeamsModule],
   controllers: [PullRequestFollowsController, RunPullRequestFixController],
-  providers: [DesktopOnlyGuard, PullRequestFollowService],
+  providers: [DesktopOnlyGuard, MergeAskService, PullRequestFollowService],
   exports: [PullRequestFollowService],
 })
 export class PullRequestsModule {}

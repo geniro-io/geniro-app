@@ -87,16 +87,25 @@ describe('BottomTabBar', () => {
     });
 
     expect(tabNamed(el, 'More').getAttribute('aria-label')).toBe(
-      'More, 3 waiting',
+      'More, 1 waiting',
     );
     expect(
       tabNamed(el, 'More').querySelector('[data-slot="nav-count"]')
         ?.textContent,
-    ).toBe('3');
+    ).toBe('1');
     expect(
       tabNamed(el, 'Chats').querySelector('[data-slot="nav-count"]')
         ?.textContent,
     ).toBe('5');
+  });
+
+  it('marks More with a dot for what only Settings holds', () => {
+    const el = render('chats', { counts: { settings: 2 } });
+    const more = tabNamed(el, 'More');
+
+    expect(more.getAttribute('aria-label')).toBe('More, 2 waiting');
+    expect(more.querySelector('[data-slot="nav-dot"]')).not.toBeNull();
+    expect(more.querySelector('[data-slot="nav-count"]')).toBeNull();
   });
 });
 
@@ -122,7 +131,7 @@ describe('BottomTabBar held for the keyboard', () => {
       [...bar.querySelectorAll('button')].map((tab) =>
         tab.classList.contains('invisible'),
       ),
-    ).toEqual([true, true, true, true, true]);
+    ).toEqual([true, true, true, true]);
   });
 });
 

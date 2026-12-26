@@ -3323,6 +3323,12 @@ export interface HostArtifactRow {
  */
 export const HOST_NOTIFY_TOOL = 'notify_user';
 
+/** What a request for the user asks of them beyond a decision: look or try, or merge the pull request. */
+export const AskActionSchema = z
+  .enum(['check', 'merge'])
+  .meta({ id: 'AskAction' });
+export type AskAction = z.infer<typeof AskActionSchema>;
+
 /** The longest notification message kept — a banner shows two or three lines. */
 export const MAX_NOTIFY_MESSAGE_LENGTH = 500;
 
@@ -3351,6 +3357,9 @@ export const UserFlagSchema = z
       .string()
       .nullable()
       .describe('The team member that raised it; null for a chat'),
+    action: AskActionSchema.nullable().describe(
+      'What the message asks for; null for a plain decision',
+    ),
   })
   .meta({ id: 'UserFlag' });
 export type UserFlag = z.infer<typeof UserFlagSchema>;
@@ -8255,6 +8264,15 @@ export const StoredThreadOutcomeSchema = z.object({
     .describe(
       'What the user must decide or do next, as the agent wrote it; empty when nothing is needed, absent when it did not say',
     ),
+  action: AskActionSchema.optional().describe(
+    'What needsYou asks for; absent for a plain decision',
+  ),
+  mergedAt: z
+    .string()
+    .optional()
+    .describe(
+      'When every pull request of the thread was seen merged, which ends a needsYou asking to merge; absent until then',
+    ),
   mainPage: z
     .string()
     .optional()
@@ -8287,6 +8305,9 @@ export const ThreadOutcomeSchema = StoredThreadOutcomeSchema.extend({
     .describe(
       'What the user must decide or do next; empty when the agent said nothing is needed, null when it did not say or the outcome was derived from the goals',
     ),
+  action: AskActionSchema.nullable().describe(
+    'What needsYou asks for; null for a plain decision or when there is none',
+  ),
   mainPage: z
     .string()
     .nullable()
@@ -8302,6 +8323,7 @@ export interface ThreadOutcomeInput {
   summary: string;
   /** Empty when nothing is needed from the user; null when the call did not say. */
   needsYou: string | null;
+  action?: AskAction;
   mainPage: string | null;
 }
 
@@ -9179,6 +9201,9 @@ export type ActionOutcomeState = z.infer<typeof ActionOutcomeStateSchema>;
 /** Which side of the gateway a press came from. */
 export const ActionViaSchema = z.enum(['desktop', 'remote']);
 export type ActionVia = z.infer<typeof ActionViaSchema>;
+
+/** Where a card's verdict came from: a press, or a manager passing on the user's words (`answer_question`). */
+export type VerdictVia = ActionVia | 'manager';
 
 /**
  * The payload of an `action_outcome` row: what happened to the publish at
@@ -12734,6 +12759,19 @@ export const HOST_START_THREAD_TOOL = 'start_thread';
 export const HOST_ARCHIVE_THREADS_TOOL = 'archive_threads';
 export const HOST_RESTORE_THREADS_TOOL = 'restore_threads';
 export const HOST_READ_COMMAND_CENTER_TOOL = 'read_command_center';
+export const HOST_ADD_TODO_TOOL = 'add_todo';
+export const HOST_CLOSE_TODO_TOOL = 'close_todo';
+export const HOST_ANSWER_QUESTION_TOOL = 'answer_question';
+
+export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
+export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
+export const USER_ITEM_TEXT_MAX_CHARS = 500;
+export const UserItemTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(USER_ITEM_TEXT_MAX_CHARS);
+export const UserItemPrUrlSchema = z.url({ protocol: /^https?$/ });
 
 /**
  * The `approval_request` row's `toolName` for a managed thread's open question
@@ -12764,6 +12802,8 @@ export interface ThreadQuestionCardInput {
 export const TELL_THREADS_MAX_TARGETS = 12;
 /** The longest note `note_thread` keeps for one thread. */
 export const THREAD_NOTE_MAX_CHARS = 500;
+/** The longest quote of the user `answer_question` takes. */
+export const ANSWER_WORDS_MAX_CHARS = 2000;
 
 /** `tell_threads`' arguments. */
 export const TellThreadsSchema = z.object({
@@ -12947,6 +12987,155 @@ export type StartThreadAnswer =
       failure?: HostToolFailure;
     };
 
+/** `add_todo`'s arguments. */
+export const AddTodoSchema = z.object({
+  text: UserItemTextSchema.describe(
+    `One line saying what the user has to do, up to ${USER_ITEM_TEXT_MAX_CHARS} characters.`,
+  ),
+  action: z
+    .enum(USER_ITEM_ACTIONS)
+    .nullish()
+    .describe(
+      'check when the user is to look at or try something, merge when to merge a pull request; left out otherwise.',
+    ),
+  thread: z
+    .string()
+    .min(1)
+    .nullish()
+    .describe(
+      'The managed thread it is about: its roster handle (t3), id, or exact title.',
+    ),
+  pr_url: UserItemPrUrlSchema.nullish().describe(
+    'The pull request it is about, as a full URL.',
+  ),
+});
+export type AddTodoInput = z.infer<typeof AddTodoSchema>;
+
+export type AddTodoAnswer =
+  | { status: 'added' | 'exists'; id: string; text: string }
+  | { status: 'closed_by_user'; id: string; text: string; doneAt: string }
+  | {
+      status: 'unresolved';
+      code: TellThreadsUnresolvedCode;
+      candidates: { handle: string; title: string }[];
+    };
+
+/** `close_todo`'s arguments. */
+export const CloseTodoSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .describe("The item's id, as add_todo or read_command_center gave it."),
+});
+export type CloseTodoInput = z.infer<typeof CloseTodoSchema>;
+
+export type CloseTodoAnswer =
+  | { status: 'closed' | 'already_closed'; id: string; text: string }
+  | { status: 'not_yours' | 'not_found'; id: string };
+
+/** One open item the manager added, as `read_command_center` answers it. */
+export interface CommandCenterTodo {
+  id: string;
+  text: string;
+  action: UserItemAction | null;
+  /** The roster handle of its thread, else that thread's run id, or null. */
+  thread: string | null;
+  prUrl: string | null;
+}
+
+/** `answer_question`'s arguments. */
+export const AnswerQuestionSchema = z.object({
+  thread: z
+    .string()
+    .min(1)
+    .describe(
+      'The thread that asks: its roster handle (t3), id, or exact title.',
+    ),
+  request: z
+    .string()
+    .min(1)
+    .describe("The question's `request`, as read_command_center gave it."),
+  answers: z
+    .array(
+      z.object({
+        question: z
+          .number()
+          .int()
+          .min(1)
+          .describe("The question's place in the request, from 1."),
+        choose: z
+          .array(z.string().min(1))
+          .default([])
+          .describe('The labels of the options the user chose, word for word.'),
+        text: z
+          .string()
+          .trim()
+          .max(MAX_ANSWER_LENGTH)
+          .nullish()
+          .describe(
+            "The user's own answer when it is none of the options, or what they added to one.",
+          ),
+      }),
+    )
+    .min(1)
+    .max(20)
+    .describe('One entry for every question of the request.'),
+  user_words: z
+    .string()
+    .trim()
+    .min(1)
+    .max(ANSWER_WORDS_MAX_CHARS)
+    .describe(
+      "The user's own words that answer it, copied exactly from their message or from their answer to your question.",
+    ),
+});
+export type AnswerQuestionInput = z.infer<typeof AnswerQuestionSchema>;
+
+export type AnswerQuestionRefusal =
+  | 'QUESTION_CLOSED'
+  | 'ONLY_USER'
+  | 'NOT_USERS_WORDS'
+  | 'INVALID_ANSWER'
+  | 'ASK_FIRST';
+
+export type AnswerQuestionAnswer =
+  | {
+      status: 'answered';
+      thread: string;
+      runId: string;
+      title: string;
+      answer: string;
+      /** False while the thread's agent has not taken it yet: it does once its turn allows. */
+      delivered: boolean;
+    }
+  | { status: 'refused'; code: AnswerQuestionRefusal; reason: string }
+  | {
+      status: 'unresolved';
+      code: TellThreadsUnresolvedCode;
+      candidates: { handle: string; title: string }[];
+    };
+
+/** One card a thread waits on, as `read_command_center` answers it. */
+export interface CommandCenterRequest {
+  request: string;
+  askedAt: string;
+  kind: 'question' | 'approval';
+  /** Whether only the user may answer it, on the card itself. */
+  onlyUser: boolean;
+  /** The tool an approval is about; null for a question. */
+  tool: string | null;
+  questions: {
+    question: string;
+    multiSelect: boolean;
+    options: {
+      label: string;
+      description: string | null;
+      /** True when the thread marked it "(Recommended)", else null. */
+      recommended: true | null;
+    }[];
+  }[];
+}
+
 /** `read_command_center` takes no arguments. */
 export const ReadCommandCenterSchema = z.object({});
 export type ReadCommandCenterInput = z.infer<typeof ReadCommandCenterSchema>;
@@ -12964,6 +13153,8 @@ export interface CommandCenterGraphThread {
   status: string;
   /** What the thread waits on from the user (a question, an approval), or null. */
   awaiting: string | null;
+  /** The cards it waits on, with the words to answer them by. */
+  requests: CommandCenterRequest[];
   /** Whether you await its reply to your last message. */
   awaitingReply: boolean;
   pullRequest: number | null;
@@ -12978,6 +13169,8 @@ export interface ReadCommandCenterAnswer {
   threads: CommandCenterGraphThread[];
   /** Start cards you raised that still wait on the user. */
   pendingStarts: number;
+  /** The items you added to the user's list that are still open. */
+  todos: CommandCenterTodo[];
 }
 
 /**
@@ -13004,6 +13197,15 @@ export interface CommandCenterOps {
     input: RestoreThreadsInput,
   ): Promise<RestoreThreadsAnswer>;
   read(managerRunId: string): Promise<ReadCommandCenterAnswer>;
+  addTodo(managerRunId: string, input: AddTodoInput): Promise<AddTodoAnswer>;
+  closeTodo(
+    managerRunId: string,
+    input: CloseTodoInput,
+  ): Promise<CloseTodoAnswer>;
+  answerQuestion(
+    managerRunId: string,
+    input: AnswerQuestionInput,
+  ): Promise<AnswerQuestionAnswer>;
   /** The roster thread a name (handle, id or exact title) names. */
   resolveThread(
     managerRunId: string,

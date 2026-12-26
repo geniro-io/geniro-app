@@ -301,7 +301,10 @@ export class CommandCenterNoticesService
       return null;
     }
     const column = (await this.board.columnsOf([run])).get(run.id);
-    if (column === undefined || !finishStands(run, column)) {
+    if (
+      column === undefined ||
+      (run.status !== 'failed' && !finishStands(run, column))
+    ) {
       return null;
     }
     const after = await readAfterOutcome(this.items, this.answers, [run]);

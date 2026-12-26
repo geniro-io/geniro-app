@@ -786,6 +786,7 @@ describe('CommandCenterNoticesService', () => {
         seq,
         at: '2026-11-28T10:00:00.000Z',
         memberId: null,
+        action: null,
       });
       await db.seedRun('thread-a', {
         userFlag: writeUserFlag(flagAt(3)),

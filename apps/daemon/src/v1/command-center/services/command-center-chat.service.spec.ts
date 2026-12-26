@@ -18,10 +18,12 @@ import type { TeamExecutorService } from '../../teams/services/team-executor.ser
 import { commandCenterDb } from '../__tests__/command-center-db';
 import type { StartCommandCenterChatInput } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
+import { UserItemDao } from '../dao/user-item.dao';
 import { managerFolderPath } from '../utils/manager-folder';
 import type { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
+import { UserItemsService } from './user-items.service';
 
 const MANAGER = 'manager-1';
 const START = { agentKind: 'claude' } as StartCommandCenterChatInput;
@@ -119,7 +121,7 @@ describe('CommandCenterChatService', () => {
         expect.objectContaining({
           commandCenter: true,
           projectId: null,
-          title: 'Command center',
+          title: 'Manager',
           cwd: managerFolderPath(),
         }),
       );
@@ -323,6 +325,25 @@ describe('CommandCenterChatService', () => {
         { thread: 'thread-2', handle: 't2', left: true },
       ]);
     });
+
+    it("holds a project's threads alone on the roster of its own chat, numbered apart from the manager's", async () => {
+      board.activeThreads.mockResolvedValue({
+        managerRunId: MANAGER,
+        runs: [
+          { id: 'thread-1', project: { id: 'api', name: 'API' } },
+          { id: 'thread-2', project: { id: 'web', name: 'Web' } },
+          { id: 'thread-3', project: null },
+        ] as unknown as RunWire[],
+      });
+      await service.rosterThreads(MANAGER);
+
+      const own = await service.rosterThreads('project-chat', 'web');
+
+      expect(own.map(({ entry }) => [entry.threadRunId, entry.handle])).toEqual(
+        [['thread-2', 't1']],
+      );
+    });
+
     it('marks the roster threads whose board column is done, a failed one excepted', async () => {
       const runs = [
         { id: 'thread-1', title: 'Billing cache', status: 'completed' },
@@ -349,6 +370,24 @@ describe('CommandCenterChatService', () => {
   });
 
   describe('reset', () => {
+    it("leaves the user's list as it was, the manager's own items included", async () => {
+      const items = new UserItemsService(db.em, new UserItemDao(db.em), {
+        publishItemsChanged: vi.fn(),
+      } as unknown as CommandCenterEventBus);
+      await items.addForManager({
+        text: 'Merge it',
+        action: 'merge',
+        runId: 'thread-1',
+        prUrl: null,
+      });
+
+      await service.reset();
+
+      expect(await items.list()).toEqual([
+        expect.objectContaining({ text: 'Merge it', runId: 'thread-1' }),
+      ]);
+    });
+
     it('discards the manager chat through the chat service and answers what it deleted', async () => {
       await expect(service.reset()).resolves.toEqual({ deleted: 2 });
       expect(chats.deleteCommandCenterChats).toHaveBeenCalledTimes(1);

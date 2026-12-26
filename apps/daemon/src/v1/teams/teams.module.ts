@@ -174,6 +174,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
   // restore, which writes the library too, and for its team history read.
   // `RestartContinuationService` for `main.ts`, which starts it on listen.
   exports: [
+    AnswerImagesService,
     TeamLibraryEventBus,
     RestartContinuationService,
     ThreadDeliveryService,

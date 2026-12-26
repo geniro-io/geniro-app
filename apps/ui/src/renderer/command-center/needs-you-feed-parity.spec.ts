@@ -96,6 +96,7 @@ describe('Needs you and the manager chat feed', () => {
     const cards = attentionCardsOf({
       requests: [],
       boardCards,
+      items: [],
       waiting: null,
       notices: {
         notices: new Map(),
@@ -103,6 +104,7 @@ describe('Needs you and the manager chat feed', () => {
         detections: [],
       } as unknown as SettingsNoticesStore,
       doneDismissals: dismissals,
+      unseen: new Set(boardCards.map((card) => card.run.id)),
     });
     const gallery = cards
       .filter((card) => card.kind === 'finished' || card.kind === 'decision')
@@ -126,6 +128,6 @@ describe('Needs you and the manager chat feed', () => {
     const counts = attentionCountsOf(cards);
     expect([counts.finished, counts.decisions]).toEqual([1, 1]);
     expect(counts.finished + counts.decisions).toBe(feed.length);
-    expect(counts.total).toBe(cards.length);
+    expect(counts.needsYou).toBe(cards.length);
   });
 });

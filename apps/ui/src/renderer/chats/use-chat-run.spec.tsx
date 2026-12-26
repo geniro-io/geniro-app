@@ -684,6 +684,7 @@ describe('useChatRun', () => {
       seq: 42,
       at: '2026-12-11T10:00:00.000Z',
       memberId: null,
+      action: null,
     };
 
     await act(async () => {
@@ -1211,6 +1212,7 @@ describe('useChatRun', () => {
       divergesFromGoals: false,
       needsYou: 'Merge it',
       mainPage: null,
+      action: null,
     });
     const outcomeOf = (harness: Harness) =>
       harness.state().runs.find((run) => run.id === 'r1')?.outcome;
@@ -3319,6 +3321,7 @@ describe('useChatRun', () => {
           seq: 3,
           at: '2026-09-27T10:00:00.500Z',
           memberId: null,
+          action: null,
         },
       });
 

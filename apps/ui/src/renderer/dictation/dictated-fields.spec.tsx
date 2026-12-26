@@ -372,3 +372,15 @@ describe.each(Object.entries(FIELDS))('%s', (_name, dictated) => {
     expect(buttonNamed(MICROPHONE)).toBeUndefined();
   });
 });
+
+it('Escape from another control of the dialog cancels the dictation and leaves the dialog open', async () => {
+  const dictated = FIELDS['a new card’s description']!;
+  await show(dictated);
+  await speakInto(dictated);
+  const title = document.querySelector<HTMLElement>('#new-task-title')!;
+  title.focus();
+  await key(title, ESCAPE);
+  expect(dictation.state.get().active).toBeNull();
+  expect(field(dictated).value).toBe('');
+  expect(saved).not.toHaveBeenCalled();
+});

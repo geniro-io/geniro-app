@@ -13,8 +13,8 @@ import {
   type FileWrite,
   writeFilesTogether,
 } from '../../../utils/write-files-together';
-import { moveTeamToBackups } from '../../teams/utils/team-backup';
 import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
+import { moveTeamToBackups } from '../../teams/utils/team-backup';
 import { teamFileHash } from '../../teams/utils/team-hash';
 import { withForAgent } from '../../teams/utils/team-overlay';
 import {
@@ -101,7 +101,11 @@ export class AgentLibraryStore {
         agents.set(id, { id, definition: parseAgentYaml(source), source });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          unreadable.push({ id, reason: messageOf(error) });
+          unreadable.push({
+            id,
+            path: this.pathOf(id),
+            reason: messageOf(error),
+          });
           if (source !== null) {
             broken.push(brokenEntry(id, source));
           }
@@ -119,7 +123,11 @@ export class AgentLibraryStore {
       try {
         agents.push(this.wireOf(files, id));
       } catch (error) {
-        unreadable.push({ id, reason: messageOf(error) });
+        unreadable.push({
+          id,
+          path: this.pathOf(id),
+          reason: messageOf(error),
+        });
       }
     }
     return {

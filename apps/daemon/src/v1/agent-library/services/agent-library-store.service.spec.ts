@@ -148,7 +148,9 @@ describe('AgentLibraryStore', () => {
     await writeFile(join(dir, 'broken.agent.yaml'), 'name: [');
     const { agents, unreadable } = await store.list();
     expect(agents.map((agent) => agent.id)).toEqual(['rosa']);
-    expect(unreadable).toMatchObject([{ id: 'broken' }]);
+    expect(unreadable).toMatchObject([
+      { id: 'broken', path: expect.stringMatching(/broken\.agent\.yaml$/) },
+    ]);
     await store.remove('rosa');
     expect(await readdir(join(dir, '.backups'))).toHaveLength(1);
   });

@@ -401,8 +401,10 @@ function CardStack({
 
 function heightOf(shape: Shape): string {
   switch (shape.kind) {
-    case 'cards':
-      return shape.stack.behind.length === 0 ? 'one' : 'many';
+    case 'cards': {
+      const height = shape.stack.behind.length === 0 ? 'one' : 'many';
+      return shape.view.failure === null ? height : `failed-${height}`;
+    }
     case 'loading':
       return shape.many ? 'many' : 'one';
     default:
@@ -427,6 +429,27 @@ function wantedShape(
       : { kind: 'none' };
   }
   return clear ? { kind: 'clear' } : { kind: 'none' };
+}
+
+function FailedLine({ store }: { store: InboxStore }): React.JSX.Element {
+  return (
+    <div
+      role="alert"
+      className="mx-[10px] mt-[3px] mb-[12px] flex h-[40px] items-center gap-[8px] rounded-[12px] bg-card pr-[6px] pl-[12px] text-[12.5px] text-muted-foreground shadow-[0_0_0_1px_var(--border)] max-sm:mx-[14px] max-sm:h-[48px]">
+      <CircleX
+        aria-hidden="true"
+        className="size-[14px] shrink-0 text-destructive"
+      />
+      <span className="min-w-0 flex-1 truncate">Inbox did not load</span>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        onClick={() => store.controls.get().retry()}>
+        Retry
+      </Button>
+    </div>
+  );
 }
 
 /**
@@ -502,12 +525,15 @@ export function InboxStack({
   return (
     <li ref={root} data-slot="inbox-stack" className="relative list-none">
       {!shown || drawn.kind === 'none' ? null : drawn.kind === 'cards' ? (
-        <CardStack
-          stack={drawn.stack}
-          view={drawn.view}
-          line={line}
-          onOpen={open}
-        />
+        <div>
+          {drawn.view.failure === null ? null : <FailedLine store={store} />}
+          <CardStack
+            stack={drawn.stack}
+            view={drawn.view}
+            line={line}
+            onOpen={open}
+          />
+        </div>
       ) : drawn.kind === 'loading' ? (
         <div
           role="status"
@@ -537,22 +563,7 @@ export function InboxStack({
           </div>
         </div>
       ) : drawn.kind === 'failed' ? (
-        <div
-          role="alert"
-          className="mx-[10px] mt-[3px] mb-[12px] flex h-[40px] items-center gap-[8px] rounded-[12px] bg-card pr-[6px] pl-[12px] text-[12.5px] text-muted-foreground shadow-[0_0_0_1px_var(--border)] max-sm:mx-[14px] max-sm:h-[48px]">
-          <CircleX
-            aria-hidden="true"
-            className="size-[14px] shrink-0 text-destructive"
-          />
-          <span className="min-w-0 flex-1 truncate">Inbox did not load</span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => store.controls.get().retry()}>
-            Retry
-          </Button>
-        </div>
+        <FailedLine store={store} />
       ) : (
         <div
           role="status"

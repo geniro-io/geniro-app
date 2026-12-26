@@ -117,6 +117,13 @@ export const Default: Story = {
         <Stack
           view={{ loaded: false, failure: 'The board could not be read.' }}
         />
+        <Stack
+          view={{
+            ...LATER,
+            loaded: false,
+            failure: 'The board could not be read.',
+          }}
+        />
         <Toggle view={MANY} initiallyHidden={false} />
         <Toggle view={MANY} initiallyHidden />
         <Toggle view={LATER} initiallyHidden />

@@ -187,6 +187,24 @@ describe('InboxStack', () => {
     expect(el.textContent).not.toContain('All clear');
   });
 
+  it('says it did not load over the cards it does know, so a missing question is not taken for none', () => {
+    const el = draw(
+      inboxStoreOf({
+        ...WAITS,
+        loaded: false,
+        failure: 'database is locked',
+      }),
+    );
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'Inbox did not load',
+    );
+    expect(slot(el, 'inbox-stack-card')?.textContent).toContain(
+      'Which colour do you want?',
+    );
+    expect(slot(el, 'inbox-stack-count')).toBeNull();
+  });
+
   it('says All clear for a few seconds once the last card is dealt with, then gives its place back', async () => {
     vi.useFakeTimers();
     const store = inboxStoreOf(WAITS);

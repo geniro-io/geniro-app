@@ -18,7 +18,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { MANAGER_TITLE } from './card-view';
-import type { ManagerChrome } from './inbox-store';
+import type { InboxView, ManagerChrome } from './inbox-store';
+import { ManagerProjects } from './manager-projects';
 import { managerStartRequest } from './manager-start-request';
 
 /** Which stored queue is the manager's; it outlives the page. */
@@ -52,6 +53,7 @@ export function ManagerDock({
   hidden,
   active,
   chrome,
+  view,
   threadIdentities,
   threadReports,
   workingThreads,
@@ -74,6 +76,8 @@ export function ManagerDock({
   active: boolean;
   /** What the page around it lends the chat's header. */
   chrome: LiveValue<ManagerChrome>;
+  /** The Inbox's reading, for how many threads of each project wait. */
+  view: LiveValue<InboxView>;
   /** The board's threads as the manager's transcript names them. */
   threadIdentities: ReadonlyMap<string, ThreadIdentity>;
   /** What each board thread last reported, for the Done cards in the manager's transcript. */
@@ -110,6 +114,20 @@ export function ManagerDock({
   useEffect(() => {
     working.set(workingThreads);
   }, [working, workingThreads]);
+  const headerWhere = useLatestCallback<
+    NonNullable<HostedThread['headerWhere']>
+  >(
+    ({ projects, active: shown }) => (
+      <ManagerProjects
+        apis={apis}
+        view={view}
+        projects={projects}
+        active={shown}
+        onOpenThread={onOpenThread}
+      />
+    ),
+    [apis, view, onOpenThread],
+  );
   // Built once per change of what the conversation draws: the board answers
   // every second or so while threads work, and a new object here redrew the
   // whole conversation each time.
@@ -120,6 +138,7 @@ export function ManagerDock({
       onDiscarded,
       hideHeaderFolder: true,
       title: MANAGER_TITLE,
+      headerWhere,
       chrome,
       compact: true,
       shelf: true,
@@ -145,6 +164,7 @@ export function ManagerDock({
       open,
       discard,
       onDiscarded,
+      headerWhere,
       chrome,
       shelfRoster,
       onTurnSettled,

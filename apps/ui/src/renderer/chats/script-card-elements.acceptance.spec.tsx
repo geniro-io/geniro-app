@@ -518,6 +518,27 @@ describe('C4 — a card with an element opens on first draw; a card of plain cal
   });
 });
 
+describe('a thread answered for the user in a script with another call', () => {
+  it('says what was answered and where, with the card open', () => {
+    const open = drawn([
+      executeCall('ans', ['answer_question', 'list_tasks']),
+      innerCall('ans', 'ans#1', 'answer_question', { thread: 't1' }),
+      innerResult(
+        'ans',
+        'ans#1',
+        '{"status":"answered","thread":"t1","runId":"asker","title":"Retry policy","answer":"Exponential","delivered":true}',
+      ),
+      innerCall('ans', 'ans#2', 'list_tasks', {}),
+      innerResult('ans', 'ans#2', '[]'),
+      executeResult('ans', 2),
+    ]);
+    expect(
+      cardOf(open).querySelector('[data-slot="thread-answer-card"]')
+        ?.textContent,
+    ).toBe('Answered for you: ExponentialRetry policy');
+  });
+});
+
 describe('C5 — a script of twelve calls shows eight rows and reveals the rest on request', () => {
   it('draws eight rows, reads Show 4 more, and draws all twelve once pressed', () => {
     const names = [

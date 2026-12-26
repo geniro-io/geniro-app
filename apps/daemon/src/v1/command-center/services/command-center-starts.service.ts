@@ -20,6 +20,8 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { speaksForUser } from '../../agents/utils/host-command-center';
+import { isProjectChat } from '../../agents/utils/project-chat';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -143,11 +145,12 @@ export class CommandCenterStartsService
   ): Promise<StartThreadAnswer> {
     const em = this.em.fork();
     const manager = await this.runDao.getById(managerRunId, em);
-    if (manager === null || manager.commandCenter !== true) {
+    if (manager === null || !speaksForUser(manager)) {
       return {
         status: 'refused',
         code: 'NOT_MANAGER',
-        reason: 'only the command center manager starts threads',
+        reason:
+          "only the command center manager or a project's own chat starts threads",
       };
     }
     const project = this.projectNamed(
@@ -161,12 +164,21 @@ export class CommandCenterStartsService
         reason: `no project has the id or name "${input.project}"`,
       };
     }
+    const own = isProjectChat(manager) ? manager.editsProjectId : null;
+    if (own !== null && project.id !== own) {
+      return {
+        status: 'refused',
+        code: 'OTHER_PROJECT',
+        reason: "a project's own chat starts threads in that project alone",
+      };
+    }
+    const watch = own === null && input.watch;
     if (!input.card) {
       return this.startWithoutCard(
         managerRunId,
         isUnattendedApproval(manager.approval),
         project,
-        input,
+        { ...input, watch },
       );
     }
     const task = await this.tasks.create({
@@ -188,7 +200,7 @@ export class CommandCenterStartsService
         byRunId: managerRunId,
         approvedAt: auto ? requestedAt : null,
         note: input.note?.trim() ? input.note.trim() : null,
-        watch: input.watch,
+        watch,
       },
       em,
     );

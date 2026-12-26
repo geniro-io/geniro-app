@@ -16,6 +16,7 @@ describe('isHostCommandCenterCall', () => {
       'read_command_center',
       'add_todo',
       'close_todo',
+      'answer_question',
     ]) {
       expect(isHostCommandCenterCall(SERVER, `mcp__${SERVER}__${tool}`)).toBe(
         true,

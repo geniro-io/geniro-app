@@ -286,6 +286,43 @@ describe('CommandCenterStartsService', () => {
     );
   }
 
+  describe("start from a project's own chat", () => {
+    beforeEach(async () => {
+      await db.seedRun('project-chat', {
+        editsProjectId: PROJECT_ID,
+        approval: 'ask',
+      });
+      await db.seedRun('other-chat', {
+        editsProjectId: 'another',
+        approval: 'ask',
+      });
+    });
+
+    it('puts a Start card in that chat for its own project, watching nothing', async () => {
+      const answer = await service.start('project-chat', {
+        ...input(),
+        card: false,
+        watch: true,
+      });
+
+      expect(answer).toMatchObject({ status: 'card_shown' });
+      expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+      const [row] = await new CommandCenterThreadStartDao(db.em).listWaiting();
+      expect(row).toMatchObject({
+        managerRunId: 'project-chat',
+        watch: false,
+      });
+    });
+
+    it('refuses a start in another project, filing nothing', async () => {
+      await expect(service.start('other-chat', input())).resolves.toMatchObject(
+        { status: 'refused', code: 'OTHER_PROJECT' },
+      );
+      expect(createTask).not.toHaveBeenCalled();
+      expect(raiseOwnedCard).not.toHaveBeenCalled();
+    });
+  });
+
   describe('start', () => {
     it('starts an auto-approved card at once, with no Start card to answer', async () => {
       const answer = await service.start(AUTO_MANAGER, input());

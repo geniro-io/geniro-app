@@ -1877,6 +1877,7 @@ export class DaemonClient {
   private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
+  private readonly userItemsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
     (event: TaskChangedEvent) => void
   >();
@@ -2240,6 +2241,11 @@ export class DaemonClient {
           }
         }
       }
+      if (event === 'user_items_changed') {
+        for (const listener of this.userItemsChangedListeners) {
+          listener();
+        }
+      }
       if (event === 'resource_alerts_changed') {
         for (const listener of this.resourceAlertsChangedListeners) {
           listener();
@@ -2459,6 +2465,14 @@ export class DaemonClient {
     this.sharesChangedListeners.add(listener);
     return () => {
       this.sharesChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to changes of the user's own to-do items; the list is read over HTTP. */
+  onUserItemsChanged(listener: () => void): () => void {
+    this.userItemsChangedListeners.add(listener);
+    return () => {
+      this.userItemsChangedListeners.delete(listener);
     };
   }
 

@@ -247,6 +247,44 @@ export function writeStoredQueueState(
   }
 }
 
+/**
+ * Moves every stored queue of the scopes that start with `prefix` behind what
+ * `into` holds. A queue stays where it was when the device would not keep it.
+ */
+export function moveStoredQueues(prefix: string, into: string | null): void {
+  for (const scope of storedQueueScopes(prefix)) {
+    const from = readStoredQueueState(scope);
+    const held = readStoredQueueState(into);
+    const queues = { ...held.queues };
+    for (const [key, messages] of Object.entries(from.queues)) {
+      const known = queues[key] ?? [];
+      queues[key] = [
+        ...known,
+        ...messages.filter(({ id }) => !known.some((one) => one.id === id)),
+      ];
+    }
+    writeStoredQueueState(
+      {
+        queues,
+        paused: new Set([...held.paused, ...from.paused]),
+        sending: {},
+        returned: new Map([...from.returned, ...held.returned]),
+      },
+      into,
+    );
+    const now = readStoredQueueState(into);
+    const moved =
+      Object.entries(from.queues).every(([key, messages]) =>
+        messages.every(({ id }) =>
+          now.queues[key]?.some((message) => message.id === id),
+        ),
+      ) && [...from.returned.keys()].every((key) => now.returned.has(key));
+    if (moved) {
+      localStorage.removeItem(storageKeyOf(scope));
+    }
+  }
+}
+
 function isReturnedMessage(value: unknown): value is ReturnedMessage {
   const candidate = value as Partial<ReturnedMessage> | null;
   return [candidate?.id, candidate?.text, candidate?.reason].every(

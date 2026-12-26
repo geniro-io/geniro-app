@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
 
-import type { ActionVia, RunAwaiting } from '../chat.types';
+import type { ItemKind } from '../../runs/runs.types';
+import type { RunAwaiting, VerdictVia } from '../chat.types';
 import { cardWaitsForMac } from '../utils/host-resource-card';
+import { asRecord } from '../utils/json-util';
 
 /** One paused tool call waiting on a user verdict. */
 export interface PendingApproval {
@@ -95,6 +97,8 @@ export class ApprovalRegistry {
   private readonly logger = new Logger(ApprovalRegistry.name);
   private readonly pending = new Map<string, PendingApproval>();
   private readonly answered = new Set<(runId: string) => void>();
+  /** The user's words behind each verdict a manager passed on, until its row is written. */
+  private readonly passedOn = new Map<string, string>();
 
   private key(runId: string, requestId: string): string {
     return `${runId}::${requestId}`;
@@ -151,7 +155,7 @@ export class ApprovalRegistry {
     runId: string,
     requestId: string,
     allow: boolean,
-    via: ActionVia | undefined,
+    via: VerdictVia | undefined,
   ): boolean {
     const entry = this.pending.get(this.key(runId, requestId));
     return (
@@ -165,7 +169,8 @@ export class ApprovalRegistry {
   /**
    * Deliver a verdict; false when the request is unknown, settled, or dead, and
    * when it {@link waitsForMac}. `via` is where the press came from; absent
-   * reads as not the Mac.
+   * reads as not the Mac. `userWords` are what the user said to the manager
+   * that passes this answer on, kept for the verdict's row ({@link verdictRow}).
    */
   resolve(
     runId: string,
@@ -173,7 +178,8 @@ export class ApprovalRegistry {
     allow: boolean,
     answer?: string,
     optionId?: string,
-    via?: ActionVia,
+    via?: VerdictVia,
+    userWords?: string,
   ): boolean {
     const key = this.key(runId, requestId);
     const entry = this.pending.get(key);
@@ -181,8 +187,12 @@ export class ApprovalRegistry {
       return false;
     }
     this.pending.delete(key);
+    if (userWords !== undefined) {
+      this.passedOn.set(key, userWords);
+    }
     const accepted = this.respondTo(entry, allow, answer, optionId);
     if (accepted === false) {
+      this.passedOn.delete(key);
       return false;
     }
     entry.handedOver = accepted === true ? Promise.resolve() : accepted;
@@ -190,6 +200,24 @@ export class ApprovalRegistry {
       listener(runId);
     }
     return true;
+  }
+
+  /**
+   * A row's payload as it is stored: a verdict a manager passed on also names
+   * it and the user's words.
+   */
+  verdictRow(runId: string, kind: ItemKind, payload: unknown): unknown {
+    const record = kind === 'approval_verdict' ? asRecord(payload) : null;
+    if (record === null || typeof record.id !== 'string') {
+      return payload;
+    }
+    const key = this.key(runId, record.id);
+    const userWords = this.passedOn.get(key);
+    if (userWords === undefined) {
+      return payload;
+    }
+    this.passedOn.delete(key);
+    return { ...record, via: 'manager', userWords };
   }
 
   /** Hear every card a person answered. */

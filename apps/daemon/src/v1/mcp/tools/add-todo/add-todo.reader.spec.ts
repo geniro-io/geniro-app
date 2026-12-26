@@ -43,6 +43,7 @@ function ops(
     read: unused,
     addTodo: unused,
     closeTodo: unused,
+    answerQuestion: unused,
     resolveThread: unused,
     ...overrides,
   });

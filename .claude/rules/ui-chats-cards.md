@@ -78,7 +78,7 @@ paths:
 - Every card body draws its refusal through `AnswerRefusalNote` and its closed foot through `ExpiredFoot` (`chats/answer-refusal.tsx`).
 - A closed question's card offers what its draft still holds as an ordinary message (`ClosedAnswer`), quoting each question: through the run's own queue, or `deliverToThread` for another thread's card, always `waitForAnswer` so it closes no newer question. Its message id is made from the request and the content, so one answer goes once whatever window sends it; the same questions asked again take the draft along. A card with a `secret` question never offers it.
 - Pages: only what the agent passed in `artifacts` is drawn, only for `ask_user_question`, inside the card that asked. A page's key is read from the run's artifact listing at draw time, never stored.
-- A command center thread's request relayed to the manager (`thread_question`) draws the thread's own `ApprovalCard` inside `ThreadQuestionCard`, never a second card body. A picture sent with the answer goes to the thread, never into a manager turn; one taken from the manager's composer moves onto the card's held answer when the question turns out closed (`addToHeldAnswer`), so Send as a message carries it. Its context messages are read through one reader, folded until Show messages; nothing is read for a closed card.
+- A thread's request relayed to the manager (`thread_question`) draws the thread's own `ApprovalCard` inside `ThreadQuestionCard`, never a second card body. A picture sent with the answer goes to the thread, never into a manager turn; one taken from the manager's composer moves onto the card's held answer when the question turns out closed (`addToHeldAnswer`), so Send as a message carries it. Its context messages are read through one reader, folded until Show messages; nothing is read for a closed card.
 
 ## Agent buttons and cards an agent draws
 
@@ -105,12 +105,13 @@ paths:
 - `save_plugin`: `pluginCardOf` is the twin of the daemon's `pluginCardInput`.
 - **Trust this folder**: one button wherever the refusal is drawn, only while the refusal is still open (`readOpenRefusals`). The words are the adapter's; the renderer never names the CLI, and a refused row offers no Retry. `WORKED_KINDS` is a twin of the daemon's.
 
-## Events and thread cards (command center)
+## Events and thread cards (the manager's chat)
 
 - Every agent-interaction event is ONE card, `AgentEventCard`, routed in `transcript-item.tsx` from structured rows (`agent-event-payload.ts`). One card per question: its answer is drawn on it (`pairCallAnswers`). A monitor's row with no end says running only while run state's `monitors` lists it, and states nothing otherwise.
 - A Done or failure row and the Inbox card are drawn from one record, the board's live card (user decision 2026-12-07). A row's fate line is decided only in `chats/thread-row-fate.ts`, from the row's own facts, and a row keeps its own outcome through later acts on its thread. A plain finish waits on the user too. A Done card whose thread works, asks or failed since says that instead of Done and offers no Dismiss or Archive (`reopenedKindOf`).
 - A thread's report is the board's (`CommandCenterCard.report`), never `RunDto.lastMessage`, which may be the user's.
-- A card's ways into its thread are one component (`ThreadCardActions`), never a per-card Open chat or Go to thread button. New popup is a button of its own, never in the ⋯ menu, absent on a phone.
+- A card's one way into its thread is Go to thread, drawn by `ThreadCardActions`, never a button of the card's own.
+- `answer_question` draws `ThreadAnswerCard`: what was answered for the user, or why nothing was sent. In the thread the answered card names the manager and the user's own words (`userWords`).
 - Reply is a card's message box with its own per-device draft, never a second chat. Its staged pictures and failed-send reason live by run id outside the component, so neither a closed card nor a reload loses them.
 - Settings notices (`settingsNotice` rows) are drawn from the readings Settings itself uses and disappear once resolved or dismissed on any device. A destination's sign-in is never offered on a paired device.
 - A host row whose whole sentence a loaded card already says is not drawn (`rowsShownOnCards`), matched on the exact sentence and row shape.

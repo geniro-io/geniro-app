@@ -43,7 +43,8 @@ function stringField(
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
-function filedAnswer(text: string): Record<string, unknown> | null {
+/** The JSON a geniro tool's answer opens with, on its first line. */
+export function filedAnswer(text: string): Record<string, unknown> | null {
   const firstLine = text.split('\n', 1)[0]?.trim() ?? '';
   if (!firstLine.startsWith('{')) {
     return null;

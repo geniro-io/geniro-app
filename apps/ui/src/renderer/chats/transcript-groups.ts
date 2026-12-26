@@ -29,6 +29,7 @@ import { readChart } from './chart-payload';
 import { type ComparisonSpec, readComparison } from './comparison-payload';
 import { type GallerySpec, readGallery } from './gallery-payload';
 import {
+  ANSWER_QUESTION,
   BROWSER_SCREENSHOT,
   EXECUTE,
   geniroCardKindOf,
@@ -1178,10 +1179,12 @@ export type CardEntry =
 const PAIR_CARD_OF: ReadonlyMap<string, PairCardType> = new Map([
   [BROWSER_SCREENSHOT, 'browser-screenshot'],
   [START_THREAD, 'thread-start'],
+  [ANSWER_QUESTION, 'thread-answer'],
   [EXECUTE, 'script'],
 ]);
 
-type PairCardType = 'browser-screenshot' | 'thread-start' | 'script';
+type PairCardType =
+  'browser-screenshot' | 'thread-start' | 'thread-answer' | 'script';
 
 const PAIR_CARD_TYPES = new Set<string>(PAIR_CARD_OF.values());
 

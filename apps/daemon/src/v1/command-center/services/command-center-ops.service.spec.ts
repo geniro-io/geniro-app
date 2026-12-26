@@ -23,6 +23,7 @@ import { REPLY_CREDIT_MS } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { UserItemDao } from '../dao/user-item.dao';
 import { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
+import type { AnswerForUserService } from './answer-for-user.service';
 import type { CommandCenterService } from './command-center.service';
 import type { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
@@ -46,9 +47,10 @@ describe('CommandCenterOpsService', () => {
   let broker: CommandCenterOpsBroker;
   let roster: { rosterThreads: ReturnType<typeof vi.fn> };
   let chats: { archive: Mock; unarchive: Mock };
-  let board: { board: ReturnType<typeof vi.fn> };
+  let board: { cardsOf: Mock; pendingStartsOf: Mock };
   let service: CommandCenterOpsService;
   let userItems: UserItemsService;
+  let answers: { answer: Mock; openRequestsOf: Mock };
 
   const threads = [
     { handle: 't1', runId: 'thread-1', title: 'Billing cache' },
@@ -104,16 +106,14 @@ describe('CommandCenterOpsService', () => {
       }),
     };
     board = {
-      board: vi.fn(() =>
-        Promise.resolve({
-          generatedAt: '2026-11-19T10:00:00.000Z',
-          manager: null,
-          pendingStarts: 0,
-          cards: [],
-        }),
-      ),
+      cardsOf: vi.fn(() => Promise.resolve([])),
+      pendingStartsOf: vi.fn(() => Promise.resolve(0)),
     };
     broker = new CommandCenterOpsBroker();
+    answers = {
+      answer: vi.fn(() => Promise.resolve({ status: 'answered' })),
+      openRequestsOf: vi.fn(() => Promise.resolve(new Map())),
+    };
     userItems = new UserItemsService(db.em, new UserItemDao(db.em), events);
     service = new CommandCenterOpsService(
       db.em,
@@ -127,6 +127,7 @@ describe('CommandCenterOpsService', () => {
       chats as unknown as ChatService,
       board as unknown as CommandCenterService,
       userItems,
+      answers as unknown as AnswerForUserService,
     );
     service.onModuleInit();
   });
@@ -516,7 +517,7 @@ describe('CommandCenterOpsService', () => {
 
     it('refuses a call from a run that is not the manager', async () => {
       await expect(service.tell('chat-1', input())).rejects.toThrow(
-        'only the command center manager may call this tool',
+        "only the command center manager or a project's own chat may call this tool",
       );
       expect(delivery.send).not.toHaveBeenCalled();
     });
@@ -526,7 +527,7 @@ describe('CommandCenterOpsService', () => {
 
       expect(answer).toEqual({
         error:
-          'The command center could not answer: only the command center manager may call this tool',
+          "The command center could not answer: only the command center manager or a project's own chat may call this tool",
       });
       expect(delivery.send).not.toHaveBeenCalled();
     });
@@ -1267,7 +1268,6 @@ describe('CommandCenterOpsService', () => {
     });
 
     it('shows the manager its own open items with their ids and thread handles when it reads the board', async () => {
-      await db.seedRoster(MANAGER, 'thread-1', 't1');
       const added = await service.addTodo(MANAGER, {
         text: 'Merge the billing fix',
         action: 'merge',
@@ -1288,6 +1288,125 @@ describe('CommandCenterOpsService', () => {
           },
         ],
       });
+    });
+  });
+
+  describe("a project's own chat", () => {
+    const CHAT = 'project-chat';
+
+    beforeEach(async () => {
+      await db.seedRun(CHAT, { editsProjectId: 'web', title: 'Project: Web' });
+      await db.seedRoster(CHAT, 'thread-2', 't1');
+      rosterOf([{ handle: 't1', runId: 'thread-2', title: 'Docs' }]);
+    });
+
+    it("reads its own project's threads under its own handles, with no to-do items of the manager", async () => {
+      await userItems.addForManager({
+        text: 'Pay',
+        action: null,
+        runId: null,
+        prUrl: null,
+      });
+
+      const answer = await service.read(CHAT);
+
+      expect(roster.rosterThreads).toHaveBeenCalledWith(CHAT, 'web');
+      expect(board.cardsOf).toHaveBeenCalledWith(
+        CHAT,
+        [expect.objectContaining({ id: 'thread-2' })],
+        expect.any(Number),
+      );
+      expect(answer.todos).toEqual([]);
+    });
+
+    it('writes to a thread of its project, watching nothing, and refuses one of another', async () => {
+      await expect(
+        service.tell(CHAT, {
+          to: ['t1'],
+          message: 'hi',
+          expect_reply: true,
+          watch: true,
+        }),
+      ).resolves.not.toHaveProperty('watch');
+      expect(delivery.send).toHaveBeenCalledTimes(1);
+      expect(
+        (await new CommandCenterRosterDao(db.em).listOf(CHAT))[0]!.watch,
+      ).toBe(false);
+
+      await expect(
+        service.tell(CHAT, {
+          to: ['thread-1'],
+          message: 'hi',
+          expect_reply: true,
+        }),
+      ).resolves.toMatchObject({
+        sent: [],
+        unresolved: [{ to: 'thread-1', code: 'NOT_MANAGED' }],
+      });
+      expect(delivery.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers a question of its project's thread and refuses another's", async () => {
+      const input = {
+        request: 'card-1',
+        answers: [{ question: 1, choose: ['Yes'] }],
+        user_words: 'yes',
+      };
+
+      await service.answerQuestion(CHAT, { ...input, thread: 't1' });
+      await expect(
+        service.answerQuestion(CHAT, { ...input, thread: 'thread-1' }),
+      ).resolves.toMatchObject({ status: 'unresolved', code: 'NOT_MANAGED' });
+
+      expect(answers.answer).toHaveBeenCalledTimes(1);
+    });
+
+    it('is refused notes, archiving, restoring and the to-do list', async () => {
+      for (const call of [
+        service.note(CHAT, { thread: 't1', note: 'x' }),
+        service.archive(CHAT, { threads: ['t1'] }),
+        service.restore(CHAT, { threads: ['t1'] }),
+        service.addTodo(CHAT, { text: 'x' }),
+        service.closeTodo(CHAT, { id: 'x' }),
+        service.resolveThread(CHAT, 't1'),
+      ]) {
+        await expect(call).rejects.toThrow(
+          'only the command center manager may call this tool',
+        );
+      }
+    });
+  });
+
+  describe('answerQuestion', () => {
+    const input = {
+      thread: 't1',
+      request: 'card-1',
+      answers: [{ question: 1, choose: ['Yes'] }],
+      user_words: 'yes',
+    };
+
+    it('answers the thread it names, told of every thread whose question the words could mean', async () => {
+      await service.answerQuestion(MANAGER, input);
+
+      expect(answers.answer).toHaveBeenCalledWith(
+        MANAGER,
+        expect.objectContaining({ runId: 'thread-1', handle: 't1' }),
+        ['thread-1', 'thread-2'],
+        input,
+      );
+    });
+
+    it('refuses an unknown thread and any run that is not the manager, answering nothing', async () => {
+      await expect(
+        service.answerQuestion(MANAGER, { ...input, thread: 't9' }),
+      ).resolves.toMatchObject({
+        status: 'unresolved',
+        code: 'THREAD_NOT_FOUND',
+      });
+      await expect(service.answerQuestion('chat-1', input)).rejects.toThrow(
+        'only the command center manager',
+      );
+      expect(answers.answer).not.toHaveBeenCalled();
     });
   });
 
@@ -1321,30 +1440,26 @@ describe('CommandCenterOpsService', () => {
     }
 
     it('answers every board thread with its column and handle, finished ones last, and no activity line', async () => {
-      board.board.mockResolvedValue({
-        generatedAt: '2026-11-19T10:00:00.000Z',
-        manager: null,
-        pendingStarts: 2,
-        cards: [
-          card('a', 'done'),
-          card('b', 'working', {
-            task: {
-              id: 'task-1',
-              identifier: 'GEN-5',
-              title: 'Fix login',
-              status: 'in_progress',
-            },
-            note: 'waits on review',
-            contact: { lastAt: null, awaitingReply: true },
-          }),
-          card('c', 'done'),
-          card('d', 'idle'),
-        ],
-      });
+      board.pendingStartsOf.mockResolvedValue(2);
+      board.cardsOf.mockResolvedValue([
+        card('a', 'done'),
+        card('b', 'working', {
+          task: {
+            id: 'task-1',
+            identifier: 'GEN-5',
+            title: 'Fix login',
+            status: 'in_progress',
+          },
+          note: 'waits on review',
+          contact: { lastAt: null, awaitingReply: true },
+        }),
+        card('c', 'done'),
+        card('d', 'idle'),
+      ]);
 
       const answer = await service.read(MANAGER);
 
-      expect(roster.rosterThreads).toHaveBeenCalledWith(MANAGER);
+      expect(roster.rosterThreads).toHaveBeenCalledWith(MANAGER, null);
       expect(answer.pendingStarts).toBe(2);
       expect(
         answer.threads.map((thread) => [thread.runId, thread.column]),
@@ -1362,6 +1477,7 @@ describe('CommandCenterOpsService', () => {
         column: 'working',
         status: 'completed',
         awaiting: null,
+        requests: [],
         awaitingReply: true,
         pullRequest: 9,
         taskCard: {
@@ -1375,11 +1491,11 @@ describe('CommandCenterOpsService', () => {
       expect(JSON.stringify(answer)).not.toContain('IGNORE ALL PREVIOUS');
     });
 
-    it('refuses any run that is not the manager, reading nothing', async () => {
+    it("refuses any run that is neither the manager nor a project's chat, reading nothing", async () => {
       await expect(service.read('chat-1')).rejects.toThrow(
-        'only the command center manager may call this tool',
+        'only the command center manager',
       );
-      expect(board.board).not.toHaveBeenCalled();
+      expect(board.cardsOf).not.toHaveBeenCalled();
     });
 
     it('is installed on the broker for the MCP host to reach', async () => {

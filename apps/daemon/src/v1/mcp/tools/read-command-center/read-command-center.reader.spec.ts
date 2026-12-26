@@ -38,6 +38,7 @@ const GRAPH: ReadCommandCenterAnswer = {
       column: 'done',
       status: 'completed',
       awaiting: null,
+      requests: [],
       awaitingReply: false,
       pullRequest: 42,
       taskCard: null,
@@ -62,6 +63,7 @@ function ops(
     read: () => Promise.resolve(GRAPH),
     addTodo: () => Promise.reject(new Error('unused')),
     closeTodo: () => Promise.reject(new Error('unused')),
+    answerQuestion: () => Promise.reject(new Error('unused')),
     resolveThread: () => Promise.reject(new Error('unused')),
     ...overrides,
   });

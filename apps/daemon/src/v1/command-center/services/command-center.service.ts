@@ -186,13 +186,10 @@ export class CommandCenterService {
 
   async board(runIds?: readonly string[]): Promise<CommandCenterBoard> {
     const now = Date.now();
-    const [{ managerRunId, runs }, manager, pendingStarts, waitingThreads] =
-      await Promise.all([
-        this.activeThreads(runIds),
-        this.chats.findCommandCenterChat(),
-        this.taskDao.listPendingStartRequests(this.em.fork()),
-        this.threadStarts.listWaiting(),
-      ]);
+    const [{ managerRunId, runs }, manager] = await Promise.all([
+      this.activeThreads(runIds),
+      this.chats.findCommandCenterChat(),
+    ]);
     return {
       generatedAt: new Date(now).toISOString(),
       manager,
@@ -204,15 +201,21 @@ export class CommandCenterService {
               (entry) => entry.toolName === HOST_THREAD_QUESTION_CARD,
             ) ?? null),
       pendingStarts:
-        managerRunId === null
-          ? 0
-          : pendingStarts.filter(
-              (task) => task.startRequestedByRunId === managerRunId,
-            ).length +
-            waitingThreads.filter((row) => row.managerRunId === managerRunId)
-              .length,
+        managerRunId === null ? 0 : await this.pendingStartsOf(managerRunId),
       cards: await this.cardsOf(managerRunId, runs, now),
     };
+  }
+
+  /** How many starts a chat asked for still wait on the user. */
+  async pendingStartsOf(chatRunId: string): Promise<number> {
+    const [cards, threads] = await Promise.all([
+      this.taskDao.listPendingStartRequests(this.em.fork()),
+      this.threadStarts.listWaiting(),
+    ]);
+    return (
+      cards.filter((task) => task.startRequestedByRunId === chatRunId).length +
+      threads.filter((row) => row.managerRunId === chatRunId).length
+    );
   }
 
   /** Cards for `runs`, newest activity first. */

@@ -44,7 +44,7 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 - Focus is `focus-outline` on a control, `focus-field` on a field, `focus-outline-inset` inside a clipping scroller, `focus-outline-label` on a press padded past its words. Never a new `ring-*` focus.
 - Motion: fast 120ms, base 160–180, panel 200–220, one curve (`ease-standard`); leaving is a third faster (`ui/use-presence.ts`). A reward for the user's own act may be longer (`--motion-reward`, `--motion-celebrate`), played once. Under reduced motion what travels only fades.
 - Nothing loops but `Spinner` and the few marks that move in `steps()`: a loop on every display frame keeps the GPU painting. A skeleton is static.
-- Hover and press change tone only, never position, size or shadow. Nothing shifts the layout: space for what appears later is reserved.
+- Hover and press change tone only, never position, size or shadow. Nothing shifts the layout: space for what appears later is reserved. One named exception (user decision): the Inbox stack on the chat list (`ui-chats-layout.md` → _The Inbox_).
 - A button working on its press is `Button busy` (`aria-disabled`, keeps width, label and focus), never `disabled`, which drops focus to the page.
 - Whatever stands in one row shares one centre line: build it on `ui/row.tsx`.
 - A fold chevron points RIGHT while folded and DOWN while open, on every fold (`FoldChevron`), never an icon of a site's own.

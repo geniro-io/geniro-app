@@ -15,6 +15,7 @@ import { CommandCenterNoticeDao } from './dao/command-center-notice.dao';
 import { CommandCenterRosterDao } from './dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from './dao/command-center-thread-start.dao';
 import { UserItemDao } from './dao/user-item.dao';
+import { AnswerForUserService } from './services/answer-for-user.service';
 import { CommandCenterService } from './services/command-center.service';
 import { CommandCenterChatService } from './services/command-center-chat.service';
 import { CommandCenterEventBus } from './services/command-center-events.bus';
@@ -61,6 +62,7 @@ import { UserItemsService } from './services/user-items.service';
     CommandCenterService,
     CommandCenterChatService,
     CommandCenterStartsService,
+    AnswerForUserService,
     CommandCenterOpsService,
     CommandCenterEventsService,
     CommandCenterNotifyService,

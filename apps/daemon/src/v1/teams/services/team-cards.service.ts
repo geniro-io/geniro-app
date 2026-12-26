@@ -1108,7 +1108,14 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           seqs: this.seqs,
         },
         this.em.fork(),
-        { runId, memberId, seq, kind, role: null, payload },
+        {
+          runId,
+          memberId,
+          seq,
+          kind,
+          role: null,
+          payload: this.approvals.verdictRow(runId, kind, payload),
+        },
       ),
     );
   }

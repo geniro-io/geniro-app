@@ -1478,6 +1478,16 @@ describe('ThreadDeliveryService: a message the user sends through the command ce
     expect(await h.published[0]!.stale?.()).toBe(false);
   });
 
+  it("wakes it for a project's own chat too", async () => {
+    const h = harness({ status: 'failed' });
+    h.runs.set(SENDER, { ...h.runs.get(SENDER)!, editsProjectId: 'web' });
+
+    await expect(h.send('carry on')).resolves.toEqual({
+      outcome: 'woken',
+      title: 'Target',
+    });
+  });
+
   it('wakes a team whose lead’s pass failed', async () => {
     const h = harness({ status: 'failed', teamId: 'dev-team' });
     fromCommandCenter(h);

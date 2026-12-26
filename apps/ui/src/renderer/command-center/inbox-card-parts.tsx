@@ -16,7 +16,13 @@ import type { AttentionGroup } from './use-attention-cards';
 
 /** What an Inbox card is about, which its status line names. */
 export type InboxStatusKind =
-  'decision' | 'finished' | 'failed' | 'question' | 'approval' | 'unsent';
+  | 'decision'
+  | 'finished'
+  | 'failed'
+  | 'question'
+  | 'approval'
+  | 'unsent'
+  | 'item';
 
 const STATUS: Record<InboxStatusKind, { word: string; group: AttentionGroup }> =
   {
@@ -26,7 +32,54 @@ const STATUS: Record<InboxStatusKind, { word: string; group: AttentionGroup }> =
     question: { word: 'Question', group: 'questions' },
     approval: { word: 'Approval', group: 'approvals' },
     unsent: { word: 'Not sent', group: 'unsent' },
+    item: { word: 'Yours', group: 'yours' },
   };
+
+const STATUS_LINE_CLASS =
+  'flex min-w-0 items-center gap-[8px] pr-[34px] text-[12px] leading-5 text-muted-foreground max-sm:pr-[42px]';
+
+function StatusTag({ kind }: { kind: InboxStatusKind }): React.JSX.Element {
+  const { word, group } = STATUS[kind];
+  const { icon: Icon, hue } = ATTENTION_GROUP_LOOK[group];
+  return (
+    <Tag variant="kind" hue={hue} icon={<Icon />}>
+      {word}
+    </Tag>
+  );
+}
+
+function StatusAge({ at }: { at: string }): React.JSX.Element {
+  return (
+    <time
+      dateTime={at}
+      data-slot="inbox-card-age"
+      className="ml-auto shrink-0 pl-1 text-hint tabular-nums">
+      {formatRelativeTime(at)}
+    </time>
+  );
+}
+
+/** The status line of a card no thread stands behind: its kind, a few words and its age. */
+export function InboxCardStatus({
+  kind,
+  text,
+  at,
+}: {
+  kind: InboxStatusKind;
+  text: string;
+  at: string;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="inbox-card-status"
+      data-kind={kind}
+      className={STATUS_LINE_CLASS}>
+      <StatusTag kind={kind} />
+      <span className="min-w-0 truncate">{text}</span>
+      <StatusAge at={at} />
+    </div>
+  );
+}
 
 /**
  * An Inbox card's top: one status line — the kind's glyph and word in its hue,
@@ -42,19 +95,14 @@ export function InboxCardTop({
   identity: ThreadIdentity;
   at: string | null;
 }): React.JSX.Element {
-  const status = STATUS[kind];
-  const look = ATTENTION_GROUP_LOOK[status.group];
-  const Icon = look.icon;
   const Face = identity.isTeam ? Users : Bot;
   return (
     <div data-slot="inbox-card-top" className="flex min-w-0 flex-col gap-[6px]">
       <div
         data-slot="inbox-card-status"
         data-kind={kind}
-        className="flex min-w-0 items-center gap-[8px] pr-[34px] text-[12px] leading-5 text-muted-foreground max-sm:pr-[42px]">
-        <Tag variant="kind" hue={look.hue} icon={<Icon />}>
-          {status.word}
-        </Tag>
+        className={STATUS_LINE_CLASS}>
+        <StatusTag kind={kind} />
         {identity.agentLabel === null ? null : (
           <span
             data-slot="inbox-card-agent"
@@ -73,14 +121,7 @@ export function InboxCardTop({
             <span className="truncate">{identity.project}</span>
           </span>
         )}
-        {at === null ? null : (
-          <time
-            dateTime={at}
-            data-slot="inbox-card-age"
-            className="ml-auto shrink-0 pl-1 text-hint tabular-nums">
-            {formatRelativeTime(at)}
-          </time>
-        )}
+        {at === null ? null : <StatusAge at={at} />}
       </div>
       <h3
         data-slot="inbox-card-title"

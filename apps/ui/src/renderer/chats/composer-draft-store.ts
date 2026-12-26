@@ -294,6 +294,54 @@ export function createComposerDraftStore(
   };
 }
 
+/**
+ * Moves what the surfaces whose scope starts with `prefix` hold into the chat
+ * screen's own boxes, behind what a box there already holds. A box stays where
+ * it was when the device would not keep it.
+ */
+export function moveStoredComposerDrafts(prefix: string): void {
+  const into = createComposerDraftStore(null);
+  const keys = Array.from({ length: localStorage.length }, (_, index) =>
+    localStorage.key(index),
+  );
+  for (const key of keys) {
+    if (key?.startsWith(`${DRAFTS_KEY}:${prefix}`) !== true) {
+      continue;
+    }
+    const scope = key.slice(DRAFTS_KEY.length + 1);
+    const from = createComposerDraftStore(scope);
+    const attempts = readRunRecords(scoped(ATTEMPTS_KEY, scope), isAttempt);
+    for (const [box, draft] of [...from.drafts]) {
+      const held = into.drafts.get(box);
+      const pictures = imagesKeyOf(scope, box);
+      // Freed first: both copies together could push another draft's pictures out.
+      writeDraftImages(pictures, []);
+      into.drafts.set(box, {
+        ...(held ?? draft),
+        text: [held?.text ?? '', draft.text]
+          .filter((text) => text.trim() !== '')
+          .join('\n\n'),
+        images: [...(held?.images ?? []), ...draft.images],
+      });
+      if (into.unsaved(box)) {
+        writeDraftImages(pictures, draft.images);
+        continue;
+      }
+      const attempt = attempts[box];
+      const restored = from.restored.get(box);
+      if (held === undefined) {
+        if (attempt !== undefined) {
+          writeBox(ATTEMPTS_KEY, box, isAttempt, attempt);
+        }
+        if (restored !== undefined) {
+          into.restored.set(box, restored);
+        }
+      }
+      from.forget(box);
+    }
+  }
+}
+
 /** Drop a deleted thread's stored boxes, whichever surface held them: its own, and those under it (`<runId>:<call>`). */
 export function forgetStoredComposerDrafts(runId: string): void {
   const isOfRun = (box: string): boolean =>

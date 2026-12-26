@@ -53,7 +53,7 @@ const LABELS: Record<AppSettingsField, string> = {
   customInstructions: 'Custom instructions',
   replyLanguage: 'Reply language',
   theme: 'Theme',
-  commandCenterInstructions: 'Command center instructions',
+  commandCenterInstructions: 'Manager instructions',
   memory: 'Memory',
   knowledge: 'Knowledge',
   lessons: 'Lessons',

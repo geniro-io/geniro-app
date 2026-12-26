@@ -121,7 +121,7 @@ describe('CommandCenterChatService', () => {
         expect.objectContaining({
           commandCenter: true,
           projectId: null,
-          title: 'Command center',
+          title: 'Manager',
           cwd: managerFolderPath(),
         }),
       );
@@ -325,6 +325,25 @@ describe('CommandCenterChatService', () => {
         { thread: 'thread-2', handle: 't2', left: true },
       ]);
     });
+
+    it("holds a project's threads alone on the roster of its own chat, numbered apart from the manager's", async () => {
+      board.activeThreads.mockResolvedValue({
+        managerRunId: MANAGER,
+        runs: [
+          { id: 'thread-1', project: { id: 'api', name: 'API' } },
+          { id: 'thread-2', project: { id: 'web', name: 'Web' } },
+          { id: 'thread-3', project: null },
+        ] as unknown as RunWire[],
+      });
+      await service.rosterThreads(MANAGER);
+
+      const own = await service.rosterThreads('project-chat', 'web');
+
+      expect(own.map(({ entry }) => [entry.threadRunId, entry.handle])).toEqual(
+        [['thread-2', 't1']],
+      );
+    });
+
     it('marks the roster threads whose board column is done, a failed one excepted', async () => {
       const runs = [
         { id: 'thread-1', title: 'Billing cache', status: 'completed' },

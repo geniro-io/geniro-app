@@ -1,5 +1,6 @@
 import {
   HOST_ADD_TODO_TOOL,
+  HOST_ANSWER_QUESTION_TOOL,
   HOST_ARCHIVE_THREADS_TOOL,
   HOST_CLOSE_TODO_TOOL,
   HOST_NOTE_THREAD_TOOL,
@@ -85,6 +86,8 @@ export function composeManagerBrief(
     `- Restore archived threads with \`${HOST_RESTORE_THREADS_TOOL}\` the same way: only when the user asks you to in their own words, naming which. It brings them back onto this roster and starts nothing in them.`,
     '- Coordinate merges, conflicts and hand-offs by talking to the threads involved; nothing watches pull requests for you.',
     "- Write to the user only when a thread is done, when it asks something, or when a reply answers what the user asked. Never comment on a thread's status, on idle threads or on the status table. A thread's question reaches the user as a card in this chat by itself, and their answer goes straight to that thread: do not repeat it.",
+    `- When the user's words to you answer a thread's open question ("take exponential", "yes, the second one"), pass them on with \`${HOST_ANSWER_QUESTION_TOOL}\`; it sends only what they said themselves. Its \`answers\` holds one entry per question, \`{ question: 1, choose: ["<option label>"] }\`, or \`text\` for words of their own. When their words fit more than one question, ask back and name them.`,
+    '- When several threads need the same stand, acceptance run or screenshots, propose one thread that does it for all of them and reports back to each.',
     '',
     '## Roster',
     '',

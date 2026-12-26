@@ -66,6 +66,7 @@ import type { GoalCommandPolicy } from '../code-mode/goal-command-policy';
 import type { McpTool } from '../mcp.types';
 import { AddTodoTool } from './add-todo/add-todo.tool';
 import { AnswerAgentTool } from './answer-agent/answer-agent.tool';
+import { AnswerQuestionTool } from './answer-question/answer-question.tool';
 import { AnswerReviewCommentTool } from './answer-review-comment/answer-review-comment.tool';
 import { ArchiveThreadsTool } from './archive-threads/archive-threads.tool';
 import { ArtifactAnswersTool } from './artifact-answers/artifact-answers.tool';
@@ -314,6 +315,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new ReadCommandCenterTool(deps.commandCenters, deps.commandCenterOps),
     new AddTodoTool(deps.commandCenters, deps.commandCenterOps),
     new CloseTodoTool(deps.commandCenters, deps.commandCenterOps),
+    new AnswerQuestionTool(deps.commandCenters, deps.commandCenterOps),
     new MemorySearchTool(deps.memory),
     new MemoryReadTool(deps.memory),
     new MemorySaveTool(deps.memory),

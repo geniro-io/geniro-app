@@ -15,7 +15,7 @@ import {
 import { readCommandCenterSchema } from './read-command-center.schema';
 
 /**
- * `read_command_center` — offered only on a command-center manager turn.
+ * `read_command_center` — offered only to the command center's manager and a project's own chat.
  * `tools/call` skips `isOffered`, so the command center refuses any other run
  * from its row.
  */
@@ -30,7 +30,7 @@ export class ReadCommandCenterTool extends BaseMcpTool {
   }
 
   protected isOffered({ runId, memberId }: McpListContext): boolean {
-    return this.managers.canManage(runId, memberId);
+    return this.managers.canReachThreads(runId, memberId);
   }
 
   protected instructions(): string {

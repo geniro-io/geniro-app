@@ -2243,7 +2243,9 @@ function setup(
       ...opts.projectScope,
     } as unknown as ProjectScopeService,
     (opts.overlays ?? {
-      effective: async (_slug: string, team: Team) => ({
+      effective: async (slug: string, team: Team) => ({
+        slug,
+        base: team,
         team,
         overlay: null,
       }),
@@ -20000,7 +20002,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     await drain();
   });
 
-  it('gives a lone auto member that can call nobody its question tool: ask posture, silent permissions, an answerable card', async () => {
+  it('gives a lone auto member its question tool: ask posture, silent permissions, an answerable card', async () => {
     const { service, claude, approvals, itemDao } = setup();
     const run = await service.startRun({
       slug: 'plain',
@@ -20011,7 +20013,8 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     await drain();
     const lone = claude.starts[0]!;
     expect(lone.input.approvalMode).toBe('ask');
-    expect(lone.input.callSurfacePrompt ?? null).toBeNull();
+    // No teammate to call, but the user’s saved agents from outside the team.
+    expect(lone.input.callSurfacePrompt).toContain('list_agents');
 
     lone.emit({
       type: 'approval_request',
@@ -33839,8 +33842,8 @@ describe('TeamExecutorService — chat teams', () => {
 
     const resumed = claude.starts[1]!;
     expect(resumed.input.resumeSessionId).toBe('sess-a');
-    expect(resumed.input.prompt).toBe(
-      'Your team instructions have changed. The block below replaces the team instructions you were given earlier in this conversation, if any; follow it from now on:\n<team-instructions>\nYou review.\n</team-instructions>\n\nagain',
+    expect(resumed.input.prompt).toMatch(
+      /^Your team instructions have changed\. The block below replaces the team instructions you were given earlier in this conversation, if any; follow it from now on:\n<team-instructions>\nYou review\.\n[\s\S]*\n<\/team-instructions>\n\nagain$/,
     );
     expect(
       JSON.parse(runDao.runs.get(run.id)!.conversationInstructions!),

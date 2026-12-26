@@ -465,6 +465,10 @@ export function MemberSheet({
     </span>
   );
 
+  // A based agent runs its base's instructions with its own added: the two rows show them apart.
+  const shownInstructions =
+    base === null ? member.instructions : base.member.instructions;
+
   const face = (
     <>
       {base === null ? null : (
@@ -512,8 +516,8 @@ export function MemberSheet({
             base === null ? 'Instructions' : `Instructions from ${base.name}`
           }
           data-view="instructions"
-          text={previewOf(member.instructions)}
-          value={member.instructions?.trim() ? undefined : 'Not set'}
+          text={previewOf(shownInstructions)}
+          value={shownInstructions?.trim() ? undefined : 'Not set'}
           onClick={() => openRow({ name: 'instructions' })}
         />
         {base === null ? null : (

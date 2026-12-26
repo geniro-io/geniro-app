@@ -56,7 +56,7 @@ describe('NavRail', () => {
       buttons(el).map((button) => button.getAttribute('aria-label')),
     ).toEqual([
       'Chats',
-      'Teams',
+      'Agents',
       'Tasks',
       'Scheduled',
       'Projects',
@@ -88,7 +88,7 @@ describe('NavRail', () => {
       '3',
     );
     expect(
-      byName(el, 'Teams').querySelector('[data-slot="nav-count"]'),
+      byName(el, 'Agents').querySelector('[data-slot="nav-count"]'),
     ).toBeNull();
   });
 
@@ -101,9 +101,10 @@ describe('NavRail', () => {
   });
 
   it('reaches every view but More, each through its own destination', () => {
-    const LABELS: Record<Exclude<AppView, 'more'>, string> = {
+    // Teams is a tab of the Agents section, not a destination of its own.
+    const LABELS: Record<Exclude<AppView, 'more' | 'teams'>, string> = {
       chats: 'Chats',
-      teams: 'Teams',
+      agents: 'Agents',
       tasks: 'Tasks',
       scheduled: 'Scheduled',
       projects: 'Projects',
@@ -113,7 +114,7 @@ describe('NavRail', () => {
       settings: 'Settings',
     };
     for (const [view, label] of Object.entries(LABELS) as [
-      Exclude<AppView, 'more'>,
+      Exclude<AppView, 'more' | 'teams'>,
       string,
     ][]) {
       const onNavigate = vi.fn();

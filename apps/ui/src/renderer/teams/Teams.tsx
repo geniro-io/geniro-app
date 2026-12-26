@@ -2103,7 +2103,12 @@ export function Teams({
       <NewAgentDialog
         api={apis.agentLibrary}
         agents={savedAgents.agents}
-        projects={projects}
+        // A team takes no agent of a project other than its own.
+        projects={
+          opened === null
+            ? projects
+            : projects.filter((project) => project.id === opened.projectId)
+        }
         defaultAgent={defaultMemberAgent(capabilities?.agents ?? [])}
         onClose={() => setNewAgentOpen(false)}
         onCreated={(wire) => {

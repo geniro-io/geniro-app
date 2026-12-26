@@ -166,6 +166,7 @@ const {
   createBasedTeam,
   makeTeamIndependent,
   listTeamPlaces,
+  listProjects,
   listSavedAgents,
   createSavedAgent,
   getLibraryExportOptions,
@@ -205,6 +206,7 @@ const {
   createBasedTeam: vi.fn(),
   makeTeamIndependent: vi.fn(),
   listTeamPlaces: vi.fn(),
+  listProjects: vi.fn(),
   listSavedAgents: vi.fn(),
   createSavedAgent: vi.fn(),
   getLibraryExportOptions: vi.fn(),
@@ -306,7 +308,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     agentLibrary: { listSavedAgents, createSavedAgent },
     libraryExchange: { getLibraryExportOptions, exportLibrary },
     memories: { listMemories },
-    projects: { listProjects: vi.fn(async () => []) },
+    projects: { listProjects },
     knowledge: {
       knowledgeCounts,
       listKnowledge,
@@ -560,6 +562,7 @@ beforeEach(() => {
   createBasedTeam.mockReset();
   makeTeamIndependent.mockReset();
   listTeamPlaces.mockReset().mockImplementation(async () => ({ places: [] }));
+  listProjects.mockReset().mockImplementation(async () => []);
   listSavedAgents.mockReset().mockImplementation(async () => savedAgentList());
   createSavedAgent.mockReset();
   getLibraryExportOptions.mockReset().mockImplementation(async () => ({
@@ -5650,6 +5653,27 @@ describe('Teams — agents a team is made of', () => {
     expect(memberNames()).toEqual(['Lead', 'Nina']);
     expect(lastDefinition().members.at(-1)!.uses).toBe('nina');
     expect(onOpenAgent).toHaveBeenCalledWith('nina');
+  });
+
+  it('offers a shared team’s new agent no single project, which the team could not take', async () => {
+    listProjects.mockImplementation(async () => [
+      { id: 'p1', name: 'Manifest', folder: '/repos/manifest' },
+    ]);
+    await openBuilder();
+    await press('Add agent');
+    await pickOption('New agent');
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(
+          '[role="dialog"] [aria-label="Lives in"]',
+        )!
+        .click(),
+    );
+
+    const places = [...document.querySelectorAll('[role="option"]')].map(
+      (row) => row.textContent,
+    );
+    expect(places).toEqual(['Every project']);
   });
 
   it('writes a file with its members inside whole once, then goes on as a team of saved agents', async () => {

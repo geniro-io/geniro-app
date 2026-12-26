@@ -1,9 +1,11 @@
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -484,6 +486,125 @@ describe('0008-saved-agents-and-based-on-teams', () => {
       { id: 'nora', name: 'Nora', model: 'opus' },
       { id: 'otis', name: 'Otis (Ops)', model: 'haiku' },
     ]);
+  });
+
+  const reportedNotApplied = () =>
+    (
+      JSON.parse(read('agent-library-report.json')) as {
+        notApplied: { what: string }[];
+      }
+    ).notApplied.map(({ what }) => what);
+
+  const ownCli = (id: string, values: Record<string, unknown> = {}) =>
+    project(id, {
+      team_slug: null,
+      agent_kind: 'claude',
+      model: 'opus',
+      ...values,
+    });
+
+  it('starts an agent of a project that ran in Plan in Ask, and says so', async () => {
+    await ownCli('planner', { approval: 'plan' });
+
+    await migrate();
+
+    expect(
+      (await store().agents.get('acme-planner-default')).agent.approval,
+    ).toBe('ask');
+    expect(reportedNotApplied()).toEqual([
+      expect.stringContaining('Acme planner'),
+    ]);
+  });
+
+  it('goes on with an inheriting card’s chat under the new agent, and lets go of it on the way down', async () => {
+    await ownCli('solo');
+    for (const [id, cli] of [
+      ['a', null],
+      ['b', 'codex'],
+    ] as const) {
+      await row('runs', { id: `r-${id}` });
+      await row('tasks', {
+        id,
+        project_id: 'solo',
+        status: 'todo',
+        title: id,
+        run_id: `r-${id}`,
+        agent_kind: cli,
+      });
+    }
+
+    await migrate();
+
+    expect(await rows('runs', ['id', 'agent_id'])).toEqual([
+      { id: 'r-a', agent_id: 'acme-solo-default' },
+      { id: 'r-b', agent_id: null },
+    ]);
+
+    await runner().revert(savedAgentsAndBasedOnTeams.id);
+
+    expect(await rows('runs', ['id', 'agent_id'])).toEqual([
+      { id: 'r-a', agent_id: null },
+      { id: 'r-b', agent_id: null },
+    ]);
+  });
+
+  it('keeps what was written since when the database is replaced, moving only its rows', async () => {
+    await profile();
+    await migrate();
+    const path = 'teams/dev-team-acme-p1.team.yaml';
+    const edited = `${read(path)}# edited since\n`;
+    put(path, edited);
+    const connection = orm.em.fork().getConnection();
+    await connection.execute(
+      `delete from app_migrations where id = '${savedAgentsAndBasedOnTeams.id}'`,
+    );
+    await connection.execute(
+      "update projects set team_slug = 'dev-team' where id = 'p1'",
+    );
+
+    await migrate();
+
+    expect(read(path)).toBe(edited);
+    expect(await rows('projects', ['id', 'team_slug'])).toContainEqual({
+      id: 'p1',
+      team_slug: 'dev-team-acme-p1',
+    });
+  });
+
+  it('moves the library past a link whose file is gone, keeping the link', async () => {
+    await profile();
+    const link = join(dir, 'teams', 'away.team.yaml');
+    symlinkSync(join(dir, 'unmounted.yaml'), link);
+
+    expect((await migrate()).applied).toEqual([savedAgentsAndBasedOnTeams.id]);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  });
+
+  it('names the larger context window an open card can no longer have', async () => {
+    await ownCli('wide', { context_window: '1m' });
+    await row('tasks', {
+      id: 'card',
+      project_id: 'wide',
+      status: 'todo',
+      title: 'card',
+      agent_kind: 'claude',
+    });
+
+    await migrate();
+
+    expect(reportedNotApplied()).toHaveLength(1);
+  });
+
+  it('never gives a converted member the id a chat’s own agent answers to', async () => {
+    const team = devTeam();
+    team.members[0]!.name = 'Agent';
+    put('teams/dev-team.team.yaml', stringify(team));
+
+    await migrate();
+
+    expect(
+      (await store().agents.list()).agents.map(({ id }) => id),
+    ).not.toContain('agent');
   });
 
   it('changes nothing in a new profile', async () => {

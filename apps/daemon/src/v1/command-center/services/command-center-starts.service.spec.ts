@@ -892,6 +892,7 @@ describe('CommandCenterStartsService', () => {
         title: 'Billing cache',
         brief: 'Clear the cache',
         agentKind: null,
+        agentId: null,
         teamSlug: null,
         note: null,
         watch: false,

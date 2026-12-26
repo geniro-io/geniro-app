@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PAGE_BYTES } from '../../../agents/services/thread-reader.service';
 import { member, teamOf } from '../../../teams/__tests__/team-builders';
+import type { Team, TeamWire } from '../../../teams/teams.types';
 import { configDirToken } from '../../../teams/utils/config-dir-redaction';
 import {
   readReadTeamsArgs,
@@ -14,6 +15,20 @@ import {
   teamReadText,
   teamText,
 } from './read-teams.reader';
+
+const wireOf = (slug: string, hash: string, team: Team): TeamWire => ({
+  slug,
+  team,
+  hash,
+  projectId: null,
+  basedOn: null,
+  insteadOf: null,
+  uses: {},
+  memberChanges: {},
+  changes: null,
+  orphans: [],
+  asleep: [],
+});
 
 /** The JSON under the preface every answer leads with. */
 function bodyOf(text: string): unknown {
@@ -58,6 +73,9 @@ describe('read_teams result text', () => {
           },
         ],
         updatedAt: '2026-10-20T10:00:00.000Z',
+        projectId: null,
+        basedOn: null,
+        insteadOf: null,
       },
     ]);
 
@@ -79,7 +97,7 @@ describe('read_teams result text', () => {
       member('a', { approval: 'ask', configDir: '/Users/me/.claude-work' }),
     ]);
 
-    const text = teamText({ slug: 'team', hash: 'h1', team });
+    const text = teamText(wireOf('team', 'h1', team));
     expect(text).not.toContain('/Users/me');
     expect(text).toContain(
       `"configDir": "${configDirToken('/Users/me/.claude-work')}"`,
@@ -88,7 +106,7 @@ describe('read_teams result text', () => {
 
   it('answers one team with the hash it was read at', () => {
     const team = teamOf([member('a')], { name: 'Team' });
-    expect(bodyOf(teamText({ slug: 'team', hash: 'h1', team }))).toEqual({
+    expect(bodyOf(teamText(wireOf('team', 'h1', team)))).toEqual({
       slug: 'team',
       hash: 'h1',
       team,
@@ -155,12 +173,12 @@ describe('reading a large team', () => {
     ],
     { name: 'Big' },
   );
-  const wire = { slug: 'big', hash: 'h9', team: big };
+  const wire = wireOf('big', 'h9', big);
 
   it('answers a small team whole and a large one as its outline', () => {
     const small = teamOf([member('a')], { name: 'Small' });
-    expect(teamOrOutlineText({ slug: 's', hash: 'h1', team: small })).toBe(
-      teamText({ slug: 's', hash: 'h1', team: small }),
+    expect(teamOrOutlineText(wireOf('s', 'h1', small))).toBe(
+      teamText(wireOf('s', 'h1', small)),
     );
 
     const outline = bodyOf(teamOrOutlineText(wire)) as {
@@ -226,12 +244,19 @@ describe('reading a large team', () => {
         ],
         overlays: [
           {
+            slug: 'big-site',
+            name: 'Big · Site',
             projectId: 'p2',
             projectName: 'Site',
-            active: false,
             source: `members:\n  lead:\n    configDir: ${PROFILE}\n    instructions: write the CHANGELOG FRAGMENT first\n`,
           },
-          { projectId: 'p3', projectName: 'Gone', active: true, source: null },
+          {
+            slug: 'big-gone',
+            name: 'Big · Gone',
+            projectId: 'p3',
+            projectName: 'Gone',
+            source: null,
+          },
         ],
       },
     );
@@ -242,7 +267,7 @@ describe('reading a large team', () => {
       '=== project Geniro (p1) · block ship · title "Shipping" · 1 of 2 paragraphs ===\nEvery PR adds a changelog fragment.',
     );
     expect(text).toContain(
-      '=== overlay Site (p2) · inactive · 1 of 1 paragraphs ===',
+      '=== overlay Big · Site (team big-site, project Site, id p2) · 1 of 1 paragraphs ===',
     );
     expect(text).not.toContain('Nothing else here.');
     expect(text).not.toContain('Unrelated.');
@@ -306,28 +331,36 @@ describe('reading a large team', () => {
     );
   });
 
-  it('shows every overlay with its profile paths as tokens', () => {
+  it('shows what every team based on it changes, with its profile paths as tokens', () => {
     const text = teamOverlaysText(
       wire,
       [
         {
+          slug: 'big-billing',
+          name: 'Big · Billing',
           projectId: 'p1',
           projectName: 'Billing',
-          active: true,
           source: `# moved from ${PROFILE}\nmembers:\n  lead:\n    settings:\n      configDir: ${PROFILE} # was ${PROFILE}\n`,
         },
-        { projectId: 'p2', projectName: 'Docs', active: false, source: null },
+        {
+          slug: 'big-shared',
+          name: 'Big · shared',
+          projectId: null,
+          projectName: null,
+          source: null,
+        },
       ],
       0,
     );
-    expect(text).toContain('=== overlay Billing (p1) · its runs apply it ===');
+    expect(text).toContain(
+      '=== overlay Big · Billing (team big-billing, project Billing, id p1) ===',
+    );
+    expect(text).toContain(
+      '=== overlay Big · shared (team big-shared, every project) ===',
+    );
     expect(text).toContain(`configDir: ${configDirToken(PROFILE)}`);
     expect(text).not.toContain(PROFILE);
-    expect(text).toContain('(the file cannot be read)');
-    expect(teamOverlaysText(wire, [], 0)).toContain(
-      'No project has an overlay',
-    );
-    expect(text).toContain('2 project overlays.');
-    expect(text).not.toContain('read-only');
+    expect(text).toContain('(what it changes cannot be read)');
+    expect(teamOverlaysText(wire, [], 0)).toContain('No team is based on');
   });
 });

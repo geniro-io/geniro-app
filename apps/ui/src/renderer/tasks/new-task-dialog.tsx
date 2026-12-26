@@ -187,11 +187,8 @@ export function useProjectGoneUnderDialog(
 }
 
 /**
- * Writing a new card: a composer, not a form. The title leads, then the card's
- * properties as one row of chips and the run configuration from the "Runs as"
- * line; the description comes last. A draft has no id yet, so no branch, run or
- * timestamps are offered; files and pasted pictures are staged and bound to the
- * card once it exists (`useBoard.createTask`).
+ * A draft has no id yet, so files and pasted pictures are staged and bound to
+ * the card once it exists (`useBoard.createTask`).
  */
 export function NewTaskDialog({
   open,

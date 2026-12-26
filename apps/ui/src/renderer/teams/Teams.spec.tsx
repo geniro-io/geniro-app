@@ -5224,6 +5224,7 @@ describe('Teams — the phone’s Teams tab pressed again', () => {
 
   it('goes back to the library from an open team on a phone', async () => {
     stubPhone(true);
+    history.replaceState(null, '');
     await openBuilder();
     await wait(50);
     expect(inBuilder()).toBe(true);

@@ -1,5 +1,5 @@
 ---
-description: Teams page — the builder, versions, project overrides, the project chat, member sheets
+description: Teams page — the builder, versions, based teams, a project's people, the project chat, member sheets
 paths:
   - "apps/ui/src/renderer/teams/**"
   - "apps/ui/src/renderer/components/instruction-*"
@@ -17,7 +17,7 @@ paths:
 
 - A status that comes and goes (a save error, Reloaded, Changed elsewhere) floats over the end of the page or of the phone's member panel (`components/floating-status.tsx`), never in the flow above the cards or fields: nothing moves when it appears. The scroller under it takes `FLOATING_STATUS_SCROLLER`, so a control reached by a key is never left under a card; only a focused control the card would cover is scrolled clear of it.
 - `Teams.tsx` holds the state (load, autosave, the followed builder chat, dialogs); `teams-library.tsx` and `team-page.tsx` draw it. Never a canvas.
-- A team stands on its agents, or on the team it is based on: the page keeps the file (`team-file.ts`: `OpenTeam`, its layer over `under`) apart from the assembled team it draws, and every edit is written to the layer the page owns, never to an agent or a base from here. What differs is bold (`OwnValue`), and one press puts it back. A based team's page names its base, opens it, and offers none of the base's own settings (stages, limits, lessons, commit marking).
+- A team stands on its agents, or on the team it is based on: the page keeps the file (`team-file.ts`: `OpenTeam`, its layer over `under`) apart from the assembled team it draws, and every edit is written to the layer the page owns, never to an agent or a base from here. What differs is bold (`OwnValue`), and one press puts it back. A based team left without its lead says so on top and picks one in place. Its page names its base, opens it, and offers none of the base's own settings (stages, limits, lessons, commit marking).
 - The Teams and Projects pages show the people first, one card each (`components/person-card.tsx`), then one `ValueRow` per setting that states its value and opens a section (user decision 2026-12-23): no tabs, no summary, never a second list of the members. A pool is "Backups" on these pages, a line inside the member and never cards of its own.
 - A library file that does not load is a card of its own (`GET /v1/teams/unreadable`) and never a missing team; its page says why, opens the file on the Mac and starts the chat that repairs it, and turns into the team once the file loads. Its card and its page delete it through the team's own delete question (`TeamDeleteMenu`); the library is not read again while a delete is on its way, so the page under the question stands still. A file whose name cannot be a slug is one of these too (`nameUsable: false`): nothing is filed under it, so its question reads nothing and no chat is offered.
 - The library stands last changed first, as read when it comes on view, and holds that order while it stays there (`library-order.ts`): a team written, broken or repaired elsewhere changes in its place and a new one goes last. A team's card keeps the room of a two-line description it does not have.
@@ -30,7 +30,7 @@ paths:
 
 ## Editing a team
 
-- A new member, block or stage gets a random id, never the first free number: a project's overlay and the statistics are keyed by the id and outlive what was removed.
+- A new member, block or stage gets a random id, never the first free number: a based team's differences and the statistics are keyed by the id and outlive what was removed.
 - The delete dialog opens only once its memories, documents and projects are read (`useTeamDelete`), so nothing in it moves while it is open; until then the menu stays open on a row reading Checking…, and closing it takes the question back. Only memories the dialog asked about may be forgotten: with none found, or a count that failed (the dialog says so), the delete sends `keep`. A refusal is laid over the opening words and scrolls there (`absolute`, `overflow-y-auto`), so no length of it moves or cuts the buttons.
 - Document edits are pure functions in `team-doc.ts` and `team-file.ts`; what one layer sets over another is `team-overlay-doc.ts` (`withMemberPatch`), a twin of the daemon's `applyTeamOverlay`, used by the team page and the agent panel alike. Removing a member drops it from every block audience and stage, and hands the trigger to the first member left; the last member cannot be removed. In a based team a base's agent is left out and can be brought back under its own id, never added a second time.
 - A pool, an MCP list or an allow list is taken over whole by its first change, and one cleared where the layer below has one is written empty, or it would come back from below. Another CLI starts the server lists over.
@@ -54,17 +54,15 @@ paths:
 - Leaving by any path, a chat card's Open team included, waits for `flush`; when it fails the page stays and asks before dropping the edits. A late answer for another team is dropped.
 - Every save writes `normalizedTeam`, with an empty stage list ABSENT, never `[]`: a dropped field would be lost or loop autosave.
 - `RunDto.awaiting` is three-state: absent asserts nothing, `null` clears.
-- Change with chat opens the chooser when there are earlier chats and never touches them. Continuing one goes through its `reopen` route first, which briefs it on the team or project as it stands; a team's chat also drops an older project binding, so it edits the team, not an overlay. An answer that lands after the user left opens nothing.
+- Change with chat opens the chooser when there are earlier chats and never touches them. Continuing one goes through its `reopen` route first, which briefs it on the team or project as it stands; a team's chat also drops an older project binding, so it edits the shared team. An answer that lands after the user left opens nothing.
 - Restoring a version flushes autosave, quotes the loaded hash and re-opens the team from disk; it is held while the builder works or the copy is stale. The daemon keeps a backup.
 
-## Project overrides (user decisions)
+## A project's people
 
-- They live on the project's page, never the team's; the team page only lists **Used by**.
-- They write only the overlay, quoting its hash (`TEAM_OVERLAY_CHANGED` keeps the edits and offers Reload); `team-overlay-doc.ts` is a twin of the daemon's `applyTeamOverlay`. The pool and the MCP switches are overridden whole by their first change. Every reset in **Compare with team** asks first and puts back settings only: one person's, or **Reset all to team**, which also drops `allMembers`. Text the project adds ("Only in <project>", its own blocks) always stays, and a row with nothing left to reset has no reset button.
-- A stored value equal to the team's is no difference: it is not marked or listed, and it stays stored (`team-overlay-doc.ts`).
-- Stages are the team's and take no project addendum. A project block reaches every run; an overlay block is the team's in this project only. The CLI-wide defaults of `allMembers` are set only by the project's chat and can only be undone here.
+- The project's page shows who works there: its default agent or team, each member with what differs there in bold, then the agents and teams that live in it (`projects/project-people.tsx`). It edits none of them: a press opens the agent's or the team's own page, and **the project's own version** is a new team based on the shared one.
+- Its default is picked from what the project may run (`project-worker-picker.tsx`), never by a rule of its own.
 - What belongs to a project is marked by `ProjectDot`, with words beside it or for a screen reader, never a coloured edge.
-- Before every turn in the project's chat the page writes what is typed and unsaved; while a turn works the overlay is not autosaved.
+- A project's own instruction blocks reach every run there; a based team's reach only that team. Before every turn in the project's chat the page writes what is typed and unsaved.
 
 ## A live run
 

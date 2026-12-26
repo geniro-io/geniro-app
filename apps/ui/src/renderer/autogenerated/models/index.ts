@@ -13530,6 +13530,56 @@ export interface McpRegistryListDto {
 /**
  * 
  * @export
+ * @interface McpRegistryOverviewDto
+ */
+export interface McpRegistryOverviewDto {
+    /**
+     * The global servers and every project's own
+     * @type {Array<McpRegistryServer>}
+     * @memberof McpRegistryOverviewDto
+     */
+    servers: Array<McpRegistryServer>;
+    /**
+     * Every project, in the order the projects are listed
+     * @type {Array<McpRegistryOverviewDtoProjectsInner>}
+     * @memberof McpRegistryOverviewDto
+     */
+    projects: Array<McpRegistryOverviewDtoProjectsInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDto
+     */
+    redirectUri: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpRegistryOverviewDtoProjectsInner
+ */
+export interface McpRegistryOverviewDtoProjectsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDtoProjectsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDtoProjectsInner
+     */
+    name: string;
+    /**
+     * The global servers the project switched off, by name
+     * @type {Array<string>}
+     * @memberof McpRegistryOverviewDtoProjectsInner
+     */
+    disabled: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface McpRegistryServer
  */
 export interface McpRegistryServer {
@@ -13587,6 +13637,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     status: McpRegistryServerStatusEnum;
+    /**
+     * Agents are given it, unless a project or a member switches it off
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    offered: boolean;
     /**
      * 
      * @type {string}

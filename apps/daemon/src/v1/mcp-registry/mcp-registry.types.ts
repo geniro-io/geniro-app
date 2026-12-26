@@ -221,6 +221,9 @@ export const McpRegistryServerSchema = z
     signIn: z.enum(MCP_SIGN_IN_METHODS).nullable(),
     approval: z.enum(MCP_APPROVALS),
     status: z.enum(MCP_SERVER_STATUSES),
+    offered: z
+      .boolean()
+      .describe('Agents are given it, unless a project or a member switches it off'),
     detail: z.string().nullable(),
     checking: z.boolean().describe('A connection check of it is under way'),
     hash: z.string(),
@@ -275,6 +278,25 @@ export const McpRegistryListSchema = z.object({
     ),
 });
 export type McpRegistryList = z.infer<typeof McpRegistryListSchema>;
+
+export const McpRegistryOverviewSchema = z.object({
+  servers: z
+    .array(McpRegistryServerSchema)
+    .describe("The global servers and every project's own"),
+  projects: z
+    .array(
+      z.strictObject({
+        id: z.string(),
+        name: z.string(),
+        disabled: z
+          .array(z.string())
+          .describe('The global servers the project switched off, by name'),
+      }),
+    )
+    .describe('Every project, in the order the projects are listed'),
+  redirectUri: McpRegistryListSchema.shape.redirectUri,
+});
+export type McpRegistryOverview = z.infer<typeof McpRegistryOverviewSchema>;
 
 export const McpDiscoveredSourceSchema = z
   .strictObject({

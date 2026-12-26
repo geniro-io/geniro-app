@@ -1161,6 +1161,35 @@ describe('McpOAuthService sign-in', () => {
     ).toBe(true);
   });
 
+  it('keeps a token renewed after a 401 for the next use when the list is read before the server answers it', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    await signIn(h, 'remote-tools');
+    await h.registry.check(null, 'remote-tools');
+    await fetch(`${fake.url}/revoke`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        token: tokensOf(h, 'global/remote-tools').accessToken,
+      }),
+    });
+    const use = h.pool.use.bind(h.pool);
+    const reads: string[] = [];
+    vi.spyOn(h.pool, 'use').mockImplementation(async (...args) => {
+      reads.push((await h.registry.get(null, 'remote-tools')).status);
+      return use(...args);
+    });
+
+    expect(await h.registry.check(null, 'remote-tools')).toMatchObject({
+      status: 'ready',
+    });
+    expect(reads).toEqual(['ready', 'failed']);
+    const renewed = tokensOf(h, 'global/remote-tools').accessToken;
+    fake.forgetRequests();
+    await h.registry.check(null, 'remote-tools');
+
+    expect(fake.seen('/token')).toHaveLength(0);
+    expect(tokensOf(h, 'global/remote-tools').accessToken).toBe(renewed);
+  });
+
   it('asks an OpenID provider for offline_access beside the scopes the server names, so the sign-in renews by itself after its access token ends', async () => {
     fake.options.resourceScopes = ['openid'];
     fake.options.offlineAccess = true;

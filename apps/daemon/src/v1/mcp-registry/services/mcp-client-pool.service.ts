@@ -61,6 +61,8 @@ export interface McpConnectionOutcome {
   error: string | null;
   /** The server answered 401: it wants a sign-in, or refused the one sent. */
   unauthorized: boolean;
+  /** The launch's `key`, which names the token it sent; null for one kept from an earlier launch. */
+  key: string | null;
 }
 
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -522,6 +524,7 @@ export class McpClientPool implements OnApplicationShutdown {
       at: new Date().toISOString(),
       error,
       unauthorized: refused,
+      key: launch.key,
     });
     if (
       previous === undefined ||

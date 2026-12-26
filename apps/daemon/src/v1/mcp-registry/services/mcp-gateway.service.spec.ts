@@ -1933,6 +1933,7 @@ describe('McpGatewayService.tools — a command server in several folders', () =
       at: new Date().toISOString(),
       error: 'down',
       unauthorized: false,
+      key: launch.key,
     });
     start.mockClear();
 

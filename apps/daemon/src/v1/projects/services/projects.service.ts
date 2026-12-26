@@ -150,6 +150,18 @@ export class ProjectsService {
     return parseNameList(project.mcpRegistryDisabled);
   }
 
+  /** Every project with that list, in the order {@link list} gives them. */
+  async mcpRegistryPlaces(): Promise<
+    { id: string; name: string; disabled: string[] }[]
+  > {
+    const projects = await this.projectDao.listAll(this.em.fork());
+    return projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      disabled: parseNameList(project.mcpRegistryDisabled),
+    }));
+  }
+
   /** Replace that list; returns it as stored (sorted, without repeats). */
   async setMcpRegistryDisabled(
     projectId: string,

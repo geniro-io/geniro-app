@@ -422,10 +422,11 @@ describe('TeamOverlayService', () => {
 
   it('writes the differences and then the team, putting them back when the team write fails', async () => {
     const before = await service.writeOverlay('dev', 'p1', note('old'), null);
+    const { team } = await store.get('dev');
     const fail = () => Promise.reject(new Error('team write failed'));
 
     await expect(
-      service.writeWithTeam('dev', 'p1', note('new'), before.hash, fail),
+      service.writeWithTeam('dev', 'p1', note('new'), before.hash, team, fail),
     ).rejects.toThrow('team write failed');
     expect((await service.storedOverlay('dev', 'p1'))!.hash).toBe(before.hash);
 
@@ -433,7 +434,14 @@ describe('TeamOverlayService', () => {
       .spyOn(store, 'putBack')
       .mockRejectedValueOnce(new Error('disk gone'));
     await expect(
-      service.writeWithTeam('dev', 'p1', note('newer'), before.hash, fail),
+      service.writeWithTeam(
+        'dev',
+        'p1',
+        note('newer'),
+        before.hash,
+        team,
+        fail,
+      ),
     ).rejects.toThrow('team write failed');
     restoreFails.mockRestore();
 
@@ -444,6 +452,7 @@ describe('TeamOverlayService', () => {
         'p1',
         note('mine'),
         meanwhile.hash,
+        team,
         async () => {
           const written = (await service.storedOverlay('dev', 'p1'))!;
           await service.writeOverlay(
@@ -465,6 +474,7 @@ describe('TeamOverlayService', () => {
       'p1',
       note('new'),
       (await service.storedOverlay('dev', 'p1'))!.hash,
+      team,
       () => Promise.resolve('team-saved'),
     );
     expect(written.team).toBe('team-saved');
@@ -474,8 +484,10 @@ describe('TeamOverlayService', () => {
   });
 
   it('takes back a first based team and its place as the worker when the team write fails', async () => {
+    const { team } = await store.get('dev');
+
     await expect(
-      service.writeWithTeam('dev', 'p1', note('new'), null, () =>
+      service.writeWithTeam('dev', 'p1', note('new'), null, team, () =>
         Promise.reject(new Error('team write failed')),
       ),
     ).rejects.toThrow('team write failed');

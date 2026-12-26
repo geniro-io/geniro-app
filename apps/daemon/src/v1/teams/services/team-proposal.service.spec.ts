@@ -1882,6 +1882,7 @@ describe('TeamProposalService', () => {
         {
           slug: 'team',
           projectId: null,
+          teamChild: null,
           changedAt: expect.any(Date),
           source: 'builder',
           fromVersion: before,

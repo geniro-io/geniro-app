@@ -87,7 +87,7 @@ describe('InstructionSizesService', () => {
           claude.getConfig().questionToolName,
           false,
           undefined,
-          true,
+          'outside-agents',
         ),
       }),
     );

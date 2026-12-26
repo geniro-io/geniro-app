@@ -84,7 +84,7 @@ export class LocalImageService {
   /**
    * The same read with no RUN behind it, confined to `allowedRoots` — for a
    * board card, whose pictures are absolute paths and whose panel a paired
-   * device can open. Judged by `openArtifactFile`, the rule copying onto a card
+   * device can open, and for the picture a user confirms a goal by. Judged by `openArtifactFile`, the rule copying onto a card
    * applies: as written and on its real path, so a link leading out of the
    * folders is refused, and a hard link is refused outright. The bytes come
    * from the descriptor that judgment opened.

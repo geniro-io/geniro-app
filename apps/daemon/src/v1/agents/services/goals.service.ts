@@ -31,6 +31,7 @@ import {
   type GoalPatch,
   type GoalRefusalCode,
   GOALS_PER_RUN,
+  type GoalSeen,
   type GoalShown,
   type GoalsWriteOutcome,
   HOST_GOAL_CHANGE_CARD,
@@ -456,7 +457,7 @@ export class GoalsService implements OnModuleInit {
    * Close a goal on the word of who closes it. An agent's `achieved` of a goal
    * with a check never comes here: {@link askForCheck} runs the check instead,
    * or {@link show} puts it before the user. The user's `achieved` of a goal only
-   * they confirm is for what their screen `shown`, and for nothing else.
+   * they confirm is for what they have `seen`, and for nothing else.
    */
   close(
     runId: string,
@@ -464,7 +465,7 @@ export class GoalsService implements OnModuleInit {
     id: string,
     status: GoalClosingStatus,
     evidence: string,
-    shown: string | null = null,
+    seen: GoalSeen | null = null,
   ): Promise<GoalsWriteOutcome> {
     return this.write(runId, async (write) => {
       const goal = find(write.goals, id);
@@ -480,11 +481,12 @@ export class GoalsService implements OnModuleInit {
         status === 'achieved' &&
         check !== undefined &&
         userDecides(check) &&
-        (readShown(check.shown)?.id ?? null) !== shown
+        (seen?.text !== goal.text ||
+          seen.shown !== (readShown(check.shown)?.id ?? null))
       ) {
         return refuse(
           'GOAL_SHOWN_CHANGED',
-          'What this goal shows has changed. Look at it again, then confirm it.',
+          'This goal has changed since. Look at it again, then confirm it.',
         );
       }
       if (actor.kind === 'agent') {
@@ -635,7 +637,11 @@ export class GoalsService implements OnModuleInit {
         return notFound(id);
       }
       const check = write.checkOf(goal);
-      if (userDecides(check) && goal.status === 'open') {
+      if (
+        userDecides(check) &&
+        goal.closedBy !== 'user' &&
+        (goal.status === 'open' || goal.status === 'achieved')
+      ) {
         return onlyTheUser(id);
       }
       if (

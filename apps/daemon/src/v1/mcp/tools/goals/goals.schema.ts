@@ -45,7 +45,7 @@ export function goalsSchema(): Record<string, unknown> {
         'For complete, required for every status: what shows how the goal ended — a test run and its result, a command, a link, a file, or why it was dropped. For update and remove, optional: why, shown to the user where they are asked.',
       ),
       picture: GoalsArgsSchema.shape.picture.describe(
-        'For complete as achieved on a goal with the check kind picture: the path of the image the user confirms it by, png, jpg, gif or webp.',
+        'For complete as achieved on a goal with the check kind picture: the path of the image the user confirms it by, png, jpg, gif or webp, in the folder of this chat or /tmp.',
       ),
       page: GoalsArgsSchema.shape.page.describe(
         'For complete as achieved on a goal with the check kind page: the id of the page this chat published, at its version now.',

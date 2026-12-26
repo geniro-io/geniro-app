@@ -218,7 +218,7 @@ export class GoalsController {
         goalId,
         body.status,
         body.evidence,
-        body.shown ?? null,
+        body.seen ?? null,
       ),
     );
     if (body.status === 'achieved') {

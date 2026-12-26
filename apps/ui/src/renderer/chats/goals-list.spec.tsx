@@ -664,6 +664,21 @@ describe('GoalsList — goals with a check', () => {
 
 describe('GoalsList — goals only the user confirms', () => {
   stubResizeObserver();
+  const decode = vi.fn(async () => undefined);
+  const drawn = vi.fn(async () => ({ close: () => undefined }));
+  beforeEach(() => {
+    decode.mockClear();
+    drawn.mockClear();
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', {
+      configurable: true,
+      value: decode,
+    });
+    vi.stubGlobal('createImageBitmap', drawn);
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+    vi.unstubAllGlobals();
+  });
   const PICTURE = {
     attachmentId: 'a.png',
     mediaType: 'image/png',
@@ -682,6 +697,12 @@ describe('GoalsList — goals only the user confirms', () => {
   const decided = (patch: Partial<RunGoalCheck>): RunGoal =>
     goal({ check: check({ kind: 'picture', command: '', ...patch }) });
   const CONFIRM = 'Confirm “the export saves a csv”';
+  const drawnNow = (): Promise<void> =>
+    act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve);
+      });
+    });
 
   async function show(
     goals: RunGoal[],
@@ -714,6 +735,7 @@ describe('GoalsList — goals only the user confirms', () => {
         </ThreadContextReaderContext.Provider>,
       ),
     );
+    await drawnNow();
   }
 
   it('confirms exactly what the row shows', async () => {
@@ -731,7 +753,7 @@ describe('GoalsList — goals only the user confirms', () => {
       'g1',
       'achieved',
       'The new settings page',
-      'second',
+      { text: 'the export saves a csv', shown: 'second' },
     );
   });
 
@@ -746,6 +768,7 @@ describe('GoalsList — goals only the user confirms', () => {
     expect(byLabel(CONFIRM)!.disabled).toBe(true);
 
     await act(async () => reads[0]!('AAAA'));
+    await drawnNow();
     expect(byLabel(CONFIRM)!.disabled).toBe(false);
 
     const other = shown({
@@ -754,6 +777,18 @@ describe('GoalsList — goals only the user confirms', () => {
     });
     await show([decided({ shown: other })], hand, load);
     expect(byLabel(CONFIRM)!.disabled).toBe(true);
+  });
+
+  it.each([
+    ['cannot be read as one', decode],
+    ['is cut short', drawn],
+  ])('never offers a picture that %s', async (_name, step) => {
+    step.mockRejectedValue(new Error('broken'));
+    await show([decided({ shown: shown() })], actions());
+    step.mockReset();
+
+    expect(byLabel(CONFIRM)!.disabled).toBe(true);
+    expect(container.textContent).toContain('Could not read settings.png');
   });
 
   it('says why a press was refused, on the goal itself', async () => {
@@ -799,12 +834,10 @@ describe('GoalsList — goals only the user confirms', () => {
         .find((one) => one.textContent === 'Close goal')!
         .click(),
     );
-    expect(hand.close).toHaveBeenCalledWith(
-      'g1',
-      'achieved',
-      'looks right',
-      'first',
-    );
+    expect(hand.close).toHaveBeenCalledWith('g1', 'achieved', 'looks right', {
+      text: 'the export saves a csv',
+      shown: 'first',
+    });
   });
 
   it('lets the user decide a goal of their own before anything is shown', async () => {
@@ -820,7 +853,7 @@ describe('GoalsList — goals only the user confirms', () => {
       'g1',
       'achieved',
       'Confirmed in the app.',
-      null,
+      { text: 'the export saves a csv', shown: null },
     );
   });
 

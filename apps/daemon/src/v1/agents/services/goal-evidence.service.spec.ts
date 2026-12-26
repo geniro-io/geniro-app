@@ -1,4 +1,11 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GoalCommandPolicy } from '../../mcp/code-mode/goal-command-policy';
 import type { McpCallContext } from '../../mcp/mcp.types';
 import { GoalsTool } from '../../mcp/tools/goals/goals.tool';
+import { Goal } from '../../runs/entity/goal.entity';
+import { GoalCheck } from '../../runs/entity/goal-check.entity';
 import {
   CHECK_AGENT,
   CHECK_USER,
@@ -21,12 +30,14 @@ import {
   SINGLE_AGENT_NODE,
 } from '../chat.types';
 import { GoalsController } from '../controllers/goals.controller';
+import { unprovenGoals } from '../utils/goal-check-rules';
 import { threadOutcomeOf } from '../utils/run-goals';
 import { AttachmentStoreService } from './attachment-store.service';
 import type { ChatArtifactsService } from './chat-artifacts.service';
 import type { CodeStampService } from './code-stamp.service';
 import { GoalEvidenceService } from './goal-evidence.service';
 import { GoalWritersBroker } from './goal-writers.broker';
+import type { LocalFileService } from './local-file.service';
 import { LocalImageService } from './local-image.service';
 
 const RUN = '3f0c7a52-5b1e-4f7c-9a63-0d6f3f1f2b10';
@@ -47,6 +58,8 @@ describe('a goal only the user confirms', () => {
   let routes: GoalsController;
   let page: NonNullable<GoalShown['page']>;
 
+  /** The chat's folder alone: the temp folder this spec writes to is no root here. */
+  const rootsOfRun = async (): Promise<string[]> => [dir];
   const shot = (): string => join(dir, 'shot.png');
   const call = async (args: Record<string, unknown>) => {
     const reply = await tool.call('goals', args, {
@@ -71,11 +84,14 @@ describe('a goal only the user confirms', () => {
       evidence: 'The new screen',
       ...extra,
     });
-  const press = (shown: string | null | undefined) =>
+  const press = (
+    shown: string | null | undefined,
+    goalText = 'The screen is right',
+  ) =>
     routes.close(RUN, 'g1', {
       status: 'achieved',
       evidence: 'The new screen',
-      ...(shown === undefined ? {} : { shown }),
+      ...(shown === undefined ? {} : { seen: { text: goalText, shown } }),
     });
   const shown = async (): Promise<GoalShown> => {
     const found = (await db.goal(RUN, 'g1')).check?.shown;
@@ -115,6 +131,7 @@ describe('a goal only the user confirms', () => {
       db.goals,
       db.code as unknown as CodeStampService,
       new LocalImageService(db.runDao),
+      { rootsOfRun } as unknown as LocalFileService,
       store,
       {
         read: async () => ({ artifacts: [page] }),
@@ -239,6 +256,79 @@ describe('a goal only the user confirms', () => {
     expect(await db.goal(RUN, 'g1')).toMatchObject({
       status: 'achieved',
       check: { shown: { page: { version: 2 } } },
+    });
+  });
+
+  it('a newer version the agent did not show changes nothing: the press is for the one shown', async () => {
+    await addGoal('page');
+    await complete({ page: 'plan' });
+    page = { ...page, version: 2 };
+
+    await press((await shown()).id);
+
+    expect(await db.goal(RUN, 'g1')).toMatchObject({
+      status: 'achieved',
+      check: { shown: { page: { version: 1 } } },
+    });
+  });
+
+  it.each<GoalCheckKind>(['picture', 'person'])(
+    'a goal by %s reworded since is not proven by a press on its old words',
+    async (kind) => {
+      await addGoal(kind);
+      if (kind === 'picture') {
+        await complete({ picture: shot() });
+      }
+      const id = (await db.goal(RUN, 'g1')).check?.shown?.id ?? null;
+      const text = 'The screen is right on a phone';
+      await routes.edit(RUN, 'g1', { text });
+
+      await expect(press(id)).rejects.toMatchObject({
+        errorCode: 'GOAL_SHOWN_CHANGED',
+      });
+      expect((await db.goal(RUN, 'g1')).status).toBe('open');
+
+      await press(id, text);
+      expect((await db.goal(RUN, 'g1')).status).toBe('achieved');
+    },
+  );
+
+  it.each<[string, () => string]>([
+    ['another folder', () => join(files, 'private.png')],
+    [
+      'a link that leads out',
+      () => {
+        symlinkSync(join(files, 'private.png'), join(dir, 'link.png'));
+        return 'link.png';
+      },
+    ],
+    [
+      'a hard link',
+      () => {
+        linkSync(join(files, 'private.png'), join(dir, 'hard.png'));
+        return 'hard.png';
+      },
+    ],
+  ])('shows no picture from %s', async (_name, name) => {
+    writeFileSync(join(files, 'private.png'), PNG);
+    await addGoal('picture');
+
+    const reply = await complete({ picture: name() });
+
+    expect(reply.isError).toBe(true);
+    expect((await db.goal(RUN, 'g1')).check?.shown).toBeUndefined();
+    expect(kept()).toEqual([]);
+  });
+
+  it('keeps a picture as what its bytes are, not as its name says', async () => {
+    writeFileSync(join(dir, 'shot.jpg'), PNG);
+    await addGoal('picture');
+
+    await complete({ picture: 'shot.jpg' });
+
+    expect((await shown()).picture).toMatchObject({
+      mediaType: 'image/png',
+      attachmentId: expect.stringMatching(/\.png$/),
     });
   });
 
@@ -408,6 +498,27 @@ describe('a goal only the user confirms', () => {
     expect(db.notes.map(({ kind }) => kind)).toEqual(['confirm_asked']);
   });
 
+  it('a command that ran for it in an older build proves nothing, and the agent cannot use it', async () => {
+    await addGoal('picture');
+    const em = db.orm.em.fork();
+    await em.nativeUpdate(
+      GoalCheck,
+      { runId: RUN },
+      { result: 'passed', proof: 'current' },
+    );
+    await em.nativeUpdate(
+      Goal,
+      { runId: RUN },
+      { status: 'achieved', closedBy: 'geniro' },
+    );
+
+    expect((await db.goal(RUN, 'g1')).check?.proven).toBe(false);
+    expect(unprovenGoals((await db.goals.list(RUN)) ?? [])).toHaveLength(1);
+    const reply = await complete({ picture: shot() });
+    expect(reply.isError).toBe(true);
+    expect((await db.goal(RUN, 'g1')).check?.proven).toBe(false);
+  });
+
   it('a goal confirmed unasked keeps the code it was confirmed on', async () => {
     okGoals(
       await db.goals.add(RUN, CHECK_USER, [
@@ -418,7 +529,7 @@ describe('a goal only the user confirms', () => {
         },
       ]),
     );
-    await press(null);
+    await press(null, 'The rollout is agreed');
     await expect
       .poll(async () => (await db.goal(RUN, 'g1')).check?.proof)
       .toBe('current');

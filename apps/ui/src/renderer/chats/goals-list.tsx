@@ -12,6 +12,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   type CloseRunGoalDtoGoalClosingStatus,
+  type CloseRunGoalDtoGoalSeen,
   type CreateRunGoalDtoRunGoalCheckInput,
   type EditRunGoalDto,
   type EditRunGoalDtoRunGoalCheckInput,
@@ -72,8 +73,8 @@ export interface GoalsActions {
     goalId: string,
     status: CloseRunGoalDtoGoalClosingStatus,
     evidence: string,
-    /** `check.shown.id` as the screen showed it: anything else there now is refused. */
-    shown?: string | null,
+    /** What the screen showed of a goal only the user confirms: anything else there now is refused. */
+    seen?: CloseRunGoalDtoGoalSeen,
   ) => Promise<unknown>;
   reopen: (goalId: string) => Promise<unknown>;
   /** `shown` is the command on the screen: another one now is refused. */
@@ -136,6 +137,10 @@ const goalRow = cva(
     },
   },
 );
+
+function seenOf({ text, check }: RunGoal): CloseRunGoalDtoGoalSeen {
+  return { text, shown: check?.shown?.id ?? null };
+}
 
 /** The evidence of a goal the user confirmed with nothing put before them. */
 const CONFIRMED_UNASKED = 'Confirmed in the app.';
@@ -488,7 +493,7 @@ export function GoalsList({
         goal.id,
         'achieved',
         shown?.text ?? CONFIRMED_UNASKED,
-        shown?.id ?? null,
+        seenOf(goal),
       ),
     );
   };
@@ -984,12 +989,7 @@ export function GoalsList({
             }
             void run('close', closing.id, () =>
               userDecides(closing.check)
-                ? actions.close(
-                    closing.id,
-                    status,
-                    evidence,
-                    closing.check?.shown?.id ?? null,
-                  )
+                ? actions.close(closing.id, status, evidence, seenOf(closing))
                 : actions.close(closing.id, status, evidence),
             ).then((saved) => {
               if (saved) {

@@ -7467,6 +7467,18 @@ export const RunGoalCheckOutputSchema = z.object({
 });
 export type RunGoalCheckOutput = z.infer<typeof RunGoalCheckOutputSchema>;
 
+/** A goal only the user confirms, as the screen they pressed on showed it. */
+export const GoalSeenSchema = z
+  .object({
+    text: z.string().describe('The goal in its own words'),
+    shown: z
+      .string()
+      .nullable()
+      .describe('`check.shown.id`; null when nothing was shown'),
+  })
+  .meta({ id: 'GoalSeen' });
+export type GoalSeen = z.infer<typeof GoalSeenSchema>;
+
 export const RunGoalCloseSchema = z.object({
   status: GoalClosingStatusSchema,
   evidence: z
@@ -7478,13 +7490,9 @@ export const RunGoalCloseSchema = z.object({
       (evidence) => !hasHiddenText(evidence, true),
       'holds a control or format character',
     ),
-  shown: z
-    .string()
-    .nullable()
-    .optional()
-    .describe(
-      'For achieved on a goal only the user confirms: `check.shown.id` as the screen showed it, null or absent when it showed nothing. Anything else there now is refused',
-    ),
+  seen: GoalSeenSchema.optional().describe(
+    'Needed for achieved on a goal only the user confirms: what was on the screen. Anything else there now is refused',
+  ),
 });
 export type RunGoalClose = z.infer<typeof RunGoalCloseSchema>;
 

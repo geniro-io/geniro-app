@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
@@ -10,12 +10,18 @@ import type {
   GoalsWriteOutcome,
   RunGoal,
 } from '../chat.types';
+import type { ArtifactImageExtension } from '../utils/artifact-html-images';
+import {
+  isOutsideFoldersCode,
+  sniffImageExtension,
+} from '../utils/artifact-image-policy';
 import { checkKind, readShown, userDecides } from '../utils/goal-check-rules';
 import { goalIdOf } from '../utils/goal-wire';
 import { AttachmentStoreService } from './attachment-store.service';
 import { ChatArtifactsService } from './chat-artifacts.service';
 import { CodeStampService } from './code-stamp.service';
 import { type CodeRead, GoalsService } from './goals.service';
+import { LocalFileService } from './local-file.service';
 import { LocalImageService } from './local-image.service';
 
 /** What an agent sends beside its words when it says a goal is met. */
@@ -32,19 +38,16 @@ export type ShowOutcome =
   | { status: 'refused'; reason: string }
   | { status: 'closed'; outcome: GoalsWriteOutcome };
 
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
+type PictureType = NonNullable<GoalShown['picture']>['mediaType'];
 
-/** Whether the bytes start as a picture does, whatever the file is called. */
-function isPicture(bytes: Buffer): boolean {
-  return (
-    bytes.subarray(0, 4).equals(PNG) ||
-    bytes.subarray(0, 3).equals(JPEG) ||
-    bytes.subarray(0, 4).toString('latin1') === 'GIF8' ||
-    (bytes.subarray(0, 4).toString('latin1') === 'RIFF' &&
-      bytes.subarray(8, 12).toString('latin1') === 'WEBP')
-  );
-}
+/** What the bytes are, whatever the file is called; null for no picture a chat keeps. */
+const PICTURE_TYPE: Record<ArtifactImageExtension, PictureType | null> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: null,
+};
 
 /**
  * What the user confirms a goal by: a picture or a page an agent puts before
@@ -61,6 +64,7 @@ export class GoalEvidenceService {
     private readonly goals: GoalsService,
     private readonly stamps: CodeStampService,
     private readonly images: LocalImageService,
+    private readonly folders: LocalFileService,
     private readonly files: AttachmentStoreService,
     private readonly artifacts: ChatArtifactsService,
   ) {}
@@ -98,7 +102,11 @@ export class GoalEvidenceService {
     const standing = readShown(check.shown);
     const code = await this.codeOf(runId, check.folder);
     if (sent.picture !== undefined) {
-      return this.showPicture(runId, id, text, sent.picture, standing, code);
+      return this.showPicture(runId, id, text, sent.picture, {
+        folder: check.folder,
+        standing,
+        code,
+      });
     }
     let page: GoalShown['page'] = null;
     if (sent.page !== undefined) {
@@ -150,25 +158,35 @@ export class GoalEvidenceService {
     id: string,
     text: string,
     path: string,
-    standing: GoalShown | null,
-    code: CodeRead | null,
+    {
+      folder,
+      standing,
+      code,
+    }: { folder: string; standing: GoalShown | null; code: CodeRead | null },
   ): Promise<ShowOutcome> {
     let bytes: Buffer;
-    let mediaType: NonNullable<GoalShown['picture']>['mediaType'];
     try {
-      const image = await this.images.read(runId, path);
-      bytes = Buffer.from(image.data, 'base64');
-      ({ mediaType } = image);
+      const { data } = this.images.readWithin(
+        resolve(folder, path.trim()),
+        await this.folders.rootsOfRun(runId),
+      );
+      bytes = Buffer.from(data, 'base64');
     } catch (err) {
       if (
         err instanceof BadRequestException ||
         err instanceof NotFoundException
       ) {
-        return refused(`the picture was not shown: ${err.message}`);
+        return refused(
+          isOutsideFoldersCode(err.errorCode)
+            ? `the picture was not shown: ${path} is outside this chat's folders. Save it there or in /tmp, then send that path`
+            : `the picture was not shown: ${err.message}`,
+        );
       }
       throw err;
     }
-    if (!isPicture(bytes)) {
+    const extension = sniffImageExtension(bytes);
+    const mediaType = extension === null ? null : PICTURE_TYPE[extension];
+    if (mediaType === null) {
       return refused(`the picture was not shown: ${path} holds no picture`);
     }
     const shown = shownId([

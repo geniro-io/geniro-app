@@ -4834,11 +4834,11 @@ export interface CloseRunGoalDto {
      */
     evidence: string;
     /**
-     * 
-     * @type {string}
+     * Needed for achieved on a goal only the user confirms: what was on the screen. Anything else there now is refused
+     * @type {CloseRunGoalDtoGoalSeen}
      * @memberof CloseRunGoalDto
      */
-    shown?: string | null;
+    seen?: CloseRunGoalDtoGoalSeen;
 }
 
 
@@ -4854,6 +4854,25 @@ export const CloseRunGoalDtoGoalClosingStatus = {
 } as const;
 export type CloseRunGoalDtoGoalClosingStatus = typeof CloseRunGoalDtoGoalClosingStatus[keyof typeof CloseRunGoalDtoGoalClosingStatus];
 
+/**
+ * 
+ * @export
+ * @interface CloseRunGoalDtoGoalSeen
+ */
+export interface CloseRunGoalDtoGoalSeen {
+    /**
+     * The goal in its own words
+     * @type {string}
+     * @memberof CloseRunGoalDtoGoalSeen
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CloseRunGoalDtoGoalSeen
+     */
+    shown: string | null;
+}
 /**
  * 
  * @export

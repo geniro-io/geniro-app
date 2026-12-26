@@ -43,6 +43,15 @@ export function decidedWords(kind: DecidedKind): string {
   return KIND_META[kind].words;
 }
 
+/** The picture as a data URL once all of it is drawn: a broken or cut one is refused. */
+async function drawnPicture(url: string): Promise<string> {
+  const image = document.createElement('img');
+  image.src = url;
+  await image.decode();
+  (await createImageBitmap(image)).close();
+  return url;
+}
+
 const PAGE_GONE =
   'This page is no longer available, so there is nothing here to confirm the goal by.';
 
@@ -61,7 +70,9 @@ function useShown(
         : `${runId}\n${picture.attachmentId}`,
     source: load,
     read: async (attachment) =>
-      `data:${picture?.mediaType};base64,${await attachment(runId ?? '', picture?.attachmentId ?? '')}`,
+      drawnPicture(
+        `data:${picture?.mediaType};base64,${await attachment(runId ?? '', picture?.attachmentId ?? '')}`,
+      ),
   });
   const pinned = usePinnedPage(
     runId,

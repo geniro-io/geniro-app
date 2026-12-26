@@ -753,9 +753,17 @@ describe('a check the user decides', () => {
     ok(await db.goals.show(RUN, 'g1', 'picture', picture('second'), null));
 
     expect(
-      await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', 'first'),
+      await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', {
+        text: 'The screen is right',
+        shown: 'first',
+      }),
     ).toMatchObject({ status: 'refused', code: 'GOAL_SHOWN_CHANGED' });
-    ok(await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', 'second'));
+    ok(
+      await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', {
+        text: 'The screen is right',
+        shown: 'second',
+      }),
+    );
 
     expect(await db.goal(RUN, 'g1')).toMatchObject({
       status: 'achieved',

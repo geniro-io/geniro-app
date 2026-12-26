@@ -209,6 +209,19 @@ function checkState(goal: RunGoal, check: RunGoalCheck): GoalState {
 }
 
 /** How one goal stands: its glyph, tone, label and the words beside them. */
+function confirmedWords(check: RunGoalCheck | undefined): GoalState['second'] {
+  if (check === undefined || !userDecides(check)) {
+    return null;
+  }
+  const words = [
+    ...(check.kind !== GoalCheckKind.Person && check.shown === undefined
+      ? ['by hand']
+      : []),
+    ...(check.proof === GoalCheckProof.Stale ? ['code changed since'] : []),
+  ];
+  return words.length === 0 ? null : { kind: 'text', text: words.join(' · ') };
+}
+
 export function goalStateOf(goal: RunGoal): GoalState {
   const { check } = goal;
   if (goal.status === GoalStatus.Dropped) {
@@ -240,9 +253,7 @@ export function goalStateOf(goal: RunGoal): GoalState {
       'success',
       UserRoundCheck,
       'Confirmed by you',
-      userDecides(check) && check?.proof === GoalCheckProof.Stale
-        ? { kind: 'text', text: 'code changed since' }
-        : null,
+      confirmedWords(check),
     );
   }
   if (goal.status === GoalStatus.NotAchieved) {

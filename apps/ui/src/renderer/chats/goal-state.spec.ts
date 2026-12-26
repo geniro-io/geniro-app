@@ -52,6 +52,11 @@ describe('proofCount', () => {
     ['a picture not shown yet', goal({ kind: 'picture' }), 'unproven'],
     ['a picture shown', goal({ kind: 'picture', shown: SHOWN }), 'waiting'],
     [
+      'a picture beside a command’s result',
+      goal({ kind: 'picture', result: 'failed' }),
+      'unproven',
+    ],
+    [
       'a change the user must answer',
       goal({}, { pendingChange: { kind: 'drop', requestId: 'r' } }),
       'waiting',
@@ -75,5 +80,24 @@ describe('goalStateOf a goal the user confirmed', () => {
       label: 'Confirmed by you',
       second: { text: 'code changed since' },
     });
+  });
+
+  it('says it was by hand where no picture was shown', () => {
+    const confirmed = goal(
+      { kind: 'picture', proof: 'stale', proven: true },
+      { status: 'achieved', closedBy: 'user' },
+    );
+    expect(goalStateOf(confirmed).second).toEqual({
+      kind: 'text',
+      text: 'by hand · code changed since',
+    });
+    expect(
+      goalStateOf(
+        goal(
+          { kind: 'person', proven: true },
+          { status: 'achieved', closedBy: 'user' },
+        ),
+      ).second,
+    ).toBeNull();
   });
 });

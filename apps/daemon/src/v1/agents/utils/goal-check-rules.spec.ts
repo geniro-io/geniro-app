@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RunGoal, RunGoalCheck } from '../chat.types';
-import { proofCountOf } from './goal-check-rules';
+import { isProven, proofCountOf } from './goal-check-rules';
 
 const CHECK: RunGoalCheck = {
   command: 'true',
@@ -82,6 +82,11 @@ describe('proofCountOf', () => {
     ['a picture not shown yet', goal({ kind: 'picture' }), 'unproven'],
     ['a picture shown', goal({ kind: 'picture', shown: SHOWN }), 'waiting'],
     [
+      'a picture beside a command’s result',
+      goal({ kind: 'picture', result: 'failed' }),
+      'unproven',
+    ],
+    [
       'a change the user must answer',
       goal({}, { pendingChange: { kind: 'drop', requestId: 'r' } }),
       'waiting',
@@ -105,5 +110,35 @@ describe('proofCountOf', () => {
     ).toEqual({ proven: 1, counted: 3, state: 'waiting' });
     expect(proofCountOf([PROVEN])?.state).toBe('proven');
     expect(proofCountOf([goal(), goal({}, { status: 'dropped' })])).toBeNull();
+  });
+});
+
+describe('isProven', () => {
+  /** What a build that knows commands alone can leave on a goal the user decides. */
+  const ran = {
+    result: 'passed',
+    proof: 'current',
+    neverStale: false,
+  } as const;
+
+  it.each(['picture', 'page', 'person'] as const)(
+    'a passed command never proves a goal by %s: only the user’s close does',
+    (kind) => {
+      const check = { kind, ...ran };
+      expect(isProven({ status: 'achieved', closedBy: 'geniro' }, check)).toBe(
+        false,
+      );
+      expect(isProven({ status: 'achieved', closedBy: 'user' }, check)).toBe(
+        true,
+      );
+    },
+  );
+
+  it('a passed command proves a goal by a command, on a row with no kind too', () => {
+    for (const kind of ['command', null] as const) {
+      expect(
+        isProven({ status: 'achieved', closedBy: 'geniro' }, { kind, ...ran }),
+      ).toBe(true);
+    }
   });
 });

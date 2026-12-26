@@ -73,14 +73,14 @@ export function checkHolds(
   );
 }
 
-/** Whether a goal with this check is proven: by the check, or by the user's own word. */
+/** Whether a goal with this check is proven: by its command, or by the user's own word, which alone proves one they decide. */
 export function isProven(
   goal: Pick<Goal, 'status' | 'closedBy'>,
-  check: Pick<GoalCheck, 'result' | 'proof' | 'neverStale'>,
+  check: Pick<GoalCheck, 'kind' | 'result' | 'proof' | 'neverStale'>,
 ): boolean {
   return (
     goal.status === 'achieved' &&
-    (goal.closedBy === 'user' || checkHolds(check))
+    (goal.closedBy === 'user' || (!userDecides(check) && checkHolds(check)))
   );
 }
 
@@ -229,13 +229,15 @@ function blockerOf({
   if (status === 'not_achieved') {
     return 'unproven';
   }
+  if (userDecides(check)) {
+    return check?.shown !== undefined || pendingChange !== undefined
+      ? 'waiting'
+      : 'unproven';
+  }
   if (check?.result === 'failed' || check?.result === 'timed_out') {
     return 'failed';
   }
-  if (
-    pendingChange !== undefined ||
-    (userDecides(check) && check?.shown !== undefined)
-  ) {
+  if (pendingChange !== undefined) {
     return 'waiting';
   }
   return check?.result === 'passed' &&

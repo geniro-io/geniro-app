@@ -853,6 +853,17 @@ export class TeamOverlayService
     }
   }
 
+  /** The library's current copy of `slug` as its page shows it, and the project it lives in: a lead may be missing. */
+  async asWritten(
+    slug: string,
+  ): Promise<{ team: Team; projectId: string | null }> {
+    const { team, projectId } = this.store.wireOf(
+      await this.store.files(),
+      slug,
+    );
+    return { team, projectId };
+  }
+
   /** {@link effective} for the library's current copy of `slug`. */
   async effectiveBySlug(
     slug: string,

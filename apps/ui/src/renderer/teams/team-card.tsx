@@ -100,7 +100,7 @@ export const TeamCard = memo(function TeamCard({
               ? ` · based on ${basedOnName}`
               : basedCount === 0
                 ? ''
-                : ` · ${plural(basedCount, 'team', 'teams')} based on it`}
+                : ` · ${basedCount} based on it`}
             {projects.length === 0 ? null : (
               <span title={projects.join(', ')}>
                 {` · ${plural(projects.length, 'project', 'projects')}`}

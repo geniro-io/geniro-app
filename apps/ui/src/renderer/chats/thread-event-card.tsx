@@ -2,8 +2,8 @@ import { Mail, Reply } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
-import { InboxThreadCard } from '../command-center/inbox-thread-card';
 import { THREAD_STATUS_TEXT } from '../command-center/card-view';
+import { InboxThreadCard } from '../command-center/inbox-thread-card';
 import {
   ArchivedThreadBadge,
   archiveThreadAction,
@@ -16,7 +16,6 @@ import {
   dismissCardAction,
   ThreadCardActions,
   type ThreadCardSecondaryAction,
-  ThreadPopOutButton,
 } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
@@ -56,9 +55,8 @@ import {
 import { useThreadReplyParts } from './thread-reply';
 import { rowFateOf, rowFateWords } from './thread-row-fate';
 import {
-  hasOpeners,
   ThreadOpenContext,
-  useThreadCardOpeners,
+  useGoToThread,
   useThreadIdentity,
 } from './thread-title';
 import { useThreadFlag } from './thread-ui-memory';
@@ -162,7 +160,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
 }: ThreadEventCardProps): React.JSX.Element {
   const known = useThreadIdentity(runId);
   const open = useContext(ThreadOpenContext);
-  const openers = useThreadCardOpeners(runId);
+  const goTo = useGoToThread(runId);
   const replyParts = useThreadReplyParts({
     runId,
     title: (known ?? bareThreadIdentity(title)).title,
@@ -197,25 +195,17 @@ export const ThreadEventCard = memo(function ThreadEventCard({
             </p>
           }
           actions={
-            hasOpeners(openers) || unarchive !== null ? (
-              <>
-                <ThreadCardActions
-                  slot="thread-event"
-                  title={name}
-                  onOpen={openers.onOpen}
-                  onGoTo={openers.onGoTo}
-                  secondary={
-                    unarchive === null
-                      ? []
-                      : [unarchiveThreadAction(name, unarchive)]
-                  }
-                />
-                <ThreadPopOutButton
-                  slot="thread-event"
-                  title={name}
-                  onPopOut={openers.onPopOut}
-                />
-              </>
+            goTo !== null || unarchive !== null ? (
+              <ThreadCardActions
+                slot="thread-event"
+                title={name}
+                onGoTo={goTo}
+                secondary={
+                  unarchive === null
+                    ? []
+                    : [unarchiveThreadAction(name, unarchive)]
+                }
+              />
             ) : undefined
           }
           data={{ 'data-run': runId }}
@@ -238,24 +228,12 @@ export const ThreadEventCard = memo(function ThreadEventCard({
     archive === null || kind === 'done' ? null : (
       <ArchiveThreadIcon title={identity.title} onArchive={archive} />
     );
-  const headAside =
-    openers.onPopOut === null && archiveIcon === null ? undefined : (
-      <>
-        <ThreadPopOutButton
-          slot="thread-event"
-          title={identity.title}
-          onPopOut={openers.onPopOut}
-        />
-        {archiveIcon}
-      </>
-    );
   const doneActions = (
     <ThreadCardActions
       slot="thread-event"
       title={identity.title}
       lead={replyParts.button}
-      onOpen={openers.onOpen}
-      onGoTo={openers.onGoTo}
+      onGoTo={goTo}
       secondary={secondary}
     />
   );
@@ -270,7 +248,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       onOpen={open === null ? undefined : () => open(runId)}
       fullHead={kind === 'done'}
       linkPullRequest={linkPullRequest}
-      headAside={headAside}
+      headAside={archiveIcon ?? undefined}
       lead={
         reply === '' ? null : (
           <p

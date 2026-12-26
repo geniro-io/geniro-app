@@ -6,20 +6,14 @@ import {
   questionRequest,
 } from '../__fixtures__/open-requests';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
-import {
-  STORY_DESTINATIONS,
-  STORY_REPLY_SENDER,
-} from '../__fixtures__/thread-destinations';
+import { STORY_REPLY_SENDER } from '../__fixtures__/thread-reply-sender';
 import {
   ThreadDoneDismissalsContext,
   ThreadFinishKeysContext,
 } from '../chats/thread-done-context';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { ThreadReplyContext } from '../chats/thread-reply';
-import {
-  ThreadDestinationsContext,
-  ThreadOpenContext,
-} from '../chats/thread-title';
+import { ThreadOpenContext } from '../chats/thread-title';
 import { AttentionCardBody } from './attention-card';
 import { AttentionGallery } from './attention-gallery';
 import { type AttentionCard, attentionCountsOf } from './use-attention-cards';
@@ -78,11 +72,9 @@ const meta = {
           }}>
           <ThreadFinishKeysContext.Provider value={new Map([['t1', 'fk-t1']])}>
             <ThreadOpenContext.Provider value={() => undefined}>
-              <ThreadDestinationsContext.Provider value={STORY_DESTINATIONS}>
-                <ThreadReplyContext.Provider value={STORY_REPLY_SENDER}>
-                  {story()}
-                </ThreadReplyContext.Provider>
-              </ThreadDestinationsContext.Provider>
+              <ThreadReplyContext.Provider value={STORY_REPLY_SENDER}>
+                {story()}
+              </ThreadReplyContext.Provider>
             </ThreadOpenContext.Provider>
           </ThreadFinishKeysContext.Provider>
         </ThreadDoneDismissalsContext.Provider>
@@ -123,7 +115,7 @@ export const Questions: Story = {
   },
 };
 
-/** A thread that failed and one that finished: their Open chat, Archive and Dismiss, centred. */
+/** A thread that failed and one that finished: their Go to thread, Archive and Dismiss, centred. */
 export const FailedAndFinished: Story = {
   args: {
     cards: [FAILED, FINISHED],

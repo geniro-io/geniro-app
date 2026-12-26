@@ -3,10 +3,9 @@ import { useContext } from 'react';
 import { questionAttachmentSetOf } from '../chats/question-attachments-payload';
 import { SettingsNoticeCard } from '../chats/settings-attention-cards';
 import { ThreadRequestContext } from '../chats/thread-question-card';
-import { useThreadCardOpeners, useThreadIdentity } from '../chats/thread-title';
+import { useThreadIdentity } from '../chats/thread-title';
 import { WaitingReviewCard } from '../chats/waiting-items-card';
 import { WaitingItemsContext } from '../chats/waiting-items-context';
-import { ThreadPopOutButton } from '../components/thread-card-actions';
 import { bareThreadIdentity } from '../components/thread-head';
 import { InboxCardTop } from './inbox-card-parts';
 import { InboxThreadCard } from './inbox-thread-card';
@@ -25,7 +24,6 @@ function RequestBody({
 }): React.JSX.Element {
   const known = useThreadIdentity(request.runId);
   const identity = known ?? bareThreadIdentity(request.title);
-  const openers = useThreadCardOpeners(request.runId);
   const headline = (
     <div
       data-slot="attention-request-context"
@@ -42,15 +40,6 @@ function RequestBody({
             kind={kind}
             identity={identity}
             at={request.item.createdAt}
-            action={
-              openers.onPopOut === null ? undefined : (
-                <ThreadPopOutButton
-                  slot="attention-request"
-                  title={identity.title}
-                  onPopOut={openers.onPopOut}
-                />
-              )
-            }
           />
         }
       />

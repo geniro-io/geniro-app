@@ -15,7 +15,7 @@ import {
   ThreadReplyContext,
   useThreadReplyParts,
 } from '../chats/thread-reply';
-import { useThreadCardOpeners, useThreadIdentity } from '../chats/thread-title';
+import { useGoToThread, useThreadIdentity } from '../chats/thread-title';
 import {
   archiveThreadAction,
   unarchiveThreadAction,
@@ -27,7 +27,6 @@ import {
   ThreadCardActions,
   type ThreadCardSecondaryAction,
   ThreadCardSecondaryButton,
-  ThreadPopOutButton,
 } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
@@ -103,7 +102,7 @@ export function InboxThreadCard({
   const known = useThreadIdentity(runId);
   const identity = identityOf(known, card);
   const title = identity.title;
-  const openers = useThreadCardOpeners(runId);
+  const goTo = useGoToThread(runId);
   const archive = useThreadArchive(runId);
   const unarchive = useThreadUnarchive(runId);
   const archived =
@@ -121,8 +120,7 @@ export function InboxThreadCard({
       unarchive: unarchive !== null,
       retry:
         kind === 'failed' && onRetry !== undefined && card.run.teamId === null,
-      'open-chat': openers.onOpen !== null,
-      'go-to-thread': openers.onGoTo !== null,
+      'go-to-thread': goTo !== null,
       dismiss: kind === 'unsent' || (dismissals !== null && finishKey !== null),
     },
     phone,
@@ -191,7 +189,6 @@ export function InboxThreadCard({
           ? null
           : dismissCardAction(title, () => dismissals.dismiss(runId, null));
       case 'reply':
-      case 'open-chat':
       case 'go-to-thread':
         return null;
     }
@@ -203,13 +200,12 @@ export function InboxThreadCard({
     if (action === 'reply') {
       return replyParts.button;
     }
-    if (action === 'open-chat' || action === 'go-to-thread') {
+    if (action === 'go-to-thread') {
       return (
         <ThreadCardActions
           slot="inbox-card"
           title={title}
-          onOpen={action === 'open-chat' ? openers.onOpen : null}
-          onGoTo={action === 'go-to-thread' ? openers.onGoTo : null}
+          onGoTo={goTo}
           form={form}
         />
       );
@@ -234,20 +230,7 @@ export function InboxThreadCard({
       data-kind={kind}
       data-run={runId}>
       <TranscriptCardBody className="flex flex-col gap-[14px] pt-[12px]">
-        <InboxCardTop
-          kind={kind}
-          identity={identity}
-          at={at}
-          action={
-            openers.onPopOut === null ? undefined : (
-              <ThreadPopOutButton
-                slot="inbox-card"
-                title={title}
-                onPopOut={openers.onPopOut}
-              />
-            )
-          }
-        />
+        <InboxCardTop kind={kind} identity={identity} at={at} />
         {kind === 'unsent' ? null : (
           <>
             <InboxCardOutcome
@@ -325,10 +308,7 @@ export function InboxThreadCard({
                   ? render('reply', 'stacked')
                   : undefined
               }
-              onOpen={actions.row.includes('open-chat') ? openers.onOpen : null}
-              onGoTo={
-                actions.row.includes('go-to-thread') ? openers.onGoTo : null
-              }
+              onGoTo={actions.row.includes('go-to-thread') ? goTo : null}
               secondary={secondary}
               form="stacked"
             />

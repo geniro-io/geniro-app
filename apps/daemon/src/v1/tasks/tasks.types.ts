@@ -811,7 +811,7 @@ export interface BoardVocabulary {
     /** The handle a card's `agentId` takes. */
     id: string;
     name: string;
-    role: string;
+    role: string | null;
     /** The project it belongs to, or null for every project. */
     project: string | null;
   }[];

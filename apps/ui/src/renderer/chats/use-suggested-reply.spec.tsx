@@ -3,6 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import type { DaemonApis } from '../daemon-api';
 import {
   ASK_AFTER_MS,
   type SuggestedReplyController,
@@ -27,7 +28,8 @@ const NONE = {
 };
 
 const suggestReply = vi.fn();
-const reportSuggestedReply = vi.fn();
+const reportSuggestedReply =
+  vi.fn<DaemonApis['suggestedReplies']['reportSuggestedReply']>();
 const api = { suggestReply, reportSuggestedReply };
 const heard = {
   lost: () => undefined as void,

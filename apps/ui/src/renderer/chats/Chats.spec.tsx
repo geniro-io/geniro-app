@@ -299,7 +299,8 @@ const sharesApi = vi.hoisted(() => ({
 const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
 const suggestedRepliesApi = vi.hoisted(() => ({
   suggestReply: vi.fn(),
-  reportSuggestedReply: vi.fn(),
+  reportSuggestedReply:
+    vi.fn<DaemonApis['suggestedReplies']['reportSuggestedReply']>(),
 }));
 /** Unset but for a case that reads what geniro does about a thread's pull requests. */
 const pullRequestsApi = vi.hoisted(() => ({

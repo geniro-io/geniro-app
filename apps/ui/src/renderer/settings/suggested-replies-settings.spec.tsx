@@ -114,9 +114,7 @@ const waits = (container: HTMLElement): boolean =>
 
 async function pick(container: HTMLElement, label: string): Promise<void> {
   await act(async () => {
-    container
-      .querySelector<HTMLElement>('[aria-label="Written by"]')!
-      .click();
+    container.querySelector<HTMLElement>('[aria-label="Written by"]')!.click();
   });
   await act(async () => {
     [...document.querySelectorAll<HTMLElement>('[role="option"]')]

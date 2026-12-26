@@ -73,7 +73,7 @@ import type { AgentStanding } from './agent-standing';
 import { folderName } from './directory-select';
 import { ProofGlyph } from './goal-marks';
 import { type ProofCount, proofHeadline } from './goal-state';
-import { formatRelativeTime } from './relative-time';
+import { formatAgo, formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
   isWorkingFilterStatus,
@@ -1853,7 +1853,7 @@ export function ChatHeader({
               )}
               {pill.settled ? (
                 <span className="shrink-0 whitespace-nowrap">
-                  · {formatRelativeTime(lastActivityAt)}
+                  · {formatAgo(lastActivityAt)}
                 </span>
               ) : null}
             </PhoneMetrics>

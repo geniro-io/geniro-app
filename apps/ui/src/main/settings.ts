@@ -19,6 +19,7 @@ import {
   DEFAULT_KNOWLEDGE,
   DEFAULT_LESSONS,
   DEFAULT_MEMORY,
+  DEFAULT_NOTIFICATION_EVENTS,
   DEFAULT_PULL_REQUEST_FIXES,
   DEFAULT_RESOURCE_ALERTS,
   DEFAULT_SEMANTIC_SEARCH,
@@ -32,6 +33,8 @@ import {
   MAX_RUN_CONFIGS,
   type MemorySettings,
   type MemoryTriageConfig,
+  NOTIFICATION_EVENTS,
+  type NotificationEventSwitches,
   type PullRequestFixSettings,
   type PullRequestMergeMethod,
   type ResourceAlertSettings,
@@ -54,6 +57,7 @@ import {
   lessonChoiceSchema,
   lessonsSchema,
   memorySchema,
+  notificationEventsSchema,
   pullRequestFixesSchema,
   resourceAlertsSchema,
   semanticSearchSchema,
@@ -188,6 +192,10 @@ export function readSettings(): Settings {
       }
       if (key === 'resourceAlerts') {
         salvaged[key] = salvageResourceAlerts(record[key]);
+        continue;
+      }
+      if (key === 'notificationEvents') {
+        salvaged[key] = salvageNotificationEvents(record[key]);
         continue;
       }
       if (key === 'pullRequests') {
@@ -535,6 +543,22 @@ function salvageKnowledge(value: unknown): KnowledgeSettings {
       .catch(DEFAULT_KNOWLEDGE.agentWrites)
       .parse(record.agentWrites),
   };
+}
+
+/** The notification switches one by one: one bad value keeps the rest. */
+function salvageNotificationEvents(value: unknown): NotificationEventSwitches {
+  const record =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+  return Object.fromEntries(
+    NOTIFICATION_EVENTS.map((event) => [
+      event,
+      notificationEventsSchema.shape[event]
+        .catch(DEFAULT_NOTIFICATION_EVENTS[event])
+        .parse(record[event]),
+    ]),
+  ) as NotificationEventSwitches;
 }
 
 /** The resource watch settings field by field: one bad value keeps the rest. */

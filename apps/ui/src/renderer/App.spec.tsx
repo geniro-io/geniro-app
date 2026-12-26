@@ -225,6 +225,18 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
     isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
   };
 });
+const dockBadgeReaderMock = vi.hoisted(() => ({ mounts: 0 }));
+vi.mock('./command-center/dock-badge-reader', async () => {
+  const { useEffect } = await import('react');
+  return {
+    DockBadgeReader: () => {
+      useEffect(() => {
+        dockBadgeReaderMock.mounts += 1;
+      }, []);
+      return null;
+    },
+  };
+});
 const commandCenterMock = vi.hoisted(() => ({ mounts: 0 }));
 vi.mock('./command-center/CommandCenter', async () => {
   const { useEffect } = await import('react');
@@ -2649,6 +2661,40 @@ describe('App — the command center between visits', () => {
     expect(stub()?.textContent).toBe('true');
     expect(stub()?.closest('.hidden')).toBeNull();
     expect(commandCenterMock.mounts).toBe(1);
+  });
+});
+
+describe('App — the count on the Dock icon', () => {
+  const mounts = async (remote: boolean): Promise<number> => {
+    runtimeOverride.remote = remote;
+    dockBadgeReaderMock.mounts = 0;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await act(() =>
+      vi.waitFor(() => expect(daemonClients.live.size).toBeGreaterThan(0)),
+    );
+    await flush();
+    return dockBadgeReaderMock.mounts;
+  };
+
+  it('is read on the desktop before the command center was ever opened', async () => {
+    expect(await mounts(false)).toBe(1);
+  });
+
+  it('is never read on a paired phone', async () => {
+    expect(await mounts(true)).toBe(0);
   });
 });
 

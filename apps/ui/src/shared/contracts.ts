@@ -571,6 +571,28 @@ export const DEFAULT_KNOWLEDGE: KnowledgeSettings = {
   agentWrites: 'direct',
 };
 
+/** What happened in a thread that a system notification can tell the user, each with its own switch. */
+export const NOTIFICATION_EVENTS = [
+  'question',
+  'approval',
+  'decision',
+  'finished',
+  'failed',
+  'monitor',
+] as const;
+export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+export type NotificationEventSwitches = Record<NotificationEvent, boolean>;
+
+export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventSwitches = {
+  question: true,
+  approval: true,
+  decision: true,
+  finished: true,
+  failed: true,
+  // A monitor can report every few seconds.
+  monitor: false,
+};
+
 export interface ResourceAlertSettings {
   /** Off stops the daemon reading process, memory and disk figures at all. */
   enabled: boolean;
@@ -815,17 +837,15 @@ export interface Settings {
    */
   sidebarCollapsed: boolean;
   /**
-   * Post system notifications — a banner outside the app when an agent stops to
-   * ask something, and when a thread's turn ends.
-   *
-   * ONE switch for both, not one per kind: they are the same interruption seen
-   * from two sides of the same turn, and a user who does not want the app
-   * talking to them outside its window does not want half of it. Defaults ON —
-   * a thread parked on a question nobody sees is the failure this exists to
-   * fix, so the useful state is the default and the switch is there to quiet
-   * it.
+   * Post system notifications at all: off silences every one, whatever
+   * {@link Settings.notificationEvents} says. Defaults ON — a thread parked on
+   * a question nobody sees is the failure this exists to fix.
    */
   notificationsEnabled: boolean;
+  /** Which thread events post one, while {@link Settings.notificationsEnabled} is on. */
+  notificationEvents: NotificationEventSwitches;
+  /** Draw how many cards wait on the user on the Dock icon. */
+  dockBadge: boolean;
   /**
    * Whether this machine serves the app's own interface to the local network,
    * so a phone on the same Wi-Fi can open the same live sessions.
@@ -1183,6 +1203,7 @@ export const NESTED_SETTINGS_KEYS = [
   'knowledge',
   'lessons',
   'resourceAlerts',
+  'notificationEvents',
   'sharing',
   'practice',
   'pullRequests',
@@ -1259,6 +1280,8 @@ export const DEFAULT_SETTINGS: Settings = {
   updateChannel: 'stable',
   sidebarCollapsed: false,
   notificationsEnabled: true,
+  notificationEvents: DEFAULT_NOTIFICATION_EVENTS,
+  dockBadge: true,
   remoteAccessEnabled: false,
   sharing: DEFAULT_SHARING,
   memory: DEFAULT_MEMORY,
@@ -1599,8 +1622,7 @@ export const CHAT_LIST_WIDTH = 280;
  * a reflection's card landing with lessons saved or waiting on the user.
  */
 export type RunNotificationKind =
-  | 'question'
-  | 'turn-end'
+  | NotificationEvent
   | 'share-sign-in'
   | 'resource-alert'
   | 'lessons'
@@ -1633,6 +1655,46 @@ export interface RunNotification {
    * waiting on it. Absent on every banner that is final.
    */
   retractable?: boolean;
+  /** The user was looking at this very thread: recorded in the log, never posted. */
+  watched?: true;
+}
+
+/** Why Geniro posted nothing: the main switch, the event's own switch, the thread on screen, or no notification service. */
+export type NotificationWithheldReason =
+  'off' | 'event-off' | 'watching' | 'unsupported';
+
+/** What became of one notification Geniro had to post. */
+export interface NotificationRecord {
+  id: number;
+  /** When it was decided, ISO 8601. */
+  at: string;
+  kind: RunNotificationKind | 'search-model' | 'download' | 'test';
+  runId: string | null;
+  title: string;
+  /**
+   * `posted`: handed to macOS, which has not answered; `shown`: macOS took it;
+   * `refused`: macOS did not; `withheld`: never posted; `withdrawn`: posted,
+   * then taken back.
+   */
+  outcome: 'posted' | 'shown' | 'refused' | 'withheld' | 'withdrawn';
+  /** Set on a `withheld` one alone. */
+  reason: NotificationWithheldReason | null;
+  /** macOS's own words on a `refused` one. */
+  error: string | null;
+}
+
+/** What is known about notifications since this launch. */
+export interface NotificationLogState {
+  /** Whether this Mac has a notification service at all. */
+  supported: boolean;
+  /**
+   * macOS's answer to the last notification it answered for. Electron cannot
+   * read the permission itself, so this is all that is known of it; null while
+   * nothing was posted since launch, absent on a paired device.
+   */
+  verdict?: { shown: boolean; error: string | null; at: string } | null;
+  /** The last twenty, newest first. */
+  records: readonly NotificationRecord[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3171,9 +3233,10 @@ export interface GeniroApi {
   /** Close the calling window, as the menu's Close Window does. */
   closeWindow(): Promise<void>;
   /**
-   * Post a system notification about a run, if the user has that kind switched
+   * Post a system notification about a run, if the user has its event switched
    * on. Resolves either way — a notification the settings suppressed is not a
-   * failure, and the caller has nothing to do about one that was.
+   * failure, and the caller has nothing to do about one that was: the log says
+   * what became of it.
    */
   notify(notification: RunNotification): Promise<void>;
   /**
@@ -3212,6 +3275,12 @@ export interface GeniroApi {
    * of its choosing.
    */
   openNotificationSettings(): Promise<void>;
+  /** What became of the last notifications, and what macOS answered. */
+  getNotificationLog(): Promise<NotificationLogState>;
+  /** That log moved, or may have while this page was cut off: read it again. */
+  onNotificationLog(listener: () => void): () => void;
+  /** How many cards wait on the user, for the Dock icon; 0 clears it. Desktop only. */
+  setDockBadge(count: number): Promise<void>;
   /**
    * A notification the user CLICKED, carrying the run it was about.
    *
@@ -3506,6 +3575,9 @@ export const IPC = {
   retractNotification: 'geniro:retractNotification',
   testNotification: 'geniro:testNotification',
   openNotificationSettings: 'geniro:openNotificationSettings',
+  getNotificationLog: 'geniro:getNotificationLog',
+  onNotificationLog: 'geniro:onNotificationLog',
+  setDockBadge: 'geniro:setDockBadge',
   onNotificationActivated: 'geniro:onNotificationActivated',
   getRemoteAccess: 'geniro:getRemoteAccess',
   regenerateRemotePairingCode: 'geniro:regenerateRemotePairingCode',

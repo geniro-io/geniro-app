@@ -1,5 +1,8 @@
 import type { DaemonStartPhase } from '../../shared/contracts';
-import { REMOTE_EVENT_DAEMON_STARTING } from '../../shared/remote';
+import {
+  REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_EVENT_NOTIFICATION_LOG,
+} from '../../shared/remote';
 
 /** What an open `REMOTE_ROUTE_EVENTS` stream needs: a frame written, or the stream ended. */
 export interface RemoteEventStream {
@@ -23,10 +26,12 @@ export class RemoteEvents {
 
   daemonStarting(phase: DaemonStartPhase): void {
     this.daemonStart = phase;
-    const frame = sseFrame(REMOTE_EVENT_DAEMON_STARTING, { phase });
-    for (const stream of this.streams.keys()) {
-      stream.write(frame);
-    }
+    this.tellAll(sseFrame(REMOTE_EVENT_DAEMON_STARTING, { phase }));
+  }
+
+  /** The notification log moved; a device reads it again over the bridge. */
+  notificationLogChanged(): void {
+    this.tellAll(sseFrame(REMOTE_EVENT_NOTIFICATION_LOG, {}));
   }
 
   open(deviceId: string, stream: RemoteEventStream): () => void {
@@ -47,6 +52,12 @@ export class RemoteEvents {
         this.streams.delete(stream);
         stream.end();
       }
+    }
+  }
+
+  private tellAll(frame: string): void {
+    for (const stream of this.streams.keys()) {
+      stream.write(frame);
     }
   }
 }

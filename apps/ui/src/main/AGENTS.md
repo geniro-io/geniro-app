@@ -104,7 +104,7 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 - Match the upgrade as `/ws` or `/ws/…`: engine.io requests the trailing slash, so an exact match breaks live streaming while every unit test passes.
 - `daemon-proxy.ts` drops any client `x-geniro-via` and stamps `remote` on everything it forwards (twin of the daemon's `auth/remote-marker.ts`).
 - `pairing.ts` compares in constant time; `device-registry.ts` stores only a token hash (0600). Revoking a device, or stopping the gateway, destroys its upgraded sockets and event streams.
-- `remote-routes.ts` answers through the same `ipc-registry.ts` table as IPC. `on*` channels are no-ops remotely except `onSettingsChanged` and `onDaemonStarting`.
+- `remote-routes.ts` answers through the same `ipc-registry.ts` table as IPC. `on*` channels are no-ops remotely except `onSettingsChanged`, `onDaemonStarting` and `onNotificationLog`, the last two heard on the gateway's event stream.
 - The page is `no-store`, `/assets/*` are immutable. `serveStatic` answers a missing file 404; only a navigation falls back to `index.html`. Bodies go out through `stream.pipeline`, never `pipe`.
 - Tunnel: the client is spawned with only `PATH` and `HOME`; the Host mask is derived from the URL it printed. An address is `open` only once `tunnel-public-probe.ts` saw it answer, or shown `unchecked` with a warning. An expired tunnel ends as `error` and its client is ended with it, judged on the wall clock with two agreeing readings. Every address is masked in the log.
 

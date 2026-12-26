@@ -678,6 +678,15 @@ export function createPreloadStub(
       note('openNotificationSettings');
       return Promise.resolve();
     },
+    getNotificationLog: () => {
+      note('getNotificationLog');
+      return Promise.resolve({ supported: true, verdict: null, records: [] });
+    },
+    onNotificationLog: () => noSubscription('onNotificationLog'),
+    setDockBadge: () => {
+      note('setDockBadge');
+      return Promise.resolve();
+    },
     onNotificationActivated: () => noSubscription('onNotificationActivated'),
 
     getRemoteAccess: (): Promise<RemoteAccessState> => {

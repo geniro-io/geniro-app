@@ -163,7 +163,7 @@ import { useCommandCenterBoard } from './use-command-center-board';
 import { useCommandCenterTimeline } from './use-command-center-timeline';
 import { useManagerChoice } from './use-manager-choice';
 import {
-  type AskingThread,
+  askingThreadsOf,
   askKindOf,
   askLineOf,
   type OpenRequest,
@@ -420,22 +420,7 @@ export function CommandCenter({
     client,
     sidebar === 'timeline' && active,
   );
-  const asking = useMemo(
-    () =>
-      (board.cards ?? []).flatMap((card): AskingThread[] =>
-        card.run.awaiting === null || card.run.awaiting === undefined
-          ? []
-          : [
-              {
-                runId: card.run.id,
-                title: card.run.title ?? 'Untitled thread',
-                awaiting: card.run.awaiting,
-                lastActivityAt: card.run.lastActivityAt ?? card.run.createdAt,
-              },
-            ],
-      ),
-    [board.cards],
-  );
+  const asking = useMemo(() => askingThreadsOf(board.cards), [board.cards]);
   const openRequests = useOpenRequests(
     apis,
     client,

@@ -1388,6 +1388,40 @@ describe('resource alert settings', () => {
   });
 });
 
+describe('notification settings', () => {
+  it('a file from before the event switches keeps its main switch and gains the rest at their defaults', () => {
+    writeRaw({ notificationsEnabled: false });
+
+    expect(readSettings()).toMatchObject({
+      notificationsEnabled: false,
+      notificationEvents: {
+        question: true,
+        approval: true,
+        decision: true,
+        finished: true,
+        failed: true,
+        monitor: false,
+      },
+      dockBadge: true,
+    });
+  });
+
+  it('one malformed event switch costs only itself', () => {
+    writeRaw({
+      notificationEvents: { question: false, finished: 'no', monitor: true },
+    });
+
+    expect(readSettings().notificationEvents).toEqual({
+      question: false,
+      approval: true,
+      decision: true,
+      finished: true,
+      failed: true,
+      monitor: true,
+    });
+  });
+});
+
 describe('onSettingsWritten', () => {
   it('tells a listener every write, with the settings as written', () => {
     const seen: boolean[] = [];
@@ -1486,6 +1520,18 @@ describe('patchSettings', () => {
       'lessons',
       { mode: 'off', reflector: LESSON_CHOICE, checker: null },
       { lessons: { mode: 'auto' } },
+    ],
+    [
+      'notificationEvents',
+      {
+        question: true,
+        approval: false,
+        decision: true,
+        finished: false,
+        failed: true,
+        monitor: true,
+      },
+      { notificationEvents: { question: false } },
     ],
     [
       'resourceAlerts',

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
+  CommandCenterCard,
   ItemDto,
   RunAwaiting,
   SendMessageDtoImagesInner,
@@ -24,6 +25,24 @@ export interface AskingThread {
   awaiting: RunAwaiting;
   /** Moves whenever the thread writes a row, so a new card is read again. */
   lastActivityAt: string;
+}
+
+/** The board's threads that wait on the user's answer. */
+export function askingThreadsOf(
+  cards: readonly CommandCenterCard[] | null,
+): AskingThread[] {
+  return (cards ?? []).flatMap((card): AskingThread[] =>
+    card.run.awaiting === null || card.run.awaiting === undefined
+      ? []
+      : [
+          {
+            runId: card.run.id,
+            title: card.run.title ?? 'Untitled thread',
+            awaiting: card.run.awaiting,
+            lastActivityAt: card.run.lastActivityAt ?? card.run.createdAt,
+          },
+        ],
+  );
 }
 
 /** One card a thread holds open for the user. */

@@ -17,6 +17,7 @@ import {
   type DaemonStartPhase,
   IPC,
   type MicrophoneAccess,
+  type NotificationLogState,
   type Settings,
   type SettingsChangeResult,
   type TaskStartPlaceResult,
@@ -89,6 +90,7 @@ import {
   commitShaSchema,
   configProfileNameSchema,
   detectClisOptionsSchema,
+  dockBadgeSchema,
   epochMsSchema,
   fileLinesRequestSchema,
   finderPathSchema,
@@ -130,6 +132,8 @@ import {
   lineMeasurementFlush,
 } from './line-measurement-flush';
 import { applyTheme } from './native-appearance';
+import { dockBadge } from './notifications/dock-badge';
+import { appNotificationLog } from './notifications/notification-log';
 import { openNotificationSettings } from './notifications/notification-settings';
 import {
   NotificationService,
@@ -257,6 +261,12 @@ function redactHandleCredential(value: unknown): unknown {
   return { ...(value as DaemonHandle), host: '', port: 0, token: '' };
 }
 
+/** The macOS permission is the Mac's own to read; a paired device gets the records alone. */
+function withoutPermissionVerdict(value: unknown): unknown {
+  const { verdict: _verdict, ...log } = value as NotificationLogState;
+  return log;
+}
+
 /**
  * A `RemoteAccessState` with the live pairing code blanked.
  *
@@ -327,6 +337,14 @@ export function registerIpc(
   // function every other handler here does — so the toggle it consults is
   // always the file's current state, never a value captured at registration.
   const notifications = new NotificationService(readSettings);
+  appNotificationLog.onChange(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC.onNotificationLog);
+      }
+    }
+    remoteAccess?.().notificationLogChanged();
+  });
   const cliUpdates = createCliUpdateService({
     run: (kind) => {
       const settings = readSettings();
@@ -1395,6 +1413,18 @@ export function registerIpc(
       'opens the macOS Notifications settings pane on the computer running geniro',
     ),
     () => openNotificationSettings((url) => shell.openExternal(url)),
+  );
+
+  handle(
+    IPC.getNotificationLog,
+    allowRemotelyRedacted(withoutPermissionVerdict),
+    () => notifications.readLog(),
+  );
+
+  handle(
+    IPC.setDockBadge,
+    denyRemotely('draws on the Dock icon of the computer running geniro'),
+    (_event, count: unknown) => dockBadge.set(dockBadgeSchema.parse(count)),
   );
 
   // Throws rather than answering a fabricated empty state: a call reaching

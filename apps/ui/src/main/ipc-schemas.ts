@@ -31,6 +31,8 @@ import {
   MIN_AUTO_COMPACT_PERCENT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
+  NOTIFICATION_EVENTS,
+  type NotificationEvent,
   ONBOARDING_ROUTES,
   ONBOARDING_STEP_IDS,
   PRACTICE_STEP_IDS,
@@ -459,6 +461,15 @@ export const knowledgeSchema = z.strictObject({
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 
+export const notificationEventsSchema = z.strictObject({
+  question: z.boolean(),
+  approval: z.boolean(),
+  decision: z.boolean(),
+  finished: z.boolean(),
+  failed: z.boolean(),
+  monitor: z.boolean(),
+} satisfies Record<NotificationEvent, z.ZodBoolean>);
+
 /**
  * TWIN PARSER: `ResourceAlertConfigSchema` in `apps/daemon/src/v1/agents/chat.types.ts`,
  * which `resource-alerts-config-push.ts` pushes this to.
@@ -626,6 +637,8 @@ export const settingsPatchSchema = z.strictObject({
   updateChannel: z.enum(UPDATE_CHANNELS).optional(),
   sidebarCollapsed: z.boolean().optional(),
   notificationsEnabled: z.boolean().optional(),
+  notificationEvents: notificationEventsSchema.optional(),
+  dockBadge: z.boolean().optional(),
   remoteAccessEnabled: z.boolean().optional(),
   sharing: sharingSchema.optional(),
   memory: memorySchema.optional(),
@@ -731,6 +744,7 @@ export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   knowledge: knowledgeSchema.partial().optional(),
   lessons: lessonsSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),
+  notificationEvents: notificationEventsSchema.partial().optional(),
   pullRequests: pullRequestFixesSchema.partial().optional(),
   sharing: sharingSchema.partial().optional(),
   practice: practiceSchema
@@ -1121,8 +1135,7 @@ export type KnowledgeExportSave = z.infer<typeof knowledgeExportSaveSchema>;
 export const notificationSchema = z
   .strictObject({
     kind: z.enum([
-      'question',
-      'turn-end',
+      ...NOTIFICATION_EVENTS,
       'share-sign-in',
       'resource-alert',
       'lessons',
@@ -1134,6 +1147,7 @@ export const notificationSchema = z
     title: z.string().min(1).max(120),
     body: z.string().max(240),
     retractable: z.boolean().optional(),
+    watched: z.literal(true).optional(),
   })
   .refine(
     (notification) =>
@@ -1158,6 +1172,9 @@ export const notificationSchema = z
 function isScheduleNotification(kind: string): boolean {
   return kind === 'scheduled-missed' || kind === 'scheduled-paused';
 }
+
+/** How many cards wait on the user, drawn on the Dock icon. */
+export const dockBadgeSchema = z.number().int().min(0);
 
 /** The run whose retractable banner is withdrawn — bounded like a post's. */
 export const retractNotificationSchema = z.string().min(1).max(128);

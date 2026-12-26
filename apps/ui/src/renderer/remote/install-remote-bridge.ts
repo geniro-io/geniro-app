@@ -3,6 +3,7 @@ import { type GeniroApi, IPC } from '../../shared/contracts';
 import {
   REMOTE_CSRF_HEADER,
   REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_EVENT_NOTIFICATION_LOG,
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
   type RemoteBridgeRequest,
@@ -146,6 +147,7 @@ function noSubscription(): () => void {
 }
 
 const startListeners = new Set<(phase: DaemonStartPhase) => void>();
+const notificationLogListeners = new Set<() => void>();
 const pairingLostListeners = new Set<() => void>();
 let startStream: EventSource | null = null;
 let lastStartPhase: DaemonStartPhase | null = null;
@@ -163,6 +165,12 @@ function tellStart(phase: DaemonStartPhase): void {
   lastStartPhase = phase;
   for (const each of startListeners) {
     each(phase);
+  }
+}
+
+function tellNotificationLogMoved(): void {
+  for (const each of notificationLogListeners) {
+    each();
   }
 }
 
@@ -238,8 +246,13 @@ function openStartStream(): void {
   stream.addEventListener('open', () => {
     if (startStream === stream) {
       reopenAttempt = 0;
+      tellNotificationLogMoved();
     }
   });
+  stream.addEventListener(
+    REMOTE_EVENT_NOTIFICATION_LOG,
+    tellNotificationLogMoved,
+  );
   stream.addEventListener(REMOTE_EVENT_DAEMON_STARTING, (event) => {
     const phase = startPhaseOf(event.data);
     if (phase === 'starting') {
@@ -298,17 +311,35 @@ function onRemoteDaemonStarting(
   listener: (phase: DaemonStartPhase) => void,
 ): () => void {
   startListeners.add(listener);
+  holdStartStream();
+  return () => {
+    startListeners.delete(listener);
+    releaseStartStream();
+  };
+}
+
+function holdStartStream(): void {
   if (startStream === null && reopenTimer === null && !reopenWhenShown) {
     document.addEventListener('visibilitychange', reopenOnShow);
     openStartStream();
   }
+}
+
+function releaseStartStream(): void {
+  if (startListeners.size === 0 && notificationLogListeners.size === 0) {
+    stopStartStream();
+    lastStartPhase = null;
+    startSeen = false;
+  }
+}
+
+/** Heard on the same stream; one that opens again may have missed a change, so its listeners read then too. */
+function onRemoteNotificationLog(listener: () => void): () => void {
+  notificationLogListeners.add(listener);
+  holdStartStream();
   return () => {
-    startListeners.delete(listener);
-    if (startListeners.size === 0) {
-      stopStartStream();
-      lastStartPhase = null;
-      startSeen = false;
-    }
+    notificationLogListeners.delete(listener);
+    releaseStartStream();
   };
 }
 
@@ -696,6 +727,15 @@ export function installRemoteBridge(): void {
     openNotificationSettings: () =>
       invoke(IPC.openNotificationSettings) as ReturnType<
         GeniroApi['openNotificationSettings']
+      >,
+    getNotificationLog: () =>
+      invoke(IPC.getNotificationLog) as ReturnType<
+        GeniroApi['getNotificationLog']
+      >,
+    onNotificationLog: onRemoteNotificationLog,
+    setDockBadge: (count) =>
+      invoke(IPC.setDockBadge, [count]) as ReturnType<
+        GeniroApi['setDockBadge']
       >,
     onNotificationActivated: () => noSubscription(),
     getRemoteAccess: () =>

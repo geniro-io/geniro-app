@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { dialog } from 'electron';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ZodError } from 'zod';
 
 import {
@@ -15,6 +15,7 @@ import { type RemoteAccessState, TUNNEL_OFF } from '../shared/remote';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
+import { appNotificationLog } from './notifications/notification-log';
 import type { PullRequestMerger } from './pull-request-merge';
 import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
@@ -85,6 +86,15 @@ const mocks = vi.hoisted(() => {
     updateChannel: 'stable',
     sidebarCollapsed: false,
     notificationsEnabled: true,
+    notificationEvents: {
+      question: true,
+      approval: true,
+      decision: true,
+      finished: true,
+      failed: true,
+      monitor: false,
+    },
+    dockBadge: true,
     remoteAccessEnabled: true,
     sharing: {
       destinations: [],
@@ -1905,6 +1915,22 @@ describe('registerIpc daemon start and the autopilot', () => {
     await expect(handler(IPC.ensureDaemon)({})).rejects.toThrow();
 
     expect(told).toEqual(['starting', 'started', 'starting', 'failed']);
+  });
+
+  it('tells every window and every paired device that the notification log moved', () => {
+    const onChange = vi.spyOn(appNotificationLog, 'onChange');
+    onTestFinished(() => onChange.mockRestore());
+    const notificationLogChanged = vi.fn();
+    register(
+      () => Promise.resolve(daemonHandle),
+      undefined,
+      () => ({ notificationLogChanged }) as unknown as RemoteAccess,
+    );
+
+    onChange.mock.lastCall![0]();
+
+    expect(mocks.sendToWindow).toHaveBeenCalledWith(IPC.onNotificationLog);
+    expect(notificationLogChanged).toHaveBeenCalledOnce();
   });
 
   it('sweeps the autopilot when the window asks, a channel a paired device may not call', async () => {

@@ -38,11 +38,14 @@ export function useSavedAgents(
       return;
     }
     let live = true;
+    // Only the latest read is taken: one begun before a write may answer after it.
+    let latest = 0;
     const load = (): void => {
+      const mine = ++latest;
       void api
         .listSavedAgents()
         .then((listed) => {
-          if (live) {
+          if (live && mine === latest) {
             setRead((held) =>
               held === null ? listed : keepIfSame(held, listed),
             );
@@ -50,7 +53,7 @@ export function useSavedAgents(
           }
         })
         .catch(() => {
-          if (live) {
+          if (live && mine === latest) {
             setFailed(true);
           }
         });

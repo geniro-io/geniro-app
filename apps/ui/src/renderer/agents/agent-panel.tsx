@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { useLiveValue } from '../components/live-value';
 import type { CliCopy } from '../components/mcp-section';
 import { SaveState } from '../components/save-state';
+import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
@@ -103,7 +104,8 @@ export function AgentPanel({
   /** The agent it is based on; null for one of its own. */
   base: SavedAgentWire | null;
   agents: readonly SavedAgentWire[];
-  projects: readonly ProjectRef[];
+  /** Null while they load. */
+  projects: readonly ProjectRef[] | null;
   active: boolean;
   fullScreen: boolean;
   /** A new agent opens on its name. */
@@ -129,6 +131,8 @@ export function AgentPanel({
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [moveRefusal, setMoveRefusal] = useState<string | null>(null);
+  /** The daemon refused a delete or a move because something still names the agent. */
+  const [inUse, setInUse] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(false);
   const pendingTexts = usePendingTexts(() => undefined, AUTOSAVE_DELAY_MS);
 
@@ -166,32 +170,43 @@ export function AgentPanel({
   });
   const saveState = useLiveValue(autosave.status);
 
-  const adopt = useLatestCallback(
-    (next: SavedAgentWire): void => {
-      const read = docOf(next);
-      hashRef.current = next.hash;
-      setDoc(read);
-      autosave.markSaved(snapshotOf(read));
-      setStale(false);
-      setError(null);
-    },
-    [autosave],
-  );
+  const adopt = useLatestCallback((next: SavedAgentWire): void => {
+    const read = docOf(next);
+    hashRef.current = next.hash;
+    setDoc(read);
+    autosave.markSaved(snapshotOf(read));
+    setStale(false);
+    setError(null);
+  }, []);
 
   useEffect(() => {
     autosave.markSaved(snapshotOf(docRef.current));
   }, [autosave.markSaved]);
 
-  useEffect(() => {
+  // Runs for a version of the file the list brought, never for one this panel wrote.
+  const takeRead = useLatestCallback((): void => {
     if (wire.hash === hashRef.current) {
       return;
     }
+    pendingTexts.commitAll();
     if (autosave.unsaved()) {
       setStale(true);
     } else {
       adopt(wire);
     }
-  }, [wire, autosave, adopt]);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    // The list may bring our own write before the write itself answers.
+    void autosave.settled().then(() => {
+      if (live) {
+        takeRead();
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [wire.hash, autosave.settled, takeRead]);
 
   const flush = useLatestCallback(async (): Promise<boolean> => {
     pendingTexts.commitAll();
@@ -265,8 +280,9 @@ export function AgentPanel({
   const teamCount =
     places.places?.filter((place) => place.kind === 'team').length ?? null;
   const basedHere = agents.filter((entry) => entry.basedOn === wire.id);
-  const project = projects.find((entry) => entry.id === wire.projectId);
-  const where = project?.name ?? 'every project';
+  const project = projects?.find((entry) => entry.id === wire.projectId);
+  const where =
+    wire.projectId === null ? 'every project' : (project?.name ?? '');
   const named = personOf(member.name || wire.id, member.role, false);
   const baseNamed =
     base === null ? null : personOf(base.agent.name, base.agent.role, false);
@@ -284,6 +300,7 @@ export function AgentPanel({
           onOpen: () => onOpenAgent(base.id),
           ownRole: doc.changes.role !== undefined,
           ownCharacter: doc.changes.character !== undefined,
+          ownPicture: doc.changes.avatar !== undefined,
           onOwnText: (field, text) =>
             edit((current) => patchDoc(current, { [field]: text }, base.agent)),
           extraInstructions: doc.changes.extraInstructions ?? '',
@@ -299,6 +316,7 @@ export function AgentPanel({
     if (!(await flush())) {
       return;
     }
+    setInUse(false);
     try {
       const saved = await api.saveSavedAgent({
         id: wire.id,
@@ -310,6 +328,10 @@ export function AgentPanel({
       adopt(saved);
       announceSavedAgentsChanged();
     } catch (err) {
+      if (namedElsewhere(err)) {
+        places.reload();
+        setInUse(true);
+      }
       setMoveRefusal(describeDaemonError(err));
     }
   };
@@ -332,11 +354,39 @@ export function AgentPanel({
         setAsking(null);
       }
     } catch (err) {
-      setRefusal(describeDaemonError(err));
+      if (asking === 'delete' && namedElsewhere(err)) {
+        places.reload();
+        setInUse(true);
+      } else {
+        setRefusal(describeDaemonError(err));
+      }
     } finally {
       setBusy(false);
     }
   };
+  const deleteBlocked =
+    asking === 'delete' && (inUse || (places.places?.length ?? 0) > 0);
+  const placesLinks = (close: () => void): React.JSX.Element => (
+    <AgentPlaces
+      blocking
+      read={places}
+      onOpenTeam={(slug) => {
+        close();
+        onOpenTeam(slug);
+      }}
+      onOpenAgent={(id) => {
+        close();
+        onOpenAgent(id);
+      }}
+    />
+  );
+  const closeButton = (close: () => void): React.JSX.Element => (
+    <div data-keyboard-actions="" className="flex justify-end">
+      <Button type="button" variant="ghost" onClick={close}>
+        Close
+      </Button>
+    </div>
+  );
 
   const reload = (): void => adopt(wire);
   const saveTrouble = stale ? (
@@ -504,12 +554,24 @@ export function AgentPanel({
         ]}
         onMenu={(value) => {
           setRefusal(null);
+          setInUse(false);
           if (value === 'chat') {
             onChat?.(wire.id);
           } else if (value === 'based') {
             onNewBasedOn(wire);
           } else if (value === 'export') {
-            onExport({ id: wire.id, name: member.name });
+            // The file is written from the disk, so what is typed goes first.
+            void flush().then((written) => {
+              if (written) {
+                onExport({
+                  id: wire.id,
+                  name:
+                    docRef.current.kind === 'own'
+                      ? docRef.current.agent.name
+                      : docRef.current.name,
+                });
+              }
+            });
           } else if (value === 'independent' || value === 'delete') {
             setAsking(value);
           }
@@ -517,7 +579,17 @@ export function AgentPanel({
         after={(open) => (
           <>
             <ValueRows>
-              <ValueRowControl label="Can be called by other agents">
+              <ValueRowControl
+                label={
+                  <span
+                    className={
+                      doc.kind === 'based' && doc.changes.callable !== undefined
+                        ? 'font-semibold'
+                        : undefined
+                    }>
+                    Can be called by other agents
+                  </span>
+                }>
                 <Switch
                   aria-label="Can be called by other agents"
                   checked={callableOf(doc, base?.callable ?? false)}
@@ -563,10 +635,21 @@ export function AgentPanel({
                   {
                     items: [
                       { value: EVERY_PROJECT, label: 'Every project' },
-                      ...projects.map((entry) => ({
+                      ...(projects ?? []).map((entry) => ({
                         value: entry.id,
                         label: entry.name,
                       })),
+                      ...(wire.projectId === null || project !== undefined
+                        ? []
+                        : [
+                            {
+                              value: wire.projectId,
+                              label:
+                                projects === null
+                                  ? 'Loading…'
+                                  : 'Unknown project',
+                            },
+                          ]),
                     ],
                   },
                 ]}
@@ -581,8 +664,20 @@ export function AgentPanel({
         onPatch={patch}
         onClose={onClose}
       />
+      <Dialog
+        open={deleteBlocked}
+        title={`${member.name} can’t be deleted yet`}
+        onClose={() => setAsking(null)}>
+        <div className="flex min-w-0 flex-col gap-[12px]">
+          <p className="m-0 text-[13px] leading-[1.5] text-muted-foreground">
+            It is used in these places. Take it out of each of them first.
+          </p>
+          {placesLinks(() => setAsking(null))}
+          {closeButton(() => setAsking(null))}
+        </div>
+      </Dialog>
       <ConfirmDialog
-        open={asking === 'delete'}
+        open={asking === 'delete' && !deleteBlocked}
         title={`Delete ${member.name}?`}
         confirmLabel="Delete"
         busyLabel="Deleting…"
@@ -613,14 +708,24 @@ export function AgentPanel({
         open={moveRefusal !== null}
         title="It was not moved"
         onClose={() => setMoveRefusal(null)}>
-        <p className="m-0 text-[13px] leading-[1.5] text-muted-foreground">
-          {moveRefusal}
-        </p>
+        <div className="flex min-w-0 flex-col gap-[12px]">
+          <p className="m-0 text-[13px] leading-[1.5] break-words text-muted-foreground">
+            {inUse ? 'It is still used where it cannot go:' : moveRefusal}
+          </p>
+          {inUse ? placesLinks(() => setMoveRefusal(null)) : null}
+          {closeButton(() => setMoveRefusal(null))}
+        </div>
       </Dialog>
     </>
   );
 }
 
+/** A refusal whose answer is the list of places that name the agent. */
+function namedElsewhere(err: unknown): boolean {
+  const code = daemonErrorCode(err);
+  return code === 'LIBRARY_IN_USE' || code === 'AGENT_HAS_BASED';
+}
+
 function joined(job: string, where: string): string {
-  return job === '' ? where : `${job} · ${where}`;
+  return [job, where].filter((part) => part !== '').join(' · ');
 }

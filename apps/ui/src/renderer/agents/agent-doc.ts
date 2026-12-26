@@ -32,7 +32,18 @@ export function snapshotOf(doc: AgentDoc): string {
 export function saveOf(doc: AgentDoc, baseHash: string): SaveSavedAgentDto {
   return doc.kind === 'own'
     ? { agent: doc.agent, callable: doc.callable, baseHash }
-    : { name: doc.name, changes: doc.changes, baseHash };
+    : { name: doc.name, changes: writtenChanges(doc.changes), baseHash };
+}
+
+/** An own text left empty is a field still being written, not a difference. */
+function writtenChanges(changes: SavedAgentChanges): SavedAgentChanges {
+  const written = { ...changes };
+  for (const field of ['role', 'character'] as const) {
+    if (written[field]?.trim() === '') {
+      delete written[field];
+    }
+  }
+  return written;
 }
 
 export function asMember(id: string, agent: SavedAgent): TeamMember {
@@ -119,19 +130,27 @@ export function withExtra(doc: AgentDoc, text: string): AgentDoc {
       };
 }
 
-/** A based agent following its base's settings again, its texts kept. */
+/** A based agent following its base's settings again, its texts and picture kept. */
 export function followingBase(doc: AgentDoc): AgentDoc {
-  return doc.kind === 'own'
-    ? doc
-    : {
-        ...doc,
-        changes: ownChanges(withTeamSettings(overlayOf(doc.changes), ID)),
-      };
+  if (doc.kind === 'own') {
+    return doc;
+  }
+  const changes = {
+    ...ownChanges(withTeamSettings(overlayOf(doc.changes), ID)),
+  };
+  delete changes.callable;
+  delete changes.commitEmail;
+  return { ...doc, changes };
 }
 
 /** Whether a based agent sets anything {@link followingBase} puts back. */
 export function differsFromBase(doc: AgentDoc): boolean {
-  return doc.kind === 'based' && setsAnything(doc.changes);
+  return (
+    doc.kind === 'based' &&
+    (setsAnything(doc.changes) ||
+      doc.changes.callable !== undefined ||
+      doc.changes.commitEmail !== undefined)
+  );
 }
 
 /** The id the one agent stands under in the overlay shape the edits go through. */

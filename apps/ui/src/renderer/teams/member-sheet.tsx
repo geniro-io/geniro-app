@@ -65,6 +65,7 @@ export interface MemberSheetBase {
   onOpen: () => void;
   ownRole: boolean;
   ownCharacter: boolean;
+  ownPicture: boolean;
   /** Writes a text of its own, or `undefined` to follow the base again. */
   onOwnText: (field: 'role' | 'character', text: string | undefined) => void;
   extraInstructions: string;
@@ -201,6 +202,23 @@ function commitAddressProblem(typed: string): string | null {
   return address === '' || isCommitAddress(address)
     ? null
     : 'Not an address; commits use the generated one.';
+}
+
+/** What an agent's reset leaves as its own, said as a sentence; empty when nothing is. */
+function staysAfterReset(base: MemberSheetBase): string {
+  const kept = [
+    base.ownRole ? 'role' : null,
+    base.ownCharacter ? 'character' : null,
+    base.extraInstructions.trim() === '' ? null : 'extra instructions',
+    base.ownPicture ? 'picture' : null,
+  ].filter((name) => name !== null);
+  if (kept.length === 0) {
+    return '';
+  }
+  const last = kept.at(-1)!;
+  const list =
+    kept.length === 1 ? last : `${kept.slice(0, -1).join(', ')} and ${last}`;
+  return ` Its ${list} ${kept.length === 1 && last !== 'extra instructions' ? 'stays' : 'stay'}.`;
 }
 
 /** The start of a member's text for its two-line row. */
@@ -875,7 +893,11 @@ export function MemberSheet({
         variant="ghost"
         className="gap-[8px] rounded-control text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
         question={`Go back to ${below}’s settings?`}
-        description={`What ${inTeam === null ? `${person.name} changed` : 'this team changed on it'} goes back to ${below}’s. The extra instructions stay.`}
+        description={
+          inTeam === null
+            ? `What ${person.name} changed goes back to ${below}’s.${staysAfterReset(base!)}`
+            : `What this team changed on it goes back to ${below}’s. The extra instructions stay.`
+        }
         confirmLabel="Reset"
         busyLabel="Resetting…"
         onConfirm={onReset}>

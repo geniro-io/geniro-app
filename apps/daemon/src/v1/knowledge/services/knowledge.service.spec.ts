@@ -171,7 +171,7 @@ describe('KnowledgeService', () => {
       expect(
         refusalOf(await service.create(doc({ place: 'project:nope' }))),
       ).toBe('NO_PROJECT');
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       expect(refusalOf(await service.create(doc({ place: 'team:nope' })))).toBe(
         'NO_TEAM',
       );
@@ -1662,9 +1662,9 @@ describe('KnowledgeService', () => {
     });
 
     it('refuses a new document in a team that is gone, from the agent and the user alike', async () => {
-      service.useTeamLookup(async () => true);
+      service.useTeamPlace(async (slug) => slug);
       applied(await service.create(doc({ handle: 'kept', place: 'team:t1' })));
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       expect(
         refusalOf(
           await service.save(
@@ -1732,7 +1732,7 @@ describe('KnowledgeService', () => {
       await expect(
         service.placeNamed({ projectId: 'ghost', teamSlug: null }),
       ).resolves.toMatchObject({ kind: 'refused', code: 'NO_PROJECT' });
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       await expect(
         service.placeNamed({ projectId: null, teamSlug: 'ghost' }),
       ).resolves.toMatchObject({ kind: 'refused', code: 'NO_TEAM' });

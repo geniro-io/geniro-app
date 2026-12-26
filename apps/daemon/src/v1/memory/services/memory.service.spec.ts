@@ -1954,7 +1954,9 @@ describe('MemoryService', () => {
 
     it('refuses filing the user’s entry under a team the library does not hold, but edits one kept under a deleted team', async () => {
       const library = new Set(['a']);
-      db.service.useTeamLookup(async (slug) => library.has(slug));
+      db.service.useTeamPlace(async (slug) =>
+        library.has(slug) ? slug : null,
+      );
       const entry = savedOf(
         await db.service.create({
           title: 'Kept note',

@@ -255,10 +255,14 @@ describe('attentionCardsOf', () => {
       const { needsYou, later, finished } = attentionCountsOf(cards);
       return [cards.map((card) => card.key), { needsYou, later, finished }];
     };
+    const split = attentionSplitText(
+      attentionCountsOf(attentionCardsOf(sources(board))),
+    );
+    expect(split).toBe('1 finished · 2 later: 1 finished, 1 review');
 
     expect(keysAndCounts({})).toEqual([
       ['finished:new', 'finished:old', 'review:memory:m1'],
-      { needsYou: 1, later: 2, finished: 2 },
+      { needsYou: 1, later: 2, finished: 1 },
     ]);
     const without = [
       ['finished:new', 'review:memory:m1'],
@@ -504,7 +508,7 @@ describe('attentionCountsOf', () => {
       other: 1,
     });
     expect(attentionSplitText(counts)).toBe(
-      '1 question · 1 approval · 1 failed · 1 finished · 1 review · 1 other',
+      '1 question · 1 approval · 1 failed · 1 finished · 2 later: 1 review, 1 other',
     );
   });
 });

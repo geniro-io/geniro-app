@@ -2666,6 +2666,11 @@ export const AgentIdentityCapabilitySchema = z
       .describe(
         'The model this CLI offers for light background work (a lessons reflection by default); null = none known, the CLI default runs',
       ),
+    answersOneOff: z
+      .boolean()
+      .describe(
+        'Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks',
+      ),
   })
   .meta({ id: 'AgentIdentityCapability' });
 export type AgentIdentityCapability = z.infer<

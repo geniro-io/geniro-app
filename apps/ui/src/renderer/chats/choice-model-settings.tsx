@@ -69,6 +69,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   autoCompactPercent,
   onAutoCompactChange,
   offersContextWindow = true,
+  modelOnly = false,
+  modelName = null,
   inherited,
   allowCustom = false,
   pending = null,
@@ -90,6 +92,10 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onAutoCompactChange?: (percent: number | null) => void;
   /** False for a surface that stores no context window: the axis is not offered. */
   offersContextWindow?: boolean;
+  /** For a surface that stores a named model and its profile alone: no other axis, and no "default model". */
+  modelOnly?: boolean;
+  /** See `ModelSettingsSelect`. */
+  modelName?: string | null;
   /** What an unset field takes from a level above (a card from its project). */
   inherited?: InheritedModelSettings;
   /** A "Custom…" model row opening free-text entry, for a team that names a model the CLI does not list. Mount with a `key` per member. */
@@ -109,16 +115,18 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   const { agent: agentKind, model, configDir } = value;
   const runModel = model ?? inherited?.model ?? null;
   const models = useAgentModels(agentsApi, agentKind, configDir, runModel);
-  const efforts = useAgentEfforts(agentsApi, agentKind, runModel, configDir);
+  const axisAgent = modelOnly ? null : agentKind;
+  const offersWindow = offersContextWindow && !modelOnly;
+  const efforts = useAgentEfforts(agentsApi, axisAgent, runModel, configDir);
   const windows = useAgentContextWindows(
     agentsApi,
-    offersContextWindow ? agentKind : null,
+    offersWindow ? agentKind : null,
     runModel,
     configDir,
   );
   const parameters = useAgentModelParameters(
     agentsApi,
-    agentKind,
+    axisAgent,
     runModel,
     configDir,
   );
@@ -174,7 +182,13 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       {...(look === undefined ? {} : { look })}
       {...(onAgentChange === undefined ? {} : { onAgentChange })}
       agentKind={agentKind}
-      models={models.models}
+      models={
+        modelOnly
+          ? models.models.filter(({ id }) => id !== 'default')
+          : models.models
+      }
+      namedModelOnly={modelOnly}
+      modelName={modelName}
       model={customMode ? model : (listedAs?.id ?? model)}
       onModelChange={(next) => {
         setCustom(false);
@@ -196,7 +210,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       approvalCapability={undefined}
       approval={null}
       onApprovalChange={() => undefined}
-      windows={offersContextWindow ? windows.windows : []}
+      windows={offersWindow ? windows.windows : []}
       contextWindow={value.contextWindow ?? null}
       onContextWindowChange={(next) => patch({ contextWindow: next })}
       parameters={parameters.parameters}
@@ -223,7 +237,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       inherited={inherited}
       settingsLoading={
         efforts.loading ||
-        (offersContextWindow && windows.loading) ||
+        (offersWindow && windows.loading) ||
         parameters.loading
       }
     />

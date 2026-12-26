@@ -58,6 +58,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS: readonly string[] = [
   'resourceAlerts',
   'semanticSearch',
   'sharing',
+  'suggestedReplies',
 ];
 
 /**

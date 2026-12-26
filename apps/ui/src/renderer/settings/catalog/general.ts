@@ -90,6 +90,15 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     label: 'Items loaded at a time',
     hint: 'A long chat is not loaded all at once. This is how many items open with the chat, and how many more arrive each time you scroll to the top. Bigger shows more history right away but opens long chats more slowly. Counts and badges always cover the whole chat, whatever you pick.',
   },
+  suggestedReplies: {
+    label: 'Suggested replies',
+    description: 'A grey draft of your next message once an agent finishes.',
+    hint: 'When an agent finishes and the message field is empty, a model guesses what you would write next and shows it there in grey. Tab or → puts it in the field, on a phone the Use button does; Esc hides it. Nothing is ever sent by itself. Often there is no guess worth showing, and the field stays as it is. Only the thread you are looking at is read.',
+  },
+  suggestedRepliesWriter: {
+    label: 'Written by',
+    hint: "Which model writes the suggestions. Geniro never picks one for you: until you do, none are written. The model gets the words of the conversation, both yours and the agent's, without commands, their output or files, and each guess is paid for by the account it runs on. One model for every thread sends the words of every agent's threads to that one model.",
+  },
   archivedChats: {
     label: 'Archived chats',
     description: 'Delete archived chats for good after a while, or keep them.',

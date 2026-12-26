@@ -66,6 +66,8 @@ const WINDOW_LABELS: Readonly<Record<string, string>> = {
   weekly_all: 'Current week',
 };
 
+const SCOPED_LABEL_PREFIX = 'Current week · ';
+
 /**
  * The label for a MODEL-SCOPED window, whose name comes out of the payload
  * rather than out of this map — the server chose it ("Fable"), and it changes
@@ -73,7 +75,16 @@ const WINDOW_LABELS: Readonly<Record<string, string>> = {
  */
 function scopedLabel(name: unknown): string | null {
   const text = asString(name);
-  return text === null || text.trim() === '' ? null : `Current week · ${text}`;
+  return text === null || text.trim() === ''
+    ? null
+    : `${SCOPED_LABEL_PREFIX}${text}`;
+}
+
+/** The one model a window is about, or null for a window of the whole account. */
+export function scopedWindowModel(window: AgentPlanWindow): string | null {
+  return window.label.startsWith(SCOPED_LABEL_PREFIX)
+    ? window.label.slice(SCOPED_LABEL_PREFIX.length)
+    : null;
 }
 
 /** One `limits[]` row projected, or null when it cannot be named or measured. */

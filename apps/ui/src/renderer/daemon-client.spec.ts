@@ -934,6 +934,7 @@ describe('parseRunStatus — the run_status twin', () => {
       divergesFromGoals: false,
       needsYou: null,
       mainPage: null,
+      action: null,
     };
 
     it('reads the goal list whole and the outcome', () => {
@@ -1832,7 +1833,6 @@ describe('parseCommandCenterChanged — the command_center_changed twin', () => 
     expect(parseCommandCenterChanged(null)).toBeNull();
   });
 });
-
 
 describe('parseBackgroundJobsChanged — the background_jobs_changed twin', () => {
   it('reads the kind of job that changed', () => {

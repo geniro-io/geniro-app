@@ -76,16 +76,22 @@ function waiting(memoryAt: string): WaitingItemsStore {
   } as unknown as WaitingItemsStore;
 }
 
+/** Every board thread unread unless `over.unseen` says otherwise. */
 function sources(over: Partial<AttentionSources> = {}): AttentionSources {
+  const boardCards = over.boardCards === undefined ? [] : over.boardCards;
   return {
     requests: [],
     requestsLoaded: true,
-    boardCards: [],
+    boardCards,
     waiting: null,
     notices: noticeStore([]),
     noticesRead: true,
     doneDismissals: doneDismissals(),
     ...over,
+    unseen:
+      over.unseen === undefined
+        ? new Set((boardCards ?? []).map((card) => card.run.id))
+        : over.unseen,
   };
 }
 
@@ -102,6 +108,7 @@ describe('attentionSourcesAnswered', () => {
     expect(attentionSourcesAnswered(sources({ noticesRead: false }))).toBe(
       false,
     );
+    expect(attentionSourcesAnswered(sources({ unseen: null }))).toBe(false);
     expect(
       attentionSourcesAnswered(
         sources({
@@ -397,13 +404,38 @@ describe('an answer refused because its question had closed', () => {
       ['request:old:q-old', 'unsent'],
     ]);
     const counts = attentionCountsOf(cards);
-    expect([counts.total, counts.questions, counts.unsent]).toEqual([2, 1, 1]);
+    expect([counts.needsYou, counts.questions, counts.unsent]).toEqual([
+      2, 1, 1,
+    ]);
     expect(attentionSplitText(counts)).toBe('1 question · 1 not sent');
   });
 });
 
+describe('a thread that finished', () => {
+  const boardCards = [
+    boardCard('plain', { column: 'done' }),
+    boardCard('asked', {
+      column: 'done',
+      outcome: { summary: 'Shipped.', needsYou: 'Merge it.' },
+    }),
+    boardCard('broken', { status: 'failed' }),
+  ];
+
+  it('stands in the Inbox only until it is opened, while its decision and a failure stand either way', () => {
+    expect(kinds(sources({ boardCards, unseen: new Set(['plain']) }))).toEqual([
+      'decision',
+      'failed',
+      'finished',
+    ]);
+    expect(kinds(sources({ boardCards, unseen: new Set() }))).toEqual([
+      'decision',
+      'failed',
+    ]);
+  });
+});
+
 describe('attentionCountsOf', () => {
-  it('splits the total into questions, approvals, failed, finished, reviews and other, failed apart from other and reviews apart from approvals', () => {
+  it('counts what stands until the user deals with it apart from reviews and notices, which can wait', () => {
     const counts = attentionCountsOf(
       attentionCardsOf(
         sources({
@@ -419,7 +451,8 @@ describe('attentionCountsOf', () => {
     );
 
     expect(counts).toEqual({
-      total: 6,
+      needsYou: 4,
+      later: 2,
       questions: 1,
       decisions: 0,
       finished: 1,

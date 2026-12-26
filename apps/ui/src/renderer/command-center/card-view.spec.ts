@@ -9,44 +9,19 @@ import {
   type ThreadIdentity,
 } from '../components/thread-head';
 import {
-  ATTENTION_ORDER,
   attentionOf,
-  BLOCK_ATTENTION_ORDER,
-  IDLE_AFTER_DAYS,
-  idleDaysOf,
-  isWorkingThread,
   MANAGER_TITLE,
   markHeldRuns,
-  orderByAttention,
   sameThreadIdentities,
   statusTextOf,
-  threadCardViewOf,
   threadIdentitiesOf,
+  threadIdentityOf,
   threadReportsOf,
-  workingPanelStatusOf,
 } from './card-view';
 import { projectColorsOf } from './project-colors';
 
 const NOW = Date.parse('2026-11-17T12:00:00Z');
 const DAY = 24 * 60 * 60_000;
-
-describe('idleDaysOf', () => {
-  it('says nothing for a thread that moved within the last few days', () => {
-    expect(
-      idleDaysOf(
-        new Date(NOW - (IDLE_AFTER_DAYS - 0.5) * DAY).toISOString(),
-        NOW,
-      ),
-    ).toBeNull();
-  });
-
-  it('counts the whole days once a thread has sat still long enough', () => {
-    expect(
-      idleDaysOf(new Date(NOW - IDLE_AFTER_DAYS * DAY).toISOString(), NOW),
-    ).toBe(IDLE_AFTER_DAYS);
-    expect(idleDaysOf(new Date(NOW - 14.7 * DAY).toISOString(), NOW)).toBe(14);
-  });
-});
 
 const HOUR = 60 * 60_000;
 
@@ -130,86 +105,6 @@ describe('attentionOf', () => {
   });
 });
 
-describe('ATTENTION_ORDER', () => {
-  it('gives a monitor or a command no band of its own: both wait under Working', () => {
-    expect(ATTENTION_ORDER).toEqual([
-      'blocked',
-      'question',
-      'working',
-      'quiet',
-      'inactive',
-      'done',
-    ]);
-    expect(BLOCK_ATTENTION_ORDER[0]).toBe('working');
-  });
-});
-
-describe('orderByAttention', () => {
-  const entry = (
-    id: string,
-    attention: string,
-    hoursAgo: number,
-    startedHoursAgo = 100,
-  ) => ({
-    id,
-    createdAt: new Date(NOW - startedHoursAgo * HOUR).toISOString(),
-    view: {
-      attention: attention as ReturnType<typeof attentionOf>,
-      lastAt: new Date(NOW - hoursAgo * HOUR).toISOString(),
-    },
-  });
-
-  it('stands working threads newest started first, whichever spoke last', () => {
-    expect(
-      orderByAttention([
-        entry('old-start-just-spoke', 'working', 0, 9),
-        entry('new-start-quiet-a-while', 'working', 2, 1),
-        entry('middle-start', 'working', 1, 5),
-      ]).map((item) => item.id),
-    ).toEqual([
-      'new-start-quiet-a-while',
-      'middle-start',
-      'old-start-just-spoke',
-    ]);
-  });
-
-  it('keeps newest activity first in the bands that do not stream, whenever each thread started', () => {
-    expect(
-      orderByAttention([
-        entry('quiet-old-activity-new-start', 'quiet', 5, 6),
-        entry('quiet-new-activity-old-start', 'quiet', 1, 90),
-        entry('blocked-old', 'blocked', 9, 10),
-        entry('blocked-new', 'blocked', 2, 80),
-      ]).map((item) => item.id),
-    ).toEqual([
-      'blocked-new',
-      'blocked-old',
-      'quiet-new-activity-old-start',
-      'quiet-old-activity-new-start',
-    ]);
-  });
-
-  it('orders by attention band, newest activity first within a band', () => {
-    expect(
-      orderByAttention([
-        entry('old-quiet', 'quiet', 5),
-        entry('inactive', 'inactive', 50),
-        entry('new-quiet', 'quiet', 1),
-        entry('working', 'working', 3),
-        entry('blocked', 'blocked', 9),
-        entry('question', 'question', 2),
-      ]).map((item) => item.id),
-    ).toEqual([
-      'blocked',
-      'question',
-      'working',
-      'new-quiet',
-      'old-quiet',
-      'inactive',
-    ]);
-  });
-});
-
 describe('statusTextOf', () => {
   it('says why a blocked or questioned thread stands in its band', () => {
     const card = (over: Parameters<typeof cardOf>[0]) => cardOf(over);
@@ -276,9 +171,9 @@ const boardCard = (project: { id: string; name: string } | null) =>
     note: null,
     activity: null,
     report: null,
-  }) as unknown as Parameters<typeof threadCardViewOf>[0];
+  }) as unknown as Parameters<typeof threadIdentityOf>[0];
 
-describe('threadCardViewOf — a run live in the working column', () => {
+describe('threadIdentityOf — a run live in the working column', () => {
   const live = (over: Parameters<typeof cardOf>[0]) => {
     const base = boardCard(null);
     const small = cardOf({ column: 'working', ...over });
@@ -288,104 +183,84 @@ describe('threadCardViewOf — a run live in the working column', () => {
       column: small.column,
     };
   };
-  const viewOf = (over: Parameters<typeof cardOf>[0]) =>
-    threadCardViewOf(live(over), null, [], new Map(), NOW);
+  const statusOfCard = (over: Parameters<typeof cardOf>[0]) =>
+    threadIdentityOf(live(over), null, [], new Map(), NOW).status;
 
   it('reads a run that waits for the user to continue it as waiting on the user, on its card and in Threads working, never as working', () => {
     const card = live({ status: 'running' });
     const [held] = markHeldRuns([card], new Set([card.run.id]));
     const [other] = markHeldRuns([card], new Set(['another-run']));
-    const view = threadCardViewOf(held!, null, [], new Map(), NOW);
 
-    expect(view).toMatchObject({
-      status: 'waiting',
-      statusText: 'Waiting for you to continue it',
+    expect(
+      threadIdentityOf(held!, null, [], new Map(), NOW).status,
+    ).toMatchObject({
+      text: 'Waiting for you to continue it',
       attention: 'question',
       glyph: 'needs-input',
     });
-    expect(workingPanelStatusOf(held!, view)).toBe('waiting');
-    expect(threadCardViewOf(other!, null, [], new Map(), NOW).attention).toBe(
-      'working',
-    );
+    expect(attentionOf(held!, NOW)).toBe('question');
+    expect(attentionOf(other!, NOW)).toBe('working');
   });
 
   it('reads a finished run with only monitors out as on a monitor, counted under Working', () => {
-    const view = viewOf({ monitorsOpen: 1 });
-    expect(view).toMatchObject({
-      status: 'monitoring',
-      statusText: 'On a monitor',
+    expect(statusOfCard({ monitorsOpen: 1 })).toMatchObject({
+      text: 'On a monitor',
       attention: 'working',
       glyph: 'monitoring',
     });
-    expect(isWorkingThread(view)).toBe(true);
-    expect(viewOf({ monitorsOpen: 2 }).statusText).toBe('On 2 monitors');
+    expect(statusOfCard({ monitorsOpen: 2 })?.text).toBe('On 2 monitors');
   });
 });
 
-describe('threadCardViewOf — a flag standing', () => {
+describe('threadIdentityOf — a flag standing', () => {
   const FLAG = {
     message: 'Try the search page',
     seq: 9,
     at: new Date(NOW - HOUR).toISOString(),
     memberId: null,
+    action: null,
   };
   const flagged = (
-    column: Parameters<typeof threadCardViewOf>[0]['column'],
-    over: Partial<Parameters<typeof threadCardViewOf>[0]['run']> = {},
+    column: Parameters<typeof threadIdentityOf>[0]['column'],
+    over: Partial<Parameters<typeof threadIdentityOf>[0]['run']> = {},
   ) => {
     const base = boardCard(null);
     return { ...base, run: { ...base.run, flag: FLAG, ...over }, column };
   };
+  const statusOf = (card: Parameters<typeof threadIdentityOf>[0]) =>
+    threadIdentityOf(card, null, [], new Map(), NOW).status;
 
   it('draws the flag beside the monitor timer of a thread that waits on its monitor', () => {
-    expect(
-      threadCardViewOf(
-        flagged('working', { monitorsOpen: 1 }),
-        null,
-        [],
-        new Map(),
-        NOW,
-      ),
-    ).toMatchObject({
-      status: 'monitoring',
+    expect(statusOf(flagged('working', { monitorsOpen: 1 }))).toMatchObject({
       glyph: 'monitoring',
-      statusText: 'On a monitor',
+      text: 'On a monitor',
       flag: 'beside',
     });
   });
 
   it('draws the flag alone, as needing a decision, once nothing is left running', () => {
-    expect(
-      threadCardViewOf(flagged('done'), null, [], new Map(), NOW),
-    ).toMatchObject({
-      status: 'done',
-      statusText: 'Needs your decision',
+    expect(statusOf(flagged('done'))).toMatchObject({
+      text: 'Needs your decision',
       flag: 'alone',
     });
   });
 
   it('draws no flag once it is lowered', () => {
-    expect(
-      threadCardViewOf(
-        flagged('done', { flag: null }),
-        null,
-        [],
-        new Map(),
-        NOW,
-      ),
-    ).toMatchObject({ status: 'done', flag: null });
+    expect(statusOf(flagged('done', { flag: null }))).toMatchObject({
+      flag: null,
+    });
   });
 });
 
-describe('threadCardViewOf — project colour', () => {
-  it('carries no colour for a thread with no project, or one the graph has not coloured', () => {
+describe('threadIdentityOf — project colour', () => {
+  it('carries no colour for a thread with no project, or one with no colour of its own', () => {
     const colors = new Map([['p-web', 'orange' as const]]);
     expect(
-      threadCardViewOf(boardCard(null), null, [], new Map(), NOW, colors)
+      threadIdentityOf(boardCard(null), null, [], new Map(), NOW, colors)
         .projectColor,
     ).toBeNull();
     expect(
-      threadCardViewOf(
+      threadIdentityOf(
         boardCard({ id: 'p-api', name: 'Api' }),
         null,
         [],
@@ -427,12 +302,12 @@ describe('threadIdentitiesOf', () => {
       note: null,
       activity: null,
       report: null,
-    }) as unknown as Parameters<typeof threadCardViewOf>[0];
+    }) as unknown as Parameters<typeof threadIdentityOf>[0];
 
   it('counts the goals proven as the thread’s own header does, and nothing where none has a check', () => {
     const proofOf = (goals: readonly RunGoal[]) => {
       const card = boardCard('goals', {});
-      return threadCardViewOf(
+      return threadIdentityOf(
         { ...card, run: { ...card.run, goals: [...goals] } },
         null,
         [],
@@ -464,10 +339,10 @@ describe('threadIdentitiesOf', () => {
           },
         ],
       },
-    } as unknown as Parameters<typeof threadCardViewOf>[0];
+    } as unknown as Parameters<typeof threadIdentityOf>[0];
 
     expect(
-      threadCardViewOf(withPr, null, [], new Map(), NOW).pullRequest,
+      threadIdentityOf(withPr, null, [], new Map(), NOW).pullRequest,
     ).toEqual({
       number: 9,
       state: null,
@@ -475,7 +350,7 @@ describe('threadIdentitiesOf', () => {
     });
   });
 
-  it('heads each board thread with what its node on the graph shows: status, labels, pull request and face', () => {
+  it('heads each board thread with its status, labels, pull request and face', () => {
     const cards = [
       boardCard('run-web', {
         project: { id: 'p-web', name: 'Web' },
@@ -520,24 +395,16 @@ describe('threadIdentitiesOf', () => {
     );
 
     for (const card of cards) {
-      const view = threadCardViewOf(
-        card,
-        card.run.id === 'run-web' ? pr : null,
-        [claude],
-        teams,
-        NOW,
-        canvasColors,
+      expect(identities.get(card.run.id)).toEqual(
+        threadIdentityOf(
+          card,
+          card.run.id === 'run-web' ? pr : null,
+          [claude],
+          teams,
+          NOW,
+          canvasColors,
+        ),
       );
-      expect(identities.get(card.run.id)).toMatchObject({
-        title: view.title,
-        status: { attention: view.attention, text: view.statusText },
-        pullRequest: view.pullRequest,
-        boardCard: view.boardCard,
-        project: view.project,
-        projectColor: view.projectColor,
-        agentLabel: view.agentLabel,
-        isTeam: view.isTeam,
-      });
     }
     expect(identities.get('run-web')?.pullRequest).toEqual({
       number: 12,
@@ -558,7 +425,7 @@ describe('threadIdentitiesOf', () => {
     expect(identities.size).toBe(cards.length);
   });
 
-  it('heads the manager as its node does — Manager, its mast, its state and agent, no project', () => {
+  it('heads the manager as Manager, with its mast, its state and agent, and no project', () => {
     const codex = {
       agent: 'codex',
       shortName: 'codex-short',
@@ -591,7 +458,7 @@ describe('threadIdentitiesOf', () => {
     expect(identities.get('run-web')?.title).toBe('Thread run-web');
   });
 
-  it('heads a manager that waits by what it waits on, as its node does, never as Idle', () => {
+  it('heads a manager that waits by what it waits on, never as Idle', () => {
     const manager: NonNullable<Parameters<typeof threadIdentitiesOf>[1]> = {
       ...boardCard('run-manager', {}).run,
       status: 'completed',

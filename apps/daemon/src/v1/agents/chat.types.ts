@@ -12686,6 +12686,18 @@ export const HOST_START_THREAD_TOOL = 'start_thread';
 export const HOST_ARCHIVE_THREADS_TOOL = 'archive_threads';
 export const HOST_RESTORE_THREADS_TOOL = 'restore_threads';
 export const HOST_READ_COMMAND_CENTER_TOOL = 'read_command_center';
+export const HOST_ADD_TODO_TOOL = 'add_todo';
+export const HOST_CLOSE_TODO_TOOL = 'close_todo';
+
+export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
+export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
+export const USER_ITEM_TEXT_MAX_CHARS = 500;
+export const UserItemTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(USER_ITEM_TEXT_MAX_CHARS);
+export const UserItemPrUrlSchema = z.url({ protocol: /^https?$/ });
 
 /**
  * The `approval_request` row's `toolName` for a managed thread's open question
@@ -12899,6 +12911,62 @@ export type StartThreadAnswer =
       failure?: HostToolFailure;
     };
 
+/** `add_todo`'s arguments. */
+export const AddTodoSchema = z.object({
+  text: UserItemTextSchema.describe(
+    `One line saying what the user has to do, up to ${USER_ITEM_TEXT_MAX_CHARS} characters.`,
+  ),
+  action: z
+    .enum(USER_ITEM_ACTIONS)
+    .nullish()
+    .describe(
+      'check when the user is to look at or try something, merge when to merge a pull request; left out otherwise.',
+    ),
+  thread: z
+    .string()
+    .min(1)
+    .nullish()
+    .describe(
+      'The managed thread it is about: its roster handle (t3), id, or exact title.',
+    ),
+  pr_url: UserItemPrUrlSchema.nullish().describe(
+    'The pull request it is about, as a full URL.',
+  ),
+});
+export type AddTodoInput = z.infer<typeof AddTodoSchema>;
+
+export type AddTodoAnswer =
+  | { status: 'added' | 'exists'; id: string; text: string }
+  | { status: 'closed_by_user'; id: string; text: string; doneAt: string }
+  | {
+      status: 'unresolved';
+      code: TellThreadsUnresolvedCode;
+      candidates: { handle: string; title: string }[];
+    };
+
+/** `close_todo`'s arguments. */
+export const CloseTodoSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .describe("The item's id, as add_todo or read_command_center gave it."),
+});
+export type CloseTodoInput = z.infer<typeof CloseTodoSchema>;
+
+export type CloseTodoAnswer =
+  | { status: 'closed' | 'already_closed'; id: string; text: string }
+  | { status: 'not_yours' | 'not_found'; id: string };
+
+/** One open item the manager added, as `read_command_center` answers it. */
+export interface CommandCenterTodo {
+  id: string;
+  text: string;
+  action: UserItemAction | null;
+  /** The roster handle of its thread, else that thread's run id, or null. */
+  thread: string | null;
+  prUrl: string | null;
+}
+
 /** `read_command_center` takes no arguments. */
 export const ReadCommandCenterSchema = z.object({});
 export type ReadCommandCenterInput = z.infer<typeof ReadCommandCenterSchema>;
@@ -12930,6 +12998,8 @@ export interface ReadCommandCenterAnswer {
   threads: CommandCenterGraphThread[];
   /** Start cards you raised that still wait on the user. */
   pendingStarts: number;
+  /** The items you added to the user's list that are still open. */
+  todos: CommandCenterTodo[];
 }
 
 /**
@@ -12956,6 +13026,11 @@ export interface CommandCenterOps {
     input: RestoreThreadsInput,
   ): Promise<RestoreThreadsAnswer>;
   read(managerRunId: string): Promise<ReadCommandCenterAnswer>;
+  addTodo(managerRunId: string, input: AddTodoInput): Promise<AddTodoAnswer>;
+  closeTodo(
+    managerRunId: string,
+    input: CloseTodoInput,
+  ): Promise<CloseTodoAnswer>;
   /** The roster thread a name (handle, id or exact title) names. */
   resolveThread(
     managerRunId: string,

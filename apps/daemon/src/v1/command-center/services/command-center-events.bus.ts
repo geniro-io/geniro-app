@@ -19,6 +19,7 @@ export const CHANGED_DEBOUNCE_MS = 500;
 export class CommandCenterEventBus implements OnModuleDestroy {
   private readonly changes = new Subject<CommandCenterChangedEvent>();
   private readonly contacts = new Subject<CommandCenterContactEvent>();
+  private readonly itemChanges = new Subject<void>();
   private readonly pending = new Map<
     CommandCenterChangedEvent['reason'],
     Set<string>
@@ -42,6 +43,15 @@ export class CommandCenterEventBus implements OnModuleDestroy {
 
   publishContact(event: CommandCenterContactEvent): void {
     this.contacts.next(event);
+  }
+
+  /** The user's list changed: subscribers read it again. */
+  publishItemsChanged(): void {
+    this.itemChanges.next();
+  }
+
+  allItemChanges(): Observable<void> {
+    return this.itemChanges.asObservable();
   }
 
   allChanges(): Observable<CommandCenterChangedEvent> {

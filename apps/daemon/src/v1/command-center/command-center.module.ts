@@ -8,12 +8,14 @@ import { ProjectsModule } from '../projects/projects.module';
 import { SharesModule } from '../shares/shares.module';
 import { TasksModule } from '../tasks/tasks.module';
 import { TeamsModule } from '../teams/teams.module';
+import { AttentionItemsController } from './controllers/attention-items.controller';
 import { CommandCenterController } from './controllers/command-center.controller';
 import { CommandCenterDoneDismissalDao } from './dao/command-center-done-dismissal.dao';
 import { CommandCenterNoticeDao } from './dao/command-center-notice.dao';
 import { CommandCenterRosterDao } from './dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from './dao/command-center-thread-start.dao';
 import { CommandCenterTimelineDao } from './dao/command-center-timeline.dao';
+import { UserItemDao } from './dao/user-item.dao';
 import { CommandCenterService } from './services/command-center.service';
 import { CommandCenterChatService } from './services/command-center-chat.service';
 import { CommandCenterEventBus } from './services/command-center-events.bus';
@@ -26,6 +28,7 @@ import { CommandCenterStartsService } from './services/command-center-starts.ser
 import { CommandCenterTimelineService } from './services/command-center-timeline.service';
 import { CommandCenterWaitingService } from './services/command-center-waiting.service';
 import { ManagerAnnouncementsService } from './services/manager-announcements.service';
+import { UserItemsService } from './services/user-items.service';
 
 /**
  * The command center: one board over every active thread, and the manager
@@ -49,13 +52,14 @@ import { ManagerAnnouncementsService } from './services/manager-announcements.se
     KnowledgeModule,
     SharesModule,
   ],
-  controllers: [CommandCenterController],
+  controllers: [CommandCenterController, AttentionItemsController],
   providers: [
     CommandCenterDoneDismissalDao,
     CommandCenterNoticeDao,
     CommandCenterRosterDao,
     CommandCenterThreadStartDao,
     CommandCenterTimelineDao,
+    UserItemDao,
     CommandCenterEventBus,
     CommandCenterService,
     CommandCenterChatService,
@@ -68,6 +72,7 @@ import { ManagerAnnouncementsService } from './services/manager-announcements.se
     CommandCenterNoticesService,
     ManagerAnnouncementsService,
     CommandCenterSlotHolds,
+    UserItemsService,
   ],
   exports: [CommandCenterEventBus],
 })

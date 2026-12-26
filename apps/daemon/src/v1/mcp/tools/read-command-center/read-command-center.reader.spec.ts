@@ -46,6 +46,7 @@ const GRAPH: ReadCommandCenterAnswer = {
     },
   ],
   pendingStarts: 0,
+  todos: [],
 };
 
 function ops(
@@ -59,6 +60,8 @@ function ops(
     archive: () => Promise.reject(new Error('unused')),
     restore: () => Promise.reject(new Error('unused')),
     read: () => Promise.resolve(GRAPH),
+    addTodo: () => Promise.reject(new Error('unused')),
+    closeTodo: () => Promise.reject(new Error('unused')),
     resolveThread: () => Promise.reject(new Error('unused')),
     ...overrides,
   });

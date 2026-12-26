@@ -52,6 +52,8 @@ function ops(
     archive: () => Promise.reject(new Error('unused')),
     restore: () => Promise.resolve(RESTORED),
     read: () => Promise.reject(new Error('unused')),
+    addTodo: () => Promise.reject(new Error('unused')),
+    closeTodo: () => Promise.reject(new Error('unused')),
     resolveThread: () => Promise.reject(new Error('unused')),
     ...overrides,
   });

@@ -21,12 +21,14 @@ import type { ThreadDeliveryService } from '../../teams/services/thread-delivery
 import { commandCenterDb } from '../__tests__/command-center-db';
 import { REPLY_CREDIT_MS } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
+import { UserItemDao } from '../dao/user-item.dao';
 import { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import type { CommandCenterService } from './command-center.service';
 import type { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
 import { CommandCenterOpsService } from './command-center-ops.service';
 import type { CommandCenterStartsService } from './command-center-starts.service';
+import { UserItemsService } from './user-items.service';
 
 const MANAGER = 'manager-1';
 
@@ -46,6 +48,7 @@ describe('CommandCenterOpsService', () => {
   let chats: { archive: Mock; unarchive: Mock };
   let board: { board: ReturnType<typeof vi.fn> };
   let service: CommandCenterOpsService;
+  let userItems: UserItemsService;
 
   const threads = [
     { handle: 't1', runId: 'thread-1', title: 'Billing cache' },
@@ -85,7 +88,10 @@ describe('CommandCenterOpsService', () => {
       ),
     };
     publishChanged = vi.fn();
-    events = { publishChanged } as unknown as CommandCenterEventBus;
+    events = {
+      publishChanged,
+      publishItemsChanged: vi.fn(),
+    } as unknown as CommandCenterEventBus;
     roster = { rosterThreads: vi.fn() };
     rosterOf(threads);
     chats = {
@@ -108,6 +114,7 @@ describe('CommandCenterOpsService', () => {
       ),
     };
     broker = new CommandCenterOpsBroker();
+    userItems = new UserItemsService(db.em, new UserItemDao(db.em), events);
     service = new CommandCenterOpsService(
       db.em,
       new RunDao(db.em),
@@ -119,6 +126,7 @@ describe('CommandCenterOpsService', () => {
       events,
       chats as unknown as ChatService,
       board as unknown as CommandCenterService,
+      userItems,
     );
     service.onModuleInit();
   });
@@ -1185,6 +1193,101 @@ describe('CommandCenterOpsService', () => {
         service.restore('chat-1', { threads: ['t3'] }),
       ).rejects.toThrow('only the command center manager may call this tool');
       expect(chats.unarchive).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('add_todo and close_todo', () => {
+    it('adds the item about the thread a handle names, and answers its id', async () => {
+      const answer = await service.addTodo(MANAGER, {
+        text: 'Try the new login',
+        action: 'check',
+        thread: 't1',
+        pr_url: 'https://github.com/acme/web/pull/7',
+      });
+
+      expect(await userItems.list()).toEqual([
+        expect.objectContaining({
+          text: 'Try the new login',
+          action: 'check',
+          runId: 'thread-1',
+          prUrl: 'https://github.com/acme/web/pull/7',
+          createdBy: 'manager',
+        }),
+      ]);
+      expect(answer).toEqual({
+        status: 'added',
+        id: (await userItems.list())[0]!.id,
+        text: 'Try the new login',
+      });
+    });
+
+    it('adds nothing for a thread it cannot name, listing the candidates', async () => {
+      const answer = await service.addTodo(MANAGER, {
+        text: 'Call the bank',
+        thread: 'nowhere',
+      });
+
+      expect(answer).toEqual({
+        status: 'unresolved',
+        code: 'THREAD_NOT_FOUND',
+        candidates: [],
+      });
+      expect(await userItems.list()).toEqual([]);
+    });
+
+    it('closes what a manager added and leaves the user’s own item open', async () => {
+      const added = await service.addTodo(MANAGER, { text: 'Call the bank' });
+      const own = await userItems.create({ text: 'Buy milk' });
+
+      await expect(service.closeTodo(MANAGER, { id: own.id })).resolves.toEqual(
+        { status: 'not_yours', id: own.id },
+      );
+      await expect(
+        service.closeTodo(MANAGER, {
+          id: (added as { id: string }).id,
+        }),
+      ).resolves.toMatchObject({ status: 'closed' });
+      expect((await userItems.list()).map((item) => item.text)).toEqual([
+        'Buy milk',
+      ]);
+    });
+
+    it('refuses both calls from a run that is not the manager, writing nothing', async () => {
+      const own = await userItems.create({ text: 'Buy milk' });
+
+      await expect(
+        service.addTodo('chat-1', { text: 'Sneak in' }),
+      ).rejects.toThrow('only the command center manager may call this tool');
+      await expect(service.closeTodo('chat-1', { id: own.id })).rejects.toThrow(
+        'only the command center manager may call this tool',
+      );
+      expect((await userItems.list()).map((item) => item.text)).toEqual([
+        'Buy milk',
+      ]);
+    });
+
+    it('shows the manager its own open items with their ids and thread handles when it reads the board', async () => {
+      await db.seedRoster(MANAGER, 'thread-1', 't1');
+      const added = await service.addTodo(MANAGER, {
+        text: 'Merge the billing fix',
+        action: 'merge',
+        thread: 't1',
+      });
+      await userItems.create({ text: 'Buy milk' });
+
+      const answer = await broker.read(MANAGER);
+
+      expect(answer).toMatchObject({
+        todos: [
+          {
+            id: (added as { id: string }).id,
+            text: 'Merge the billing fix',
+            action: 'merge',
+            thread: 't1',
+            prUrl: null,
+          },
+        ],
+      });
     });
   });
 

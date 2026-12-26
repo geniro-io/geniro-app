@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  HOST_ADD_TODO_TOOL,
   HOST_ARCHIVE_THREADS_TOOL,
+  HOST_CLOSE_TODO_TOOL,
   HOST_TELL_THREADS_TOOL,
 } from '../../agents/chat.types';
 import { composeManagerBrief, type RosterBriefLine } from './manager-brief';
@@ -53,6 +55,13 @@ describe('composeManagerBrief', () => {
     expect(composeManagerBrief(ROSTER)).toContain(
       `\`${HOST_TELL_THREADS_TOOL}\``,
     );
+  });
+
+  it('names the tools of the user’s own list by their wire names', () => {
+    const brief = composeManagerBrief(ROSTER);
+
+    expect(brief).toContain(`\`${HOST_ADD_TODO_TOOL}\``);
+    expect(brief).toContain(`\`${HOST_CLOSE_TODO_TOOL}\``);
   });
 
   it('tells the manager to archive only on the user ask, by the tool wire name', () => {

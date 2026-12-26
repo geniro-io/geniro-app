@@ -6,6 +6,9 @@ import {
   RunProjectRefSchema,
   RunWireSchema,
   SETTINGS_NOTICE_KINDS,
+  USER_ITEM_ACTIONS,
+  UserItemPrUrlSchema,
+  UserItemTextSchema,
 } from '../agents/chat.types';
 import { TaskStatusSchema } from '../tasks/tasks.types';
 import { chatChipsSchema } from '../teams/teams.types';
@@ -17,6 +20,9 @@ export const CONTACT_LOOKBACK_MS = 24 * HOUR_MS;
 
 /** How long a reply credit lasts after the manager's message. */
 export const REPLY_CREDIT_MS = 2 * HOUR_MS;
+
+/** How long an item the user ticked off stays off: the manager may not add its words again. */
+export const USER_DONE_HOLDS_MS = 24 * HOUR_MS;
 
 /** The status table's caps: the lines a manager turn reads, and their width. */
 export const STATUS_SUFFIX_MAX_LINES = 40;
@@ -433,6 +439,64 @@ export type SettingsNoticeReadings = z.infer<
 /** Why the roster holds a thread. */
 export const RosterReasonSchema = z.enum(['auto', 'manager', 'user']);
 export type RosterReason = z.infer<typeof RosterReasonSchema>;
+
+export const UserItemActionSchema = z
+  .enum(USER_ITEM_ACTIONS)
+  .meta({ id: 'UserItemAction' });
+
+export const UserItemAuthorSchema = z
+  .enum(['user', 'manager'])
+  .meta({ id: 'UserItemAuthor' });
+export type UserItemAuthor = z.infer<typeof UserItemAuthorSchema>;
+
+export const UserItemSchema = z
+  .object({
+    id: z.string(),
+    text: z.string(),
+    action: UserItemActionSchema.nullable(),
+    runId: z
+      .string()
+      .nullable()
+      .describe('The thread it is about, which may be deleted since, or null'),
+    projectId: z.string().nullable(),
+    prUrl: z.string().nullable(),
+    createdBy: UserItemAuthorSchema,
+    createdAt: z.string(),
+    doneAt: z
+      .string()
+      .nullable()
+      .describe('When it was ticked off; null while it is open'),
+  })
+  .meta({ id: 'UserItem' });
+export type UserItemWire = z.infer<typeof UserItemSchema>;
+
+// No `.meta({ id })` — a RESPONSE DTO ROOT.
+export const UserItemsSchema = z.object({
+  items: z.array(UserItemSchema).describe('The open items, oldest first'),
+});
+export type UserItems = z.infer<typeof UserItemsSchema>;
+
+export const CreateUserItemSchema = z
+  .object({
+    text: UserItemTextSchema,
+    action: UserItemActionSchema.nullish(),
+    runId: z.string().min(1).nullish(),
+    projectId: z.string().min(1).nullish(),
+    prUrl: UserItemPrUrlSchema.nullish(),
+  })
+  .meta({ id: 'CreateUserItem' });
+export type CreateUserItem = z.infer<typeof CreateUserItemSchema>;
+
+export const UpdateUserItemSchema = z
+  .object({
+    text: UserItemTextSchema.optional(),
+    done: z
+      .boolean()
+      .optional()
+      .describe('True ticks it off; false opens it again'),
+  })
+  .meta({ id: 'UpdateUserItem' });
+export type UpdateUserItem = z.infer<typeof UpdateUserItemSchema>;
 
 /**
  * TWIN PARSER: `parseCommandCenterChanged` in

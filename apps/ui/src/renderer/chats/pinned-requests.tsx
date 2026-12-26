@@ -16,6 +16,7 @@ import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_ROW_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
+import { GOAL_CHANGE_CARD, GOAL_CHECK_CARD } from './geniro-tool';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
 import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
@@ -220,9 +221,29 @@ function shortLine(text: string): string {
     : line;
 }
 
-function toolNameOf(item: { payload?: unknown }): string {
+const GOAL_CARD_WORDS: Readonly<Record<string, { tab: string; asks: string }>> =
+  {
+    [GOAL_CHECK_CARD]: { tab: 'Goal check', asks: 'asks to check a goal' },
+    [GOAL_CHANGE_CARD]: { tab: 'Goal change', asks: 'asks to change a goal' },
+  };
+
+function askedToolOf(item: { payload?: unknown }): string | null {
   const name = (askedOf(item) as { toolName?: unknown } | null)?.toolName;
-  return typeof name === 'string' && name !== '' ? name : 'Approval';
+  return typeof name === 'string' && name !== '' ? name : null;
+}
+
+function toolNameOf(item: { payload?: unknown }): string {
+  const name = askedToolOf(item);
+  return name === null ? 'Approval' : (GOAL_CARD_WORDS[name]?.tab ?? name);
+}
+
+/** What a card asking no question is after, in the tab's tooltip. */
+function toolAsksOf(item: { payload?: unknown }): string {
+  const name = askedToolOf(item);
+  return (
+    (name === null ? undefined : GOAL_CARD_WORDS[name]?.asks) ??
+    `asks to run ${toolNameOf(item)}`
+  );
 }
 
 const CARD_TAB_NAME = {
@@ -283,9 +304,7 @@ export function dockTabsOf<T extends DockCard>(
       label,
       title: [
         asker ?? 'Agent',
-        questions.length === 0
-          ? `asks to run ${toolNameOf(request)}`
-          : `asks: ${asked}`,
+        questions.length === 0 ? toolAsksOf(request) : `asks: ${asked}`,
       ].join(' '),
     };
   });
@@ -340,11 +359,16 @@ export function PinnedRequests<T extends DockCard>({
   requests,
   renderCard,
   askerOf,
+  reveal = null,
+  onRevealed,
 }: {
   requests: readonly T[];
   renderCard: (request: T) => React.JSX.Element;
   /** Who raised a request (a team member, else the chat's agent), named on its tab. */
   askerOf: (request: T) => string | null;
+  /** A card to bring on screen and focus, asked for from elsewhere in the chat. */
+  reveal?: string | null;
+  onRevealed?: () => void;
 }): React.JSX.Element {
   const waiting = requests.filter(waits);
   const nothingWaits = waiting.length === 0;
@@ -377,6 +401,28 @@ export function PinnedRequests<T extends DockCard>({
   }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
   const idPrefix = useId();
   const dockRef = useRef<HTMLDivElement>(null);
+  const revealed =
+    reveal !== null && requests.some((card) => card.id === reveal)
+      ? reveal
+      : null;
+  useEffect(() => {
+    if (revealed === null) {
+      return;
+    }
+    if (folded) {
+      setFolded(false);
+    } else if (shownId !== revealed) {
+      show(revealed);
+    } else {
+      const card = [
+        ...(dockRef.current?.querySelectorAll<HTMLElement>(
+          '[data-dock-card]',
+        ) ?? []),
+      ].find((element) => element.dataset.dockCard === revealed);
+      card?.focus();
+      onRevealed?.();
+    }
+  }, [revealed, folded, shownId, show, setFolded, onRevealed]);
   useDraftRoom(dockRef, `${folded}:${shownId}:${requests.length}`);
   const keepFocus = useFocusAfterCardLeaves(
     dockRef,
@@ -472,13 +518,14 @@ export function PinnedRequests<T extends DockCard>({
                 <div
                   key={request.id}
                   data-dock-card={request.id}
+                  tabIndex={-1}
                   hidden={request.id !== shownId}
                   role={tabbed ? 'tabpanel' : undefined}
                   id={tabbed ? tabPanelId(idPrefix, request.id) : undefined}
                   aria-labelledby={
                     tabbed ? tabId(idPrefix, request.id) : undefined
                   }
-                  className="rounded-card shadow-[0_0_0_1px_var(--border)]">
+                  className="rounded-card shadow-[0_0_0_1px_var(--border)] focus-outline">
                   {renderCard(request)}
                 </div>
               ))}

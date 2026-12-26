@@ -14,6 +14,48 @@ import {
 import { readThreadMessageRow } from './thread-message-payload';
 import { payloadString } from './transcript-payload';
 
+const GOAL_EVENT_KINDS = [
+  'check_passed',
+  'check_failed',
+  'out_of_date',
+  'goal_changed',
+  'goal_dropped',
+  'goal_removed',
+  'goal_reopened',
+  'success_refused',
+] as const;
+
+export interface GoalEventView {
+  readonly kind: (typeof GOAL_EVENT_KINDS)[number];
+  readonly title: string;
+  readonly detail: string | null;
+}
+
+/**
+ * What happened to a run's goals, from a `system` row's `goalEvent`.
+ *
+ * TWIN PARSER: `GoalEventRow` in `apps/daemon/src/v1/agents/chat.types.ts`.
+ */
+export function readGoalEvent(payload: unknown): GoalEventView | null {
+  if (payload === null || typeof payload !== 'object') {
+    return null;
+  }
+  const event = (payload as { goalEvent?: unknown }).goalEvent;
+  if (event === null || typeof event !== 'object') {
+    return null;
+  }
+  const bag = event as Record<string, unknown>;
+  const kind = GOAL_EVENT_KINDS.find((known) => known === bag.kind);
+  if (kind === undefined || typeof bag.title !== 'string' || bag.title === '') {
+    return null;
+  }
+  return {
+    kind,
+    title: bag.title,
+    detail: typeof bag.detail === 'string' ? bag.detail : null,
+  };
+}
+
 type SettingsNoticeOf = NonNullable<ReturnType<typeof readSettingsNoticeRow>>;
 type ThreadRowOf = NonNullable<ReturnType<typeof readThreadMessageRow>>;
 type AgentCallEventsOf = NonNullable<ReturnType<typeof readAgentCallEvents>>;
@@ -38,6 +80,7 @@ export type SystemRowView =
   | { readonly kind: 'thread'; readonly row: ThreadRowOf }
   | { readonly kind: 'agent-call'; readonly events: AgentCallEventsOf }
   | { readonly kind: 'monitor'; readonly notice: MonitorNoticeOf }
+  | { readonly kind: 'goal-event'; readonly event: GoalEventView }
   | {
       readonly kind: 'compaction';
       readonly message: string;
@@ -70,7 +113,8 @@ export function isPlainNoteRow(item: {
     kind === 'cli-note' ||
     kind === 'info-note' ||
     kind === 'system-line' ||
-    kind === 'late-result'
+    kind === 'late-result' ||
+    kind === 'goal-event'
   );
 }
 
@@ -101,6 +145,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const notice = readMonitorNotice(payload);
   if (notice !== null) {
     return { kind: 'monitor', notice };
+  }
+  const goalEvent = readGoalEvent(payload);
+  if (goalEvent !== null) {
+    return { kind: 'goal-event', event: goalEvent };
   }
   const facts = compactionFacts(payload);
   if (facts !== null) {

@@ -38,8 +38,10 @@ import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.ca
 import { ThreadAnswerService } from '../../v1/agents/services/thread-answer.service';
 import { foldActions } from '../../v1/agents/utils/action-fold';
 import { checkArtifactMarkup } from '../../v1/agents/utils/artifact-markup-check';
+import { unprovenGoals } from '../../v1/agents/utils/goal-check-rules';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
+import { readRunGoals } from '../../v1/agents/utils/run-goals';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
@@ -150,6 +152,7 @@ describe('standScenariosFrom', () => {
       'command-center',
       'inbox-cards',
       'rich-thread',
+      'goal-checks',
       'relay-thread',
       'unsent-answers',
       'crowded-threads',
@@ -1262,6 +1265,57 @@ describe('StandScenariosSeeder', () => {
         ['tool_call', 'reviewer'],
         ['approval_request', 'reviewer'],
       ]);
+    });
+  });
+
+  describe('goal-checks', () => {
+    it('writes goals the daemon’s own rules read as it shows them, over a repository whose code is the one checked', async () => {
+      await seed(['goal-checks']);
+      const goalsOf = async (id: string) => {
+        const run = await db.em.fork().findOneOrFail(Run, `${PREFIX}${id}`);
+        return { run, goals: readRunGoals(run.goals) };
+      };
+      const failed = await goalsOf('goals-one-failed');
+      expect(failed.goals).toHaveLength(4);
+      expect(unprovenGoals(failed.goals).map((goal) => goal.id)).toEqual([
+        'g2',
+      ]);
+      expect(
+        execFileSync('git', ['status', '--porcelain'], {
+          cwd: failed.run.cwd ?? '',
+          encoding: 'utf8',
+        }),
+      ).toBe('');
+
+      const { goals } = await goalsOf('goals-states');
+      expect(
+        new Set(
+          goals.flatMap(({ check }) =>
+            check === undefined ? [] : [check.lastAttempt ?? check.result],
+          ),
+        ),
+      ).toEqual(
+        new Set([
+          'none',
+          'passed',
+          'failed',
+          'timed_out',
+          'stopped',
+          'interrupted',
+          'moved',
+          'could_not_start',
+        ]),
+      );
+
+      const asks = await itemsOf(`${PREFIX}goals-asks`);
+      expect(
+        asks
+          .filter((row) => row.kind === 'approval_request')
+          .map(
+            (row) => (JSON.parse(row.payload) as { toolName: string }).toolName,
+          )
+          .sort(),
+      ).toEqual(['goal_change', 'goal_change', 'goal_change', 'goal_check']);
     });
   });
 

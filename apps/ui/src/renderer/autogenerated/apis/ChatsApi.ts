@@ -62,6 +62,8 @@ import type {
   ReviewSendDto,
   RunArtifactsDto,
   RunDto,
+  RunGoalCheckOutputDto,
+  RunGoalCheckRunDto,
   RunGoalsDto,
   RunNotesDto,
   RunOutcomesDto,
@@ -303,6 +305,11 @@ export interface ChatsApiReadRunArtifactsRequest {
     runId: string;
 }
 
+export interface ChatsApiReadRunGoalCheckOutputRequest {
+    runId: string;
+    goalId: string;
+}
+
 export interface ChatsApiReadRunNamedPathsRequest {
     runId: string;
     namedPathsDto: NamedPathsDto;
@@ -370,6 +377,12 @@ export interface ChatsApiReorderPinnedRunsRequest {
 export interface ChatsApiRetryChatRequest {
     runId: string;
     retryChatDto: RetryChatDto;
+}
+
+export interface ChatsApiRunGoalCheckRequest {
+    runId: string;
+    goalId: string;
+    runGoalCheckRunDto: RunGoalCheckRunDto;
 }
 
 export interface ChatsApiSaveArtifactAnswersRequest {
@@ -443,6 +456,11 @@ export interface ChatsApiSetRunPinnedRequest {
 export interface ChatsApiStopDetachedProcessesRequest {
     runId: string;
     stopDetachedProcessesDto: StopDetachedProcessesDto;
+}
+
+export interface ChatsApiStopGoalCheckRequest {
+    runId: string;
+    goalId: string;
 }
 
 export interface ChatsApiStopResourceAlertCommandRequest {
@@ -2667,6 +2685,59 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async readRunGoalCheckOutputRaw(requestParameters: ChatsApiReadRunGoalCheckOutputRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunGoalCheckOutputDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readRunGoalCheckOutput().'
+            );
+        }
+
+        if (requestParameters['goalId'] == null) {
+            throw new runtime.RequiredError(
+                'goalId',
+                'Required parameter "goalId" was null or undefined when calling readRunGoalCheckOutput().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/goals/{goalId}/check/output`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"goalId"}}`, encodeURIComponent(String(requestParameters['goalId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readRunGoalCheckOutput(requestParameters: ChatsApiReadRunGoalCheckOutputRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunGoalCheckOutputDto> {
+        const response = await this.readRunGoalCheckOutputRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async readRunNamedPathsRaw(requestParameters: ChatsApiReadRunNamedPathsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<NamedPathsResultDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -3427,6 +3498,69 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async runGoalCheckRaw(requestParameters: ChatsApiRunGoalCheckRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunGoalsDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling runGoalCheck().'
+            );
+        }
+
+        if (requestParameters['goalId'] == null) {
+            throw new runtime.RequiredError(
+                'goalId',
+                'Required parameter "goalId" was null or undefined when calling runGoalCheck().'
+            );
+        }
+
+        if (requestParameters['runGoalCheckRunDto'] == null) {
+            throw new runtime.RequiredError(
+                'runGoalCheckRunDto',
+                'Required parameter "runGoalCheckRunDto" was null or undefined when calling runGoalCheck().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/goals/{goalId}/check/run`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"goalId"}}`, encodeURIComponent(String(requestParameters['goalId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['runGoalCheckRunDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async runGoalCheck(requestParameters: ChatsApiRunGoalCheckRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunGoalsDto> {
+        const response = await this.runGoalCheckRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async saveArtifactAnswersRaw(requestParameters: ChatsApiSaveArtifactAnswersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ArtifactAnswersDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -4173,6 +4307,59 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async stopDetachedProcesses(requestParameters: ChatsApiStopDetachedProcessesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StoppedDetachedProcessesDto> {
         const response = await this.stopDetachedProcessesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async stopGoalCheckRaw(requestParameters: ChatsApiStopGoalCheckRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunGoalsDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling stopGoalCheck().'
+            );
+        }
+
+        if (requestParameters['goalId'] == null) {
+            throw new runtime.RequiredError(
+                'goalId',
+                'Required parameter "goalId" was null or undefined when calling stopGoalCheck().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/goals/{goalId}/check/stop`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"goalId"}}`, encodeURIComponent(String(requestParameters['goalId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async stopGoalCheck(requestParameters: ChatsApiStopGoalCheckRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunGoalsDto> {
+        const response = await this.stopGoalCheckRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

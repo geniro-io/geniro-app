@@ -2030,6 +2030,32 @@ describe('artifact previews', () => {
     expect(reply).toEqual({ id: 'q1', ok: true, text: '', shots: [shot] });
   });
 
+  it('answers which code a folder holds as text the daemon can read', async () => {
+    const { host } = rig();
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'codeStamp', folder: '/nonexistent/folder' }),
+    );
+
+    expect(reply).toEqual({
+      id: 'q1',
+      ok: true,
+      text: '{"stamp":null,"note":"no_repository","touched":[]}',
+    });
+  });
+
+  it('refuses to identify the code of a folder given by a relative path', async () => {
+    const { host } = rig();
+
+    expect(
+      await runBrowserAgentRequest(
+        host,
+        request({ kind: 'codeStamp', folder: '--upload-pack=x' }),
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
   it('refuses a path that is not a preview page', async () => {
     const { host, previewArtifact } = rig();
 

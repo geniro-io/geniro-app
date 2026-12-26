@@ -1,6 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Run } from '../../runs/entity/run.entity';
+import {
+  CHECK_AGENT,
+  CHECK_USER,
+  goalChecksDb,
+} from '../__tests__/goal-checks-db';
 import { goalsDb } from '../__tests__/goals-db';
 import { GOALS_PER_RUN, type GoalsWriteOutcome } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
@@ -361,5 +370,339 @@ describe('GoalsService', () => {
       .select('run_id')
       .execute();
     expect(rows).toEqual([{ run_id: 'run-1' }]);
+  });
+});
+
+describe('an agent changing a goal', () => {
+  let dir: string;
+  let db: Awaited<ReturnType<typeof goalChecksDb>>;
+  const RUN = 'run-1';
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'goal-change-'));
+    db = await goalChecksDb(dir);
+    await db.seedRun(RUN);
+  });
+
+  afterEach(async () => {
+    db.checks.stopRun(RUN);
+    await db.registry.settled(RUN, 5_000);
+    await db.goals.deliverChecks(RUN, new Set());
+    await db.orm.close(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The goals of the protection table, each the run's only one, as `g1`. */
+  const GOALS = {
+    typed: async () => {
+      ok(
+        await db.goals.add(RUN, CHECK_USER, [{ text: 'goal', source: 'user' }]),
+      );
+    },
+    'requested with a check': async () => {
+      ok(
+        await db.goals.add(RUN, CHECK_AGENT, [
+          { text: 'goal', source: 'user', check: db.check('true') },
+        ]),
+      );
+    },
+    'requested with no check': async () => {
+      ok(
+        await db.goals.add(RUN, CHECK_AGENT, [
+          { text: 'goal', source: 'user' },
+        ]),
+      );
+    },
+    'its own': async () => {
+      ok(
+        await db.goals.add(RUN, CHECK_AGENT, [
+          { text: 'goal', source: 'agent', check: db.check('true') },
+        ]),
+      );
+    },
+    'its own after a failure': async () => {
+      ok(
+        await db.goals.add(RUN, CHECK_AGENT, [
+          { text: 'goal', source: 'agent', check: db.check('exit 1') },
+        ]),
+      );
+      await db.checks.complete(RUN, CHECK_AGENT, 'g1', 'done', 60_000);
+      expect((await db.goal(RUN, 'g1')).check?.result).toBe('failed');
+    },
+  };
+  type GoalKind = keyof typeof GOALS;
+  const PROTECTED: readonly GoalKind[] = [
+    'typed',
+    'requested with a check',
+    'its own after a failure',
+  ];
+  const CHANGES = {
+    'new words': () =>
+      db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }),
+    'another command': () =>
+      db.goals.update(RUN, CHECK_AGENT, 'g1', { check: db.check('exit 0') }),
+    'a removal': () => db.goals.remove(RUN, CHECK_AGENT, 'g1', 'too hard'),
+    'a drop': () =>
+      db.goals.close(RUN, CHECK_AGENT, 'g1', 'dropped', 'too hard'),
+  };
+  type ChangeKind = keyof typeof CHANGES;
+  const table = (Object.keys(GOALS) as GoalKind[]).flatMap((goal) =>
+    (Object.keys(CHANGES) as ChangeKind[]).map(
+      (change) => [change, goal, PROTECTED.includes(goal)] as const,
+    ),
+  );
+
+  it.each(table)(
+    '%s of a goal %s waits on the user’s card: %s',
+    async (change, kind, asks) => {
+      await GOALS[kind]();
+      const before = (await db.goals.list(RUN))!;
+
+      const outcome = ok(await CHANGES[change]());
+
+      const after = (await db.goals.list(RUN))!;
+      if (asks) {
+        expect(outcome.asked?.map((goal) => goal.id)).toEqual(['g1']);
+        expect(after).toMatchObject(before);
+        expect(after[0]?.pendingChange).toBeDefined();
+        expect(await db.goals.cards(RUN)).toHaveLength(1);
+      } else {
+        expect(outcome.asked ?? []).toEqual([]);
+        expect(after).not.toEqual(before);
+        expect(await db.goals.cards(RUN)).toEqual([]);
+      }
+    },
+  );
+
+  it.each([
+    ['requested with a check', true],
+    ['its own', false],
+    ['its own after a failure', true],
+  ] as const)(
+    'taking the check off a goal %s, or giving it another limit, waits on the card: %s',
+    async (kind, asks) => {
+      await GOALS[kind]();
+      const { command } = (await db.goal(RUN, 'g1')).check!;
+
+      const longer = ok(
+        await db.goals.update(RUN, CHECK_AGENT, 'g1', {
+          check: db.check(command, { timeoutMinutes: 5 }),
+        }),
+      );
+      expect((longer.asked ?? []).length).toBe(asks ? 1 : 0);
+      if (asks) {
+        const [card] = await db.goals.cards(RUN);
+        await db.goals.answerChangeCard(RUN, card!.requestId, false);
+      }
+      const off = ok(
+        await db.goals.update(RUN, CHECK_AGENT, 'g1', { check: null }),
+      );
+      expect((off.asked ?? []).length).toBe(asks ? 1 : 0);
+      expect((await db.goal(RUN, 'g1')).check === undefined).toBe(!asks);
+    },
+  );
+
+  it.each([
+    ['typed', 'kept'],
+    ['requested with a check', 'kept'],
+    ['requested with no check', 'replaced'],
+    ['its own', 'replaced'],
+    ['its own after a failure', 'kept'],
+  ] as const)('a set without a goal %s leaves it %s', async (kind, fate) => {
+    await GOALS[kind]();
+
+    const set = ok(
+      await db.goals.set(RUN, CHECK_AGENT, [{ text: 'new', source: 'agent' }]),
+    );
+
+    expect(set.goals.map((goal) => goal.text)).toEqual(
+      fate === 'kept' ? ['goal', 'new'] : ['new'],
+    );
+    expect(set.kept?.map((goal) => goal.id)).toEqual(
+      fate === 'kept' ? ['g1'] : [],
+    );
+  });
+
+  it('a set repeated once its check passed keeps the one goal, its permission and its result, out of date too', async () => {
+    const draft = {
+      text: 'goal',
+      source: 'agent',
+      check: db.check('true'),
+    } as const;
+    ok(await db.goals.set(RUN, CHECK_AGENT, [draft]));
+    await db.checks.complete(RUN, CHECK_AGENT, 'g1', 'done', 60_000);
+    const proven = await db.goal(RUN, 'g1');
+    expect(proven.status).toBe('achieved');
+
+    expect(ok(await db.goals.set(RUN, CHECK_AGENT, [draft])).goals).toEqual([
+      proven,
+    ]);
+    db.code.tree = 'tree-2';
+    await db.proofs.refresh(RUN);
+    expect(
+      ok(await db.goals.set(RUN, CHECK_AGENT, [draft])).goals,
+    ).toMatchObject([
+      { id: 'g1', status: 'achieved', check: { proof: 'stale' } },
+    ]);
+
+    const other = { ...draft, check: db.check('exit 0') };
+    expect(
+      ok(await db.goals.set(RUN, CHECK_AGENT, [other])).goals.map(
+        ({ id, status }) => [id, status],
+      ),
+    ).toEqual([
+      ['g1', 'achieved'],
+      ['g2', 'open'],
+    ]);
+  });
+
+  it('a set naming a protected goal with another command asks, and one with the same command keeps its result', async () => {
+    await GOALS['its own after a failure']();
+    const again = ok(
+      await db.goals.set(RUN, CHECK_AGENT, [
+        { text: 'goal', source: 'agent', check: db.check('exit 1') },
+      ]),
+    );
+    expect(again.asked ?? []).toEqual([]);
+    expect(again.goals).toMatchObject([
+      { id: 'g1', check: { result: 'failed' } },
+    ]);
+
+    const other = ok(
+      await db.goals.set(RUN, CHECK_AGENT, [
+        { text: 'goal', source: 'agent', check: db.check('true') },
+      ]),
+    );
+    expect(other.asked?.map((goal) => goal.id)).toEqual(['g1']);
+    expect(other.goals).toMatchObject([
+      { id: 'g1', check: { command: 'exit 1', result: 'failed' } },
+    ]);
+  });
+
+  it('reopening a goal clears no failure: rewording it still asks', async () => {
+    await GOALS['its own after a failure']();
+    ok(await db.goals.close(RUN, CHECK_AGENT, 'g1', 'not_achieved', 'red'));
+    ok(await db.goals.reopen(RUN, CHECK_AGENT, 'g1'));
+    expect((await db.goal(RUN, 'g1')).check?.result).toBe('none');
+
+    const reworded = ok(
+      await db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }),
+    );
+
+    expect(reworded.asked).toHaveLength(1);
+  });
+
+  it('changes nothing on “Keep as is”, and exactly what was shown on “Accept the change”', async () => {
+    await GOALS['its own after a failure']();
+    const before = await db.goal(RUN, 'g1');
+    const ask = () =>
+      db.goals.update(RUN, CHECK_AGENT, 'g1', {
+        text: 'less',
+        check: db.check('exit 0', { approved: false }),
+        reason: 'out of scope',
+      });
+    ok(await ask());
+    let [card] = await db.goals.cards(RUN);
+    expect(card?.input).toMatchObject({
+      goalId: 'g1',
+      why: 'failed',
+      failedExitCode: 1,
+      before: { text: 'goal', check: { command: 'exit 1' } },
+      after: { text: 'less', check: { command: 'exit 0' } },
+      reason: 'out of scope',
+    });
+
+    await db.goals.answerChangeCard(RUN, card!.requestId, false);
+    expect(await db.goal(RUN, 'g1')).toEqual(before);
+
+    ok(await ask());
+    [card] = await db.goals.cards(RUN);
+    await db.goals.answerChangeCard(RUN, card!.requestId, true);
+    expect(await db.goal(RUN, 'g1')).toMatchObject({
+      text: 'less',
+      status: 'open',
+      check: { command: 'exit 0', approved: true, result: 'none' },
+    });
+    expect(ok(await ask()).asked ?? []).toEqual([]);
+    expect(
+      ok(await db.goals.remove(RUN, CHECK_AGENT, 'g1')).asked,
+    ).toHaveLength(1);
+  });
+
+  it('proves nothing of a goal reworded on the user’s word by a check that was running before', async () => {
+    const go = join(dir, 'go');
+    ok(
+      await db.goals.add(RUN, CHECK_USER, [
+        {
+          text: 'goal',
+          source: 'user',
+          check: db.check(`while [ ! -e '${go}' ]; do sleep 0.05; done`),
+        },
+      ]),
+    );
+    ok(await db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }));
+    const [card] = await db.goals.cards(RUN);
+    ok(await db.runForUser(RUN, 'g1'));
+    await vi.waitFor(async () =>
+      expect((await db.goal(RUN, 'g1')).check?.activity).toBe('running'),
+    );
+
+    await db.goals.answerChangeCard(RUN, card!.requestId, true);
+    writeFileSync(go, '');
+    await vi.waitFor(() => expect(db.checks.isBusy(RUN)).toBe(false));
+
+    expect(await db.goal(RUN, 'g1')).toMatchObject({
+      text: 'less',
+      status: 'open',
+      check: { activity: 'none', result: 'none', proven: false },
+    });
+  });
+
+  it('retires a card about a goal that moved on, and applies nothing of a late press', async () => {
+    await GOALS.typed();
+    ok(await db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }));
+    const [card] = await db.goals.cards(RUN);
+
+    ok(await db.goals.update(RUN, CHECK_USER, 'g1', { text: 'more' }));
+
+    expect(await db.goals.cards(RUN)).toEqual([]);
+    expect(
+      await db.goals.answerChangeCard(RUN, card!.requestId, true),
+    ).toBeNull();
+    expect((await db.goal(RUN, 'g1')).text).toBe('more');
+  });
+
+  it('refuses a second request while a card stands, and any change while the check runs', async () => {
+    await GOALS.typed();
+    ok(await db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }));
+    expect(
+      await db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'least' }),
+    ).toMatchObject({ status: 'refused', code: 'GOAL_CHANGE_PENDING' });
+
+    ok(
+      await db.goals.add(RUN, CHECK_AGENT, [
+        { text: 'slow', source: 'agent', check: db.check('sleep 30') },
+      ]),
+    );
+    await db.checks.complete(RUN, CHECK_AGENT, 'g2', 'done', 0);
+    expect(
+      await db.goals.update(RUN, CHECK_AGENT, 'g2', { check: null }),
+    ).toMatchObject({ status: 'refused', code: 'GOAL_CHECKING' });
+    expect(
+      await db.goals.close(RUN, CHECK_AGENT, 'g2', 'dropped', 'x'),
+    ).toMatchObject({ status: 'refused', code: 'GOAL_CHECKING' });
+  });
+
+  it('leaves one line in the thread for an unasked change of a requested goal, and none for its own with no check', async () => {
+    await GOALS['requested with no check']();
+    ok(await db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }));
+    ok(
+      await db.goals.add(RUN, CHECK_AGENT, [{ text: 'own', source: 'agent' }]),
+    );
+    ok(await db.goals.update(RUN, CHECK_AGENT, 'g2', { text: 'owned' }));
+
+    expect(db.notes.map(({ kind, goalIds }) => [kind, goalIds])).toEqual([
+      ['goal_changed', ['g1']],
+    ]);
   });
 });

@@ -32,6 +32,7 @@ import { type FakeChild, fakeSpawn } from '../../agents/__tests__/fake-child';
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../../agents/__tests__/fake-wall-turn-dao';
+import { runningGoalCheck } from '../../agents/__tests__/goal-checks-db';
 import { kindRowsPassthrough } from '../../agents/__tests__/kind-rows-passthrough';
 import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
 import { NO_COMMANDS } from '../../agents/__tests__/no-commands';
@@ -129,6 +130,7 @@ import {
 import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
+import type { GoalCheckService } from '../../agents/services/goal-check.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { HeldWorkService } from '../../agents/services/held-work.service';
 import { HostCallWaits } from '../../agents/services/host-call-waits';
@@ -1636,6 +1638,7 @@ function setup(
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
     hostCallWaits?: HostCallWaits;
+    goalChecks?: GoalCheckService;
     answerOutbox?: AnswerOutbox;
     /** The monitors a run reads as still running, when a test needs one. */
     monitors?: Pick<
@@ -2308,6 +2311,7 @@ function setup(
     opts.commitAttribution,
     opts.hostCallWaits,
     opts.answerOutbox,
+    opts.goalChecks,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -4820,6 +4824,41 @@ describe('TeamExecutorService', () => {
     expect(nodeDao.row(run.id, 'a')?.status).toBe('cancelled');
     expect(nodeDao.row(run.id, 'b')?.status).toBe('skipped');
     expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+  });
+
+  it('cancel ends the check of a goal that runs and the one that waits, wakes no agent, and leaves the user’s own command alone', async () => {
+    const goalChecks: { service?: GoalCheckService } = {};
+    const { service } = setup(undefined, {
+      goalChecks: {
+        stopRun: (runId: string) => goalChecks.service?.stopRun(runId),
+      } as unknown as GoalCheckService,
+    });
+    const run = await service.startRun({
+      slug: 'linear',
+      team: LINEAR,
+      cwd: dir,
+      prompt: 'task',
+    });
+    await drain();
+    const checking = await runningGoalCheck(run.id, dir);
+    goalChecks.service = checking.db.checks;
+    try {
+      expect(checking.processRuns()).toBe(true);
+
+      await service.cancel(run.id);
+
+      await vi.waitFor(() => expect(checking.processRuns()).toBe(false));
+      await vi.waitFor(async () =>
+        expect(await checking.attempts()).toEqual([
+          ['none', 'stopped'],
+          ['none', 'stopped'],
+        ]),
+      );
+      expect(checking.db.wakes).toEqual([]);
+      expect(checking.usersOwn.aborted).toBe(false);
+    } finally {
+      await checking.close();
+    }
   });
 
   it('cancel and getNodeStates reject unknown runs and chat runs (kind guard)', async () => {

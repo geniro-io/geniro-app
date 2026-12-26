@@ -34,6 +34,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
+import { GoalCardsService } from '../../agents/services/goal-cards.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -147,7 +148,11 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     @Optional() private readonly profiles?: ProfileIdentityService,
     /** The answers no agent has been handed yet. Optional for the positional specs. */
     @Optional() private readonly answerOutbox?: AnswerOutbox,
-  ) {}
+    @Optional() private readonly goalCards?: GoalCardsService,
+  ) {
+    // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
+    this.goalCards?.useHost('team', this);
+  }
 
   onModuleInit(): void {
     this.executor.useLeadProjectCards((runId, change, origin) =>
@@ -279,6 +284,15 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
 
   isArchived(runId: string): Promise<boolean> {
     return this.chats.isArchived(runId);
+  }
+
+  recordOwnedCardVerdict(
+    runId: string,
+    requestId: string,
+    allow: boolean,
+    fields: Record<string, unknown>,
+  ): Promise<void> {
+    return this.writeVerdict(runId, requestId, allow, fields);
   }
 
   async deliverOwnedCardVerdict(

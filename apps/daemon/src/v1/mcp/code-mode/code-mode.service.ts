@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
 
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
@@ -7,21 +6,18 @@ import type {
   ApprovalOption,
   ScriptHook,
   ScriptHookedAction,
-  ScriptPermissionRule,
   ScriptPermissionRules,
 } from '../../agents/adapters/adapter.types';
 import { claudeMcpOutputLimitChars } from '../../agents/adapters/claude/claude.const';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatGrants } from '../../agents/services/chat-grants';
-import type { CodeModeCallerPolicy } from '../../agents/services/code-mode.broker';
 import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
-import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
 import { RunScripts } from '../../agents/services/run-scripts.registry';
 import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import {
@@ -39,17 +35,13 @@ import {
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { scriptReadRoots } from '../../agents/utils/read-roots';
-import { runTagEnv } from '../../agents/utils/run-process-scan';
 import {
   commandGrantOptions,
-  decideScriptAction,
   editGrantOptions,
   readDenied,
   type ScriptAction,
-  type ScriptHookVerdict,
   type ScriptVerdict,
 } from '../../agents/utils/script-action-policy';
-import { runScriptHooks } from '../../agents/utils/script-hooks';
 import { scriptRowId } from '../../agents/utils/script-row-id';
 import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
@@ -65,6 +57,7 @@ import type {
 } from '../mcp.types';
 import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { serveToolCall } from '../utils/serve-tool-call';
+import { cliRulesOf, judgeAction } from './action-judge';
 import {
   READ_ANALYZED_VALUE,
   READ_ANALYZED_VALUE_DESCRIBE,
@@ -299,6 +292,8 @@ interface ScriptCall {
    * hands back at once, since whether it would wait is known only after it ran.
    */
   deadlinePassed: boolean;
+  /** When it must hand back (ms since the epoch), once it runs; null for a CLI with no deadline. */
+  answerBy: number | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -759,6 +754,7 @@ export class CodeModeService {
       stopScript,
       leave,
       deadlinePassed: false,
+      answerBy: null,
     };
     const answer = await context.whileCancellable(async (cancelled) => {
       const stop = script.stopScript;
@@ -775,6 +771,7 @@ export class CodeModeService {
         deadlineMs === null
           ? null
           : Date.now() + toolCallHandBackMs(deadlineMs);
+      script.answerBy = answerBy;
       if (deadlineMs !== null) {
         handBack = setTimeout(() => {
           script.deadlinePassed = true;
@@ -1360,74 +1357,33 @@ export class CodeModeService {
     toolInput: Record<string, unknown>,
   ): Promise<ScriptVerdict> {
     const { context, sink } = script;
-    const policy = sink.policy(context.caller);
-    let rules: ScriptPermissionRules | null;
-    try {
-      rules = await script.rules();
-    } catch (err) {
-      if (action.class !== 'read' || action.file !== undefined) {
-        return { kind: 'deny', reason: unreadableRulesText(err) };
-      }
-      rules = null;
-    }
-    const decide = (hook: ScriptHookVerdict): ScriptVerdict =>
-      decideScriptAction({
-        action,
-        mode: policy.mode,
-        readOnly: policy.readOnly,
-        shellRefusal: policy.adapter.scriptShellRefusal(policy.mode),
-        rules,
-        hook,
-        granted: this.granted(context.runId, action),
-        hostDecision:
-          action.class === 'mcp'
-            ? sink.decide(context.caller, action.toolName, {})
-            : null,
-      });
-    const unhooked = decide(null);
-    const hooked = hookedOf(action, toolInput);
-    if (hooked === null || unhooked.kind === 'deny') {
-      return unhooked;
-    }
-    let hooks: ScriptHook[];
-    try {
-      hooks = await script.hooks(hooked.action);
-    } catch (err) {
-      return {
-        kind: 'deny',
-        reason: `your CLI's hooks could not be read, so ${hooked.subject} was refused: ${errorText(err)}`,
-      };
-    }
-    if (hooks.length === 0) {
-      return unhooked;
-    }
-    const slot =
-      action.class === 'read'
-        ? await script.readHooks.acquire(script.innerStop.signal)
-        : null;
-    try {
-      let verdict: ScriptHookVerdict = null;
-      for (const toolInput of hooked.inputs) {
-        const said = await runScriptHooks(hooks, {
-          toolInput,
-          decides: hooked.decides,
-          subject: hooked.subject,
-          cwd: hooked.cwd,
-          mode: policy.mode,
-          callId: rowId,
-          env: runTagEnv(context.runId, currentRunOwner()),
-          processes: this.processes,
-          signal: script.innerStop.signal,
-        });
-        verdict = said ?? verdict;
-        if (said?.kind === 'deny') {
-          break;
-        }
-      }
-      return decide(verdict);
-    } finally {
-      slot?.release();
-    }
+    const { mode, readOnly, adapter } = sink.policy(context.caller);
+    const verdict = await judgeAction({
+      action,
+      toolInput,
+      policy: {
+        mode,
+        readOnly,
+        shellRefusal: adapter.scriptShellRefusal(mode),
+      },
+      rules: script.rules,
+      hooks: script.hooks,
+      granted: this.granted(context.runId, action),
+      hostDecision:
+        action.class === 'mcp'
+          ? sink.decide(context.caller, action.toolName, {})
+          : null,
+      run: {
+        runId: context.runId,
+        callId: rowId,
+        processes: this.processes,
+        signal: script.innerStop.signal,
+      },
+      readSlot: () => script.readHooks.acquire(script.innerStop.signal),
+    });
+    return verdict.kind === 'unread'
+      ? { kind: 'deny', reason: verdict.reason }
+      : verdict;
   }
 
   /** Whether this chat already allowed this class of call here. */
@@ -1554,6 +1510,7 @@ export class CodeModeService {
       remote: context.remote,
       whileCancellable: (call) => call(script.innerStop.signal),
       ...(script.parentCallId === null ? {} : { scriptCallId: rowId }),
+      ...(script.answerBy === null ? {} : { answerBy: script.answerBy }),
     };
     tracked.sent = true;
     const result = await serveToolCall(
@@ -1775,118 +1732,4 @@ function cardInputOf(
   input: Record<string, unknown>,
 ): Record<string, unknown> {
   return action.class === 'edit' ? { ...input, file_path: action.path } : input;
-}
-
-/**
- * The CLI's own tool a call is held to the hooks of: the inputs its hooks read
- * in turn, shaped as Claude Code's own tool input (a read through a link has
- * two, the path as written and where it leads); the fields a hook's
- * `updatedInput` may not change; what a refusal calls it and where the hooks
- * run. Null for a call no hook is run for.
- */
-function hookedOf(
-  action: ScriptAction,
-  rowInput: Record<string, unknown>,
-): {
-  action: ScriptHookedAction;
-  inputs: readonly Record<string, unknown>[];
-  decides: readonly string[];
-  subject: string;
-  cwd: string;
-} | null {
-  switch (action.class) {
-    case 'command':
-      return {
-        action: 'command',
-        inputs: [{ command: action.command }],
-        decides: ['command'],
-        subject: 'the command',
-        cwd: action.cwd,
-      };
-    case 'edit':
-      return action.write
-        ? {
-            action: 'write',
-            inputs: [{ file_path: action.path, content: rowInput.content }],
-            decides: ['file_path', 'content'],
-            subject: 'the write',
-            cwd: action.folder,
-          }
-        : {
-            action: 'edit',
-            inputs: [
-              {
-                file_path: action.path,
-                old_string: rowInput.old_string,
-                new_string: rowInput.new_string,
-                replace_all: rowInput.replace_all === true,
-              },
-            ],
-            decides: ['file_path', 'old_string', 'new_string', 'replace_all'],
-            subject: 'the edit',
-            cwd: action.folder,
-          };
-    case 'read':
-      return action.file === undefined
-        ? null
-        : {
-            action: 'read',
-            inputs: [...new Set([action.path, action.file.real])].map(
-              (path) => ({ ...rowInput, file_path: path }),
-            ),
-            decides: ['file_path', 'offset', 'limit'],
-            subject: 'the read',
-            cwd: action.file.folder,
-          };
-    case 'mcp':
-      return null;
-  }
-}
-
-/** The CLI's own permission rules for the caller's turn; null when its CLI keeps none Geniro reads. */
-async function cliRulesOf(
-  policy: CodeModeCallerPolicy,
-): Promise<ScriptPermissionRules | null> {
-  if (policy.place === null) {
-    return null;
-  }
-  const reading = await policy.adapter.readScriptPermissionRules(policy.place);
-  if (!('rules' in reading)) {
-    return null;
-  }
-  const { allow, ask, deny } = reading.rules;
-  return {
-    allow: await withRealBases(allow),
-    ask: await withRealBases(ask),
-    deny: await withRealBases(deny),
-  };
-}
-
-/**
- * Each read rule also under its folder's real path: a script's reads are
- * checked by real path (`/private/tmp` for `/tmp`), which the rule's own
- * folder must reach too.
- */
-async function withRealBases(
-  rules: readonly ScriptPermissionRule[],
-): Promise<ScriptPermissionRule[]> {
-  const out: ScriptPermissionRule[] = [];
-  for (const rule of rules) {
-    out.push(rule);
-    if (rule.kind === 'read' || rule.kind === 'edit') {
-      const real = await realpath(rule.base).catch(() => rule.base);
-      if (real !== rule.base) {
-        out.push({ ...rule, base: real });
-      }
-    }
-  }
-  return out;
-}
-
-function unreadableRulesText(err: unknown): string {
-  return `your CLI's permission rules could not be read, so the call was not made: ${errorText(err)}`;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

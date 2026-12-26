@@ -38,6 +38,8 @@ import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registr
 import { AnswerOutbox } from './v1/agents/services/answer-outbox.service';
 import { ChatService } from './v1/agents/services/chat.service';
 import { ChatTextIndexService } from './v1/agents/services/chat-text-index.service';
+import { GoalCardsService } from './v1/agents/services/goal-cards.service';
+import { GoalCheckService } from './v1/agents/services/goal-check.service';
 import { HostWakeChatDelivery } from './v1/agents/services/host-wake-chat-delivery.service';
 import { InterruptedSpendService } from './v1/agents/services/interrupted-spend.service';
 import { ItemCallIndexService } from './v1/agents/services/item-call-index.service';
@@ -402,6 +404,8 @@ bootstrapper.addExtension(
       // A monitor the user stopped is not one of them, so those are read first.
       await app.get(MonitorStopNotes).restore();
       await app.get(StrandedWorkReconcileService).reconcile(stopCause);
+      // And the goal checks it left running, or passed and never told.
+      await app.get(GoalCheckService).recover();
 
       // Put every STANDING question card back in the approval registry. Unlike
       // the reconciles above this restores something rather than closing it:
@@ -418,6 +422,8 @@ bootstrapper.addExtension(
       await app.get(TeamProposalService).rehydrate();
       // And a team lead's standing project-instructions card.
       await app.get(TeamCardsService).rehydrate();
+      // And the cards goals stand on, in chats and team runs alike.
+      await app.get(GoalCardsService).rehydrate();
 
       // Arm again every continue geniro PROMISED a team run at a
       // usage-limit reset. Its agents were told to wait for it rather than set

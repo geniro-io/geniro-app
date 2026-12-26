@@ -4,6 +4,7 @@ import { RotateCw } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { agentStanding } from './agent-standing';
 import { ChatHeader, type HeaderMember } from './chat-header';
+import type { ProofCount } from './goal-state';
 
 const hoursAgo = (hours: number): string =>
   new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -85,6 +86,34 @@ type Story = StoryObj<typeof meta>;
 
 /** Desktop, a team thread running: where, the readout, the faces and the panel buttons. */
 export const Running: Story = {};
+
+const PROOFS: ProofCount[] = [
+  { proven: 0, counted: 4, state: 'unproven', line: '4 not checked' },
+  { proven: 3, counted: 4, state: 'checking', line: '1 checking' },
+  { proven: 3, counted: 4, state: 'failed', line: '1 failed' },
+  { proven: 1, counted: 4, state: 'stale', line: '3 out of date' },
+  { proven: 3, counted: 4, state: 'waiting', line: '1 waiting for you' },
+  { proven: 4, counted: 4, state: 'proven', line: 'All checks passed' },
+];
+
+/** A thread whose goals carry checks: the count beside the status. */
+export const GoalProofs: Story = {
+  render: (args) => (
+    <div className="flex flex-col gap-2">
+      {PROOFS.map((proof) => (
+        <ChatHeader key={proof.state} {...args} proof={proof} />
+      ))}
+      <div className="w-[576px] max-w-full">
+        <ChatHeader {...args} proof={PROOFS[2]} />
+      </div>
+    </div>
+  ),
+};
+
+export const GoalProofsDark: Story = {
+  globals: { theme: 'dark' },
+  render: GoalProofs.render,
+};
 
 /** The menu open: the thread actions, Thread notes with its count, Rename and Archive. */
 export const MenuOpen: Story = {

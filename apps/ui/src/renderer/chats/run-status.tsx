@@ -596,10 +596,15 @@ export function threadWaitsOf(
   };
 }
 
-/** What a thread waits for while a script it handed back still runs. */
+/** The tool a run of goal checks holds its thread under. TWIN: `GoalCheckService`'s wait in the daemon. */
+const GOAL_CHECK_WAIT = 'goals';
 
+/** What a thread waits for while a script it handed back, or a goal check, still runs. */
 export function scriptWaitPhrase(tools: readonly string[]): string {
   const names = [...new Set(tools)];
+  if (names.length === 1 && names[0] === GOAL_CHECK_WAIT) {
+    return 'Checking goals';
+  }
   return names.length === 1 && tools.length === 1
     ? `Waiting for the result of ${scriptCallName(names[0]!)}`
     : names.length === 1

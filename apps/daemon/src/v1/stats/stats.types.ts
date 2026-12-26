@@ -225,6 +225,8 @@ export interface GoalLedgerRow {
   status: GoalStatus;
   /** The member that recorded it; null for the user or a chat. */
   memberId?: string | null;
+  /** Its check did not hold at the end of the run's last turn. */
+  unprovenAtTurnEnd?: boolean | null;
 }
 
 /** A run's recorded thread outcome as the ledger keeps it. */

@@ -9,7 +9,7 @@ import { useLiveValue } from '../components/live-value';
 import { ThreadFace } from '../components/thread-face';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { usePersistedFlag } from '../components/use-persisted-flag';
 import {
@@ -67,10 +67,7 @@ export function InboxCardsToggle({
         data-slot="inbox-cards-toggle"
         aria-label={`${act}, ${inboxCountWords(view)}`}
         title={reading}
-        className={cn(
-          PHONE_TOUCH_REACH_TALL_CLASS,
-          !hidden && 'text-foreground',
-        )}
+        className={cn(PHONE_TOUCH_TILE_CLASS, !hidden && 'text-foreground')}
         onClick={() => onChange(!hidden)}>
         <GalleryVerticalEnd className="shrink-0" />
       </Button>

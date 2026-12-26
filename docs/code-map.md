@@ -33,7 +33,7 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | Cards: approvals, questions, show_ui, artifacts, shells | `chats/approval-card.tsx`, `chats/artifact-frame.tsx`, `chats/a2ui-surface.tsx` | `ui-chats-cards.md` | daemon `mcp/tools/` |
 | Composer chips, model settings, run configurations | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
 | Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
-| Inspector, shelf, browser pane, command center | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/CommandCenter.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
+| Inspector, shelf, browser pane, the manager, the Inbox | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
 | Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
 | Teams page | `teams/Teams.tsx`, `teams/team-page.tsx` | `ui-teams.md` | daemon `teams/` |
 | Settings pages, Knowledge | `settings/Settings.tsx`, `knowledge/Knowledge.tsx` | `ui-settings.md` | main `settings.ts` |

@@ -121,7 +121,7 @@ describe('CommandCenterChatService', () => {
         expect.objectContaining({
           commandCenter: true,
           projectId: null,
-          title: 'Command center',
+          title: 'Manager',
           cwd: managerFolderPath(),
         }),
       );

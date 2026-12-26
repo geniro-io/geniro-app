@@ -217,7 +217,7 @@ function SearchHitCard({
     run === undefined
       ? (hit.title ?? 'Untitled chat')
       : run.commandCenter
-        ? 'Command center manager'
+        ? 'Manager'
         : runLabel(run, teamNames, identities);
   const kind =
     run === undefined

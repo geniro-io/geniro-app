@@ -15516,7 +15516,7 @@ export function Chats({
                           ) : null}
                           <ul
                             ref={listRef}
-                            className="relative m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]"
+                            className="relative m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px] has-[>[data-pinned]]:pb-0"
                             onDragOver={(event) => {
                               if (dragRef.current !== null) {
                                 event.preventDefault();

@@ -23,6 +23,7 @@ import { ThreadMessageDao } from '../dao/thread-message.dao';
 import { KeyedChain } from '../utils/keyed-chain';
 import { isProjectChat } from '../utils/project-chat';
 import {
+  MANAGER_TITLE,
   THREAD_INBOX_MAX_WAITING,
   THREAD_MESSAGE_MAX_CHARS,
   THREAD_MESSAGE_REPEAT_WINDOW_MS,
@@ -158,7 +159,9 @@ export class ThreadInboxService {
     const row = await this.messages.create(
       {
         fromRunId,
-        fromTitle: redactSecrets(sender?.title ?? UNTITLED_THREAD),
+        fromTitle: sender?.commandCenter
+          ? MANAGER_TITLE
+          : redactSecrets(sender?.title ?? UNTITLED_THREAD),
         fromMember: draft.fromMember,
         fromSessionKey: hostWakeSessionKey(draft.from),
         toRunId: draft.toRunId,

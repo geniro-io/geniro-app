@@ -10,7 +10,10 @@ import type { Subscription } from 'rxjs';
 import type { RunWire } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
-import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
+import {
+  MANAGER_TITLE,
+  UNTITLED_THREAD,
+} from '../../agents/utils/thread-message-text';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type {
   RosterReason,
@@ -23,8 +26,6 @@ import { ensureManagerFolder } from '../utils/manager-folder';
 import { composeStatusSuffix } from '../utils/status-suffix';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
-
-const MANAGER_TITLE = 'Command center';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

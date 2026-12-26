@@ -206,7 +206,6 @@ export class NotificationsGateway
   private threadMessagesSubscription?: Subscription;
   private reviewCommentsSubscription?: Subscription;
   private commandCenterSubscription?: Subscription;
-  private commandCenterContactSubscription?: Subscription;
   private userItemsSubscription?: Subscription;
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
@@ -410,23 +409,6 @@ export class NotificationsGateway
         },
         error: (err: unknown) =>
           this.logger.error(`command center bus errored: ${String(err)}`),
-      });
-    this.commandCenterContactSubscription = this.commandCenter
-      ?.allContacts()
-      .subscribe({
-        next: (contact) => {
-          try {
-            server.emit('command_center_contact', contact);
-          } catch (err) {
-            this.logger.error(
-              `failed to broadcast command_center_contact: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        },
-        error: (err: unknown) =>
-          this.logger.error(
-            `command center contact bus errored: ${String(err)}`,
-          ),
       });
     // The user's own list, to EVERY client, paired devices included: the phone
     // reads and ticks it too. No payload; clients read the list over HTTP.
@@ -817,7 +799,6 @@ export class NotificationsGateway
     this.threadMessagesSubscription?.unsubscribe();
     this.reviewCommentsSubscription?.unsubscribe();
     this.commandCenterSubscription?.unsubscribe();
-    this.commandCenterContactSubscription?.unsubscribe();
     this.userItemsSubscription?.unsubscribe();
     this.projectSubscription?.unsubscribe();
     this.resourceAlertSubscription?.unsubscribe();

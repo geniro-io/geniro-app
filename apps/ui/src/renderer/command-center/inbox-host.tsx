@@ -35,7 +35,10 @@ import {
   ThreadReplyContext,
   type ThreadReplySender,
 } from '../chats/thread-reply';
-import { ThreadIdentityContext, ThreadOpenContext } from '../chats/thread-title';
+import {
+  ThreadIdentityContext,
+  ThreadOpenContext,
+} from '../chats/thread-title';
 import { isUnread } from '../chats/unread';
 import { readAsBase64 } from '../chats/use-attachments';
 import { CHAT_UPLOAD_TIMEOUT_MS } from '../chats/use-file-attach';
@@ -67,8 +70,8 @@ import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import { useDockBadge } from '../notifications/use-dock-badge';
-import { isRemoteRuntime } from '../remote/remote-session';
 import { useProjects } from '../projects/use-projects';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { sameJson } from '../same-json';
 import { teamLibraryWrites } from '../teams/team-write-signals';
 import { AttentionCardBody } from './attention-card';
@@ -100,8 +103,8 @@ import {
 } from './use-attention-cards';
 import { useCommandCenterBoard } from './use-command-center-board';
 import {
-  askingThreadsOf,
   type AskingThread,
+  askingThreadsOf,
   useOpenRequests,
 } from './use-open-requests';
 
@@ -124,11 +127,10 @@ interface ArchivedThread {
   pinnedPosition: number | null;
 }
 
-export interface InboxHostProps
-  extends Pick<
-    ManagerPaneProps,
-    'slot' | 'active' | 'open' | 'managerMessage' | 'onManagerMessageTaken'
-  > {
+export interface InboxHostProps extends Pick<
+  ManagerPaneProps,
+  'slot' | 'active' | 'open' | 'managerMessage' | 'onManagerMessageTaken'
+> {
   apis: DaemonApis;
   handle: DaemonHandle;
   client: DaemonClient;
@@ -181,9 +183,7 @@ export function InboxHost({
   const managerNotices = useManagerNotices(apis, client);
   const boardCards = useMemo(
     () =>
-      rawBoard.cards === null
-        ? null
-        : markHeldRuns(rawBoard.cards, heldRunIds),
+      rawBoard.cards === null ? null : markHeldRuns(rawBoard.cards, heldRunIds),
     [rawBoard.cards, heldRunIds],
   );
   const { manager, managerAwaiting } = rawBoard;
@@ -337,7 +337,9 @@ export function InboxHost({
   const pullRequests = useThreadPullRequests(
     useMemo(
       () =>
-        pullRequestsShown ? (boardCards ?? []).map((card) => card.run) : NO_RUNS,
+        pullRequestsShown
+          ? (boardCards ?? []).map((card) => card.run)
+          : NO_RUNS,
       [pullRequestsShown, boardCards],
     ),
   );
@@ -762,4 +764,3 @@ function focusManagerRow(): void {
       ?.focus({ preventScroll: true }),
   );
 }
-

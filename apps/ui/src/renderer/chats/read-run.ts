@@ -24,7 +24,10 @@ export async function readRunById(
 
 /** One existing thread by id; throws when it is gone. */
 export async function readThread(
-  apis: { chats: Pick<ChatsApi, 'listChats'>; teams: Pick<TeamsApi, 'listTeamRuns'> },
+  apis: {
+    chats: Pick<ChatsApi, 'listChats'>;
+    teams: Pick<TeamsApi, 'listTeamRuns'>;
+  },
   runId: string,
 ): Promise<RunDto> {
   const run = await readRunById(apis.chats, apis.teams, runId);

@@ -45,11 +45,7 @@ export function MorePage({
               />
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
               {count > 0 ? (
-                <NavCount
-                  count={count}
-                  quiet={item.quiet}
-                  className="static"
-                />
+                <NavCount count={count} quiet={item.quiet} className="static" />
               ) : null}
               <ChevronRight
                 aria-hidden="true"

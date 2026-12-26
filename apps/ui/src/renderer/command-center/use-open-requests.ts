@@ -224,7 +224,10 @@ export function useOpenRequests(
           : new Map([...held].filter(([runId]) => waiting.has(runId))),
       );
       for (const thread of threads) {
-        if (every || asked.current.get(thread.runId)?.key !== askingKeyOf(thread)) {
+        if (
+          every ||
+          asked.current.get(thread.runId)?.key !== askingKeyOf(thread)
+        ) {
           void readThread(thread);
         }
       }

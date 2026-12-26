@@ -23,11 +23,7 @@ import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
 import { useNoticeReadingsReport } from './chats/use-notice-readings-report';
-import {
-  nextWaiting,
-  type WaitReading,
-  waitsOnUser,
-} from './chats/waiting';
+import { nextWaiting, type WaitReading, waitsOnUser } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
 import {

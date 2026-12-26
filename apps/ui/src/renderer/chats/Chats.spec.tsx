@@ -35595,7 +35595,6 @@ describe('Chats — the Needs your decision strip', () => {
         changed.add(listener);
         return () => changed.delete(listener);
       },
-      onCommandCenterContact: () => noop,
     });
     const daemon = { served: cards, holds: cards };
     let dismissals: {

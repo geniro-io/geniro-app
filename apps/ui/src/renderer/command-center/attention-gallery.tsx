@@ -165,11 +165,7 @@ export function galleryPosition(
     : `Later ${index - needsYou + 1} of ${later}`;
 }
 
-function CloseButton({
-  className,
-}: {
-  className?: string;
-}): React.JSX.Element {
+function CloseButton({ className }: { className?: string }): React.JSX.Element {
   const close = useContext(ViewerCloseContext);
   return (
     <Button
@@ -677,7 +673,10 @@ export function AttentionGallery({
         All caught up
       </EmptyState>
     );
-  const step = (side: 'prev' | 'next', disabled: boolean): React.JSX.Element => {
+  const step = (
+    side: 'prev' | 'next',
+    disabled: boolean,
+  ): React.JSX.Element => {
     const prev = side === 'prev';
     return (
       <Button

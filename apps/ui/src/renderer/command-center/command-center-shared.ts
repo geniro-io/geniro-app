@@ -32,7 +32,9 @@ export function awaitingReplyOf(
   );
 }
 
-function contentOf(value: ReadonlyMap<string, unknown> | ReadonlySet<string> | null): string {
+function contentOf(
+  value: ReadonlyMap<string, unknown> | ReadonlySet<string> | null,
+): string {
   return JSON.stringify(value === null ? null : [...value]);
 }
 

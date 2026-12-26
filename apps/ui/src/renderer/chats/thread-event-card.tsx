@@ -3,7 +3,7 @@ import { memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
 import { InboxThreadCard } from '../command-center/inbox-thread-card';
-import { THREAD_STATUS_TEXT } from '../command-center/thread-card';
+import { THREAD_STATUS_TEXT } from '../command-center/card-view';
 import {
   ArchivedThreadBadge,
   archiveThreadAction,

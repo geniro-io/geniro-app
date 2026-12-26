@@ -1828,41 +1828,6 @@ export function parseCommandCenterChanged(
   };
 }
 
-/** A message between the command center's manager and a thread: its graph edge lights. */
-export interface CommandCenterContactEvent {
-  messageId: string;
-  fromRunId: string;
-  toRunId: string;
-  at: string;
-  awaitingReply: boolean;
-}
-
-/**
- * Read a `command_center_contact` payload, or null when it is not one.
- *
- * TWIN PARSER: mirrors the daemon's `CommandCenterContactEvent`
- * (`apps/daemon/src/v1/command-center/command-center.types.ts`). Change one
- * and change the other.
- */
-export function parseCommandCenterContact(
-  data: unknown,
-): CommandCenterContactEvent | null {
-  if (typeof data !== 'object' || data === null) {
-    return null;
-  }
-  const { messageId, fromRunId, toRunId, at, awaitingReply } = data as Record<
-    string,
-    unknown
-  >;
-  return typeof messageId === 'string' &&
-    typeof fromRunId === 'string' &&
-    typeof toRunId === 'string' &&
-    typeof at === 'string' &&
-    typeof awaitingReply === 'boolean'
-    ? { messageId, fromRunId, toRunId, at, awaitingReply }
-    : null;
-}
-
 const JOIN_TIMEOUT_MS = 5_000;
 export const RESYNC_AFTER_HIDDEN_MS = 15_000;
 const RESYNC_COALESCE_MS = 2_000;
@@ -1950,9 +1915,6 @@ export class DaemonClient {
   >();
   private readonly commandCenterChangedListeners = new Set<
     (event: CommandCenterChangedEvent) => void
-  >();
-  private readonly commandCenterContactListeners = new Set<
-    (event: CommandCenterContactEvent) => void
   >();
   private readonly projectsChangedListeners = new Set<
     (event: ProjectsChangedEvent) => void
@@ -2315,14 +2277,6 @@ export class DaemonClient {
           }
         }
       }
-      if (event === 'command_center_contact') {
-        const contact = parseCommandCenterContact(data);
-        if (contact) {
-          for (const listener of this.commandCenterContactListeners) {
-            listener(contact);
-          }
-        }
-      }
       if (event === 'debug') {
         const entry = parseDebugEntry(data);
         if (entry) {
@@ -2654,16 +2608,6 @@ export class DaemonClient {
     this.commandCenterChangedListeners.add(listener);
     return () => {
       this.commandCenterChangedListeners.delete(listener);
-    };
-  }
-
-  /** Subscribe to messages between the manager and its threads, client-wide. */
-  onCommandCenterContact(
-    listener: (event: CommandCenterContactEvent) => void,
-  ): () => void {
-    this.commandCenterContactListeners.add(listener);
-    return () => {
-      this.commandCenterContactListeners.delete(listener);
     };
   }
 

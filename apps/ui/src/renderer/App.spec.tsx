@@ -209,9 +209,6 @@ vi.mock('./daemon-client', () => ({
     onCommandCenterChanged(): () => void {
       return () => {};
     }
-    onCommandCenterContact(): () => void {
-      return () => {};
-    }
     onVerdictAck(): () => void {
       return () => {};
     }

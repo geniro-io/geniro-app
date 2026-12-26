@@ -14,7 +14,7 @@ import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { MANAGER_TITLE } from './card-view';
 import type { InboxStore } from './inbox-store';
-import { managerStatusOf } from './manager-state-chip';
+import { managerStatusOf } from './manager-status';
 
 /**
  * The manager's row, first in the chat list under every filter. It waits on the
@@ -36,7 +36,10 @@ export function ManagerRow({
   const status =
     run === null
       ? null
-      : managerStatusOf({ ...run, awaiting: need === null ? null : run.awaiting });
+      : managerStatusOf({
+          ...run,
+          awaiting: need === null ? null : run.awaiting,
+        });
   const working = status?.kind ?? null;
   const at = run === null ? null : (run.lastActivityAt ?? run.createdAt);
   const phrase =
@@ -82,7 +85,8 @@ export function ManagerRow({
           )}>
           {MANAGER_TITLE}
         </RowText>
-        {at === null || (working !== null && isWorkingRunStatus(working)) ? null : (
+        {at === null ||
+        (working !== null && isWorkingRunStatus(working)) ? null : (
           <time
             dateTime={at}
             className="shrink-0 text-[11.5px] whitespace-nowrap text-muted-foreground tabular-nums">
@@ -98,7 +102,9 @@ export function ManagerRow({
             <NeedWords word={need.word} text={need.text} />
           ) : (
             <>
-              {row?.agentLabel == null ? null : <>{row.agentLabel} · </>}
+              {(row?.agentLabel ?? null) === null ? null : (
+                <>{row?.agentLabel} · </>
+              )}
               {words}
             </>
           )}

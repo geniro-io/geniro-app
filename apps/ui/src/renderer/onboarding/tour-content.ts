@@ -2,10 +2,10 @@ import {
   Bot,
   Brain,
   Lightbulb,
+  type LucideIcon,
   Plus,
   RadioTower,
   Sparkles,
-  type LucideIcon,
 } from 'lucide-react';
 
 import { type AppView, navItem } from '../components/nav-rail';

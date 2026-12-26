@@ -7,7 +7,6 @@ import {
   parseBackgroundJobsChanged,
   parseChangedRuns,
   parseCommandCenterChanged,
-  parseCommandCenterContact,
   parseDeletedRunId,
   parseEmbeddingsChanged,
   parseKnowledgeChanged,
@@ -1834,27 +1833,6 @@ describe('parseCommandCenterChanged — the command_center_changed twin', () => 
   });
 });
 
-describe('parseCommandCenterContact — the command_center_contact twin', () => {
-  const contact = {
-    messageId: 'm1',
-    fromRunId: 'manager',
-    toRunId: 't1',
-    at: '2026-11-17T10:00:00.000Z',
-    awaitingReply: true,
-  };
-
-  it('reads a contact whole', () => {
-    expect(parseCommandCenterContact(contact)).toEqual(contact);
-  });
-
-  it('refuses a contact missing any field', () => {
-    expect(
-      parseCommandCenterContact({ ...contact, awaitingReply: 'yes' }),
-    ).toBeNull();
-    expect(parseCommandCenterContact({ ...contact, at: undefined })).toBeNull();
-    expect(parseCommandCenterContact(null)).toBeNull();
-  });
-});
 
 describe('parseBackgroundJobsChanged — the background_jobs_changed twin', () => {
   it('reads the kind of job that changed', () => {

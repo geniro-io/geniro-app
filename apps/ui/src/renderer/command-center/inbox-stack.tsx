@@ -8,8 +8,8 @@ import { CountBadge } from '../components/count-badge';
 import { useLiveValue } from '../components/live-value';
 import { ThreadFace } from '../components/thread-face';
 import { Button } from '../components/ui/button';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { PaletteDot } from '../components/ui/palette-dot';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { usePersistedFlag } from '../components/use-persisted-flag';
 import {
@@ -19,10 +19,7 @@ import {
 } from './attention-kinds';
 import { type InboxStore, type InboxView, needsYouOf } from './inbox-store';
 import type { InboxStackView } from './inbox-words';
-import {
-  type AttentionKind,
-  attentionSplitText,
-} from './use-attention-cards';
+import { type AttentionKind, attentionSplitText } from './use-attention-cards';
 import { useStackMotion } from './use-stack-motion';
 
 /** How long "All clear" stands before the stack gives its place back. */
@@ -123,7 +120,10 @@ function StackCount({ view }: { view: InboxView }): React.JSX.Element | null {
       title={attentionSplitText(view.counts)}
       className="flex shrink-0 items-center gap-[6px]">
       {count === 0 ? null : (
-        <CountBadge count={count} className="h-[18px] min-w-[18px] text-[11px]" />
+        <CountBadge
+          count={count}
+          className="h-[18px] min-w-[18px] text-[11px]"
+        />
       )}
       {later === 0 ? null : (
         <span className="text-[11.5px] whitespace-nowrap text-hint tabular-nums">
@@ -178,9 +178,7 @@ function OptionChips({
         (chip) => chip.getBoundingClientRect().width,
       );
       const more = widths.pop() ?? 0;
-      setFits(
-        optionsThatFit(widths, row.current.clientWidth, more, CHIP_GAP),
-      );
+      setFits(optionsThatFit(widths, row.current.clientWidth, more, CHIP_GAP));
     };
     measure();
     if (row.current === null || typeof ResizeObserver === 'undefined') {
@@ -455,7 +453,11 @@ export function InboxStack({
   const settled = view.loaded && view.failure === null;
   const empty = settled && view.stack === null;
   const seen =
-    view.stack === null ? 'none' : view.stack.behind.length > 0 ? 'many' : 'one';
+    view.stack === null
+      ? 'none'
+      : view.stack.behind.length > 0
+        ? 'many'
+        : 'one';
   useEffect(() => {
     if (settled) {
       localStorage.setItem(LAST_SEEN_KEY, seen);

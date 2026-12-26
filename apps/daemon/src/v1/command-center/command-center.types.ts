@@ -445,15 +445,3 @@ export interface CommandCenterChangedEvent {
     | 'notices'
     | 'deleted';
 }
-
-/**
- * TWIN PARSER: `parseCommandCenterContact` in
- * `apps/ui/src/renderer/daemon-client.ts`.
- */
-export interface CommandCenterContactEvent {
-  messageId: string;
-  fromRunId: string;
-  toRunId: string;
-  at: string;
-  awaitingReply: boolean;
-}

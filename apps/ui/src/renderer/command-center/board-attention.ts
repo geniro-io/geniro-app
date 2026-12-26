@@ -39,15 +39,6 @@ export function outcomeOutdatedOf(
 }
 
 /**
- * Whether a finished thread's agent said there is something for the user to
- * decide or do — a flag standing, or an outcome naming it that nothing came
- * after.
- */
-export function needsDecision(card: CommandCenterCard): boolean {
-  return decisionTextOf(card.run, outcomeOutdatedOf(card)) !== null;
-}
-
-/**
  * Whether the board names a finish for a thread: it is done, or its agent
  * raised a flag that still stands in any column but waiting (a question is
  * the question's). A flag never moves a thread's column, so a thread on a

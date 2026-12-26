@@ -2,12 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
-import {
-  type AppView,
-  MORE_ITEMS,
-  type NavItem,
-  PHONE_TABS,
-} from './nav-rail';
+import { type AppView, MORE_ITEMS, type NavItem, PHONE_TABS } from './nav-rail';
 import {
   closeOverlays,
   overlaysHoldInput,

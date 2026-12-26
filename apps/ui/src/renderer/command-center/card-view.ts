@@ -27,19 +27,19 @@ import {
   type ThreadAttention,
   type ThreadFlagMark,
 } from '../components/thread-labels';
-import { type ManagerRunReading, managerStatusOf } from './manager-state-chip';
-import {
-  THREAD_STATUS_TEXT,
-  threadCardIdentity,
-  type ThreadCardProps,
-  type ThreadCardStatus,
-} from './thread-card';
+import { type ManagerRunReading, managerStatusOf } from './manager-status';
 
-/** What a thread's card shows. */
-export type ThreadCardView = Omit<
-  ThreadCardProps,
-  'onOpenInChats' | 'onToggleCard' | 'summary' | 'height'
->;
+export type ThreadCardStatus =
+  'working' | 'monitoring' | 'waiting' | 'idle' | 'failed' | 'done';
+
+export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
+  working: threadStatusPhrase({ status: 'running' }),
+  monitoring: threadStatusPhrase({ status: 'monitoring' }),
+  waiting: 'Waiting on you',
+  idle: threadStatusPhrase({ status: 'completed' }),
+  failed: threadStatusPhrase({ status: 'failed' }),
+  done: threadStatusPhrase({ status: 'completed' }),
+};
 
 /** A board thread, marked when a stop cut its run off and it waits for the user to continue it. */
 export type BoardThread = CommandCenterCard & { held?: boolean };
@@ -65,27 +65,8 @@ const DAY_MS = 24 * 60 * 60_000;
 
 const NO_DECISIONS: ReadonlySet<string> = new Set();
 
-/** A thread nobody touched for this many whole days wears an idle mark. */
-export const IDLE_AFTER_DAYS = 3;
-
-/** A quiet thread untouched this long is greyed out and sinks to the bottom. */
+/** A quiet thread untouched this long reads as inactive. */
 export const INACTIVE_AFTER_MS = DAY_MS;
-
-/** Top to bottom: what failed, what waits on the user's answer or approval, what works, what is quiet, what has gone still, what has finished. */
-export const ATTENTION_ORDER: readonly ThreadAttention[] = [
-  'blocked',
-  'question',
-  'working',
-  'quiet',
-  'inactive',
-  'done',
-];
-
-/** Inside a project's block: what works first, then the rest as {@link ATTENTION_ORDER} stands it. */
-export const BLOCK_ATTENTION_ORDER: readonly ThreadAttention[] = [
-  'working',
-  ...ATTENTION_ORDER.filter((attention) => attention !== 'working'),
-];
 
 /** What the board card tells {@link threadStateOf} of its thread. */
 export function cardStateReadingOf(
@@ -100,12 +81,6 @@ export function cardStateReadingOf(
     awaitingReply: card.contact.awaitingReply,
     inactive: now - lastAt >= INACTIVE_AFTER_MS,
   };
-}
-
-/** Whole days since the thread last moved, once that reaches {@link IDLE_AFTER_DAYS}; else null. */
-export function idleDaysOf(lastAt: string, now: number): number | null {
-  const days = Math.floor((now - Date.parse(lastAt)) / DAY_MS);
-  return days >= IDLE_AFTER_DAYS ? days : null;
 }
 
 /** Where a thread stands for the user, as every other surface reads it (`threadStateOf`). */
@@ -213,7 +188,7 @@ function statusOf(card: BoardThread): ThreadCardStatus {
 function pullRequestOf(
   card: CommandCenterCard,
   pullRequest: PullRequestInfo | null,
-): ThreadCardView['pullRequest'] {
+): ThreadIdentity['pullRequest'] {
   const opened = card.run.pullRequests.find((row) => row.opened);
   if (pullRequest !== null) {
     return {
@@ -230,14 +205,14 @@ function pullRequestOf(
     : { number: opened.number, url: opened.url, state: null };
 }
 
-/** What the command center knows of a library team: its name and the faces of its members. */
+/** What a thread's head shows of a library team: its name and the faces of its members. */
 export interface TeamFace {
   name: string;
   people: readonly AvatarPerson[];
   total: number;
 }
 
-/** Each library team by slug, as its card on the graph draws it. */
+/** Each library team by slug, with its face. */
 export function teamFacesOf(
   teams: readonly TeamSummaryDto[],
 ): Map<string, TeamFace> {
@@ -270,27 +245,6 @@ function agentLabelOf(
     : agentShortName(identities, card.run.agentKind);
 }
 
-function threadNameOf(
-  card: CommandCenterCard,
-  identities: readonly AgentIdentityCapability[],
-  teams: ReadonlyMap<string, TeamFace>,
-  projectColors: ReadonlyMap<string, ProfileColor>,
-): Pick<
-  ThreadCardView,
-  'title' | 'project' | 'projectColor' | 'agentLabel' | 'isTeam'
-> {
-  return {
-    title: card.run.title ?? 'Untitled thread',
-    project: card.run.project?.name ?? null,
-    projectColor:
-      card.run.project === null || card.run.project === undefined
-        ? null
-        : (projectColors.get(card.run.project.id) ?? null),
-    agentLabel: agentLabelOf(card, identities, teams),
-    isTeam: card.run.teamId !== null && card.run.teamId !== undefined,
-  };
-}
-
 function faceOf(
   card: CommandCenterCard,
   identities: readonly AgentIdentityCapability[],
@@ -311,10 +265,10 @@ function faceOf(
       };
 }
 
-/** The name the graph's manager node and the transcripts give the command center manager. */
+/** The name the chat list and the transcripts give the manager. */
 export const MANAGER_TITLE = 'Manager';
 
-/** The command center manager as its node on the graph shows it. */
+/** The manager as transcripts head it. */
 export function managerIdentityOf(
   manager: Pick<RunDto, 'agentKind'> & ManagerRunReading,
   identities: readonly AgentIdentityCapability[],
@@ -342,7 +296,57 @@ export function managerIdentityOf(
   };
 }
 
-/** Every board thread, and the manager, as transcripts head them — the same face, status, labels and pull request as their nodes on the graph. */
+/**
+ * A board thread as transcripts and cards head it. A pull request's state comes
+ * from main's `gh` read when there is one — the daemon stores no merge state.
+ */
+export function threadIdentityOf(
+  card: BoardThread,
+  pullRequest: PullRequestInfo | null,
+  identities: readonly AgentIdentityCapability[],
+  teams: ReadonlyMap<string, TeamFace>,
+  now: number,
+  projectColors: ReadonlyMap<string, ProfileColor> = new Map(),
+  decisions: ReadonlySet<string> = NO_DECISIONS,
+): ThreadIdentity {
+  const { run, task } = card;
+  const status = statusOf(card);
+  const attention = attentionOf(card, now);
+  const flag = flagMarkOf(card, status, decisions.has(run.id));
+  return {
+    title: run.title ?? 'Untitled thread',
+    face: faceOf(card, identities, teams),
+    pullRequest: pullRequestOf(card, pullRequest),
+    workplace: run.workplace ?? null,
+    proof: proofCount(run.goals ?? []),
+    status: {
+      attention,
+      text:
+        flag === 'alone'
+          ? DECIDING_TEXT
+          : statusTextOf(card, status, attention),
+      glyph: cardRunStatusOf(card, status, attention),
+      flag,
+    },
+    agentLabel: agentLabelOf(card, identities, teams),
+    isTeam: run.teamId !== null && run.teamId !== undefined,
+    boardCard:
+      task === null || task === undefined
+        ? null
+        : {
+            identifier: task.identifier ?? null,
+            title: task.title,
+            status: task.status,
+          },
+    project: run.project?.name ?? null,
+    projectColor:
+      run.project === null || run.project === undefined
+        ? null
+        : (projectColors.get(run.project.id) ?? null),
+  };
+}
+
+/** Every board thread, and the manager, as transcripts head them. */
 export function threadIdentitiesOf(
   cards: readonly BoardThread[],
   manager: (Pick<RunDto, 'id' | 'agentKind'> & ManagerRunReading) | null,
@@ -355,16 +359,14 @@ export function threadIdentitiesOf(
 ): ReadonlyMap<string, ThreadIdentity> {
   const threads = cards.map((card): [string, ThreadIdentity] => [
     card.run.id,
-    threadCardIdentity(
-      threadCardViewOf(
-        card,
-        pullRequestOf(card),
-        identities,
-        teams,
-        now,
-        projectColors,
-        decisions,
-      ),
+    threadIdentityOf(
+      card,
+      pullRequestOf(card),
+      identities,
+      teams,
+      now,
+      projectColors,
+      decisions,
     ),
   ]);
   return new Map(
@@ -444,96 +446,10 @@ export function sameThreadIdentities(
   return true;
 }
 
-/**
- * A board entry as the thread card draws it. A pull request's state comes
- * from main's `gh` read when there is one — the daemon stores no merge state.
- */
-export function threadCardViewOf(
-  card: BoardThread,
-  pullRequest: PullRequestInfo | null,
-  identities: readonly AgentIdentityCapability[],
-  teams: ReadonlyMap<string, TeamFace>,
-  now: number,
-  projectColors: ReadonlyMap<string, ProfileColor> = new Map(),
-  decisions: ReadonlySet<string> = NO_DECISIONS,
-): ThreadCardView {
-  const lastAt = card.run.lastActivityAt ?? card.run.createdAt;
-  const status = statusOf(card);
-  const attention = attentionOf(card, now);
-  const flag = flagMarkOf(card, status, decisions.has(card.run.id));
-  return {
-    ...threadNameOf(card, identities, teams, projectColors),
-    runId: card.run.id,
-    status,
-    statusText:
-      flag === 'alone' ? DECIDING_TEXT : statusTextOf(card, status, attention),
-    attention,
-    glyph: cardRunStatusOf(card, status, attention),
-    flag,
-    boardCard:
-      card.task === null || card.task === undefined
-        ? null
-        : {
-            identifier: card.task.identifier ?? null,
-            title: card.task.title,
-            status: card.task.status,
-          },
-    workplace: card.run.workplace,
-    proof: proofCount(card.run.goals ?? []),
-    idleDays: idleDaysOf(lastAt, now),
-    lastAt,
-    now,
-    face: faceOf(card, identities, teams),
-    pullRequest: pullRequestOf(card, pullRequest),
-    note: card.note ?? null,
-    lastMessage: card.activity ?? null,
-  };
-}
-
-/** Where the Threads working panel lists a thread: under Waiting on you, under Working, or nowhere. */
-export function workingPanelStatusOf(
-  card: Pick<BoardThread, 'column' | 'held'>,
-  view: Pick<ThreadCardView, 'attention'>,
-): 'working' | 'waiting' | null {
-  if (card.column === 'waiting' || card.held === true) {
-    return 'waiting';
-  }
-  return isWorkingThread(view) ? 'working' : null;
-}
-
-/** Whether a thread counts as working: the graph's manager node and its blocks count exactly these. */
-export function isWorkingThread(
-  view: Pick<ThreadCardView, 'attention'>,
-): boolean {
-  return view.attention === 'working';
-}
-
 /** Newest started first, ties by id: a place no output can move. */
 export function compareByStart(
   a: { id: string; createdAt: string },
   b: { id: string; createdAt: string },
 ): number {
   return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
-}
-
-/**
- * The cards in the order they stand: by {@link ATTENTION_ORDER}, newest
- * activity first within each band, except working threads, which stand newest
- * started first — their activity moves with every item they stream.
- */
-export function orderByAttention<
-  T extends {
-    id: string;
-    createdAt: string;
-    view: Pick<ThreadCardView, 'attention' | 'lastAt'>;
-  },
->(threads: readonly T[]): T[] {
-  return [...threads].sort(
-    (a, b) =>
-      ATTENTION_ORDER.indexOf(a.view.attention) -
-        ATTENTION_ORDER.indexOf(b.view.attention) ||
-      (a.view.attention === 'working'
-        ? compareByStart(a, b)
-        : b.view.lastAt.localeCompare(a.view.lastAt)),
-  );
 }

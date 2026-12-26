@@ -179,6 +179,8 @@ export function inboxStackOf(
     projectColor: identity?.projectColor ?? null,
     options: optionsOf(first),
     urgent: needsYouNow(first) && first.kind !== 'finished',
-    behind: cards.slice(1, 1 + edgesUnder(cards.length)).map(({ kind }) => kind),
+    behind: cards
+      .slice(1, 1 + edgesUnder(cards.length))
+      .map(({ kind }) => kind),
   };
 }

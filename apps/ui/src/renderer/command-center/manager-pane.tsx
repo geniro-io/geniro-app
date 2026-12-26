@@ -27,11 +27,10 @@ import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { sameJson } from '../same-json';
 import { useSharedCapabilities } from '../use-capabilities';
 import {
+  attentionOf,
   type BoardThread,
-  isWorkingThread,
   MANAGER_TITLE,
   type TeamFace,
-  threadCardViewOf,
 } from './card-view';
 import type { ManagerChrome } from './inbox-store';
 import { MANAGER_QUEUE_SCOPE, ManagerDock } from './manager-dock';
@@ -215,24 +214,17 @@ function ManagerChat({
     useMemo(
       () =>
         cards.flatMap((card): WorkingThread[] => {
-          const view = threadCardViewOf(
-            card,
-            rowPullRequestOf(card.run, pullRequests.byKey),
-            identities,
-            NO_TEAMS,
-            now,
-            colorOfProject,
-          );
-          return isWorkingThread(view)
+          const { run } = card;
+          return attentionOf(card, now) === 'working'
             ? [
                 {
                   runId: card.run.id,
                   identity:
                     threadIdentities.get(card.run.id) ??
-                    bareThreadIdentity(view.title),
+                    bareThreadIdentity(run.title ?? 'Untitled thread'),
                   status: 'working',
-                  lastMessage: view.lastMessage,
-                  lastAt: view.lastAt,
+                  lastMessage: card.activity ?? null,
+                  lastAt: run.lastActivityAt ?? run.createdAt,
                   background: {
                     held: (card.run.holdingFor ?? 0) > 0,
                     subagents: card.run.subagentsOut ?? 0,

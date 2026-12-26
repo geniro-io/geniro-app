@@ -100,12 +100,11 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import {
   createLiveValue,
-  useOwnLiveValue,
-  useSettledLiveValue,
   useLiveValue,
   useLiveValueFact,
+  useOwnLiveValue,
+  useSettledLiveValue,
 } from '../components/live-value';
-import { prefersReducedMotion } from '../components/use-prefers-reduced-motion';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { keepIfSame } from '../components/same-read';
@@ -125,6 +124,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { prefersReducedMotion } from '../components/use-prefers-reduced-motion';
 import { useUnread } from '../components/use-retried-read';
 import { useTimeouts } from '../components/use-timeouts';
 import {
@@ -14354,30 +14354,14 @@ export function Chats({
       active={run.id === activeRunId}
       unseen={unseen.has(run.id) && !owesRun(run.id)}
       owed={owesRun(run.id)}
-        need={needs.get(run.id) ?? null}
+      need={needs.get(run.id) ?? null}
       deciding={decidingRuns.has(run.id)}
       naming={namingRunIds.has(run.id)}
-      renameRequest={
-        run.id === renameTarget?.runId
-          ? renameTarget.seq
-          : 0
-      }
+      renameRequest={run.id === renameTarget?.runId ? renameTarget.seq : 0}
       onRenameTaken={renameTaken}
-      label={runLabel(
-        run,
-        teamNames,
-        identities,
-      )}
-      isTeam={
-        run.teamId !== null &&
-        run.teamId !== undefined
-      }
-      teamName={
-        run.teamId
-          ? (teamNames.get(run.teamId) ??
-            null)
-          : null
-      }
+      label={runLabel(run, teamNames, identities)}
+      isTeam={run.teamId !== null && run.teamId !== undefined}
+      teamName={run.teamId ? (teamNames.get(run.teamId) ?? null) : null}
       chatTeamSize={run.chatTeamSize}
       status={sidebarRunStatus(run)}
       lastMessage={run.lastMessage}
@@ -14386,32 +14370,17 @@ export function Chats({
       archivedAt={run.archivedAt ?? null}
       activity={
         activities.get(run.id) ??
-        (run.holdingFor > 0
-          ? heldActivityOf(run.holdingUnit)
-          : null)
+        (run.holdingFor > 0 ? heldActivityOf(run.holdingUnit) : null)
       }
-      awaiting={
-        run.awaiting ??
-        (heldRunIds.has(run.id)
-          ? 'continue'
-          : null)
-      }
-      awaitingReply={awaitingReplyRunIds.has(
-        run.id,
-      )}
+      awaiting={run.awaiting ?? (heldRunIds.has(run.id) ? 'continue' : null)}
+      awaitingReply={awaitingReplyRunIds.has(run.id)}
       {...threadWaitsOf(run)}
       systemKind={systemKindLabelOf(run)}
       agentKind={run.agentKind}
       taskIdentifier={run.taskIdentifier}
       scheduleId={run.scheduleId}
-      pullRequest={
-        rowPullRequestByRun.get(run.id) ??
-        null
-      }
-      dragging={
-        drag?.kind === 'run' &&
-        drag.id === run.id
-      }
+      pullRequest={rowPullRequestByRun.get(run.id) ?? null}
+      dragging={drag?.kind === 'run' && drag.id === run.id}
       onActivate={handleActivateRun}
       onRename={handleRenameRun}
       onDelete={handleDeleteRun}
@@ -14420,10 +14389,7 @@ export function Chats({
       // together, so a view-wide flag would offer
       // Unarchive on a live thread and Archive on a
       // shelved one, in the same list.
-      archived={
-        run.archivedAt !== null &&
-        run.archivedAt !== undefined
-      }
+      archived={run.archivedAt !== null && run.archivedAt !== undefined}
       // Both kinds. It was chats only for a release,
       // which left a finished team run with Delete
       // as its one row action — the thread whose
@@ -14432,16 +14398,8 @@ export function Chats({
       onArchive={handleArchiveRun}
       onUnarchive={handleUnarchiveRun}
       // A system chat is not itself analysed.
-      onAnalyze={
-        !isSystemChat(run)
-          ? handleAnalyzeRun
-          : undefined
-      }
-      onReflect={
-        !isSystemChat(run) && !isHosted
-          ? handleReflectRun
-          : undefined
-      }
+      onAnalyze={!isSystemChat(run) ? handleAnalyzeRun : undefined}
+      onReflect={!isSystemChat(run) && !isHosted ? handleReflectRun : undefined}
       readLessonsMark={readLessonsMark}
       // Read off the ROW, like `archived` above and
       // for its reason: under `Show all` the band and
@@ -14455,16 +14413,8 @@ export function Chats({
       onSetColor={handleSetRunColor}
       groupId={run.groupId}
       groups={moveToGroupOptions}
-      onSetGroup={
-        !isSystemChat(run)
-          ? handleSetRunGroup
-          : undefined
-      }
-      onMoveToNewGroup={
-        !isSystemChat(run)
-          ? handleMoveToNewGroup
-          : undefined
-      }
+      onSetGroup={!isSystemChat(run) ? handleSetRunGroup : undefined}
+      onMoveToNewGroup={!isSystemChat(run) ? handleMoveToNewGroup : undefined}
       onDragStartRun={handleRunDragStart}
       onDragOverRun={handleRunDragOver}
       onDragEndRun={handleDragEnd}

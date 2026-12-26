@@ -959,16 +959,16 @@ export const ChatListItem = memo(function ChatListItem({
             <NeedWords word={need.word} text={need.text} />
           ) : (
             <>
-          <span data-slot="agent-kind">
-            {threadAgentLabel(
-              agentKind,
-              isTeam,
-              teamName,
-              identities,
-              chatTeamSize,
-            )}
-          </span>
-          {subline === null ? null : <> · {subline}</>}
+              <span data-slot="agent-kind">
+                {threadAgentLabel(
+                  agentKind,
+                  isTeam,
+                  teamName,
+                  identities,
+                  chatTeamSize,
+                )}
+              </span>
+              {subline === null ? null : <> · {subline}</>}
             </>
           )}
         </RowText>

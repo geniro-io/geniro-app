@@ -75,8 +75,7 @@ function useScrollerRest(scroller: () => HTMLElement | null): {
   }, [scroller]);
   const [rest] = useState(() => ({
     rolling: () => Date.now() - lastMove.current <= SETTLED_MS,
-    still: () =>
-      !touched.current && Date.now() - lastMove.current > SETTLED_MS,
+    still: () => !touched.current && Date.now() - lastMove.current > SETTLED_MS,
   }));
   return rest;
 }
@@ -84,9 +83,9 @@ function useScrollerRest(scroller: () => HTMLElement | null): {
 /** Stops a list that still rolls: while it does, Safari drops a scroll correction. */
 async function haltScroll(list: HTMLElement): Promise<void> {
   const frames = (): Promise<void> =>
-    new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
+    new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
   list.style.overflowY = 'hidden';
   await frames();
   list.style.overflowY = '';
@@ -139,7 +138,8 @@ export function useStackMotion<T>({
     const list = scroller();
     const rows = [...(list?.children ?? [])].filter(
       (row) =>
-        row !== root.current && !(row instanceof HTMLElement && row.dataset.pinned === ''),
+        row !== root.current &&
+        !(row instanceof HTMLElement && row.dataset.pinned === ''),
     );
     const first = rows[0];
     if (first === undefined || prefersReducedMotion()) {
@@ -181,7 +181,8 @@ export function useStackMotion<T>({
       if (!still() || (top > 0 && !away)) {
         return false;
       }
-      const redraw = (): void => flushSync(() => setDrawn(() => latest.current));
+      const redraw = (): void =>
+        flushSync(() => setDrawn(() => latest.current));
       if (top <= 0) {
         slide(redraw);
         return true;
@@ -253,7 +254,10 @@ export function useStackMotion<T>({
     }
     flushSync(() => setShown(true));
     list.scrollTop = top + own.offsetHeight;
-    list.scrollTo?.({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    list.scrollTo?.({
+      top: 0,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
   }, []);
   useLayoutEffect(() => {
     if (halting.current) {

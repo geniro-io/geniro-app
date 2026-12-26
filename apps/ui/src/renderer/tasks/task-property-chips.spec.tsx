@@ -29,6 +29,7 @@ const blank: TaskFieldsValue = {
   folder: null,
   agentKind: null,
   teamSlug: null,
+  agentId: null,
   model: null,
   effort: null,
   modelParameters: {},

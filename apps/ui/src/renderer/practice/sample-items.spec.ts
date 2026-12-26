@@ -45,9 +45,8 @@ function projectDto(
   return {
     name: 'Shop',
     folder: FOLDER,
-    agentKind: null,
-    model: null,
     teamSlug: null,
+    agentId: null,
     ...overrides,
   } as ProjectDto;
 }
@@ -93,8 +92,6 @@ interface Fakes {
     listTeams: ReturnType<typeof vi.fn>;
     createTeam: ReturnType<typeof vi.fn>;
     deleteTeam: ReturnType<typeof vi.fn>;
-    listProjectTeamOverlays: ReturnType<typeof vi.fn>;
-    deleteTeamOverlay: ReturnType<typeof vi.fn>;
   };
   readRunConfigs: ReturnType<typeof vi.fn>;
   writeRunConfigs: ReturnType<typeof vi.fn<SampleItemDeps['writeRunConfigs']>>;
@@ -132,15 +129,18 @@ function fakes(
   };
   const tasks = { listTasks: vi.fn(async () => []) };
   const teams = {
-    listTeams: vi.fn(async (): Promise<{ slug: string; name: string }[]> => []),
+    listTeams: vi.fn(
+      async (): Promise<
+        {
+          slug: string;
+          name: string;
+          projectId?: string;
+          basedOn?: string;
+        }[]
+      > => [],
+    ),
     createTeam: vi.fn(async () => ({ slug: 'plan-build-review-sample' })),
     deleteTeam: vi.fn(async () => ({ deleted: true, knowledgeRenamed: [] })),
-    listProjectTeamOverlays: vi.fn(
-      async (): Promise<{
-        overlays: { slug: string; teamName: string; hasOverlay: boolean }[];
-      }> => ({ overlays: [] }),
-    ),
-    deleteTeamOverlay: vi.fn(async () => ({ deleted: true })),
   };
   const readRunConfigs = vi.fn(async () => configList);
   const writeRunConfigs = vi.fn<SampleItemDeps['writeRunConfigs']>(
@@ -670,7 +670,7 @@ describe('removeSampleItems', () => {
   it('deletes only the planned threads and free groups, never a kept group, and removes the free folder', async () => {
     const f = fakes();
     const plan: RemovalPlan = {
-      overlays: [],
+      projectTeams: [],
       team: null,
       threads: [
         { id: 'a', title: 'A' },
@@ -710,7 +710,7 @@ describe('removeSampleItems', () => {
       f.deps,
       practice,
       {
-        overlays: [],
+        projectTeams: [],
         team: null,
         threads: [],
         groups: [],
@@ -740,7 +740,7 @@ describe('removeSampleItems', () => {
       f.deps,
       practice,
       {
-        overlays: [],
+        projectTeams: [],
         team: null,
         threads: [{ id: 'a', title: 'A' }],
         groups: [],
@@ -776,7 +776,7 @@ describe('removeSampleItems', () => {
       f.deps,
       practice,
       {
-        overlays: [],
+        projectTeams: [],
         team: null,
         threads: [],
         groups: [],
@@ -807,7 +807,7 @@ describe('removeSampleItems', () => {
       f.deps,
       practice,
       {
-        overlays: [],
+        projectTeams: [],
         team: null,
         threads: [{ id: 'a', title: 'A' }],
         groups: [],
@@ -829,7 +829,7 @@ describe('removeSampleItems', () => {
       f.deps,
       practice,
       {
-        overlays: [],
+        projectTeams: [],
         team: null,
         threads: [],
         groups: [],
@@ -855,7 +855,7 @@ describe('removeSampleItems', () => {
       f.deps,
       practice,
       {
-        overlays: [],
+        projectTeams: [],
         team: null,
         threads: [{ id: 'a', title: 'A' }],
         groups: [],
@@ -882,7 +882,7 @@ describe('removeSampleItems', () => {
         f.deps,
         practice,
         {
-          overlays: [],
+          projectTeams: [],
           team: null,
           threads: [],
           groups: [],
@@ -926,7 +926,7 @@ describe('removeSampleItems', () => {
       f.deps,
       practice,
       {
-        overlays: [],
+        projectTeams: [],
         team: null,
         threads: [
           { id: 'a', title: 'A' },
@@ -952,7 +952,7 @@ describe('removeSampleItems', () => {
       sample: record,
     });
     expect(retry).toEqual({
-      overlays: [],
+      projectTeams: [],
       team: null,
       threads: [],
       groups: [],
@@ -977,7 +977,7 @@ describe('removeSampleItems', () => {
         f.deps,
         practice,
         {
-          overlays: [],
+          projectTeams: [],
           team: null,
           threads: [{ id: 'a', title: 'A' }],
           groups: [],
@@ -1036,14 +1036,14 @@ describe('createSampleTeamIfNone', () => {
   });
 });
 
-describe('planRemoval of the sample team and overlays', () => {
+describe('planRemoval of the sample team and its project’s teams', () => {
   const recorded = practiceWith({
     folder: FOLDER,
     projectId: 'p1',
     teamSlug: 'sample-team',
   });
 
-  it('names the team the practice made and the overlays its project holds', async () => {
+  it('names the team the practice made and the teams made for its project', async () => {
     const f = fakes(
       [],
       [],
@@ -1051,28 +1051,37 @@ describe('planRemoval of the sample team and overlays', () => {
     );
     f.teams.listTeams.mockResolvedValue([
       { slug: 'sample-team', name: SAMPLE_TEAM_NAME },
+      { slug: 'shop-team', name: 'Shop team', projectId: 'p1' },
       { slug: 'mine', name: 'Mine' },
     ]);
-    f.teams.listProjectTeamOverlays.mockResolvedValue({
-      overlays: [
-        { slug: 'sample-team', teamName: SAMPLE_TEAM_NAME, hasOverlay: true },
-        { slug: 'mine', teamName: 'Mine', hasOverlay: false },
-      ],
-    });
 
     const plan = await planRemoval(f.deps, recorded);
 
-    expect(f.teams.listProjectTeamOverlays).toHaveBeenCalledWith({
-      projectId: 'p1',
-    });
-    expect(plan.overlays).toEqual([
-      { slug: 'sample-team', teamName: SAMPLE_TEAM_NAME },
+    expect(plan.projectTeams).toEqual([
+      { slug: 'shop-team', name: 'Shop team' },
     ]);
     expect(plan.team).toEqual({
       slug: 'sample-team',
       name: SAMPLE_TEAM_NAME,
       keptForOtherProjects: false,
     });
+  });
+
+  it('keeps the sample team while another project holds its own version of it', async () => {
+    const f = fakes([], [], [projectDto({ id: 'p1' })]);
+    f.teams.listTeams.mockResolvedValue([
+      { slug: 'sample-team', name: SAMPLE_TEAM_NAME },
+      {
+        slug: 'mine-of-sample',
+        name: 'Mine',
+        projectId: 'p2',
+        basedOn: 'sample-team',
+      },
+    ]);
+
+    const plan = await planRemoval(f.deps, recorded);
+
+    expect(plan.team?.keptForOtherProjects).toBe(true);
   });
 
   it('keeps the sample team while another project defaults to it', async () => {
@@ -1107,16 +1116,18 @@ describe('planRemoval of the sample team and overlays', () => {
     expect(plan.team).toBeNull();
   });
 
-  it('reads no overlays of a project that is not the practice’s own', async () => {
+  it('names no team of a project that is not the practice’s own', async () => {
     const f = fakes([], [], [projectDto({ id: 'mine', teamSlug: 'crew' })]);
+    f.teams.listTeams.mockResolvedValue([
+      { slug: 'crew', name: 'Crew', projectId: 'mine' },
+    ]);
 
     const plan = await planRemoval(
       f.deps,
       practiceWith({ folder: FOLDER, projectId: null }),
     );
 
-    expect(f.teams.listProjectTeamOverlays).not.toHaveBeenCalled();
-    expect(plan.overlays).toEqual([]);
+    expect(plan.projectTeams).toEqual([]);
   });
 });
 
@@ -1127,7 +1138,7 @@ describe('removeSampleItems with the sample team', () => {
     teamSlug: 'sample-team',
   });
   const plan: RemovalPlan = {
-    overlays: [{ slug: 'sample-team', teamName: SAMPLE_TEAM_NAME }],
+    projectTeams: [{ slug: 'shop-team', name: 'Shop team' }],
     team: {
       slug: 'sample-team',
       name: SAMPLE_TEAM_NAME,
@@ -1142,25 +1153,26 @@ describe('removeSampleItems with the sample team', () => {
   const first = (mock: { mock: { invocationCallOrder: number[] } }): number =>
     mock.mock.invocationCallOrder[0] ?? Number.NaN;
 
-  it('deletes the overlays, then the project, then the team, then the threads', async () => {
+  it('deletes the project’s teams, then the project, then the team, then the threads', async () => {
     const f = fakes();
     const writesBefore = teamLibraryWrites.get();
 
     await removeSampleItems(f.deps, practice, plan, f.forget);
 
-    expect(teamLibraryWrites.get()).toBe(writesBefore + 1);
-
-    expect(f.teams.deleteTeamOverlay.mock.calls).toEqual([
-      [{ slug: 'sample-team', projectId: 'p1' }],
+    expect(teamLibraryWrites.get()).toBeGreaterThan(writesBefore);
+    expect(f.teams.deleteTeam.mock.calls).toEqual([
+      [{ slug: 'shop-team' }],
+      [{ slug: 'sample-team' }],
     ]);
-    expect(f.teams.deleteTeam.mock.calls).toEqual([[{ slug: 'sample-team' }]]);
-    expect(first(f.teams.deleteTeamOverlay)).toBeLessThan(
+    expect(first(f.teams.deleteTeam)).toBeLessThan(
       first(f.projects.deleteProject),
     );
     expect(first(f.projects.deleteProject)).toBeLessThan(
-      first(f.teams.deleteTeam),
+      f.teams.deleteTeam.mock.invocationCallOrder[1]!,
     );
-    expect(first(f.teams.deleteTeam)).toBeLessThan(first(f.chats.deleteChat));
+    expect(f.teams.deleteTeam.mock.invocationCallOrder[1]!).toBeLessThan(
+      first(f.chats.deleteChat),
+    );
   });
 
   it('takes the team out of the record once it is deleted', async () => {
@@ -1196,7 +1208,9 @@ describe('removeSampleItems with the sample team', () => {
       f.forget,
     );
 
-    expect(f.teams.deleteTeam).not.toHaveBeenCalled();
+    expect(f.teams.deleteTeam).not.toHaveBeenCalledWith({
+      slug: 'sample-team',
+    });
     expect(record.teamSlug).toBe('sample-team');
   });
 
@@ -1208,7 +1222,12 @@ describe('removeSampleItems with the sample team', () => {
     );
     const writesBefore = teamLibraryWrites.get();
 
-    await removeSampleItems(f.deps, practice, plan, f.forget);
+    await removeSampleItems(
+      f.deps,
+      practice,
+      { ...plan, projectTeams: [] },
+      f.forget,
+    );
 
     expect(f.teams.deleteTeam).not.toHaveBeenCalled();
     expect(teamLibraryWrites.get()).toBe(writesBefore);
@@ -1220,13 +1239,12 @@ describe('removeSampleItems with the sample team', () => {
     await removeSampleItems(
       f.deps,
       practice,
-      { ...plan, project: null, overlays: [] },
+      { ...plan, project: null, projectTeams: [] },
       f.forget,
     );
 
-    expect(f.teams.deleteTeamOverlay).not.toHaveBeenCalled();
     expect(f.projects.deleteProject).not.toHaveBeenCalled();
-    expect(f.teams.deleteTeam).toHaveBeenCalledWith({ slug: 'sample-team' });
+    expect(f.teams.deleteTeam.mock.calls).toEqual([[{ slug: 'sample-team' }]]);
   });
 });
 
@@ -1240,7 +1258,7 @@ describe('a removal step by step', () => {
     configIds: ['c1'],
   });
   const full: RemovalPlan = {
-    overlays: [{ slug: 'sample-team', teamName: SAMPLE_TEAM_NAME }],
+    projectTeams: [{ slug: 'shop-team', name: 'Shop team' }],
     team: {
       slug: 'sample-team',
       name: SAMPLE_TEAM_NAME,
@@ -1257,7 +1275,7 @@ describe('a removal step by step', () => {
     },
   };
 
-  it('runs settings, overlay, project, team, threads, groups, folder in that order and reports each', async () => {
+  it('runs settings, project teams, project, team, threads, groups, folder in that order and reports each', async () => {
     const f = fakes();
     const seen: string[] = [];
 
@@ -1268,8 +1286,8 @@ describe('a removal step by step', () => {
     expect(seen).toEqual([
       'configs:running',
       'configs:done',
-      'overlays:running',
-      'overlays:done',
+      'project-teams:running',
+      'project-teams:done',
       'project:running',
       'project:done',
       'team:running',
@@ -1296,7 +1314,9 @@ describe('a removal step by step', () => {
     );
 
     expect(seen).toContain('team:kept');
-    expect(f.teams.deleteTeam).not.toHaveBeenCalled();
+    expect(f.teams.deleteTeam).not.toHaveBeenCalledWith({
+      slug: 'sample-team',
+    });
   });
 
   it('stops at the step that fails, names it and runs nothing after it', async () => {
@@ -1316,7 +1336,7 @@ describe('a removal step by step', () => {
     expect((failure as RemovalStepError).step).toBe('project');
     expect((failure as RemovalStepError).message).toBe('daemon down');
     expect(seen.at(-1)).toBe('project:failed');
-    expect(f.teams.deleteTeam).not.toHaveBeenCalled();
+    expect(f.teams.deleteTeam.mock.calls).toEqual([[{ slug: 'shop-team' }]]);
     expect(f.chats.deleteChat).not.toHaveBeenCalled();
     expect(f.removeFolder).not.toHaveBeenCalled();
   });
@@ -1328,7 +1348,7 @@ describe('a removal step by step', () => {
     const failure = await removeSampleItems(
       f.deps,
       practice,
-      { ...full, project: null, team: null, overlays: [], configs: [] },
+      { ...full, project: null, team: null, projectTeams: [], configs: [] },
       f.forget,
     ).catch((err: unknown) => err);
 
@@ -1339,7 +1359,7 @@ describe('a removal step by step', () => {
   it('lists no step for an item that stays', () => {
     expect(removalSteps(full)).toEqual([
       'configs',
-      'overlays',
+      'project-teams',
       'project',
       'team',
       'threads',

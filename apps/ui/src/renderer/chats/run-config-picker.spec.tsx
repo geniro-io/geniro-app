@@ -173,6 +173,7 @@ function render(
           open
           configs={[config()]}
           agentsApi={null}
+          agents={[]}
           teams={[]}
           projects={PROJECTS}
           cliDetections={null}
@@ -562,9 +563,11 @@ describe('RunConfigPicker — editor guards', () => {
     });
     rowAction('Geniro app', 'Edit');
 
-    click(button('Agent or team this configuration starts'));
+    click(button('What this configuration starts'));
     const row = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[data-slot="composer-panel-row"]',
+      ),
     ].find((o) => o.textContent?.includes('Review team'));
     if (!row) {
       throw new Error('no "Review team" row in the target picker');

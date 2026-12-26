@@ -42,6 +42,7 @@ export function BoardColumn({
   autopilot,
   loadMore,
   teamOf,
+  agentNameOf,
   cannotStartOf,
   waitsForFolderOf,
   workplaceOf,
@@ -92,6 +93,8 @@ export function BoardColumn({
   autopilot?: IntakeAutopilot;
   /** The team that runs a card, when it runs as one. */
   teamOf?: (task: TaskDto) => CardTeam | null;
+  /** The name of the saved agent a card names. */
+  agentNameOf?: (task: TaskDto) => string | null;
   /** Why the autopilot cannot start a card now, when it cannot. */
   cannotStartOf?: (task: TaskDto) => string | null;
   /** Whether that is only a wait for the folder the card works in. */
@@ -154,6 +157,7 @@ export function BoardColumn({
               active={activeByTask?.get(task.id)}
               wait={waitOf?.(task) ?? null}
               team={teamOf?.(task) ?? null}
+              agentName={agentNameOf?.(task) ?? null}
               cannotStart={cannotStartOf?.(task) ?? null}
               waitsForFolder={waitsForFolderOf?.(task) ?? false}
               workplace={workplaceOf?.(task) ?? null}
@@ -334,6 +338,7 @@ function TaskCardRow({
   active,
   wait,
   team,
+  agentName,
   cannotStart,
   waitsForFolder,
   workplace,
@@ -346,6 +351,7 @@ function TaskCardRow({
 }: {
   task: TaskDto;
   team: CardTeam | null;
+  agentName: string | null;
   cannotStart: string | null;
   waitsForFolder: boolean;
   workplace: TaskRunPlace | null;
@@ -371,6 +377,7 @@ function TaskCardRow({
       {...(active === undefined ? {} : { active })}
       wait={wait}
       team={team}
+      agentName={agentName}
       cannotStart={cannotStart}
       waitsForFolder={waitsForFolder}
       workplace={workplace}

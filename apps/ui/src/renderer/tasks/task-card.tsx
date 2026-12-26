@@ -91,6 +91,8 @@ export interface TaskCardProps {
   wait?: WaitState | null;
   /** The team that runs the card, named and stacked in its footer when the card runs as a team. */
   team?: CardTeam | null;
+  /** The saved agent the card names, by its name. */
+  agentName?: string | null;
   /** Why the autopilot cannot start the card now, when it cannot. */
   cannotStart?: string | null;
   /** Set when {@link cannotStart} is only a wait for the folder the card works in to be free. */
@@ -112,6 +114,7 @@ export const TaskCard = memo(function TaskCard({
   active,
   wait = null,
   team = null,
+  agentName = null,
   cannotStart = null,
   waitsForFolder = false,
   workplace = null,
@@ -132,7 +135,7 @@ export const TaskCard = memo(function TaskCard({
     task.status === TaskStatus.Done,
   );
   const extra = task.labels.length - VISIBLE_LABELS;
-  const runner = runnerOf(task, active, team, identities);
+  const runner = runnerOf(task, active, team, agentName, identities);
   const working = active !== undefined;
   const owed = wait !== null && waitsOnUser(wait) ? wait : null;
   const failed = task.status === TaskStatus.Failed;
@@ -368,8 +371,12 @@ function runnerOf(
   task: TaskDto,
   active: ActiveTask | undefined,
   team: CardTeam | null,
+  agentName: string | null,
   identities: readonly AgentIdentityCapability[],
 ): Runner | null {
+  if (task.agentId !== null) {
+    return { kind: 'agent', name: agentName ?? task.agentId };
+  }
   if (active !== undefined) {
     return active.agentKind === null
       ? teamRunner(team)

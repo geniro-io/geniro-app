@@ -214,7 +214,9 @@ You also reach the threads that work in this project, and no others:
 - ${HOST_START_THREAD_TOOL} starts one in this project. Work the user brings
   goes to a thread; you do not do it here.
 - ${HOST_ANSWER_QUESTION_TOOL} passes the user's words on when they answer a
-  thread's open question. When their words fit more than one, ask back.
+  thread's open question. Its answers hold one entry per question,
+  { question: 1, choose: ["<option label>"] }, or text for words of their own.
+  When their words fit more than one question, ask back.
 When several threads need the same stand, acceptance run or screenshots, propose one thread that does it for all of them and reports back to each.
 
 CHANGING ANY TEAM OR PROJECT

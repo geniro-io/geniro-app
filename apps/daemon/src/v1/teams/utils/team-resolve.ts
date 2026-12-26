@@ -66,7 +66,7 @@ interface Roster {
 }
 
 function rosterOf(
-  base: ResolvedTeam,
+  base: Omit<ResolvedTeam, 'under'>,
   changes: TeamChanges,
   agentOf: AgentReader,
 ): Roster {
@@ -120,7 +120,7 @@ export function leadMissing(name: string): BadRequestException {
  */
 export function resolveBasedTeam(
   child: { slug: string; name: string; projectId: string | null },
-  base: ResolvedTeam,
+  base: Omit<ResolvedTeam, 'under'>,
   changes: TeamChanges,
   agentOf: AgentReader,
 ): ResolvedTeam & { orphans: string[] } {

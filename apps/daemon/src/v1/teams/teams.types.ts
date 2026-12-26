@@ -1096,6 +1096,13 @@ export const TeamWireSchema = z.object({
         .describe('Name of the base team; null for a team of its own'),
       lead: z.string().nullable(),
       members: z.array(TeamMemberSchema),
+      baseCount: z
+        .number()
+        .int()
+        .describe("How many of `members` lead the list as the base team's own"),
+      uses: z
+        .record(z.string(), z.string())
+        .describe('Saved agent behind each of the base team’s members'),
       instructionBlocks: z.array(InstructionBlockSchema),
       extraInstructions: z
         .record(z.string(), z.string())

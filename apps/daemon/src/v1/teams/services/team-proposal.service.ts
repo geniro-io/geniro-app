@@ -1408,6 +1408,7 @@ export class TeamProposalService {
         overlay.projectId,
         overlay.overlay,
         overlay.baseHash,
+        proposal.team,
         writeTeam,
       );
       return { backup: written.team, overlayWrite: written.overlay };

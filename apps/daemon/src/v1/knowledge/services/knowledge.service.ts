@@ -2123,7 +2123,11 @@ export class KnowledgeService implements OnModuleInit {
     });
   }
 
-  /** A copy of every document of one team, filed with another: what a team made independent takes along. */
+  /**
+   * A copy of every document of one team, filed with another: what a team made
+   * independent takes along. One already there under its handle is left as it
+   * is, so a copy cut off midway is finished by the next.
+   */
   copyTeam(from: string, to: string): Promise<number> {
     return this.serialize(async () => {
       const em = this.em.fork();
@@ -2136,7 +2140,8 @@ export class KnowledgeService implements OnModuleInit {
         {},
         em,
       );
-      for (const row of rows) {
+      const there = await this.documents.handlesIn(placeKey, em);
+      for (const row of rows.filter(({ handle }) => !there.has(handle))) {
         const made = await this.createRow(
           USER,
           { title: row.title, whenToRead: row.whenToRead, body: row.body },
@@ -2591,8 +2596,8 @@ export class KnowledgeService implements OnModuleInit {
     const place = placeOfKey(placeKey) ?? { projectId: null, teamSlug: null };
     const review =
       !approved &&
-      actor.kind !== 'user' &&
-      this.config.agentWrites === 'review';
+      (actor.kind === 'import' ||
+        (actor.kind !== 'user' && this.config.agentWrites === 'review'));
     const row = new KnowledgeDocument();
     row.handle = handle;
     row.placeKey = placeKey;

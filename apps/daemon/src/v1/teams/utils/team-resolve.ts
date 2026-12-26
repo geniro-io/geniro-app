@@ -35,9 +35,10 @@ export function resolveOwnTeam(
     members,
     ...rest
   } = definition;
-  const under = members.map(
-    (ref): TeamMember => ({ id: ref.id, ...agentOf(ref.uses) }),
-  );
+  const under = members.map((ref): TeamMember => ({
+    id: ref.id,
+    ...agentOf(ref.uses),
+  }));
   return {
     under,
     team: {
@@ -130,11 +131,14 @@ export function resolveBasedTeam(
   const here = (id: string): string => roster.alias.get(id) ?? id;
   const audienceHere = (
     audience: InstructionBlock['audience'],
+    ofBase = false,
   ): InstructionBlock['audience'] =>
     audience === INSTRUCTION_BLOCK_EVERYONE ||
-    (gone.size === 0 && roster.alias.size === 0)
+    (gone.size === 0 && (ofBase || roster.alias.size === 0))
       ? audience
-      : [...new Set(audience.map(here))].filter((id) => !gone.has(id));
+      : [...new Set(ofBase ? audience : audience.map(here))].filter(
+          (id) => !gone.has(id),
+        );
   const lead = [
     changes.lead === undefined ? null : here(changes.lead),
     triggerMemberId(base.team),
@@ -150,7 +154,10 @@ export function resolveBasedTeam(
     .map((block) => {
       const own = changes.blockTexts?.[block.id];
       const version = own === undefined ? block : { id: block.id, ...own };
-      return { ...version, audience: audienceHere(version.audience) };
+      return {
+        ...version,
+        audience: audienceHere(version.audience, own === undefined),
+      };
     });
   const orphaned: InstructionBlock[] = Object.entries(changes.blockTexts ?? {})
     .filter(([id]) => !baseIds.has(id) && !off.has(id))

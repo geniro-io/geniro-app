@@ -9,7 +9,11 @@ import {
 import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { namesOf } from '../../agent-library/utils/library-scope';
-import { type RowOrigin, SINGLE_AGENT_NODE } from '../../agents/chat.types';
+import {
+  type HostRowWire,
+  type RowOrigin,
+  SINGLE_AGENT_NODE,
+} from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -377,9 +381,7 @@ export class AgentCallsService {
   }
 
   /** The saved agents in the run, by agent id, and those taken out of it. */
-  private async membersHere(
-    run: Run,
-  ): Promise<{
+  private async membersHere(run: Run): Promise<{
     team: Team | null;
     members: Map<string, string>;
     gone: Set<string>;
@@ -410,8 +412,10 @@ export class AgentCallsService {
       const agentId =
         agentOf.get(member.id) ??
         uses[member.id] ??
-        (member.id === lead ? run.agentId : null) ??
-        member.id;
+        (member.id === lead ? run.agentId : member.id);
+      if (agentId === null) {
+        continue;
+      }
       if (left.has(member.id)) {
         gone.add(agentId);
       } else {
@@ -669,7 +673,7 @@ export class AgentCallsService {
       const now = await this.runTaking(run.id);
       const pending = readPendingCalls(now.pendingAgentCalls);
       const call: PendingAgentCall = {
-        callId: `call-${pending.length + 1}`,
+        callId: nextCallId(pending),
         agentId: found.id,
         name: found.agent.name,
         title: request.title,
@@ -720,8 +724,12 @@ export class AgentCallsService {
 
   private async startNow(runId: string): Promise<void> {
     const run = await this.runDao.getById(runId, this.em.fork());
-    const pending = readPendingCalls(run?.pendingAgentCalls ?? null);
-    if (run === null || run.archivedAt !== null || pending.length === 0) {
+    const waiting = readPendingCalls(run?.pendingAgentCalls ?? null);
+    if (run === null || run.archivedAt !== null || waiting.length === 0) {
+      return;
+    }
+    const pending = await this.stillThere(run, waiting);
+    if (pending.length === 0) {
       return;
     }
     if (run.teamId === null) {
@@ -729,52 +737,31 @@ export class AgentCallsService {
         await this.keepPending(runId, []);
         return;
       }
-      const causes = await this.chats.promotionBlockers(runId, null, true);
-      if (causes.length > 0) {
-        await this.holdBack(runId, causes.join('; '));
+      // Held from the check to the flip, so no message starts a chat turn between them.
+      if (!this.chats.claimTurn(runId)) {
+        await this.holdBack(runId, 'a turn of this chat is still running');
         return;
       }
-      const promoted = await this.promote(run, pending);
-      if (!promoted) {
-        await this.holdBack(runId, 'the chat could not take the agents in');
-        return;
+      try {
+        const causes = await this.chats.promotionBlockers(runId, null, false);
+        if (causes.length > 0) {
+          await this.holdBack(runId, causes.join('; '));
+          return;
+        }
+        if (!(await this.promote(run, pending))) {
+          await this.holdBack(runId, 'the chat could not take the agents in');
+          return;
+        }
+      } finally {
+        this.chats.releaseTurn(runId);
       }
     }
-    const place = (): void => {
-      for (const call of pending) {
-        void this.broker
-          .callAgent(runId, SINGLE_AGENT_NODE, {
-            agent: this.memberIdFor(runId, call.agentId),
-            message: call.message,
-            title: call.title,
-            mode: call.mode,
-            ...(call.folder === undefined ? {} : { folder: call.folder }),
-            ...(call.member === undefined ? {} : { member: call.member }),
-          })
-          .then((answer) => {
-            if (answer.status === 'error') {
-              void this.tellLead(
-                runId,
-                `${call.name} could not be called: ${answer.error ?? 'no reason given'}`,
-              );
-            }
-          })
-          .catch((error: unknown) => {
-            this.logger.error(
-              `run ${runId} could not call ${call.name}: ${messageOf(error)}`,
-            );
-          });
-      }
-    };
     const fresh = await this.runDao.getById(runId, this.em.fork());
-    this.placedIds.set(
-      runId,
-      new Map(
-        readJoinedAgents(fresh?.teamJoined ?? null).map((agent) => [
-          agent.agentId,
-          agent.memberId,
-        ]),
-      ),
+    const memberIds = new Map(
+      readJoinedAgents(fresh?.teamJoined ?? null).map((agent) => [
+        agent.agentId,
+        agent.memberId,
+      ]),
     );
     await this.executor.openCallPass(
       runId,
@@ -786,16 +773,126 @@ export class AgentCallsService {
             : `${pending.map((call) => call.name).join(', ')} start`,
         agentCalls: { phase: 'started', calls: pending.map(shownCall) },
       },
-      place,
+      () => void this.place(runId, pending, memberIds),
     );
-    this.placedIds.delete(runId);
+    // A pass that dies before it takes the calls leaves them waiting.
+    clearTimeout(this.retries.get(runId));
+    this.retries.set(
+      runId,
+      setTimeout(() => void this.start(runId), HELD_CALL_RETRY_MS).unref(),
+    );
+  }
+
+  /** Hand the calls to the pass; they stop waiting on the run only once it has them. */
+  private async place(
+    runId: string,
+    pending: readonly PendingAgentCall[],
+    memberIds: ReadonlyMap<string, string>,
+  ): Promise<void> {
+    await Promise.all(
+      pending.map(async (call) => {
+        try {
+          const answer = await this.broker.callAgent(runId, SINGLE_AGENT_NODE, {
+            agent: memberIds.get(call.agentId) ?? call.agentId,
+            message: call.message,
+            title: call.title,
+            mode: call.mode,
+            ...(call.folder === undefined ? {} : { folder: call.folder }),
+            ...(call.member === undefined ? {} : { member: call.member }),
+          });
+          if (answer.status === 'error') {
+            await this.tellLead(
+              runId,
+              `${call.name} could not be called: ${answer.error ?? 'no reason given'}`,
+            );
+          }
+        } catch (error) {
+          this.logger.error(
+            `run ${runId} could not call ${call.name}: ${messageOf(error)}`,
+          );
+        }
+      }),
+    );
+    clearTimeout(this.retries.get(runId));
+    this.retries.delete(runId);
     await this.keepPending(runId, []);
   }
 
-  private readonly placedIds = new Map<string, Map<string, string>>();
+  /**
+   * The waiting calls that can still be made: not one whose agent was deleted
+   * meanwhile, which the chat is told, nor one a pass took right before a stop.
+   */
+  private async stillThere(
+    run: Run,
+    waiting: readonly PendingAgentCall[],
+  ): Promise<PendingAgentCall[]> {
+    const { agents } = await this.library.list();
+    const known = new Set(agents.map(({ id }) => id));
+    const gone = waiting.filter(({ agentId }) => !known.has(agentId));
+    const taken =
+      run.teamId === null
+        ? new Set<string>()
+        : new Set(
+            (
+              await this.itemDao.rowsOfKindsBetween(
+                run.id,
+                ['call_started'],
+                0,
+                Number.MAX_SAFE_INTEGER,
+                this.em.fork(),
+              )
+            ).map(({ payload }) =>
+              String((JSON.parse(payload) as { title?: unknown }).title),
+            ),
+          );
+    const left = waiting.filter(
+      (call) => known.has(call.agentId) && !taken.has(call.title),
+    );
+    if (left.length < waiting.length) {
+      await this.keepPending(run.id, left);
+    }
+    if (gone.length > 0) {
+      await this.tellChat(
+        run,
+        `${gone.map(({ name }) => name).join(', ')} ${gone.length === 1 ? 'was' : 'were'} deleted before the call could start.`,
+        left.length === 0,
+      );
+    }
+    return left;
+  }
 
-  private memberIdFor(runId: string, agentId: string): string {
-    return this.placedIds.get(runId)?.get(agentId) ?? agentId;
+  private async tellChat(
+    run: Run,
+    text: string,
+    wakes: boolean,
+  ): Promise<void> {
+    if (run.teamId !== null) {
+      await this.tellLead(run.id, text);
+      return;
+    }
+    const row: HostRowWire = { severity: 'info', message: text, woke: true };
+    const woke =
+      wakes &&
+      (await this.chats
+        .sendMessage(
+          run.id,
+          `(${text} Go on without it, or tell the user.)`,
+          [],
+          { hostRow: row },
+        )
+        .then(() => true)
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `run ${run.id} was not woken about a deleted agent: ${messageOf(error)}`,
+          );
+          return false;
+        }));
+    if (!woke) {
+      await this.executor.writeRunNote(run.id, {
+        severity: 'error',
+        message: text,
+      });
+    }
   }
 
   private async promote(
@@ -885,7 +982,9 @@ export class AgentCallsService {
       Number.MAX_SAFE_INTEGER,
       em,
     );
-    const waiting = readPendingCalls(run.pendingAgentCalls).length;
+    // Go on allowed the ones already waiting.
+    const waiting =
+      pause === null ? readPendingCalls(run.pendingAgentCalls).length : 0;
     if (made.length + waiting < CALLS_PER_MESSAGE) {
       return null;
     }
@@ -956,9 +1055,21 @@ function freeMemberId(id: string, taken: readonly string[]): string {
   return free;
 }
 
-/** Whether nobody is there to answer a card or allow more calls: a chat the autopilot or a schedule opened. */
+/** Whether nobody is there to answer a card or allow more calls: the autopilot or a schedule had the last word, not a person. */
 function withoutPerson(run: Run): boolean {
-  return run.startedUnattended === true || run.scheduleId !== null;
+  return !(
+    run.attended ??
+    (run.startedUnattended !== true && run.scheduleId === null)
+  );
+}
+
+/** One past the highest still waiting: a cancelled call's number is not given twice beside it. */
+function nextCallId(pending: readonly PendingAgentCall[]): string {
+  const highest = Math.max(
+    0,
+    ...pending.map(({ callId }) => Number(callId.slice('call-'.length)) || 0),
+  );
+  return `call-${highest + 1}`;
 }
 
 function shownCall(call: PendingAgentCall): {

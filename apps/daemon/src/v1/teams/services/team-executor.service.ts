@@ -3535,12 +3535,15 @@ export class TeamExecutorService
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
     resends?: readonly string[],
-    /** {@link SendExtras.byPerson}. */
-    byPerson = false,
+    /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
+    byPerson?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
+    if (byPerson !== undefined) {
+      await this.runDao.noteAttended(run, byPerson, em);
+    }
     const byPersonActs = byPerson
       ? {
           beforeHandOff: () => {

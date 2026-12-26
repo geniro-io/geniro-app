@@ -664,6 +664,14 @@ export class Run extends TimestampsEntity {
   startedUnattended: boolean | null = null;
 
   /**
+   * Who had the last word here: true once the user wrote into a chat they did
+   * not open, false once the autopilot wrote into one they did. Null follows
+   * how the run was started.
+   */
+  @Property({ type: 'boolean', nullable: true })
+  attended: boolean | null = null;
+
+  /**
    * The run this chat was started to ANALYSE ("Analyze thread"), or null for
    * every other chat.
    *

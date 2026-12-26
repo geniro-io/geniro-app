@@ -81,7 +81,9 @@ vi.mock('../daemon-api', async (importOriginal) => {
       memories: memoriesApi,
       chats: chatsApi,
       teams: teamsApi,
-      agentLibrary: { listSavedAgents: async () => [] },
+      agentLibrary: {
+        listSavedAgents: async () => ({ agents: [], unreadable: [] }),
+      },
       capabilities: {
         getCapabilities: async () => ({
           agents: [],

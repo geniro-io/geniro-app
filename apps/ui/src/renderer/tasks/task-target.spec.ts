@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { aSavedAgent } from '../__fixtures__/saved-agents';
 import {
   inheritsProjectRunConfig,
   runConfigSource,
@@ -77,6 +78,18 @@ describe('targetLabel', () => {
 
   it('names a team by its NAME, not the slug the wire carries', () => {
     expect(targetLabel('team:dev-team', library, [])).toBe('Dev team');
+  });
+
+  it('names a saved agent without its job, and one based on another whole', () => {
+    const agents = [
+      aSavedAgent('ada', { name: 'Ada · Planner' }),
+      aSavedAgent('rosa-web', { name: 'Rosa · acme-web' }, { basedOn: 'rosa' }),
+    ];
+
+    expect(targetLabel('agent:ada', library, [], agents)).toBe('Ada');
+    expect(targetLabel('agent:rosa-web', library, [], agents)).toBe(
+      'Rosa · acme-web',
+    );
   });
 
   it('names an agent by the short name the daemon published, never its wire id', () => {

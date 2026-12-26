@@ -15,9 +15,12 @@ import {
   MemberAvatar,
 } from '../components/member-avatar';
 import { plural } from '../plural';
-import { personOf } from '../teams/member-person';
 import type { PanelItem, PanelSection } from './composer-panel';
-import type { TargetTeam } from './target-options';
+import {
+  savedAgentJob,
+  savedAgentName,
+  type TargetTeam,
+} from './target-options';
 
 /** The row for who works in a project by default, above the lists. */
 export interface ProjectDefaultChoice {
@@ -61,12 +64,20 @@ export function savedAgentFace(
   );
 }
 
-export function teamFaces(team: TargetTeam): React.JSX.Element | null {
-  return team.portrait === undefined || team.portrait.length === 0 ? null : (
+/** A team's first three faces, or with `all` every one it lists and a count of the rest. */
+export function teamFaces(
+  team: TargetTeam,
+  { all = false }: { all?: boolean } = {},
+): React.JSX.Element | null {
+  const portrait = all ? team.portrait : team.portrait?.slice(0, 3);
+  return portrait === undefined || portrait.length === 0 ? null : (
     <AvatarStack
       size={20}
-      max={3}
-      people={team.portrait.map((member) => ({
+      max={portrait.length}
+      {...(all && team.memberCount !== undefined
+        ? { total: team.memberCount }
+        : {})}
+      people={portrait.map((member) => ({
         key: member.id,
         name: member.name,
         avatar: member.avatar,
@@ -76,9 +87,6 @@ export function teamFaces(team: TargetTeam): React.JSX.Element | null {
   );
 }
 
-const jobOf = (agent: SavedAgentWire): string =>
-  personOf(agent.agent.name, agent.agent.role, false).job;
-
 /**
  * The one list every "who works" picker offers: the project's default, the
  * saved agents, the teams, then the CLIs on their own.
@@ -87,6 +95,7 @@ export function targetSections({
   value,
   projectDefault = null,
   agents,
+  library = agents,
   teams,
   cliDetections,
   identities,
@@ -100,6 +109,8 @@ export function targetSections({
   value: string;
   projectDefault?: ProjectDefaultChoice | null;
   agents: readonly SavedAgentWire[];
+  /** The whole library, where a based agent's base is found even when the list leaves it out. */
+  library?: readonly SavedAgentWire[];
   teams: readonly TargetTeam[];
   cliDetections: readonly CliDetection[] | null;
   identities: readonly AgentIdentityCapability[];
@@ -123,12 +134,14 @@ export function targetSections({
           onActiveChange: (active) => onHover(active ? target : null, target),
         };
 
+  const jobOf = (agent: SavedAgentWire): string =>
+    savedAgentJob(agent, library);
   const agentItem = (
     agent: SavedAgentWire,
     over: Partial<PanelItem> = {},
   ): PanelItem => ({
     key: `agent:${agent.id}`,
-    label: agent.agent.name,
+    label: savedAgentName(agent),
     face: savedAgentFace(agent),
     ...(jobOf(agent) === '' ? {} : { hint: jobOf(agent) }),
     checked: value === `agent:${agent.id}`,

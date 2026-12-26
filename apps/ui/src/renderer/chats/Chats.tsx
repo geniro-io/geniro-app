@@ -611,7 +611,11 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
-import { rememberedTarget, targetInProject } from './target-options';
+import {
+  rememberedTarget,
+  savedAgentName,
+  targetInProject,
+} from './target-options';
 import type { AgentTaskGroup } from './task-list';
 import {
   type AgentTaskRow,
@@ -3175,19 +3179,27 @@ export function Chats({
       own,
     );
   };
-  /** A project's own worker, or the last pick again after leaving one that had it. */
+  /**
+   * A project's own worker, or the last pick again after leaving one that had
+   * it. Picking the project by hand is also a pick of who works there; a
+   * project read off the folder is not.
+   */
   const applyProjectDefault = useLatestCallback(
-    (projectId: string | null): void => {
+    (projectId: string | null, picked: boolean = false): void => {
       const worker = projectWorker(projectId);
       if (worker !== null) {
-        setTarget(worker);
+        if (picked) {
+          changeTarget(worker);
+        } else {
+          setTarget(worker);
+        }
         setAgentPicks(null);
       } else if (defaulted.current) {
         setTarget(remembered.current ?? CLI_KINDS[0]!);
       }
       defaulted.current = worker !== null;
     },
-    [projects, savedAgents.agents, teams],
+    [projects, savedAgents.agents, teams, changeTarget],
   );
 
   /**
@@ -16141,7 +16153,7 @@ export function Chats({
                                       (project) => project.id === projectId,
                                     );
                                     defaultDue.current = false;
-                                    applyProjectDefault(projectId);
+                                    applyProjectDefault(projectId, true);
                                     if (
                                       picked !== undefined &&
                                       picked.folder !== folder
@@ -16193,7 +16205,7 @@ export function Chats({
                                         ? 'Describe the task for the team…'
                                         : savedAgent === null
                                           ? 'Message the agent…'
-                                          : `Message ${savedAgent.agent.name}…`,
+                                          : `Message ${savedAgentName(savedAgent)}…`,
                                       onKeyDown: (event) => {
                                         if (handleSkillMenuKeys(event)) {
                                           return;

@@ -482,4 +482,21 @@ describe('an answer', () => {
     await key(field(dictated), ESCAPE);
     expect(recordsOn()).toBe('line');
   });
+
+  it('keeps the recording under the text in sight as the words come, in a card that scrolls', async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown(this.querySelector('[data-slot="dictation-row"]') !== null);
+    };
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+    linesTall(2);
+    await show(dictated);
+    await speakInto(dictated);
+    expect(shown).toHaveBeenLastCalledWith(true);
+    shown.mockClear();
+    await hearSpeech();
+    expect(shown).toHaveBeenLastCalledWith(true);
+  });
 });

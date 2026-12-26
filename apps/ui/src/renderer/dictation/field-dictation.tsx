@@ -200,6 +200,9 @@ const CONTROLS_CLASS: Record<DictatedLook, string> = {
 /** A recording beside the text keeps one width while it waits, records and transcribes, so the text beside it stays as it is. */
 const RECORDING_WIDTH_CLASS = 'min-w-[274px]';
 
+/** The buttons a card keeps at its foot stand over what scrolls under them. */
+const ABOVE_FOOT_CLASS = 'scroll-mb-[60px]';
+
 /** How a field is dictated into. */
 export interface FieldDictation {
   /** Names the draft in this window. */
@@ -273,6 +276,12 @@ export function DictatedField({
     look === 'line' && view !== null ? view.phase : null,
     value,
   );
+  const controls = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (below && root.current?.contains(document.activeElement)) {
+      controls.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [below, value]);
   if (view === null) {
     return <>{children(false)}</>;
   }
@@ -299,8 +308,10 @@ export function DictatedField({
         </div>
         <DictationAnnouncer view={view} />
         <span
+          ref={controls}
           className={cn(
             CONTROLS_CLASS[drawn],
+            ABOVE_FOOT_CLASS,
             drawn === 'line' && phase !== null && RECORDING_WIDTH_CLASS,
           )}>
           {phase === null ? null : <DictationRow phase={phase} />}

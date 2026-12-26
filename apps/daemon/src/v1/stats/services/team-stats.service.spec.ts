@@ -1304,6 +1304,27 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     });
   });
 
+  it('gives a team based on another its own share of the base’s runs, counted with no chat left', async () => {
+    await teamRun('base-run');
+    await turn('base-run', { costUsd: 1 });
+    await activityDao.stampThreadVersion('child-run', started, {
+      slug: 'dev-team',
+      child: 'dev-team-p1',
+      version: 'v1',
+      inferred: false,
+    });
+    await turn('child-run', { costUsd: 4 });
+
+    expect(await service.figures('dev-team')).toMatchObject({
+      runs: 2,
+      costUsd: 5,
+    });
+    expect(await service.figures('dev-team-p1')).toMatchObject({
+      runs: 1,
+      costUsd: 4,
+    });
+  });
+
   describe('population', () => {
     it('counts every run the team has, one whose chat is gone and one outside any sample included', async () => {
       await teamRun('old-run', 'dev-team', new Date(2025, 0, 1));

@@ -332,6 +332,9 @@ bootstrapper.addExtension(
       const orm = app.get<MikroORM, SqliteMikroOrm>(MikroORM);
       await orm.schema.update({ safe: true });
       reportBootStep('schema');
+      // After the sync, since it fills columns the sync adds, and before the
+      // server listens, so nothing reads the library half moved.
+      await app.get(MigrationRunnerService).runLibrary();
       // WAL, so a process READING the database cannot make this daemon's
       // writes fail. Under the default rollback journal a reader holds a lock
       // the writer's commit must wait out, and better-sqlite3 gives up after

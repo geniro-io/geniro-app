@@ -159,3 +159,38 @@ export type LibraryPlace = z.infer<typeof LibraryPlaceSchema>;
 export const LibraryPlacesSchema = z.object({
   places: z.array(LibraryPlaceSchema),
 });
+
+/** What the move to saved agents did to this library, shown once after it (`<userData>/agent-library-report.json`). */
+export const AgentLibraryMigrationReportSchema = z
+  .object({
+    at: z.string(),
+    backupDir: z.string(),
+    agents: z.array(
+      z.object({ id: z.string(), name: z.string(), team: z.string() }),
+    ),
+    teams: z.array(z.object({ slug: z.string(), name: z.string() })),
+    based: z.array(
+      z.object({ slug: z.string(), name: z.string(), projectName: z.string() }),
+    ),
+    projectAgents: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        projectName: z.string(),
+        worker: z.boolean(),
+      }),
+    ),
+    /** Cards and schedules that had taken a model, mode or account from their project and now name it themselves. */
+    settled: z.object({
+      tasks: z.number().int(),
+      schedules: z.number().int(),
+    }),
+    notApplied: z.array(z.object({ what: z.string(), reason: z.string() })),
+  })
+  .meta({ id: 'AgentLibraryMigrationReport' });
+export type AgentLibraryMigrationReport = z.infer<
+  typeof AgentLibraryMigrationReportSchema
+>;
+
+/** Removed once the user closes the window that shows it. */
+export const AGENT_LIBRARY_REPORT_FILE = 'agent-library-report.json';

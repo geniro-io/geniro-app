@@ -15,14 +15,14 @@ import { TeamExecutorService } from '../services/team-executor.service';
 /** Chats with a saved agent, and the agents the user adds to a chat or takes out of it. */
 @ApiTags('agent-library')
 @ApiBearerAuth()
-@Controller('v1/agent-library')
+@Controller('v1')
 export class SavedAgentRunsController {
   constructor(
     private readonly executor: TeamExecutorService,
     private readonly calls: AgentCallsService,
   ) {}
 
-  @Post(':id/runs')
+  @Post('agent-library/:id/runs')
   @ApiOperation({ operationId: 'startSavedAgentRun' })
   @ZodResponse({ status: 201, type: RunDto })
   start(
@@ -33,7 +33,7 @@ export class SavedAgentRunsController {
   }
 
   /** Add a saved agent to one chat; the team it was started from stays as it is. */
-  @Post('joined/:runId')
+  @Post('teams/runs/:runId/agents')
   @ApiOperation({ operationId: 'addAgentToRun' })
   @ZodResponse({ status: 201, type: RunAgentsChangedDto })
   async join(
@@ -45,7 +45,7 @@ export class SavedAgentRunsController {
   }
 
   /** Take an agent that joined a chat out of it. */
-  @Delete('joined/:runId/:memberId')
+  @Delete('teams/runs/:runId/agents/:memberId')
   @ApiOperation({ operationId: 'removeAgentFromRun' })
   @ZodResponse({ status: 200, type: RunAgentsChangedDto })
   async leave(

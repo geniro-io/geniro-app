@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import {
+  AgentLibraryMigrationReportSchema,
   CreateSavedAgentSchema,
   LibraryPlacesSchema,
   SavedAgentListSchema,
@@ -17,6 +18,9 @@ export class SavedAgentListDto extends createZodDto(SavedAgentListSchema) {}
 export class CreateSavedAgentDto extends createZodDto(CreateSavedAgentSchema) {}
 export class SaveSavedAgentDto extends createZodDto(SaveSavedAgentSchema) {}
 export class LibraryPlacesDto extends createZodDto(LibraryPlacesSchema) {}
+export class LibraryMigrationReportDto extends createZodDto(
+  z.object({ report: AgentLibraryMigrationReportSchema.nullable() }),
+) {}
 export class SavedAgentRemovedDto extends createZodDto(
   z.object({ deleted: z.boolean() }),
 ) {}

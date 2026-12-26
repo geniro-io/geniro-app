@@ -10,6 +10,8 @@ import { environment } from '../../../environments';
 import {
   APP_MIGRATIONS_TABLE,
   type FileMigration,
+  type LibraryMigration,
+  type LibraryMigrationContext,
   MIGRATING_LINE_PREFIX,
   type Migration,
   MIGRATION_ERROR_FILE,
@@ -40,7 +42,8 @@ interface FailedStep {
  * Called from `main.ts` BEFORE `orm.schema.update`, so a rename runs before the
  * sync could add the new name beside the old one. Every database step of a
  * launch runs in one transaction with its journal row; file steps follow the
- * commit, each journaled as it finishes. A failure stops the launch, rolls back
+ * commit, each journaled as it finishes. Library steps have a call of their
+ * own, after that sync. A failure stops the launch, rolls back
  * every database step and leaves `migration-error.json` for the desktop app.
  */
 @Injectable()
@@ -70,7 +73,9 @@ export class MigrationRunnerService {
     const em = this.em.fork();
     await this.ensureJournal(em.getKysely<MigrationsDatabase>());
     const applied = await this.appliedIds(em.getKysely<MigrationsDatabase>());
-    const pending = this.migrations.filter((m) => !applied.has(m.id));
+    const pending = this.migrations.filter(
+      (m) => m.kind !== 'library' && !applied.has(m.id),
+    );
     if (pending.length === 0) {
       this.clearErrorReport();
       return { applied: [] };
@@ -143,6 +148,47 @@ export class MigrationRunnerService {
     return { applied: ids };
   }
 
+  /** Applies the pending library steps. Called right after `orm.schema.update`, before any request is served. */
+  async runLibrary(): Promise<MigrationRunResult> {
+    const em = this.em.fork();
+    const applied = await this.appliedIds(em.getKysely<MigrationsDatabase>());
+    const pending = this.migrations.filter(
+      (m): m is LibraryMigration => m.kind === 'library' && !applied.has(m.id),
+    );
+    for (const [at, migration] of pending.entries()) {
+      const progress = { id: migration.id, step: at + 1, of: pending.length };
+      this.heartbeat(progress);
+      const startedAt = Date.now();
+      try {
+        const write = await migration.up(this.libraryContext(em));
+        await em.transactional(async (tx) => {
+          await write(tx.getKysely<unknown>());
+          await this.record(
+            tx.getKysely<MigrationsDatabase>(),
+            migration.id,
+            startedAt,
+          );
+        });
+      } catch (error) {
+        throw this.fail({ progress, kind: 'library', error, backups: null });
+      }
+    }
+    const ids = pending.map((m) => m.id);
+    if (ids.length > 0) {
+      this.logger.log(`applied ${ids.length} migration(s): ${ids.join(', ')}`);
+    }
+    return { applied: ids };
+  }
+
+  private libraryContext(em: EntityManager): LibraryMigrationContext {
+    return {
+      db: em.getKysely<unknown>(),
+      userDataDir: this.userDataDir,
+      now: this.now(),
+      log: (line) => this.logger.log(line),
+    };
+  }
+
   /** Runs one applied migration's `down` and forgets it. For `migrate:down` against a stopped profile only. */
   async revert(id: string): Promise<void> {
     const migration = this.migrations.find((m) => m.id === id);
@@ -160,6 +206,14 @@ export class MigrationRunnerService {
     if (migration.kind === 'database') {
       await em.transactional(async (tx) => {
         await migration.down({ db: tx.getKysely<unknown>() });
+        await this.forget(tx.getKysely<MigrationsDatabase>(), id);
+      });
+      return;
+    }
+    if (migration.kind === 'library') {
+      const write = await migration.down(this.libraryContext(em));
+      await em.transactional(async (tx) => {
+        await write(tx.getKysely<unknown>());
         await this.forget(tx.getKysely<MigrationsDatabase>(), id);
       });
       return;

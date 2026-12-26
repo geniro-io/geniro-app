@@ -1,6 +1,7 @@
 import type { DaemonHandle } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
 import {
+  AgentLibraryApi,
   AgentsApi,
   AttentionApi,
   BackgroundJobsApi,
@@ -17,6 +18,7 @@ import {
   KnowledgeApi,
   LabelInstructionsApi,
   LessonsApi,
+  LibraryExchangeApi,
   McpRegistryApi,
   MemoriesApi,
   type Middleware,
@@ -404,6 +406,10 @@ export interface DaemonApis {
   chats: ChatsApi;
   agents: AgentsApi;
   teams: TeamsApi;
+  /** Saved agents, chats with one, and who joined a run (`/v1/agent-library`). */
+  agentLibrary: AgentLibraryApi;
+  /** Agents and teams as files; the Mac's own window only. */
+  libraryExchange: LibraryExchangeApi;
   /** The sidebar's groups (`/v1/groups`) — filing ONE run lives on `chats`. */
   groups: GroupsApi;
   capabilities: CapabilitiesApi;
@@ -611,6 +617,8 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     chats: batchThreadReads(new ChatsApi(config)),
     agents: new AgentsApi(config),
     teams: new TeamsApi(config),
+    agentLibrary: new AgentLibraryApi(config),
+    libraryExchange: new LibraryExchangeApi(config),
     groups: new GroupsApi(config),
     capabilities: new CapabilitiesApi(config),
     handoff: new HandoffApi(config),

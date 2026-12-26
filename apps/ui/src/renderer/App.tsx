@@ -94,6 +94,7 @@ import type { ScheduledRequest } from './scheduled/Scheduled';
 import { useSchedules } from './scheduled/use-schedules';
 import { answerLineFlush } from './stats/line-flush';
 import type { BoardRequest } from './tasks/Tasks';
+import { announceSavedAgentsChanged } from './agents/agent-write-signals';
 import { announceTeamsChanged } from './teams/team-write-signals';
 import { TerminalPanel } from './terminal/terminal-panel';
 import { useTerminalShortcut } from './terminal/use-terminal-shortcut';
@@ -917,7 +918,8 @@ export function App(): React.JSX.Element {
         },
       });
       client.onTeamsChanged(announceTeamsChanged);
-      client.onReconnect(announceTeamsChanged);
+      client.onSavedAgentsChanged(announceSavedAgentsChanged);
+      client.onReconnect(announceSavedAgentsChanged);
       client.onRunStatus(({ pullRequestMerged }) => {
         if (pullRequestMerged !== undefined) {
           announcePullRequestMerged(pullRequestMerged);

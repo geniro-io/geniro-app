@@ -51,6 +51,7 @@ import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
+import { projectColorsOf } from '../command-center/project-colors';
 import { useNotice } from '../components/action-notice';
 import {
   CommitMarkingRow,
@@ -79,6 +80,7 @@ import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
+import { Select } from '../components/ui/select';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
@@ -102,7 +104,6 @@ import {
   type ProjectTargetRef,
   useProjectRefs,
 } from '../projects/use-projects';
-import { projectColorsOf } from '../command-center/project-colors';
 import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
 import { useUnsavedEdits } from '../unsaved-edits';
@@ -148,12 +149,6 @@ import { stageTitle, validateStageFields } from './stage-validate';
 import { StagesDialog } from './stages-dialog';
 import { TeamAnalysisChooser } from './team-analysis-chooser';
 import {
-  TeamDeleteDialog,
-  TeamDeleteMenu,
-  type TeamDeleteQuestion,
-  useTeamDelete,
-} from './team-delete';
-import {
   blockReach,
   leftWithoutLead,
   MakeIndependentDialog,
@@ -162,6 +157,12 @@ import {
   useBasedTeams,
   WorksByDefaultIn,
 } from './team-based';
+import {
+  TeamDeleteDialog,
+  TeamDeleteMenu,
+  type TeamDeleteQuestion,
+  useTeamDelete,
+} from './team-delete';
 import {
   defaultMemberAgent,
   nextBlockId,
@@ -207,13 +208,6 @@ import {
 } from './team-knowledge';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
-import { TeamOpening, TeamPage, type TeamSection } from './team-page';
-import {
-  AddAgentCard,
-  LivesInRow,
-  ruleWords,
-  TeamAsideRow,
-} from './team-page-rows';
 import {
   cliDefaultsOf,
   setsAnything,
@@ -222,6 +216,13 @@ import {
   withMemberPatch,
   withTeamSettings,
 } from './team-overlay-doc';
+import { TeamOpening, TeamPage, type TeamSection } from './team-page';
+import {
+  AddAgentCard,
+  LivesInRow,
+  ruleWords,
+  TeamAsideRow,
+} from './team-page-rows';
 import { repeatedBlockIssues, validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
 import { announceTeamsChanged, teamLibraryWrites } from './team-write-signals';
@@ -249,9 +250,9 @@ import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
 import { useTeamPlaces } from './use-team-places';
-import { writeAsNewTeam, writeTeam } from './write-team';
 import { useTeamFigures, useTeamStats } from './use-team-stats';
 import { useTeamVersions } from './use-team-versions';
+import { writeAsNewTeam, writeTeam } from './write-team';
 
 /** A picture belongs to the agent, on its own page. */
 const NO_UPLOAD = (): Promise<string> =>
@@ -2282,8 +2283,11 @@ export function Teams({
       : (problems.members.get(selected.id) ?? [])
           .filter((issue) => issue.field === field)
           .map((issue) => issue.message);
+  const noLead = baseName !== null && team.triggers.length === 0;
   const teamWideProblems = [
-    ...problems.team.errors.map((issue) => issue.message),
+    ...problems.team.errors
+      .filter(({ code }) => !noLead || code !== 'TEAM_TRIGGER_COUNT')
+      .map((issue) => issue.message),
     ...problems.stageFields.map((issue) => issue.message),
   ];
   const stages = team.stages ?? [];
@@ -2553,11 +2557,43 @@ export function Teams({
     </>
   );
   const banner = (
-    <HeldProblems
-      problems={teamWideProblems}
-      slot="team-problems"
-      className="rounded-card p-4"
-    />
+    <div className="flex flex-col gap-3 empty:hidden">
+      {noLead ? (
+        <HeldProblems
+          heading="This team has no lead"
+          problems={[
+            {
+              key: 'no-lead',
+              message: `The lead of ${baseName} is not in this team. It will not start, and nothing here is saved, until someone takes the first message.`,
+              level: 'error',
+              control: (
+                <Select
+                  aria-label="Pick the lead"
+                  placeholder="Pick the lead"
+                  value={null}
+                  align="end"
+                  groups={[
+                    {
+                      items: [...memberLabels(members)].map(
+                        ([value, label]) => ({ value, label }),
+                      ),
+                    },
+                  ]}
+                  onValueChange={pickLead}
+                />
+              ),
+            },
+          ]}
+          slot="team-no-lead"
+          className="rounded-card p-4"
+        />
+      ) : null}
+      <HeldProblems
+        problems={teamWideProblems}
+        slot="team-problems"
+        className="rounded-card p-4"
+      />
+    </div>
   );
 
   const toFix = (count: number): React.ReactNode => (
@@ -2567,7 +2603,7 @@ export function Teams({
     (issues) => issues.length > 0,
   ).length;
   const stagesToFix =
-    problems.stageFields.length + (handlerKnown === null ? 1 : 0);
+    problems.stageFields.length + (handlerKnown === null && !noLead ? 1 : 0);
   const runs = teamFigures.data?.runs;
   const projectColors = new Map(
     projectColorsOf(projects).map((row) => [row.id, row.color]),

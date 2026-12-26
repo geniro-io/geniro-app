@@ -34,6 +34,7 @@ import { libraryLock } from '../../agent-library/utils/library-lock';
 import {
   basedOnIt,
   baseRefusal,
+  brokenEntry,
   type LibraryEntry,
   type LibraryLookup,
   type LibraryRefusal,
@@ -130,6 +131,8 @@ export interface TeamStoreOptions {
 export interface TeamFiles {
   teams: Map<string, { document: TeamDocument; source: string }>;
   unreadable: Map<string, string>;
+  /** The unreadable ones, as far as their files still say. */
+  broken: LibraryEntry[];
   agents: AgentFiles;
 }
 
@@ -228,6 +231,8 @@ export class TeamStoreService {
   async noteLibraryFiles(): Promise<void> {
     await mkdir(this.dir, { recursive: true });
     this.seen = await this.fileSignatures();
+    await mkdir(this.agents.directory, { recursive: true });
+    await this.agents.noteFiles();
   }
 
   /** Announce each file added, changed or removed since the library was last seen. */
@@ -242,6 +247,7 @@ export class TeamStoreService {
     for (const slug of changed) {
       this.events?.publish({ slug });
     }
+    await this.agents.announceOutsideChanges();
   }
 
   /** Where the library's files live. */
@@ -379,6 +385,7 @@ export class TeamStoreService {
     const agents = await this.agents.files();
     const teams: TeamFiles['teams'] = new Map();
     const unreadable = new Map<string, string>();
+    const broken: LibraryEntry[] = [];
     await Promise.all(
       (await this.slugs()).map(async (slug) => {
         const source = await readFile(
@@ -397,15 +404,17 @@ export class TeamStoreService {
           teams.set(slug, { document: parseTeamDefinition(source), source });
         } catch (error) {
           unreadable.set(slug, messageOf(error));
+          broken.push(brokenEntry(slug, source));
         }
       }),
     );
-    return { teams, unreadable, agents };
+    return { teams, unreadable, broken, agents };
   }
 
   entriesOf(files: TeamFiles): LibraryEntry[] {
     return [...files.teams]
       .map(([slug, { document }]) => entryOfTeam(slug, document))
+      .concat(files.broken)
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
@@ -594,6 +603,15 @@ export class TeamStoreService {
       projectId,
       preferred,
     );
+  }
+
+  /** The team `slug` files its documents and memory with: the one it is based on, else itself; null when there is no such team. */
+  async baseSlugOf(slug: string): Promise<string | null> {
+    if (!(await this.has(slug))) {
+      return null;
+    }
+    const document = (await this.files()).teams.get(slug)?.document;
+    return document?.kind === 'based' ? document.definition.basedOn : slug;
   }
 
   /** The teams based on `slug`. */

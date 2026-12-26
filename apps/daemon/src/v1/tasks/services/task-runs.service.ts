@@ -53,7 +53,6 @@ import {
   type ProjectRunStart,
   type ResolvedAgentTarget,
   type ResolvedRunTarget,
-  type ResolvedTeamTarget,
   type StartTaskRun,
   type TaskRunStarter,
   type TaskWire,

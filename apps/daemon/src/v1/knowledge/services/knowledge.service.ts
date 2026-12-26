@@ -254,7 +254,7 @@ export class KnowledgeService implements OnModuleInit {
   private readonly logger = new Logger(KnowledgeService.name);
   private config: KnowledgeConfig = DEFAULT_KNOWLEDGE_CONFIG;
   private configured = false;
-  private teamExists: ((slug: string) => Promise<boolean>) | null = null;
+  private teamPlace: ((slug: string) => Promise<string | null>) | null = null;
   private teamTexts: KnowledgeTeamTexts | null = null;
   private instructionTexts: (() => string | null) | null = null;
   private writes: Promise<unknown> = Promise.resolve();
@@ -323,11 +323,26 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   /**
-   * How the user's own writes learn whether a team exists; registered by the
-   * teams module, which this module may not import.
+   * The team a name's documents are kept with: itself, the team it is based
+   * on, or null for one the library does not hold. Registered by the teams
+   * module, which this module may not import.
    */
-  useTeamLookup(lookup: (slug: string) => Promise<boolean>): void {
-    this.teamExists = lookup;
+  useTeamPlace(lookup: (slug: string) => Promise<string | null>): void {
+    this.teamPlace = lookup;
+  }
+
+  /** `place` with a team that is based on another put as that other one. */
+  private async onBaseTeam<T extends RunPlace>(place: T): Promise<T> {
+    const base =
+      place.teamSlug === null
+        ? null
+        : ((await this.teamPlace?.(place.teamSlug)) ?? null);
+    return base === null ? place : { ...place, teamSlug: base };
+  }
+
+  private async baseKeyOf(key: string): Promise<string> {
+    const place = placeOfKey(key);
+    return place === null ? key : placeKeyOf(await this.onBaseTeam(place));
   }
 
   /** Where a tool call on this run stands; a run's place is never an argument. */
@@ -350,7 +365,10 @@ export class KnowledgeService implements OnModuleInit {
 
   /** A place a chat named instead of its own, or why there is no such place. */
   async placeNamed(place: RunPlace): Promise<RunPlace | KnowledgeRefusal> {
-    return (await this.refuseUnknownPlace(place, this.em.fork())) ?? place;
+    return (
+      (await this.refuseUnknownPlace(place, this.em.fork())) ??
+      this.onBaseTeam(place)
+    );
   }
 
   /**
@@ -597,7 +615,7 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   private async readyToWrite(
-    write: KnowledgeItemWrite,
+    asked: KnowledgeItemWrite,
     em: EntityManager,
   ): Promise<
     | KnowledgeRefusal
@@ -614,6 +632,7 @@ export class KnowledgeService implements OnModuleInit {
         'the user has knowledge off or read-only for agents',
       );
     }
+    const write = { ...asked, place: await this.baseKeyOf(asked.place) };
     const place = placeOfKey(write.place);
     if (place === null) {
       return refused('INVALID_DOCUMENT', `no place ${write.place}`);
@@ -783,7 +802,10 @@ export class KnowledgeService implements OnModuleInit {
   ): Promise<KnowledgeSaveOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
-      const input = withoutHiddenCharacters(raw);
+      const input = {
+        ...withoutHiddenCharacters(raw),
+        place: await this.baseKeyOf(raw.place),
+      };
       const invalid = refuseInvalid(input);
       if (invalid) {
         return invalid;
@@ -2097,6 +2119,45 @@ export class KnowledgeService implements OnModuleInit {
     });
   }
 
+  /** A copy of every document of one team, filed with another: what a team made independent takes along. */
+  copyTeam(from: string, to: string): Promise<number> {
+    return this.serialize(async () => {
+      const em = this.em.fork();
+      const placeKey = placeKeyOf({ projectId: null, teamSlug: to });
+      const rows = await this.documents.getAll(
+        {
+          placeKey: placeKeyOf({ projectId: null, teamSlug: from }),
+          status: 'active',
+        },
+        {},
+        em,
+      );
+      for (const row of rows) {
+        const made = await this.createRow(
+          USER,
+          { title: row.title, whenToRead: row.whenToRead, body: row.body },
+          placeKey,
+          row.handle,
+          null,
+          em,
+        );
+        if (made.kind !== 'applied') {
+          continue;
+        }
+        const copy = await this.documents.getById(made.document.id, em);
+        if (copy !== null) {
+          copy.approvedAt = row.approvedAt;
+          copy.searchOnly = row.searchOnly;
+          copy.sourceActor = row.sourceActor;
+          copy.sourceAgentKind = row.sourceAgentKind;
+          copy.sourceModel = row.sourceModel;
+        }
+      }
+      await em.flush();
+      return rows.length;
+    });
+  }
+
   private async settlePlace(
     placeKey: string,
     fate: KnowledgeFate,
@@ -2210,10 +2271,11 @@ export class KnowledgeService implements OnModuleInit {
     if (input.place === undefined && !namedTeam) {
       return refused('INVALID_DOCUMENT', placeRequired(place, elsewhere));
     }
-    const target = targetKey(input, place, elsewhere);
-    if ('code' in target) {
-      return target;
+    const asked = targetKey(input, place, elsewhere);
+    if ('code' in asked) {
+      return asked;
     }
+    const target = { ...asked, key: await this.baseKeyOf(asked.key) };
     const unknown = await this.refuseUnknownPlace(
       placeOfKey(target.key) ?? place,
       em,
@@ -2798,8 +2860,8 @@ export class KnowledgeService implements OnModuleInit {
     }
     if (
       place.teamSlug !== null &&
-      this.teamExists !== null &&
-      !(await this.teamExists(place.teamSlug))
+      this.teamPlace !== null &&
+      (await this.teamPlace(place.teamSlug)) === null
     ) {
       return refused('NO_TEAM', `no team ${place.teamSlug}`);
     }

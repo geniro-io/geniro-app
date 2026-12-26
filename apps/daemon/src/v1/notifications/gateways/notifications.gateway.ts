@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { enforceWsHandshakeAuth } from '../../../auth/ws-auth';
+import { AgentLibraryEventBus } from '../../agent-library/services/agent-library-events.bus';
 import {
   MAX_ANSWER_LENGTH,
   MAX_OPTION_ID_LENGTH,
@@ -210,6 +211,7 @@ export class NotificationsGateway
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
   private teamLibrarySubscription?: Subscription;
+  private agentLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
   private stopStandingsChanged?: () => void;
@@ -253,6 +255,7 @@ export class NotificationsGateway
     @Optional() private readonly teamLibrary?: TeamLibraryEventBus,
     @Optional() private readonly pullRequestStandings?: PullRequestStandings,
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
+    @Optional() private readonly agentLibrary?: AgentLibraryEventBus,
   ) {}
 
   afterInit(server: Server): void {
@@ -602,6 +605,19 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`team library event bus errored: ${String(err)}`),
     });
+    this.agentLibrarySubscription = this.agentLibrary?.allChanges().subscribe({
+      next: (change) => {
+        try {
+          server.emit('saved_agents_changed', change);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast saved_agents_changed for ${change.id}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`agent library event bus errored: ${String(err)}`),
+    });
     // A schedule write or fire goes to every client, paired devices included:
     // the Scheduled page reads it on any of them.
     this.scheduleSubscription = this.schedules?.allChanges().subscribe({
@@ -787,6 +803,7 @@ export class NotificationsGateway
     this.taskSubscription?.unsubscribe();
     this.scheduleSubscription?.unsubscribe();
     this.teamLibrarySubscription?.unsubscribe();
+    this.agentLibrarySubscription?.unsubscribe();
     this.shareSubscription?.unsubscribe();
     this.memorySubscription?.unsubscribe();
     this.lessonsSubscription?.unsubscribe();

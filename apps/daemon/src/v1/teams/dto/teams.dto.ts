@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { LibraryPlacesSchema } from '../../agent-library/agent-library.types';
 import {
   AgentOptionsSchema,
   commitShaSchema,
@@ -22,6 +23,7 @@ import {
   InstructionSizesWireSchema,
   MemberHealthSchema,
   NodeStateWireSchema,
+  OwnTeamDefinitionSchema,
   ResetWakesCancelledSchema,
   RunTeamSnapshotWireSchema,
   SetPoolMemberRequestSchema,
@@ -62,6 +64,53 @@ export const createTeamSchema = z.object({
   team: TeamSchema,
 });
 export class CreateTeamDto extends createZodDto(createTeamSchema) {}
+
+export class CreateTeamOfAgentsDto extends createZodDto(
+  z.object({ definition: OwnTeamDefinitionSchema }),
+) {}
+
+const teamPlaceNameSchema = TeamSchema.shape.name;
+const teamBaseHashSchema = z
+  .string()
+  .optional()
+  .describe('The hash the team was read at; a newer one refuses TEAM_CHANGED');
+
+export class CreateBasedTeamDto extends createZodDto(
+  z.object({
+    name: teamPlaceNameSchema,
+    projectId: z
+      .string()
+      .min(1)
+      .nullable()
+      .describe('The one project it lives in; null = every project'),
+  }),
+) {}
+
+export class SaveTeamDefinitionDto extends createZodDto(
+  z.object({
+    definition: OwnTeamDefinitionSchema,
+    baseHash: teamBaseHashSchema,
+  }),
+) {}
+
+export class SaveTeamChangesDto extends createZodDto(
+  z.object({
+    changes: TeamChangesSchema.describe(
+      'Everything the team keeps of its own over its base',
+    ),
+    baseHash: teamBaseHashSchema,
+  }),
+) {}
+
+export class PlaceTeamDto extends createZodDto(
+  z.object({
+    name: teamPlaceNameSchema.optional(),
+    projectId: z.string().min(1).nullable().optional(),
+    baseHash: teamBaseHashSchema,
+  }),
+) {}
+
+export class TeamPlacesDto extends createZodDto(LibraryPlacesSchema) {}
 
 export const saveTeamSchema = z.object({
   team: TeamSchema,

@@ -18,7 +18,6 @@ import {
   type ProjectInstructionBlock,
 } from '../../projects/projects.types';
 import { instructionsLength } from '../../projects/utils/project-instruction-blocks';
-import type { AgentKind } from '../../runs/runs.types';
 import type { Team, TeamAgentPoolMember, TeamMember } from '../teams.types';
 import { OVERLAY_FORMAT } from './team-chat-instructions';
 

@@ -21,6 +21,7 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { cameViaRemote } from '../../../auth/remote-marker';
+import type { LibraryPlace } from '../../agent-library/agent-library.types';
 import type {
   ActionPressWire,
   ChangeChatsWire,
@@ -61,7 +62,9 @@ import {
   AnalysisJudgeQueryDto,
   AnalysisRunsCountDto,
   AnalysisRunsQueryDto,
+  CreateBasedTeamDto,
   CreateTeamDto,
+  CreateTeamOfAgentsDto,
   DeleteTeamQueryDto,
   ExportedDto,
   ExportTeamDto,
@@ -73,9 +76,12 @@ import {
   MemberHealthDto,
   MoveTeamRunStageDto,
   NodeStateDto,
+  PlaceTeamDto,
   ResetWakesCancelledDto,
   RunTeamDto,
   RunTeamSnapshotDto,
+  SaveTeamChangesDto,
+  SaveTeamDefinitionDto,
   SaveTeamDto,
   SetPoolMemberResultDto,
   SetRunMemberAutoCompactDto,
@@ -93,6 +99,7 @@ import {
   TeamFileDto,
   TeamHealthDto,
   TeamHealthQueryDto,
+  TeamPlacesDto,
   TeamRemovedDto,
   TeamSummaryDto,
   UnreadableTeamDto,
@@ -110,6 +117,7 @@ import { TeamAnalysisService } from '../services/team-analysis.service';
 import { TeamChatService } from '../services/team-chat.service';
 import { TeamExecutorService } from '../services/team-executor.service';
 import { TeamHealthService } from '../services/team-health.service';
+import { TeamLibraryService } from '../services/team-library.service';
 import { TeamOverlayService } from '../services/team-overlay.service';
 import { TeamReviewService } from '../services/team-review.service';
 import { TeamStoreService } from '../services/team-store.service';
@@ -159,6 +167,7 @@ export class TeamsController {
     private readonly avatars: AvatarStoreService,
     private readonly health: TeamHealthService,
     private readonly overlays: TeamOverlayService,
+    private readonly library: TeamLibraryService,
     private readonly freshSessionBases: FreshSessionBaseService,
     private readonly reviews: TeamReviewService,
     private readonly pullRequestNews: PullRequestNewsService,
@@ -515,6 +524,14 @@ export class TeamsController {
     return this.store.create(dto.team, dto.slug);
   }
 
+  /** A team put together from agents the library already holds. */
+  @Post('of-agents')
+  @ApiOperation({ operationId: 'createTeamOfAgents' })
+  @ZodResponse({ status: 201, type: TeamFileDto })
+  createOfAgents(@Body() dto: CreateTeamOfAgentsDto): Promise<TeamWire> {
+    return this.library.createOf(dto.definition);
+  }
+
   @Post('import')
   @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'importTeam' })
@@ -613,6 +630,67 @@ export class TeamsController {
     @Param('projectId') projectId: string,
   ): Promise<ProjectCliProfiles> {
     return this.overlays.cliProfilesForProject(projectId);
+  }
+
+  /** A new team based on this one, with nothing of its own yet. */
+  @Post(':slug/based')
+  @ApiOperation({ operationId: 'createBasedTeam' })
+  @ZodResponse({ status: 201, type: TeamFileDto })
+  createBased(
+    @Param('slug') slug: string,
+    @Body() dto: CreateBasedTeamDto,
+  ): Promise<TeamWire> {
+    return this.library.createBased(slug, dto);
+  }
+
+  /** Which agents a team of its own has, how each differs here and the rest of its file. */
+  @Put(':slug/definition')
+  @ApiOperation({ operationId: 'saveTeamDefinition' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  saveDefinition(
+    @Param('slug') slug: string,
+    @Body() dto: SaveTeamDefinitionDto,
+  ): Promise<TeamWire> {
+    return this.library.saveDefinition(slug, dto.definition, dto.baseHash);
+  }
+
+  /** Everything a team based on another keeps of its own. */
+  @Put(':slug/changes')
+  @ApiOperation({ operationId: 'saveTeamChanges' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  saveChanges(
+    @Param('slug') slug: string,
+    @Body() dto: SaveTeamChangesDto,
+  ): Promise<TeamWire> {
+    return this.library.saveChanges(slug, dto.changes, dto.baseHash);
+  }
+
+  /** Rename a team, or move it to one project or to every project; 409 `LIBRARY_IN_USE` for a move out of where it is used. */
+  @Put(':slug/place')
+  @ApiOperation({ operationId: 'placeTeam' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  place(
+    @Param('slug') slug: string,
+    @Body() dto: PlaceTeamDto,
+  ): Promise<TeamWire> {
+    const { baseHash, ...next } = dto;
+    return this.library.place(slug, next, baseHash);
+  }
+
+  /** Everything that names the team: teams based on it, projects, open cards, schedules and run configurations. */
+  @Get(':slug/places')
+  @ApiOperation({ operationId: 'listTeamPlaces' })
+  @ZodResponse({ status: 200, type: TeamPlacesDto })
+  places(@Param('slug') slug: string): Promise<{ places: LibraryPlace[] }> {
+    return this.library.placesOf(slug);
+  }
+
+  /** Give a based team everything it runs with now, a copy of the base's documents and memory included, so it follows it no more. */
+  @Post(':slug/independent')
+  @ApiOperation({ operationId: 'makeTeamIndependent' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  makeIndependent(@Param('slug') slug: string): Promise<TeamWire> {
+    return this.teamChats.makeIndependent(slug);
   }
 
   @Put(':slug')

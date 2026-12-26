@@ -2,18 +2,10 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { z } from 'zod';
 
 import type { InterruptCause } from '../../utils/stop-cause';
-import {
-  type ChatApprovalMode,
-  ChatApprovalModeSchema,
-  hasControlCharacters,
-} from '../agents/chat.types';
+import { hasControlCharacters } from '../agents/chat.types';
 import { COMMIT_ATTRIBUTION_MODES } from '../agents/utils/commit-identity';
 import type { Run } from '../runs/entity/run.entity';
-import {
-  type AgentKind,
-  AgentKindSchema,
-  type ProjectSource,
-} from '../runs/runs.types';
+import { AgentKindSchema, type ProjectSource } from '../runs/runs.types';
 import type { Task } from '../tasks/entity/task.entity';
 import {
   TaskSourceSchema,

@@ -195,7 +195,7 @@ const IMPORT_CHECK: MemoryActor = { kind: 'import', importedFrom: '' };
 export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(MemoryService.name);
   private config: MemoryConfig = DEFAULT_MEMORY_CONFIG;
-  private teamExists: ((slug: string) => Promise<boolean>) | null = null;
+  private teamPlace: ((slug: string) => Promise<string | null>) | null = null;
   private configured = false;
   private writes: Promise<unknown> = Promise.resolve();
   private sweepFirst: ReturnType<typeof setTimeout> | null = null;
@@ -216,11 +216,20 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   ) {}
 
   /**
-   * How the user's own writes learn whether a team exists; registered by the
-   * teams module, which this module may not import.
+   * The team a name's entries are kept with: itself, the team it is based on,
+   * or null for one the library does not hold. Registered by the teams module,
+   * which this module may not import.
    */
-  useTeamLookup(lookup: (slug: string) => Promise<boolean>): void {
-    this.teamExists = lookup;
+  useTeamPlace(lookup: (slug: string) => Promise<string | null>): void {
+    this.teamPlace = lookup;
+  }
+
+  private async onBaseTeam<T extends { teamSlug?: string | null }>(
+    input: T,
+  ): Promise<T> {
+    const slug = input.teamSlug ?? null;
+    const base = slug === null ? null : await this.teamPlace?.(slug);
+    return base ? { ...input, teamSlug: base } : input;
   }
 
   /**
@@ -550,6 +559,17 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /** Apply what the user chose for a deleted team's entries. */
+  /** A copy of every entry of one team, filed with another: what a team made independent takes along. */
+  copyTeam(from: string, to: string): Promise<number> {
+    return this.serialize(async () => {
+      const copied = await this.memories.copyTeam(from, to, this.em.fork());
+      if (copied > 0) {
+        this.publishSettled('global');
+      }
+      return copied;
+    });
+  }
+
   settleDeletedTeam(
     slug: string,
     fate: TeamMemoryFate,
@@ -1246,10 +1266,17 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         (await this.refuseUnknownTeam(input.teamSlug ?? null, null));
       return (
         unknown ??
-        this.writeRow(USER, input, placeOfInput(input), null, em, {
-          viewer: null,
-          lesson,
-        })
+        this.writeRow(
+          USER,
+          input,
+          placeOfInput(await this.onBaseTeam(input)),
+          null,
+          em,
+          {
+            viewer: null,
+            lesson,
+          },
+        )
       );
     });
   }
@@ -1418,9 +1445,16 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         (await this.refuseUnknownTeam(input.teamSlug ?? null, row.teamSlug));
       return (
         unknown ??
-        this.writeRow(USER, input, placeOfInput(input), row, em, {
-          viewer: null,
-        })
+        this.writeRow(
+          USER,
+          input,
+          placeOfInput(await this.onBaseTeam(input)),
+          row,
+          em,
+          {
+            viewer: null,
+          },
+        )
       );
     });
   }
@@ -1591,7 +1625,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
           const outcome = await this.writeRow(
             USER,
             text,
-            placeOfInput(input),
+            placeOfInput(await this.onBaseTeam(input)),
             null,
             tx,
             { viewer: null, announce: false },
@@ -1807,8 +1841,8 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     if (
       teamSlug === null ||
       teamSlug === current ||
-      this.teamExists === null ||
-      (await this.teamExists(teamSlug))
+      this.teamPlace === null ||
+      (await this.teamPlace(teamSlug)) !== null
     ) {
       return null;
     }

@@ -11575,10 +11575,51 @@ export const RunWireSchema = z.object({
     .nullable()
     .describe('Team slug for a team run; null for a single-agent chat'),
   teamOrigin: z
-    .enum(['chat'])
+    .enum(['chat', 'agent'])
     .nullable()
     .describe(
-      "'chat' for a chat promoted in place into a team run it leads (its team lives only in this run); null otherwise",
+      "'chat' for a chat promoted in place into a team run it leads, 'agent' for a chat with a saved agent (either's team lives only in this run); null otherwise",
+    ),
+  teamChild: z
+    .string()
+    .nullable()
+    .describe(
+      'Slug of the team based on teamId that this run works as; null when it runs the base team itself',
+    ),
+  agentId: z
+    .string()
+    .nullable()
+    .describe('The saved agent this run was started as or for; null otherwise'),
+  workerName: z
+    .string()
+    .nullable()
+    .describe(
+      'The name the based team or the saved agent had when this run started, for one deleted since',
+    ),
+  joinedAgents: z
+    .array(
+      z.object({
+        memberId: z.string(),
+        agentId: z.string(),
+        callable: z.boolean(),
+        by: z.enum(['agent', 'user']),
+      }),
+    )
+    .describe(
+      'Saved agents that joined this run while it ran, by the chat calling them or by the user',
+    ),
+  pendingAgentCalls: z
+    .array(
+      z.object({
+        callId: z.string(),
+        agentId: z.string(),
+        name: z.string(),
+        title: z.string(),
+        waitsFor: z.string().nullable(),
+      }),
+    )
+    .describe(
+      'Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way',
     ),
   chatTeamSize: z
     .number()
@@ -12531,6 +12572,9 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   agentKind: true,
   teamId: true,
   teamOrigin: true,
+  teamChild: true,
+  agentId: true,
+  workerName: true,
   chatTeamSize: true,
   taskIdentifier: true,
   pullRequests: true,

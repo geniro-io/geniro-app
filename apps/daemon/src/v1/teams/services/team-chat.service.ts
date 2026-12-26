@@ -19,9 +19,10 @@ import type {
   KnowledgeFate,
   KnowledgeRenamed,
 } from '../../projects/projects.types';
-import type { StartTeamChatInput } from '../teams.types';
+import type { StartTeamChatInput, TeamWire } from '../teams.types';
 import { composeTeamChatInstructions } from '../utils/team-chat-instructions';
 import { TeamExecutorService } from './team-executor.service';
+import { TeamLibraryService } from './team-library.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -68,6 +69,7 @@ export class TeamChatService implements OnModuleInit {
     private readonly knowledge: KnowledgeService,
     private readonly overlays: TeamOverlayService,
     private readonly executor: TeamExecutorService,
+    private readonly library: TeamLibraryService,
   ) {}
 
   onModuleInit(): void {
@@ -75,8 +77,10 @@ export class TeamChatService implements OnModuleInit {
       this.briefFor(slug, cwd, projectId),
     );
     this.chats.useTeamRunFacts((runId) => this.executor.liveFactsOf(runId));
-    this.memory.useTeamLookup((slug) => this.store.has(slug));
-    this.knowledge.useTeamLookup((slug) => this.store.has(slug));
+    const placeOf = (slug: string): Promise<string | null> =>
+      this.store.baseSlugOf(slug);
+    this.memory.useTeamPlace(placeOf);
+    this.knowledge.useTeamPlace(placeOf);
     this.knowledge.useTeamTexts({
       nameOf: (slug) => this.store.nameOf(slug),
       referencesTo: (handles) => this.knowledgeReferences(handles),
@@ -301,6 +305,20 @@ export class TeamChatService implements OnModuleInit {
    * chat is destroyed for a team that was never there.
    */
   /**
+   * Cut a based team loose: it takes a copy of the documents and memory it
+   * shared, then everything it runs with now.
+   */
+  async makeIndependent(slug: string): Promise<TeamWire> {
+    const { basedOn } = await this.store.get(slug);
+    const made = await this.store.makeIndependent(slug);
+    if (basedOn !== null) {
+      await this.knowledge.copyTeam(basedOn, slug);
+      await this.memory.copyTeam(basedOn, slug);
+    }
+    return made;
+  }
+
+  /**
    * Delete a team with what the user chose for the entries filed under it;
    * the library file goes first, so a refused delete leaves them as they were.
    */
@@ -310,6 +328,7 @@ export class TeamChatService implements OnModuleInit {
     knowledge: KnowledgeFate = 'global',
     forgetUpTo?: Date,
   ): Promise<KnowledgeRenamed[]> {
+    await this.library.refuseDeleteInUse(slug);
     await this.store.delete(slug);
     await this.discard(slug);
     await this.analyses.deleteTeamAnalyses(slug);

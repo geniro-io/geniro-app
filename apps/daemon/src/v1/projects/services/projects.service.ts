@@ -10,10 +10,6 @@ import { hasControlCharacters } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
 import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
-import {
-  readModelParameters,
-  writeModelParameters,
-} from '../../agents/utils/model-parameters';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
 import { LabelInstructionDao } from '../../tasks/dao/label-instruction.dao';

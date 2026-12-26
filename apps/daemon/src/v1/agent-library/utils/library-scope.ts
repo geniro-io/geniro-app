@@ -8,6 +8,33 @@ export interface LibraryEntry {
   insteadOf: string | null;
 }
 
+/**
+ * What a file that no longer parses still says of itself: one standing in for
+ * another must refuse where it works, never leave its base to run instead.
+ */
+export function brokenEntry(id: string, source: string): LibraryEntry {
+  const said = (key: string): string | null => {
+    const line = source
+      .split('\n')
+      .find((candidate) => candidate.startsWith(`${key}:`));
+    const value = line
+      ?.slice(key.length + 1)
+      .replace(/\s#.*$/, '')
+      .trim()
+      .replace(/^(['"])(.*)\1$/, '$2');
+    return value === undefined || value === '' || value === 'null'
+      ? null
+      : value;
+  };
+  return {
+    id,
+    name: said('name') ?? id,
+    projectId: said('project'),
+    basedOn: said('basedOn'),
+    insteadOf: said('insteadOf'),
+  };
+}
+
 export type LibraryRefusal = { code: string; message: string };
 
 export type LibraryLookup =

@@ -3029,6 +3029,10 @@ export class TeamExecutorService
         ...(input.runId === undefined ? {} : { id: input.runId }),
         teamId: effective.slug,
         teamChild: effective.overlay?.child ?? null,
+        workerName:
+          alone === null
+            ? (effective.overlay?.name ?? null)
+            : (runTeam.members[0]?.name ?? null),
         ...(alone === null
           ? {}
           : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),

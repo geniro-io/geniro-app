@@ -1,11 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
-import {
-  ChatApprovalModeSchema,
-  hasControlCharacters,
-} from '../../agents/chat.types';
-import { AgentKindSchema } from '../../runs/runs.types';
+import { hasControlCharacters } from '../../agents/chat.types';
 import {
   AutopilotIntakeStatusSchema,
   TaskSourceSchema,

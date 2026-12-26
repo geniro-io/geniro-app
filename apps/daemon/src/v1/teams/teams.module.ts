@@ -17,6 +17,7 @@ import { HeldRunsController } from './controllers/held-runs.controller';
 import { ProjectChatController } from './controllers/project-chat.controller';
 import { ProjectInstructionSizesController } from './controllers/project-instruction-sizes.controller';
 import { RecommendationsTextController } from './controllers/recommendations-text.controller';
+import { SavedAgentRunsController } from './controllers/saved-agent-runs.controller';
 import { TeamsController } from './controllers/teams.controller';
 import { ThreadMessageDeliveryController } from './controllers/thread-message-delivery.controller';
 import { TeamChangeLogDao } from './dao/team-change-log.dao';
@@ -54,6 +55,7 @@ import { TeamChatService } from './services/team-chat.service';
 import { TeamExecutorService } from './services/team-executor.service';
 import { TeamHealthService } from './services/team-health.service';
 import { TeamInstructionReviewService } from './services/team-instruction-review.service';
+import { TeamLibraryService } from './services/team-library.service';
 import { TeamLibraryEventBus } from './services/team-library-events.bus';
 import { TeamLibraryWatcher } from './services/team-library-watcher.service';
 import { TeamLiveWorkSources } from './services/team-live-work.service';
@@ -88,6 +90,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     ProjectsModule,
   ],
   controllers: [
+    SavedAgentRunsController,
     TeamsController,
     CapabilitiesController,
     ProjectInstructionSizesController,
@@ -123,6 +126,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
       inject: [TeamStoreService],
     },
     TeamOverlayService,
+    TeamLibraryService,
     CapabilitiesService,
     InstructionSizesService,
     FreshSessionBaseService,

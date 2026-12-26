@@ -32,6 +32,7 @@ import { libraryLock } from '../utils/library-lock';
 import {
   basedOnIt,
   baseRefusal,
+  brokenEntry,
   type LibraryEntry,
   type LibraryLookup,
   type LibraryRefusal,
@@ -54,6 +55,8 @@ export interface StoredAgent {
 export interface AgentFiles {
   agents: Map<string, StoredAgent>;
   unreadable: UnreadableAgent[];
+  /** The unreadable ones, as far as their files still say. */
+  broken: LibraryEntry[];
 }
 
 export interface AgentLibraryOptions {
@@ -89,17 +92,22 @@ export class AgentLibraryStore {
   async files(): Promise<AgentFiles> {
     const agents = new Map<string, StoredAgent>();
     const unreadable: UnreadableAgent[] = [];
+    const broken: LibraryEntry[] = [];
     for (const id of await this.ids()) {
+      let source: string | null = null;
       try {
-        const source = await readFile(this.pathOf(id), 'utf8');
+        source = await readFile(this.pathOf(id), 'utf8');
         agents.set(id, { id, definition: parseAgentYaml(source), source });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
           unreadable.push({ id, reason: messageOf(error) });
+          if (source !== null) {
+            broken.push(brokenEntry(id, source));
+          }
         }
       }
     }
-    return { agents, unreadable };
+    return { agents, unreadable, broken };
   }
 
   async list(): Promise<SavedAgentList> {
@@ -177,9 +185,9 @@ export class AgentLibraryStore {
   }
 
   entriesOf(files: AgentFiles): LibraryEntry[] {
-    return [...files.agents.values()].map(({ id, definition }) =>
-      entryOf(id, definition),
-    );
+    return [...files.agents.values()]
+      .map(({ id, definition }) => entryOf(id, definition))
+      .concat(files.broken);
   }
 
   /** The agents a chat, a card or a list in `projectId` may take. */

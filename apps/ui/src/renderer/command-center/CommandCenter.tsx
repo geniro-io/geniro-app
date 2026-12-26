@@ -106,6 +106,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import { useProjects } from '../projects/use-projects';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { sameJson } from '../same-json';
@@ -119,6 +120,7 @@ import { blockIdOf, useBlockPlaces } from './block-places';
 import { boardWaitsOf } from './board-attention';
 import {
   managerIdentityOf,
+  markHeldRuns,
   sameStringMap,
   sameThreadIdentities,
   type TeamFace,
@@ -343,7 +345,16 @@ export function CommandCenter({
     active && shared === undefined,
   );
   const ownNotices = useManagerNotices(apis, client, shared === undefined);
-  const board = sharedReading?.board ?? ownBoard;
+  const unmarkedBoard = sharedReading?.board ?? ownBoard;
+  const heldRunIds = useContext(HeldRunIdsContext);
+  const boardCards = useMemo(
+    () =>
+      unmarkedBoard.cards === null
+        ? null
+        : markHeldRuns(unmarkedBoard.cards, heldRunIds),
+    [unmarkedBoard.cards, heldRunIds],
+  );
+  const board = { ...unmarkedBoard, cards: boardCards };
   const managerNotices = sharedReading?.managerNotices ?? ownNotices;
   const unresolvedNotices = managerNotices.unresolved;
   const noticesSuffix =

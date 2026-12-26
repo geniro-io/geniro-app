@@ -877,7 +877,20 @@ class FakeItemDao {
     const seqs = this.items.filter((i) => i.runId === runId).map((i) => i.seq);
     return seqs.length ? Math.max(...seqs) : -1;
   }
-  /** The wall ledger's chat read; the real query is pinned in `wall-work.service.spec.ts`. */
+  async latestItemAtPerRun(runIds: string[]): Promise<Map<string, Date>> {
+    const out = new Map<string, Date>();
+    for (const item of this.items) {
+      const seen = out.get(item.runId);
+      if (
+        runIds.includes(item.runId) &&
+        (seen === undefined || item.createdAt > seen)
+      ) {
+        out.set(item.runId, item.createdAt);
+      }
+    }
+    return out;
+  }
+  // The two reads the stranded-work repair folds — one run's rows of those  /** The wall ledger's chat read; the real query is pinned in `wall-work.service.spec.ts`. */
   async chatWallClockRows(runId: string): Promise<WallClockRow[]> {
     return this.items
       .filter(
@@ -14475,6 +14488,25 @@ describe('ChatService', () => {
     expect(items.at(-1)?.kind).toBe('error');
   });
 
+  it('keeps the time of a turn a killed daemon cut off, up to its last beat', async () => {
+    const { service, runDao, itemDao, wallTurns } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await runDao.updateById(run.id, { status: 'running' });
+    const start = Date.UTC(2026, 11, 26, 2, 0, 0);
+    await itemDao.create({
+      runId: run.id,
+      seq: 0,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({ text: 'go' }),
+      createdAt: new Date(start),
+    });
+
+    await service.reconcileOrphanedRuns('unknown', null, true, start + 55_000);
+
+    expect(await wallTurns.runSum(run.id)).toBe(55_000);
+  });
+
   describe('a chat copied in from another profile', () => {
     const OWN_PROFILE = 'own-profile';
     const profiles = () => profileOwning(OWN_PROFILE);
@@ -14597,6 +14629,7 @@ describe('ChatService', () => {
         message,
         interrupted: true,
         interruptCause: cause,
+        datedByStop: true,
       });
     },
   );
@@ -14620,6 +14653,7 @@ describe('ChatService', () => {
       interrupted: true,
       interruptCause: 'unknown',
       interruptDetail: 'killed by SIGKILL, memory 1.2 GB',
+      datedByStop: true,
     });
   });
 
@@ -14649,6 +14683,7 @@ describe('ChatService', () => {
         interrupted: true,
         interruptCause: cause,
         continues: true,
+        datedByStop: true,
       });
       const after = await runDao.getById(run.id);
       expect(after?.status).toBe('running');

@@ -171,8 +171,10 @@ import type { TurnFolderService } from '../../agents/services/turn-folder.servic
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import { WallWorkService } from '../../agents/services/wall-work.service';
 import type { WriteFailureNotices } from '../../agents/services/write-failure.notices';
+import { teamClockFrom } from '../../agents/utils/active-spans';
 import type { TurnInstructionPart } from '../../agents/utils/agent-instructions';
 import { readAgentOptions } from '../../agents/utils/agent-options';
+import { callClocksFrom } from '../../agents/utils/call-clock';
 import {
   callMembershipLookupOf,
   callMembershipOf,
@@ -6344,6 +6346,153 @@ describe('TeamExecutorService', () => {
     return orphan;
   }
 
+  describe('the worked time of a run a killed daemon cut off', () => {
+    const START = Date.UTC(2026, 11, 26, 2, 0, 0);
+    const at = (seconds: number): number => START + seconds * 1000;
+    const clockOf = (ctx: ReturnType<typeof setup>, runId: string) => {
+      const rows = ctx.itemDao.items
+        .filter((item) => item.runId === runId)
+        .sort((a, b) => a.seq - b.seq);
+      const clock = teamClockFrom(rows);
+      return {
+        spans: clock.activeSpans.map((span) => [
+          (span.startMs - START) / 1000,
+          (span.endMs - START) / 1000,
+        ]),
+        workingSince: clock.workingSince,
+        callMs: callClocksFrom(rows).get('c1')?.closedMs,
+      };
+    };
+    const seedRow = async (
+      ctx: ReturnType<typeof setup>,
+      runId: string,
+      seconds: number,
+      memberId: string,
+      kind: ItemKind,
+      payload: Record<string, unknown>,
+    ): Promise<void> => {
+      await ctx.itemDao.create({
+        runId,
+        memberId,
+        seq: (await ctx.itemDao.maxSeq(runId)) + 1,
+        kind,
+        payload: JSON.stringify(payload),
+        createdAt: new Date(at(seconds)),
+      });
+    };
+    const poetWorks = {
+      nodeId: 'poet',
+      status: 'running',
+      callId: 'c1',
+    };
+    /** The lead ended its turn; its callee has printed nothing since second 2. */
+    const seedSilentCall = async (
+      ctx: ReturnType<typeof setup>,
+      archived = false,
+    ): Promise<string> => {
+      const run = await ctx.runDao.create({
+        teamId: 'ghost',
+        status: 'running',
+        cwd: dir,
+      });
+      if (archived) {
+        ctx.runDao.runs.get(run.id)!.archivedAt = new Date(at(0));
+      }
+      await seedRow(ctx, run.id, 0, 'orch', 'status', {
+        nodeId: 'orch',
+        status: 'running',
+      });
+      await seedRow(ctx, run.id, 2, 'orch', 'call_started', {
+        callId: 'c1',
+        callerNodeId: 'orch',
+        calleeNodeId: 'poet',
+        mode: 'async',
+      });
+      await seedRow(ctx, run.id, 2, 'poet', 'status', poetWorks);
+      await seedRow(ctx, run.id, 2, 'orch', 'turn_complete', { usage: null });
+      await seedRow(ctx, run.id, 2, 'orch', 'status', {
+        nodeId: 'orch',
+        status: 'completed',
+      });
+      return run.id;
+    };
+
+    it('keeps the time of a silent call up to the last beat, through a second kill once it was continued', async () => {
+      const ctx = setup();
+      const runId = await seedSilentCall(ctx);
+
+      await ctx.service.reconcileOrphanedRuns('unknown', null, true, at(170));
+
+      expect(clockOf(ctx, runId)).toEqual({
+        spans: [[0, 170]],
+        workingSince: null,
+        callMs: 168_000,
+      });
+
+      await ctx.service.reconcileOrphanedRuns('unknown', null, true, at(400));
+      expect(clockOf(ctx, runId).spans).toEqual([[0, 170]]);
+
+      await seedRow(ctx, runId, 3_600, 'poet', 'status', poetWorks);
+      await ctx.service.reconcileOrphanedRuns('unknown', null, true, at(3_630));
+
+      expect(clockOf(ctx, runId)).toEqual({
+        spans: [
+          [0, 170],
+          [3_600, 3_630],
+        ],
+        workingSince: null,
+        callMs: 198_000,
+      });
+    });
+
+    it('keeps it for a run closed as failed too, and by its last row when the daemon left no beat', async () => {
+      const ctx = setup();
+      const beaten = await seedSilentCall(ctx, true);
+      await ctx.service.reconcileOrphanedRuns('unknown', null, true, at(170));
+      expect(ctx.runDao.runs.get(beaten)?.status).toBe('failed');
+      expect(clockOf(ctx, beaten).spans).toEqual([[0, 170]]);
+
+      const unbeaten = await seedSilentCall(ctx);
+      await seedRow(ctx, unbeaten, 30, 'poet', 'message', {
+        text: 'halfway',
+        callId: 'c1',
+      });
+      await ctx.service.reconcileOrphanedRuns('unknown');
+      expect(clockOf(ctx, unbeaten).spans).toEqual([[0, 30]]);
+    });
+
+    it('counts neither the wait for the user nor the downtime of a call killed on its question card', async () => {
+      const ctx = setup();
+      const runId = await seedSilentCall(ctx);
+      await seedRow(ctx, runId, 20, 'poet', 'approval_request', {
+        id: 'card-1',
+        callId: 'c1',
+        toolName: 'AskUserQuestion',
+        input: {},
+      });
+
+      await ctx.service.reconcileOrphanedRuns('unknown', null, true, at(170));
+
+      expect(clockOf(ctx, runId)).toEqual({
+        spans: [[0, 20]],
+        workingSince: null,
+        callMs: 18_000,
+      });
+    });
+
+    it('leaves a run copied from another profile as it was', async () => {
+      const ctx = setup(4870, { profiles: profileOwning('own-profile') });
+      const runId = await seedSilentCall(ctx);
+      ctx.runDao.runs.get(runId)!.profileId = 'another-profile';
+      const before = ctx.itemDao.items.length;
+
+      await ctx.service.reconcileOrphanedRuns('unknown', null, true, at(170));
+
+      expect(ctx.itemDao.items).toHaveLength(before);
+      expect(clockOf(ctx, runId).workingSince).toBe(at(2));
+    });
+  });
+
   it('names HOW the previous daemon ended on the row of a run it holds for the user', async () => {
     const ctx = setup();
     const orphan = await seedOpenCall(ctx);
@@ -6426,12 +6575,17 @@ describe('TeamExecutorService', () => {
     expect(written).toContainEqual({
       memberId: 'orch',
       kind: 'status',
-      payload: { nodeId: 'orch', status: 'failed' },
+      payload: { nodeId: 'orch', status: 'failed', datedByStop: true },
     });
     expect(written).toContainEqual({
       memberId: 'poet',
       kind: 'status',
-      payload: { nodeId: 'poet', status: 'failed', callId: 'c1' },
+      payload: {
+        nodeId: 'poet',
+        status: 'failed',
+        callId: 'c1',
+        datedByStop: true,
+      },
     });
     expect(written).toContainEqual(
       expect.objectContaining({
@@ -6556,6 +6710,7 @@ describe('TeamExecutorService', () => {
             status: 'cancelled',
             continues: true,
             ...(held ? { held: true } : {}),
+            datedByStop: true,
           },
           {
             nodeId: 'poet',
@@ -6563,6 +6718,7 @@ describe('TeamExecutorService', () => {
             continues: true,
             ...(held ? { held: true } : {}),
             callId: 'call-1',
+            datedByStop: true,
           },
         ]);
         expect(ctx.nodeDao.row(orphan.id, 'orch')?.status).toBe('cancelled');
@@ -6667,7 +6823,14 @@ describe('TeamExecutorService', () => {
               (payload) =>
                 payload.callId === 'call-1' && payload.status !== 'running',
             ),
-        ).toEqual([{ nodeId: 'poet', status: 'failed', callId: 'call-1' }]);
+        ).toEqual([
+          {
+            nodeId: 'poet',
+            status: 'failed',
+            callId: 'call-1',
+            datedByStop: true,
+          },
+        ]);
       },
     );
 

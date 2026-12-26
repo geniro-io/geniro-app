@@ -123,6 +123,7 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import { openResolvedTarget as openResolvedHandoff } from '../handoff-open';
+import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import {
   useLessonsFiledNotifications,
   useRunNotifications,
@@ -1330,7 +1331,6 @@ const NO_PARAMETER_VALUES: Record<string, string> = {};
  * common case — so the memo would only ever hit once a directory was stored.
  */
 const EMPTY_RECENT_CONFIG_DIRS: readonly string[] = [];
-const NO_HELD_RUNS: ReadonlySet<string> = new Set();
 const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 const NO_WAIT_READINGS: readonly WaitReading[] = [];
 const NO_SECTIONS: ReadonlySet<string> = new Set();
@@ -1415,7 +1415,6 @@ export function Chats({
   onFolderChange,
   onWaitingChange,
   onJumpToWaiting,
-  heldRunIds = NO_HELD_RUNS,
   boardWaits,
   awaitingReplyRunIds = NO_AWAITING_REPLY,
   onDismissDecision,
@@ -1540,11 +1539,6 @@ export function Chats({
   onWaitingChange?: (readings: readonly WaitReading[]) => void;
   /** Opens the thread that has waited longest — the phone header's waiting count. */
   onJumpToWaiting?: () => void;
-  /**
-   * The team runs a crash cut off that wait for the user's choice in the
-   * start-up dialog: each row reads as waiting on the user, not as working.
-   */
-  heldRunIds?: ReadonlySet<string>;
   /**
    * What each thread's Inbox card waits on, read by the shell from the command
    * center's board (`boardWaitsOf`): counted, filtered and marked as waiting
@@ -3181,6 +3175,7 @@ export function Chats({
     [teams],
   );
   const identities = useContext(AgentIdentityContext);
+  const heldRunIds = useContext(HeldRunIdsContext);
 
   useMinuteClock(active, composerText);
 
@@ -10207,7 +10202,8 @@ export function Chats({
     // it shows open ended somewhere below it, and what is working now belongs
     // under the tail, which is not on screen. Drawing the row here put a live
     // "Tuning… 224h 12m" under the first message of an archived thread.
-    if (!activeRun || awayFromTail) {
+    // Nobody works in a run that waits for the user to continue it either.
+    if (!activeRun || awayFromTail || heldRunIds.has(activeRun.id)) {
       return {
         keys: new Set<string>(),
         waiting: new Set<string>(),
@@ -10248,6 +10244,7 @@ export function Chats({
     delegatesOut,
     runLead,
     runState.calls,
+    heldRunIds,
   ]);
   /**
    * The badge for the run currently on screen.

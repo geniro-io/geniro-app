@@ -77,6 +77,7 @@ import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
 import { recordUiFreezes } from './debug/ui-freeze-recorder';
 import { DictationHost } from './dictation/dictation-host';
+import { HeldRunIdsContext } from './held-runs/held-runs-context';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
 import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
@@ -243,6 +244,10 @@ function nudgeAutopilotOn(event: ProjectsChangedEvent): void {
   if (!event.textsOnly) {
     void window.geniro.nudgeAutopilot().catch(() => undefined);
   }
+}
+
+async function readDaemonLaunch(): Promise<string | null> {
+  return (await window.geniro.getDaemonHandle())?.startedAt ?? null;
 }
 
 export function App(): React.JSX.Element {
@@ -456,11 +461,7 @@ export function App(): React.JSX.Element {
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
-  const heldRuns = useHeldRuns(
-    apis,
-    clientRef.current,
-    handle?.startedAt ?? null,
-  );
+  const heldRuns = useHeldRuns(apis, clientRef.current, readDaemonLaunch);
   // The board and the manager's notices are read once, for every screen, by
   // CommandCenterReader into this store: the command center draws them from
   // it, and Chats counts what its Inbox waits on (`boardWaits`), which alone
@@ -1745,7 +1746,6 @@ export function App(): React.JSX.Element {
                                     setChatLaunch(null)
                                   }
                                   onActiveRunChange={setOpenRunId}
-                                  heldRunIds={heldRuns.runIds}
                                   boardWaits={boardWaits}
                                   awaitingReplyRunIds={awaitingReply}
                                   onDismissDecision={(runId, finishKey) =>
@@ -2182,19 +2182,21 @@ export function App(): React.JSX.Element {
   );
   return (
     <ReconnectContext.Provider value={clientRef.current}>
-      <AgentsApiContext.Provider value={apis?.agents ?? null}>
-        {shell}
-        {onboarding === null ? null : (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Set up Geniro"
-            tabIndex={-1}
-            className="fixed inset-0 z-40 bg-background outline-none">
-            {onboarding}
-          </div>
-        )}
-      </AgentsApiContext.Provider>
+      <HeldRunIdsContext.Provider value={heldRuns.runIds}>
+        <AgentsApiContext.Provider value={apis?.agents ?? null}>
+          {shell}
+          {onboarding === null ? null : (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Set up Geniro"
+              tabIndex={-1}
+              className="fixed inset-0 z-40 bg-background outline-none">
+              {onboarding}
+            </div>
+          )}
+        </AgentsApiContext.Provider>
+      </HeldRunIdsContext.Provider>
     </ReconnectContext.Provider>
   );
 }

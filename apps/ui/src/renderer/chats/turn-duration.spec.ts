@@ -110,6 +110,25 @@ describe('turnDurations', () => {
     });
   });
 
+  it('keeps the silent end of a turn a killed daemon cut off, up to the stop its row is dated by', () => {
+    const items = [
+      userAt('2026-08-14T10:00:00.000Z'),
+      item('message', '2026-08-14T10:00:02.000Z', {
+        role: 'assistant',
+        payload: { text: 'reading the export log' },
+      }),
+      item('error', '2026-08-14T10:00:55.000Z', {
+        payload: {
+          message: 'run interrupted',
+          interrupted: true,
+          datedByStop: true,
+        },
+      }),
+    ];
+
+    expect(threadWorkedMs(turnDurations(items)).ms).toBe(55_000);
+  });
+
   it('subtracts time parked on an approval card from the wall clock', () => {
     // The reason the fallback is not a plain end-minus-start: a turn blocked on
     // a question card is timing a HUMAN. Without this the two clocks would mean
@@ -632,6 +651,26 @@ describe('scanTurns over a TEAM run', () => {
     // The per-row `took 2m 50s` a team node never used to get, for the same
     // reason its clock never ticked.
     expect([...durations.values()]).toEqual([{ ms: 170_000, source: 'cli' }]);
+  });
+
+  it('keeps what a member worked until a daemon was killed, and nothing of a turn closed by a row dated by the boot', () => {
+    const closedAt = (iso: string, extra = {}): ChatItem =>
+      item('status', iso, {
+        memberId: 'engineer',
+        payload: { status: 'cancelled', continues: true, ...extra },
+      });
+    const workedOf = (closing: ChatItem): number =>
+      threadWorkedMs(
+        scanTurns(
+          [nodeRunning('engineer', '2026-08-14T10:00:00.000Z'), closing],
+          { nodeScoped: true },
+        ).durations,
+      ).ms;
+
+    expect(
+      workedOf(closedAt('2026-08-14T10:01:00.000Z', { datedByStop: true })),
+    ).toBe(60_000);
+    expect(workedOf(closedAt('2026-08-14T18:00:00.000Z'))).toBe(0);
   });
 
   it('reopens on the node’s NEXT turn rather than staying shut', () => {

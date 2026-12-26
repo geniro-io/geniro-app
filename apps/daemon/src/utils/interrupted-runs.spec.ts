@@ -10,10 +10,11 @@ import type { InterruptCause } from './stop-cause';
 const KILLED: PreviousStop = {
   cause: 'unknown',
   detail: 'killed by SIGKILL, memory 1.2 GB',
+  lastSeenAt: 1_800_000_000_000,
 };
 
 function harness(
-  stop: PreviousStop = { cause: 'crash', detail: null },
+  stop: PreviousStop = { cause: 'crash', detail: null, lastSeenAt: null },
   settle: () => Promise<void> = async () => undefined,
   settleFires: () => Promise<void> = async () => undefined,
 ) {
@@ -22,6 +23,7 @@ function harness(
     owner: 'chats' | 'teams';
     cause: InterruptCause;
     detail: string | null;
+    lastSeenAt: number | null;
   }[] = [];
   const errors: string[] = [];
   const unattended: boolean[] = [];
@@ -33,16 +35,16 @@ function harness(
       return stop;
     },
     chats: {
-      reconcileOrphanedRuns: async (cause, detail, alone) => {
+      reconcileOrphanedRuns: async (cause, detail, alone, lastSeenAt) => {
         calls.push(`chats:${cause}`);
-        details.push({ owner: 'chats', cause, detail });
+        details.push({ owner: 'chats', cause, detail, lastSeenAt });
         unattended.push(alone);
       },
     },
     teams: {
-      reconcileOrphanedRuns: async (cause, detail, alone) => {
+      reconcileOrphanedRuns: async (cause, detail, alone, lastSeenAt) => {
         calls.push(`teams:${cause}`);
-        details.push({ owner: 'teams', cause, detail });
+        details.push({ owner: 'teams', cause, detail, lastSeenAt });
         unattended.push(alone);
       },
     },
@@ -87,14 +89,14 @@ describe('closeInterruptedRuns', () => {
     ]);
   });
 
-  it('gives both reconciles the detail of how the previous daemon ended', async () => {
+  it('gives both reconciles how the previous daemon ended and when it was last seen running', async () => {
     const h = harness(KILLED);
 
     await closeInterruptedRuns(h.deps);
 
     expect(h.details).toEqual([
-      { owner: 'chats', cause: 'unknown', detail: KILLED.detail },
-      { owner: 'teams', cause: 'unknown', detail: KILLED.detail },
+      { owner: 'chats', ...KILLED },
+      { owner: 'teams', ...KILLED },
     ]);
   });
 
@@ -108,7 +110,7 @@ describe('closeInterruptedRuns', () => {
     'after a %s, before the reconciles, drops chat continuations: %s, holds team ones: %s',
     async (cause, dropsChats, holdsTeams) => {
       const h = harness();
-      h.deps.readStop = () => ({ cause, detail: null });
+      h.deps.readStop = () => ({ cause, detail: null, lastSeenAt: null });
       const touched: string[] = [];
       await closeInterruptedRuns({
         ...h.deps,
@@ -127,7 +129,7 @@ describe('closeInterruptedRuns', () => {
   );
 
   it('on a stand, continues nothing after a self-update: drops the chats’ records, holds the teams’, and tells both reconciles', async () => {
-    const h = harness({ cause: 'self-update', detail: null });
+    const h = harness({ cause: 'self-update', detail: null, lastSeenAt: null });
     const touched: string[] = [];
 
     await closeInterruptedRuns({
@@ -146,7 +148,7 @@ describe('closeInterruptedRuns', () => {
   });
 
   it('lets a run continue by itself when nothing says otherwise', async () => {
-    const h = harness({ cause: 'self-update', detail: null });
+    const h = harness({ cause: 'self-update', detail: null, lastSeenAt: null });
 
     await closeInterruptedRuns(h.deps);
 
@@ -161,6 +163,7 @@ describe('closeInterruptedRuns', () => {
     await expect(closeInterruptedRuns(h.deps)).resolves.toEqual({
       cause: 'crash',
       detail: null,
+      lastSeenAt: null,
     });
 
     expect(h.errors).toEqual([
@@ -176,6 +179,7 @@ describe('closeInterruptedRuns', () => {
     await expect(closeInterruptedRuns(h.deps)).resolves.toEqual({
       cause: 'crash',
       detail: null,
+      lastSeenAt: null,
     });
 
     expect(h.errors).toEqual([

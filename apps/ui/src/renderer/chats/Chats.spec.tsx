@@ -78,6 +78,7 @@ import type {
   VerdictAck,
 } from '../daemon-client';
 import type * as debugReportUiErrorsModule from '../debug/report-ui-errors';
+import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import type { SettingsSection } from '../settings/Settings';
 import { announceTeamsChanged } from '../teams/team-write-signals';
@@ -859,6 +860,8 @@ const LIVE_DELTA_REST = {
 };
 
 const roots: Root[] = [];
+
+const HELD_IDS: ReadonlySet<string> = new Set(['r2']);
 
 async function mount(
   client: DaemonClient,
@@ -5953,10 +5956,16 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     ]);
     const onWaitingChange = vi.fn();
     const { client } = makeClient();
-    const container = await mount(client, undefined, {
-      heldRunIds: new Set(['r2']),
-      onWaitingChange,
-    });
+    const container = await mount(
+      client,
+      undefined,
+      { onWaitingChange },
+      ({ children }) => (
+        <HeldRunIdsContext.Provider value={HELD_IDS}>
+          {children}
+        </HeldRunIdsContext.Provider>
+      ),
+    );
     await clickRun(container, 'My chat');
 
     const secondRow = [
@@ -8407,6 +8416,31 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
       expect(memberBlockHeads(container)).toEqual([]);
     },
   );
+
+  it('draws no agent at work in a run that waits for the user to continue it', async () => {
+    const heldIds: ReadonlySet<string> = new Set(['w1']);
+    teamApi.listTeamRuns.mockResolvedValue([teamRun]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({ team });
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      throughSeq: 4,
+      calls: [stateCall('call-2', 3, null)],
+    });
+    api.listRunItems.mockImplementation((args: { runId: string }) =>
+      args.runId === 'w1' ? openedPage : [msg(1, 'user', 'hi')],
+    );
+    const { client } = makeClient();
+    const container = await mount(client, undefined, {}, ({ children }) => (
+      <HeldRunIdsContext.Provider value={heldIds}>
+        {children}
+      </HeldRunIdsContext.Provider>
+    ));
+    await clickRun(container, 'Dev team');
+    await flushChats();
+
+    expect(container.textContent).toContain('Handing it over.');
+    expect(liveRows(container)).toEqual([]);
+  });
 });
 
 describe('Chats — what the transcript says the agent is doing', () => {

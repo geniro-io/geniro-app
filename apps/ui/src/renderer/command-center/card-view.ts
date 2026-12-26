@@ -40,6 +40,26 @@ export type ThreadCardView = Omit<
   'onOpenInChats' | 'onToggleCard' | 'summary' | 'height'
 >;
 
+/** A board thread, marked when a stop cut its run off and it waits for the user to continue it. */
+export type BoardThread = CommandCenterCard & { held?: boolean };
+
+/** The board's cards with the runs in `heldRunIds` marked. */
+export function markHeldRuns(
+  cards: readonly CommandCenterCard[],
+  heldRunIds: ReadonlySet<string>,
+): BoardThread[] {
+  return cards.map((card) =>
+    heldRunIds.has(card.run.id) ? { ...card, held: true } : card,
+  );
+}
+
+/** The thread's status as its row in Chats reads it. */
+export function threadStatusOf(
+  card: Pick<BoardThread, 'run' | 'held'>,
+): RunStatusKind {
+  return card.held === true ? 'needs-input' : runRowStatus(card.run);
+}
+
 const DAY_MS = 24 * 60 * 60_000;
 
 const NO_DECISIONS: ReadonlySet<string> = new Set();
@@ -68,12 +88,12 @@ export const BLOCK_ATTENTION_ORDER: readonly ThreadAttention[] = [
 
 /** What the board card tells {@link threadStateOf} of its thread. */
 export function cardStateReadingOf(
-  card: Pick<CommandCenterCard, 'run' | 'column' | 'contact'>,
+  card: Pick<BoardThread, 'run' | 'column' | 'contact' | 'held'>,
   now: number,
 ): ThreadStateReading {
   const lastAt = Date.parse(card.run.lastActivityAt ?? card.run.createdAt);
   return {
-    status: runRowStatus(card.run),
+    status: threadStatusOf(card),
     waitsOnUser: card.column === 'waiting',
     finished: card.column === 'done',
     awaitingReply: card.contact.awaitingReply,
@@ -89,7 +109,7 @@ export function idleDaysOf(lastAt: string, now: number): number | null {
 
 /** Where a thread stands for the user, as every other surface reads it (`threadStateOf`). */
 export function attentionOf(
-  card: Pick<CommandCenterCard, 'run' | 'column' | 'contact'>,
+  card: Pick<BoardThread, 'run' | 'column' | 'contact' | 'held'>,
   now: number,
 ): ThreadAttention {
   return threadStateOf(cardStateReadingOf(card, now)).attention;
@@ -109,7 +129,7 @@ function awaitsReply(
  * on the user with no open card of its own.
  */
 export function cardRunStatusOf(
-  card: Pick<CommandCenterCard, 'run' | 'contact'>,
+  card: Pick<BoardThread, 'run' | 'contact' | 'held'>,
   status: ThreadCardStatus,
   attention: ThreadAttention,
 ): RunStatusKind | null {
@@ -120,7 +140,7 @@ export function cardRunStatusOf(
     return 'needs-input';
   }
   if (status === 'working' || status === 'monitoring') {
-    return runRowStatus(card.run);
+    return threadStatusOf(card);
   }
   if (awaitsReply(card, attention)) {
     return null;
@@ -128,13 +148,13 @@ export function cardRunStatusOf(
   if (status === 'waiting') {
     return null;
   }
-  const own = runRowStatus(card.run);
+  const own = threadStatusOf(card);
   return status === 'done' && own !== 'monitor-stopped' ? 'completed' : own;
 }
 
 /** The status chip's words: the thread's status as the chat header says it, or what only the board knows. */
 export function statusTextOf(
-  card: Pick<CommandCenterCard, 'run' | 'contact'>,
+  card: Pick<BoardThread, 'run' | 'contact' | 'held'>,
   status: ThreadCardStatus,
   attention: ThreadAttention,
 ): string {
@@ -143,7 +163,7 @@ export function statusTextOf(
     return threadStatusPhrase({
       ...threadWaitsOf(card.run),
       status: kind,
-      awaiting: card.run.awaiting,
+      awaiting: card.held === true ? 'continue' : card.run.awaiting,
       activity: card.run.activity,
     });
   }
@@ -175,8 +195,8 @@ function flagMarkOf(
   return flagged || decides ? 'alone' : null;
 }
 
-function statusOf(card: CommandCenterCard): ThreadCardStatus {
-  if (card.column === 'waiting') {
+function statusOf(card: BoardThread): ThreadCardStatus {
+  if (card.column === 'waiting' || card.held === true) {
     return 'waiting';
   }
   const live = runRowStatus(card.run);
@@ -321,7 +341,7 @@ export function managerIdentityOf(
 
 /** Every board thread, and the manager, as transcripts head them — the same face, status, labels and pull request as their nodes on the graph. */
 export function threadIdentitiesOf(
-  cards: readonly CommandCenterCard[],
+  cards: readonly BoardThread[],
   manager: Pick<RunDto, 'id' | 'agentKind' | 'status'> | null,
   pullRequestOf: (card: CommandCenterCard) => PullRequestInfo | null,
   identities: readonly AgentIdentityCapability[],
@@ -426,7 +446,7 @@ export function sameThreadIdentities(
  * from main's `gh` read when there is one — the daemon stores no merge state.
  */
 export function threadCardViewOf(
-  card: CommandCenterCard,
+  card: BoardThread,
   pullRequest: PullRequestInfo | null,
   identities: readonly AgentIdentityCapability[],
   teams: ReadonlyMap<string, TeamFace>,
@@ -469,10 +489,10 @@ export function threadCardViewOf(
 
 /** Where the Threads working panel lists a thread: under Waiting on you, under Working, or nowhere. */
 export function workingPanelStatusOf(
-  card: Pick<CommandCenterCard, 'column'>,
+  card: Pick<BoardThread, 'column' | 'held'>,
   view: Pick<ThreadCardView, 'attention'>,
 ): 'working' | 'waiting' | null {
-  if (card.column === 'waiting') {
+  if (card.column === 'waiting' || card.held === true) {
     return 'waiting';
   }
   return isWorkingThread(view) ? 'working' : null;

@@ -7,6 +7,7 @@ import {
   payloadString,
 } from './json-util';
 import { delegateIdOf } from './open-delegates';
+import { isDatedByStop } from './stop-dated-row';
 import { usageFiguresFromRaw } from './usage-figures';
 
 /** One row of the projection {@link teamClockFrom} folds. */
@@ -72,15 +73,16 @@ export interface TeamClock {
  * A turn's span runs from its conversation's `running` status row (member and
  * `callId`) — the same instant the renderer's live clock counts an open turn
  * from — to the row that ends it, finished, stopped or failed alike, so a turn
- * ending does not move the total. A turn a boot closed has only a `failed`
- * status row, dated by that boot, and is left out. A turn with no
+ * ending does not move the total. A turn a boot closed has only a status row:
+ * one dated by the stop (`stop-dated-row.ts`) ends it there, one from before
+ * that mark is dated by the boot and is left out. A turn with no
  * `running` row reaches back from its end by the CLI's own `durationMs`; a turn
  * with neither is left out: a stretch nothing measured is not invented.
  *
  * A CALL counts between its turns too, until the status that ends it: its
  * callee waits there on a monitor, a command or a call of its own, which the
- * call's own clock (`call-clock.ts`) counts as well. What a boot closed
- * (`failed`, or `continues`) is left out, downtime being no wait of the call's.
+ * call's own clock (`call-clock.ts`) counts as well. One a boot closed counts
+ * as such a turn does, downtime being no wait of the call's.
  * A member's own conversation between its turns counts nothing.
  *
  * The union then loses every stretch in which the run waited on the USER and
@@ -180,9 +182,8 @@ function foldTurnRow(
       status === 'skipped'
     ) {
       if (
-        callId !== null &&
-        status !== 'failed' &&
-        record?.continues !== true
+        isDatedByStop(record) ||
+        (callId !== null && status !== 'failed' && record?.continues !== true)
       ) {
         measure();
       }

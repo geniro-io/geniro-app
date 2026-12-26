@@ -16,12 +16,14 @@ import {
   idleDaysOf,
   isWorkingThread,
   MANAGER_TITLE,
+  markHeldRuns,
   orderByAttention,
   sameThreadIdentities,
   statusTextOf,
   threadCardViewOf,
   threadIdentitiesOf,
   threadReportsOf,
+  workingPanelStatusOf,
 } from './card-view';
 import { projectColorsOf } from './project-colors';
 
@@ -288,6 +290,24 @@ describe('threadCardViewOf — a run live in the working column', () => {
   };
   const viewOf = (over: Parameters<typeof cardOf>[0]) =>
     threadCardViewOf(live(over), null, [], new Map(), NOW);
+
+  it('reads a run that waits for the user to continue it as waiting on the user, on its card and in Threads working, never as working', () => {
+    const card = live({ status: 'running' });
+    const [held] = markHeldRuns([card], new Set([card.run.id]));
+    const [other] = markHeldRuns([card], new Set(['another-run']));
+    const view = threadCardViewOf(held!, null, [], new Map(), NOW);
+
+    expect(view).toMatchObject({
+      status: 'waiting',
+      statusText: 'Waiting for you to continue it',
+      attention: 'question',
+      glyph: 'needs-input',
+    });
+    expect(workingPanelStatusOf(held!, view)).toBe('waiting');
+    expect(threadCardViewOf(other!, null, [], new Map(), NOW).attention).toBe(
+      'working',
+    );
+  });
 
   it('reads a finished run with only monitors out as on a monitor, counted under Working', () => {
     const view = viewOf({ monitorsOpen: 1 });

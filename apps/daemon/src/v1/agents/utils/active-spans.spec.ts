@@ -302,6 +302,35 @@ describe('teamClockFrom — since when the team works', () => {
     },
   );
 
+  it('keeps what a call and a turn worked until a daemon was killed, not the downtime, through a second kill', () => {
+    const stopped = { datedByStop: true };
+    const rows = [
+      status('manager', 0, 'running'),
+      running('c1', 10),
+      inCall('c1', 60, 'status', {
+        status: 'cancelled',
+        continues: true,
+        ...stopped,
+      }),
+      row('status', 'manager', 60, {
+        status: 'cancelled',
+        continues: true,
+        ...stopped,
+      }),
+      running('c1', 3_600),
+      inCall('c1', 3_630, 'status', { status: 'failed', ...stopped }),
+    ];
+
+    expect(teamClockFrom(rows)).toEqual({
+      activeSpans: [
+        { startMs: T0, endMs: T0 + 60_000 },
+        { startMs: T0 + 3_600_000, endMs: T0 + 3_630_000 },
+      ],
+      pausedSpans: [],
+      workingSince: null,
+    });
+  });
+
   it('keeps the turn open through a continuation that ends inside it', () => {
     expect(
       teamClockFrom([

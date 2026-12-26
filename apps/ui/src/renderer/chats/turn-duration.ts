@@ -614,6 +614,16 @@ function isInterrupted(payload: unknown): boolean {
   );
 }
 
+/**
+ * Is this row of the boot dated by the last moment the stopped daemon was seen
+ * at work, so its time is when the turn it closes ended?
+ *
+ * TWIN PARSER: `apps/daemon/src/v1/agents/utils/stop-dated-row.ts`.
+ */
+function isDatedByStop(payload: unknown): boolean {
+  return payloadBoolean(payload, 'datedByStop') === true;
+}
+
 /** Does an interrupted row, or a turn the boot closed, say the work carries on by itself? */
 export function continuesAfterInterrupt(payload: unknown): boolean {
   return (
@@ -720,12 +730,14 @@ export function scanTurns(
         nodeScoped ? payloadString(item.payload, 'callId') : null,
       );
     const rowAt = parsedAt(item.createdAt);
-    // A turn the daemon closed at BOOT ends where its work last showed, not at
-    // the row: that row is written when the daemon next starts, which can be
-    // hours later, and a "worked 6h" nobody worked is the result.
+    // A turn the daemon closed at BOOT by a row from before `datedByStop` ends
+    // where its work last showed, not at the row: that row is written when the
+    // daemon next starts, which can be hours later, and a "worked 6h" nobody
+    // worked is the result.
     const at =
       TERMINAL_KINDS.has(item.kind) &&
       isInterrupted(item.payload) &&
+      !isDatedByStop(item.payload) &&
       state.lastAt !== null
         ? state.lastAt
         : rowAt;
@@ -739,7 +751,15 @@ export function scanTurns(
         } else if (state.startedAt !== null && endsNodeCall(item.payload)) {
           // The call ended under an open turn — a stop, or the boot closing a
           // turn its daemon never settled: nothing works on in it, so its
-          // clock stops, unmeasured as the daemon's twin leaves it.
+          // clock stops, measured as the daemon's twin does only when the row
+          // is dated by the stop.
+          if (at !== null && isDatedByStop(item.payload)) {
+            parkOpenCards(state, at);
+            durations.set(item.id, {
+              ms: Math.max(0, at - state.startedAt - state.parkedMs),
+              source: 'wall',
+            });
+          }
           state.startedAt = null;
           state.parkedMs = 0;
           state.parkedSince.clear();
@@ -820,10 +840,8 @@ export function scanTurns(
     // The turn ended. A card still open when it did was never answered — the
     // wait it caused is real elapsed time nobody worked through, so it counts
     // as parked right up to the settle.
-    for (const since of state.parkedSince.values()) {
-      if (at !== null) {
-        state.parkedMs += Math.max(0, at - since);
-      }
+    if (at !== null) {
+      parkOpenCards(state, at);
     }
     state.parkedSince.clear();
 
@@ -865,6 +883,13 @@ export function scanTurns(
     }
   }
   return { durations, open };
+}
+
+/** Counts each card still open at `at` as parked up to it. */
+function parkOpenCards(state: TurnState, at: number): void {
+  for (const since of state.parkedSince.values()) {
+    state.parkedMs += Math.max(0, at - since);
+  }
 }
 
 /** The `id` an approval row pairs on — both halves carry it. */

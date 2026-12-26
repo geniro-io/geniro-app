@@ -17,6 +17,7 @@ import {
   type DaemonStartPhase,
   IPC,
   type MicrophoneAccess,
+  type NotificationLogState,
   type Settings,
   type SettingsChangeResult,
   type TaskStartPlaceResult,
@@ -258,6 +259,12 @@ function redactHandleCredential(value: unknown): unknown {
     return value;
   }
   return { ...(value as DaemonHandle), host: '', port: 0, token: '' };
+}
+
+/** The macOS permission is the Mac's own to read; a paired device gets the records alone. */
+function withoutPermissionVerdict(value: unknown): unknown {
+  const { verdict: _verdict, ...log } = value as NotificationLogState;
+  return log;
 }
 
 /**
@@ -1408,7 +1415,11 @@ export function registerIpc(
     () => openNotificationSettings((url) => shell.openExternal(url)),
   );
 
-  handle(IPC.getNotificationLog, ALLOW_REMOTELY, () => notifications.readLog());
+  handle(
+    IPC.getNotificationLog,
+    allowRemotelyRedacted(withoutPermissionVerdict),
+    () => notifications.readLog(),
+  );
 
   handle(
     IPC.setDockBadge,

@@ -1684,9 +1684,9 @@ export interface NotificationLogState {
   /**
    * macOS's answer to the last notification it answered for. Electron cannot
    * read the permission itself, so this is all that is known of it; null while
-   * nothing was posted since launch.
+   * nothing was posted since launch, absent on a paired device.
    */
-  verdict: { shown: boolean; error: string | null; at: string } | null;
+  verdict?: { shown: boolean; error: string | null; at: string } | null;
   /** The last twenty, newest first. */
   records: readonly NotificationRecord[];
 }

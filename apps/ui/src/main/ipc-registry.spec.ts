@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IPC, type Settings } from '../shared/contracts';
+import {
+  IPC,
+  type NotificationLogState,
+  type Settings,
+} from '../shared/contracts';
+import { REMOTE_CSRF_HEADER, REMOTE_SESSION_COOKIE } from '../shared/remote';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type { SearchModelService } from './search-model/search-model.service';
 import type { UpdateService } from './update-service';
@@ -156,6 +161,7 @@ vi.mock('electron', () => ({
   },
   ipcMain: { handle: mocks.handle },
   BrowserWindow: { getAllWindows: () => [] },
+  Notification: { isSupported: () => true },
 }));
 vi.mock('./cli-detect', () => ({ detectClis: vi.fn(() => []) }));
 vi.mock('./native-appearance', () => ({ applyTheme: vi.fn() }));
@@ -167,6 +173,14 @@ vi.mock('./settings', () => ({
 
 import { registerIpc } from './ipc';
 import type { IpcRegistry } from './ipc-registry';
+import {
+  appNotificationLog,
+  NOTIFICATION_LOG_SIZE,
+} from './notifications/notification-log';
+import type { DeviceRegistry } from './remote/device-registry';
+import type { Pairing } from './remote/pairing';
+import { RemoteEvents } from './remote/remote-events';
+import { createRemoteRoutes } from './remote/remote-routes';
 import type { TerminalSessions } from './terminal-sessions';
 
 const noTerminals = {} as TerminalSessions;
@@ -401,5 +415,63 @@ describe('ensureDaemon — the connection banner’s Retry', () => {
         ? entry.policy.redactForRemote(value)
         : value;
     expect(redacted).toEqual({ ...handle, host: '', port: 0, token: '' });
+  });
+});
+
+describe('getNotificationLog', () => {
+  it('answers a paired device with the records and never with what macOS last said of the permission, which the Mac still reads', async () => {
+    vi.clearAllMocks();
+    mocks.handlers.clear();
+    const registry = registerIpc(
+      {} as DaemonSupervisor,
+      {} as UpdateService,
+      {} as SearchModelService,
+      noTerminals,
+    );
+    const add = (title: string, outcome: 'posted' | 'withheld'): number =>
+      appNotificationLog.add({
+        kind: 'question',
+        runId: 'run-1',
+        title,
+        outcome,
+        reason: outcome === 'withheld' ? 'off' : null,
+      });
+    appNotificationLog.answered(add('Refused', 'posted'), {
+      shown: false,
+      error: 'UNErrorDomain error 1',
+    });
+    for (let n = 0; n < NOTIFICATION_LOG_SIZE; n += 1) {
+      add(`Later ${n}`, 'withheld');
+    }
+    const routes = createRemoteRoutes({
+      pairing: {} as Pairing,
+      deviceRegistry: {
+        findByToken: () => ({ id: 'phone' }),
+        touch: () => undefined,
+      } as unknown as DeviceRegistry,
+      ipcRegistry: registry,
+      events: new RemoteEvents(),
+    });
+
+    const onTheMac = (await mocks.handlers.get(IPC.getNotificationLog)?.(
+      {},
+    )) as NotificationLogState;
+    const paired = await routes.bridge({
+      headers: { [REMOTE_CSRF_HEADER]: '1' },
+      cookies: { [REMOTE_SESSION_COOKIE]: 'token' },
+      remoteAddress: '192.168.1.5',
+      userAgent: undefined,
+      body: { channel: IPC.getNotificationLog, args: [] },
+    });
+
+    expect(onTheMac.verdict).toMatchObject({
+      shown: false,
+      error: 'UNErrorDomain error 1',
+    });
+    expect(onTheMac.records).toHaveLength(NOTIFICATION_LOG_SIZE);
+    expect(paired).toEqual({
+      status: 200,
+      body: { value: { supported: true, records: onTheMac.records } },
+    });
   });
 });

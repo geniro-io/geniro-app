@@ -234,7 +234,7 @@ export function saveInputOf(
     if (maskedTarget(line) !== line) {
       return refusal(
         'KEY_IN_ARGUMENTS',
-        'a key may not be written into the command, its arguments or the url: name it in secret_env (or secret_headers for a remote server) and the user types its value in Settings → MCP servers',
+        'a key may not be written into the command, its arguments or the url: name it in secret_env (or secret_headers for a remote server) and the user types its value on the MCP servers page',
       );
     }
   }
@@ -247,7 +247,7 @@ export function saveInputOf(
     if (looksSecret(name, value)) {
       return refusal(
         'KEY_IN_ARGUMENTS',
-        `${name} looks like a key: name it in ${secretField} and the user types its value in Settings → MCP servers`,
+        `${name} looks like a key: name it in ${secretField} and the user types its value on the MCP servers page`,
       );
     }
   }
@@ -277,7 +277,7 @@ export function saveInputOf(
   ) {
     return refusal(
       'INVALID_ARGS',
-      'auth key needs the header that carries the key: name it in secret_headers and the user types its value in Settings → MCP servers',
+      'auth key needs the header that carries the key: name it in secret_headers and the user types its value on the MCP servers page',
     );
   }
   if (remote) {

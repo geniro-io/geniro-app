@@ -81,6 +81,16 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'knowledge', documentId: 'doc-1' },
   },
   {
+    label: 'every MCP server',
+    hash: '#/mcp',
+    route: { view: 'mcp', projectId: null },
+  },
+  {
+    label: 'the MCP servers one project gets',
+    hash: '#/mcp/p-1',
+    route: { view: 'mcp', projectId: 'p-1' },
+  },
+  {
     label: 'stats',
     hash: '#/stats',
     route: { view: 'stats' },
@@ -115,6 +125,13 @@ describe('parseRoute', () => {
       slug: 'dev-team',
     });
     expect(parseRoute('#/workflows')).toEqual({ view: 'teams', slug: null });
+  });
+
+  it('opens every MCP server from a link to the settings section the page was', () => {
+    expect(parseRoute('#/settings/mcp')).toEqual({
+      view: 'mcp',
+      projectId: null,
+    });
   });
 
   it('answers null for an empty hash', () => {

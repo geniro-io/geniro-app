@@ -1,5 +1,6 @@
 import { memo, useContext, useState } from 'react';
 
+import type { ProfileColor } from '../../shared/contracts';
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   McpDiscoveredServer,
@@ -27,6 +28,7 @@ import {
   signInWords,
   useMcpSignIn,
 } from '../components/use-mcp-sign-in';
+import { ProjectDot } from '../teams/project-mark';
 import {
   type McpNeed,
   needOf,
@@ -77,6 +79,16 @@ export interface McpRegistryRowProps {
   api: McpSignInClient | null;
   actions: McpServerActions;
   tag?: string | null;
+  /** The place's name, on a list of every place: a tag beside the name, and the start of a phone's line. */
+  place?: string | null;
+  /** The colour of the project `place` names; none for the global list. */
+  placeColor?: ProfileColor | null;
+  /** The server does nothing here, so it asks for nothing and says no need. */
+  quiet?: boolean;
+  /** Says on a phone too why the server waits, whatever it waits for. */
+  phoneReason?: boolean;
+  /** What a phone says under a server that needs nothing; nothing by default. */
+  phoneLine?: string | null;
   /** The line under the name for a server that needs nothing; its address and where it came from by default. */
   line?: string | null;
   /** Stands before the line whether the server needs something or not. */
@@ -105,8 +117,8 @@ export function registryLineOf(server: McpRegistryServer): string {
 export const McpRegistryRow = memo(function McpRegistryRow(
   props: McpRegistryRowProps,
 ): React.JSX.Element {
-  const { server, api, remote, actions } = props;
-  const need = needOf(server);
+  const { server, api, remote, actions, quiet = false } = props;
+  const need = quiet ? null : needOf(server);
   const [signing, setSigning] = useState(false);
   const identities = useContext(AgentIdentityContext);
   if (signing && api !== null && need === 'sign_in') {
@@ -115,10 +127,15 @@ export const McpRegistryRow = memo(function McpRegistryRow(
   const agentOf = (cli: string): string => agentShortName(identities, cli);
   const words =
     need === null ? null : needWords(server, need, Date.now(), agentOf);
-  const status = registryStatus(server);
+  const status =
+    quiet && needOf(server) !== null
+      ? ({ tone: 'unknown', word: 'Off' } as const)
+      : registryStatus(server);
   return (
     <RegistryRow
       {...props}
+      need={need}
+      phoneLine={need === null ? props.phoneLine : null}
       tone={props.checking ? 'busy' : (words?.tone ?? status.tone)}
       word={props.checking ? 'Checking…' : (words?.word ?? status.word)}
       line={words?.why ?? props.line ?? registryLineOf(server)}
@@ -148,6 +165,11 @@ function RegistryRow({
   remote,
   actions,
   tag,
+  place = null,
+  placeColor = null,
+  phoneReason = false,
+  phoneLine,
+  need,
   dim = false,
   struck = false,
   control,
@@ -160,6 +182,7 @@ function RegistryRow({
   fix,
   children,
 }: McpRegistryRowProps & {
+  need: McpNeed | null;
   tone: React.ComponentProps<typeof McpServerRow>['tone'];
   word: string;
   line: string;
@@ -172,27 +195,41 @@ function RegistryRow({
     <McpServerRow
       slot="mcp-registry-row"
       name={server.name}
+      tagDot={
+        placeColor === null ? undefined : <ProjectDot color={placeColor} />
+      }
+      tagOnPhone={place === null}
+      phonePlace={place}
+      phoneLine={phoneLine}
       tag={
-        tag === undefined
-          ? server.scope === 'global'
-            ? 'Global'
-            : 'This project'
-          : tag
+        place !== null
+          ? place
+          : tag === undefined
+            ? server.scope === 'global'
+              ? 'Global'
+              : 'This project'
+            : tag
       }
       line={line}
       lineBad={lineBad}
       lineTail={lineTail}
       lineOnPhone={
-        server.status === 'failed' ||
-        server.status === 'needs_sign_in' ||
-        server.status === 'invalid'
+        need !== null &&
+        (phoneReason ||
+          server.status === 'failed' ||
+          server.status === 'needs_sign_in' ||
+          server.status === 'invalid')
       }
       lineLead={lineLead}
       dim={dim || server.status === 'disabled'}
       struck={struck}
       tone={tone}
       word={word}
-      data={{ 'data-scope': server.scope, 'data-need': needOf(server) ?? '' }}
+      data={{
+        'data-server-id': server.id,
+        'data-scope': server.scope,
+        'data-need': need ?? '',
+      }}
       open={{
         title: `Details of ${server.name}`,
         onPress: () => actions.details(server),
@@ -368,6 +405,7 @@ function SigningRow({
     <RegistryRow
       {...props}
       api={api}
+      need="sign_in"
       tone={words.tone}
       word={words.word}
       line={

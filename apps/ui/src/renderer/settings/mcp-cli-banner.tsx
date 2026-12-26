@@ -33,6 +33,7 @@ export function McpCliBanner({
   projectId,
   teams = null,
   client = null,
+  buttonVariant = 'default',
 }: {
   discovered: McpDiscoveredListDto;
   /** Counts only the servers found in this project's folder or in a CLI profile its agents run on; absent counts every server. */
@@ -42,6 +43,8 @@ export function McpCliBanner({
   client?: Pick<DaemonClient, 'onProjectsChanged'> | null;
   /** Opens the move window; absent on a paired phone, where the move happens on the Mac. */
   onOpenMigration?: () => void;
+  /** `secondary` on a page whose main action is another one. */
+  buttonVariant?: 'default' | 'secondary';
 }): React.JSX.Element | null {
   const { dismissed } = useMcpDismissed();
   const profiles = useProjectCliProfiles(teams, projectId ?? null, client);
@@ -113,6 +116,7 @@ export function McpCliBanner({
             ) : (
               <Button
                 type="button"
+                variant={buttonVariant}
                 size="sm"
                 title="Choose which servers to move into Geniro"
                 onClick={onOpenMigration}>

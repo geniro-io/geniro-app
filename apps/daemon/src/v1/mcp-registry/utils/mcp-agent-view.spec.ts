@@ -32,6 +32,7 @@ function server(over: Partial<McpRegistryServer> = {}): McpRegistryServer {
     secretsMissing: [],
     movedFrom: [],
     cliCopyOff: false,
+    offered: true,
     toolCount: 2,
     promptCount: null,
     resourceCount: null,

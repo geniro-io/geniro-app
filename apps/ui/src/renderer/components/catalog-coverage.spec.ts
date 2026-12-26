@@ -51,6 +51,7 @@ const FEATURE_NAMESPACES = {
   teams: 'Teams/',
   projects: 'Projects/',
   knowledge: 'Knowledge/',
+  mcp: 'MCP/',
   settings: 'Settings/',
   'stats/charts': 'Stats/',
   'command-center': 'Command center/',

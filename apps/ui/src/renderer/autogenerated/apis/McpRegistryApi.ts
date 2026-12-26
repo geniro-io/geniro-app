@@ -25,6 +25,7 @@ import type {
   McpProjectDisabledDto,
   McpProjectDisabledRequestDto,
   McpRegistryListDto,
+  McpRegistryOverviewDto,
   McpRegistryServer,
   McpServerAddRequestDto,
   McpServerAddToProjectRequestDto,
@@ -538,6 +539,43 @@ export class McpRegistryApi extends runtime.BaseAPI {
      */
     async editMcpRegistryServer(requestParameters: McpRegistryApiEditMcpRegistryServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryServer> {
         const response = await this.editMcpRegistryServerRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async getMcpRegistryOverviewRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<McpRegistryOverviewDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/mcp-registry/overview`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async getMcpRegistryOverview(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<McpRegistryOverviewDto> {
+        const response = await this.getMcpRegistryOverviewRaw(initOverrides);
         return await response.value();
     }
 

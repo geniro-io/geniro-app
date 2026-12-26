@@ -62,6 +62,7 @@ describe('NavRail', () => {
       'Scheduled',
       'Projects',
       'Knowledge',
+      'MCP servers',
       'Stats',
       'Settings',
     ]);
@@ -101,6 +102,7 @@ describe('NavRail', () => {
       scheduled: 'Scheduled',
       projects: 'Projects',
       knowledge: 'Knowledge',
+      mcp: 'MCP servers',
       stats: 'Stats',
       settings: 'Settings',
     };

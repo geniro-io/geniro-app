@@ -635,6 +635,8 @@ export function McpServerDetails({
   redirectUri,
   actions,
   places = null,
+  scrim = false,
+  worksIn = null,
   onClose,
 }: {
   server: McpRegistryServer;
@@ -650,6 +652,10 @@ export function McpServerDetails({
   /** Geniro's sign-in return address, for a client registered by hand; null while it is not known. */
   redirectUri: string | null;
   actions: McpServerActions;
+  /** Dims the page behind the panel. */
+  scrim?: boolean;
+  /** Drawn in place of the "Works in" line of a global server that is on in Geniro. */
+  worksIn?: React.ReactNode;
   onClose: () => void;
 }): React.JSX.Element {
   const [signing, setSigning] = useState(false);
@@ -660,6 +666,8 @@ export function McpServerDetails({
   const [clientOpen, setClientOpen] = useState(false);
   const identities = useContext(AgentIdentityContext);
   const agentOf = (cli: string): string => agentShortName(identities, cli);
+  const works =
+    server.scope === 'global' && !isOffEverywhere(server) ? worksIn : null;
   const status = registryStatus(server);
   const need = needOf(server);
   const problem =
@@ -815,6 +823,7 @@ export function McpServerDetails({
         />
       }
       actions={<GeniroSwitch server={server} actions={actions} />}
+      scrim={scrim}
       phoneBar={{ title: 'MCP servers' }}
       footer={
         <Row
@@ -921,8 +930,11 @@ export function McpServerDetails({
           actions={actions}
         />
       )}
+      {works}
       <dl data-slot="mcp-server-facts" className="flex flex-col">
-        <Fact label="Works in" value={placeOf(server, places)} />
+        {works === null ? (
+          <Fact label="Works in" value={placeOf(server, places)} />
+        ) : null}
         {server.target === null ? null : (
           <Fact
             label={server.kind === 'command' ? 'Runs' : 'Address'}

@@ -48,7 +48,7 @@ import { McpRegistryService } from './mcp-registry.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
 const KEYS_NOTICE =
-  'The agent never sees a key: you type each one in Settings → MCP servers, where it goes to the macOS Keychain.';
+  'The agent never sees a key: you type each one on the MCP servers page, where it goes to the macOS Keychain.';
 
 function whereOf(projectName: string | null): string {
   return projectName === null
@@ -95,7 +95,7 @@ export class SaveMcpServerCard
       return {
         ok: false,
         code: 'MCP_SERVER_INVALID',
-        message: `${args.name}'s file does not read (${current.error ?? 'invalid'}): the user fixes it in Settings → MCP servers`,
+        message: `${args.name}'s file does not read (${current.error ?? 'invalid'}): the user fixes it on the MCP servers page`,
       };
     }
     const read = saveInputOf(args, current?.value ?? null);
@@ -208,7 +208,7 @@ export class SaveMcpServerCard
       if (written.text !== text) {
         return {
           status: 'not-saved',
-          reason: `${name} was saved but reads differently from the card, so it was not approved: the user reviews it in Settings → MCP servers`,
+          reason: `${name} was saved but reads differently from the card, so it was not approved: the user reviews it on the MCP servers page`,
         };
       }
       await this.registry.approve(projectId, name, written.hash);
@@ -629,7 +629,7 @@ export class MoveMcpServersCard
         return {
           ok: false,
           code: 'KEY_IN_ARGUMENTS',
-          message: `${server.name} has a key written into its address or command line: the user adds it by hand in Settings → MCP servers, with the key in a secret field`,
+          message: `${server.name} has a key written into its address or command line: the user adds it by hand on the MCP servers page, with the key in a secret field`,
         };
       }
       let item: McpMoveItem = {

@@ -64,11 +64,7 @@ import {
   countServersToMove,
   McpMigrationDialog,
 } from '../components/mcp-migration-dialog';
-import {
-  PAGE_BODY_SCROLL,
-  PageHeader,
-  WIDE_PAGE_COLUMN,
-} from '../components/page-header';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
@@ -130,8 +126,6 @@ import {
 } from './fast-actions';
 import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
-import { McpRegistrySettings } from './mcp-registry-settings';
-import { addInitialOf, type McpAddInitial } from './mcp-server-draft';
 import { Memory } from './memory';
 import {
   type McpSource,
@@ -328,8 +322,7 @@ export function Settings({
   handle,
   section = 'general',
   onSectionChange,
-  mcpAddRequest = null,
-  onMcpAddRequestDone,
+  onAddMcpByHand,
   sectionOpen = false,
   onSectionOpenChange,
   client = null,
@@ -373,9 +366,8 @@ export function Settings({
    */
   section?: SettingsSection;
   onSectionChange?: (next: SettingsSection) => void;
-  /** Opens MCP servers' Add server filled in, asked for outside Settings (the move window after the update). */
-  mcpAddRequest?: McpAddInitial | null;
-  onMcpAddRequestDone?: () => void;
+  /** Opens Add server on the MCP servers page for a CLI server the move window could not copy. */
+  onAddMcpByHand?: (server: McpDiscoveredServer) => void;
   /**
    * On a phone, whether the SECTION is on screen rather than the list of
    * sections — the two are separate pages there; the Settings tab returns to
@@ -441,7 +433,6 @@ export function Settings({
     ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
   };
   const saveState = useSettingsSaveState();
-  const contentColumn = section === 'mcp' ? WIDE_PAGE_COLUMN : SETTINGS_COLUMN;
   const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResultsOf = (text: string): readonly CatalogEntry[] =>
@@ -922,14 +913,12 @@ export function Settings({
     setMigration(null);
   }, []);
 
-  const [addByHand, setAddByHand] = useState<McpAddInitial | null>(null);
   const openAddByHand = useLatestCallback(
     (server: McpDiscoveredServer): void => {
       setMigration(null);
-      setAddByHand(addInitialOf(server));
-      onSectionChange?.('mcp');
+      onAddMcpByHand?.(server);
     },
-    [onSectionChange],
+    [onAddMcpByHand],
   );
 
   /** Edits one agent's configurations the way {@link editFastActions} edits the actions. */
@@ -1562,7 +1551,7 @@ export function Settings({
           <div className="max-sm:hidden">
             <PageHeader
               title={SECTION_LABEL[section]}
-              column={contentColumn}
+              column={SETTINGS_COLUMN}
               saveState={headerSaveState}
             />
           </div>
@@ -1595,7 +1584,7 @@ export function Settings({
             className={PAGE_BODY_SCROLL}>
             <div
               className={cn(
-                contentColumn,
+                SETTINGS_COLUMN,
                 'flex flex-col gap-[20px] pt-[16px] pb-[32px] max-sm:gap-[18px] max-sm:pt-[4px]',
               )}>
               <p className="text-[13px] leading-[1.5] text-muted-foreground max-sm:hidden">
@@ -2458,20 +2447,6 @@ export function Settings({
                 />
               ) : section === 'plugins' ? (
                 <PluginsSettings api={apis?.plugins ?? null} client={client} />
-              ) : section === 'mcp' ? (
-                <McpRegistrySettings
-                  api={apis?.mcpRegistry ?? null}
-                  projects={apis?.projects ?? null}
-                  projectList={projects}
-                  teams={apis?.teams ?? null}
-                  client={client}
-                  remote={remote}
-                  addRequest={addByHand ?? mcpAddRequest}
-                  onAddRequestDone={() => {
-                    setAddByHand(null);
-                    onMcpAddRequestDone?.();
-                  }}
-                />
               ) : section === 'git-commits' ? (
                 <GitCommits teamsApi={apis?.teams ?? null} />
               ) : section === 'search' ? (

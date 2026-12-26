@@ -59,6 +59,7 @@ describe('MorePage', () => {
       ['scheduled'],
       ['projects'],
       ['knowledge'],
+      ['mcp'],
       ['stats'],
       ['settings'],
     ]);

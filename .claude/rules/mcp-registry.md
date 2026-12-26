@@ -4,7 +4,9 @@ paths:
   - "apps/daemon/src/v1/mcp-registry/**"
   - "apps/daemon/src/v1/agents/utils/keychain-store*"
   - "apps/daemon/src/utils/approved-file-store*"
+  - "apps/ui/src/renderer/mcp/**"
   - "apps/ui/src/renderer/settings/mcp-*"
+  - "apps/ui/src/renderer/settings/use-*mcp*"
   - "apps/ui/src/renderer/components/mcp-server-row*"
   - "apps/ui/src/renderer/projects/project-mcp-*"
   - "apps/daemon/src/v1/agents/**/mcp-gateway*"
@@ -74,6 +76,10 @@ Geniro keeps its own list of MCP servers (`v1/mcp-registry`): global ones and ea
 
 ## The pages and the popup
 
+- The MCP servers page (`renderer/mcp/`) reads every place at once, `GET /v1/mcp-registry/overview`: the servers, the projects with their names and switches, in one answer, so a project that could not be read never drops out unseen. The menu's number and the page share one copy of it (`use-mcp-overview.ts`, held by the shell), so the number always equals **Needs you**. Away from the page the announces are read at most once in 30 seconds: every finished check raises one. Viewing connects to nothing and starts nothing.
+- One reading for every place that counts: `waitsOnUser` (a sign-in, a key, a review or a file that does not read), `failed` apart from it and never in the number, and `offered`, which the daemon says. A server that is off waits on nobody. A project gets its own offered servers plus the global ones it neither switched off nor replaced by a name of its own.
+- `#/mcp` always opens every server, `#/mcp/<projectId>` what one project gets, and `#/settings/mcp` stands for the first. The menu, a link from Teams and Add by hand open every server too, whatever project was picked: the number may call for a server of another one.
+- A project's switches go through `useProjectMcpSwitches` alone: one write at a time per project, each with the newest list, and an answer read before a press never undoes it.
 - The migration popup (`components/mcp-migration-dialog.tsx`) is one flat list of cards, each acting at once with one move; it writes no CLI config, signs in to nothing and copies no key. A server defined only in a project's folder goes to that project, whatever place is picked (`targetScopeOf`). Grouping is `moveGroupOf` (`mcp-migration-groups.ts`), which the banner's count shares. Dismiss touches only settings.json.
 - `signInPress` is the one place that words the sign-in press. A `check()` joined while one runs is followed by the joiner's own when the first fails or leaves the server offered but unreached (`isUnreached`). A user's press joins only another press's check, never a turn's.
 

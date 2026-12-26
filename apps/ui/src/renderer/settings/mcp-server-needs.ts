@@ -16,6 +16,10 @@ export type McpNeed =
 /** The one thing a server needs first, or null when it needs nothing from the user. */
 export function needOf(server: McpRegistryServer): McpNeed | null {
   switch (server.status) {
+    case 'disabled':
+      return null;
+    case 'failed':
+      return 'failed';
     case 'not_approved':
       return 'approve';
     case 'invalid':
@@ -34,7 +38,22 @@ export function needOf(server: McpRegistryServer): McpNeed | null {
   if (server.status === 'needs_sign_in') {
     return 'refused';
   }
-  return server.status === 'failed' ? 'failed' : null;
+  return null;
+}
+
+/** Held back until the user acts: agents get it in no project. */
+export function waitsOnUser(
+  server: Pick<McpRegistryServer, 'status'>,
+): boolean {
+  switch (server.status) {
+    case 'needs_sign_in':
+    case 'keys_missing':
+    case 'not_approved':
+    case 'invalid':
+      return true;
+    default:
+      return false;
+  }
 }
 
 /** The press that starts a server's sign-in: again once it held one, or its last one could not be kept. */
@@ -145,7 +164,8 @@ export function needWords(
       return {
         tone: 'bad',
         word: status.word,
-        why: server.detail ?? '',
+        // A daemon started since the last check remembers that it failed, not why.
+        why: server.detail ?? 'The last check failed',
         whyTail: checkedAgo(server.lastCheckedAt, now),
         whyBad: true,
       };

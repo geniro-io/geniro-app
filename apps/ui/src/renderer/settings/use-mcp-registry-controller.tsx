@@ -30,10 +30,10 @@ import { McpServerDetails } from './mcp-server-details';
 import { storesKeys } from './mcp-server-draft';
 import { needOf } from './mcp-server-needs';
 import { McpServerReviewDialog } from './mcp-server-review-dialog';
+import type { McpServerList } from './use-mcp-server-list';
 
 export type McpRegistryPageClient = Pick<
   McpRegistryApi,
-  | 'listMcpRegistryServers'
   | 'checkMcpRegistryServer'
   | 'listDiscoveredMcpServers'
   | 'addMcpRegistryServer'
@@ -61,20 +61,6 @@ export interface McpPlace {
   name: string;
 }
 
-/** Each server of `next`, as the object `held` had when nothing in it changed, so an unchanged card is not drawn again. */
-function keepUnchanged(
-  held: readonly McpRegistryServer[] | null,
-  next: readonly McpRegistryServer[],
-): McpRegistryServer[] {
-  const byId = new Map((held ?? []).map((server) => [server.id, server]));
-  return next.map((server) => {
-    const old = byId.get(server.id);
-    return old !== undefined && JSON.stringify(old) === JSON.stringify(server)
-      ? old
-      : server;
-  });
-}
-
 function withKey(
   set: ReadonlySet<string>,
   key: string,
@@ -98,43 +84,58 @@ function isStaleServer(err: unknown): boolean {
   return daemonErrorCode(err) === 'MCP_SERVER_CHANGED';
 }
 
+/** How many servers a Re-check connects to at once: each may start a process of its own. */
+const RECHECKS_AT_ONCE = 4;
+
+/** The daemon reaches a server that agents are given, or whose key was refused; one that is off or waits on the user it does not. */
+function canRecheck(server: McpRegistryServer): boolean {
+  return server.offered || needOf(server) === 'refused';
+}
+
 /**
- * What a page that lists Geniro's MCP servers holds: the list (the global one,
- * or with `projectId` the project's own and the global ones), what discovery
- * found in the CLIs, and every action on a server with its busy marks — shared
- * by Settings → MCP servers and a project's page.
+ * What a page that lists Geniro's MCP servers does with its `list`: what
+ * discovery found in the CLIs, and every action on a server with its busy
+ * marks — shared by the MCP servers page and a project's page.
  */
 export function useMcpRegistryController({
   api,
-  projectId = null,
+  list: {
+    servers,
+    error: serversError,
+    redirectUri,
+    read: readServers,
+    refresh,
+    replace,
+  },
   discover = true,
   teams = null,
   client = null,
   readProfiles = readCliProfileDirs,
   projects = null,
+  knownPlaces,
 }: {
   api: McpRegistryPageClient | null;
   /** Lists the projects a server can move into; absent offers no move. */
   projects?: Pick<ProjectsApi, 'listProjects'> | null;
-  projectId?: string | null;
-  /** Whether to read what the CLIs define; a project's page does not. */
+  /** The projects a server can move into, where the page holds them already. */
+  knownPlaces?: readonly McpPlace[];
+  list: McpServerList;
+  /** Whether to read what the CLIs define; a project's page on a phone does not. */
   discover?: boolean;
   teams?: TeamsClient | null;
   client?: DaemonClient | null;
   readProfiles?: (teams: TeamsClient | null) => Promise<CliProfileDir[]>;
 }) {
-  const [servers, setServers] = useState<McpRegistryServer[] | null>(null);
   const [discovered, setDiscovered] = useState<McpDiscoveredListDto | null>(
     null,
   );
-  const [error, setError] = useState<string | null>(null);
-  const [serversError, setServersError] = useState<string | null>(null);
-  const serversErrorRef = useRef<string | null>(null);
-  const [redirectUri, setRedirectUri] = useState<string | null>(null);
-  const [projectDisabled, setProjectDisabled] = useState<readonly string[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  /** The server a Move is taking to another place: its card stays open until the list holds it there. */
+  const [relocating, setRelocating] = useState<McpRegistryServer | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [places, setPlaces] = useState<readonly McpPlace[] | null>(null);
+  const [listedPlaces, setPlaces] = useState<readonly McpPlace[] | null>(null);
   const [reviewing, setReviewing] = useState<McpRegistryServer | null>(null);
   const [deleting, setDeleting] = useState<McpRegistryServer | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -150,36 +151,28 @@ export function useMcpRegistryController({
   const [copying, setCopying] = useState<ReadonlySet<string>>(NO_KEYS);
   const [signingOut, setSigningOut] = useState<ReadonlySet<string>>(NO_KEYS);
 
-  const readServers = useCoalescedRead(async (live) => {
-    if (api === null) {
-      return;
+  const rechecks = useRef<string[]>([]);
+  const recheckers = useRef(0);
+  useEffect(
+    () => () => {
+      rechecks.current = [];
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (serversError === null) {
+      setDismissed(null);
     }
-    try {
-      const list = await api.listMcpRegistryServers(
-        projectId === null ? undefined : { projectId },
-      );
-      if (live()) {
-        const kept =
-          projectId === null
-            ? list.servers.filter((server) => server.scope === 'global')
-            : list.servers;
-        setServers((held) => keepUnchanged(held, kept));
-        setRedirectUri(list.redirectUri);
-        setProjectDisabled(list.projectDisabled);
-        const failed = serversErrorRef.current;
-        serversErrorRef.current = null;
-        setError((shown) => (shown === failed ? null : shown));
-        setServersError(null);
-      }
-    } catch (err: unknown) {
-      if (live()) {
-        const message = describeDaemonError(err);
-        serversErrorRef.current = message;
-        setError(message);
-        setServersError(message);
-      }
+  }, [serversError]);
+  const readError = serversError === dismissed ? null : serversError;
+  const error = actionError ?? readError;
+  const setError = useLatestCallback((message: string | null): void => {
+    setActionError(message);
+    if (message === null) {
+      setDismissed(serversError);
     }
-  });
+  }, []);
 
   const readDiscovered = useCoalescedRead(async (live) => {
     if (api === null || !discover) {
@@ -195,7 +188,7 @@ export function useMcpRegistryController({
       }
     } catch (err: unknown) {
       if (live()) {
-        setError(describeDaemonError(err));
+        setActionError(describeDaemonError(err));
       }
     }
   });
@@ -211,7 +204,7 @@ export function useMcpRegistryController({
         readAll();
         return;
       }
-      setError(describeDaemonError(err));
+      setActionError(describeDaemonError(err));
     },
     [readAll],
   );
@@ -236,7 +229,7 @@ export function useMcpRegistryController({
   );
 
   useEffect(() => {
-    if (projects === null) {
+    if (projects === null || knownPlaces !== undefined) {
       return;
     }
     let live = true;
@@ -253,25 +246,25 @@ export function useMcpRegistryController({
     return () => {
       live = false;
     };
-  }, [projects]);
+  }, [projects, knownPlaces]);
+  const places = knownPlaces ?? listedPlaces;
 
   useEffect(() => {
-    readAll();
+    readDiscovered();
     if (client === null) {
       return;
     }
     const offChanged = client.onMcpRegistryChanged((change) => {
-      readServers();
       if (change.reason !== 'checked') {
         readDiscovered();
       }
     });
-    const offConnected = client.onReconnect(readAll);
+    const offConnected = client.onReconnect(readDiscovered);
     return () => {
       offChanged();
       offConnected();
     };
-  }, [client, api, projectId, readAll, readServers, readDiscovered]);
+  }, [client, api, readDiscovered]);
 
   useEffect(() => {
     if (servers === null) {
@@ -279,6 +272,7 @@ export function useMcpRegistryController({
     }
     if (
       detailsId !== null &&
+      relocating?.id !== detailsId &&
       !servers.some((server) => server.id === detailsId)
     ) {
       setDetailsId(null);
@@ -292,28 +286,26 @@ export function useMcpRegistryController({
     ) {
       setReviewing(null);
     }
-  }, [servers, detailsId, reviewing]);
+  }, [servers, detailsId, relocating, reviewing]);
 
   const check = useLatestCallback(
-    (server: McpRegistryServer): void => {
+    async (server: McpRegistryServer): Promise<void> => {
       if (api === null) {
         return;
       }
       setChecking((held) => withKey(held, server.id, true));
-      void api
-        .checkMcpRegistryServer(
-          { scope: registryScopeOf(server), name: server.name },
-          { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
-        )
-        .then((checked) =>
-          setServers((held) =>
-            held === null
-              ? held
-              : held.map((item) => (item.id === checked.id ? checked : item)),
+      try {
+        replace(
+          await api.checkMcpRegistryServer(
+            { scope: registryScopeOf(server), name: server.name },
+            { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
           ),
-        )
-        .catch(fail)
-        .finally(() => setChecking((held) => withKey(held, server.id, false)));
+        );
+      } catch (err: unknown) {
+        fail(err);
+      } finally {
+        setChecking((held) => withKey(held, server.id, false));
+      }
     },
     [api],
   );
@@ -378,17 +370,19 @@ export function useMcpRegistryController({
       if (api === null) {
         return;
       }
+      setRelocating(server);
       void api
         .moveMcpRegistryServer({
           scope: registryScopeOf(server),
           name: server.name,
           mcpServerMoveRequestDto: { projectId },
         })
-        .then((moved) => {
+        .then(async (moved) => {
+          await refresh();
           setDetailsId((held) => (held === server.id ? moved.id : held));
-          readServers();
         })
-        .catch(fail);
+        .catch(fail)
+        .finally(() => setRelocating(null));
     },
     [api],
   );
@@ -420,14 +414,14 @@ export function useMcpRegistryController({
         },
       });
       setAdding(null);
+      await refresh();
       setDetailsId((held) => (held === adding.server.id ? added.id : held));
-      readServers();
     } catch (err: unknown) {
       setAddError(describeDaemonError(err));
     } finally {
       setAddBusy(false);
     }
-  }, [api, adding, addKeys, readServers]);
+  }, [api, adding, addKeys, refresh]);
   const profilesOf = useLatestCallback(
     () => readProfiles(teams),
     [readProfiles, teams],
@@ -527,7 +521,7 @@ export function useMcpRegistryController({
 
   const actions = useMemo<McpServerActions>(
     () => ({
-      check,
+      check: (server) => void check(server),
       review,
       copyKeys,
       signOut,
@@ -560,17 +554,49 @@ export function useMcpRegistryController({
     ],
   );
 
-  const recheckAll = useLatestCallback((): void => {
-    for (const server of servers ?? []) {
-      const need = needOf(server);
-      if (
-        !checking.has(server.id) &&
-        (need === null || need === 'failed' || need === 'refused')
-      ) {
-        check(server);
+  const checkQueued = useLatestCallback(
+    async (id: string): Promise<void> => {
+      const server = servers?.find((held) => held.id === id);
+      if (server !== undefined && canRecheck(server)) {
+        await check(server);
+        return;
       }
-    }
-  }, [servers, checking, check]);
+      setChecking((held) => withKey(held, id, false));
+    },
+    [servers, check],
+  );
+
+  /** Connects to each of these servers again. */
+  const recheck = useLatestCallback(
+    (asked: readonly McpRegistryServer[]): void => {
+      const due = asked.filter(
+        (server) => !checking.has(server.id) && canRecheck(server),
+      );
+      if (due.length === 0) {
+        return;
+      }
+      setChecking((held) => new Set([...held, ...due.map(({ id }) => id)]));
+      rechecks.current.push(...due.map(({ id }) => id));
+      const work = async (): Promise<void> => {
+        for (
+          let next = rechecks.current.shift();
+          next !== undefined;
+          next = rechecks.current.shift()
+        ) {
+          await checkQueued(next);
+        }
+        recheckers.current -= 1;
+      };
+      while (
+        recheckers.current < RECHECKS_AT_ONCE &&
+        rechecks.current.length > 0
+      ) {
+        recheckers.current += 1;
+        void work();
+      }
+    },
+    [checking, checkQueued],
+  );
 
   const confirmDelete = useLatestCallback(async (): Promise<void> => {
     if (api === null || deleting === null) {
@@ -595,11 +621,13 @@ export function useMcpRegistryController({
     }
   }, [api, deleting, detailsId, readServers]);
 
+  const closeDetails = useLatestCallback((): void => setDetailsId(null), []);
   const list = servers ?? [];
   const shown =
     detailsId === null
       ? null
-      : (list.find((server) => server.id === detailsId) ?? null);
+      : (list.find((server) => server.id === detailsId) ??
+        (relocating?.id === detailsId ? relocating : null));
   const editing =
     editingId === null
       ? null
@@ -612,8 +640,6 @@ export function useMcpRegistryController({
   return {
     servers,
     serversError,
-    /** The global servers the project switched off, as the last read answered; empty off a project. */
-    projectDisabled,
     discovered,
     error,
     setError,
@@ -622,7 +648,7 @@ export function useMcpRegistryController({
     checking,
     copying,
     signingOut,
-    recheckAll,
+    recheck,
     readAll,
     readServers,
     profilesOf,
@@ -637,7 +663,7 @@ export function useMcpRegistryController({
         setReviewing(server);
       },
       foundCopies,
-      closeDetails: () => setDetailsId(null),
+      closeDetails,
       reviewing,
       reviewApi,
       closeReview: () => setReviewing(null),
@@ -659,15 +685,65 @@ export function useMcpRegistryController({
 
 export type McpRegistryController = ReturnType<typeof useMcpRegistryController>;
 
+function placeNameOf(
+  server: McpRegistryServer,
+  places: readonly McpPlace[] | null,
+): string | undefined {
+  return places?.find((place) => place.id === server.projectId)?.name;
+}
+
+/** Two servers on one page can share a name, so a project's own is named with its project. */
+function deleteTitleOf(
+  server: McpRegistryServer,
+  places: readonly McpPlace[] | null,
+): string {
+  const place = placeNameOf(server, places);
+  return place === undefined
+    ? `Delete ${server.name}?`
+    : `Delete ${server.name} from ${place}?`;
+}
+
+function deleteWordsOf(
+  server: McpRegistryServer,
+  places: readonly McpPlace[] | null,
+): string {
+  const agents =
+    server.scope === 'global'
+      ? 'every project'
+      : (placeNameOf(server, places) ?? 'its project');
+  const kept = [
+    storesKeys(server) ? 'keys' : '',
+    server.signedIn ? 'sign-in' : '',
+  ].filter((part) => part !== '');
+  const [word] = kept;
+  return [
+    `Agents in ${agents} stop getting it through Geniro.`,
+    word === undefined
+      ? ''
+      : `Its ${kept.join(' and ')} ${kept.length === 1 && word === 'sign-in' ? 'goes' : 'go'} from the Keychain too.`,
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
+}
+
 /** The details panel, the review dialog and the delete question a server list opens. */
 export function McpRegistryOverlays({
   controller,
   api,
   remote,
+  scrim = false,
+  worksIn,
+  onCloseDetails,
 }: {
   controller: McpRegistryController;
   api: McpRegistryPageClient | null;
   remote: boolean;
+  /** Dims the page behind the details panel. */
+  scrim?: boolean;
+  /** What the details panel says of where a server works, in place of its own line; null keeps the line. */
+  worksIn?: (server: McpRegistryServer) => React.ReactNode;
+  /** Closes the details panel; by default at once. */
+  onCloseDetails?: () => void;
 }): React.JSX.Element {
   const { overlays, checking, copying, signingOut, redirectUri, actions } =
     controller;
@@ -689,7 +765,9 @@ export function McpRegistryOverlays({
           redirectUri={redirectUri}
           actions={actions}
           places={overlays.places}
-          onClose={overlays.closeDetails}
+          scrim={scrim}
+          worksIn={worksIn?.(shown) ?? null}
+          onClose={onCloseDetails ?? overlays.closeDetails}
         />
       )}
       {editing === null || api === null || remote ? null : (
@@ -764,14 +842,12 @@ export function McpRegistryOverlays({
           open
           busy={overlays.deleteBusy}
           error={overlays.deleteError}
-          title={`Delete server ${deleting.name}?`}
+          title={deleteTitleOf(deleting, overlays.places)}
           confirmLabel="Delete"
           busyLabel="Deleting…"
           onCancel={overlays.cancelDelete}
           onConfirm={() => void overlays.confirmDelete()}>
-          {deleting.scope === 'global'
-            ? 'Agents in every project stop getting it through Geniro.'
-            : 'Agents in its project stop getting it through Geniro.'}
+          {deleteWordsOf(deleting, overlays.places)}
         </ConfirmDialog>
       )}
     </>

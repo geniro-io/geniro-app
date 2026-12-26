@@ -18,7 +18,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 - [**⚡ Fast actions & run configs**](fast-actions-and-tidy-threads.md): Your own prompt buttons under the message box, and saved new-chat setups you apply in one click.
 - [**🗂 Folders, colours & groups**](fast-actions-and-tidy-threads.md): Every chat runs in a folder and branch you pick. Colour your threads, file them into groups and keep notes on them.
 - [**🦙 Local models**](local-models.md): Run tool-capable Ollama models through Claude Code or Codex, offline if you want to.
-- [**🔌 Accounts & MCP**](bring-your-own-agents.md): Named profiles for several accounts on one CLI. Keep MCP servers in Geniro once for every agent, or add, edit and toggle each CLI's own. Use skills and slash commands right in the composer.
+- [**🔌 Accounts & MCP**](bring-your-own-agents.md): Named profiles for several accounts on one CLI. Keep MCP servers in Geniro once for every agent, on a page of their own in the main menu, or add, edit and toggle each CLI's own. Use skills and slash commands right in the composer.
 - [**📱 Phone**](your-phone.md): Pair your phone on Wi-Fi and follow or steer live sessions from the couch, or from anywhere through your own tunnel.
 - **⌨️ Terminal**: In-app terminal tabs. Or reopen a conversation in your own terminal with its model, profile and session.
 - [**🆕 Updates and What's new**](updates.md): Pick the Stable or Beta update channel. After a stable update, Geniro opens a dialog with the release's note, pictures included, and every change folded by kind. The full changelog, with search and a jump to any version, is in Settings → What's new, and works offline.

@@ -319,6 +319,7 @@ export function Teams({
   openRequest = null,
   onOpenRequestHandled,
   onOpenSettings,
+  onOpenMcpServers,
   onOpenProject,
   onOpenThread,
   phoneHomeSignal = 0,
@@ -338,7 +339,8 @@ export function Teams({
   openRequest?: string | null;
   onOpenRequestHandled?: () => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
-  onOpenSettings?: (section: 'agents' | 'mcp') => void;
+  onOpenSettings?: (section: 'agents') => void;
+  onOpenMcpServers?: () => void;
   /** Opens a project's page, where its changes of this team are compared and edited. */
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
@@ -1794,7 +1796,8 @@ export function Teams({
     apis,
     client,
     openMember,
-    openSettings: (section) => onOpenSettings?.(section),
+    openAgentSettings: () => onOpenSettings?.('agents'),
+    openMcpServers: () => onOpenMcpServers?.(),
     openMemberMcp,
     poolMcpWindowOf,
     onFixed: () => {

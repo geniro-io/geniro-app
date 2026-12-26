@@ -7,6 +7,7 @@ import {
   KanbanSquare,
   type LucideIcon,
   MessageSquare,
+  Plug,
   RadioTower,
   Settings,
   UsersRound as TeamIcon,
@@ -28,6 +29,7 @@ export type AppView =
   | 'scheduled'
   | 'projects'
   | 'knowledge'
+  | 'mcp'
   | 'stats'
   | 'settings'
   | 'more';
@@ -83,6 +85,12 @@ const ITEM: Record<AppView, NavItem> = {
     shortLabel: 'Knowledge',
     icon: BookOpen,
   },
+  mcp: {
+    view: 'mcp',
+    label: 'MCP servers',
+    shortLabel: 'MCP',
+    icon: Plug,
+  },
   stats: {
     view: 'stats',
     label: 'Stats',
@@ -111,6 +119,7 @@ const RAIL_TOP: readonly NavItem[] = [
   ITEM.scheduled,
   ITEM.projects,
   ITEM.knowledge,
+  ITEM.mcp,
   ITEM.stats,
 ];
 const RAIL_BOTTOM: readonly NavItem[] = [ITEM.settings];
@@ -137,6 +146,7 @@ export const MORE_ITEMS: readonly NavItem[] = [
   ITEM.scheduled,
   ITEM.projects,
   ITEM.knowledge,
+  ITEM.mcp,
   ITEM.stats,
   ITEM.settings,
 ];

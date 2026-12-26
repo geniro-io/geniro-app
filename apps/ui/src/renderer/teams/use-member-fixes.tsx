@@ -164,7 +164,8 @@ export function useMemberFixes({
   apis,
   client = null,
   openMember,
-  openSettings,
+  openAgentSettings,
+  openMcpServers,
   openMemberMcp,
   poolMcpWindowOf,
   onFixed,
@@ -172,7 +173,9 @@ export function useMemberFixes({
   apis: DaemonApis | null;
   client?: DaemonClient | null;
   openMember: (memberId: string, poolMember: number | null) => void;
-  openSettings: (section: 'agents' | 'mcp') => void;
+  openAgentSettings: () => void;
+  /** Opens the MCP servers page, where Geniro's own servers are fixed. */
+  openMcpServers: () => void;
   /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
   openMemberMcp: (request: MemberMcpOpen) => void;
   /** The switches and Geniro servers of the pool member a problem belongs to. */
@@ -259,11 +262,11 @@ export function useMemberFixes({
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_geniro_problem':
-        return { label: 'Open Settings', run: () => openSettings('mcp') };
+        return { label: 'Open MCP servers', run: openMcpServers };
       case 'signed_out':
       case 'sign_in_unknown':
         if (problem.loginUnreadable === true) {
-          return { label: 'Open Settings', run: () => openSettings('agents') };
+          return { label: 'Open Settings', run: openAgentSettings };
         }
         return agent === null || apis === null
           ? undefined
@@ -273,7 +276,7 @@ export function useMemberFixes({
             };
       case 'cli_missing':
       case 'cli_unknown':
-        return { label: 'Open Settings', run: () => openSettings('agents') };
+        return { label: 'Open Settings', run: openAgentSettings };
       case 'profile_missing':
         return {
           label: 'Choose profile',

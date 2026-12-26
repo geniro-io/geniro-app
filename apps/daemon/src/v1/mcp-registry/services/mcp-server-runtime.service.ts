@@ -292,7 +292,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         );
       }
       const token = bundle?.tokens?.accessToken;
-      if (token !== undefined && !remembered) {
+      // The refused connection may have sent the token a renewal has replaced since.
+      if (token !== undefined && current.key === signedKey(revision, token)) {
         this.oauth.markRejected(id, token);
       }
       if (signIn === null) {
@@ -395,7 +396,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       if (server.auth === 'oauth') {
         const token = await this.oauth.accessToken(id, server, bundle);
         headers.Authorization = `Bearer ${token}`;
-        key = `${revision}\u0000${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
+        key = signedKey(revision, token);
       }
       return {
         id,
@@ -680,6 +681,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   ): Pick<
     McpRegistryServer,
     | 'status'
+    | 'offered'
     | 'detail'
     | 'secretsMissing'
     | 'cliCopyOff'
@@ -692,6 +694,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   > {
     return {
       status: state.status,
+      offered: isOfferedStatus(state.status),
       detail: state.detail,
       secretsMissing: state.secretsMissing,
       cliCopyOff:
@@ -852,6 +855,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
           at: known.at,
           error: known.reason ?? null,
           unauthorized: known.unauthorized,
+          key: null,
         };
   }
 
@@ -1001,6 +1005,11 @@ function revisionOf(
     .update('\u0000')
     .update(JSON.stringify(bundle?.secrets ?? {}))
     .digest('hex');
+}
+
+/** The launch key of a signed-in server: another token is another connection. */
+function signedKey(revision: string, token: string): string {
+  return `${revision}\u0000${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
 }
 
 /** Why a server set to keys answered 401, naming each key it was sent. */

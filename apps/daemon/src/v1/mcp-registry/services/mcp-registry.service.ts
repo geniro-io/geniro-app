@@ -21,6 +21,7 @@ import type {
   McpMoveItem,
   McpMoveResult,
   McpRegistryList,
+  McpRegistryOverview,
   McpRegistryServer,
   McpSecretBundle,
   McpServerDefinition,
@@ -108,6 +109,31 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         projectId === null
           ? []
           : await this.projects.mcpRegistryDisabled(projectId),
+      redirectUri: this.oauth.redirectUriIfReady(),
+    };
+  }
+
+  /**
+   * Every place in one answer. The projects are read again after the files, so
+   * one deleted meanwhile leaves neither its servers nor its name.
+   */
+  async overview(): Promise<McpRegistryOverview> {
+    const before = await this.projects.mcpRegistryPlaces();
+    const read = await Promise.all(
+      [null, ...before.map((project) => project.id)].map(async (projectId) => {
+        const stored = await this.store.files(projectId).list();
+        return Promise.all(stored.map((file) => this.wire(projectId, file)));
+      }),
+    );
+    const projects = await this.projects.mcpRegistryPlaces();
+    const live = new Set(projects.map((project) => project.id));
+    return {
+      servers: read
+        .flat()
+        .filter(
+          (server) => server.projectId === null || live.has(server.projectId),
+        ),
+      projects,
       redirectUri: this.oauth.redirectUriIfReady(),
     };
   }

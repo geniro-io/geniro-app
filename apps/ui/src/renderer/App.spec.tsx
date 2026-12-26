@@ -3016,6 +3016,24 @@ describe('App — phone pages and the tab bar', () => {
     vi.restoreAllMocks();
   });
 
+  it('opens every MCP server from an old Settings link, whatever project the page stood on', async () => {
+    await launchAt('#/mcp/p-atlas');
+    expect(location.hash).toBe('#/mcp/p-atlas');
+
+    await followLink('#/settings/mcp');
+
+    expect(location.hash).toBe('#/mcp');
+    expect(sectionsNav()).toBeNull();
+  });
+
+  it('opens every MCP server from the menu, whatever project the page stood on', async () => {
+    await launchAt('#/mcp/p-atlas');
+    await pressTab('More');
+    await pressMoreRow('MCP servers');
+
+    expect(location.hash).toBe('#/mcp');
+  });
+
   it('keeps the tab bar on a phone chat page, with no thread band above its header', async () => {
     expect(tabBar()).not.toBeNull();
     expect(phoneBand()).toBeNull();

@@ -748,6 +748,7 @@ import {
   useNewMessagesLine,
 } from './use-new-messages-line';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
+import { useOfflineClock } from './use-offline-clock';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
@@ -2586,6 +2587,7 @@ export function Chats({
     loadingOlder,
     loadingHistory,
     catchUp,
+    socketDown,
     retryCatchUp,
     restoredRunId,
     openedRunId,
@@ -7815,6 +7817,7 @@ export function Chats({
     refresh: refreshRunState,
     loaded: runStateLoaded,
     fresh: runStateFresh,
+    current: runStateCurrent,
   } = useRunState(chatApi, client, activeRunId, reconnectNonce);
   const closedOnDaemon = useMemo(
     () =>
@@ -10992,6 +10995,15 @@ export function Chats({
           arrived.clockRows,
         ].join('|')
       : '',
+    reconnectNonce,
+  );
+  useOfflineClock(
+    client,
+    !socketDown &&
+      catchUp === null &&
+      joinedRunId === activeRunId &&
+      threadTotals.current &&
+      runStateCurrent,
   );
   const threadLiveCost = useSettlingCost(
     liveRunCost(liveText),

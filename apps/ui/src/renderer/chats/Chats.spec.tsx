@@ -10021,6 +10021,65 @@ describe('Chats team runs', () => {
         vi.useRealTimers();
       }
     });
+
+    it.each([
+      {
+        name: 'the time a killed daemon kept',
+        after: { endMs: T - 5_000, workingSince: null },
+        shown: '1m 35s',
+      },
+      {
+        name: 'the time worked meanwhile, when the daemon never stopped',
+        after: { endMs: T - 60_000, workingSince: T - 90_000 },
+        shown: '2m 10s',
+      },
+    ])(
+      'stands while the daemon is out of reach and until its figures are read again, then shows $name',
+      async ({ after, shown }) => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          vi.setSystemTime(T);
+          teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+          api.listRunItems.mockResolvedValue([]);
+          api.readChatTotals.mockResolvedValue(
+            clockReading({ endMs: T - 60_000, workingSince: T - 90_000 }),
+          );
+          const { client, fireDisconnect, fireReconnect } = makeClient();
+          const container = await mount(client);
+          await clickRun(container, 'Review team');
+          const clock = (): string =>
+            container.querySelector('[data-slot="thread-metrics"]')
+              ?.textContent ?? '';
+          expect(clock()).toBe('1m 40s');
+
+          await act(async () => {
+            fireDisconnect();
+            await vi.advanceTimersByTimeAsync(28_000);
+          });
+          expect(clock()).toBe('1m 40s');
+
+          let land = (_: ReturnType<typeof clockReading>): void => undefined;
+          api.readChatTotals.mockReturnValue(
+            new Promise((resolve) => {
+              land = resolve;
+            }),
+          );
+          await act(async () => {
+            fireReconnect();
+            await vi.advanceTimersByTimeAsync(2_000);
+          });
+          expect(clock()).toBe('1m 40s');
+
+          await act(async () => {
+            land(clockReading(after));
+            await vi.advanceTimersByTimeAsync(0);
+          });
+          expect(clock()).toBe(shown);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
   });
 
   it('gives a CALLEE node’s card the context of the call it is running', async () => {

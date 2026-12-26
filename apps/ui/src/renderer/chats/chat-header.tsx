@@ -82,6 +82,7 @@ import {
   type RunStatusKind,
   STATUS_GROUND,
   threadStatusPhrase,
+  threadStatusShortPhrase,
   type ThreadWaits,
 } from './run-status';
 import type { SystemChatSource } from './system-chat';
@@ -1350,11 +1351,13 @@ export function ChatHeader({
     waits,
     activity,
   });
-  // The proven count has the first claim on the phone's one line.
+  const standing = { ...waits, status, awaiting, activity };
+  const phoneWord =
+    pill.label === threadStatusPhrase(standing)
+      ? threadStatusShortPhrase(standing)
+      : null;
   const phonePill =
-    proof !== null && status === 'needs-input' && pill.shortLabel === undefined
-      ? { ...pill, shortLabel: 'Needs you' }
-      : pill;
+    phoneWord === null ? pill : { ...pill, shortLabel: phoneWord };
   const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const flagBeside = flagBesideOf(status, deciding, archived);
   const titleRoomKey = [

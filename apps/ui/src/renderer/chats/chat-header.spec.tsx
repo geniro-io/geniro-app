@@ -1696,6 +1696,24 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
   });
 
   it.each([
+    [{ status: 'needs-input', awaiting: 'continue' }, 'Paused'],
+    [{ status: 'needs-input', awaiting: 'question' }, 'Needs you'],
+    [{ status: 'held', waits: { commands: 1 } }, 'On a command'],
+    [{ status: 'held', waits: { commands: 3 } }, 'On 3 commands'],
+  ] as const)(
+    'leaves the worked time room on the phone: %o reads %s there',
+    (state, words) => {
+      stubPhoneViewport();
+      const el = render(
+        <ChatHeader {...baseProps} {...state} workedMs={600_000} />,
+      );
+      const word = el.querySelector('[data-slot="chat-header-status-word"]')!;
+
+      expect(word.querySelector('.sm\\:hidden')?.textContent).toBe(words);
+    },
+  );
+
+  it.each([
     ['checkout', '· Checkout'],
     ['worktree', '· Worktree'],
   ] as const)(

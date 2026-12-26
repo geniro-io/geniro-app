@@ -33,6 +33,14 @@ interface ChatTotalsState {
   activeSpans: readonly ActiveSpan[] | null;
   pausedSpans: readonly ActiveSpan[] | null;
   workingSince: number | null;
+  /** The connection the figures were read over; see `current` in what the hook answers. */
+  readOver: Connection | null;
+}
+
+/** One connection to one daemon: a phone keeps its `api` over a reconnect, the Mac gets a new one. */
+interface Connection {
+  api: Pick<ChatsApi, 'readChatTotals'>;
+  reconnects: number;
 }
 
 /** Two counters that may each be unmeasured: null only when BOTH are. */
@@ -83,6 +91,9 @@ interface SpendMark {
  * the background work it has out, plus how many rows the team's clock is
  * folded from have landed. The flags arrive whatever page is loaded but can
  * announce before their row is written; a landed row proves the daemon has it.
+ *
+ * `reconnects` is the FOURTH: what changed while the socket was down is never
+ * announced again.
  */
 export function useChatTotals(
   api: Pick<ChatsApi, 'readChatTotals'> | null,
@@ -90,6 +101,7 @@ export function useChatTotals(
   settledTurns: number,
   client: Pick<DaemonClient, 'onRunStatus'> | null = null,
   clockKey = '',
+  reconnects = 0,
 ): {
   costUsd: number | null;
   /** Of {@link costUsd}, the part geniro priced itself; null when none. */
@@ -135,6 +147,8 @@ export function useChatTotals(
   pausedSpans: readonly ActiveSpan[] | null;
   /** Since when some turn or call of a TEAM has been open without a break; null while none is. */
   workingSince: number | null;
+  /** Whether this connection's own read has answered, a failed one included. */
+  current: boolean;
 } {
   /**
    * The four figures, STAMPED with the thread they were read from.
@@ -157,6 +171,7 @@ export function useChatTotals(
   const [state, setState] = useState<ChatTotalsState>(() => ({
     runId,
     ...NO_TOTALS,
+    readOver: null,
   }));
   /**
    * The newest `spendUpdatedAt` this thread has been told about — a trigger,
@@ -194,8 +209,12 @@ export function useChatTotals(
 
   /** Drop every figure at once — see the catch below for why all four. */
   const forget = useLatestCallback((): void => {
-    setState({ runId, ...NO_TOTALS });
-  }, [runId]);
+    setState({
+      runId,
+      ...NO_TOTALS,
+      readOver: api === null ? null : { api, reconnects },
+    });
+  }, [runId, api, reconnects]);
 
   useEffect(() => {
     if (api === null || runId === null) {
@@ -226,6 +245,7 @@ export function useChatTotals(
               endMs: span.endMs ?? Number.POSITIVE_INFINITY,
             })),
             workingSince: answer.workingSince,
+            readOver: { api, reconnects },
           });
         }
       })
@@ -247,13 +267,14 @@ export function useChatTotals(
     return () => {
       cancelled = true;
     };
-  }, [api, clockKey, forget, runId, settledTurns, spendMark]);
+  }, [api, clockKey, forget, reconnects, runId, settledTurns, spendMark]);
 
   // The figures belong to the run they were read from. A thread switch renders
   // once before the effect above can replace them, so without this guard the
   // new thread's header states the previous conversation's spend — under the
   // new thread's name, which is the one place it cannot be recognised as stale.
-  const current = state.runId === runId ? state : { runId, ...NO_TOTALS };
+  const current =
+    state.runId === runId ? state : { runId, ...NO_TOTALS, readOver: null };
   return {
     costUsd: current.costUsd,
     estimatedCostUsd: current.estimatedCostUsd,
@@ -266,5 +287,9 @@ export function useChatTotals(
     activeSpans: current.activeSpans,
     pausedSpans: current.pausedSpans,
     workingSince: current.workingSince,
+    current:
+      runId === null ||
+      (current.readOver?.api === api &&
+        current.readOver.reconnects === reconnects),
   };
 }

@@ -684,6 +684,23 @@ export function threadStatusPhrase({
 }
 
 /**
+ * {@link threadStatusPhrase} for the phone's header, whose one line holds the
+ * worked time beside it; null where the whole phrase leaves it room.
+ */
+export function threadStatusShortPhrase(
+  reading: ThreadStatusReading,
+): string | null {
+  if (reading.status === 'needs-input') {
+    return reading.awaiting === 'continue' ? 'Paused' : 'Needs you';
+  }
+  const commands = reading.commands ?? 1;
+  if (threadStatusPhrase(reading) === commandsPhrase(commands)) {
+    return commands <= 1 ? 'On a command' : `On ${commands} commands`;
+  }
+  return null;
+}
+
+/**
  * The phrase under a chat-list row's glyph while the thread is not settled, or
  * null for a settled one (the row then shows its last message). The waiting
  * states say what {@link threadStatusPhrase} says in the header, lower-cased; a

@@ -24,7 +24,7 @@ import type {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PLAN: RemovalPlan = {
-  overlays: [],
+  projectTeams: [],
   team: null,
   threads: [{ id: 'r1', title: 'Fix the login bug' }],
   groups: [{ id: 'g1', name: 'Billing', keptForRealThreads: true }],
@@ -102,8 +102,6 @@ const SAMPLE_PROJECT = {
   id: 'p1',
   name: 'Shop website (sample)',
   folder: '/practice',
-  agentKind: null,
-  model: null,
   teamSlug: null,
   instructionBlocks: [],
 };
@@ -126,26 +124,6 @@ function shownName(target: Element): string {
 }
 
 describe('PracticeColumn', () => {
-  it('asks for a model once the sample project exists without one', async () => {
-    const container = await mount(
-      <PracticeColumn
-        controller={controllerOf(
-          { pin: 'done', color: 'done', group: 'done' },
-          null,
-          PLAN,
-          SAMPLE_PROJECT,
-        )}
-        onShowMe={vi.fn()}
-      />,
-    );
-
-    const current = container.querySelector('[aria-current="step"]')!;
-    expect(
-      current.querySelector('[data-slot="practice-step-instead"]')?.textContent,
-    ).toBe('Project made. Now pick a model in Runs with.');
-    expect(exampleHidden(current)).toBe(true);
-  });
-
   it('says steps 5 to 7 need the sample project while there is none, and offers to create it', async () => {
     const upTo = [
       { pin: 'done', color: 'done', group: 'done', project: 'skipped' },

@@ -753,6 +753,7 @@ import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { usePullRequestFollows } from './use-pull-request-follows';
+import { usePullRequestMerge } from './use-pull-request-merge';
 import {
   AnswerRefusalContext,
   requestKeyOf,
@@ -8830,10 +8831,19 @@ export function Chats({
       .join('\n'),
     onChange: readPullRequestsAgain,
   });
+  const activeMerge = usePullRequestMerge({
+    runId: fixingRun?.id ?? null,
+    working: fixingRun?.status === 'running',
+    refresh: readPullRequestsAgain,
+  });
   const pullRequestFixing =
     fixingRun === null
       ? undefined
-      : { follows: activeFollows, archived: activeRunArchived };
+      : {
+          follows: activeFollows,
+          merging: activeMerge.merging,
+          archived: activeRunArchived,
+        };
   const reloadFollows = activeFollows.reload;
   const openShelfPullRequests = useLatestCallback((): void => {
     refreshShelfPullRequests();
@@ -17388,6 +17398,8 @@ export function Chats({
                       </ConfirmDialog>
 
                       {archiveDialog}
+
+                      {activeMerge.dialog}
 
                       <ConfirmDialog
                         open={deleting !== null}

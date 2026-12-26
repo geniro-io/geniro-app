@@ -12,7 +12,7 @@ const guardsOf = (route: keyof PullRequestFollowsController): unknown[] =>
 
 describe('PullRequestFollowsController', () => {
   it('takes what the hosts say, and the general switch, from the Mac alone; a paired phone may switch and send', () => {
-    for (const route of ['due', 'report', 'setConfig'] as const) {
+    for (const route of ['due', 'report', 'merged', 'setConfig'] as const) {
       expect(guardsOf(route), route).toContain(DesktopOnlyGuard);
     }
     for (const route of ['list', 'setFix', 'send'] as const) {

@@ -1,5 +1,9 @@
 import { redactSecrets } from '../../diagnostics/utils/redact';
-import type { HostRowWire, PullRequestChecksRow } from '../chat.types';
+import type {
+  HostRowWire,
+  PullRequestChecksRow,
+  PullRequestMergedRow,
+} from '../chat.types';
 import { randomFenceTag } from './fence-tag';
 import { hiddenTextAsSpaces } from './hidden-text';
 
@@ -7,6 +11,7 @@ import { hiddenTextAsSpaces } from './hidden-text';
 export const PULL_REQUEST_NEWS_MAX_CHECKS = 20;
 const CHECK_NAME_MAX_CHARS = 120;
 const CHECK_URL_MAX_CHARS = 500;
+const BRANCH_MAX_CHARS = 200;
 const SHORT_SHA_CHARS = 7;
 
 /** A branch name that reads as one word whoever wrote it; any other is not repeated. */
@@ -177,5 +182,18 @@ export function pullRequestWakeRow(): HostRowWire {
     message: 'Pull request checks',
     woke: true,
     pullRequestWake: true,
+  };
+}
+
+/** The row of a merge the user pressed; no turn is opened for it. */
+export function pullRequestMergedRow(
+  merged: PullRequestMergedRow,
+): HostRowWire {
+  const row = { ...merged, base: external(merged.base, BRANCH_MAX_CHARS) };
+  return {
+    severity: 'info',
+    message: `Merged ${row.label} into ${row.base}`,
+    woke: false,
+    pullRequestMerged: row,
   };
 }

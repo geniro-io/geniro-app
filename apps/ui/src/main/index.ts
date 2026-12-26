@@ -101,6 +101,7 @@ import {
   PullRequestFixConfigPush,
 } from './pull-request-fix-config-push';
 import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
+import { PullRequestMerger } from './pull-request-merge';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
@@ -121,6 +122,7 @@ import {
 import {
   onSettingsWritten,
   readSettings,
+  rememberMergeMethod,
   stampFollowSince,
   updateSettings,
 } from './settings';
@@ -624,6 +626,19 @@ const mergeWatcher = new PullRequestMergeWatcher({
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'info', message, {
       source: 'merge-watcher',
+    });
+  },
+});
+
+const pullRequestMerger = new PullRequestMerger({
+  handle: () => supervisor.getHandle(),
+  onMerged: () => void mergeWatcher.sweepAgain(),
+  lastMethod: (repository) =>
+    readSettings().pullRequests.mergeMethods[repository] ?? null,
+  rememberMethod: rememberMergeMethod,
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'pull-request-merge',
     });
   },
 });
@@ -1405,6 +1420,7 @@ function main(): void {
         openMicrophoneSettings: () =>
           shell.openExternal(MICROPHONE_SETTINGS_URL),
       },
+      () => pullRequestMerger,
     );
     const access = new RemoteAccess({
       ipcRegistry,

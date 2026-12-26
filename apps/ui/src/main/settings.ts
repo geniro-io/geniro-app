@@ -33,6 +33,7 @@ import {
   type MemorySettings,
   type MemoryTriageConfig,
   type PullRequestFixSettings,
+  type PullRequestMergeMethod,
   type ResourceAlertSettings,
   type SemanticSearchSettings,
   type SemanticSearchSources,
@@ -565,6 +566,7 @@ function salvagePullRequestFixes(value: unknown): PullRequestFixSettings {
       .parse(record.autoFix),
     offSince: shape.offSince.catch(null).parse(record.offSince),
     followSince: shape.followSince.catch(null).parse(record.followSince),
+    mergeMethods: shape.mergeMethods.catch({}).parse(record.mergeMethods),
   };
 }
 
@@ -701,18 +703,18 @@ export function writeSettings(
 }
 
 /**
- * `offSince` and `followSince` are main's: a patch from a window or a paired
- * phone moves only the switch, and switching it off is dated here.
+ * Everything but the switch is main's: a patch from a window or a paired phone
+ * moves only that, and switching it off is dated here.
  */
 function withFixStamps(current: Settings, next: Settings): Settings {
-  const { autoFix: wasOn, offSince, followSince } = current.pullRequests;
+  const { autoFix: wasOn, offSince, ...mains } = current.pullRequests;
   const { autoFix } = next.pullRequests;
   return {
     ...next,
     pullRequests: {
       autoFix,
       offSince: wasOn && !autoFix ? new Date().toISOString() : offSince,
-      followSince,
+      ...mains,
     },
   };
 }
@@ -728,6 +730,30 @@ export function stampFollowSince(): void {
       pullRequests: {
         ...current.pullRequests,
         followSince: new Date().toISOString(),
+      },
+    },
+    new Set(['pullRequests']),
+  );
+}
+
+/** Repositories whose last way of merging is kept; the one used longest ago goes first. */
+const MAX_MERGE_METHODS = 200;
+
+export function rememberMergeMethod(
+  repository: string,
+  method: PullRequestMergeMethod,
+): void {
+  const current = readSettings();
+  const { [repository]: _, ...others } = current.pullRequests.mergeMethods;
+  writeSettings(
+    {
+      ...current,
+      pullRequests: {
+        ...current.pullRequests,
+        mergeMethods: Object.fromEntries([
+          ...Object.entries(others).slice(1 - MAX_MERGE_METHODS),
+          [repository, method],
+        ]),
       },
     },
     new Set(['pullRequests']),

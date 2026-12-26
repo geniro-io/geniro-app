@@ -67,7 +67,12 @@ const mocks = vi.hoisted(() => {
     lastSeenChangelogVersion: null,
     keptSessionIdleMinutes: 60,
     keptSessionLimit: null,
-    pullRequests: { autoFix: true, offSince: null, followSince: null },
+    pullRequests: {
+      autoFix: true,
+      offSince: null,
+      followSince: null,
+      mergeMethods: {},
+    },
     preventSleepWhileWorking: true,
     agentOptions: {},
     geniroTools: 'code',

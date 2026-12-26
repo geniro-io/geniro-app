@@ -695,6 +695,8 @@ export interface RunStatusEvent {
   pullRequestFollows?: PullRequestFollowView[];
   /** TWIN PARSER: RunStatusEvent.pullRequestFix in the daemon, sent with the list above. */
   pullRequestFix?: RunPullRequestFix;
+  /** TWIN PARSER: RunStatusEvent.pullRequestMerged in the daemon: the URL of one geniro just merged. */
+  pullRequestMerged?: string;
   /** TWIN PARSER: RunStatusEvent.goals in the daemon (`chats/run-goals.ts`). */
   goals?: RunGoal[];
   /** TWIN PARSER: RunStatusEvent.outcome in the daemon (`chats/run-goals.ts`). */
@@ -944,6 +946,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     stages,
     pullRequestFollows,
     pullRequestFix,
+    pullRequestMerged,
     goals,
     outcome,
     flag,
@@ -1099,6 +1102,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     ...(readStages === null ? {} : { stages: readStages }),
     ...(readFollows === null ? {} : { pullRequestFollows: readFollows }),
     ...(readFix === null ? {} : { pullRequestFix: readFix }),
+    ...(typeof pullRequestMerged === 'string' ? { pullRequestMerged } : {}),
     ...(readGoals === undefined ? {} : { goals: readGoals }),
     ...(readOutcome === undefined ? {} : { outcome: readOutcome }),
     ...(readFlag === undefined ? {} : { flag: readFlag }),

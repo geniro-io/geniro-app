@@ -15,6 +15,7 @@ import {
 import { ThreadPullRequestRow } from '../chats/pull-request-row';
 import { formatRelativeTime } from '../chats/relative-time';
 import { usePullRequestFollows } from '../chats/use-pull-request-follows';
+import { usePullRequestMerge } from '../chats/use-pull-request-merge';
 import {
   threadPullRequestsOf,
   useThreadPullRequests,
@@ -160,6 +161,8 @@ export function TaskPullRequests({
     runId: string | null;
     rowFix: RunPullRequestFix | null | undefined;
     archived: boolean;
+    /** The card's agent is in a turn. */
+    working: boolean;
   };
 }): React.JSX.Element | null {
   // The hook takes a LIST of runs because the sidebar resolves forty threads in
@@ -173,12 +176,17 @@ export function TaskPullRequests({
     pullRequests: task.pullRequests.map((row) => row.url).join('\n'),
     onChange: refresh,
   });
+  const merge = usePullRequestMerge({
+    runId: following?.runId ?? null,
+    working: following?.working === true,
+    refresh,
+  });
   const fixing =
     following === undefined ||
     following.api === null ||
     following.runId === null
       ? undefined
-      : { follows, archived: following.archived };
+      : { follows, merging: merge.merging, archived: following.archived };
   const results = threadPullRequestsOf(task, byKey);
   if (results.length === 0) {
     return null;
@@ -221,6 +229,7 @@ export function TaskPullRequests({
           ))}
         </ul>
       </div>
+      {merge.dialog}
     </PanelSection>
   );
 }

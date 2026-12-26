@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   pullRequestWakeRest,
+  readPullRequestMerged,
   readPullRequestNews,
 } from './pull-request-news-payload';
 
@@ -37,6 +38,27 @@ describe('the news rows of a pull request', () => {
     ]);
     expect(readPullRequestNews({ message: 'x' })).toBeNull();
     expect(readPullRequestNews({ pullRequestChecks: [{}] })).toBeNull();
+  });
+
+  it('reads the row of a merge the user pressed, and nothing else as one', () => {
+    const merged = {
+      label: '#12',
+      url: row.url,
+      how: 'squashed',
+      base: 'main',
+      skippedReview: true,
+    };
+
+    expect(readPullRequestMerged({ pullRequestMerged: merged })).toEqual({
+      label: '#12',
+      how: 'squashed',
+      base: 'main',
+      skippedReview: true,
+    });
+    expect(
+      readPullRequestMerged({ pullRequestMerged: { ...merged, how: 'x' } }),
+    ).toBeNull();
+    expect(readPullRequestMerged({ message: 'Merged #12' })).toBeNull();
   });
 
   it('leaves of a wake row only what other wakes joined to it, and nothing of any other row', () => {

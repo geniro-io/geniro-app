@@ -40,6 +40,7 @@ paths:
 - After three tries that did not fix it, or a turn that ended with nothing pushed, geniro raises its own flag and stops until a person acts. After seven days without the user it asks once and stops. Only a person starts the count again: `personActed`, called from every route a person's press or message comes through (`byPerson`). An agent, the autopilot and a schedule never do, and never move a switch.
 - Three switches (`fixStateOf`): the pull request's, the thread's and the app's, the narrowest choice deciding, but an "on" holds only while it is newer than every "off" wider than it. A pull request opened before `followSince` stays off until a person switches it or its thread on.
 - A pull request several threads opened belongs to the oldest one not archived; archiving it hands the follow over with its count.
+- A merge pressed in Geniro is reported by Electron main alone (`POST …/follows/merged`, desktop only). It ends the follow, writes one row into the thread that opened the pull request, announces `run_status.pullRequestMerged` and starts no turn. The card is ended by the merge watcher, as for a merge made on the host.
 - What a host says (check names, branch names) is foreign text: cleaned and capped by `pull-request-news-text.ts`, and never a comment's text or a log.
 
 ## Named paths (`RunNamedPathsService`)

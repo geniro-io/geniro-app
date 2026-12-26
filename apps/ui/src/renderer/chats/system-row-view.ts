@@ -2,8 +2,10 @@ import { readAgentCallEvents } from './agent-event-payload';
 import { compactionFacts } from './compaction-payload';
 import { readMonitorNotice } from './monitor-payload';
 import {
+  type PullRequestMergedNote,
   type PullRequestNews,
   pullRequestWakeRest,
+  readPullRequestMerged,
   readPullRequestNews,
 } from './pull-request-news-payload';
 import { readSettingsNoticeRow } from './settings-notice-payload';
@@ -80,6 +82,10 @@ export type SystemRowView =
       readonly kind: 'pull-request-news';
       readonly news: readonly PullRequestNews[];
     }
+  | {
+      readonly kind: 'pull-request-merged';
+      readonly merged: PullRequestMergedNote;
+    }
   | { readonly kind: 'late-result'; readonly tools: readonly string[] }
   | { readonly kind: 'settings-notice'; readonly row: SettingsNoticeOf }
   | {
@@ -125,7 +131,8 @@ export function isPlainNoteRow(item: {
     kind === 'system-line' ||
     kind === 'late-result' ||
     kind === 'pull-request-news' ||
-    kind === 'goal-event'
+    kind === 'goal-event' ||
+    kind === 'pull-request-merged'
   );
 }
 
@@ -138,6 +145,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const news = readPullRequestNews(payload);
   if (news !== null) {
     return { kind: 'pull-request-news', news };
+  }
+  const merged = readPullRequestMerged(payload);
+  if (merged !== null) {
+    return { kind: 'pull-request-merged', merged };
   }
   const lateResult = readLateResultWake(payload);
   if (lateResult !== null) {

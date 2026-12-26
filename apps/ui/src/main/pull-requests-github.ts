@@ -26,6 +26,7 @@ import {
   readSideBySide,
 } from './pull-request-files';
 import { readGithubFollowed } from './pull-request-follow-github';
+import type { FollowedCheck } from './pull-request-follow-reader';
 import {
   GITHUB_SUITE_FIELDS,
   githubChecks,
@@ -59,7 +60,7 @@ const PULL_REQUEST_SELECTION = `${PULL_REQUEST_FIELDS} commits(last: 1) { nodes 
  * The fields above with what `landing` reads. A schema that lacks any of them
  * refuses the whole query, so the one without them is asked instead.
  */
-function landingSelection(number: number): string {
+export function landingSelection(number: number): string {
   return `${PULL_REQUEST_FIELDS} mergeable mergeStateStatus reviewDecision viewerCanMergeAsAdmin isInMergeQueue isMergeQueueEnabled viewerDidAuthor reviewThreads(first: 100) { totalCount nodes { isResolved } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { ${githubContextFields(number)} } } } checkSuites(first: 100) { nodes { ${GITHUB_SUITE_FIELDS} } } } } }`;
 }
 
@@ -189,6 +190,17 @@ function checksOf(commits: unknown): PullRequestChecks | null {
 
 const MAY_MERGE = new Set(['ADMIN', 'MAINTAIN', 'WRITE']);
 
+/** The `mergeStateStatus` values that say something; one GitHub adds later is no answer. */
+const MERGE_STATES = new Set([
+  'BEHIND',
+  'BLOCKED',
+  'CLEAN',
+  'DIRTY',
+  'DRAFT',
+  'HAS_HOOKS',
+  'UNSTABLE',
+]);
+
 const REVIEWS: Record<string, PullRequestLanding['review']> = {
   APPROVED: 'approved',
   REVIEW_REQUIRED: 'required',
@@ -204,9 +216,12 @@ function openThreadsOf(threads: unknown): number | null {
   return nodes.filter((node) => objectOf(node)?.isResolved === false).length;
 }
 
-function landingChecksOf(commits: unknown): {
-  checks: PullRequestLanding['checks'];
-  requiredPassed: boolean;
+/** The checks a head commit lists, and whether the hundred read are all of them. */
+export function headChecksOf(commits: unknown): {
+  list: FollowedCheck[];
+  whole: boolean;
+  suites: ReturnType<typeof githubSuites>;
+  rollup: unknown;
 } {
   const nodes = objectOf(commits)?.nodes;
   const commit = objectOf(
@@ -219,13 +234,22 @@ function landingChecksOf(commits: unknown): {
     typeof contexts?.totalCount !== 'number' ||
     contexts.totalCount <= listed.length;
   const suites = objectOf(commit?.checkSuites)?.nodes;
-  const list = githubChecks(listed);
-  const folded = githubLandingChecks(
-    list,
-    githubSuites(Array.isArray(suites) ? suites : []),
-  );
+  return {
+    list: githubChecks(listed),
+    whole,
+    suites: githubSuites(Array.isArray(suites) ? suites : []),
+    rollup: rollup?.state,
+  };
+}
+
+function landingChecksOf(commits: unknown): {
+  checks: PullRequestLanding['checks'];
+  requiredPassed: boolean;
+} {
+  const { list, whole, suites, rollup } = headChecksOf(commits);
+  const folded = githubLandingChecks(list, suites);
   // Past the listed hundred only the rollup has seen every check.
-  const hidden = whole ? null : foldedState(CHECK_STATES, rollup?.state);
+  const hidden = whole ? null : foldedState(CHECK_STATES, rollup);
   const checks =
     hidden === 'running'
       ? 'running'
@@ -281,7 +305,7 @@ function landingOf(
       ? 'behind'
       : queue
         ? 'queue'
-        : row.mergeStateStatus === 'UNKNOWN'
+        : !MERGE_STATES.has(row.mergeStateStatus)
           ? 'unknown'
           : row.mergeStateStatus === 'BLOCKED' && !explained
             ? 'blocked'
@@ -306,7 +330,7 @@ function landingOf(
   };
 }
 
-function readPullRequestRow(
+export function readPullRequestRow(
   entry: unknown,
   permission: unknown,
 ): PullRequestInfo | null {
@@ -520,7 +544,7 @@ function landingRefused(stdout: string): boolean {
 }
 
 /** What `gh` prints when no account is signed in; a signed-in `gh` never says any of it. */
-const SIGNED_OUT = /gh auth login|not logged in|authentication/iu;
+export const SIGNED_OUT = /gh auth login|not logged in|authentication/iu;
 
 /** What GitHub answers once the account's request budget is spent. */
 const RATE_LIMITED = /rate limit/iu;
@@ -590,7 +614,7 @@ function githubFile(row: unknown): GitChange | null {
 }
 
 // `encodeURIComponent` leaves dots, and a URL path reads `..` as a step.
-const climbs = (segment: string): boolean =>
+export const climbs = (segment: string): boolean =>
   segment === '' || segment === '.' || segment === '..';
 
 const noFiles = (

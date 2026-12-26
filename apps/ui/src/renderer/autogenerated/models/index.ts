@@ -19552,6 +19552,55 @@ export interface ReorderTasksDto {
 /**
  * 
  * @export
+ * @interface ReportMergeFromGeniroDto
+ */
+export interface ReportMergeFromGeniroDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    how: ReportMergeFromGeniroDtoHowEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    base: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    skippedReview: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const ReportMergeFromGeniroDtoHowEnum = {
+    Squashed: 'squashed',
+    Merged: 'merged',
+    Rebased: 'rebased'
+} as const;
+export type ReportMergeFromGeniroDtoHowEnum = typeof ReportMergeFromGeniroDtoHowEnum[keyof typeof ReportMergeFromGeniroDtoHowEnum];
+
+/**
+ * 
+ * @export
  * @interface ReportPrepareFailureDto
  */
 export interface ReportPrepareFailureDto {

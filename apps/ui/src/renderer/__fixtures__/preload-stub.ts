@@ -547,6 +547,20 @@ export function createPreloadStub(
         })),
       );
     },
+    readPullRequestMerge: () => {
+      note('readPullRequestMerge');
+      return Promise.resolve({
+        unavailable: 'The fixture has no host to read.',
+      });
+    },
+    mergePullRequest: () => {
+      note('mergePullRequest');
+      return Promise.resolve({
+        status: 'refused' as const,
+        reason: 'failed' as const,
+        text: 'the fixture has no host to merge on',
+      });
+    },
 
     openInTerminal: () => {
       note('openInTerminal');

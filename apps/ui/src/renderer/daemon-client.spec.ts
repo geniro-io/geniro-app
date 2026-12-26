@@ -1136,6 +1136,10 @@ describe('parseRunStatus — the run_status twin', () => {
       expect(event?.pullRequestFollows).toEqual([follow]);
       expect(event?.pullRequestFix).toEqual({ on: false, from: 'chat' });
       expect(
+        parseRunStatus({ runId: 'r1', status: null, pullRequestMerged: 'u' })
+          ?.pullRequestMerged,
+      ).toBe('u');
+      expect(
         parseRunStatus({
           runId: 'r1',
           status: null,

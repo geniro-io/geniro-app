@@ -85,7 +85,11 @@ import {
   ANSWERED_CARDS_RUN_ID,
   writeAnsweredCards,
 } from './stand-answered-cards';
-import { RICH_GOAL_LINE, writeGoalChecks } from './stand-goal-checks';
+import {
+  RICH_GOAL_LINE,
+  writeGoalChecks,
+  writeProvenGoals,
+} from './stand-goal-checks';
 import {
   type BoardCard,
   linkRun,
@@ -149,6 +153,11 @@ export const INBOX_QUESTION_PAGES_RUN_ID =
 /** The artifact-looks thread: a UUID too, since its pages are stored only under a UUID run. */
 export const ARTIFACT_LOOKS_RUN_ID = '5eed0000-0000-4000-8000-000000000008';
 
+/** The thread of goals the user confirms, whose picture and page are stored only under a UUID run. */
+export const GOALS_CONFIRM_RUN_ID = '5eed0000-0000-4000-8000-000000000009';
+
+const GOALS_CONFIRM_PICTURE = '5eed0000-0000-4000-8000-00000000a009.png';
+
 /** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
 export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   RICH_THREAD_RUN_ID,
@@ -159,6 +168,7 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   ANSWERED_CARDS_RUN_ID,
   README_RELEASE_RUN_ID,
   ARTIFACT_LOOKS_RUN_ID,
+  GOALS_CONFIRM_RUN_ID,
 ];
 
 /** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
@@ -460,8 +470,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'command-center': writeCommandCenter,
   'inbox-cards': writeInboxCards,
   'rich-thread': writeRichThread,
-  'goal-checks': (em, _cwd, userDataDir) =>
-    writeGoalChecks(em, join(userDataDir, 'stand-goals', 'atlas-web')),
+  'goal-checks': writeGoalThreads,
   'relay-thread': writeRelayThread,
   'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
@@ -969,6 +978,14 @@ function writeBoardStates(
       ),
       turnComplete(),
     ],
+    extra: {
+      goals: writeProvenGoals(
+        em,
+        fixtureId('stand-board-review'),
+        cwd,
+        'failed',
+      ),
+    },
   });
   writeBoardCard(
     em,
@@ -2286,6 +2303,14 @@ function writeCommandCenter(
     title: 'Clean up the stale worktrees',
     minutesAgo: 30,
     cwd: appFolder,
+    extra: {
+      goals: writeProvenGoals(
+        em,
+        fixtureId('stand-cc-lessons'),
+        appFolder,
+        'failed',
+      ),
+    },
     agentKind: AgentKind.Codex,
     items: [
       say('Remove the stale worktrees of this project in one pass.'),
@@ -2413,6 +2438,14 @@ function writeCommandCenter(
       reply('It is safe to merge once the timeout test passes.'),
       turnComplete(),
     ],
+    extra: {
+      goals: writeProvenGoals(
+        em,
+        fixtureId('stand-cc-long-title'),
+        cwd,
+        'waiting',
+      ),
+    },
   });
 
   writeLessonProposal(
@@ -2708,6 +2741,46 @@ function writeSeededPage(
     ...(formatFrom === undefined ? {} : { formatFrom }),
   });
   return key;
+}
+
+function writeGoalThreads(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const runId = GOALS_CONFIRM_RUN_ID;
+  writeScreenshotFile(
+    join(userDataDir, 'attachments', runId),
+    GOALS_CONFIRM_PICTURE,
+  );
+  const page = {
+    artifactId: 'migration-plan',
+    version: 1,
+    title: 'Migration plan',
+  };
+  const kind = 'plan' as const;
+  writeGoalChecks(em, join(userDataDir, 'stand-goals', 'atlas-web'), {
+    runId,
+    picture: {
+      attachmentId: GOALS_CONFIRM_PICTURE,
+      mediaType: 'image/png',
+      name: 'payment-form.png',
+    },
+    page,
+    pageRow: pageRow(
+      page.artifactId,
+      page.title,
+      'The order of the tables and the way back.',
+      writeSeededPage(
+        userDataDir,
+        runId,
+        page.artifactId,
+        ARTIFACT_LOOK_PAGES.journal,
+        kind,
+      ),
+      kind,
+    ),
+  });
 }
 
 /**

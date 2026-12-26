@@ -28,6 +28,7 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type * as environments from '../../../environments';
+import type { RunGoal, RunGoalCheck } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -379,6 +380,65 @@ describe('TasksService (in-memory sqlite)', () => {
       total: 3,
     });
     expect(board.find((card) => card.id === plain.id)?.stage).toBeNull();
+  });
+
+  it("carries how many goals of the card's run are proven, and nothing for a run whose goals have no check", async () => {
+    const checked = await cardWithRun('in_progress', 'running', 'run-checked');
+    const plain = await cardWithRun('in_progress', 'running', 'run-unchecked');
+    const goal = (id: string, extra: Partial<RunGoal> = {}): RunGoal => ({
+      id,
+      text: id,
+      source: 'agent',
+      status: 'achieved',
+      evidence: null,
+      memberId: null,
+      createdAt: '2026-12-25T10:00:00.000Z',
+      closedAt: null,
+      ...extra,
+    });
+    const check = (extra: Partial<RunGoalCheck>): RunGoalCheck => ({
+      command: 'true',
+      folder: '/repo',
+      timeoutMinutes: 10,
+      setBy: 'agent',
+      setByMember: null,
+      approved: true,
+      activity: 'none',
+      approvalRequestId: null,
+      result: 'passed',
+      lastAttempt: null,
+      exitCode: 0,
+      startedAt: null,
+      finishedAt: null,
+      touched: [],
+      stamp: null,
+      stampNote: null,
+      proof: 'current',
+      neverStale: false,
+      proven: true,
+      ...extra,
+    });
+    await new RunDao(em).updateById('run-checked', {
+      goals: JSON.stringify([
+        goal('g1', { check: check({}) }),
+        goal('g2'),
+        goal('g3', {
+          status: 'open',
+          check: check({ result: 'failed', proven: false }),
+        }),
+        goal('g4', { status: 'dropped' }),
+      ]),
+    });
+    await new RunDao(em).updateById('run-unchecked', {
+      goals: JSON.stringify([goal('g1')]),
+    });
+
+    const proof = { proven: 2, counted: 3, state: 'failed' };
+    expect((await service.get(checked.id)).proof).toEqual(proof);
+    expect((await service.get(plain.id)).proof).toBeNull();
+    const board = await service.listForProject(projectId);
+    expect(board.find((card) => card.id === checked.id)?.proof).toEqual(proof);
+    expect(board.find((card) => card.id === plain.id)?.proof).toBeNull();
   });
 
   /** Mark a card as one `attach_task` linked to its run, as the link service writes it. */

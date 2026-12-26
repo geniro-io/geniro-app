@@ -8,6 +8,7 @@ import {
   type ThreadOutcome,
   type ThreadOutcomeKind,
 } from '../chat.types';
+import { userDecides } from './goal-check-rules';
 import { parseJsonColumn } from './json-util';
 
 const RunGoalsColumnSchema = z.array(RunGoalSchema);
@@ -87,6 +88,13 @@ export function unprovenReason(
   if (check === undefined) {
     return 'no check';
   }
+  if (userDecides(check)) {
+    return status === 'not_achieved'
+      ? 'closed as not_achieved'
+      : check.shown === undefined
+        ? 'only the user can confirm it, and nothing was shown to them yet: send goals complete for it'
+        : 'it waits for the user to confirm what you showed them';
+  }
   if (check.activity === 'waiting_approval' || !check.approved) {
     return "its command waits on the user's permission";
   }
@@ -129,9 +137,22 @@ export function unprovenGoalsRefusal(
     open.length === 0
       ? ''
       : ` Still open, with no check: ${open.map(goalNamed).join(', ')} — close each with goals complete too.`;
+  const waitsForUser = unproven.every(
+    ({ check }) => userDecides(check) && check?.shown !== undefined,
+  );
+  if (waitsForUser && open.length === 0) {
+    return (
+      `Not recorded: only the user can confirm ${unproven.length === 1 ? 'this goal' : 'these goals'}: ${listed}. ` +
+      'There is nothing left for you to do about it: give your answer, record no outcome and end your turn. Once they confirm, the thread counts as a success by itself. ' +
+      'Record partial or failed only if the work itself fell short.'
+    );
+  }
   return (
-    `Not recorded: Geniro checks ${unproven.length === 1 ? 'this goal' : 'these goals'} with a command, and ${unproven.length === 1 ? 'it is' : 'they are'} not proven on the code as it is now: ${listed}.${alsoOpen} ` +
+    `Not recorded: Geniro checks ${unproven.length === 1 ? 'this goal' : 'these goals'}, and ${unproven.length === 1 ? 'it is' : 'they are'} not proven on the code as it is now: ${listed}.${alsoOpen} ` +
     'Finish every edit first, then send goals complete with status achieved for each and wait for the result; only then send this outcome and your answer again. ' +
+    (unproven.some(({ check }) => userDecides(check))
+      ? 'A goal only the user can confirm is not yours to wait for. '
+      : '') +
     "Dropping or changing a goal the user wrote, or one whose check failed, is the user's to allow on a card. " +
     'Record partial or failed if some stay unproven.'
   );

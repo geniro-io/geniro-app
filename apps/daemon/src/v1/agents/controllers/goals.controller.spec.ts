@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GoalsWriteOutcome } from '../chat.types';
 import type { GoalCheckService } from '../services/goal-check.service';
+import type { GoalEvidenceService } from '../services/goal-evidence.service';
 import type { GoalProofService } from '../services/goal-proof.service';
 import type { GoalsService } from '../services/goals.service';
 import { GoalsController } from './goals.controller';
@@ -21,6 +22,7 @@ describe('GoalsController', () => {
       } as unknown as GoalsService,
       {} as GoalCheckService,
       {} as GoalProofService,
+      {} as GoalEvidenceService,
     );
 
     const closed = controller.close('run-1', 'g1', {
@@ -47,6 +49,7 @@ describe('GoalsController', () => {
           } satisfies GoalsWriteOutcome),
       } as unknown as GoalCheckService,
       {} as GoalProofService,
+      {} as GoalEvidenceService,
     );
 
     await expect(

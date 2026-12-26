@@ -207,7 +207,7 @@ export class LocalFileService {
    * folder and the other worktrees of its repository its tool calls name, its
    * project's folder, and the temp folders agents write scratch files to.
    */
-  private async rootsOfRun(runId: string): Promise<string[]> {
+  async rootsOfRun(runId: string): Promise<string[]> {
     const em = this.em.fork();
     const run = await this.runs.getById(runId, em);
     if (run === null) {

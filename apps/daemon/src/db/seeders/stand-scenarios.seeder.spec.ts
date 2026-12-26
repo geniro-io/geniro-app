@@ -88,6 +88,7 @@ import {
 import {
   ARTIFACT_LOOKS_RUN_ID,
   BUSY_TEAM_CALL_ROWS,
+  GOALS_CONFIRM_RUN_ID,
   INBOX_CARDS_RUN_ID,
   INBOX_ONE_PAGE_RUN_ID,
   INBOX_QUESTION_PAGES_RUN_ID,
@@ -1316,6 +1317,25 @@ describe('StandScenariosSeeder', () => {
           )
           .sort(),
       ).toEqual(['goal_change', 'goal_change', 'goal_change', 'goal_check']);
+
+      const confirm = await db.em.fork().findOneOrFail(Run, {
+        id: GOALS_CONFIRM_RUN_ID,
+      });
+      const shown = readRunGoals(confirm.goals).flatMap(
+        ({ check }) => check?.shown ?? [],
+      );
+      expect(shown.map(({ page }) => page?.artifactId ?? 'picture')).toEqual([
+        'picture',
+        'migration-plan',
+        'picture',
+      ]);
+      for (const { picture, page } of shown) {
+        const stored =
+          picture === null
+            ? join('artifacts', confirm.id, page!.artifactId)
+            : join('attachments', confirm.id, picture.attachmentId);
+        expect(existsSync(join(userDataRoot, stored)), stored).toBe(true);
+      }
     });
   });
 

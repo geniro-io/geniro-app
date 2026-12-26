@@ -15,6 +15,11 @@ const EVENTS: GoalEventView[] = [
     title: '2 proofs are out of date',
     detail: 'the code changed in e4f5a6b',
   },
+  {
+    kind: 'confirm_asked',
+    title: 'Needs your confirmation',
+    detail: 'The new payment form looks like the design',
+  },
   { kind: 'goal_changed', title: 'Mira changed a check', detail: 'Types' },
   { kind: 'goal_dropped', title: 'Mira dropped a goal', detail: 'Refunds' },
   { kind: 'goal_removed', title: 'Mira removed a goal', detail: null },

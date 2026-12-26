@@ -115,6 +115,18 @@ export const WithPullRequestAndNote: Story = {
   },
 };
 
+/** Its goals have checks: how many of them are proven. */
+export const WithProvenGoals: Story = {
+  args: { proof: { proven: 3, counted: 4, state: 'failed' } },
+};
+
+export const WithProvenGoalsAndPullRequest: Story = {
+  args: {
+    ...WithPullRequestAndNote.args,
+    proof: { proven: 2, counted: 7, state: 'waiting' },
+  },
+};
+
 export const LongTitle: Story = {
   args: {
     title:

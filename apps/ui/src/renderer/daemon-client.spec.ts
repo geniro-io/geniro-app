@@ -1034,6 +1034,55 @@ describe('parseRunStatus — the run_status twin', () => {
       ).toEqual(check);
     });
 
+    it('keeps what a goal shows the user, and never reads a proof it does not know as a command', () => {
+      const check = {
+        kind: 'picture',
+        shown: {
+          id: 'abc',
+          text: 'The new page',
+          at: '2026-11-01T00:04:00.000Z',
+          picture: {
+            attachmentId: 'a.png',
+            mediaType: 'image/png',
+            name: 'page.png',
+          },
+          page: null,
+        },
+        command: '',
+        folder: '/repo',
+        timeoutMinutes: 10,
+        setBy: 'agent',
+        setByMember: null,
+        approved: true,
+        activity: 'none',
+        approvalRequestId: null,
+        result: 'none',
+        lastAttempt: null,
+        exitCode: null,
+        startedAt: null,
+        finishedAt: null,
+        touched: [],
+        stamp: null,
+        stampNote: null,
+        proof: 'none',
+        neverStale: false,
+        proven: false,
+      };
+      const read = (patch: Record<string, unknown>) =>
+        parseRunStatus({
+          runId: 'r1',
+          status: null,
+          goals: [{ ...goal, check: { ...check, ...patch } }],
+        })?.goals?.[0]?.check;
+
+      expect(read({})).toEqual(check);
+      expect(read({ kind: 'smell' })).toBeUndefined();
+      expect(read({ shown: { id: 'abc', text: 'x', picture: {} } })).toEqual({
+        ...check,
+        shown: undefined,
+      });
+    });
+
     it('drops a list with an unreadable goal, keeps an empty one and a null outcome', () => {
       expect(
         parseRunStatus({

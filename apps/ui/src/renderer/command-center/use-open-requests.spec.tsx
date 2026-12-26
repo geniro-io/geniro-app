@@ -597,4 +597,13 @@ describe('askLineOf and askKindOf', () => {
     expect(askLineOf(bash)).toBe('Wants to run: ls -la');
     expect(askLineOf(edit)).toBe('Wants to use Edit');
   });
+
+  it('says what a goal’s card asks, never the name of its tool', () => {
+    expect(askLineOf(requestWith({ toolName: 'goal_check', input: {} }))).toBe(
+      'Asks to check its goals with commands',
+    );
+    expect(askLineOf(requestWith({ toolName: 'goal_change', input: {} }))).toBe(
+      'Asks to change a goal',
+    );
+  });
 });

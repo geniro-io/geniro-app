@@ -17,9 +17,12 @@ import type {
 } from '../adapters/adapter.types';
 import {
   type ChatApprovalMode,
+  GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES,
   type GoalActor,
   type GoalAsker,
   type GoalCheckCardInput,
+  type GoalCheckDraft,
+  type GoalCheckKind,
   type GoalCheckSpec,
   type GoalsWriteOutcome,
   HOST_GOALS_TOOL,
@@ -249,6 +252,31 @@ export class GoalCheckService
       ? { folder }
       : {
           reason: `${folder} is outside this chat's folder and the worktrees it works in`,
+        };
+  }
+
+  /**
+   * A check the user decides, as the goals keep it: no command, and the folder
+   * whose code it speaks of, none in a chat that has no folder.
+   */
+  async userCheck(
+    runId: string,
+    kind: Exclude<GoalCheckKind, 'command'>,
+    asked: string | undefined,
+  ): Promise<GoalCheckDraft | { reason: string }> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    const resolved =
+      asked === undefined && (run?.cwd ?? '') === ''
+        ? { folder: '' }
+        : await this.resolveFolder(runId, asked);
+    return 'reason' in resolved
+      ? resolved
+      : {
+          kind,
+          command: '',
+          folder: resolved.folder,
+          timeoutMinutes: GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES,
+          approved: true,
         };
   }
 

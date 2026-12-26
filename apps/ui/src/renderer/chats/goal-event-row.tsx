@@ -1,5 +1,6 @@
 import {
   CircleSlash,
+  Hand,
   History,
   Lock,
   type LucideIcon,
@@ -25,6 +26,7 @@ const LOOK: Record<
   goal_dropped: { icon: CircleSlash },
   goal_removed: { icon: Trash2 },
   goal_reopened: { icon: RotateCcw },
+  confirm_asked: { icon: Hand, className: 'text-attention' },
   success_refused: { icon: Lock },
 };
 

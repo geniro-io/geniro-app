@@ -36,21 +36,24 @@ type Page = PublishedArtifact | 'gone' | 'unread' | null;
  * key, which an attachment does not.
  */
 function usePages(
-  reader: ThreadContextReader,
-  threadRunId: string,
-  set: QuestionAttachmentSet,
+  reader: ThreadContextReader | null,
+  threadRunId: string | null,
+  attachments: readonly QuestionAttachment[],
 ): Pages {
   return useRetriedRead({
-    id: [
-      threadRunId,
-      ...set.attachments.map(
-        ({ artifactId, version }) => `${artifactId}@${version}`,
-      ),
-    ].join('\n'),
+    id:
+      threadRunId === null || attachments.length === 0
+        ? null
+        : [
+            threadRunId,
+            ...attachments.map(
+              ({ artifactId, version }) => `${artifactId}@${version}`,
+            ),
+          ].join('\n'),
     source: reader,
     read: async (from) =>
       new Map(
-        (await from.artifacts(threadRunId, set.attachments)).map((page) => [
+        (await from.artifacts(threadRunId ?? '', attachments)).map((page) => [
           page.artifactId,
           page,
         ]),
@@ -63,6 +66,16 @@ function pageOf(attachment: QuestionAttachment, pages: Pages): Page {
     return pages.failed ? 'unread' : null;
   }
   return pages.value.get(attachment.artifactId) ?? 'gone';
+}
+
+/** The page as it stood at the version attached, which the daemon keeps: the listing names the newest alone. */
+function atVersion(
+  page: PublishedArtifact,
+  { title, version }: QuestionAttachment,
+): PublishedArtifact {
+  return page.version === version
+    ? page
+    : { ...page, title, version, updatedAt: null };
 }
 
 function PagePreview({
@@ -104,12 +117,15 @@ function PagePreview({
 
 function PageCompactCard({
   attachment,
+  page,
   pages,
+  goneText = PAGE_UNAVAILABLE_TEXT,
 }: {
   attachment: QuestionAttachment;
+  page: Page;
   pages: Pages;
+  goneText?: string;
 }): React.JSX.Element {
-  const page = pageOf(attachment, pages);
   return (
     <div
       data-slot="question-attachment"
@@ -139,7 +155,7 @@ function PageCompactCard({
         <UnavailableArtifactCard
           title={attachment.title}
           version={attachment.version}
-          note={PAGE_UNAVAILABLE_TEXT}
+          note={goneText}
         />
       ) : (
         <ArtifactCard artifact={page} compact />
@@ -212,7 +228,7 @@ function AttachmentList({
   set: QuestionAttachmentSet;
   variant: AttachmentsVariant;
 }): React.JSX.Element {
-  const pages = usePages(reader, threadRunId, set);
+  const pages = usePages(reader, threadRunId, set.attachments);
   if (variant === 'compact') {
     return (
       <CompactPageRow>
@@ -220,6 +236,7 @@ function AttachmentList({
           <PageCompactCard
             key={attachment.artifactId}
             attachment={attachment}
+            page={pageOf(attachment, pages)}
             pages={pages}
           />
         ))}
@@ -279,4 +296,43 @@ export function QuestionAttachments({
       />
     </ThreadRunBindings>
   );
+}
+
+/**
+ * One page held at the version it was attached at, as a compact card that opens
+ * exactly that version, and whether it can be opened now. A null page draws
+ * nothing.
+ */
+export function usePinnedPage(
+  threadRunId: string | null,
+  attachment: QuestionAttachment | null,
+  goneText: string,
+): { available: boolean; card: React.JSX.Element | null } {
+  const reader = useContext(ThreadContextReaderContext);
+  const pages = usePages(
+    reader,
+    threadRunId,
+    attachment === null ? [] : [attachment],
+  );
+  if (attachment === null || reader === null || threadRunId === null) {
+    return { available: false, card: null };
+  }
+  const listed = pageOf(attachment, pages);
+  const page =
+    listed === null || typeof listed === 'string'
+      ? listed
+      : atVersion(listed, attachment);
+  return {
+    available: page !== null && typeof page !== 'string',
+    card: (
+      <ThreadRunBindings reader={reader} threadRunId={threadRunId}>
+        <PageCompactCard
+          attachment={attachment}
+          page={page}
+          pages={pages}
+          goneText={goneText}
+        />
+      </ThreadRunBindings>
+    ),
+  };
 }

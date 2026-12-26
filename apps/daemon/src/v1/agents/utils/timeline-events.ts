@@ -270,7 +270,12 @@ export function eventOfRow(
         : eventOf('step', row, {
             memberId: null,
             text: oneLine(asString(payload.message)),
-            detail: GOAL_PROBLEMS.includes(kind) ? 'problem' : 'done',
+            detail:
+              kind === 'confirm_asked'
+                ? 'progress'
+                : GOAL_PROBLEMS.includes(kind)
+                  ? 'problem'
+                  : 'done',
           });
     }
     default:

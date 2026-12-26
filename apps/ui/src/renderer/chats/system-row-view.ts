@@ -22,6 +22,7 @@ const GOAL_EVENT_KINDS = [
   'goal_dropped',
   'goal_removed',
   'goal_reopened',
+  'confirm_asked',
   'success_refused',
 ] as const;
 

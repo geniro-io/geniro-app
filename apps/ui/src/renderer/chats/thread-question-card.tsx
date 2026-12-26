@@ -12,10 +12,7 @@ import {
   STATE_GLYPH,
   StateGlyph,
 } from '../components/state-mark';
-import {
-  ThreadCardActions,
-  ThreadPopOutButton,
-} from '../components/thread-card-actions';
+import { ThreadCardActions } from '../components/thread-card-actions';
 import { bareThreadIdentity, ThreadHead } from '../components/thread-head';
 import { TranscriptCard, useCardLayout } from '../components/transcript-card';
 import { Row, RowText } from '../components/ui/row';
@@ -30,7 +27,7 @@ import {
 import { QuestionContextMessages } from './question-context-messages';
 import {
   ThreadOpenContext,
-  useThreadCardOpeners,
+  useGoToThread,
   useThreadIdentity,
 } from './thread-title';
 import { recordOf } from './tool-result-text';
@@ -156,29 +153,24 @@ export interface RelayedQuestionLine {
   line: string;
 }
 
-/** The ways into a waiting request's thread: Open chat, Go to thread and New popup. */
+/** Go to thread, for a waiting request's thread. */
 export function ThreadRequestActions({
   threadRunId,
   title,
   slot = 'thread-question',
-  head,
   iconOnly = false,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
   title: string;
   slot?: string;
-  /** Drawn first, in place of the thread's own head, by a card that heads the thread itself. */
-  head?: React.ReactNode;
-  /** The two ways in as icon buttons, for a head with no room for their words. */
+  /** The way in as an icon button, for a head with no room for its words. */
   iconOnly?: boolean;
 }): React.JSX.Element | null {
   const known = useThreadIdentity(threadRunId);
-  const openers = useThreadCardOpeners(threadRunId);
+  const goTo = useGoToThread(threadRunId);
   const identity = known ?? bareThreadIdentity(title);
-  const pressesInRow = openers.onOpen !== null || openers.onGoTo !== null;
-  const popOut = head === undefined ? openers.onPopOut : null;
-  if (!pressesInRow && popOut === null) {
+  if (goTo === null) {
     return null;
   }
   return (
@@ -190,19 +182,11 @@ export function ThreadRequestActions({
           ? cn('shrink-0 gap-[2px]', PHONE_TOUCH_CLUSTER_CLASS)
           : '-mx-1 flex-wrap gap-1',
       )}>
-      {pressesInRow ? (
-        <ThreadCardActions
-          slot={slot}
-          title={identity.title}
-          onOpen={openers.onOpen}
-          onGoTo={openers.onGoTo}
-          iconOnly={iconOnly}
-        />
-      ) : null}
-      <ThreadPopOutButton
+      <ThreadCardActions
         slot={slot}
         title={identity.title}
-        onPopOut={popOut}
+        onGoTo={goTo}
+        iconOnly={iconOnly}
       />
     </div>
   );
@@ -256,7 +240,6 @@ export function ThreadRequestHead({
         threadRunId={threadRunId}
         title={title}
         slot={slot}
-        head={head}
       />
       {head === undefined ? (
         <ThreadRequestThread
@@ -272,8 +255,8 @@ export function ThreadRequestHead({
 /**
  * A docked card's own header row: the thread's face and title, the card's
  * count of questions (left to the question tabs on a phone, so the title keeps
- * the room) and its state as a glyph after the title, and its ways in as icon
- * buttons at the row's right end, set as a window head sets its own. The chips
+ * the room) and its state as a glyph after the title, and its way in as an icon
+ * button at the row's right end, set as a window head sets its own. The chips
  * and the question label are left out; the state word is the glyph's name.
  */
 function ThreadRequestDockHead({

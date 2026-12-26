@@ -4,9 +4,7 @@ import type { BoardWait } from '../command-center/board-attention';
 import type { RunStatusKind } from './run-status';
 import {
   nextWaiting,
-  owedCount,
   owedRunIds,
-  waitCounts,
   type WaitReading,
   waitReadings,
   waitsOnUser,
@@ -187,43 +185,6 @@ describe('nextWaiting', () => {
   });
 });
 
-describe('waitCounts', () => {
-  it('counts each wait on the user and leaves working out', () => {
-    expect(
-      waitCounts(
-        readings(
-          [
-            row('a', 'needs-input', '2026-01-01T00:00:00.000Z'),
-            row('b', 'failed', '2026-01-01T00:00:00.000Z'),
-            row('c', 'completed', '2026-01-01T00:00:00.000Z'),
-            row('d', 'completed', '2026-01-01T00:00:00.000Z'),
-            row('e', 'running', null),
-          ],
-          ['b', 'c', 'd'],
-        ),
-      ),
-    ).toEqual({ asking: 1, deciding: 0, failed: 1, unseen: 2 });
-  });
-});
-
-describe('owedCount', () => {
-  const mixed = (): WaitReading[] =>
-    readings(
-      [
-        row('ask', 'needs-input', '2026-01-01T00:00:00.000Z'),
-        row('failed', 'failed', '2026-01-01T00:00:00.000Z'),
-        row('reply', 'completed', '2026-01-01T00:00:00.000Z'),
-        row('busy', 'running', null),
-        row('seen', 'completed', '2026-01-01T00:00:00.000Z'),
-      ],
-      ['failed', 'reply'],
-    );
-
-  it('counts every wait on the user and leaves working and seen threads out', () => {
-    expect(owedCount(mixed())).toBe(3);
-  });
-});
-
 describe('a thread the user owes something to', () => {
   const owesUser = (reading: {
     status: RunStatusKind;
@@ -293,12 +254,6 @@ describe('a thread its Inbox card waits on', () => {
       ['again', 'working'],
     ]);
     expect([...owedRunIds(ranked)].sort()).toEqual(['asks', 'broke', 'decide']);
-    expect(waitCounts(ranked)).toEqual({
-      asking: 1,
-      deciding: 1,
-      failed: 1,
-      unseen: 0,
-    });
   });
 
   it('waits on nothing once its card no longer waits', () => {
@@ -307,6 +262,6 @@ describe('a thread its Inbox card waits on', () => {
       unseen: new Set(),
     });
 
-    expect(owedCount(ranked)).toBe(0);
+    expect(owedRunIds(ranked).size).toBe(0);
   });
 });

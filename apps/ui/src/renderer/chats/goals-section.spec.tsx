@@ -82,6 +82,7 @@ describe('GoalsSection', () => {
         divergesFromGoals: true,
         needsYou: null,
         mainPage: null,
+        action: null,
       },
     });
     expect(

@@ -1171,7 +1171,6 @@ function changesValue(
  */
 export function ChatHeader({
   label,
-  hideTitle = false,
   wherePicker = null,
   waiting = null,
   agentKind = null,
@@ -1245,8 +1244,6 @@ export function ChatHeader({
   label: string;
   /** Drawn in the menu and the phone's actions; null on a system chat. */
   fixPullRequests?: FixPullRequestsControl | null;
-  /** Keep the title for screen readers only: the surface's own head names the conversation. */
-  hideTitle?: boolean;
   /** A surface's own control in place of the folder or project; on a phone it stands after the status, and the figures move into the actions sheet. */
   wherePicker?: React.ReactNode;
   /** No longer drawn: the members' avatars show a team. Kept until the caller stops passing it. */
@@ -1788,11 +1785,7 @@ export function ChatHeader({
 
       {phone ? (
         <div className="flex min-w-0 flex-1 flex-col">
-          <h2
-            className={cn(
-              'min-w-0 truncate text-[14px] font-semibold text-foreground',
-              hideTitle && 'sr-only',
-            )}>
+          <h2 className="min-w-0 truncate text-[14px] font-semibold text-foreground">
             {label}
           </h2>
           <div className="flex min-w-0 items-center gap-[3px] text-[12px] text-muted-foreground">
@@ -1904,7 +1897,7 @@ export function ChatHeader({
           <h2
             className={cn(
               'min-w-0 truncate text-[14px] font-semibold text-foreground',
-              (hideTitle || titleCleared) && 'sr-only',
+              titleCleared && 'sr-only',
               titleCleared && 'visible',
             )}>
             {label}

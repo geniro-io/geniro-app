@@ -761,6 +761,7 @@ import {
   useMessageQueue,
 } from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
+import { useMissedTurnEnd } from './use-missed-turn-end';
 import {
   type LandingHold,
   NEW_MESSAGES_MARGIN_PX,
@@ -780,7 +781,6 @@ import {
   type UnsentAnswer,
   useQuestionAnswers,
 } from './use-question-answers';
-import { useQueueHandover } from './use-queue-handover';
 import { useRememberedPicks, withEntry } from './use-remembered-picks';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
@@ -2107,7 +2107,6 @@ export function Chats({
   const messageQueue = useMessageQueue({
     persist: true,
     scope: hosted?.queueScope ?? null,
-    origin: hosted?.queueRunId === undefined ? undefined : hosted.queueScope,
   });
   const {
     queues,
@@ -7301,16 +7300,12 @@ export function Chats({
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
   });
 
-  useQueueHandover({
+  useMissedTurnEnd({
     client,
     chatApi,
     teamApi,
     queue: messageQueue,
-    keeps: hosted === null,
-    lends:
-      hosted?.queueRunId === undefined || !active
-        ? null
-        : { runId: hosted.queueRunId, origin: hosted.queueScope },
+    enabled: hosted === null,
     isRunning: (runId) => runRowOf(runId)?.status === 'running',
     isOpen: (runId) => runId === activeRunIdRef.current,
   });
@@ -16288,7 +16283,6 @@ export function Chats({
                             <BrowserAwareHeader
                               browserEnabled={browserEnabled}
                               label={openThreadLabel(activeRun)}
-                              hideTitle={hosted?.hideHeaderTitle === true}
                               wherePicker={
                                 hosted?.headerWhere?.({
                                   projects: whereProjects,
@@ -17358,11 +17352,7 @@ export function Chats({
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}
-                          title={
-                            hosted?.hideHeaderTitle === true
-                              ? ''
-                              : openThreadLabel(activeRun)
-                          }
+                          title={openThreadLabel(activeRun)}
                           onClose={
                             inspectorPageShown
                               ? inspectorBack

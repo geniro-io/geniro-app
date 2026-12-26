@@ -177,6 +177,7 @@ describe('TimelineTab', () => {
           divergesFromGoals: false,
           needsYou: null,
           mainPage: null,
+          action: null,
         },
       }),
     );
@@ -207,6 +208,7 @@ describe('TimelineTab', () => {
           divergesFromGoals: true,
           needsYou: null,
           mainPage: null,
+          action: null,
         },
       }),
     );

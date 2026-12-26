@@ -3,23 +3,22 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { WhereProject } from '../chats/where-pill';
 import { createLiveValue } from '../components/live-value';
 import type { DaemonApis } from '../daemon-api';
-import { EMPTY_INBOX } from './inbox-store';
+import { EMPTY_INBOX, type InboxView } from './inbox-store';
 import { ManagerProjects } from './manager-projects';
 
 const project = (id: string, color: WhereProject['color']): WhereProject => ({
   id,
   name: id,
   folder: `/code/${id}`,
-  taskAgent: 'claude',
-  taskTeamId: null,
   color,
 });
 
 const meta: Meta<typeof ManagerProjects> = {
+  title: 'Command center/ManagerProjects',
   component: ManagerProjects,
   args: {
     apis: { projects: {} } as DaemonApis,
-    view: createLiveValue({
+    view: createLiveValue<InboxView>({
       ...EMPTY_INBOX,
       projectWaits: { 'acme-web': 2, 'acme-api': 1 },
     }),

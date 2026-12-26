@@ -29,10 +29,7 @@ import {
   ThreadReplyContext,
   type ThreadReplySender,
 } from '../chats/thread-reply';
-import {
-  ThreadDestinationsContext,
-  ThreadOpenContext,
-} from '../chats/thread-title';
+import { ThreadOpenContext } from '../chats/thread-title';
 import { ThreadArchiveContext } from '../components/thread-archive';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
@@ -120,35 +117,32 @@ function Surfaces({
 }): React.JSX.Element {
   return (
     <ThreadOpenContext.Provider value={vi.fn()}>
-      <ThreadDestinationsContext.Provider
-        value={{ openChat: vi.fn(), popOut: vi.fn(), goToPage: vi.fn() }}>
-        <ThreadReplyContext.Provider
-          value={
-            reply ?? {
-              send: vi.fn(() => Promise.resolve()),
-              upload: vi.fn(() => Promise.resolve('')),
-            }
-          }>
-          <ThreadArchiveContext.Provider value={() => vi.fn()}>
-            <ThreadDoneDismissalsContext.Provider value={board.dismissals}>
-              <ThreadFinishKeysContext.Provider
-                value={
-                  new Map(
-                    [...board.cards.values()].flatMap((card) =>
-                      card.finishKey === null || card.finishKey === undefined
-                        ? []
-                        : [[card.run.id, card.finishKey] as const],
-                    ),
-                  )
-                }>
-                <ThreadBoardContext.Provider value={board}>
-                  {children}
-                </ThreadBoardContext.Provider>
-              </ThreadFinishKeysContext.Provider>
-            </ThreadDoneDismissalsContext.Provider>
-          </ThreadArchiveContext.Provider>
-        </ThreadReplyContext.Provider>
-      </ThreadDestinationsContext.Provider>
+      <ThreadReplyContext.Provider
+        value={
+          reply ?? {
+            send: vi.fn(() => Promise.resolve()),
+            upload: vi.fn(() => Promise.resolve('')),
+          }
+        }>
+        <ThreadArchiveContext.Provider value={() => vi.fn()}>
+          <ThreadDoneDismissalsContext.Provider value={board.dismissals}>
+            <ThreadFinishKeysContext.Provider
+              value={
+                new Map(
+                  [...board.cards.values()].flatMap((card) =>
+                    card.finishKey === null || card.finishKey === undefined
+                      ? []
+                      : [[card.run.id, card.finishKey] as const],
+                  ),
+                )
+              }>
+              <ThreadBoardContext.Provider value={board}>
+                {children}
+              </ThreadBoardContext.Provider>
+            </ThreadFinishKeysContext.Provider>
+          </ThreadDoneDismissalsContext.Provider>
+        </ThreadArchiveContext.Provider>
+      </ThreadReplyContext.Provider>
     </ThreadOpenContext.Provider>
   );
 }
@@ -194,9 +188,11 @@ function galleryCard(board: ThreadBoard, runId: string): HTMLElement {
   const [card] = attentionCardsOf({
     requests: [],
     boardCards: [...board.cards.values()],
+    items: [],
     waiting: null,
     notices: { notices: new Map() } as unknown as SettingsNoticesStore,
     doneDismissals: board.dismissals,
+    unseen: new Set(board.cards.keys()),
   }).filter(
     (entry) =>
       (entry.kind === 'decision' ||
@@ -210,7 +206,11 @@ function galleryCard(board: ThreadBoard, runId: string): HTMLElement {
   return render(
     <Surfaces board={board}>
       <CardLayoutProvider value="gallery">
-        <AttentionCardBody card={card} onAnswer={() => undefined} />
+        <AttentionCardBody
+          card={card}
+          onAnswer={() => undefined}
+          onCloseItem={() => undefined}
+        />
       </CardLayoutProvider>
     </Surfaces>,
   );
@@ -303,7 +303,6 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     ).not.toBeNull();
     for (const name of [
       'inbox-card-reply',
-      'inbox-card-open-chat',
       'inbox-card-go',
       'inbox-card-dismiss',
     ]) {
@@ -438,14 +437,16 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
       attentionCardsOf({
         requests: [],
         boardCards: cards,
+        items: [],
         waiting: null,
         notices: { notices: new Map() } as unknown as SettingsNoticesStore,
         doneDismissals: board.dismissals,
+        unseen: new Set(cards.map((card) => card.run.id)),
       }),
     );
 
     expect(waitingInChat).toHaveLength(4);
-    expect(counts.total).toBe(waitingInChat.length);
+    expect(counts.needsYou).toBe(waitingInChat.length);
     expect([counts.decisions, counts.failed, counts.finished]).toEqual([
       2, 1, 1,
     ]);

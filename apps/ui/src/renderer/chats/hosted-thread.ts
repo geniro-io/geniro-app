@@ -62,8 +62,6 @@ export interface HostedThread {
   }) => ReactNode;
   /** Leave the run's folder out of the header, which then names the agent. */
   hideHeaderFolder?: boolean;
-  /** Leave the run's title out of the header: the surface's own head names it. */
-  hideHeaderTitle?: boolean;
   /** Draw no header at all: the surface heads the conversation itself. */
   hideHeader?: boolean;
   /**
@@ -83,16 +81,9 @@ export interface HostedThread {
   hideRunSettings?: boolean;
   /**
    * Which stored queue is this surface's, stable across closing and reopening
-   * it. A queue of a surface without {@link queueRunId} goes out only once
-   * the surface is back.
+   * it. What it queued goes out only while the surface is mounted.
    */
   queueScope: string;
-  /**
-   * The thread this surface writes to, when what it queued must go out though
-   * the surface is closed: the chat screen takes the queue over and gives it
-   * back on return.
-   */
-  queueRunId?: string;
   /** The surface's own controls, drawn at the end of the thread's header. */
   headerActions?: (controls: { discard: (() => void) | null }) => ReactNode;
   /** What an empty conversation says it is for. */

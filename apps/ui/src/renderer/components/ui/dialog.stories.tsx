@@ -68,6 +68,21 @@ export const CloseHeld: Story = {
   },
 };
 
+/** A full-screen view with no card of the dialog's own, which draws its surfaces over the dimmed page. */
+export const Bare: Story = {
+  parameters: { docs: { description: { story: PORTAL_NOTE } } },
+  args: {
+    fullScreen: true,
+    bare: true,
+    title: 'Inbox',
+    children: (
+      <div className="m-auto rounded-dialog border border-border bg-card p-6 text-[13px]">
+        The view's own surface
+      </div>
+    ),
+  },
+};
+
 /** The sheet's question window: what happens, then the close control. */
 export const Sheet: Story = {
   parameters: { docs: { description: { story: PORTAL_NOTE } } },

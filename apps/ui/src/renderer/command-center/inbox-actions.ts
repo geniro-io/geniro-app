@@ -2,13 +2,7 @@
 export type InboxCardKind = 'decision' | 'finished' | 'failed' | 'unsent';
 
 export type InboxAction =
-  | 'reply'
-  | 'archive'
-  | 'unarchive'
-  | 'retry'
-  | 'open-chat'
-  | 'go-to-thread'
-  | 'dismiss';
+  'reply' | 'archive' | 'unarchive' | 'retry' | 'go-to-thread' | 'dismiss';
 
 export interface InboxCardState {
   kind: InboxCardKind;
@@ -23,8 +17,6 @@ export interface InboxActions {
   more: InboxAction[];
 }
 
-const OPENERS: InboxAction[] = ['open-chat', 'go-to-thread'];
-
 const MORE_ON_PHONE: InboxAction[] = [
   'retry',
   'unarchive',
@@ -38,27 +30,39 @@ function layoutOf(state: InboxCardState, canRetry: boolean): Layout {
   if (state.archived) {
     return {
       primary: 'unarchive',
-      row: ['reply', ...OPENERS],
+      row: ['reply', 'go-to-thread'],
       apart: 'dismiss',
     };
   }
   if (state.kind === 'unsent') {
-    return { primary: 'reply', row: OPENERS, apart: 'dismiss' };
+    return { primary: 'reply', row: ['go-to-thread'], apart: 'dismiss' };
   }
   if (state.kind === 'decision') {
-    return { primary: 'reply', row: ['archive', ...OPENERS], apart: 'dismiss' };
+    return {
+      primary: 'reply',
+      row: ['archive', 'go-to-thread'],
+      apart: 'dismiss',
+    };
   }
   if (state.kind === 'finished') {
-    return { primary: 'archive', row: ['reply', ...OPENERS], apart: 'dismiss' };
+    return {
+      primary: 'archive',
+      row: ['reply', 'go-to-thread'],
+      apart: 'dismiss',
+    };
   }
   if (canRetry) {
     return {
       primary: 'retry',
-      row: ['reply', 'archive', ...OPENERS],
+      row: ['reply', 'archive', 'go-to-thread'],
       apart: 'dismiss',
     };
   }
-  return { primary: 'reply', row: ['archive', ...OPENERS], apart: 'dismiss' };
+  return {
+    primary: 'reply',
+    row: ['archive', 'go-to-thread'],
+    apart: 'dismiss',
+  };
 }
 
 function offered(
@@ -82,8 +86,8 @@ function offered(
 }
 
 /**
- * On a phone the row holds the two ways into the thread alone: Reply is the
- * main press wherever it is offered, and every other press waits behind ⋯.
+ * On a phone the row holds the way into the thread alone: Reply is the main
+ * press wherever it is offered, and every other press waits behind ⋯.
  */
 function phoneLayoutOf(wide: Layout): InboxActions {
   const all = [wide.primary, ...wide.row, wide.apart].filter(
@@ -92,7 +96,10 @@ function phoneLayoutOf(wide: Layout): InboxActions {
   const primary = all.includes('reply') ? 'reply' : wide.primary;
   return {
     primary,
-    row: OPENERS.filter((action) => action !== primary && all.includes(action)),
+    row:
+      primary !== 'go-to-thread' && all.includes('go-to-thread')
+        ? ['go-to-thread']
+        : [],
     apart: null,
     more: MORE_ON_PHONE.filter(
       (action) => action !== primary && all.includes(action),

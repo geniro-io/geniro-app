@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { RotateCw } from 'lucide-react';
 
+import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import { Button } from '../components/ui/button';
 import { agentStanding } from './agent-standing';
 import { ChatHeader, type HeaderMember } from './chat-header';
@@ -325,11 +326,7 @@ export const PhoneStates: Story = {
     waiting: (
       <WaitingStatus
         compact
-        readings={Array.from({ length: 12 }, (_, index) => ({
-          runId: `waits-${index}`,
-          state: 'unseen' as const,
-          since: hoursAgo(1),
-        }))}
+        store={inboxStoreOf({ counts: { needsYou: 12, questions: 12 } })}
         onJump={() => undefined}
       />
     ),

@@ -11,7 +11,6 @@ import type { ThreadIdentity } from '../components/thread-head';
 import { PullRequestLabel } from '../components/thread-labels';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Tag } from '../components/ui/tag';
-import { cn } from '../components/ui/utils';
 import { ATTENTION_GROUP_LOOK } from './attention-kinds';
 import type { AttentionGroup } from './use-attention-cards';
 
@@ -91,13 +90,10 @@ export function InboxCardTop({
   kind,
   identity,
   at,
-  action,
 }: {
   kind: InboxStatusKind;
   identity: ThreadIdentity;
   at: string | null;
-  /** The card's one press on the status line, after the age. */
-  action?: React.ReactNode;
 }): React.JSX.Element {
   const Face = identity.isTeam ? Users : Bot;
   return (
@@ -126,13 +122,6 @@ export function InboxCardTop({
           </span>
         )}
         {at === null ? null : <StatusAge at={at} />}
-        {action === undefined ? null : (
-          <span
-            data-slot="inbox-card-action"
-            className={cn('shrink-0', at === null && 'ml-auto')}>
-            {action}
-          </span>
-        )}
       </div>
       <h3
         data-slot="inbox-card-title"

@@ -60,6 +60,8 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs`          | the board, the review screen's roots, what agents wrote, an analysis's run limit                                                 |
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
+- `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review. Their commands really run.
+- `node scripts/stand/plugin-probe.mjs <stand launch id> [--phone <phone launch id>]` lists what a plugin's page reaches, open and shut, on the desktop and the phone, beside a control browser that must reach every target. Run it after an Electron upgrade.
 - Live states need a running daemon. `command-center` writes a stub claude into the profile that plays one behaviour per prompt (`STAND_STUB_PROMPTS` in `apps/daemon/src/db/seeders/stand-scenarios.seeder.ts`: sub-agents, team calls in each state, monitors, outcomes, a usage limit, a streaming thread): start one with `POST /v1/chats` or `POST /v1/teams/:slug/runs` and that message, or with `--seed command-center,working-subagents`, `working-team` or `working-terminals`.
 - `working-threads` starts real turns, so it needs `--real-agents` unless a seed stubs that agent.
 

@@ -9,7 +9,10 @@ import {
 import { useNotice } from '../components/action-notice';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuItem } from '../components/ui/menu';
-import { PHONE_TOUCH_CLUSTER_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import type { OpenPluginFile } from './plugin-dialogs';
@@ -63,7 +66,7 @@ export function PluginActions({
   const { name, slug } = block;
   const buttonClass = cn(
     'text-muted-foreground [&_svg]:size-3.5',
-    buttonClassName,
+    buttonClassName ?? PHONE_TOUCH_REACH_CLASS,
   );
 
   const switchPlace = async (place: PluginPlaceName): Promise<void> => {

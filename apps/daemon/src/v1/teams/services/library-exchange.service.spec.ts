@@ -1,8 +1,11 @@
 import {
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -412,5 +415,114 @@ describe('LibraryExchangeService', () => {
         approval: 'ask',
       },
     ]);
+  });
+
+  const oldTeamFile = (team: string, member = team, extra = '') =>
+    `name: ${team}\nmembers:\n  - id: ann\n    name: ${member}\n    agent: claude\n${extra}triggers:\n  - kind: first-message\n    member: ann\n`;
+
+  const nothingWasWritten = () => {
+    expect(filesIn(join(there.dir, 'teams'))).toEqual([]);
+    expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
+  };
+
+  it.each([
+    [
+      'instructions that carry a NUL',
+      'Ann',
+      '    instructions: "be \\0 kind"\n',
+    ],
+    ['a name too long to load', 'x'.repeat(81), ''],
+  ])('refuses %s and writes nothing', async (_label, member, extra) => {
+    writeFileSync(file, oldTeamFile('Hostile', member, extra));
+
+    await expect(
+      there.exchange.importFrom({ path: file, use: [] }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    nothingWasWritten();
+  });
+
+  it('opens a team drawn as a graph, each node becoming a member', async () => {
+    writeFileSync(
+      file,
+      [
+        'name: Graph Team',
+        'nodes:',
+        '  - { id: start, kind: trigger }',
+        '  - { id: coder, kind: agent, agent: claude }',
+        '  - { id: reviewer, kind: agent, agent: cursor-agent }',
+        'edges:',
+        '  - { from: start, to: coder, kind: data }',
+        '  - { from: coder, to: reviewer, kind: call }',
+        '',
+      ].join('\n'),
+    );
+
+    const { id } = await there.exchange.importFrom({ path: file, use: [] });
+
+    expect(
+      (await there.store.get(id)).team.members.map((entry) => entry.id),
+    ).toEqual(['coder', 'reviewer']);
+  });
+
+  it('never gives a team the address of a route', async () => {
+    writeFileSync(file, oldTeamFile('runs', 'Ann'));
+
+    const { id } = await there.exchange.importFrom({ path: file, use: [] });
+
+    expect(id).not.toBe('runs');
+    await expect(there.store.get(id)).resolves.toBeDefined();
+  });
+
+  it('never gives an imported agent the id a chat’s own agent answers to', async () => {
+    writeFileSync(file, oldTeamFile('Helpers', 'Agent'));
+
+    await there.exchange.importFrom({ path: file, use: [] });
+
+    expect(
+      (await there.agents.list()).agents.map(({ id }) => id),
+    ).not.toContain('agent');
+  });
+
+  it('leaves a link whose target is gone where it stands, taking another name', async () => {
+    const teams = join(there.dir, 'teams');
+    mkdirSync(teams, { recursive: true });
+    const link = join(teams, 'occupied.team.yaml');
+    symlinkSync(join(root, 'unmounted'), link);
+    writeFileSync(file, oldTeamFile('Occupied', 'Ann'));
+
+    const { id } = await there.exchange.importFrom({ path: file, use: [] });
+
+    expect(id).not.toBe('occupied');
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  });
+
+  it('writes block ids without the project or team they were scoped to', async () => {
+    await here.store.createOf({
+      name: 'Loose',
+      lead: 'grace',
+      members: [{ id: 'grace', uses: 'grace' }],
+      instructionBlocks: [
+        {
+          id: 'project:p1:staging',
+          title: 'Staging',
+          text: 'Use it.',
+          audience: 'everyone',
+        },
+      ],
+    });
+
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'loose',
+      path: file,
+      documentIds: [],
+    });
+    const { id } = await there.exchange.importFrom({ path: file, use: [] });
+
+    expect(
+      (await there.store.get(id)).team.instructionBlocks.map(
+        (block) => block.id,
+      ),
+    ).toEqual(['staging']);
   });
 });

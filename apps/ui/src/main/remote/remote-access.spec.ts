@@ -540,6 +540,17 @@ describe('a paired device’s event stream against a real gateway', () => {
     expect(await late.received(STARTED)).toBe(true);
   });
 
+  it('tells a paired device that the notification log moved, without what it holds', async () => {
+    const { remoteAccess, port } = await startGateway();
+    const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });
+
+    remoteAccess.notificationLogChanged();
+
+    expect(await phone.received('event: notification-log\ndata: {}\n\n')).toBe(
+      true,
+    );
+  });
+
   it('opens no stream for an unpaired device or a foreign page, and tells them nothing', async () => {
     const { remoteAccess, port } = await startGateway();
     remoteAccess.daemonStarting('starting');
@@ -549,12 +560,15 @@ describe('a paired device’s event stream against a real gateway', () => {
       cookie: 'geniro_remote=phone',
       origin: 'http://evil.example',
     });
+    remoteAccess.notificationLogChanged();
     await Promise.all([unpaired.closed, foreign.closed]);
 
     expect(unpaired.status).toBe(401);
     expect(foreign.status).toBe(403);
     expect(unpaired.text()).not.toContain('daemon-starting');
     expect(foreign.text()).not.toContain('daemon-starting');
+    expect(unpaired.text()).not.toContain('notification-log');
+    expect(foreign.text()).not.toContain('notification-log');
   });
 
   it('meets every Origin exactly as the gateway’s other own routes do', async () => {

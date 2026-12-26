@@ -227,6 +227,11 @@ export class RemoteAccess {
     this.events.daemonStarting(phase);
   }
 
+  /** Tell every paired device's event stream that the notification log moved. */
+  notificationLogChanged(): void {
+    this.events.notificationLogChanged();
+  }
+
   /** Force a new pairing code; answers the WHOLE state so the panel redraws from one reply. */
   regenerateCode(): RemoteAccessState {
     this.pairing.rotate();

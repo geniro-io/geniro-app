@@ -331,12 +331,12 @@ export function registerIpc(
   // always the file's current state, never a value captured at registration.
   const notifications = new NotificationService(readSettings);
   appNotificationLog.onChange(() => {
-    const log = notifications.readLog();
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
-        win.webContents.send(IPC.onNotificationLog, log);
+        win.webContents.send(IPC.onNotificationLog);
       }
     }
+    remoteAccess?.().notificationLogChanged();
   });
   const cliUpdates = createCliUpdateService({
     run: (kind) => {
@@ -1408,13 +1408,7 @@ export function registerIpc(
     () => openNotificationSettings((url) => shell.openExternal(url)),
   );
 
-  handle(
-    IPC.getNotificationLog,
-    denyRemotely(
-      'lists the notifications of the computer running geniro, which a paired device never posts',
-    ),
-    () => notifications.readLog(),
-  );
+  handle(IPC.getNotificationLog, ALLOW_REMOTELY, () => notifications.readLog());
 
   handle(
     IPC.setDockBadge,

@@ -268,7 +268,6 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'terminalKill',
   'notify',
   'testNotification',
-  'getNotificationLog',
   'setDockBadge',
   'completeOnboarding',
   'switchBranch',

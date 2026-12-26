@@ -3269,10 +3269,10 @@ export interface GeniroApi {
    * of its choosing.
    */
   openNotificationSettings(): Promise<void>;
-  /** What became of the last notifications, and what macOS answered. Desktop only. */
+  /** What became of the last notifications, and what macOS answered. */
   getNotificationLog(): Promise<NotificationLogState>;
-  /** The same, pushed on every change. */
-  onNotificationLog(listener: (log: NotificationLogState) => void): () => void;
+  /** That log moved, or may have while this page was cut off: read it again. */
+  onNotificationLog(listener: () => void): () => void;
   /** How many cards wait on the user, for the Dock icon; 0 clears it. Desktop only. */
   setDockBadge(count: number): Promise<void>;
   /**

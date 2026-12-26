@@ -77,7 +77,7 @@ The renderer decides when (`renderer/notifications/run-notifications.ts`); `main
 
 - The rules read display statuses, never the daemon's row, over `runs + offScopeRuns`, because "absent" reads as deleted. `notificationsEnabled` and `notificationEvents` are read at the moment of posting.
 - Every banner about a thread is one event of `NOTIFICATION_EVENTS`, never two (`notificationEventOf`): a finish that recorded something for the user, and `notify_user`, are a decision. Other notices follow `notificationsEnabled` alone.
-- What is not posted is still sent to main with its reason (`watched`), so the log can say it. The log is in memory only. Electron cannot read the macOS permission: never call it allowed before a post was answered.
+- What is not posted is still sent to main with its reason (`watched`), so the log can say it. The log is in memory only; its change announce is empty, and the Mac and a paired phone both read it again (a phone also when its event stream opens, and either once the daemon is back after a lost read). A phone never posts, tests or counts. Electron cannot read the macOS permission: never call it allowed before a post was answered.
 - The Dock count is the Inbox's total (`useDockBadge`), sent by the desktop window alone; main clears it when that window's page is gone.
 - A run seen for the first time never notifies. A cancelled turn is not announced; a failed one is. The open chat is withheld only while the window has focus and Chats is on screen.
 - A turn output of a still running monitor opened (`hostTurn`) is a `monitor` event, off by default.

@@ -9,7 +9,6 @@ import {
   type GeniroApi,
   IPC,
   type NotificationActivation,
-  type NotificationLogState,
   type SearchModelState,
   type SpeechModelState,
 } from '../shared/contracts';
@@ -493,9 +492,7 @@ const api: GeniroApi = {
       GeniroApi['getNotificationLog']
     >,
   onNotificationLog: (listener) => {
-    const handler = (_event: IpcRendererEvent, log: unknown): void => {
-      listener(log as NotificationLogState);
-    };
+    const handler = (): void => listener();
     ipcRenderer.on(IPC.onNotificationLog, handler);
     return () => ipcRenderer.removeListener(IPC.onNotificationLog, handler);
   },

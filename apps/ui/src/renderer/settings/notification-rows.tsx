@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   NOTIFICATION_EVENTS,
@@ -14,9 +14,10 @@ import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { StatusDot, type StatusTone } from '../components/status-dot';
 import { Button } from '../components/ui/button';
-import { Row, RowText } from '../components/ui/row';
+import { Row } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useWhenBack } from '../components/use-retried-read';
 import { describeDaemonError } from '../daemon-api';
 import { GENERAL_SETTINGS } from './catalog/general';
 import { settingRow } from './settings-catalog';
@@ -69,23 +70,35 @@ export interface NotificationLogReading {
   retry: () => void;
 }
 
-/** The notification log as main pushes it; nothing is read on a paired device. */
-export function useNotificationLog(remote: boolean): NotificationLogReading {
+/** The Mac's notification log, read again each time it moves. */
+export function useNotificationLog(): NotificationLogReading {
   const [log, setLog] = useState<NotificationLogState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const newest = useRef(0);
+  const unread = useRef(false);
   const read = useLatestCallback((): void => {
+    const asked = ++newest.current;
+    unread.current = true;
     setError(null);
-    window.geniro
-      .getNotificationLog()
-      .then(setLog, (err: unknown) => setError(describeDaemonError(err)));
+    window.geniro.getNotificationLog().then(
+      (next) => {
+        if (asked === newest.current) {
+          unread.current = false;
+          setLog(next);
+        }
+      },
+      (err: unknown) => {
+        if (asked === newest.current) {
+          setError(describeDaemonError(err));
+        }
+      },
+    );
   }, []);
   useEffect(() => {
-    if (remote) {
-      return;
-    }
     read();
-    return window.geniro.onNotificationLog(setLog);
-  }, [remote, read]);
+    return window.geniro.onNotificationLog(read);
+  }, [read]);
+  useWhenBack(() => unread.current, read);
   return { log, error, retry: read };
 }
 
@@ -252,6 +265,8 @@ const KIND_WORD: Record<NotificationRecord['kind'], string> = {
 export function recordReading(record: NotificationRecord): {
   tone: StatusTone;
   text: string;
+  /** macOS's own words. */
+  detail?: string;
 } {
   switch (record.outcome) {
     case 'shown':
@@ -261,12 +276,16 @@ export function recordReading(record: NotificationRecord): {
     case 'withdrawn':
       return { tone: 'unknown', text: 'Sent, then taken back' };
     case 'refused':
-      return {
-        tone: 'bad',
-        text: notAllowed(record.error)
-          ? 'Not sent: macOS does not allow Geniro to notify'
-          : `Refused by macOS: ${record.error ?? 'no reason given'}`,
-      };
+      return notAllowed(record.error)
+        ? {
+            tone: 'bad',
+            text: 'Not sent: macOS does not allow Geniro to notify',
+          }
+        : {
+            tone: 'bad',
+            text: 'Refused by macOS',
+            detail: record.error ?? 'No reason given.',
+          };
     case 'withheld':
       return { tone: 'unknown', text: `Not sent: ${withheldWords(record)}` };
   }
@@ -309,7 +328,7 @@ export function RecentNotifications({
         onRetry={retry}>
         {({ records }) =>
           records.length === 0 ? (
-            <p className="type-description text-hint">
+            <p className="type-description text-muted-foreground">
               None since Geniro started.
             </p>
           ) : (
@@ -339,21 +358,26 @@ function RecordRow({
 }: {
   record: NotificationRecord;
 }): React.JSX.Element {
-  const { tone, text } = recordReading(record);
+  const { tone, text, detail } = recordReading(record);
   return (
     <li
       data-slot="notification-record"
       data-outcome={record.outcome}
       className="flex min-w-0 flex-col gap-[2px]">
-      <Row gap={2}>
-        <RowText className="flex-1 text-[13px]" title={record.title}>
+      <Row gap={2} stackOnPhone className="items-baseline max-sm:gap-y-[2px]">
+        <span className="min-w-0 flex-1 text-[13px] break-words">
           {record.title}
-        </RowText>
-        <span className="shrink-0 text-[12px] text-hint tabular-nums">
+        </span>
+        <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
           {KIND_WORD[record.kind]} · {formatDayAndClock(record.at)}
         </span>
       </Row>
       <StatusDot tone={tone} word={text} />
+      {detail === undefined ? null : (
+        <span className="text-[12px] break-words text-muted-foreground">
+          {detail}
+        </span>
+      )}
     </li>
   );
 }

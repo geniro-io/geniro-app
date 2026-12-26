@@ -68,8 +68,7 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   recentNotifications: {
     label: 'Recent notifications',
     description: 'The last 20 since Geniro started: sent or not, and why.',
-    hint: 'Every notification Geniro had to post, newest first. Sent means macOS took it; a Focus or the banner style in macOS settings can still keep it off the screen. Not sent names the switch, or that you were looking at the thread.',
-    desktopOnly: true,
+    hint: 'Every notification Geniro had to post, newest first. Sent means macOS took it; a Focus or the banner style in macOS settings can still keep it off the screen. Not sent names the switch, or that you were looking at the thread. The Mac posts every one of them; a paired phone shows this same list.',
   },
   resourceAlerts: {
     label: 'Warn about memory and disk use',

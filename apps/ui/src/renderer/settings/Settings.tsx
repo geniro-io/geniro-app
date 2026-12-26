@@ -639,7 +639,7 @@ export function Settings({
   // port's real state, not the stored `null`.
   const inspectEnabled = resolveDaemonInspect(storedInspect, isPackaged);
   const remote = isRemoteRuntime();
-  const notificationLog = useNotificationLog(remote);
+  const notificationLog = useNotificationLog();
   // The app's shared capabilities answer, read once for this whole screen; the
   // per-CLI config-directory slice goes through the pure selector below rather
   // than a hook of its own.
@@ -2189,9 +2189,7 @@ export function Settings({
                           />
                         </SettingsPanelRow>
                       )}
-                      {remote ? null : (
-                        <RecentNotifications reading={notificationLog} />
-                      )}
+                      <RecentNotifications reading={notificationLog} />
                     </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup title="Notify me about">

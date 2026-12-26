@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   DEFAULT_SETTINGS,
@@ -275,13 +283,18 @@ async function show(
   await flush();
 }
 
-/** ⌘D in the field, two seconds of speech, and silence up to the tenth second. */
+/** ⌘D at the end of the field's text, and then {@link hearSpeech}. */
 async function speakInto(dictated: DictatedField): Promise<void> {
   const { length } = dictated.before;
   field(dictated).focus();
   field(dictated).setSelectionRange(length, length);
   await key(field(dictated), { key: 'd', code: 'KeyD', metaKey: true });
   await key(field(dictated), { key: 'd', code: 'KeyD' }, 'keyup');
+  await hearSpeech();
+}
+
+/** Two seconds of speech, and silence up to the tenth second. */
+async function hearSpeech(): Promise<void> {
   const heard = async (seconds: number, answer: unknown): Promise<void> => {
     fakes.seconds = seconds;
     fakes.hear.mockResolvedValueOnce(answer);
@@ -385,4 +398,88 @@ it('Escape from another control of the dialog cancels the dictation and leaves t
   expect(dictation.state.get().active).toBeNull();
   expect(field(dictated).value).toBe('');
   expect(saved).not.toHaveBeenCalled();
+});
+
+describe('a queued message, which opens with its text selected', () => {
+  const dictated = FIELDS['a queued message being edited']!;
+  const speakOverSelection = async (): Promise<void> => {
+    await key(field(dictated), { key: 'd', code: 'KeyD', metaKey: true });
+    await key(field(dictated), { key: 'd', code: 'KeyD' }, 'keyup');
+    await hearSpeech();
+    await key(field(dictated), ENTER);
+  };
+
+  it('keeps its text: the words go after it', async () => {
+    await show(dictated);
+    expect(field(dictated).selectionEnd).toBe(dictated.before.length);
+    await key(field(dictated), { key: 'Meta', code: 'MetaLeft' });
+    await speakOverSelection();
+    expect(field(dictated).value).toBe(spokenAfter(dictated.before));
+  });
+
+  it.each<[how: string, select: () => Promise<void>]>([
+    [
+      '⌘A',
+      () => key(field(dictated), { key: 'a', code: 'KeyA', metaKey: true }),
+    ],
+    [
+      'the mouse',
+      async () => {
+        act(() => {
+          field(dictated).dispatchEvent(
+            new MouseEvent('pointerdown', { bubbles: true, button: 0 }),
+          );
+        });
+        await flush();
+      },
+    ],
+  ])(
+    'gives it up to the words once the user selected it with %s',
+    async (_how, select) => {
+      await show(dictated);
+      await select();
+      field(dictated).select();
+      await speakOverSelection();
+      expect(field(dictated).value).toBe(SPOKEN);
+    },
+  );
+});
+
+describe('an answer', () => {
+  const dictated = FIELDS['the answer to an agent’s question']!;
+  /** jsdom lays nothing out: the field is as tall as this many lines of text. */
+  const linesTall = (lines: number): void => {
+    vi.spyOn(
+      HTMLTextAreaElement.prototype,
+      'clientHeight',
+      'get',
+    ).mockReturnValue(12 + 20 * lines);
+  };
+  beforeEach(() => {
+    const style = document.createElement('style');
+    style.textContent = 'textarea { line-height: 20px; padding: 6px 0; }';
+    document.head.append(style);
+    onTestFinished(() => style.remove());
+  });
+  const recordsOn = (): string | null =>
+    document
+      .querySelector('[data-slot="dictated-field"]')!
+      .getAttribute('data-look');
+
+  it('is recorded in its own line while it fits one, and under the text once it does not', async () => {
+    linesTall(1);
+    await show(dictated);
+    await speakInto(dictated);
+    expect(recordsOn()).toBe('line');
+    await key(field(dictated), ESCAPE);
+
+    linesTall(2);
+    await speakInto(dictated);
+    expect(recordsOn()).toBe('row');
+    linesTall(1);
+    await hearSpeech();
+    expect(recordsOn()).toBe('row');
+    await key(field(dictated), ESCAPE);
+    expect(recordsOn()).toBe('line');
+  });
 });

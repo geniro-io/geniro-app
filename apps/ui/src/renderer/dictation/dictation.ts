@@ -44,6 +44,8 @@ export interface DictationPlace {
   /** Changes the draft while its field is not on screen; false when the draft is gone. */
   rewrite: (change: (text: string) => string) => boolean;
   names?: ReadNamesAround | null;
+  /** The selection is the field's own, made as it opened: the words go after the text, not over it. */
+  appends?: () => boolean;
 }
 
 export interface DictationField {
@@ -341,6 +343,10 @@ export class Dictation {
       sends: false,
     };
     this.run = run;
+    const opened = this.shownAt(place)?.field() ?? null;
+    if (opened !== null && place.appends?.() === true) {
+      opened.setSelectionRange(opened.value.length, opened.value.length);
+    }
     this.meter.set(SILENT);
     this.show(run, 'asking', null);
     try {

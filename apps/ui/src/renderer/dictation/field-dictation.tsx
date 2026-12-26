@@ -3,8 +3,10 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 
 import { useLiveValueFact } from '../components/live-value';
@@ -67,6 +69,7 @@ export function useFieldDictation({
   rewrite,
   open = true,
   isKept = () => false,
+  appends = () => false,
   kind = FIELD_KINDS.text,
 }: {
   /** Names the draft in this window. */
@@ -79,6 +82,8 @@ export function useFieldDictation({
   open?: boolean;
   /** Whether a draft whose field has gone can still be written into. */
   isKept?: () => boolean;
+  /** Whether the text is selected only because the field opened so: the words go after it. */
+  appends?: () => boolean;
   kind?: DictatedFieldKind;
 }): ComposerDictationView | null {
   const shown = useRef<string | null>(null);
@@ -98,6 +103,7 @@ export function useFieldDictation({
     },
     [],
   );
+  const appendsNow = useLatestCallback(() => appends(), []);
   const place = useMemo(
     () =>
       id === null || !open
@@ -105,8 +111,9 @@ export function useFieldDictation({
         : {
             key: id,
             rewrite: (change: (text: string) => string) => changeIn(id, change),
+            appends: appendsNow,
           },
-    [id, open, changeIn],
+    [id, open, changeIn, appendsNow],
   );
   return useComposerDictation(place, root, empty, kind);
 }
@@ -170,11 +177,14 @@ export function DictatedActions({
 export type DictatedLook =
   /** In a row of its own inside the field's box, under the text. */
   | 'row'
-  /** At the end of the text's last line: for a field one line tall. */
+  /** At the end of the text's last line: for a field one line tall. A recording that would wrap the text goes under it. */
   | 'line';
 
 const BOX_CLASS =
   'bg-card shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[inset_0_0_0_1.5px_var(--muted-foreground)] has-[textarea[aria-invalid=true]]:shadow-[inset_0_0_0_1.5px_var(--destructive)]';
+
+/** What the microphone at the end of a line takes of its width. */
+const PRESS_WIDTH_CLASS = 'mr-[32px]';
 
 const LOOK_CLASS: Record<DictatedLook, string> = {
   row: 'flex flex-col rounded-lg',
@@ -194,6 +204,34 @@ export interface FieldDictation {
   look?: DictatedLook;
   kind?: DictatedFieldKind;
   isKept?: () => boolean;
+}
+
+/** Whether the text, or the placeholder standing in for it, takes more than one line. */
+function wraps(field: HTMLTextAreaElement): boolean {
+  const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(field);
+  const text =
+    field.clientHeight -
+    Number.parseFloat(paddingTop) -
+    Number.parseFloat(paddingBottom);
+  return text >= 2 * Number.parseFloat(lineHeight);
+}
+
+/** Whether a recording has gone under the text. It stays there to its end: words still being corrected would move it back and forth. */
+function useRecordsBelow(
+  root: RefObject<HTMLElement | null>,
+  isRecording: boolean,
+  value: string,
+): boolean {
+  const [below, setBelow] = useState(false);
+  useLayoutEffect(() => {
+    const field = root.current?.querySelector('textarea') ?? null;
+    if (!isRecording) {
+      setBelow(false);
+    } else if (field !== null && wraps(field)) {
+      setBelow(true);
+    }
+  }, [root, isRecording, value]);
+  return isRecording && below;
 }
 
 /**
@@ -226,10 +264,16 @@ export function DictatedField({
     isKept,
     kind,
   });
+  const below = useRecordsBelow(
+    root,
+    look === 'line' && view !== null && view.phase !== null,
+    value,
+  );
   if (view === null) {
     return <>{children(false)}</>;
   }
   const { phase } = view;
+  const drawn = below ? 'row' : look;
   const press =
     phase === null ? (
       <DictationButton view={view} disabled={disabled} atInsert />
@@ -244,10 +288,13 @@ export function DictatedField({
       <FieldDictationNotice view={view} />
       <div
         data-slot="dictated-field"
-        className={cn(BOX_CLASS, LOOK_CLASS[look], boxClassName)}>
-        <div className="min-w-0 flex-1">{children(true)}</div>
+        data-look={drawn}
+        className={cn(BOX_CLASS, LOOK_CLASS[drawn], boxClassName)}>
+        <div className={cn('min-w-0 flex-1', below && PRESS_WIDTH_CLASS)}>
+          {children(true)}
+        </div>
         <DictationAnnouncer view={view} />
-        <span className={CONTROLS_CLASS[look]}>
+        <span className={CONTROLS_CLASS[drawn]}>
           {phase === null ? null : <DictationRow phase={phase} />}
           {press}
         </span>

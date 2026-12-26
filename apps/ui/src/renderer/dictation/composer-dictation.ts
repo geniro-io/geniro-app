@@ -95,6 +95,7 @@ export function useComposerDictation(
     place !== undefined && !isRemoteRuntime() && settings.mode !== 'off';
   const key = place?.key ?? null;
   const rewrite = place?.rewrite;
+  const appends = place?.appends;
   const thread = place?.thread === true;
   const phase = useLiveValueFact(dictation.state, ({ active }) =>
     key !== null && active?.key === key ? active.phase : null,
@@ -129,7 +130,7 @@ export function useComposerDictation(
       return;
     }
     return dictation.register({
-      place: { key, rewrite, names },
+      place: { key, rewrite, names, appends },
       root: () => root.current,
       field: () => fieldIn(root.current, kind),
       thread,
@@ -137,7 +138,7 @@ export function useComposerDictation(
         ? { send: () => pressEnterIn(fieldIn(root.current, kind)) }
         : {}),
     });
-  }, [available, key, rewrite, names, thread, root, kind]);
+  }, [available, key, rewrite, names, appends, thread, root, kind]);
 
   // The pressed control leaves with its row and would drop focus to the page.
   const drawn = useRef({ key, phase });
@@ -247,7 +248,7 @@ export function useComposerDictation(
     return null;
   }
   return {
-    place: { key, rewrite, names },
+    place: { key, rewrite, names, appends },
     phase,
     elsewhere,
     notice,

@@ -183,11 +183,14 @@ export function QueuedStrip({
   const [explainedId, setExplainedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+  /** The whole text is selected because the editor opened so, not by the user. */
+  const openingSelection = useRef(false);
   const voice = useFieldDictation({
     id: editingId === null ? null : `queue:${editingId}`,
     root: editorRef,
     empty: useLiveValueFact(draft, (text) => text === ''),
     rewrite: draft.set,
+    appends: () => openingSelection.current,
     kind: FIELD_KINDS.edit,
   });
   // The daemon's reason is about the MID-TURN channel, so it can only block a
@@ -211,6 +214,7 @@ export function QueuedStrip({
     if (editingId !== null) {
       inputRef.current?.focus();
       inputRef.current?.select();
+      openingSelection.current = true;
     }
   }, [editingId]);
 
@@ -396,7 +400,26 @@ export function QueuedStrip({
                     // the one thing a fixed block cannot know is how long THIS
                     // message is.
                     className="max-h-48 min-h-24 resize-y text-sm leading-relaxed"
+                    onPointerDown={({ button }) => {
+                      if (button === 0) {
+                        openingSelection.current = false;
+                      }
+                    }}
+                    onSelect={({ currentTarget: field }) => {
+                      if (
+                        field.selectionStart > 0 ||
+                        field.selectionEnd < field.value.length
+                      ) {
+                        openingSelection.current = false;
+                      }
+                    }}
                     onKeyDown={(event) => {
+                      if (
+                        event.key.toLowerCase() === 'a' &&
+                        (event.metaKey || event.ctrlKey)
+                      ) {
+                        openingSelection.current = false;
+                      }
                       // One keystroke commits, so an Enter confirming an IME
                       // composition must not fire on a half-composed word.
                       if (event.nativeEvent.isComposing) {

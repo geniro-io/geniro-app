@@ -56,7 +56,7 @@ export const VOICE_SETTINGS = defineSettings('voice', {
   otherDictation: {
     label: 'Other dictation',
     description:
-      'macOS Dictation and other dictation apps work in this field too. Stop them with the same key you started with: Esc also stops the agent.',
+      'macOS Dictation and other dictation apps work in these fields too. Stop them with the same key you started with: Esc also stops the agent.',
     hint: 'macOS Dictation is turned on in System Settings → Keyboard.',
     desktopOnly: true,
   },

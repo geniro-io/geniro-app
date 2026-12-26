@@ -807,6 +807,14 @@ export interface BoardVocabulary {
     instructionsFor: string[];
   }[];
   teams: { slug: string; name: string; description: string | null }[];
+  savedAgents: {
+    /** The handle a card's `agentId` takes. */
+    id: string;
+    name: string;
+    role: string;
+    /** The project it belongs to, or null for every project. */
+    project: string | null;
+  }[];
   agents: {
     agentKind: AgentKind;
     name: string;

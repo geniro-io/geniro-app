@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { member } from '../__tests__/team-builders';
 import type { TeamMember } from '../teams.types';
-import { calleeSummary } from './callee-text';
+import { calleeSummary, joinedCalleesLine } from './callee-text';
 
 function agent(patch: Partial<TeamMember> = {}): TeamMember {
   return member('reviewer', patch);
@@ -74,5 +74,20 @@ describe('calleeSummary', () => {
       10,
     );
     expect(summary).toBe('Reviewer (agent id: reviewer) — Reviews co…');
+  });
+});
+
+describe('joinedCalleesLine', () => {
+  it('says nothing while nobody joined', () => {
+    expect(joinedCalleesLine([])).toBeNull();
+  });
+
+  it('names who joined by the handle call_agent takes, and never their instructions', () => {
+    const line = joinedCalleesLine([
+      agent({ name: 'Rosa', role: 'Writes copy.', instructions: 'Secret.' }),
+    ]);
+
+    expect(line).toContain('Rosa (agent id: reviewer) — Writes copy.');
+    expect(line).not.toContain('Secret.');
   });
 });

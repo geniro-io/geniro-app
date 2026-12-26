@@ -80,6 +80,7 @@ export const THEME_IDS = ['system', 'light', 'dark'] as const;
 
 export const MAX_RUN_CONFIGS = 50;
 export const MAX_RUN_CONFIG_NAME = 80;
+export const MAX_RUN_CONFIG_PROMPT = 4000;
 export const MAX_FAST_ACTIONS = 50;
 export const MAX_FAST_ACTION_NAME = 80;
 export const MAX_FAST_ACTION_TEXT = 4000;
@@ -112,7 +113,8 @@ const runTarget = z.union([
   z
     .string()
     .max(128)
-    .regex(/^team:.+/),
+    .regex(/^(team|agent):.+/),
+  z.literal('project'),
 ]);
 const modelParameters = z.record(
   z.string().min(1).max(64),
@@ -132,6 +134,7 @@ export const RunConfigSchema = z.strictObject({
   approval: z.string().min(1).max(32).nullable(),
   configDir: absolutePath.nullable(),
   projectId: z.string().min(1).max(64).nullable().optional(),
+  prompt: z.string().min(1).max(MAX_RUN_CONFIG_PROMPT).optional(),
 });
 
 export const FastActionSchema = z.strictObject({
@@ -281,7 +284,13 @@ const runConfigInput = z.strictObject({
   name: z.string().min(1).max(MAX_RUN_CONFIG_NAME),
   cwd: z.string().min(1).max(1024),
   branch: z.string().min(1).max(255).nullable().optional(),
-  target: z.string().min(1).max(128),
+  target: z
+    .string()
+    .min(1)
+    .max(128)
+    .describe(
+      "Who runs: a CLI's kind, `team:<slug>`, `agent:<handle>` for a saved agent, or `project` for whoever works in its project by default.",
+    ),
   model: z.string().min(1).max(64).nullable().optional(),
   effort: z.string().min(1).max(64).nullable().optional(),
   contextWindow: z.string().min(1).max(64).nullable().optional(),
@@ -289,6 +298,13 @@ const runConfigInput = z.strictObject({
   approval: z.string().min(1).max(32).nullable().optional(),
   configDir: z.string().min(1).max(1024).nullable().optional(),
   projectId: z.string().min(1).max(64).nullable().optional(),
+  prompt: z
+    .string()
+    .max(MAX_RUN_CONFIG_PROMPT)
+    .optional()
+    .describe(
+      'The message put in the box when it is picked, never sent by itself; empty for none.',
+    ),
 });
 
 const fastActionInput = z.strictObject({

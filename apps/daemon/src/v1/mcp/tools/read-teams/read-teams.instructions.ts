@@ -18,6 +18,7 @@ export function readTeamsInstructions(): string {
     '`overlays` with `slug` reads what every team based on that one changes, each under its slug and project; ' +
     '`projects` with `slug` reads every project that runs it by default with its instruction blocks and ' +
     `revision — what a \`project\` change on ${HOST_PROPOSE_TEAM_TOOL} starts from. ` +
+    "A team's members are saved agents: each reads here as it works in this team, its own differences laid over the agent. " +
     `Use it when the user talks about their teams, and before ${HOST_PROPOSE_TEAM_TOOL}: to see what ` +
     'already exists, to avoid proposing a duplicate, and to start a change from the team as it stands ' +
     'rather than from memory — the outline, then the parts the change touches and a search for the words ' +

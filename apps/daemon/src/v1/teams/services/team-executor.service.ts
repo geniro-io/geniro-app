@@ -475,6 +475,7 @@ import {
   RESTART_TRANSCRIPT_LEAD,
 } from '../utils/agent-pool';
 import { CALLEE_TURN_SILENCE_MS, openToolLabel } from '../utils/call-activity';
+import { joinedCalleesLine } from '../utils/callee-text';
 import { probeCallEndpoint } from '../utils/call-endpoint-self-check';
 import { callFolderPath, callTurnFolder } from '../utils/call-folder';
 import {
@@ -7236,6 +7237,18 @@ export class TeamExecutorService
           );
     };
 
+    // Told in every message instead: who joined a saved team while it ran.
+    const joinedLineOf = (memberId: string): string | null => {
+      const scope = this.scopeOf(runId, run.lead);
+      return scope.kind === 'chat'
+        ? null
+        : joinedCalleesLine(
+            (calleesOf.get(memberId) ?? []).filter((callee) =>
+              scope.joined.has(callee.id),
+            ),
+          );
+    };
+
     const settled = new Map<string, NodeOutcome>();
     const runningHandles = new Map<string, AgentTurnHandle>();
     // Callee sub-turns: cancel fans to these, but they never enter `settled`,
@@ -8990,6 +9003,7 @@ export class TeamExecutorService
         : null;
       const stageLine =
         plainTurn && stageMap !== null ? await this.stageNoticeOf(runId) : null;
+      const joinedLine = plainTurn ? joinedLineOf(node.id) : null;
       // A call's opening notes carry the sheet themselves.
       const notesSheet =
         plainTurn && !callContext?.opening
@@ -9706,6 +9720,7 @@ export class TeamExecutorService
               ? null
               : threadMessagesPrompt(threadMessages),
             pullRequestPrompt,
+            joinedLine,
             stageLine,
           ]
             .filter((part): part is string => part !== null)

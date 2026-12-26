@@ -323,6 +323,11 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     label: string,
     em: EntityManager,
   ): Promise<void> {
+    if (task.type === 'epic') {
+      throw new TaskLinkRefusal(
+        `${label} is an epic: no thread works it as a task. Attach the thread to one of its tasks.`,
+      );
+    }
     if (run.projectId !== task.projectId) {
       throw new TaskLinkRefusal(
         `${label} belongs to project ${project.name}, and this thread does not — a card is attached only to a thread of its own project.`,

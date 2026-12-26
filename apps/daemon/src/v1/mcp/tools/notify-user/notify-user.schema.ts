@@ -1,5 +1,5 @@
 import {
-  AskActionSchema,
+  AgentAskActionSchema,
   MAX_NOTIFY_MESSAGE_LENGTH,
 } from '../../../agents/chat.types';
 
@@ -14,7 +14,7 @@ export function notifyUserSchema(): Record<string, unknown> {
       },
       action: {
         type: 'string',
-        enum: [...AskActionSchema.options],
+        enum: [...AgentAskActionSchema.options],
         description:
           'What the message asks for: "check", to look at it or try it; "merge", to merge the pull request. Leave it out for a plain decision.',
       },

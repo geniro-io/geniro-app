@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { LabelInstruction } from '../entity/label-instruction.entity';
+import type { InstructionKind, TaskType } from '../tasks.types';
 
 @Injectable()
 export class LabelInstructionDao extends BaseDao<LabelInstruction> {
@@ -28,10 +29,11 @@ export class LabelInstructionDao extends BaseDao<LabelInstruction> {
   /** Exact scope match — the duplicate check, which cares about ONE row's scope. */
   async findByScopeAndLabel(
     projectId: string | null,
+    kind: InstructionKind,
     label: string,
     txEm?: EntityManager,
   ): Promise<LabelInstruction | null> {
-    return this.getOne({ projectId, label }, {}, txEm);
+    return this.getOne({ projectId, kind, label }, {}, txEm);
   }
 
   /**
@@ -43,16 +45,21 @@ export class LabelInstructionDao extends BaseDao<LabelInstruction> {
    */
   async matching(
     projectId: string,
+    type: TaskType,
     labels: readonly string[],
     txEm?: EntityManager,
   ): Promise<LabelInstruction[]> {
-    if (labels.length === 0) {
-      return [];
-    }
     return this.getAll(
       {
-        label: { $in: [...labels] },
-        $or: [{ projectId: null }, { projectId }],
+        $and: [
+          {
+            $or: [
+              { kind: 'type', label: type },
+              { kind: 'label', label: { $in: [...labels] } },
+            ],
+          },
+          { $or: [{ projectId: null }, { projectId }] },
+        ],
       },
       {},
       txEm,

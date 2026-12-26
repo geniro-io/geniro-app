@@ -180,6 +180,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       in_review: 0,
       done: 1,
       failed: 0,
+      canceled: 0,
     });
   });
 

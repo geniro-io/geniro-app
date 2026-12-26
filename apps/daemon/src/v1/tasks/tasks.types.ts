@@ -34,11 +34,46 @@ export const TASK_STATUSES = [
   'in_review',
   'done',
   'failed',
+  'canceled',
 ] as const;
 export const TaskStatusSchema = z
   .enum(TASK_STATUSES)
   .meta({ id: 'TaskStatus' });
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+
+/** The columns whose cards are closed: they hold nobody back and are worked no more. */
+export function isClosedStatus(status: string): boolean {
+  return status === 'done' || status === 'canceled';
+}
+
+/**
+ * What a card is. `epic` is a goal made of other cards: no agent works it as a
+ * task, and only its plan and its final check are runs of their own.
+ */
+export const TASK_TYPES = [
+  'feature',
+  'improvement',
+  'bug',
+  'task',
+  'research',
+  'epic',
+] as const;
+export const TaskTypeSchema = z.enum(TASK_TYPES).meta({ id: 'TaskType' });
+export type TaskType = z.infer<typeof TaskTypeSchema>;
+
+/** The note a finished task of an epic leaves for the tasks after it. */
+export const TASK_HANDOFF_FIELD_MAX = 2_000;
+const handoffField = z.string().trim().max(TASK_HANDOFF_FIELD_MAX);
+export const TaskHandoffSchema = z
+  .object({
+    changed: handoffField.min(1).describe('What this task changed'),
+    follow: handoffField.describe('What the next tasks must follow'),
+    leftPlan: handoffField.describe(
+      'Where the work left the plan; empty when it did not',
+    ),
+  })
+  .meta({ id: 'TaskHandoff' });
+export type TaskHandoff = z.infer<typeof TaskHandoffSchema>;
 
 /**
  * Where a task came from.
@@ -176,11 +211,13 @@ export const TASK_RUN_CONFIG_FIELDS = [
 ] as const;
 
 /**
- * The columns the autopilot can take cards from: every one but `done`, whose
- * cards are closed work. A project saved with `done` keeps it and starts nothing.
+ * The columns the autopilot can take cards from: every one but `done` and
+ * `canceled`, whose cards are closed work. A project saved with `done` keeps it
+ * and starts nothing.
  */
 export const AutopilotIntakeStatusSchema = TaskStatusSchema.exclude([
   'done',
+  'canceled',
 ]).meta({ id: 'AutopilotIntakeStatus' });
 
 /** Why the autopilot could not start a card: its worktree could not be made, the checkout it works in holds uncommitted changes, or the daemon refused the start. */
@@ -265,8 +302,14 @@ export const BOARD_LIST_TASKS_MAX_LIMIT = 200;
 /** How long one agent report may be — the description's own ceiling. */
 export const TASK_REPORT_MAX = TASK_DESCRIPTION_MAX;
 
+/** What an instruction is attached to: a label any card may carry, or a task type. */
+export const InstructionKindSchema = z
+  .enum(['label', 'type'])
+  .meta({ id: 'InstructionKind' });
+export type InstructionKind = z.infer<typeof InstructionKindSchema>;
+
 /**
- * Instructions attached to one task LABEL, on the wire.
+ * Instructions attached to one task LABEL or TYPE, on the wire.
  *
  * No `.meta({ id })` on this ROOT, on `TaskWireSchema`'s own rule: it backs an
  * array response DTO (`GET /v1/label-instructions`), and an id here would
@@ -282,6 +325,9 @@ export const LabelInstructionWireSchema = z.object({
     .describe(
       'The project this instruction is scoped to; null means every project',
     ),
+  kind: InstructionKindSchema.describe(
+    'Whether `label` names a label or a task type',
+  ),
   label: z.string(),
   instructions: z.string(),
   createdAt: z.iso.datetime(),
@@ -335,9 +381,89 @@ export const TaskBlockerSchema = z
   .meta({ id: 'TaskBlocker' });
 export type TaskBlocker = z.infer<typeof TaskBlockerSchema>;
 
+/** The epic a card belongs to, as the card's own wire names it. */
+export const TaskParentSchema = z
+  .object({
+    id: z.string(),
+    number: z.number().int().nullable(),
+    title: z.string(),
+  })
+  .meta({ id: 'TaskParent' });
+export type TaskParent = z.infer<typeof TaskParentSchema>;
+
+export const EPIC_PHASES = [
+  'draft',
+  'planning',
+  'plan_ready',
+  'working',
+  'check_waiting',
+  'checking',
+  'checked',
+  'done',
+  'canceled',
+] as const;
+export const EpicPhaseSchema = z.enum(EPIC_PHASES).meta({ id: 'EpicPhase' });
+export type EpicPhase = z.infer<typeof EpicPhaseSchema>;
+
+/** What an epic waits on its user for. */
+export const EpicNeedSchema = z
+  .enum(['approve', 'check'])
+  .meta({ id: 'EpicNeed' });
+export type EpicNeed = z.infer<typeof EpicNeedSchema>;
+
+export const EpicSummarySchema = z
+  .object({
+    phase: EpicPhaseSchema,
+    needs: EpicNeedSchema.nullable().describe(
+      'What the epic waits on the user for: a plan or a change of it to approve, or the finished whole to look at; null for nothing',
+    ),
+    done: z.number().int().describe('Its tasks that are done'),
+    total: z.number().int().describe('Its tasks that were not canceled'),
+    proposal: z
+      .object({
+        revision: z.number().int(),
+        tasks: z.number().int().describe('The tasks it would create'),
+        change: z
+          .boolean()
+          .describe('Whether a plan was approved before this one'),
+      })
+      .nullable()
+      .describe('The plan or change an agent proposed and nobody answered'),
+    unmet: z
+      .number()
+      .int()
+      .nullable()
+      .describe(
+        'How many conditions the last whole-epic check did not find met; null before one finished',
+      ),
+    runId: z
+      .string()
+      .nullable()
+      .describe('The thread planning or checking the epic, the newest one'),
+  })
+  .meta({ id: 'EpicSummary' });
+export type EpicSummary = z.infer<typeof EpicSummarySchema>;
+
 export const TaskWireSchema = z.object({
   id: z.string(),
   projectId: z.string(),
+  type: TaskTypeSchema,
+  parent: TaskParentSchema.nullable().describe(
+    'The epic this card belongs to; null for a card of no epic',
+  ),
+  step: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "Which step of its epic's plan the card is on, counted from what it waits for; null for a card of no epic",
+    ),
+  handoff: TaskHandoffSchema.nullable().describe(
+    'The note the finished task leaves for the later tasks of its epic',
+  ),
+  epic: EpicSummarySchema.nullable().describe(
+    'Where the epic stands; null for a card that is no epic',
+  ),
   title: z.string(),
   number: z
     .number()
@@ -353,7 +479,7 @@ export const TaskWireSchema = z.object({
   blockedBy: z
     .array(TaskBlockerSchema)
     .describe(
-      'The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done — a Run press still does',
+      'The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done or canceled — a Run press still does',
     ),
   source: TaskSourceSchema,
   sourceRef: z
@@ -630,6 +756,8 @@ export interface ProjectRunStart extends Pick<
   | 'startDirty'
 > {
   projectId: string;
+  /** The epic whose worktree main cut for this run; absent works in the project's folder. */
+  worktreeOf?: string;
   title: string;
   prompt: string;
   /** The agent or team the request named and its settings, read before the project's. */
@@ -646,6 +774,39 @@ export interface ProjectRunStart extends Pick<
     firstRow: string;
   };
 }
+
+/** What main hands over with a press on an epic's Plan it or Check the whole. */
+export interface StartEpicRun extends Pick<
+  StartTaskRun,
+  | 'customInstructions'
+  | 'replyLanguage'
+  | 'agentOptions'
+  | 'startSha'
+  | 'startDirty'
+> {
+  kind: 'plan' | 'check';
+  /** Only a check is ever started by the autopilot. */
+  startedBy?: 'user' | 'autopilot';
+}
+
+/** What a saved view of a board keeps. */
+export const TaskViewFilterSchema = z
+  .object({
+    types: z.array(TaskTypeSchema).max(TASK_TYPES.length),
+    labels: z.array(z.string().min(1).max(TASK_LABEL_MAX)).max(TASK_LABELS_MAX),
+    waiting: z.boolean().describe('Only what waits for the user'),
+  })
+  .meta({ id: 'TaskViewFilter' });
+export type TaskViewFilter = z.infer<typeof TaskViewFilterSchema>;
+export const TASK_VIEW_NAME_MAX = 40;
+export const TASK_VIEWS_MAX = 30;
+export const TaskViewWireSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  name: z.string(),
+  filter: TaskViewFilterSchema,
+});
+export type TaskViewWire = z.infer<typeof TaskViewWireSchema>;
 
 export interface StartTaskRun {
   branch?: string;

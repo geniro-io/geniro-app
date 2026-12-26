@@ -22,7 +22,11 @@ import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../../v1/projects/projects.types
 import { Run } from '../../v1/runs/entity/run.entity';
 import { AgentKind } from '../../v1/runs/runs.types';
 import { Task } from '../../v1/tasks/entity/task.entity';
-import type { TaskPriority, TaskStatus } from '../../v1/tasks/tasks.types';
+import type {
+  TaskPriority,
+  TaskStatus,
+  TaskType,
+} from '../../v1/tasks/tasks.types';
 import {
   fixtureId,
   reply,
@@ -35,6 +39,9 @@ import {
 /** One card: its run is `stand-board-<key>` and the card itself `stand-board-card-<key>`. */
 export interface BoardCard {
   key: string;
+  /** The key of the epic it belongs to. */
+  epic?: string;
+  type?: TaskType;
   number: number;
   title: string;
   status: TaskStatus;
@@ -169,6 +176,11 @@ export function writeBoardCard(
   const task = em.create(Task, {
     id: fixtureId(`stand-board-card-${card.key}`),
     projectId: project.id,
+    type: card.type ?? 'task',
+    parentId:
+      card.epic === undefined
+        ? null
+        : fixtureId(`stand-board-card-${card.epic}`),
     title: card.title,
     number: card.number,
     description: card.description ?? null,

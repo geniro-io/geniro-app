@@ -1,12 +1,21 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
-import { ConflictException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { LabelInstruction } from '../entity/label-instruction.entity';
 import type { Task } from '../entity/task.entity';
-import type { LabelInstructionWire } from '../tasks.types';
+import {
+  type InstructionKind,
+  type LabelInstructionWire,
+  TaskTypeSchema,
+} from '../tasks.types';
+import type { TaskInstructionParts } from '../utils/label-instructions-prompt';
 import { parseLabels } from '../utils/task-labels';
 
 /**
@@ -17,6 +26,9 @@ import { parseLabels } from '../utils/task-labels';
  */
 @Injectable()
 export class LabelInstructionsService {
+  private epicBrief: (task: Task) => Promise<string | null> = () =>
+    Promise.resolve(null);
+
   constructor(
     private readonly em: EntityManager,
     private readonly dao: LabelInstructionDao,
@@ -48,6 +60,7 @@ export class LabelInstructionsService {
   /** The checks {@link create} and {@link update} make, asked before a card is raised. */
   async assertSavable(input: {
     id: string | null;
+    kind: InstructionKind;
     label: string;
     projectId: string | null;
   }): Promise<void> {
@@ -58,10 +71,17 @@ export class LabelInstructionsService {
     if (input.projectId !== null) {
       await this.requireProject(input.projectId, em);
     }
-    await this.refuseDuplicate(input.projectId, input.label, input.id, em);
+    await this.refuseDuplicate(
+      input.projectId,
+      input.kind,
+      input.label,
+      input.id,
+      em,
+    );
   }
 
   async create(input: {
+    kind?: InstructionKind;
     label: string;
     projectId?: string | null;
     instructions: string;
@@ -71,9 +91,10 @@ export class LabelInstructionsService {
     if (projectId !== null) {
       await this.requireProject(projectId, em);
     }
-    await this.refuseDuplicate(projectId, input.label, null, em);
+    const kind = input.kind ?? 'label';
+    await this.refuseDuplicate(projectId, kind, input.label, null, em);
     const created = await this.dao.create(
-      { projectId, label: input.label, instructions: input.instructions },
+      { projectId, kind, label: input.label, instructions: input.instructions },
       em,
     );
     return toWire(created);
@@ -96,11 +117,17 @@ export class LabelInstructionsService {
     const nextProjectId =
       patch.projectId === undefined ? row.projectId : patch.projectId;
     const nextLabel = patch.label ?? row.label;
+    if (row.kind === 'type' && !TaskTypeSchema.safeParse(nextLabel).success) {
+      throw new BadRequestException(
+        'LABEL_INSTRUCTION_NOT_A_TYPE',
+        `"${nextLabel}" is not a task type`,
+      );
+    }
     if (nextProjectId !== null) {
       await this.requireProject(nextProjectId, em);
     }
     if (patch.label !== undefined || patch.projectId !== undefined) {
-      await this.refuseDuplicate(nextProjectId, nextLabel, id, em);
+      await this.refuseDuplicate(nextProjectId, row.kind, nextLabel, id, em);
     }
     if (patch.label !== undefined) {
       row.label = patch.label;
@@ -122,55 +149,54 @@ export class LabelInstructionsService {
     return { deleted: true };
   }
 
-  /**
-   * The rows this task's own labels attach, in the task's label order —
-   * within one label, the global row before the project one, so the wider
-   * rule reads first and the board's override reads as an addition to it.
-   *
-   * Rows from a DIFFERENT project never reach a task, because `matching` is
-   * scoped to this task's own project id.
-   */
-  async forTask(
-    task: Pick<Task, 'projectId' | 'labels'>,
-  ): Promise<LabelInstructionWire[]> {
-    const labels = parseLabels(task.labels);
-    if (labels.length === 0) {
-      return [];
-    }
-    const em = this.em.fork();
-    const rows = await this.dao.matching(task.projectId, labels, em);
-    const byLabel = new Map<string, LabelInstruction[]>();
-    for (const row of rows) {
-      const bucket = byLabel.get(row.label);
-      if (bucket) {
-        bucket.push(row);
-      } else {
-        byLabel.set(row.label, [row]);
-      }
-    }
-    const ordered: LabelInstruction[] = [];
-    for (const label of labels) {
-      const bucket = byLabel.get(label);
-      if (bucket === undefined) {
-        continue;
-      }
-      ordered.push(...[...bucket].sort((a, b) => scopeRank(a) - scopeRank(b)));
-    }
-    return ordered.map(toWire);
+  /** Install the reader of what a task of an epic is told about the whole; `EpicsService` owns it and depends on this service. */
+  useEpicBrief(read: (task: Task) => Promise<string | null>): void {
+    this.epicBrief = read;
   }
 
-  /** Same scope (projectId-or-null) AND same label, excluding this row itself. */
+  /** What an agent on this card is handed: its type's texts, then each label's in the card's order, every project's before this one's. */
+  async forTask(task: Task): Promise<TaskInstructionParts> {
+    return {
+      type: task.type,
+      rows: await this.rowsFor(task),
+      epicBrief: await this.epicBrief(task),
+    };
+  }
+
+  async rowsFor(
+    task: Pick<Task, 'projectId' | 'type' | 'labels'>,
+  ): Promise<LabelInstructionWire[]> {
+    const labels = parseLabels(task.labels);
+    const rows = await this.dao.matching(
+      task.projectId,
+      task.type,
+      labels,
+      this.em.fork(),
+    );
+    const placeOf = (row: LabelInstruction): number =>
+      row.kind === 'type' ? -1 : labels.indexOf(row.label);
+    return [...rows]
+      .sort((a, b) => placeOf(a) - placeOf(b) || scopeRank(a) - scopeRank(b))
+      .map(toWire);
+  }
+
   private async refuseDuplicate(
     projectId: string | null,
+    kind: InstructionKind,
     label: string,
     exceptId: string | null,
     em: EntityManager,
   ): Promise<void> {
-    const existing = await this.dao.findByScopeAndLabel(projectId, label, em);
+    const existing = await this.dao.findByScopeAndLabel(
+      projectId,
+      kind,
+      label,
+      em,
+    );
     if (existing && existing.id !== exceptId) {
       throw new ConflictException(
         'LABEL_INSTRUCTION_EXISTS',
-        `an instruction for label "${label}" already exists in that scope as id ${existing.id}; pass that id to change it`,
+        `an instruction for ${kind} "${label}" already exists in that scope as id ${existing.id}; pass that id to change it`,
       );
     }
   }
@@ -216,6 +242,7 @@ function toWire(row: LabelInstruction): LabelInstructionWire {
   return {
     id: row.id,
     projectId: row.projectId,
+    kind: row.kind,
     label: row.label,
     instructions: row.instructions,
     createdAt: row.createdAt.toISOString(),

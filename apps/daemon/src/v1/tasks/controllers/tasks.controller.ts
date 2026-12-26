@@ -255,10 +255,11 @@ export class TasksController {
   @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'startTaskRun' })
   @ZodResponse({ status: 201, type: TaskDto })
-  startRun(
+  async startRun(
     @Param('taskId') taskId: string,
     @Body() dto: StartTaskRunDto,
   ): Promise<TaskWire> {
+    await this.tasks.requireRunnable(taskId);
     return this.taskRuns.start(taskId, dto);
   }
 

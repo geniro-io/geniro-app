@@ -8,6 +8,8 @@ import {
 } from '@mikro-orm/decorators/legacy';
 import { TimestampsEntity } from '@packages/mikroorm';
 
+import type { InstructionKind } from '../tasks.types';
+
 /**
  * Instructions attached to one task LABEL, composed into every task that
  * carries it — see `utils/label-instructions-prompt.ts`.
@@ -28,6 +30,10 @@ export class LabelInstruction extends TimestampsEntity {
 
   @Property({ type: 'string', nullable: true })
   projectId: string | null = null;
+
+  /** `type` when `label` holds a task type's name instead of a label. */
+  @Property({ type: 'string', default: 'label' })
+  kind: InstructionKind = 'label';
 
   @Property({ type: 'text' })
   label!: string;

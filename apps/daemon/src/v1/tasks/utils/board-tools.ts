@@ -51,6 +51,8 @@ export const TASK_STATUS_MEANINGS: Readonly<Record<TaskStatus, string>> = {
   done: 'finished — nothing is left to review',
   failed:
     'could not be done (the report says why); the autopilot also parks a card here after repeated failed runs',
+  canceled:
+    'not needed any more — closed without being done; it holds no other card back',
 };
 
 export const TASK_PRIORITY_MEANINGS: Readonly<Record<TaskPriority, string>> = {

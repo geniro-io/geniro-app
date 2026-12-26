@@ -6,11 +6,18 @@ import { AgentsModule } from '../agents/agents.module';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
+import { EpicsController } from './controllers/epics.controller';
 import { LabelInstructionsController } from './controllers/label-instructions.controller';
 import { TaskQueueController } from './controllers/task-queue.controller';
+import { TaskViewsController } from './controllers/task-views.controller';
 import { TasksController } from './controllers/tasks.controller';
+import { EpicCheckDao } from './dao/epic-check.dao';
+import { EpicPlanDao } from './dao/epic-plan.dao';
 import { LabelInstructionDao } from './dao/label-instruction.dao';
 import { TaskDao } from './dao/task.dao';
+import { TaskViewDao } from './dao/task-view.dao';
+import { EpicReaderService } from './services/epic-reader.service';
+import { EpicsService } from './services/epics.service';
 import { LabelInstructionsService } from './services/label-instructions.service';
 import {
   DeleteLabelInstructionsCard,
@@ -29,6 +36,7 @@ import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
 import { TaskSettleService } from './services/task-settle.service';
+import { TaskViewsService } from './services/task-views.service';
 import { TaskWorkplaceService } from './services/task-workplace.service';
 import { TasksService } from './services/tasks.service';
 
@@ -70,16 +78,24 @@ import { TasksService } from './services/tasks.service';
     TasksController,
     TaskQueueController,
     LabelInstructionsController,
+    TaskViewsController,
+    EpicsController,
   ],
   providers: [
     TaskDao,
     LabelInstructionDao,
+    EpicPlanDao,
+    EpicCheckDao,
+    TaskViewDao,
     RunGroupDao,
     TaskEventBus,
     TaskAttachmentService,
     TaskFilesService,
     TaskImageService,
+    EpicReaderService,
     TasksService,
+    EpicsService,
+    TaskViewsService,
     LabelInstructionsService,
     SaveLabelInstructionsCard,
     DeleteLabelInstructionsCard,

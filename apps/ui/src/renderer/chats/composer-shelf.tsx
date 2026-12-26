@@ -31,7 +31,6 @@ import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
 import { pointerWasLastInput } from '../components/ui/last-input';
-import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -81,11 +80,7 @@ import {
   SHELF_WIDE_ONLY_CLASS,
   shelfChip,
 } from './shelf-chip';
-import {
-  SHELF_WAITED_ATTR,
-  ShelfCompactProvider,
-  useShelfFit,
-} from './shelf-fit';
+import { ShelfCompactProvider, useShelfFit } from './shelf-fit';
 import { ShelfFoldable } from './shelf-foldable';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
 import { ShelfPanelHeader } from './shelf-panel-header';
@@ -500,8 +495,8 @@ export function ResetWakeChip({
 }
 
 /**
- * What the run's FOLDER holds that it did not when the chat started — the
- * leftmost chip on the shelf, and the way into the file list behind it.
+ * What the run's FOLDER holds that it did not when the chat started — and the
+ * way into the file list behind it.
  *
  * It was in the chat header first, beside search and export, and moved here on
  * report: the shelf is the row of what this thread has produced, and a folder an
@@ -509,9 +504,8 @@ export function ResetWakeChip({
  * header's chip competing with the thread TITLE for width, which is the one
  * element there that has to stay readable.
  *
- * LEFTMOST, ahead of the pull requests, by the shelf's own DURABLE → VOLATILE
- * rule: a working tree outlives every pull request opened from it, so nothing
- * here can shift it.
+ * It stands after the pull requests: their chip is drawn before a host has
+ * counted these figures, so arriving here they push none of them.
  *
  * Two states draw NOTHING at all, and they differ. A summary of `null` has not
  * been read yet, so there is no figure to state and a chip would have to invent
@@ -731,50 +725,6 @@ function PullRequestListChip({
         </div>
       )}
     </HoverPopover>
-  );
-}
-
-/**
- * The thread's changes and pull request chips, drawn together once both can be:
- * the changes lead, so a pull request chip drawn before their figures would move
- * from under a finger and leave the changes in its place. Until then one still
- * block stands for both. Drawn once, they stay through later reads; the caller
- * keys it by thread.
- */
-export function ChangesAndPullRequests({
-  pullRequests,
-  changesRead,
-  children,
-}: {
-  /** Whether the thread has any. */
-  pullRequests: boolean;
-  changesRead: boolean;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  const [drawn, setDrawn] = useState(false);
-  const [waited, setWaited] = useState(false);
-  if (pullRequests && changesRead && !drawn) {
-    setDrawn(true);
-  }
-  const waiting = pullRequests && !changesRead && !drawn;
-  if (waiting && !waited) {
-    setWaited(true);
-  }
-  if (!waiting) {
-    return (
-      <>
-        {children}
-        {waited ? <span hidden {...{ [SHELF_WAITED_ATTR]: '' }} /> : null}
-      </>
-    );
-  }
-  return (
-    <span
-      data-slot="pull-requests-reading"
-      className="in-data-shelf-measuring:w-[360px]">
-      <span className="sr-only">Reading pull requests…</span>
-      <Skeleton className="h-[24px] w-[224px] rounded-md in-data-shelf-compact:w-[82px]" />
-    </span>
   );
 }
 

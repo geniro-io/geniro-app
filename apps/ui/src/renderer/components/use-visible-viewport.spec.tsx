@@ -197,6 +197,31 @@ describe('useVisibleViewport', () => {
     expect(rootValue('--keyboard-actions-lift')).toBe('8px');
   });
 
+  it("keeps the row docked while a tap on its button moves the focus to the dialog's card, so the click lands on the button", () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
+    const card = field.closest<HTMLElement>('[data-visible-viewport]')!;
+    card.tabIndex = -1;
+    act(() => {
+      field.focus();
+    });
+
+    act(() => {
+      card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      card.focus();
+    });
+    expect(marked()).toBe(true);
+
+    vi.useFakeTimers();
+    act(() => {
+      card.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      vi.runAllTimers();
+    });
+    vi.useRealTimers();
+    expect(marked()).toBe(false);
+  });
+
   it('publishes nothing on a phone while no field takes typing', () => {
     stubDevice({ touch: true, phone: true });
     const viewport = new FakeViewport();

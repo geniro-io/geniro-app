@@ -6,6 +6,7 @@ import { parseBrowserWindowHash } from '../shared/browser-window-route';
 import { renderLoadedApp } from './boot-app';
 import { ErrorBoundary } from './components/error-boundary';
 import { PairingScreen } from './components/pairing-screen';
+import { shrinkPageForKeyboard } from './keyboard-shrinks-page';
 import {
   installRemoteBridge,
   onRemotePairingLost,
@@ -55,6 +56,7 @@ function applyStoredTheme(): void {
  */
 export function startRenderer(): void {
   installRemoteBridge();
+  shrinkPageForKeyboard();
 
   // Before anything is imported lazily — the app itself is, a few lines down.
   recoverFromStaleBundles();

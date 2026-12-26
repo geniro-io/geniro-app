@@ -22,11 +22,8 @@ describe('the phone viewport', () => {
     expect(viewport).not.toMatch(/maximum-scale|user-scalable/);
   });
 
-  it('asks Android to shrink the page for its keyboard, so the composer rides it', () => {
-    const viewport = /<meta\s+name="viewport"\s+content="([^"]*)"/.exec(
-      INDEX_HTML,
-    )?.[1];
-    expect(viewport).toContain('interactive-widget=resizes-content');
+  it('leaves the keyboard key to the script, which never gives it to iOS', () => {
+    expect(INDEX_HTML).not.toContain('interactive-widget');
   });
 
   it('draws the markdown editor at 16px on a phone, where iOS would zoom into it', () => {

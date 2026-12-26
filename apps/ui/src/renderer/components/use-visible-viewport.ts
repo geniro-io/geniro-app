@@ -227,18 +227,24 @@ export function useVisibleViewport(): void {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
+    // A tap on a docked button focuses the dialog's card before its click lands.
+    const focused = (): void => {
+      if (takesTyping(document.activeElement)) {
+        write();
+      }
+    };
     write();
     const themes = new MutationObserver(write);
     themes.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     viewport.addEventListener('resize', write);
     viewport.addEventListener('scroll', write);
-    document.addEventListener('focusin', write);
+    document.addEventListener('focusin', focused);
     return () => {
       cancelAnimationFrame(frame);
       themes.disconnect();
       viewport.removeEventListener('resize', write);
       viewport.removeEventListener('scroll', write);
-      document.removeEventListener('focusin', write);
+      document.removeEventListener('focusin', focused);
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
       root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);

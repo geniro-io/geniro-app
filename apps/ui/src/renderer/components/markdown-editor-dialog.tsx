@@ -8,6 +8,10 @@ import { MdEditor } from './ui/md-editor';
 /** Editor height inside the popup — roomy enough to hold a full role prompt. */
 const EDITOR_HEIGHT = 520;
 
+/** On a short phone the editor gives up height, so the buttons under it stay whole: 161px is the rest of the dialog. */
+const EDITOR_FITS_PHONE =
+  'max-sm:[&>.w-md-editor]:max-h-[max(240px,calc(100dvh-var(--tab-bar-height)-161px))]';
+
 /**
  * The expanded editor popup for one long-text field — the desktop counterpart
  * of the sibling Geniro web app's `NodeExpandedTextareaModal`: a wide dialog
@@ -67,9 +71,12 @@ export function MarkdownEditorDialog({
           value={draft}
           onChange={setDraft}
           height={EDITOR_HEIGHT}
+          className={EDITOR_FITS_PHONE}
           placeholder={placeholder}
         />
-        <div className="flex items-center justify-end gap-2">
+        <div
+          data-keyboard-actions=""
+          className="-mx-px flex items-center justify-end gap-2 px-px">
           {over > 0 ? (
             <ErrorText className="mr-auto">
               {`${over.toLocaleString('en-US')} characters over the ${maxLength?.toLocaleString('en-US')} limit`}
@@ -109,7 +116,12 @@ export function MarkdownViewerDialog({
       title={title}
       className="max-w-[1100px]">
       <div data-slot="markdown-viewer" className="flex flex-col gap-4">
-        <MdEditor value={value} height={EDITOR_HEIGHT} readOnly />
+        <MdEditor
+          value={value}
+          height={EDITOR_HEIGHT}
+          className={EDITOR_FITS_PHONE}
+          readOnly
+        />
         <div className="flex items-center justify-end">
           <Button type="button" variant="outline" onClick={onClose}>
             Close

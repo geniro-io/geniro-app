@@ -228,6 +228,19 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
 
+  it('moves the card once for a line typed, before that frame is painted', () => {
+    box.room = 114;
+    box.fieldAt = 20;
+    show();
+    focus(field());
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+
+    box.fieldPx = 60;
+    resize(field());
+
+    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+  });
+
   it('leaves the card where it is while a button in it holds the focus', () => {
     show();
     const option = [...container.querySelectorAll('button')].find(
@@ -292,8 +305,10 @@ describe('a pinned question with the on-screen keyboard up', () => {
     show();
     expect(scrollPadding()).toBe('');
 
+    field().style.paddingBottom = '5px';
+    field().style.borderBottomWidth = '1px';
     focus(field());
-    expect(scrollPadding()).toBe(`${FOOTER_PX + FIELD_GAP_PX}px`);
+    expect(scrollPadding()).toBe(`${FOOTER_PX + FIELD_GAP_PX + 5 + 1}px`);
 
     act(() => field().blur());
     expect(scrollPadding()).toBe('');

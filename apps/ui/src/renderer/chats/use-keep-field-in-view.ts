@@ -70,15 +70,20 @@ const SCROLL_PADDING = 'scroll-padding-bottom';
 
 // A browser scrolls the caret to its box's edge, which on a touch screen is
 // under the pinned buttons unless the box keeps their height as scroll padding.
+// The field's foot under the caret counts too, or each new line moves twice.
 function keepOffFooter(field: HTMLElement, scroller: HTMLElement): void {
   if (!mediaMatches('(pointer: coarse)')) {
     return;
   }
   const footer =
     footerOver(field, scroller)?.getBoundingClientRect().height ?? 0;
+  const { paddingBottom, borderBottomWidth } = getComputedStyle(field);
+  const foot =
+    (Number.parseFloat(paddingBottom) || 0) +
+    (Number.parseFloat(borderBottomWidth) || 0);
   scroller.style.setProperty(
     SCROLL_PADDING,
-    footer === 0 ? '' : `${footer / cssZoomOf(scroller) + FIELD_GAP}px`,
+    footer === 0 ? '' : `${footer / cssZoomOf(scroller) + FIELD_GAP + foot}px`,
   );
 }
 
@@ -218,7 +223,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       }
     });
 
-    const follow = (entries: ResizeObserverEntry[]): void => {
+    const follow = (): void => {
       if (scroller === null) {
         return;
       }
@@ -255,13 +260,12 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       }
       const target = scroller;
       // Before this frame is painted, or the shrunk box shows once without the
-      // field, or with a long one that has yet to give up its lines.
-      if (entries.some((entry) => entry.target === target)) {
-        if (height < before) {
-          bringIntoView(field, target);
-        } else {
-          scrollToField(field, target);
-        }
+      // field, or with a long one that has yet to give up its lines, and a
+      // field that took a line moves in two steps.
+      if (height < before) {
+        bringIntoView(field, target);
+      } else {
+        scrollToField(field, target);
       }
       // Out of the observer's callback, since a field given its lines back
       // resizes the watched box.

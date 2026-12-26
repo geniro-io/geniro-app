@@ -134,6 +134,15 @@ describe('MarkdownEditorDialog', () => {
     expect(editor().value).toBe('mid-edit');
   });
 
+  it('keeps Cancel and Save in the row that docks above the on-screen keyboard', () => {
+    render();
+
+    const row = document.body.querySelector('[data-keyboard-actions]');
+
+    expect(row?.contains(button('Cancel'))).toBe(true);
+    expect(row?.contains(button('Save'))).toBe(true);
+  });
+
   it('refuses to Save a draft past maxLength and says by how much', () => {
     const onSave = vi.fn();
     render({ value: 'ok', maxLength: 5, onSave });

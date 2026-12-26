@@ -8806,9 +8806,11 @@ export interface ReplyCreditSpent {
   toRunId: string;
 }
 
-export interface PromptCacheWarmupSpend {
+/** What a one-off request of Geniro's own spent on a thread, with no turn behind it. */
+export interface SideSpend {
+  purpose: 'cache_warmup' | 'suggested_reply';
   runId: string;
-  memberId: string;
+  memberId: string | null;
   agentKind: AgentKind;
   model: string | null;
   cwd: string | null;

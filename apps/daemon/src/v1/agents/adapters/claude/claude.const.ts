@@ -1075,6 +1075,27 @@ export const CLAUDE_TITLE_DIR_PREFIX = 'geniro-title-';
 export const CLAUDE_ASK_TIMEOUT_MS = 180_000;
 export const CLAUDE_ASK_DIR_PREFIX = 'geniro-ask-';
 
+export const CLAUDE_SYSTEM_PROMPT_FLAG = '--system-prompt';
+
+/** `askPlain`: on 2.1.354 about 900 input tokens ride along with the caller's words, 28,900 with a naming turn's. */
+export const CLAUDE_PLAIN_ASK_ARGS: readonly string[] = [
+  ...CLAUDE_TITLE_ARGS,
+  '--no-session-persistence',
+  '--tools',
+  '',
+];
+
+/**
+ * An hour-long cache write costs twice the input price, and nothing reads it
+ * back. `--tools ""` leaves the browser tools in for an account that has them on
+ * by default: 20 of them, 12,000 tokens (2.1.354).
+ */
+export const CLAUDE_PLAIN_ASK_ENV: Readonly<Record<string, string>> = {
+  DISABLE_PROMPT_CACHING: '1',
+  CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+  [CLAUDE_BROWSER_TOOLS_ENV]: '0',
+};
+
 // ── Agent-to-agent calls (MCP) ────────────────────────────────────────────
 
 /**

@@ -1512,7 +1512,8 @@ export class TeamExecutorService
           `run ${runId}: could not add a prompt-cache warm-up to ${memberId}'s spend: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
-    this.bus.publishPromptCacheWarmup({
+    this.bus.publishSideSpend({
+      purpose: 'cache_warmup',
       runId,
       memberId,
       agentKind: parked.adapter.getConfig().kind,

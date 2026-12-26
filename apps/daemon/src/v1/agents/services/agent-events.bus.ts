@@ -2,7 +2,6 @@ import { Injectable, Optional } from '@nestjs/common';
 import { type Observable, Subject } from 'rxjs';
 
 import type {
-  PromptCacheWarmupSpend,
   PullRequestsCapturedEvent,
   ReplyCreditSpent,
   ReviewCommentsChange,
@@ -11,6 +10,7 @@ import type {
   RunItemEvent,
   RunStatusEvent,
   RunWire,
+  SideSpend,
   ThreadMessagesChange,
   ThreadMessageSent,
   UsageSignal,
@@ -54,7 +54,7 @@ export class AgentEventBus {
   private readonly reviewCommentChanges = new Subject<ReviewCommentsChange>();
   private readonly threadMessagesSent = new Subject<ThreadMessageSent>();
   private readonly replyCreditsSpent = new Subject<ReplyCreditSpent>();
-  private readonly promptCacheWarmups = new Subject<PromptCacheWarmupSpend>();
+  private readonly sideSpends = new Subject<SideSpend>();
   private readonly changed = new Subject<RunWire[]>();
   private readonly groupsChanged = new Subject<void>();
   private readonly runCreated = new Subject<RunCreatedEvent>();
@@ -271,12 +271,12 @@ export class AgentEventBus {
     return this.replyCreditsSpent.asObservable();
   }
 
-  publishPromptCacheWarmup(spend: PromptCacheWarmupSpend): void {
-    this.promptCacheWarmups.next(spend);
+  publishSideSpend(spend: SideSpend): void {
+    this.sideSpends.next(spend);
   }
 
-  allPromptCacheWarmups(): Observable<PromptCacheWarmupSpend> {
-    return this.promptCacheWarmups.asObservable();
+  allSideSpends(): Observable<SideSpend> {
+    return this.sideSpends.asObservable();
   }
 
   /** All run-status changes, for the single fan-out subscriber. */

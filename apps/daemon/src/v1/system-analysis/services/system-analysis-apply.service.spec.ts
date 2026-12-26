@@ -158,14 +158,14 @@ describe('SystemAnalysisApplyService.apply (in-memory sqlite)', () => {
         updatedAt: AT,
       }),
     ]);
-    await db.seedProject({ id: PROJECT, agentKind: 'claude' });
+    await db.seedProject({ id: PROJECT, agentId: 'builder' });
     await db.seedProject({
       id: ARMED,
       name: 'Armed',
       taskKey: 'ARM',
       autopilotEnabled: true,
       autopilotIntakeStatus: 'backlog',
-      agentKind: 'claude',
+      agentId: 'builder',
     });
     await db.seedProject({ id: BARE, name: 'Bare', taskKey: 'BARE' });
 

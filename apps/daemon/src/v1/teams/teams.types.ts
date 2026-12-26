@@ -707,7 +707,7 @@ function orCliDefault<T extends z.ZodType>(
     .optional()
     .describe(
       `${setting.description}; null = the CLI's own default over a value below; omitted = the value below`,
-    ) as z.ZodOptional<z.ZodNullable<T>>;
+    );
 }
 
 /**
@@ -2665,6 +2665,11 @@ export const AgentIdentityCapabilitySchema = z
       .nullable()
       .describe(
         'The model this CLI offers for light background work (a lessons reflection by default); null = none known, the CLI default runs',
+      ),
+    answersOneOff: z
+      .boolean()
+      .describe(
+        'Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks',
       ),
   })
   .meta({ id: 'AgentIdentityCapability' });

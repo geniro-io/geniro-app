@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { NotFoundException } from '@packages/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunWire } from '../../agents/chat.types';
@@ -17,6 +17,7 @@ import type { StartTeamChatInput, Team } from '../teams.types';
 import { teamJsonSchema } from '../utils/team-json-schema';
 import { TeamChatService } from './team-chat.service';
 import type { TeamExecutorService } from './team-executor.service';
+import type { TeamLibraryService } from './team-library.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -49,14 +50,15 @@ describe('TeamChatService', () => {
   let analyses: { deleteTeamAnalyses: ReturnType<typeof vi.fn> };
   let knowledge: {
     settleDeletedTeam: ReturnType<typeof vi.fn>;
-    useTeamLookup: ReturnType<typeof vi.fn>;
+    useTeamPlace: ReturnType<typeof vi.fn>;
     useTeamTexts: ReturnType<typeof vi.fn>;
   };
   let memory: {
     enabled: boolean;
     settleDeletedTeam: ReturnType<typeof vi.fn>;
-    useTeamLookup: ReturnType<typeof vi.fn>;
+    useTeamPlace: ReturnType<typeof vi.fn>;
   };
+  let library: { refuseDeleteInUse: ReturnType<typeof vi.fn> };
   let service: TeamChatService;
   const executor = { liveFactsOf: vi.fn() };
 
@@ -80,7 +82,7 @@ describe('TeamChatService', () => {
     memory = {
       enabled: true,
       settleDeletedTeam: vi.fn(async () => 0),
-      useTeamLookup: vi.fn(),
+      useTeamPlace: vi.fn(),
     };
     knowledge = {
       settleDeletedTeam: vi.fn(async () => ({
@@ -88,9 +90,10 @@ describe('TeamChatService', () => {
         deleted: 0,
         renamed: [],
       })),
-      useTeamLookup: vi.fn(),
+      useTeamPlace: vi.fn(),
       useTeamTexts: vi.fn(),
     };
+    library = { refuseDeleteInUse: vi.fn(async () => undefined) };
     const projects = {
       getById: async (id: string) =>
         id === 'p1' ? { id, name: 'Geniro', teamSlug: null } : null,
@@ -108,6 +111,7 @@ describe('TeamChatService', () => {
         { fork: () => ({}) } as never,
       ),
       executor as unknown as TeamExecutorService,
+      library as unknown as TeamLibraryService,
     );
   });
 
@@ -474,6 +478,23 @@ describe('TeamChatService', () => {
     expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
   });
 
+  it('destroys nothing of a team something still names', async () => {
+    const { slug } = await store.create(WF);
+    library.refuseDeleteInUse.mockRejectedValue(
+      new ConflictException('LIBRARY_IN_USE', 'in use'),
+    );
+
+    await expect(service.deleteTeam(slug, 'forget')).rejects.toMatchObject({
+      errorCode: 'LIBRARY_IN_USE',
+    });
+
+    await expect(store.get(slug)).resolves.toBeDefined();
+    expect(chats.deleteTeamChats).not.toHaveBeenCalled();
+    expect(analyses.deleteTeamAnalyses).not.toHaveBeenCalled();
+    expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
+    expect(knowledge.settleDeletedTeam).not.toHaveBeenCalled();
+  });
+
   it('deletes a team whose file does not load like any other, its file kept in the backups', async () => {
     const { slug } = await store.create(WF);
     const { directory, path } = store.locate(slug);
@@ -490,16 +511,20 @@ describe('TeamChatService', () => {
     ).toBe('name: [');
   });
 
-  it('tells the memory whether a team exists, by the library', async () => {
+  it('files memory and documents under the base of a team, and nowhere for one the library does not hold', async () => {
     const { slug } = await store.create(WF);
+    const { child } = await keepInProject(store, slug, 'p1');
     service.onModuleInit();
-    const lookup = memory.useTeamLookup.mock.calls[0]![0] as (
-      slug: string,
-    ) => Promise<boolean>;
 
-    await expect(lookup(slug)).resolves.toBe(true);
-    await expect(lookup('no-such-team')).resolves.toBe(false);
-    await expect(lookup('../escape')).resolves.toBe(false);
+    for (const { mock } of [memory.useTeamPlace, knowledge.useTeamPlace]) {
+      const placeOf = mock.calls[0]![0] as (
+        slug: string,
+      ) => Promise<string | null>;
+      await expect(placeOf(slug)).resolves.toBe(slug);
+      await expect(placeOf(child)).resolves.toBe(slug);
+      await expect(placeOf('no-such-team')).resolves.toBeNull();
+      await expect(placeOf('../escape')).resolves.toBeNull();
+    }
   });
 
   // The file goes first, so a slug the library never held cannot take a

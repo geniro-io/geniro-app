@@ -20,6 +20,7 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import { RunScripts } from '../../agents/services/run-scripts.registry';
 import { ScriptWaits } from '../../agents/services/script-waits.registry';
+import { agentGrantOptions } from '../../agents/utils/host-agent-calls';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
@@ -33,7 +34,6 @@ import {
   lateResultText,
   scriptCallName,
 } from '../../agents/utils/late-script-result';
-import { agentGrantOptions } from '../../agents/utils/host-agent-calls';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { scriptReadRoots } from '../../agents/utils/read-roots';
 import {

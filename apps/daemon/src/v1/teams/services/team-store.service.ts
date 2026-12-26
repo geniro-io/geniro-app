@@ -1408,7 +1408,7 @@ export class TeamStoreService {
     const kept = new Set(
       writes.flatMap(({ content }) => [...avatarIdsIn(content)]),
     );
-    if (before.at(-1) != null) {
+    if ((before.at(-1) ?? null) !== null) {
       void this.avatars?.sweep(
         new Set(
           before

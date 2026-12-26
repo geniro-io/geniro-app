@@ -248,6 +248,10 @@ export interface ModelSettingsSelectProps {
   onCustomModel?: () => void;
   /** Free-text entry is open, so the "Custom…" row is the checked one. */
   customModel?: boolean;
+  /** The surface needs a model named, so none is offered as the CLI's default and an unset one asks to be picked. */
+  namedModelOnly?: boolean;
+  /** What to call the chosen model, from a surface that remembers its name after the list drops it. */
+  modelName?: string | null;
   /** The model list is still being fetched — the trigger says so. */
   loading?: boolean;
   /**
@@ -328,6 +332,8 @@ export function modelSettingsRows(
     inherited,
     onCustomModel,
     customModel = false,
+    namedModelOnly = false,
+    modelName = null,
   } = p;
   const efforts = p.efforts.map((entry) => ({
     ...entry,
@@ -587,8 +593,12 @@ export function modelSettingsRows(
     label: 'Model',
     hint:
       model === null
-        ? inheritedLabel(models, inherited?.model, 'default')
-        : optionLabel(models, model),
+        ? inheritedLabel(
+            models,
+            inherited?.model,
+            namedModelOnly ? 'not picked' : 'default',
+          )
+        : (modelName ?? optionLabel(models, model)),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -609,15 +619,19 @@ export function modelSettingsRows(
               subLabel: modelDescription(entry),
               checked: entry.id === model && !customModel,
             })),
-          {
-            value: encode(MODEL, DEFAULT),
-            label: inherited?.label ?? 'default model',
-            subLabel:
-              inherited === undefined
-                ? 'No model sent — the agent’s own setting decides'
-                : undefined,
-            checked: model === null && !customModel,
-          },
+          ...(namedModelOnly
+            ? []
+            : [
+                {
+                  value: encode(MODEL, DEFAULT),
+                  label: inherited?.label ?? 'default model',
+                  subLabel:
+                    inherited === undefined
+                      ? 'No model sent — the agent’s own setting decides'
+                      : undefined,
+                  checked: model === null && !customModel,
+                },
+              ]),
           ...(onCustomModel === undefined
             ? []
             : [
@@ -951,6 +965,8 @@ export function ModelSettingsSelect(
     loading = false,
     settingsLoading = false,
     nextTurnOnly = false,
+    namedModelOnly = false,
+    modelName = null,
     inherited,
   } = props;
   /**
@@ -1075,12 +1091,14 @@ export function ModelSettingsSelect(
   const pick = (next: string): void => modelSettingsPick(props, next);
   const modelText =
     model !== null
-      ? optionLabel(models, model)
+      ? (modelName ?? optionLabel(models, model))
       : inherited?.model
         ? optionLabel(models, inherited.model)
-        : look === 'chip'
-          ? 'default model'
-          : 'Default model';
+        : namedModelOnly
+          ? 'Pick a model…'
+          : look === 'chip'
+            ? 'default model'
+            : 'Default model';
   const namedProfile =
     showProfile && offersProfile(props)
       ? {

@@ -40,6 +40,29 @@ export function isComposerStopKey(event: {
   );
 }
 
+/**
+ * Whether a keystroke takes the suggested reply. A key held on from another
+ * field is on its way through this one, so its repeat takes nothing.
+ */
+export function isSuggestionKey(event: {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  keyCode?: number;
+  repeat?: boolean;
+  nativeEvent?: { isComposing?: boolean };
+}): boolean {
+  return (
+    event.nativeEvent?.isComposing !== true &&
+    event.keyCode !== 229 &&
+    event.repeat !== true &&
+    matchesShortcut(event, 'accept-suggestion')
+  );
+}
+
 export function isComposerSendKey(event: {
   key: string;
   shiftKey: boolean;

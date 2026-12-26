@@ -84,7 +84,15 @@ describe('WaitingStatus', () => {
 
   it('keeps the chord and the words off the phone header, which shows only the figure', () => {
     const view = render(
-      { counts: { needsYou: 2, questions: 1, finished: 1 } },
+      {
+        counts: {
+          needsYou: 2,
+          questions: 1,
+          finished: 1,
+          later: 3,
+          reviews: 2,
+        },
+      },
       vi.fn(),
       true,
     );
@@ -92,7 +100,7 @@ describe('WaitingStatus', () => {
     expect(total(view)).toBe('2');
     expect(button(view)?.querySelector('kbd')).toBeNull();
     expect(button(view)?.getAttribute('aria-label')).toBe(
-      '2 need you: 1 question · 1 finished. Open the most urgent',
+      '2 need you: 1 question · 1 finished · 3 later: 1 finished, 2 reviews. Open the most urgent',
     );
   });
 });

@@ -3842,15 +3842,16 @@ describe('Settings — section list values', () => {
 
     expect(remoteValue()).toContain('On');
 
-    const changed = geniro.onSettingsChanged.mock.calls.at(-1)?.[0] as
-      (() => void) | undefined;
-    expect(changed).toBeDefined();
+    const listeners = geniro.onSettingsChanged.mock.calls.map(
+      ([listener]) => listener as () => void,
+    );
+    expect(listeners).not.toHaveLength(0);
     geniro.getSettings.mockResolvedValue({
       ...settings,
       remoteAccessEnabled: false,
     });
     await act(async () => {
-      changed?.();
+      listeners.forEach((changed) => changed());
     });
 
     expect(remoteValue()).not.toContain('On');

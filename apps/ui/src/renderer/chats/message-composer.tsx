@@ -1,6 +1,14 @@
 import { Paperclip } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
+import { focusRaisesKeyboard } from '../components/hardware-keyboard';
 import { LiveTextarea } from '../components/live-text-fields';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
@@ -26,6 +34,11 @@ import {
 } from './composer-text';
 import { insertPastedFilePaths } from './paste-file-paths';
 import { SendHeldContext } from './send-button';
+import {
+  type SuggestedReply,
+  SuggestedReplyLayer,
+  takeSuggestionKey,
+} from './suggested-reply';
 import type { StagedAttachment } from './use-attachments';
 
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
@@ -77,6 +90,14 @@ export const FIELD_CLASS: Record<ComposerLook, string> = {
 const LINE_FIELD_YIELDS_CLASS =
   'sm:placeholder-shown:order-first sm:placeholder-shown:-mr-[5px] sm:placeholder-shown:h-[24px] sm:placeholder-shown:w-px sm:placeholder-shown:flex-none sm:placeholder-shown:overflow-hidden sm:placeholder-shown:opacity-0';
 
+/** The field's box while grey text lies over it: it takes the field's place in the card, whose size stays the field's own. */
+const SUGGESTED_FIELD_CLASS: Record<ComposerLook, string> = {
+  start: 'relative',
+  thread: 'relative',
+  dock: 'relative',
+  line: 'relative min-w-0 flex-1 max-sm:order-first max-sm:basis-full',
+};
+
 const NO_TEXT = createComposerText('');
 
 const isFileDrag = (event: React.DragEvent): boolean =>
@@ -97,6 +118,7 @@ export function MessageComposer({
   alert,
   queued,
   look = 'thread',
+  suggestion = null,
   fastActions,
   children,
 }: {
@@ -119,6 +141,8 @@ export function MessageComposer({
   /** The messages queued for this thread, drawn inside the card above the field. */
   queued?: ReactNode;
   look?: ComposerLook;
+  /** The user's likely next message, for an empty field: its owner passes null once the field holds anything. */
+  suggestion?: SuggestedReply | null;
   fastActions?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
@@ -132,13 +156,38 @@ export function MessageComposer({
     text === undefined ? textareaProps.value === '' : storeEmpty,
   );
   const phase = voice?.phase ?? null;
+  const suggestionId = useId();
+  const onShown = suggestion?.onShown ?? null;
+  useEffect(() => onShown?.(), [onShown]);
+  const takeSuggestion = (): void => {
+    suggestion?.take();
+    const input = root.current?.querySelector<HTMLTextAreaElement>(
+      'textarea[data-slot="composer-field"]',
+    );
+    if (input && !focusRaisesKeyboard(input)) {
+      input.focus();
+    }
+  };
   const fieldProps: TextareaProps = {
     ...textareaProps,
+    ...(suggestion === null
+      ? {}
+      : {
+          'aria-describedby': [textareaProps['aria-describedby'], suggestionId]
+            .filter(Boolean)
+            .join(' '),
+          onKeyDown: (event) => {
+            if (!takeSuggestionKey(event, suggestion)) {
+              textareaProps.onKeyDown?.(event);
+            }
+          },
+        }),
     className: cn(
       COMPOSER_TEXTAREA_GROWTH,
       FIELD_RESET_CLASS,
       FIELD_CLASS[look],
       look === 'line' && phase !== null && LINE_FIELD_YIELDS_CLASS,
+      suggestion !== null && 'placeholder:text-transparent',
       textareaProps.className,
     ),
   };
@@ -150,7 +199,7 @@ export function MessageComposer({
     }
   };
   const droppable = textareaProps.disabled !== true;
-  const field =
+  const input =
     text === undefined ? (
       <Textarea {...fieldProps} data-slot="composer-field" onPaste={onPaste} />
     ) : (
@@ -161,6 +210,24 @@ export function MessageComposer({
         onPaste={onPaste}
       />
     );
+  // Always the same wrapper, or the field would be mounted anew and lose the focus.
+  const field = (
+    <div
+      data-slot="composer-field-box"
+      className={
+        suggestion === null ? 'contents' : SUGGESTED_FIELD_CLASS[look]
+      }>
+      {input}
+      {suggestion === null ? null : (
+        <SuggestedReplyLayer
+          text={suggestion.text}
+          describedById={suggestionId}
+          oneLine={look === 'line'}
+          onUse={takeSuggestion}
+        />
+      )}
+    </div>
+  );
   const attach = (
     <AttachFilesButton
       onFiles={onAttachFiles}

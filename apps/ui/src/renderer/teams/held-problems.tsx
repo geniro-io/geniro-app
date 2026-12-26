@@ -10,6 +10,8 @@ export interface HeldProblem {
   message: string;
   level: 'error' | 'warning';
   fix?: { label: string; run: () => void };
+  /** The control that settles it in place, where one press is not enough. */
+  control?: React.ReactNode;
 }
 
 /**
@@ -104,6 +106,9 @@ export function HeldProblems({
                 {problem.fix.label}
               </Button>
             ) : null}
+            {problem.control === undefined ? null : (
+              <div className="w-[160px] shrink-0">{problem.control}</div>
+            )}
           </li>
         ))}
       </ul>

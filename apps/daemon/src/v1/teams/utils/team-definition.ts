@@ -163,5 +163,5 @@ export function compactTeamChanges(changes: TeamChanges): TeamChanges {
           : typeof value !== 'object' || Object.keys(value).length > 0),
     ),
   );
-  return kept as TeamChanges;
+  return kept;
 }

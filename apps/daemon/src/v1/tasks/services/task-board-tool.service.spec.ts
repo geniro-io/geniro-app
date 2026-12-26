@@ -175,6 +175,14 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       labelInstructions,
       teams,
       {
+        list: async () => ({
+          agents: [
+            { id: 'helper', agent: { name: 'Helper' }, projectId: null },
+          ],
+          unreadable: [],
+        }),
+      } as never,
+      {
         all: () =>
           new Map([
             [
@@ -1760,6 +1768,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         { label: 'ui', cards: 1, projects: ['GEN'], instructionsFor: [] },
       ]),
       teams: [{ slug: 'dev-team', name: 'Dev Team', description: 'A team' }],
+      savedAgents: [
+        { id: 'helper', name: 'Helper', role: null, project: null },
+      ],
       agents: [
         {
           agentKind: 'claude',

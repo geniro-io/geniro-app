@@ -194,6 +194,7 @@ describe('the Settings update count and the rows’ dots', () => {
         }),
         cliSignInsNeeded: 0,
         memoryWaiting: 0,
+        suggestedRepliesNeedUser: false,
       });
       expect(dots).toBe(scenario.dots);
       expect(dots).toBe(badge.agents);

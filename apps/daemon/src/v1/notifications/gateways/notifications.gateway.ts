@@ -51,6 +51,7 @@ import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ScheduleEventBus } from '../../schedules/services/schedule-events.bus';
 import { ShareEventBus } from '../../shares/services/share-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
+import { SuggestedReplyWriterService } from '../../suggested-replies/services/suggested-reply-writer.service';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TeamLibraryEventBus } from '../../teams/services/team-library-events.bus';
@@ -205,6 +206,7 @@ export class NotificationsGateway
   private embeddingsSubscription?: Subscription;
   private threadMessagesSubscription?: Subscription;
   private reviewCommentsSubscription?: Subscription;
+  private suggestedRepliesClosedSubscription?: Subscription;
   private commandCenterSubscription?: Subscription;
   private commandCenterContactSubscription?: Subscription;
   private projectSubscription?: Subscription;
@@ -214,6 +216,7 @@ export class NotificationsGateway
   private stopSignInsChanged?: () => void;
   private stopStandingsChanged?: () => void;
   private stopAppSettingsChanged?: () => void;
+  private stopSuggestedRepliesChanged?: () => void;
   /**
    * Debug fan-out failures, counted rather than logged.
    *
@@ -253,6 +256,7 @@ export class NotificationsGateway
     @Optional() private readonly teamLibrary?: TeamLibraryEventBus,
     @Optional() private readonly pullRequestStandings?: PullRequestStandings,
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
+    @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
   ) {}
 
   afterInit(server: Server): void {
@@ -392,6 +396,22 @@ export class NotificationsGateway
         },
         error: (err: unknown) =>
           this.logger.error(`review comment bus errored: ${String(err)}`),
+      });
+    // Goes to EVERY client, the one that closed it included.
+    this.suggestedRepliesClosedSubscription = this.bus
+      .allSuggestedRepliesClosed()
+      .subscribe({
+        next: (closed) => {
+          try {
+            server.emit('suggested_reply_closed', closed);
+          } catch (err) {
+            this.logger.error(
+              `failed to broadcast suggested_reply_closed (${closed.id}): ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        },
+        error: (err: unknown) =>
+          this.logger.error(`suggested reply bus errored: ${String(err)}`),
       });
     // Goes to EVERY client, paired devices included: the command center reads
     // the same board on the phone. Run ids and message ends only, never text.
@@ -722,6 +742,18 @@ export class NotificationsGateway
         );
       }
     });
+    // No payload: a client re-reads `GET /v1/suggested-replies/status`.
+    this.stopSuggestedRepliesChanged = this.suggestedReplies?.onStatusChanged(
+      () => {
+        try {
+          server.emit('suggested_replies_changed', {});
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast suggested_replies_changed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+    );
     // No payload: an open team thread re-reads its notes, whose sheet and
     // settled pointers these decide.
     //
@@ -798,6 +830,7 @@ export class NotificationsGateway
     this.embeddingsSubscription?.unsubscribe();
     this.threadMessagesSubscription?.unsubscribe();
     this.reviewCommentsSubscription?.unsubscribe();
+    this.suggestedRepliesClosedSubscription?.unsubscribe();
     this.commandCenterSubscription?.unsubscribe();
     this.commandCenterContactSubscription?.unsubscribe();
     this.projectSubscription?.unsubscribe();
@@ -808,6 +841,7 @@ export class NotificationsGateway
     this.stopSignInsChanged?.();
     this.stopStandingsChanged?.();
     this.stopAppSettingsChanged?.();
+    this.stopSuggestedRepliesChanged?.();
     this.debugSubscription?.unsubscribe();
     this.usageSubscription?.unsubscribe();
   }

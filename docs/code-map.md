@@ -78,6 +78,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | Scheduled tasks | `schedules/` | `daemon-schedules.md` | main `schedule-conductor.ts` |
 | Dictation | `speech/` | `daemon-speech.md` | ui `dictation/`, `chats/message-composer.tsx`, `settings/voice.tsx`; main `speech-model/`, `microphone-access.ts` |
 | Memory, knowledge, lessons, search by meaning | `memory/`, `knowledge/`, `lessons/`, `embeddings/` | `daemon-memory.md`, `daemon-knowledge.md`, `daemon-lessons.md`, `daemon-embeddings.md` | ui `settings/` |
+| Suggested replies: the user's likely next message | `suggested-replies/`, `agents/services/thread-excerpt.service.ts` | `daemon-suggested-replies.md` | ui `chats/use-suggested-reply.ts`, `chats/suggested-reply.tsx`, `settings/suggested-replies-settings.tsx`; main `suggested-replies-config-push.ts` |
 | Thread, team and system analysis | `system-analysis/`, `mcp/tools/read-analyzed-thread/` | `daemon-thread-analysis.md` | ui `components/recommendations-card.tsx` |
 | Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |
 | Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `mcp/` (the page), `settings/mcp-*`, `settings/use-*mcp*` |

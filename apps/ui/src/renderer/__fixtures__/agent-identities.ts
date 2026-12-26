@@ -25,6 +25,7 @@ export function identity(
     icon,
     callerEscalatesQuestions: false,
     lightModel: null,
+    answersOneOff: false,
   };
 }
 

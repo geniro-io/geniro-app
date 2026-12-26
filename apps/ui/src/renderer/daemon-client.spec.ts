@@ -1709,6 +1709,20 @@ describe('parseProjectsChanged — the projects_changed twin', () => {
     expect(seen).toEqual(['r-otter']);
   });
 
+  it('hands a suggested_reply_closed event to its listeners until they let go, and drops a malformed one', () => {
+    const client = new DaemonClient(handle, {});
+    const seen: string[] = [];
+    const off = client.onSuggestedReplyClosed(({ id }) => seen.push(id));
+    client.connect();
+
+    mocks.ref.any?.('suggested_reply_closed', { id: 'sr_1' });
+    mocks.ref.any?.('suggested_reply_closed', { id: 4 });
+    off();
+    mocks.ref.any?.('suggested_reply_closed', { id: 'sr_2' });
+
+    expect(seen).toEqual(['sr_1']);
+  });
+
   it('hands a lessons_changed event to every lessons listener, and drops a malformed one', () => {
     const client = new DaemonClient(handle, {});
     const seen: (string | null)[] = [];
@@ -1757,6 +1771,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     mocks.ref.any?.('sign_ins_changed', {});
     off();
     mocks.ref.any?.('sign_ins_changed', {});
+
+    expect(seen).toBe(1);
+  });
+
+  it('hands a bare suggested_replies_changed event to its listeners until they let go', () => {
+    const client = new DaemonClient(handle, {});
+    let seen = 0;
+    const off = client.onSuggestedRepliesChanged(() => {
+      seen += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('suggested_replies_changed', {});
+    off();
+    mocks.ref.any?.('suggested_replies_changed', {});
 
     expect(seen).toBe(1);
   });

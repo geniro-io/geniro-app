@@ -25,6 +25,7 @@ import {
   DEFAULT_SEMANTIC_SEARCH,
   DEFAULT_SETTINGS,
   DEFAULT_SHARING,
+  DEFAULT_SUGGESTED_REPLIES,
   DEFAULT_VOICE_INPUT,
   type KnowledgeSettings,
   type LessonsSettings,
@@ -44,6 +45,7 @@ import {
   type SettingsDeepPatch,
   type ShareDestination,
   type SharingSettings,
+  type SuggestedRepliesSettings,
   type VoiceInputSettings,
 } from '../shared/contracts';
 import { DICTATION_WORDS_MAX } from '../shared/dictation';
@@ -65,6 +67,7 @@ import {
   settingsPatchSchema,
   shareDestinationSchema,
   shareSignInSchema,
+  suggestedRepliesSchema,
   voiceInputSchema,
 } from './ipc-schemas';
 import {
@@ -184,6 +187,10 @@ export function readSettings(): Settings {
       }
       if (key === 'lessons') {
         salvaged[key] = salvageLessons(record[key]);
+        continue;
+      }
+      if (key === 'suggestedReplies') {
+        salvaged[key] = salvageSuggestedReplies(record[key]);
         continue;
       }
       if (key === 'knowledge') {
@@ -526,6 +533,22 @@ function salvageLessonChoice(value: unknown): MemoryTriageConfig | null {
     modelParameters: shape.modelParameters
       .catch({})
       .parse(record.modelParameters ?? {}),
+  };
+}
+
+/** The suggested replies settings field by field: one bad value keeps the others. */
+function salvageSuggestedReplies(value: unknown): SuggestedRepliesSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_SUGGESTED_REPLIES;
+  }
+  const record = value as Record<string, unknown>;
+  const { enabled, writer, chosen } = suggestedRepliesSchema.shape;
+  return {
+    enabled: enabled
+      .catch(DEFAULT_SUGGESTED_REPLIES.enabled)
+      .parse(record.enabled),
+    writer: writer.catch(DEFAULT_SUGGESTED_REPLIES.writer).parse(record.writer),
+    chosen: chosen.catch(DEFAULT_SUGGESTED_REPLIES.chosen).parse(record.chosen),
   };
 }
 

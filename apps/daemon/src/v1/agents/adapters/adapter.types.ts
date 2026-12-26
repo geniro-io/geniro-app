@@ -2962,6 +2962,33 @@ export interface AgentAskInput {
   modelParameters?: Record<string, string> | null;
 }
 
+/**
+ * A question asked on a system prompt of its own, with no tools, hooks or
+ * personal instructions. The model is always named: this is billed to the
+ * user, so a missing one is refused by the type rather than filled in.
+ */
+export interface AgentPlainAskInput {
+  system: string;
+  prompt: string;
+  model: string;
+  /** The profile to ask under; null = the CLI's default. */
+  configDir: string | null;
+}
+
+/**
+ * Why a plain question got no answer: the account is out of its allowance, the
+ * network is down, or anything else (a refused model or login, a deadline).
+ */
+export type AgentPlainFailure = 'limited' | 'unreachable' | 'refused';
+
+/** `usage` is what the CLI reported spending, answered or not. */
+export type AgentPlainAnswer = { usage: AgentUsage | null } & (
+  { text: string; failure: null } | { text: null; failure: AgentPlainFailure }
+);
+
+/** How long {@link AgentPlainAskInput} may take unless the caller says otherwise. */
+export const PLAIN_ASK_TIMEOUT_MS = 15_000;
+
 export interface AgentSessionImportInput {
   /** The id, as {@link AgentSessionRecord.id} spelled it. */
   sessionId: string;
@@ -3371,6 +3398,12 @@ export interface AgentCommandOptions {
    * `spawnInfo.processGroup`, so a registration site cannot pair them wrongly.
    */
   processGroup?: boolean;
+  /**
+   * Files this command must not read, for a CLI that loads one of the user's
+   * own with no switch against it: macOS refuses it the read, and it goes on as
+   * if there were none. Not combined with {@link pty}.
+   */
+  unreadable?: readonly string[];
   /**
    * Resolve with the command's OUTPUT — stdout AND stderr — whatever its exit
    * status, instead of the usual `null`-on-failure.

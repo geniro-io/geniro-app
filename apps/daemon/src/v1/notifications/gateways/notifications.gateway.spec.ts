@@ -888,6 +888,37 @@ describe('NotificationsGateway', () => {
     expect(emit).toHaveBeenCalledTimes(2);
   });
 
+  it('broadcasts a closed suggested reply to every client by its id, until destroyed', () => {
+    const bus = new AgentEventBus();
+    const gw = new NotificationsGateway(
+      runtime,
+      bus,
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+    );
+    const emit = vi.fn();
+    gw.afterInit({ emit, to: vi.fn() } as unknown as Server);
+
+    bus.publishSuggestedReplyClosed({ id: 'sr_1' });
+    gw.onModuleDestroy();
+    bus.publishSuggestedReplyClosed({ id: 'sr_2' });
+
+    expect(emit.mock.calls).toEqual([
+      ['suggested_reply_closed', { id: 'sr_1' }],
+    ]);
+  });
+
   it('broadcasts a thread message change to every client, phone included, until destroyed', () => {
     const bus = new AgentEventBus();
     const gw = new NotificationsGateway(

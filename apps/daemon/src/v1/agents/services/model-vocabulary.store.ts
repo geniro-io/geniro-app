@@ -174,12 +174,21 @@ export class ModelVocabularyStore {
    * started it, so there is nothing to carry across a launch.
    */
   private readonly epochs = new Map<string, number>();
+  private readonly listeners = new Set<() => void>();
 
   constructor(options: ModelVocabularyStoreOptions = {}) {
     this.file =
       options.file ??
       join(environment.userDataDir, MODEL_VOCABULARIES_FILE_NAME);
     this.now = options.now ?? Date.now;
+  }
+
+  /** Told each time an answer is filed or dropped. */
+  onChanged(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /**
@@ -426,6 +435,9 @@ export class ModelVocabularyStore {
       this.logger.warn(
         `model-vocabulary cache write failed (this session only, lost on restart): ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+    for (const listener of this.listeners) {
+      listener();
     }
   }
 }

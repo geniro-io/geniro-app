@@ -530,6 +530,12 @@ export class EpicsService
         unmet === 0 ? null : `${unmet} not met`,
         unchecked === 0 ? null : `${unchecked} not checked`,
       ].filter((part) => part !== null);
+      const answer: EpicToolAnswer = { status: 'reported', unmet, unchecked };
+      if (
+        isClosedStatus((await this.requireEpic(epic.id, this.em.fork())).status)
+      ) {
+        return answer;
+      }
       const project = await this.requireProject(epic.projectId, em);
       await this.setStatus(epic.id, 'in_review');
       await this.raise(
@@ -540,7 +546,7 @@ export class EpicsService
           this.checkDao.updateById(check.id, { flagSeq }, this.em.fork()),
       );
       this.tasks.announceInPlace(epic);
-      return { status: 'reported', unmet, unchecked };
+      return answer;
     });
   }
 

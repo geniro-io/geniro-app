@@ -445,6 +445,27 @@ describe('EpicsService (in-memory sqlite)', () => {
     await vi.waitFor(() => expect(lowered).toEqual([1]));
   });
 
+  it('asks nothing about an epic the user closed while it was being checked', async () => {
+    const epic = await approvedEpic();
+    await closeAll(epic);
+    await settledChecks();
+    await epics.startRun(epic.id, { kind: 'check' });
+    await tasks.moveStatus(epic.id, { from: 'in_progress', to: 'done' });
+    flags = [];
+
+    await broker.reportCheck('run-1', {
+      epic: epic.id,
+      results: [1, 2].map((criterion) => ({
+        criterion,
+        verdict: 'met',
+        evidence: '',
+      })),
+    });
+
+    expect(flags).toEqual([]);
+    expect((await tasks.get(epic.id)).status).toBe('done');
+  });
+
   it('a check whose thread ended without an answer is offered again', async () => {
     const epic = await approvedEpic();
     await closeAll(epic);

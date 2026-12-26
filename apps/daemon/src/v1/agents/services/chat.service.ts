@@ -195,7 +195,6 @@ import {
   isHostArtifactCall,
 } from '../utils/host-artifact';
 import { isHostBoardCall } from '../utils/host-board';
-import { isHostEpicCall } from '../utils/host-epic';
 import { isHostBrowserCall } from '../utils/host-browser';
 import { isHostChartCall } from '../utils/host-chart';
 import {
@@ -205,6 +204,7 @@ import {
 } from '../utils/host-command-center';
 import { isHostComparisonCall } from '../utils/host-comparison';
 import { hostEndpointPath } from '../utils/host-endpoint';
+import { isHostEpicCall } from '../utils/host-epic';
 import { isHostExecuteCall } from '../utils/host-execute';
 import { isHostFlagIssueCall } from '../utils/host-flag-issue';
 import { hostGalleryDownloads, isHostGalleryCall } from '../utils/host-gallery';

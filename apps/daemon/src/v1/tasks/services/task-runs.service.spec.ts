@@ -61,11 +61,7 @@ import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction, instructionParts } from '../__tests__/fixtures';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import type {
-  LabelInstructionWire,
-  ProjectRunStart,
-  StartTaskRun,
-} from '../tasks.types';
+import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
 import { AUTOPILOT_APPROVAL } from '../utils/run-target';
 import {
   composeTaskInstructions,

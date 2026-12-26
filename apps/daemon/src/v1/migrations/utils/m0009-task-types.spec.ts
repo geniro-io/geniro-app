@@ -132,7 +132,11 @@ describe('0009-task-types', () => {
 
     const after = await rows();
     expect(
-      after.map((row) => [row.id, row.type, JSON.parse(String(row.labels))]),
+      after.map((row): unknown[] => [
+        row.id,
+        row.type,
+        JSON.parse(String(row.labels)),
+      ]),
     ).toEqual(CARDS.map(([id, , type, kept]) => [id, type, kept]));
     expect(
       after.map(({ id, status, number }) => ({ id, status, number })),

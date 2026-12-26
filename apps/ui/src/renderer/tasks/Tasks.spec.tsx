@@ -686,11 +686,19 @@ describe('moving a card', () => {
     expect(document.activeElement).toBe(cardNode(el));
     await key(document.activeElement as HTMLElement, 'ArrowRight');
 
-    expect(
-      mocks.moveTaskStatus.mock.calls.map(([sent]) => sent.moveTaskStatusDto),
-    ).toEqual([
-      { from: 'todo', to: 'in_progress' },
-      { from: 'in_progress', to: 'in_review' },
+    expect(mocks.moveTaskStatus.mock.calls).toEqual([
+      [
+        {
+          taskId: 't1',
+          moveTaskStatusDto: { from: 'todo', to: 'in_progress' },
+        },
+      ],
+      [
+        {
+          taskId: 't1',
+          moveTaskStatusDto: { from: 'in_progress', to: 'in_review' },
+        },
+      ],
     ]);
     expect(groupNamed(el, 'In review').contains(cardNode(el))).toBe(true);
     expect(document.activeElement).toBe(cardNode(el));

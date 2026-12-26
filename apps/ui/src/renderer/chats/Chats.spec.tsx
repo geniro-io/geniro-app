@@ -57,6 +57,7 @@ import type {
   NodeStateDto,
   OpenMonitor,
   PluginBlockListDto,
+  PluginProjectBlocksDto,
   ProjectDto,
   RunDto as ChatRun,
   RunGroupDto,
@@ -314,8 +315,10 @@ const pluginsApi = vi.hoisted(() => ({
   listPluginBlocksForRun: vi.fn((): Promise<PluginBlockListDto> =>
     Promise.resolve({ blocks: [] }),
   ),
-  listPluginBlocksForProject: vi.fn(),
-  runPlugin: vi.fn(),
+  listPluginBlocksForProject: vi.fn((): Promise<PluginProjectBlocksDto> =>
+    Promise.resolve({ blocks: [], folder: '', folderFound: true }),
+  ),
+  runPlugin: vi.fn<DaemonApis['plugins']['runPlugin']>(),
 }));
 const suggestedRepliesApi = vi.hoisted(() => ({
   suggestReply: vi.fn(),

@@ -80,7 +80,9 @@ export const SavePluginArgsSchema = z
     places: z
       .array(z.enum(PLUGIN_PLACES))
       .optional()
-      .describe('Where the summary stands: strip, above the message box; project, the manager’s chat; both when left out'),
+      .describe(
+        'Where the summary stands: strip, above the message box; project, the manager’s chat; both when left out',
+      ),
     buttons: z.array(ButtonArgSchema).optional(),
     folders: z
       .array(z.string())

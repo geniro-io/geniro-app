@@ -7,7 +7,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, useRef, useState } from 'react';
 
 import { StateGlyph } from '../components/state-mark';
 import { TabStrip, type TabStripTab } from '../components/tab-strip';
@@ -22,6 +22,7 @@ import { PluginBlocks } from './plugin-blocks';
 import type { PluginNeed } from './plugin-body';
 import { teamNoteCount } from './team-note-count';
 import { TimelineTab } from './timeline-tab';
+import { usePluginReveal } from './use-plugin-reveal';
 import type { FailedRead } from './use-run-daemon-read';
 
 export type InspectorTab =
@@ -234,22 +235,11 @@ export function ThreadInspector({
     hasPlugins ? pluginKeys.length : null,
     countNeeds(needs, pluginKeys),
   );
-  const revealed = shown === 'plugins' ? reveal : null;
-  useLayoutEffect(() => {
-    const panel = pluginsPanel.current;
-    if (revealed === null || panel === null) {
-      return;
-    }
-    const block = [
-      ...panel.querySelectorAll<HTMLElement>('[data-plugin-key]'),
-    ].find((each) => each.dataset.pluginKey === revealed);
-    const section = block?.closest('section, [data-slot="plugin-part-head"]');
-    if (section) {
-      panel.scrollTop +=
-        section.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    }
-    onRevealed?.();
-  }, [revealed, onRevealed]);
+  usePluginReveal(
+    pluginsPanel,
+    shown === 'plugins' ? reveal : null,
+    onRevealed,
+  );
   const strip = (
     <TabStrip
       tabs={tabs}

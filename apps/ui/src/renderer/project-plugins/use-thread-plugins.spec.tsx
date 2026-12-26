@@ -2,6 +2,7 @@
 import { act, useMemo, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ProfileColor } from '../../shared/contracts';
 import {
   pluginBlock,
   pluginReading,
@@ -70,6 +71,7 @@ const ignore = (): void => undefined;
 describe('useThreadPlugins at the manager', () => {
   let answers: Record<string, PluginProjectBlocksDto | Error>;
   let own: PluginBlock[];
+  let cards: ReadonlyMap<string, ProfileColor> | null;
   let container: HTMLDivElement;
   let notices: (string | null)[];
   let announce: () => void;
@@ -95,6 +97,7 @@ describe('useThreadPlugins at the manager', () => {
     runPlugin.mockReset().mockResolvedValue(answerOf('ok'));
     opened.mockReset();
     own = [];
+    cards = null;
     notices = [];
     const listeners = new Set<() => void>();
     announce = () => {
@@ -142,7 +145,7 @@ describe('useThreadPlugins at the manager', () => {
         own: { blocks, known: true, failed: false, runs, refresh: ignore },
         everywhere: true,
         projects,
-        colors: null,
+        colors: cards,
         api,
         client,
         active,
@@ -271,6 +274,23 @@ describe('useThreadPlugins at the manager', () => {
     expect(runPlugin).toHaveBeenCalledTimes(5);
   });
 
+  it('draws a project no card knows in a colour the cards leave free', async () => {
+    answers = {
+      a: project('a', [plugin('one')]),
+      b: project('b', [plugin('two')]),
+    };
+    cards = new Map([['b', 'blue']]);
+    await draw(true);
+
+    expect(
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          '[data-slot="plugin-strip-part"] [data-color]',
+        ),
+      ].map((dot) => dot.dataset.color),
+    ).toEqual(['purple', 'blue']);
+  });
+
   it('says which project did not load, and a press reads it again', async () => {
     answers = {
       a: new Error('Failed to fetch'),
@@ -303,8 +323,9 @@ describe('useThreadPlugins at the manager', () => {
     act(() => announce());
     await settle();
     expect(notices[1]).toContain('/work/moved');
-    expect(
-      runPlugin.mock.calls.at(-1)![0].pluginRunRequestDto,
-    ).toMatchObject({ projectId: 'b', folder: '/work/moved' });
+    expect(runPlugin.mock.calls.at(-1)![0].pluginRunRequestDto).toMatchObject({
+      projectId: 'b',
+      folder: '/work/moved',
+    });
   });
 });

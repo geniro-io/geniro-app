@@ -446,6 +446,58 @@ describe('ThreadInspector Plugins tab', () => {
     expect(onRevealed).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the pressed plugin at the top while the blocks above it fill, until the reader scrolls', async () => {
+    const grown: ((entries: never[]) => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(told: (entries: never[]) => void) {
+          grown.push(told);
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    let above = 300;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        return new DOMRect(
+          0,
+          this.getAttribute('aria-label') === 'backup'
+            ? above - this.closest('[data-tab]')!.scrollTop
+            : 0,
+        );
+      },
+    );
+    const el = render(
+      inspector({
+        tab: 'plugins',
+        ...withPlugins([block('deploys'), block('backup')], {
+          reveal: 'backup',
+        }),
+      }),
+    );
+    const panel = el.querySelector('[data-tab="plugins"]')!;
+    expect(panel.scrollTop).toBe(300);
+
+    const grow = (to: number): void => {
+      above = to;
+      act(() => grown.forEach((tell) => tell([])));
+    };
+    grow(700);
+    expect(panel.scrollTop).toBe(700);
+
+    grown.length = 0;
+    act(() => {
+      panel.dispatchEvent(new Event('wheel'));
+    });
+    grow(900);
+    expect(panel.scrollTop).toBe(700);
+
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it('opens the block of the project pressed when two projects hold the same plugin', async () => {
     const tops: Record<string, number> = { a: 100, b: 640 };
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(

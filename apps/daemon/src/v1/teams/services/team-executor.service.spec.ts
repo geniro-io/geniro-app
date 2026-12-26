@@ -217,6 +217,7 @@ import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, type ItemKind } from '../../runs/runs.types';
 import { errorOf } from '../__tests__/call-envelope';
+import { keepInProject } from '../__tests__/based-teams';
 import { member, teamOf } from '../__tests__/team-builders';
 import {
   ApprovalModeSchema,
@@ -253,8 +254,7 @@ import { StageService } from './stage.service';
 import { TeamExecutorService } from './team-executor.service';
 import type { TeamHealthService } from './team-health.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
-import type { TeamStoreService } from './team-store.service';
+import { TeamStoreService } from './team-store.service';
 
 vi.mock('../utils/call-endpoint-self-check', () => ({
   probeCallEndpoint: vi.fn(async () => null),
@@ -31107,21 +31107,24 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       { name: 'shared' },
     );
 
-    async function overlaysFor(defaults: Record<string, string | null>) {
-      const overlayStore = new TeamOverlayStoreService({
+    async function overlaysFor(
+      defaults: Record<string, string | null>,
+      base: Team = SHARED,
+    ) {
+      const library = new TeamStoreService({
         teamsDir: mkdtempSync(join(tmpdir(), 'geniro-overlay-run-')),
       });
+      await library.create(base, 'dev');
       const projects = {
         getById: async (id: string) =>
           id in defaults ? { id, name: 'Web', teamSlug: defaults[id] } : null,
       };
       const service = new TeamOverlayService(
-        overlayStore,
-        {} as never,
+        library,
         projects as never,
         { fork: () => ({}) } as never,
       );
-      return { overlayStore, service };
+      return { library, service };
     }
 
     function placedIn(projectId: string | null) {
@@ -31140,10 +31143,10 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       new ClaudeAdapter().listEfforts()[index]!.id;
 
     it('runs the project’s default team on its overlay, keeping the shared team as the base', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p1', {
         members: {
           a: {
             settings: { effort: level(1) },
@@ -31184,9 +31187,6 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     });
 
     it('runs a board card’s team with every member and pool member in auto, whatever the team or the overlay says, and leaves the base and overlay copies as authored', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
-        p1: 'dev',
-      });
       const asking: Team = teamOf(
         [
           member('a', { approval: 'ask' }),
@@ -31198,7 +31198,11 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
         { name: 'shared' },
       );
       const overlay = { members: { c: { settings: { approval: 'ask' } } } };
-      await overlayStore.save('dev', 'p1', overlay as never);
+      const { library, service: overlays } = await overlaysFor(
+        { p1: 'dev' },
+        asking,
+      );
+      await keepInProject(library, 'dev', 'p1', overlay as never);
       const { service, claude, runDao, approvals } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -31234,10 +31238,10 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     });
 
     it('hands the lead on to the pool the project’s overlay gives it, not the team’s', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p1', {
         members: { a: { pool: [{ agent: 'cursor-agent' }] } },
       });
       const { service, claude, cursor } = setup(4870, {
@@ -31268,11 +31272,11 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       await drain();
     });
 
-    it('ignores the overlay for a team that is not the project’s default team', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
-        p1: 'other',
+    it('runs the shared team in a project without a team of its own, whatever another project changes', async () => {
+      const { library, service: overlays } = await overlaysFor({
+        p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p2', {
         members: { a: { settings: { effort: level(1) } } },
       });
       const { service, claude, runDao } = setup(4870, {
@@ -31314,12 +31318,15 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       expect(row.teamOverlaySnapshot).toBeNull();
     });
 
-    it('refuses a run whose default team’s overlay cannot be read, creating no run', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+    it('refuses a run whose project team’s old differences were never read, creating no run', async () => {
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {});
-      writeFileSync(overlayStore.pathOf('dev', 'p1'), 'members: [');
+      const { path } = await keepInProject(library, 'dev', 'p1');
+      writeFileSync(
+        path,
+        'name: Dev web\nproject: p1\nbasedOn: dev\nchanges: {}\nunread: it did not parse\n',
+      );
       const { service, runDao } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -31327,20 +31334,28 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
 
       await expect(
         service.startRun({ slug: 'dev', team: SHARED, cwd: dir, prompt: 'go' }),
-      ).rejects.toMatchObject({ errorCode: 'TEAM_OVERLAY_UNREADABLE' });
+      ).rejects.toMatchObject({ errorCode: 'TEAM_CHANGES_UNREAD' });
       expect(runDao.runs.size).toBe(0);
     });
 
     it('refuses a run whose overlay makes the team invalid', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
-        instructionBlocks: [
-          { id: 'b', title: 'One', text: 'x', audience: 'everyone' },
-          { id: 'b', title: 'Two', text: 'y', audience: 'everyone' },
-        ],
-      });
+      const { path } = await keepInProject(library, 'dev', 'p1');
+      writeFileSync(
+        path,
+        [
+          'name: Dev web',
+          'project: p1',
+          'basedOn: dev',
+          'changes:',
+          '  instructionBlocks:',
+          '    - { id: b, title: One, text: x, audience: everyone }',
+          '    - { id: b, title: Two, text: y, audience: everyone }',
+          '',
+        ].join('\n'),
+      );
       const { service, runDao } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),

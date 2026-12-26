@@ -112,7 +112,12 @@ export function startRenderer(): void {
       if (!isRemoteRuntime()) {
         installWindowControlsInset(window.geniro);
       }
-      void renderLoadedApp(root, () => import('./App'));
+      void renderLoadedApp(root, async () => {
+        const { retireThreadCards } =
+          await import('./command-center/retire-thread-cards');
+        retireThreadCards();
+        return import('./App');
+      });
     }
 
     if (isRemoteRuntime()) {

@@ -1,4 +1,5 @@
 .openapi-generator-ignore
+apis/AgentLibraryApi.ts
 apis/AgentsApi.ts
 apis/AppSettingsApi.ts
 apis/AttentionApi.ts
@@ -14,6 +15,7 @@ apis/HandoffApi.ts
 apis/KnowledgeApi.ts
 apis/LabelInstructionsApi.ts
 apis/LessonsApi.ts
+apis/LibraryExchangeApi.ts
 apis/McpRegistryApi.ts
 apis/MemoriesApi.ts
 apis/PluginsApi.ts

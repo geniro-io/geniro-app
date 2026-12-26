@@ -22,13 +22,12 @@ import type {
   AnswerHeldRunsDto,
   CancelledDto,
   ChangeChatsDto,
+  CreateBasedTeamDto,
   CreateTeamDto,
-  ExportTeamDto,
-  ExportedDto,
+  CreateTeamOfAgentsDto,
   FreshSessionBasesDto,
   HeldRunsAnsweredDto,
   HeldRunsDto,
-  ImportTeamDto,
   InstructionSizesDto,
   ItemDto,
   MeasureFreshSessionBasesDto,
@@ -37,10 +36,10 @@ import type {
   MemberHealth,
   MoveTeamRunStageDto,
   NodeStateDto,
+  PlaceTeamDto,
   PressActionDto,
   PressSurfaceDto,
   ProjectCliProfiles,
-  ProjectTeamOverlaysDto,
   RecommendationsTextChangeDto,
   ResetWakesCancelledDto,
   RetriedDto,
@@ -48,8 +47,9 @@ import type {
   RunDto,
   RunTeamDto,
   RunTeamSnapshotDto,
+  SaveTeamChangesDto,
+  SaveTeamDefinitionDto,
   SaveTeamDto,
-  SaveTeamOverlayDto,
   SendMessageDto,
   SendReviewDto,
   SetPoolMemberResultDto,
@@ -70,8 +70,8 @@ import type {
   TeamDeletedDto,
   TeamFileDto,
   TeamHealthDto,
-  TeamOverlayDto,
-  TeamOverlayScopesDto,
+  TeamLoggedChangesDto,
+  TeamPlacesDto,
   TeamRemovedDto,
   TeamSummaryDto,
   ThreadAnalysisDto,
@@ -109,8 +109,17 @@ export interface TeamsApiCountTeamAnalysisRunsRequest {
     maxRuns?: number;
 }
 
+export interface TeamsApiCreateBasedTeamRequest {
+    slug: string;
+    createBasedTeamDto: CreateBasedTeamDto;
+}
+
 export interface TeamsApiCreateTeamRequest {
     createTeamDto: CreateTeamDto;
+}
+
+export interface TeamsApiCreateTeamOfAgentsRequest {
+    createTeamOfAgentsDto: CreateTeamOfAgentsDto;
 }
 
 export interface TeamsApiDeleteTeamRequest {
@@ -118,12 +127,6 @@ export interface TeamsApiDeleteTeamRequest {
     memories?: DeleteTeamMemoriesEnum;
     forgetUpTo?: string;
     knowledge?: DeleteTeamKnowledgeEnum;
-}
-
-export interface TeamsApiDeleteTeamOverlayRequest {
-    slug: string;
-    projectId: string;
-    baseHash?: string;
 }
 
 export interface TeamsApiDeleteTeamRunRequest {
@@ -137,11 +140,6 @@ export interface TeamsApiDiscardTeamChatRequest {
 export interface TeamsApiDismissTeamActionRequest {
     runId: string;
     seq: number;
-}
-
-export interface TeamsApiExportTeamRequest {
-    slug: string;
-    exportTeamDto: ExportTeamDto;
 }
 
 export interface TeamsApiGetTeamRequest {
@@ -160,24 +158,11 @@ export interface TeamsApiGetTeamChatRequest {
     slug: string;
 }
 
-export interface TeamsApiGetTeamOverlayRequest {
-    slug: string;
-    projectId: string;
-}
-
 export interface TeamsApiGetTeamRunSnapshotRequest {
     runId: string;
 }
 
-export interface TeamsApiImportTeamRequest {
-    importTeamDto: ImportTeamDto;
-}
-
 export interface TeamsApiListProjectCliProfilesRequest {
-    projectId: string;
-}
-
-export interface TeamsApiListProjectTeamOverlaysRequest {
     projectId: string;
 }
 
@@ -189,7 +174,11 @@ export interface TeamsApiListTeamChatsRequest {
     slug: string;
 }
 
-export interface TeamsApiListTeamOverlaysRequest {
+export interface TeamsApiListTeamLoggedChangesRequest {
+    slug: string;
+}
+
+export interface TeamsApiListTeamPlacesRequest {
     slug: string;
 }
 
@@ -210,6 +199,10 @@ export interface TeamsApiListTeamRunsRequest {
     activeUntil?: string;
 }
 
+export interface TeamsApiMakeTeamIndependentRequest {
+    slug: string;
+}
+
 export interface TeamsApiMeasureFreshSessionBasesRequest {
     slug: string;
     measureFreshSessionBasesDto: MeasureFreshSessionBasesDto;
@@ -227,6 +220,11 @@ export interface TeamsApiMeasureRecommendationsTextChangeRequest {
 export interface TeamsApiMoveTeamRunStageRequest {
     runId: string;
     moveTeamRunStageDto: MoveTeamRunStageDto;
+}
+
+export interface TeamsApiPlaceTeamRequest {
+    slug: string;
+    placeTeamDto: PlaceTeamDto;
 }
 
 export interface TeamsApiPressTeamActionRequest {
@@ -270,10 +268,14 @@ export interface TeamsApiSaveTeamRequest {
     saveTeamDto: SaveTeamDto;
 }
 
-export interface TeamsApiSaveTeamOverlayRequest {
+export interface TeamsApiSaveTeamChangesRequest {
     slug: string;
-    projectId: string;
-    saveTeamOverlayDto: SaveTeamOverlayDto;
+    saveTeamChangesDto: SaveTeamChangesDto;
+}
+
+export interface TeamsApiSaveTeamDefinitionRequest {
+    slug: string;
+    saveTeamDefinitionDto: SaveTeamDefinitionDto;
 }
 
 export interface TeamsApiSendTeamCallMessageRequest {
@@ -662,6 +664,61 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async createBasedTeamRaw(requestParameters: TeamsApiCreateBasedTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling createBasedTeam().'
+            );
+        }
+
+        if (requestParameters['createBasedTeamDto'] == null) {
+            throw new runtime.RequiredError(
+                'createBasedTeamDto',
+                'Required parameter "createBasedTeamDto" was null or undefined when calling createBasedTeam().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/based`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['createBasedTeamDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async createBasedTeam(requestParameters: TeamsApiCreateBasedTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
+        const response = await this.createBasedTeamRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async createTeamRaw(requestParameters: TeamsApiCreateTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
         if (requestParameters['createTeamDto'] == null) {
             throw new runtime.RequiredError(
@@ -703,6 +760,53 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async createTeam(requestParameters: TeamsApiCreateTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
         const response = await this.createTeamRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async createTeamOfAgentsRaw(requestParameters: TeamsApiCreateTeamOfAgentsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
+        if (requestParameters['createTeamOfAgentsDto'] == null) {
+            throw new runtime.RequiredError(
+                'createTeamOfAgentsDto',
+                'Required parameter "createTeamOfAgentsDto" was null or undefined when calling createTeamOfAgents().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/of-agents`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['createTeamOfAgentsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async createTeamOfAgents(requestParameters: TeamsApiCreateTeamOfAgentsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
+        const response = await this.createTeamOfAgentsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -763,63 +867,6 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async deleteTeam(requestParameters: TeamsApiDeleteTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamRemovedDto> {
         const response = await this.deleteTeamRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async deleteTeamOverlayRaw(requestParameters: TeamsApiDeleteTeamOverlayRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamDeletedDto>> {
-        if (requestParameters['slug'] == null) {
-            throw new runtime.RequiredError(
-                'slug',
-                'Required parameter "slug" was null or undefined when calling deleteTeamOverlay().'
-            );
-        }
-
-        if (requestParameters['projectId'] == null) {
-            throw new runtime.RequiredError(
-                'projectId',
-                'Required parameter "projectId" was null or undefined when calling deleteTeamOverlay().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        if (requestParameters['baseHash'] != null) {
-            queryParameters['baseHash'] = requestParameters['baseHash'];
-        }
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/{slug}/overlays/{projectId}`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async deleteTeamOverlay(requestParameters: TeamsApiDeleteTeamOverlayRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamDeletedDto> {
-        const response = await this.deleteTeamOverlayRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -963,61 +1010,6 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async dismissTeamAction(requestParameters: TeamsApiDismissTeamActionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ActionPressDto> {
         const response = await this.dismissTeamActionRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async exportTeamRaw(requestParameters: TeamsApiExportTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ExportedDto>> {
-        if (requestParameters['slug'] == null) {
-            throw new runtime.RequiredError(
-                'slug',
-                'Required parameter "slug" was null or undefined when calling exportTeam().'
-            );
-        }
-
-        if (requestParameters['exportTeamDto'] == null) {
-            throw new runtime.RequiredError(
-                'exportTeamDto',
-                'Required parameter "exportTeamDto" was null or undefined when calling exportTeam().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/{slug}/export`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-            body: requestParameters['exportTeamDto'],
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async exportTeam(requestParameters: TeamsApiExportTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ExportedDto> {
-        const response = await this.exportTeamRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -1204,59 +1196,6 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async getTeamOverlayRaw(requestParameters: TeamsApiGetTeamOverlayRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamOverlayDto>> {
-        if (requestParameters['slug'] == null) {
-            throw new runtime.RequiredError(
-                'slug',
-                'Required parameter "slug" was null or undefined when calling getTeamOverlay().'
-            );
-        }
-
-        if (requestParameters['projectId'] == null) {
-            throw new runtime.RequiredError(
-                'projectId',
-                'Required parameter "projectId" was null or undefined when calling getTeamOverlay().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/{slug}/overlays/{projectId}`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async getTeamOverlay(requestParameters: TeamsApiGetTeamOverlayRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamOverlayDto> {
-        const response = await this.getTeamOverlayRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
     async getTeamRunSnapshotRaw(requestParameters: TeamsApiGetTeamRunSnapshotRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunTeamSnapshotDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -1296,53 +1235,6 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async getTeamRunSnapshot(requestParameters: TeamsApiGetTeamRunSnapshotRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunTeamSnapshotDto> {
         const response = await this.getTeamRunSnapshotRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async importTeamRaw(requestParameters: TeamsApiImportTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
-        if (requestParameters['importTeamDto'] == null) {
-            throw new runtime.RequiredError(
-                'importTeamDto',
-                'Required parameter "importTeamDto" was null or undefined when calling importTeam().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/import`;
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-            body: requestParameters['importTeamDto'],
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async importTeam(requestParameters: TeamsApiImportTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
-        const response = await this.importTeamRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -1425,51 +1317,6 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async listProjectCliProfiles(requestParameters: TeamsApiListProjectCliProfilesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectCliProfiles> {
         const response = await this.listProjectCliProfilesRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async listProjectTeamOverlaysRaw(requestParameters: TeamsApiListProjectTeamOverlaysRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ProjectTeamOverlaysDto>> {
-        if (requestParameters['projectId'] == null) {
-            throw new runtime.RequiredError(
-                'projectId',
-                'Required parameter "projectId" was null or undefined when calling listProjectTeamOverlays().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/project-overlays/{projectId}`;
-        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async listProjectTeamOverlays(requestParameters: TeamsApiListProjectTeamOverlaysRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectTeamOverlaysDto> {
-        const response = await this.listProjectTeamOverlaysRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -1566,11 +1413,11 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async listTeamOverlaysRaw(requestParameters: TeamsApiListTeamOverlaysRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamOverlayScopesDto>> {
+    async listTeamLoggedChangesRaw(requestParameters: TeamsApiListTeamLoggedChangesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamLoggedChangesDto>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
                 'slug',
-                'Required parameter "slug" was null or undefined when calling listTeamOverlays().'
+                'Required parameter "slug" was null or undefined when calling listTeamLoggedChanges().'
             );
         }
 
@@ -1587,7 +1434,7 @@ export class TeamsApi extends runtime.BaseAPI {
             }
         }
 
-        let urlPath = `/v1/teams/{slug}/overlays`;
+        let urlPath = `/v1/teams/{slug}/logged-changes`;
         urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
 
         const response = await this.request({
@@ -1603,8 +1450,53 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async listTeamOverlays(requestParameters: TeamsApiListTeamOverlaysRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamOverlayScopesDto> {
-        const response = await this.listTeamOverlaysRaw(requestParameters, initOverrides);
+    async listTeamLoggedChanges(requestParameters: TeamsApiListTeamLoggedChangesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamLoggedChangesDto> {
+        const response = await this.listTeamLoggedChangesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listTeamPlacesRaw(requestParameters: TeamsApiListTeamPlacesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamPlacesDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling listTeamPlaces().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/places`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listTeamPlaces(requestParameters: TeamsApiListTeamPlacesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamPlacesDto> {
+        const response = await this.listTeamPlacesRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -1801,6 +1693,51 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async listUnreadableTeams(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<UnreadableTeamDto>> {
         const response = await this.listUnreadableTeamsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async makeTeamIndependentRaw(requestParameters: TeamsApiMakeTeamIndependentRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling makeTeamIndependent().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/independent`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async makeTeamIndependent(requestParameters: TeamsApiMakeTeamIndependentRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
+        const response = await this.makeTeamIndependentRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -2013,6 +1950,61 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async moveTeamRunStage(requestParameters: TeamsApiMoveTeamRunStageRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StageMoveResultDto> {
         const response = await this.moveTeamRunStageRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async placeTeamRaw(requestParameters: TeamsApiPlaceTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling placeTeam().'
+            );
+        }
+
+        if (requestParameters['placeTeamDto'] == null) {
+            throw new runtime.RequiredError(
+                'placeTeamDto',
+                'Required parameter "placeTeamDto" was null or undefined when calling placeTeam().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/place`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['placeTeamDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async placeTeam(requestParameters: TeamsApiPlaceTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
+        const response = await this.placeTeamRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -2428,25 +2420,18 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async saveTeamOverlayRaw(requestParameters: TeamsApiSaveTeamOverlayRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamOverlayDto>> {
+    async saveTeamChangesRaw(requestParameters: TeamsApiSaveTeamChangesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
                 'slug',
-                'Required parameter "slug" was null or undefined when calling saveTeamOverlay().'
+                'Required parameter "slug" was null or undefined when calling saveTeamChanges().'
             );
         }
 
-        if (requestParameters['projectId'] == null) {
+        if (requestParameters['saveTeamChangesDto'] == null) {
             throw new runtime.RequiredError(
-                'projectId',
-                'Required parameter "projectId" was null or undefined when calling saveTeamOverlay().'
-            );
-        }
-
-        if (requestParameters['saveTeamOverlayDto'] == null) {
-            throw new runtime.RequiredError(
-                'saveTeamOverlayDto',
-                'Required parameter "saveTeamOverlayDto" was null or undefined when calling saveTeamOverlay().'
+                'saveTeamChangesDto',
+                'Required parameter "saveTeamChangesDto" was null or undefined when calling saveTeamChanges().'
             );
         }
 
@@ -2465,16 +2450,15 @@ export class TeamsApi extends runtime.BaseAPI {
             }
         }
 
-        let urlPath = `/v1/teams/{slug}/overlays/{projectId}`;
+        let urlPath = `/v1/teams/{slug}/changes`;
         urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
 
         const response = await this.request({
             path: urlPath,
             method: 'PUT',
             headers: headerParameters,
             query: queryParameters,
-            body: requestParameters['saveTeamOverlayDto'],
+            body: requestParameters['saveTeamChangesDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);
@@ -2483,8 +2467,63 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async saveTeamOverlay(requestParameters: TeamsApiSaveTeamOverlayRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamOverlayDto> {
-        const response = await this.saveTeamOverlayRaw(requestParameters, initOverrides);
+    async saveTeamChanges(requestParameters: TeamsApiSaveTeamChangesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
+        const response = await this.saveTeamChangesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async saveTeamDefinitionRaw(requestParameters: TeamsApiSaveTeamDefinitionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling saveTeamDefinition().'
+            );
+        }
+
+        if (requestParameters['saveTeamDefinitionDto'] == null) {
+            throw new runtime.RequiredError(
+                'saveTeamDefinitionDto',
+                'Required parameter "saveTeamDefinitionDto" was null or undefined when calling saveTeamDefinition().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/definition`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['saveTeamDefinitionDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async saveTeamDefinition(requestParameters: TeamsApiSaveTeamDefinitionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFileDto> {
+        const response = await this.saveTeamDefinitionRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

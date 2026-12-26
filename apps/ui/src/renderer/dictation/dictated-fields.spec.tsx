@@ -69,7 +69,7 @@ vi.mock('./transcribe', () => ({
 
 const mount = mountIntoDocument();
 /** What sends, saves or creates from the field under test. */
-const saved = vi.fn();
+const saved = vi.fn<() => void>();
 const noop = (): void => undefined;
 
 const buttonNamed = (name: string): HTMLButtonElement | undefined =>
@@ -126,7 +126,9 @@ const schedule = (
     teams={[]}
     cliDetections={null}
     settings={{ apis: null, recentConfigDirs: {}, configProfiles: [] }}
-    onSave={async () => saved()}
+    onSave={async () => {
+      saved();
+    }}
     onClose={saved}
   />
 );

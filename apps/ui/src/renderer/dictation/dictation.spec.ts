@@ -16,7 +16,6 @@ import {
   type DictationField,
   HEAR_EVERY_MS,
   HEAR_TOO_SLOW_MS,
-  type Hearing,
   HOLD_MS,
 } from './dictation';
 import type { ReadNamesAround } from './names-around';
@@ -857,7 +856,7 @@ describe('the words a recording is heard with', () => {
     dictation.finish();
     await settle();
     return [deps.hear, deps.transcribe].map((hearing) =>
-      (hearing.mock.calls[0]![1] as Hearing).words.slice(),
+      hearing.mock.calls[0]![1].words.slice(),
     );
   };
 

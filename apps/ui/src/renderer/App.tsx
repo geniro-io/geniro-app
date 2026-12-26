@@ -1118,6 +1118,7 @@ export function App(): React.JSX.Element {
   useEffect(
     () =>
       window.geniro.onNotificationActivated((activation) => {
+        inbox.opening.set(null);
         if (activation.kind === 'run') {
           setView('chats');
           return;
@@ -1482,7 +1483,11 @@ export function App(): React.JSX.Element {
     const onHashChange = (): void => {
       const hash = window.location.hash;
       const written = lastWrittenHashRef.current;
-      if (hash === written || keepsHeldAddress(written)) {
+      if (hash === written) {
+        inbox.opening.set(null);
+        return;
+      }
+      if (keepsHeldAddress(written)) {
         return;
       }
       const route = parseRoute(hash);
@@ -1491,6 +1496,7 @@ export function App(): React.JSX.Element {
         // rather than blanking it.
         return;
       }
+      inbox.opening.set(null);
       setView(viewOf(route.view));
       if (route.view === 'command-center') {
         setManagerOpen(true);

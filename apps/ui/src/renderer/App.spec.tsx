@@ -75,6 +75,7 @@ vi.mock('./chats/Chats', async () => {
       useEffect(() => {
         inbox?.list.set({
           unseen: new Set(),
+          unmarked: new Set(),
           known: new Set(),
           systemAsking: [],
         });
@@ -3648,11 +3649,15 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     since: '2026-10-21T10:02:00.000Z',
   };
 
-  async function boot(cards: readonly CommandCenterCard[] = []): Promise<void> {
+  async function boot(
+    cards: readonly CommandCenterCard[] = [],
+    preload: Parameters<typeof createPreloadStub>[0] = {},
+  ): Promise<void> {
     chatsMock.opened = [];
     runtimeOverride.remote = false;
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
+      ...preload,
     });
     vi.stubGlobal(
       'fetch',
@@ -3754,6 +3759,40 @@ describe('App — ⇧⌘J to what waits on the user', () => {
         ).not.toBeNull(),
       ),
     );
+  });
+
+  it('leaves the Inbox for the page a link in a card or a notification opens, the one under it too', async () => {
+    let activate: Parameters<
+      typeof window.geniro.onNotificationActivated
+    >[0] = () => undefined;
+    await boot([], {
+      onNotificationActivated: (callback) => {
+        activate = callback;
+        return () => undefined;
+      },
+    });
+    await report([]);
+    const inboxOpen = (): boolean =>
+      document.querySelector('[data-slot="attention-gallery"]') !== null;
+    const leaves = async (go: () => void): Promise<void> => {
+      await pressCount();
+      expect(inboxOpen()).toBe(true);
+      await act(async () => go());
+      await flush();
+      expect(inboxOpen()).toBe(false);
+    };
+
+    await leaves(() => {
+      location.hash = '#/settings/memory';
+    });
+    expect(location.hash).toBe('#/settings/memory');
+
+    // As a link to the address already shown does.
+    await leaves(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    expect(location.hash).toBe('#/settings/memory');
+
+    await leaves(() => activate({ kind: 'run', runId: 'finished' }));
+    expect(location.hash).toBe('#/chats');
   });
 
   it('carries on down the queue past a thread the jump opened and the user then dealt with', async () => {

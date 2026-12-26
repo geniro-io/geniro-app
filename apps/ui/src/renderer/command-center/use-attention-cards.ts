@@ -28,7 +28,13 @@ export type AttentionCard =
       request: OpenRequest;
     })
   | (CardBase & { kind: 'failed'; card: CommandCenterCard })
-  | (CardBase & { kind: 'decision' | 'finished'; card: CommandCenterCard })
+  | (CardBase & { kind: 'decision'; card: CommandCenterCard })
+  | (CardBase & {
+      kind: 'finished';
+      card: CommandCenterCard;
+      /** Nothing says it is unread, so it waits for later and is in no number. */
+      unmarked?: boolean;
+    })
   | (CardBase & { kind: 'unsent-reply'; card: CommandCenterCard })
   | (CardBase & { kind: 'item'; item: UserItem })
   | (CardBase & {
@@ -46,7 +52,7 @@ export type AttentionKind = AttentionCard['kind'];
 export interface AttentionCounts {
   /** The one number of the app: what stands still until the user deals with it. */
   needsYou: number;
-  /** Reviews and Settings notices, which can wait. */
+  /** Finished threads with no mark, reviews and Settings notices, which can wait. */
   later: number;
   questions: number;
   /** Finished threads whose agent said what the user must decide or do. */
@@ -74,15 +80,26 @@ const GROUP: Record<AttentionKind, number> = {
   failed: 3,
   item: 4,
   finished: 5,
-  review: 6,
-  notice: 7,
+  review: 7,
+  notice: 8,
 };
+
+/** Finished threads with no mark stand with what waits for later, first of it. */
+const UNMARKED_GROUP = 6;
+
+function groupOf(card: AttentionCard): number {
+  return isUnmarkedFinish(card) ? UNMARKED_GROUP : GROUP[card.kind];
+}
+
+function isUnmarkedFinish(card: AttentionCard): boolean {
+  return card.kind === 'finished' && card.unmarked === true;
+}
 
 const LATER_KINDS: ReadonlySet<AttentionKind> = new Set(['review', 'notice']);
 
 /** Whether the card counts in "need you", rather than waiting for later. */
 export function needsYouNow(card: AttentionCard): boolean {
-  return !LATER_KINDS.has(card.kind);
+  return !LATER_KINDS.has(card.kind) && !isUnmarkedFinish(card);
 }
 
 /** The thread a card is about, or null for one about no thread; the user's own item is about itself even where it names one. */
@@ -121,6 +138,8 @@ export interface AttentionSources {
   failedReplies?: ReadonlyMap<string, string>;
   /** The threads nobody opened since they last reported; null until the chat list was read. */
   unseen: ReadonlySet<string> | null;
+  /** The threads the daemon holds no mark of (`isUnmarked`). */
+  unmarked?: ReadonlySet<string>;
 }
 
 function threadAt(card: CommandCenterCard): string {
@@ -173,7 +192,8 @@ function noticeRowOf(notice: SettingsNotice) {
  * any device is left out, and both wait for the manager's notices to be first
  * read, so a dismissed card never flashes in; a notice whose card would draw
  * nothing right now is left out too. A finish that asks for nothing stands only
- * while its thread was not opened since.
+ * while its thread was not opened since; one of a thread with no mark stands
+ * too, after everything that needs the user, until the thread is read.
  */
 export function attentionCardsOf({
   requests,
@@ -184,6 +204,7 @@ export function attentionCardsOf({
   doneDismissals,
   failedReplies,
   unseen,
+  unmarked,
 }: Omit<AttentionSources, 'requestsLoaded' | 'noticesRead'>): AttentionCard[] {
   const dismissalsKnown = notices.notices !== null;
   const cards: AttentionCard[] = requests.map((request) => ({
@@ -210,6 +231,18 @@ export function attentionCardsOf({
         at: threadAt(card),
         kind: attention,
         card,
+      });
+    } else if (
+      attention === 'finished' &&
+      unmarked?.has(card.run.id) === true &&
+      failedReplies?.has(card.run.id) !== true
+    ) {
+      cards.push({
+        key: `finished:${card.run.id}`,
+        at: threadAt(card),
+        kind: 'finished',
+        card,
+        unmarked: true,
       });
     } else if (failedReplies?.has(card.run.id) === true) {
       cards.push({
@@ -244,7 +277,7 @@ export function attentionCardsOf({
     .map((card, index) => ({ card, index }))
     .sort(
       (a, b) =>
-        GROUP[a.card.kind] - GROUP[b.card.kind] ||
+        groupOf(a.card) - groupOf(b.card) ||
         (a.card.at ?? '').localeCompare(b.card.at ?? '') ||
         a.index - b.index,
     )
@@ -415,6 +448,7 @@ export function useAttentionCards(sources: AttentionSources): {
     notices,
     doneDismissals,
     unseen,
+    unmarked,
   } = sources;
   const failedReplies = useFailedReplies();
   const loaded = attentionSourcesAnswered(sources);
@@ -428,6 +462,7 @@ export function useAttentionCards(sources: AttentionSources): {
       doneDismissals,
       failedReplies,
       unseen,
+      unmarked,
     });
     return { cards, counts: attentionCountsOf(cards), loaded };
   }, [
@@ -439,6 +474,7 @@ export function useAttentionCards(sources: AttentionSources): {
     doneDismissals,
     failedReplies,
     unseen,
+    unmarked,
     loaded,
   ]);
 }

@@ -18,6 +18,7 @@ import {
 import { MemoryOpenContext } from '../chats/memory-tool-row';
 import { markOption } from '../chats/question-draft';
 import { readThread } from '../chats/read-run';
+import { SavedAgentsContext } from '../chats/run-agents-context';
 import { SettingsNoticesContext } from '../chats/settings-notices-context';
 import { deliverToThread } from '../chats/thread-delivery';
 import {
@@ -79,6 +80,7 @@ import { AttentionCardBody } from './attention-card';
 import { AttentionGallery } from './attention-gallery';
 import { type BoardWait, boardWaitsOf } from './board-attention';
 import {
+  agentFacesOf,
   managerIdentityOf,
   markHeldRuns,
   sameStringMap,
@@ -206,15 +208,17 @@ export function InboxHost({
   const [libraryTeams, setLibraryTeams] = useState<readonly MemoryTeamOption[]>(
     [],
   );
+  const savedAgents = useContext(SavedAgentsContext);
+  const faces = useMemo(
+    () => new Map([...teamFaces, ...agentFacesOf(savedAgents)]),
+    [teamFaces, savedAgents],
+  );
   const unknownTeams = [
     ...new Set(
-      (boardCards ?? []).flatMap(({ run }) =>
-        run.teamId !== null &&
-        run.teamId !== undefined &&
-        !teamFaces.has(run.teamId)
-          ? [run.teamId]
-          : [],
-      ),
+      (boardCards ?? []).flatMap(({ run }) => {
+        const slug = run.teamOrigin ? null : (run.teamChild ?? run.teamId);
+        return slug && !teamFaces.has(slug) ? [slug] : [];
+      }),
     ),
   ]
     .sort()
@@ -407,7 +411,7 @@ export function InboxHost({
           manager,
           (card) => rowPullRequestOf(card.run, pullRequests.byKey),
           identities,
-          teamFaces,
+          faces,
           now,
           colorOfProject,
           decisions,
@@ -417,7 +421,7 @@ export function InboxHost({
         manager,
         pullRequests.byKey,
         identities,
-        teamFaces,
+        faces,
         now,
         colorOfProject,
         decisions,

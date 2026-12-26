@@ -19,6 +19,7 @@ import {
   readMcpNotes,
 } from './system-payload';
 import { readThreadMessageRow } from './thread-message-payload';
+import { recordOf } from './tool-result-text';
 import { payloadString } from './transcript-payload';
 
 const GOAL_EVENT_KINDS = [
@@ -64,6 +65,36 @@ export function readGoalEvent(payload: unknown): GoalEventView | null {
   };
 }
 
+/**
+ * A saved agent that joined the run or was taken out of it, from a `system`
+ * row's `agentJoined`.
+ *
+ * TWIN PARSER: the run notes of `agent-calls.service.ts` in the daemon.
+ */
+export interface AgentJoinedNote {
+  readonly memberId: string;
+  /** Null on the row that takes the agent out. */
+  readonly agentId: string | null;
+  readonly phase: 'joined' | 'back' | 'left';
+}
+
+const AGENT_JOINED_PHASES = ['joined', 'back', 'left'] as const;
+
+export function readAgentJoined(payload: unknown): AgentJoinedNote | null {
+  const bag = recordOf(recordOf(payload)?.agentJoined);
+  if (bag === null || typeof bag.memberId !== 'string') {
+    return null;
+  }
+  const phase = AGENT_JOINED_PHASES.find((known) => known === bag.phase);
+  return phase === undefined
+    ? null
+    : {
+        memberId: bag.memberId,
+        agentId: typeof bag.agentId === 'string' ? bag.agentId : null,
+        phase,
+      };
+}
+
 type SettingsNoticeOf = NonNullable<ReturnType<typeof readSettingsNoticeRow>>;
 type ThreadRowOf = NonNullable<ReturnType<typeof readThreadMessageRow>>;
 type AgentCallEventsOf = NonNullable<ReturnType<typeof readAgentCallEvents>>;
@@ -97,6 +128,11 @@ export type SystemRowView =
   | { readonly kind: 'agent-call'; readonly events: AgentCallEventsOf }
   | { readonly kind: 'monitor'; readonly notice: MonitorNoticeOf }
   | { readonly kind: 'goal-event'; readonly event: GoalEventView }
+  | {
+      readonly kind: 'agent-joined';
+      readonly message: string;
+      readonly joined: AgentJoinedNote;
+    }
   | {
       readonly kind: 'compaction';
       readonly message: string;
@@ -132,6 +168,7 @@ export function isPlainNoteRow(item: {
     kind === 'late-result' ||
     kind === 'pull-request-news' ||
     kind === 'goal-event' ||
+    kind === 'agent-joined' ||
     kind === 'pull-request-merged'
   );
 }
@@ -176,6 +213,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const goalEvent = readGoalEvent(payload);
   if (goalEvent !== null) {
     return { kind: 'goal-event', event: goalEvent };
+  }
+  const joined = readAgentJoined(payload);
+  if (joined !== null) {
+    return { kind: 'agent-joined', message, joined };
   }
   const facts = compactionFacts(payload);
   if (facts !== null) {

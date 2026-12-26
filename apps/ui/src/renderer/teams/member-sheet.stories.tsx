@@ -73,6 +73,7 @@ const BASE: MemberSheetBase = {
   onOpen: () => {},
   ownRole: false,
   ownCharacter: false,
+  ownPicture: false,
   onOwnText: () => {},
   extraInstructions: 'The shop’s staging runs on port 4100.',
   onExtraInstructions: () => {},

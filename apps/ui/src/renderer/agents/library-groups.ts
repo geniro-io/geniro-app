@@ -13,11 +13,14 @@ export interface LibraryEntryGroup<T> {
   entries: T[];
 }
 
-/** Where each entry lives: every project first, then the projects by name. */
+/**
+ * Where each entry lives: every project first, then the projects by name.
+ * `projects` null means they are still loading.
+ */
 export function libraryGroups<T>(
   entries: readonly T[],
   projectOf: (entry: T) => string | null,
-  projects: readonly { id: string; name: string }[],
+  projects: readonly { id: string; name: string }[] | null,
 ): LibraryEntryGroup<T>[] {
   const inGroup = new Map<string | null, T[]>();
   for (const entry of entries) {
@@ -29,7 +32,7 @@ export function libraryGroups<T>(
   if (shared !== undefined) {
     groups.push({ key: '', project: null, entries: shared });
   }
-  for (const { id, name, color } of projectColorsOf(projects)) {
+  for (const { id, name, color } of projectColorsOf(projects ?? [])) {
     const found = inGroup.get(id);
     if (found !== undefined) {
       groups.push({ key: id, project: { name, color }, entries: found });
@@ -40,7 +43,10 @@ export function libraryGroups<T>(
   for (const [id, found] of inGroup) {
     groups.push({
       key: id ?? '',
-      project: { name: 'Unknown project', color: null },
+      project: {
+        name: projects === null ? 'Loading project…' : 'Unknown project',
+        color: null,
+      },
       entries: found,
     });
   }

@@ -10,6 +10,7 @@ import { matchesShortcut, type MenuCommand } from '../shared/shortcuts';
 import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { announceSavedAgentsChanged } from './agents/agent-write-signals';
 import { LibraryNavContext } from './agents/library-nav';
+import { useSavedAgents } from './agents/use-saved-agents';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
 import { WhatsNewDialog } from './changelog/whats-new-dialog';
@@ -21,6 +22,7 @@ import {
 import { type ChatCommand, Chats } from './chats/Chats';
 import type { ThreadMessage } from './chats/hosted-thread';
 import { announcePullRequestMerged } from './chats/pull-request-merges';
+import { SavedAgentsContext } from './chats/run-agents-context';
 import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
@@ -49,7 +51,7 @@ import {
   McpMigrationDialog,
 } from './components/mcp-migration-dialog';
 import { MorePage } from './components/more-page';
-import { type AppView, NavRail } from './components/nav-rail';
+import { type AppView, NavRail, railViewOf } from './components/nav-rail';
 import { ShortcutsDialog } from './components/shortcuts-dialog';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
@@ -490,6 +492,7 @@ export function App(): React.JSX.Element {
     [handle],
   );
   const heldRuns = useHeldRuns(apis, clientRef.current, readDaemonLaunch);
+  const savedAgents = useSavedAgents(apis?.agentLibrary ?? null).agents;
   // What waits on the user is read once, for every screen, by InboxHost into
   // this store: only the places that draw it redraw with it, never the shell.
   const [inbox] = useState(createInboxStore);
@@ -630,6 +633,7 @@ export function App(): React.JSX.Element {
   const [practiceQueued, setPracticeQueued] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const offerChecked = useRef(false);
+  const [offerSettled, setOfferSettled] = useState(false);
   const [migrationOpen, setMigrationOpen] = useState(false);
   const migrationChecked = useRef(false);
   const [migrationSettled, setMigrationSettled] = useState(false);
@@ -806,7 +810,8 @@ export function App(): React.JSX.Element {
           setOfferOpen(true);
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setOfferSettled(true));
   }, [remote, phase, migrationSettled, migrationOpen]);
 
   /** Opens a view from the menu or another page. MCP always opens on every server, where whatever its count calls to stands. */
@@ -817,8 +822,8 @@ export function App(): React.JSX.Element {
     setView(next);
   }, []);
   const libraryNav = useMemo(
-    () => ({ apis, showAgents: () => openView('agents') }),
-    [apis, openView],
+    () => ({ showAgents: () => openView('agents') }),
+    [openView],
   );
   const closeMigration = useLatestCallback((): void => {
     setMigrationOpen(false);
@@ -1606,6 +1611,12 @@ export function App(): React.JSX.Element {
   // of them is daemon calls. Settings is the exception, because a start that
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
+  // Said after What's new, the guide, the MCP move and the practice offer have
+  // had their turn; a phone is shown none of the last three.
+  const libraryMovedDue =
+    !showStartup &&
+    whatsNew.settled &&
+    (remote || (offerSettled && !offerOpen && !migrationOpen && !guideOpen));
 
   const onboarding =
     phase === 'onboarding' ? (
@@ -1815,13 +1826,13 @@ export function App(): React.JSX.Element {
                               client={clientRef.current}
                             />
                           ) : null}
-                          {showStartup ? null : (
+                          {libraryMovedDue ? (
                             <Suspense fallback={null}>
                               <LibraryMovedDialog
                                 api={apis?.agentLibrary ?? null}
                               />
                             </Suspense>
-                          )}
+                          ) : null}
                           {/* No update strip here. It and the nav rail's version row were two
             controls for one action in one window; the row is where the running
             version is already written, so that is the one that stayed. The
@@ -2258,13 +2269,16 @@ export function App(): React.JSX.Element {
                         if (next === 'more' && view === 'settings') {
                           setSettingsSectionOpen(false);
                         }
-                        if (next === view) {
+                        // Teams is the second tab of the Agents section: its lit
+                        // tab goes back to the list of teams, not to the agents.
+                        const to = next === railViewOf(view) ? view : next;
+                        if (to === view) {
                           setHomeSignals((signals) => ({
                             ...signals,
-                            [next]: (signals[next] ?? 0) + 1,
+                            [to]: (signals[to] ?? 0) + 1,
                           }));
                         }
-                        openView(next);
+                        openView(to);
                       }}
                     />
                   </div>
@@ -2333,7 +2347,9 @@ export function App(): React.JSX.Element {
     <ReconnectContext.Provider value={clientRef.current}>
       <HeldRunIdsContext.Provider value={heldRuns.runIds}>
         <AgentsApiContext.Provider value={apis?.agents ?? null}>
-          {shell}
+          <SavedAgentsContext.Provider value={savedAgents}>
+            {shell}
+          </SavedAgentsContext.Provider>
           {onboarding === null ? null : (
             <div
               role="dialog"

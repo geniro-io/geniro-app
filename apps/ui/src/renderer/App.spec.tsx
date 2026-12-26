@@ -3404,6 +3404,21 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('0');
   });
 
+  it('goes back to the list of teams, not to the agents, when the lit tab is pressed on Teams', async () => {
+    await followLink('#/teams/stand-team');
+    await waitUntil(() => teamRequestShown() !== undefined);
+
+    await pressTab('Agents');
+
+    expect(
+      container.querySelector('[data-slot="teams-home-signal"]')?.textContent,
+    ).toBe('1');
+    expect(location.hash.startsWith('#/teams')).toBe(true);
+    expect(
+      container.querySelector('[data-slot="agents-home-signal"]'),
+    ).toBeNull();
+  });
+
   it('caps the transcript page in a browser, which parses and draws every row it holds', async () => {
     // This suite's runtime has no preload, so `isRemoteRuntime()` reads as the
     // phone's page.

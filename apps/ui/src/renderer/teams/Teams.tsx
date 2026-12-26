@@ -2255,7 +2255,7 @@ export function Teams({
         {!createOpen || api === null ? null : (
           <NewTeamDialog
             api={api}
-            agents={savedAgents.agents}
+            saved={savedAgents}
             projects={projects}
             onClose={() => setCreateOpen(false)}
             onCreated={(slug) => {

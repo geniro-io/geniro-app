@@ -219,6 +219,7 @@ import {
   leadingStanding,
   ownStanding,
 } from './agent-standing';
+import { agentIdOfTeamId } from './agent-team-id';
 import {
   type AgentsPanelPopup,
   type AgentTerminalTarget,
@@ -437,6 +438,7 @@ import {
   revealInspectorTab,
   setInspectorOpen,
 } from './panel-flags';
+import { PendingAgentCalls } from './pending-agent-calls';
 import {
   awaitingKindOf,
   type DockCard,
@@ -643,7 +645,7 @@ import { subscribeHeldNotes, unsavedNotesOf } from './thread-notes-held';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { forgetThreadReply, storedReplyRunIds } from './thread-reply';
-import { runLabel } from './thread-row-parts';
+import { isTeamThread, runLabel, workerLabelOf } from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
 import { threadStateOf } from './thread-state';
 import {
@@ -746,6 +748,7 @@ import {
   pressStartsTurn,
   useChatActions,
 } from './use-chat-actions';
+import { useChatAgentsControls } from './use-chat-agents-controls';
 import { useChatChanges } from './use-chat-changes';
 import {
   type ChatListScope,
@@ -793,6 +796,7 @@ import {
 } from './use-question-answers';
 import { useRememberedPicks, withEntry } from './use-remembered-picks';
 import { useReviewComments } from './use-review-comments';
+import { useRunAgentsView } from './use-run-agents-view';
 import { useRunArtifacts } from './use-run-artifacts';
 import { failedRead } from './use-run-daemon-read';
 import { useRunOutcomes } from './use-run-outcomes';
@@ -968,6 +972,7 @@ const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
 const NO_WAITING_CARDS: WaitingCardEntry[] = [];
+const NO_MEMBERS: readonly TeamMember[] = [];
 
 /** A card pinned above the composer: an open request, or a waiting analysis or lessons card. */
 interface ChatDockCard extends DockCard {
@@ -1451,6 +1456,7 @@ export function Chats({
   onOpenKnowledge,
   onOpenTeam,
   onOpenProject,
+  onOpenAgent,
   onOpenManagerMessage,
   onToggleTerminal,
   onOpenAgentTerminal,
@@ -1511,6 +1517,8 @@ export function Chats({
    * saved proposal card's "Open team". Absent, the card offers none.
    */
   onOpenTeam?: (slug: string) => void;
+  /** Take the app to one saved agent, from a card that saved it; absent, the card offers none. */
+  onOpenAgent?: (agentId: string) => void;
   /**
    * Open the Projects screen on one project, or on the gallery for null — where
    * the + menu's "Manage configurations…" leads, since each project keeps its
@@ -8348,6 +8356,7 @@ export function Chats({
             }
             onOpenTeam={onOpenTeam}
             onOpenProject={onOpenProject}
+            onOpenAgent={onOpenAgent}
             expired={
               requestId !== null &&
               (toldClosed ||
@@ -8385,6 +8394,7 @@ export function Chats({
       respondApproval,
       onOpenTeam,
       onOpenProject,
+      onOpenAgent,
     ],
   );
 
@@ -9205,6 +9215,17 @@ export function Chats({
    * has loaded.
    */
   const runLead = activeRun?.teamId ? wfNodes.rootId : null;
+  const runMembers =
+    snapshotRunId === activeRun?.id ? wfNodes.agents : NO_MEMBERS;
+  const runAgentsView = useRunAgentsView(activeRun, {
+    members: runMembers,
+    rootId: wfNodes.rootId,
+  });
+  const chatAgentsControls = useChatAgentsControls(
+    activeRun,
+    apis.agentLibrary ?? null,
+    runMembers,
+  );
   const feedIds = useMemo(
     (): string[] => (runLead === null ? [] : [runLead]),
     [runLead],
@@ -10173,8 +10194,11 @@ export function Chats({
         if (daemonErrorStatus(err) === 404) {
           snapshotUnread.current = false;
           setMissingTeam(teamId);
+          const agentId = agentIdOfTeamId(teamId);
+          const gone =
+            agentId === null ? `team “${teamId}”` : `agent “${agentId}”`;
           setError(
-            `The team “${teamId}” is no longer in your library, so this run's agents and terminals cannot be loaded. Its transcript above is all that is left of it.`,
+            `The ${gone} is no longer in your library, so this run's agents and terminals cannot be loaded. Its transcript above is all that is left of it.`,
           );
           return;
         }
@@ -13925,7 +13949,11 @@ export function Chats({
     // so with a 400 (`assertChatRun`) — so offering the button there could only
     // ever produce an error strip. The sidebar lists both kinds in one surface,
     // which is what makes this reachable.
-    if (runId === undefined || !chatApi || activeRun?.teamId) {
+    if (
+      runId === undefined ||
+      !chatApi ||
+      (activeRun !== null && isTeamThread(activeRun))
+    ) {
       return null;
     }
     return (seq: number) => {
@@ -14622,8 +14650,8 @@ export function Chats({
       renameRequest={run.id === renameTarget?.runId ? renameTarget.seq : 0}
       onRenameTaken={renameTaken}
       label={runLabel(run, teamNames, identities)}
-      isTeam={run.teamId !== null && run.teamId !== undefined}
-      teamName={run.teamId ? (teamNames.get(run.teamId) ?? null) : null}
+      isTeam={isTeamThread(run)}
+      teamName={workerLabelOf(run, teamNames)}
       chatTeamSize={run.chatTeamSize}
       status={sidebarRunStatus(run)}
       lastMessage={run.lastMessage}
@@ -15564,6 +15592,7 @@ export function Chats({
           retry={retryOffer}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}
           memberSettings={memberSettingsOffer}
+          runAgents={runAgentsView}
           callContext={resolveCallReading}
           approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}
@@ -17217,6 +17246,14 @@ export function Chats({
                                     );
                                   },
                                 )}
+                                {activeRun !== null &&
+                                !threadOpening &&
+                                !awayFromTail ? (
+                                  <PendingAgentCalls
+                                    calls={activeRun.pendingAgentCalls ?? []}
+                                    items={items}
+                                  />
+                                ) : null}
                                 <div ref={transcriptEndRef} />
                               </div>
 
@@ -17406,7 +17443,9 @@ export function Chats({
                                               archived: false,
                                               working:
                                                 streaming && !activeRunHeld,
-                                              team: Boolean(activeRun?.teamId),
+                                              team:
+                                                activeRun !== null &&
+                                                isTeamThread(activeRun),
                                               narrow: narrowViewport,
                                             }),
                                     onKeyDown: (event) => {
@@ -17738,6 +17777,7 @@ export function Chats({
                           }}
                           agents={{
                             agents,
+                            chatAgents: chatAgentsControls,
                             leadId: runLead,
                             departedMembers: activeRun.departedMembers,
                             nodes: nodeMeta,
@@ -17986,7 +18026,11 @@ export function Chats({
                         open={deleting !== null}
                         busy={deleteBusy}
                         error={deleteError}
-                        title={deleting?.teamId ? 'Delete run' : 'Delete chat'}
+                        title={
+                          deleting && isTeamThread(deleting)
+                            ? 'Delete run'
+                            : 'Delete chat'
+                        }
                         confirmLabel="Delete"
                         busyLabel="Deleting…"
                         onCancel={() => setDeleting(null)}
@@ -18004,7 +18048,7 @@ export function Chats({
                           terminal, which stays there. This cannot be undone —
                           unlike archiving, nothing is kept. Its token and cost
                           totals stay on the Stats page.
-                          {deleting?.teamId
+                          {deleting && deleting.teamId && !deleting.teamOrigin
                             ? ' The team itself stays in your library.'
                             : ''}
                         </>

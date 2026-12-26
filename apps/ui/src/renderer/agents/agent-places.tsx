@@ -19,10 +19,13 @@ export function AgentPlaces({
   read,
   onOpenTeam,
   onOpenAgent,
+  blocking = false,
 }: {
   read: AgentPlacesRead;
   onOpenTeam: (slug: string) => void;
   onOpenAgent: (id: string) => void;
+  /** The places stand between the user and an action: no word on what a change reaches. */
+  blocking?: boolean;
 }): React.JSX.Element {
   const { places, error, reload } = read;
   if (places === null) {
@@ -37,9 +40,11 @@ export function AgentPlaces({
   return (
     <>
       {teams.length === 0 ? (
-        <p className="m-0 type-description text-muted-foreground">
-          No team uses this agent yet.
-        </p>
+        blocking ? null : (
+          <p className="m-0 type-description text-muted-foreground">
+            No team uses this agent yet.
+          </p>
+        )
       ) : (
         <ValueRows>
           {teams.map((place) => (
@@ -68,9 +73,11 @@ export function AgentPlaces({
           ))}
         </ValueRows>
       )}
-      <p className="m-0 type-description text-muted-foreground">
-        A change to the agent reaches every one of them.
-      </p>
+      {blocking ? null : (
+        <p className="m-0 type-description text-muted-foreground">
+          A change to the agent reaches every one of them.
+        </p>
+      )}
     </>
   );
 }

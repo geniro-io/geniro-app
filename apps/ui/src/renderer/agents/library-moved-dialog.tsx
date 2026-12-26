@@ -59,13 +59,15 @@ export function LibraryMovedDialog({
   };
   const baseName =
     report.teams.length === 1 ? report.teams[0]!.name : 'your teams';
+  const projects = new Set(report.based.map((team) => team.projectName)).size;
   const { tasks, schedules } = report.settled;
   return (
     <Dialog open onClose={close} title="Agents now live on their own">
       <div className="flex min-w-0 flex-col gap-[14px] text-[13px] leading-[1.5]">
         {report.based.length === 0 ? null : (
           <p className="m-0">
-            Each project has its own team, based on {baseName}.
+            {plural(projects, 'project', 'projects')} got a team of{' '}
+            {projects === 1 ? 'its' : 'their'} own, based on {baseName}.
           </p>
         )}
         <ul className="m-0 flex min-w-0 list-none flex-col gap-[4px] p-0 text-muted-foreground">

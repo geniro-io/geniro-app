@@ -97,7 +97,11 @@ export const SavedAgentWireSchema = z
 export type SavedAgentWire = z.infer<typeof SavedAgentWireSchema>;
 
 export const UnreadableAgentSchema = z
-  .object({ id: z.string(), reason: z.string() })
+  .object({
+    id: z.string(),
+    path: z.string().describe('Absolute path of the file'),
+    reason: z.string(),
+  })
   .meta({ id: 'UnreadableAgent' });
 export type UnreadableAgent = z.infer<typeof UnreadableAgentSchema>;
 

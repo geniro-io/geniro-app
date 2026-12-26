@@ -33079,6 +33079,12 @@ export interface UnreadableAgent {
      */
     id: string;
     /**
+     * Absolute path of the file
+     * @type {string}
+     * @memberof UnreadableAgent
+     */
+    path: string;
+    /**
      * 
      * @type {string}
      * @memberof UnreadableAgent

@@ -211,17 +211,6 @@ describe('ProjectScopeService (in-memory sqlite)', () => {
     });
   });
 
-  describe('liveRefsOf', () => {
-    it('gives each live project among the ids its name and card key, and leaves out a deleted one', async () => {
-      const row = await em.findOneOrFail(Project, 'p-cards');
-      em.remove(row);
-      await em.flush();
-
-      const refs = await service.liveRefsOf(['p-app', 'p-cards', null]);
-      expect([...refs]).toEqual([['p-app', { name: 'App', taskKey: 'APP' }]]);
-    });
-  });
-
   describe('projectOfRun', () => {
     it('keeps the project settled at creation and reads a deleted one as none', async () => {
       const run = {

@@ -41,7 +41,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 - Centring the landing view on the window; always-visible controls for an absent axis; the run's folder in the composer (it belongs in the header).
 - A list of finished threads above the manager chat's composer: they are the Inbox's.
-- A timeline strip on the chat screen, on a command center card or inside `subagent-block.tsx`. The command center's timeline is one page-level panel with no filters.
+- A timeline strip on the chat screen, on a command center card or inside `subagent-block.tsx`.
 - A second view of the command center's threads (cards, board, a switch): the page is always the graph.
 - Endless canvas motion (looping borders, glows, flowing wires): it kept the GPU busy while threads worked. Only the app's `Spinner` loops.
 

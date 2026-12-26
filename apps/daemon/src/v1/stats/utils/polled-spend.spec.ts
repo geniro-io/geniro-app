@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { POLLED_SPEND_SEQ, PROMPT_CACHE_WARMUP_SEQ } from '../stats.types';
+import { POLLED_SPEND_SEQ, SIDE_SPEND_SEQ } from '../stats.types';
 import {
   isPolledSpendRow,
   isSpendWithoutTurn,
@@ -95,10 +95,10 @@ describe('polledSpendRows', () => {
 describe('spend without a turn', () => {
   it('splits it into the account poll’s rows and the warm-ups below them', () => {
     expect(isSpendWithoutTurn({ seq: POLLED_SPEND_SEQ })).toBe(true);
-    expect(isSpendWithoutTurn({ seq: PROMPT_CACHE_WARMUP_SEQ })).toBe(true);
+    expect(isSpendWithoutTurn({ seq: SIDE_SPEND_SEQ })).toBe(true);
     expect(isSpendWithoutTurn({ seq: 0 })).toBe(false);
     expect(isPolledSpendRow({ seq: POLLED_SPEND_SEQ })).toBe(true);
-    expect(isPolledSpendRow({ seq: PROMPT_CACHE_WARMUP_SEQ })).toBe(false);
+    expect(isPolledSpendRow({ seq: SIDE_SPEND_SEQ })).toBe(false);
   });
 
   it('takes no unpriced turns for a warm-up, leaving the run’s polled row its turns', () => {
@@ -111,7 +111,7 @@ describe('spend without a turn', () => {
       credit.next({
         runId: 'run-a',
         agentKind: 'claude',
-        seq: PROMPT_CACHE_WARMUP_SEQ,
+        seq: SIDE_SPEND_SEQ,
       }),
     ).toEqual({ turns: 0, agentTurns: 0 });
     expect(

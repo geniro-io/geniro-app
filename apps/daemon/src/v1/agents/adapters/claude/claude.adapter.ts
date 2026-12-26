@@ -42,6 +42,8 @@ import type {
   AgentModelParameter,
   AgentModelParameterListing,
   AgentModelsInput,
+  AgentPlainAnswer,
+  AgentPlainAskInput,
   AgentPlanLimits,
   AgentSessionHistory,
   AgentSessionImportInput,
@@ -78,7 +80,7 @@ import type {
   TurnDriver,
   TurnImage,
 } from '../adapter.types';
-import { AGENT_OPTION_TIMING } from '../adapter.types';
+import { AGENT_OPTION_TIMING, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -167,6 +169,8 @@ import {
   CLAUDE_PERMISSION_MODE_FLAG,
   CLAUDE_PERMISSION_PROMPT_TOOL_FLAG,
   CLAUDE_PERMISSION_PROMPT_TOOL_STDIO,
+  CLAUDE_PLAIN_ASK_ARGS,
+  CLAUDE_PLAIN_ASK_ENV,
   CLAUDE_PLAN_LIMITS_TIMEOUT_MS,
   CLAUDE_PLUGIN_HOOKS_FILE,
   CLAUDE_PROBE_CACHE_FILE,
@@ -186,6 +190,7 @@ import {
   CLAUDE_SETTINGS_FLAG,
   CLAUDE_SKIP_PERMISSIONS_FLAG,
   CLAUDE_STRICT_MCP_CONFIG_FLAG,
+  CLAUDE_SYSTEM_PROMPT_FLAG,
   CLAUDE_SYSTEM_PROMPT_INLINE_MAX_BYTES,
   CLAUDE_TASK_LIST_TOOLS,
   CLAUDE_THINKING_DISPLAY_ACCEPTED,
@@ -324,6 +329,7 @@ import {
   writeTurnSystemPrompt,
 } from './utils/claude-system-prompt.utils';
 import {
+  readClaudePlainAnswer,
   readClaudeResultText,
   readClaudeTitleReply,
 } from './utils/claude-title.utils';
@@ -2320,6 +2326,49 @@ export class ClaudeAdapter extends AgentAdapter {
       return readClaudeResultText(stdout);
     } catch {
       return null;
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  override async askPlain(
+    input: AgentPlainAskInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentPlainAnswer> {
+    const dir = await mkdtemp(join(tmpdir(), CLAUDE_ASK_DIR_PREFIX));
+    try {
+      await this.validateModel(input.model);
+      const local = this.modelConfiguration(input.model);
+      const stdout = await this.runCommand(
+        [
+          ...CLAUDE_PLAIN_ASK_ARGS,
+          CLAUDE_SYSTEM_PROMPT_FLAG,
+          input.system,
+          CLAUDE_MODEL_FLAG,
+          local.model ?? input.model,
+          ...local.args,
+          ...claudeSettingsArgs({ env: local.env, hooksOff: true }),
+          input.prompt,
+        ],
+        {
+          ...options,
+          cwd: dir,
+          timeoutMs: options.timeoutMs ?? PLAIN_ASK_TIMEOUT_MS,
+          endStdin: true,
+          env: {
+            ...options.env,
+            ...CLAUDE_PLAIN_ASK_ENV,
+            ...this.configDirEnv(input.configDir),
+            ...local.env,
+          },
+        },
+      );
+      return this.localAnswer(
+        input.model,
+        readClaudePlainAnswer(stdout, this.costLedger.prices),
+      );
+    } catch {
+      return { text: null, usage: null };
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }

@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { spyOnLogger } from '../../../__tests__/spy-on-logger';
-import type { ItemWire, PromptCacheWarmupSpend } from '../../agents/chat.types';
+import type { ItemWire, SideSpend } from '../../agents/chat.types';
 import type { NodeStateDao } from '../../agents/dao/node-state.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -33,7 +33,7 @@ describe('UsageRecorderService', () => {
   let recordPolledSpend: ReturnType<typeof vi.fn>;
   let polled: UsageEventInput[];
   let warmups: UsageEventInput[];
-  let recordPromptCacheWarmup: ReturnType<typeof vi.fn>;
+  let recordSideSpend: ReturnType<typeof vi.fn>;
   let run: {
     id?: string;
     agentKind: string | null;
@@ -97,7 +97,7 @@ describe('UsageRecorderService', () => {
       {
         recordOnce,
         recordPolledSpend,
-        recordPromptCacheWarmup,
+        recordSideSpend,
         latestReportedModel: async () => null,
       } as unknown as UsageEventDao,
       usageBus,
@@ -118,7 +118,7 @@ describe('UsageRecorderService', () => {
       return true;
     });
     warmups = [];
-    recordPromptCacheWarmup = vi.fn(async (row: UsageEventInput) => {
+    recordSideSpend = vi.fn(async (row: UsageEventInput) => {
       warmups.push(row);
     });
     polled = [];
@@ -530,10 +530,9 @@ describe('UsageRecorderService', () => {
   });
 
   describe('prompt-cache warm-ups', () => {
-    function warmupSpend(
-      overrides: Partial<PromptCacheWarmupSpend> = {},
-    ): PromptCacheWarmupSpend {
+    function warmupSpend(overrides: Partial<SideSpend> = {}): SideSpend {
       return {
+        purpose: 'cache_warmup',
         runId: 'run-a',
         memberId: 'lead',
         agentKind: 'claude',
@@ -561,10 +560,34 @@ describe('UsageRecorderService', () => {
       };
     }
 
+    it('files a suggested reply under its own purpose, on the agent that wrote it', async () => {
+      start();
+
+      bus.publishSideSpend(
+        warmupSpend({
+          purpose: 'suggested_reply',
+          memberId: null,
+          agentKind: 'codex',
+          model: 'gpt-6-luna',
+        }),
+      );
+
+      await vi.waitFor(() => expect(warmups).toHaveLength(1));
+      expect(warmups[0]).toMatchObject({
+        memberId: null,
+        purpose: 'suggested_reply',
+        agentKind: 'codex',
+        model: 'gpt-6-luna',
+        costUsd: 0.014,
+      });
+      expect(recorded).toEqual([]);
+      expect(announced[0]).toMatchObject({ turn: false });
+    });
+
     it('writes a warm-up as money with no turn: its figures, its purpose, no timing', async () => {
       start();
 
-      bus.publishPromptCacheWarmup(warmupSpend());
+      bus.publishSideSpend(warmupSpend());
 
       await vi.waitFor(() => expect(warmups).toHaveLength(1));
       expect(warmups[0]).toMatchObject({
@@ -588,7 +611,7 @@ describe('UsageRecorderService', () => {
     it('announces the warm-up as a ledger change that moved no turn', async () => {
       start();
 
-      bus.publishPromptCacheWarmup(warmupSpend());
+      bus.publishSideSpend(warmupSpend());
 
       await vi.waitFor(() => expect(announced).toHaveLength(1));
       expect(announced[0]).toMatchObject({
@@ -599,20 +622,18 @@ describe('UsageRecorderService', () => {
     });
 
     it('survives a failing write — the warm-up is lost, the turn plumbing is not', async () => {
-      recordPromptCacheWarmup = vi.fn(async () => {
+      recordSideSpend = vi.fn(async () => {
         throw new Error('disk full');
       });
       const warn = spyOnLogger(UsageRecorderService.name);
       start();
 
-      bus.publishPromptCacheWarmup(warmupSpend());
+      bus.publishSideSpend(warmupSpend());
 
       await vi.waitFor(() => expect(warn).toHaveBeenCalled());
       expect(String(warn.mock.calls[0]![0])).toContain('disk full');
-      bus.publishPromptCacheWarmup(warmupSpend());
-      await vi.waitFor(() =>
-        expect(recordPromptCacheWarmup).toHaveBeenCalledTimes(2),
-      );
+      bus.publishSideSpend(warmupSpend());
+      await vi.waitFor(() => expect(recordSideSpend).toHaveBeenCalledTimes(2));
     });
   });
 });

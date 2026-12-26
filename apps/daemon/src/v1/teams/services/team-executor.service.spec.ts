@@ -3002,7 +3002,7 @@ describe('TeamExecutorService', () => {
         cacheKeepAlive,
       });
       const spent: unknown[] = [];
-      bus.allPromptCacheWarmups().subscribe((event) => spent.push(event));
+      bus.allSideSpends().subscribe((event) => spent.push(event));
       const run = await service.startRun({
         slug: 'c',
         team: callTeam,

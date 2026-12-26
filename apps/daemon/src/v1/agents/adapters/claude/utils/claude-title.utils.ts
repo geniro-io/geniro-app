@@ -1,4 +1,8 @@
+import { asRecord } from '../../../utils/json-util';
+import type { AgentPlainAnswer } from '../../adapter.types';
 import { readTitleAnswer } from '../../utils/title-prompt.utils';
+import type { ClaudeListPrices } from './claude-delegate-cost.utils';
+import { ClaudeSessionCostLedger, readClaudeUsage } from './claude-usage.utils';
 
 /**
  * The title this CLI wrote, read back out of its `--output-format json` reply.
@@ -24,19 +28,39 @@ export function readClaudeTitleReply(stdout: string | null): string | null {
  * turn, an empty answer or an unreadable reply.
  */
 export function readClaudeResultText(stdout: string | null): string | null {
+  return resultTextOf(readResultRow(stdout));
+}
+
+/** What an `askPlain` reply said, and what the CLI says it spent, failed or not. */
+export function readClaudePlainAnswer(
+  stdout: string | null,
+  prices: ClaudeListPrices,
+): AgentPlainAnswer {
+  const row = readResultRow(stdout);
+  return {
+    text: resultTextOf(row),
+    usage:
+      asRecord(row?.usage) === null
+        ? null
+        : readClaudeUsage(row!, new ClaudeSessionCostLedger(prices)),
+  };
+}
+
+function readResultRow(stdout: string | null): Record<string, unknown> | null {
   if (stdout === null) {
     return null;
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(stdout.trim());
+    return asRecord(JSON.parse(stdout.trim()));
   } catch {
     return null;
   }
-  if (typeof parsed !== 'object' || parsed === null) {
+}
+
+function resultTextOf(row: Record<string, unknown> | null): string | null {
+  if (row === null) {
     return null;
   }
-  const row = parsed as { result?: unknown; is_error?: unknown };
   // A failed turn still answers 200-shaped JSON with its error text in the very
   // same field, so the flag is what tells an answer from a complaint.
   if (row.is_error === true) {

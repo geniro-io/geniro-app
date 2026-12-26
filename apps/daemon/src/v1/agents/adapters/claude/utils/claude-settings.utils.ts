@@ -44,6 +44,7 @@ export interface ClaudeTurnSettings {
   blockEveryTool?: boolean;
   /** The plugins this process runs without (`answeringPluginsOn`). */
   pluginsOff?: readonly string[];
+  hooksOff?: boolean;
 }
 
 export type ClaudeAllowedMcpServer =
@@ -94,6 +95,9 @@ export function claudeSettingsArgs(settings: ClaudeTurnSettings): string[] {
     value[CLAUDE_ENABLED_PLUGINS_KEY] = Object.fromEntries(
       settings.pluginsOff.map((key) => [key, false]),
     );
+  }
+  if (settings.hooksOff === true) {
+    value[CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY] = true;
   }
   if (settings.blockEveryTool === true) {
     value[CLAUDE_DISABLE_ALL_HOOKS_SETTING_KEY] = false;

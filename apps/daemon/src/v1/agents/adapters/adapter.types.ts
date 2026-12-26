@@ -2962,6 +2962,28 @@ export interface AgentAskInput {
   modelParameters?: Record<string, string> | null;
 }
 
+/**
+ * A question asked on a system prompt of its own, with no tools, hooks or
+ * personal instructions. The model is always named: this is billed to the
+ * user, so a missing one is refused by the type rather than filled in.
+ */
+export interface AgentPlainAskInput {
+  system: string;
+  prompt: string;
+  model: string;
+  /** The profile to ask under; null = the CLI's default. */
+  configDir: string | null;
+}
+
+/** `text` is null when the CLI gave no answer; `usage` is what it reported spending. */
+export interface AgentPlainAnswer {
+  text: string | null;
+  usage: AgentUsage | null;
+}
+
+/** How long {@link AgentPlainAskInput} may take unless the caller says otherwise. */
+export const PLAIN_ASK_TIMEOUT_MS = 15_000;
+
 export interface AgentSessionImportInput {
   /** The id, as {@link AgentSessionRecord.id} spelled it. */
   sessionId: string;

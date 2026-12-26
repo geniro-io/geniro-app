@@ -10,12 +10,12 @@ import { idBatches } from '../../agents/utils/id-batches';
 import { UsageEvent } from '../entity/usage-event.entity';
 import {
   POLLED_SPEND_SEQ,
-  PROMPT_CACHE_WARMUP_SEQ,
+  SIDE_SPEND_SEQ,
   type UsageEventInput,
   type UsagePurpose,
 } from '../stats.types';
 
-const PROMPT_CACHE_WARMUP_INSERT_ATTEMPTS = 5;
+const SIDE_SPEND_INSERT_ATTEMPTS = 5;
 
 /** Runs per {@link UsageEventDao.rowsByRuns} statement: a long team run holds hundreds of rows. */
 const RUNS_PER_READ = 25;
@@ -55,7 +55,7 @@ interface UsageEventDatabase {
 }
 
 function polledSeqRange(): { $gt: number; $lte: number } {
-  return { $gt: PROMPT_CACHE_WARMUP_SEQ, $lte: POLLED_SPEND_SEQ };
+  return { $gt: SIDE_SPEND_SEQ, $lte: POLLED_SPEND_SEQ };
 }
 
 @Injectable()
@@ -182,18 +182,18 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     return changed;
   }
 
-  async recordPromptCacheWarmup(
+  async recordSideSpend(
     row: Omit<UsageEventInput, 'seq'>,
     txEm?: EntityManager,
   ): Promise<void> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        await this.insertBelowLowestWarmup(row, txEm);
+        await this.insertBelowLowestSideSpend(row, txEm);
         return;
       } catch (err) {
         if (
           !(err instanceof UniqueConstraintViolationException) ||
-          attempt >= PROMPT_CACHE_WARMUP_INSERT_ATTEMPTS
+          attempt >= SIDE_SPEND_INSERT_ATTEMPTS
         ) {
           throw err;
         }
@@ -201,15 +201,15 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
     }
   }
 
-  private async insertBelowLowestWarmup(
+  private async insertBelowLowestSideSpend(
     row: Omit<UsageEventInput, 'seq'>,
     txEm?: EntityManager,
   ): Promise<void> {
     const lowest = await this.getRepo(txEm).findOne(
-      { runId: row.runId, seq: { $lte: PROMPT_CACHE_WARMUP_SEQ } },
+      { runId: row.runId, seq: { $lte: SIDE_SPEND_SEQ } },
       { orderBy: { seq: 'asc' }, fields: ['seq'], disableIdentityMap: true },
     );
-    const seq = lowest === null ? PROMPT_CACHE_WARMUP_SEQ : lowest.seq - 1;
+    const seq = lowest === null ? SIDE_SPEND_SEQ : lowest.seq - 1;
     await this.insertRow({ ...row, seq }, txEm);
   }
 

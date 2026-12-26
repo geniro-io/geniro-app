@@ -2571,6 +2571,7 @@ export function Teams({
                   aria-label="Pick the lead"
                   placeholder="Pick the lead"
                   value={null}
+                  side="bottom"
                   align="end"
                   groups={[
                     {

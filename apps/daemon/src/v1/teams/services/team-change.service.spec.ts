@@ -1,11 +1,12 @@
+import { keepInProject, keptChanges } from '../__tests__/based-teams';
 import {
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
-  stat,
   writeFile,
+  utimes,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -41,7 +42,6 @@ import {
 } from './team-change.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
 
 const WF: Team = teamOf([member('builder'), member('reviewer')], {
@@ -93,7 +93,7 @@ describe('TeamChangeService', () => {
   let applies: unknown[];
   let logged: TeamChangeLogRecord[];
   let marks: { id: string; status: string }[];
-  let overlayStore: TeamOverlayStoreService;
+  let overlayService: TeamOverlayService;
   let service: TeamChangeService;
   let measured: unknown[];
   let freshSessionBases: Pick<FreshSessionBaseService, 'measure'>;
@@ -106,7 +106,6 @@ describe('TeamChangeService', () => {
     applies = [{ cardSeq: 3, ids: ['W-1', 'W-2'] }];
     logged = [];
     marks = [];
-    overlayStore = new TeamOverlayStoreService({ teamsDir: dir });
     measured = [];
     freshSessionBases = {
       measure: (input) => {
@@ -135,6 +134,17 @@ describe('TeamChangeService', () => {
           ),
       } as unknown as TeamChangeLogDao,
       NO_PROJECT_CHANGES,
+    );
+    overlayService = new TeamOverlayService(
+      store,
+      {
+        getById: async (id: string) => ({
+          id,
+          name: id,
+          teamSlug: id === 'p2' ? 'other-team' : 'dev-team',
+        }),
+      } as unknown as ProjectDao,
+      { fork: () => ({ flush: async () => undefined }) } as never,
     );
     service = new TeamChangeService(
       { fork: () => ({}) } as unknown as EntityManager,
@@ -180,25 +190,14 @@ describe('TeamChangeService', () => {
         ]),
       ),
       changeLog,
-      new TeamOverlayService(
-        overlayStore,
-        store,
-        {
-          getById: async (id: string) => ({
-            id,
-            name: id,
-            teamSlug: id === 'p2' ? 'other-team' : 'dev-team',
-          }),
-        } as unknown as ProjectDao,
-        { fork: () => ({}) } as never,
-      ),
+      overlayService,
       freshSessionBases as unknown as FreshSessionBaseService,
       knownCliProfiles(),
       new RuleMoveCheckService(
         { fork: () => ({}) } as unknown as EntityManager,
         changeLog,
         {} as ProjectDao,
-        overlayStore,
+        overlayService,
       ),
     );
   });
@@ -250,8 +249,8 @@ describe('TeamChangeService', () => {
     ...turn,
   });
 
-  it('backs the file up before saving, and the backup is never listed as a team', async () => {
-    const before = await readFile(join(dir, 'dev-team.team.yaml'), 'utf8');
+  it('backs the team up as it ran before saving, and the backup is never listed as a team', async () => {
+    const before = (await store.whole('dev-team'))!.source;
 
     const result = await change();
 
@@ -530,9 +529,7 @@ describe('TeamChangeService', () => {
     });
 
     it("counts a write in the turn's first millisecond as before it, and one a millisecond later as after", async () => {
-      const written = Math.floor(
-        (await stat(join(dir, 'dev-team.team.yaml'))).mtimeMs,
-      );
+      const written = Math.floor((await store.whole('dev-team'))!.modifiedAt!);
 
       expect(
         await change({
@@ -546,6 +543,21 @@ describe('TeamChangeService', () => {
           dryRun: true,
         }),
       ).toMatchObject({ dryRun: true, saved: false });
+    });
+
+    it('counts an edit of one of its agents after the turn began as a change of the team', async () => {
+      const turnStartedAt = Math.floor(
+        (await store.whole('dev-team'))!.modifiedAt!,
+      );
+      const later = new Date(turnStartedAt + 5_000);
+      await utimes(store.agents.pathOf('reviewer'), later, later);
+
+      expect(
+        await change({
+          authority: builder({ turnStartedAt }),
+          dryRun: true,
+        }),
+      ).toMatchObject({ error: 'HASH_DRIFT' });
     });
 
     it('reports the version it lost a race to, so the next save can settle', async () => {
@@ -575,7 +587,9 @@ describe('TeamChangeService', () => {
       const result = await change({ authority: builder() });
 
       expect(result).toMatchObject({ saved: false, error: 'HASH_DRIFT' });
-      expect(typeof result.currentHash).toBe('string');
+      expect(await readFile(join(dir, 'dev-team.team.yaml'), 'utf8')).toBe(
+        'members: [\n',
+      );
     });
 
     it('checks a later save against the version the turn last knew, not the turn start', async () => {
@@ -741,18 +755,18 @@ describe('TeamChangeService', () => {
         await service.appendBlockLesson({ ...LESSON, projectId: 'p1' }),
       ).toMatchObject({ saved: true });
       expect(
-        (await overlayStore.get('dev-team', 'p1'))?.overlay.instructionBlocks,
+        (await keptChanges(store, 'dev-team', 'p1'))?.overlay.instructionBlocks,
       ).toEqual([
         expect.objectContaining({ text: LESSON.line, audience: ['builder'] }),
       ]);
       expect((await store.get('dev-team')).hash).toBe(hash);
-      expect(await overlayStore.get('dev-team', 'p2')).toBeNull();
+      expect(await keptChanges(store, 'dev-team', 'p2')).toBeNull();
       expect(
         await service.appendBlockLesson({ ...LESSON, projectId: 'p1' }),
       ).toMatchObject({ error: 'ALREADY_PRESENT' });
       expect(logged).toMatchObject([{ source: 'lesson', projectId: 'p1' }]);
     });
-    it("appends the line after the member's own instructions, backing the file up first", async () => {
+    it("appends the line after the member's own instructions, backing the team up first", async () => {
       await store.save('dev-team', {
         ...WF,
         members: [
@@ -760,7 +774,7 @@ describe('TeamChangeService', () => {
           WF.members[1]!,
         ],
       });
-      const before = await readFile(join(dir, 'dev-team.team.yaml'), 'utf8');
+      const before = (await store.whole('dev-team'))!.source;
 
       const result = await service.appendMemberLine(LESSON);
 
@@ -865,9 +879,11 @@ describe('TeamChangeService', () => {
       const answer = await overlaySave();
 
       expect(answer).toMatchObject({ saved: true, hash: expect.any(String) });
-      expect((await overlayStore.get('dev-team', 'p1'))?.overlay).toEqual(
-        OVERLAY,
-      );
+      expect((await keptChanges(store, 'dev-team', 'p1'))?.overlay).toEqual({
+        members: {
+          reviewer: { settings: { effort: 'low' }, forAgent: 'claude' },
+        },
+      });
       expect(logged).toMatchObject([
         {
           slug: 'dev-team',
@@ -909,7 +925,7 @@ describe('TeamChangeService', () => {
       });
 
       it('keeps the rule in the team when the overlay half is marked applied but its text is not there', async () => {
-        await overlayStore.save('dev-team', 'p1', {
+        await keepInProject(store, 'dev-team', 'p1', {
           members: { reviewer: { settings: { effort: 'high' } } },
         });
         marks = [{ id: 'O-1', status: 'applied' }];
@@ -921,10 +937,14 @@ describe('TeamChangeService', () => {
       });
 
       it('lets the rule leave after a write that changed nothing, the text being there already, with no mark', async () => {
-        const stored = await overlayStore.save('dev-team', 'p1', OVERLAY);
+        const stored = await keepInProject(store, 'dev-team', 'p1', OVERLAY);
 
         await expect(
-          overlaySave({ baseHash: stored.hash }),
+          overlaySave({
+            baseHash: stored.hash,
+            // As an agent reads it back, which is how it would send it again.
+            overlay: (await keptChanges(store, 'dev-team', 'p1'))!.overlay,
+          }),
         ).resolves.toMatchObject({
           saved: false,
           message: 'nothing to change',
@@ -950,14 +970,14 @@ describe('TeamChangeService', () => {
           'overlay sets members.reviewer.instructions',
         ),
       });
-      expect(await overlayStore.get('dev-team', 'p1')).toBeNull();
+      expect(await keptChanges(store, 'dev-team', 'p1')).toBeNull();
     });
 
     it('refuses an id not in the newest Apply', async () => {
       await expect(overlaySave()).resolves.toMatchObject({
         error: 'NOT_SELECTED',
       });
-      expect(await overlayStore.get('dev-team', 'p1')).toBeNull();
+      expect(await keptChanges(store, 'dev-team', 'p1')).toBeNull();
     });
 
     it('refuses an item filed about another project', async () => {
@@ -974,12 +994,12 @@ describe('TeamChangeService', () => {
       await expect(
         overlaySave({ ids: ['O-2'], projectId: 'p2' }),
       ).resolves.toMatchObject({ error: 'OVERLAY_INACTIVE' });
-      expect(await overlayStore.get('dev-team', 'p2')).toBeNull();
+      expect(await keptChanges(store, 'dev-team', 'p2')).toBeNull();
     });
 
     it('refuses a stale overlay hash', async () => {
       applies = [{ cardSeq: 3, ids: ['O-1'] }];
-      await overlayStore.save('dev-team', 'p1', {});
+      await keepInProject(store, 'dev-team', 'p1', {});
 
       await expect(overlaySave()).resolves.toMatchObject({
         error: 'HASH_DRIFT',
@@ -1266,15 +1286,18 @@ describe('TeamChangeService', () => {
 
     it('leaves an unselected item and the project overlay file untouched', async () => {
       await fileCard();
-      const overlayFile = overlayStore.pathOf('dev-team', 'p1');
-      await mkdir(dirname(overlayFile), { recursive: true });
-      await writeFile(overlayFile, 'members: {}\n');
+      const { path: overlayFile } = await keepInProject(
+        store,
+        'dev-team',
+        'p1',
+      );
+      const before = await readFile(overlayFile, 'utf8');
 
       await onlyIds(['W-1']);
 
       const team = (await store.get('dev-team')).team;
       expect(team.members[1]!.instructions).toBe(REVIEWER_TEXT);
-      expect(await readFile(overlayFile, 'utf8')).toBe('members: {}\n');
+      expect(await readFile(overlayFile, 'utf8')).toBe(before);
     });
 
     it('saves though the library changed elsewhere after the card was filed, keeping that change', async () => {

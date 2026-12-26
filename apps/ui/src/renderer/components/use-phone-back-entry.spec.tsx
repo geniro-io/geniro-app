@@ -920,9 +920,11 @@ describe('usePhoneBackEntry — a page reloaded with a window open that does not
   };
   const settle = (): Promise<void> =>
     act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 60);
-      });
+      for (let turn = 0; turn < 20; turn++) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
     });
   const backAndSettle = async (): Promise<void> => {
     await systemBack();

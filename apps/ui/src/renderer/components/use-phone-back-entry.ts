@@ -26,6 +26,26 @@ function stackOf(state: EntryState): string[] {
   return typeof page === 'string' ? [page] : [];
 }
 
+let arrivedAt: string | null = null;
+let arrivalsHeard = false;
+
+function hearArrivals(): void {
+  if (arrivalsHeard) {
+    return;
+  }
+  arrivalsHeard = true;
+  const arrive = (): void => {
+    arrivedAt = location.hash;
+  };
+  const press = (): void => {
+    arrivedAt = null;
+  };
+  arrive();
+  window.addEventListener('popstate', arrive, true);
+  window.addEventListener('pointerdown', press, true);
+  window.addEventListener('keydown', press, true);
+}
+
 function underAddressesOf(state: EntryState): unknown[] {
   const addresses = state?.[UNDER_ADDRESSES];
   return Array.isArray(addresses) ? (addresses as unknown[]) : [];
@@ -91,7 +111,10 @@ function leftoverOf(
   for (let i = stack.length - 1; i >= 0; i--) {
     const token = stack[i]!;
     const address = addresses[i];
-    const elsewhere = typeof address === 'string' && address !== location.hash;
+    const elsewhere =
+      typeof address === 'string' &&
+      address !== location.hash &&
+      address !== arrivedAt;
     if (token.startsWith(`${owner}:`)) {
       const taken = held.has(token) && token !== own;
       return taken || (elsewhere && OVERLAY_OWNERS.includes(owner))
@@ -621,6 +644,7 @@ export function usePhoneBackEntry(
       hearPassing();
     }
   }, [passWhenClosed]);
+  useEffect(hearArrivals, []);
   const openRef = useRef(open);
   const pushedRef = useRef(false);
   /** The token the entry under the page carries. */

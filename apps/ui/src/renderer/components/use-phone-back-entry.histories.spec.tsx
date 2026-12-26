@@ -124,7 +124,18 @@ async function startPageLife(): Promise<PageLife> {
     const [section, setSection] = useState(
       () => location.hash === PAGES.settings,
     );
-    const [thread, setThread] = useState(() => location.hash === PAGES.chats);
+    const [thread, setThread] = useState(false);
+    const [asked, setAsked] = useState(() => location.hash === PAGES.chats);
+    useEffect(() => {
+      if (!asked) {
+        return;
+      }
+      const timer = setTimeout(() => {
+        setAsked(false);
+        setThread(true);
+      }, 0);
+      return () => clearTimeout(timer);
+    }, [asked]);
     usePhoneBackEntry('settings', view === 'settings' && section, () =>
       setSection(false),
     );
@@ -135,7 +146,13 @@ async function startPageLife(): Promise<PageLife> {
     );
     const page =
       (view === 'settings' && section) || (view === 'chats' && thread);
-    const hash = (page ? PAGES[view] : undefined) ?? LISTS[view];
+    const [reported, setReported] = useState(false);
+    useEffect(() => {
+      const timer = setTimeout(() => setReported(thread), 0);
+      return () => clearTimeout(timer);
+    }, [thread]);
+    const named = view === 'chats' ? reported : page;
+    const hash = (named ? PAGES[view] : undefined) ?? LISTS[view];
     const written = useRef('');
     useEffect(() => {
       if (hash !== location.hash) {
@@ -151,7 +168,8 @@ async function startPageLife(): Promise<PageLife> {
         }
         setView(next);
         if (next === 'chats') {
-          setThread(location.hash === PAGES.chats);
+          setThread(false);
+          setAsked(location.hash === PAGES.chats);
         }
         if (next === 'settings' && location.hash === PAGES.settings) {
           setSection(true);
@@ -199,7 +217,7 @@ async function startPageLife(): Promise<PageLife> {
         (name) => vi.spyOn(history, name).mockImplementation(() => undefined),
       );
       await act(async () => root.unmount());
-      await pause(1);
+      await pause(0);
       for (const spy of [...frozen, listening]) {
         spy.mockRestore();
       }
@@ -218,9 +236,18 @@ const pause = (ms: number): Promise<void> =>
 
 let page: PageLife;
 
-async function settle(ms: number): Promise<void> {
+const QUIET_TURNS = 5;
+
+async function settle(): Promise<void> {
   const { act } = await import('react');
-  await act(() => pause(ms));
+  const read = (): string =>
+    JSON.stringify([location.hash, history.state, page.shown()]);
+  let quiet = 0;
+  while (quiet < QUIET_TURNS) {
+    const before = read();
+    await act(() => pause(0));
+    quiet = before === read() ? quiet + 1 : 0;
+  }
 }
 
 async function take(step: Step): Promise<void> {
@@ -231,16 +258,19 @@ async function take(step: Step): Promise<void> {
     history.back();
   } else if (step === 'forward and back') {
     history.forward();
-    await settle(12);
+    await settle();
     history.back();
-  } else if (step === 'enter' || step === 'dismiss' || step === 'pick') {
-    page[step]();
-  } else if (step.startsWith('open ')) {
-    page.open(step.slice('open '.length) as Kind);
   } else {
-    page.tab(step.slice('tab '.length) as View);
+    window.dispatchEvent(new Event('pointerdown'));
+    if (step === 'enter' || step === 'dismiss' || step === 'pick') {
+      page[step]();
+    } else if (step.startsWith('open ')) {
+      page.open(step.slice('open '.length) as Kind);
+    } else {
+      page.tab(step.slice('tab '.length) as View);
+    }
   }
-  await settle(12);
+  await settle();
 }
 
 const HISTORIES: Record<string, Step[]> = {
@@ -348,6 +378,27 @@ describe('the phone’s history after any mix of reloads, tabs and closed layers
       await take('dismiss');
 
       expect(page.shown()).toEqual(typed);
+    },
+  );
+
+  it.each<[string, Step[]]>([
+    ['a reload', ['reload']],
+    ['a Back from another tab', ['tab tasks', 'back']],
+  ])(
+    'leaves a chat for the list and the list for the screen before, one Back each, after %s over its menu',
+    async (_, restore) => {
+      for (const step of [
+        ...(['enter', 'tab chats', 'enter', 'open list'] as const),
+        ...restore,
+      ]) {
+        await take(step);
+      }
+      expect(page.shown()).toMatchObject({ view: 'chats', page: true });
+      await take('back');
+      expect(page.shown()).toMatchObject({ view: 'chats', page: false });
+      await take('back');
+
+      expect(page.shown()).toMatchObject({ view: 'settings', page: true });
     },
   );
 

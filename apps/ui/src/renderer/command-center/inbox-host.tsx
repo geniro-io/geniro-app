@@ -812,8 +812,10 @@ export function InboxHost({
 const NO_RUNS: readonly never[] = [];
 
 function stackRect(): DOMRect | null {
-  const card = document.querySelector('[data-slot="inbox-stack-card"]');
-  return card?.checkVisibility() === true ? card.getBoundingClientRect() : null;
+  const rect = document
+    .querySelector('[data-slot="inbox-stack-card"]')
+    ?.getBoundingClientRect();
+  return rect !== undefined && rect.width > 0 ? rect : null;
 }
 
 /** Where the keyboard goes once the last card is dealt with. */

@@ -247,11 +247,6 @@ let root: Root;
 
 beforeEach(() => {
   localStorage.clear();
-  // jsdom lays nothing out and has no checkVisibility, which the gallery asks of the stack it opens from.
-  Object.defineProperty(HTMLElement.prototype, 'checkVisibility', {
-    configurable: true,
-    value: () => true,
-  });
   window.geniro = createPreloadStub({
     setDockBadge,
     detectClis: () =>
@@ -282,7 +277,6 @@ afterEach(() => {
   container.remove();
   slot.remove();
   localStorage.clear();
-  delete (HTMLElement.prototype as Partial<HTMLElement>).checkVisibility;
 });
 
 /** What the rail's Chats item, the Waiting filter and the phone header read. */

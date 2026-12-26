@@ -74,7 +74,7 @@ export function SuggestedReplyLayer({
       data-slot="suggested-reply"
       className={cn(
         'pointer-events-none absolute inset-0 flex animate-[fade-in_120ms_var(--motion-ease)] items-start gap-[8px] text-[14px]/[21px] text-muted-foreground motion-reduce:animate-none max-sm:text-[16px]',
-        oneLine && 'max-sm:px-[6px]',
+        oneLine && 'max-sm:pl-[6px]',
       )}>
       <span
         aria-hidden="true"
@@ -94,7 +94,7 @@ export function SuggestedReplyLayer({
             'group/use pointer-events-auto relative flex cursor-pointer items-center rounded-[5px] outline-none focus-outline',
             touch &&
               cn(
-                'rounded-[8px] bg-accent px-[12px] text-[14px] font-medium text-foreground after:absolute after:-inset-x-[5px]',
+                'rounded-[8px] bg-accent px-[12px] text-[14px] font-medium text-foreground after:absolute after:-inset-x-[4px]',
                 oneLine
                   ? 'h-[24px] after:-top-[8px] after:bottom-0'
                   : 'h-[30px] after:-inset-y-[5px]',

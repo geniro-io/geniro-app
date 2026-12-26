@@ -239,6 +239,9 @@ vi.mock('./daemon-client', () => ({
     onSharesChanged(): () => void {
       return () => {};
     }
+    onUserItemsChanged(): () => void {
+      return () => {};
+    }
   },
 }));
 const runtimeOverride = vi.hoisted(() => ({ remote: null as boolean | null }));

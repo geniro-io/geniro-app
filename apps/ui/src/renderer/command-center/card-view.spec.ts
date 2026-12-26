@@ -565,7 +565,10 @@ describe('threadIdentitiesOf', () => {
     } as unknown as AgentIdentityCapability;
     const identities = threadIdentitiesOf(
       [boardCard('run-web', { agentKind: 'claude' })],
-      { id: 'run-manager', agentKind: 'codex', status: 'running' },
+      {
+        ...boardCard('run-manager', { agentKind: 'codex' }).run,
+        status: 'running',
+      },
       () => null,
       [codex],
       new Map(),
@@ -578,7 +581,7 @@ describe('threadIdentitiesOf', () => {
       face: { kind: 'manager' },
       workplace: null,
       pullRequest: null,
-      status: { attention: 'working', text: 'Working' },
+      status: { attention: 'working', text: 'Working', glyph: 'running' },
       agentLabel: 'codex-short',
       isTeam: false,
       boardCard: null,
@@ -586,6 +589,35 @@ describe('threadIdentitiesOf', () => {
       projectColor: null,
     });
     expect(identities.get('run-web')?.title).toBe('Thread run-web');
+  });
+
+  it('heads a manager that waits by what it waits on, as its node does, never as Idle', () => {
+    const manager: NonNullable<Parameters<typeof threadIdentitiesOf>[1]> = {
+      ...boardCard('run-manager', {}).run,
+      status: 'completed',
+    };
+    const statusOf = (
+      run: Partial<typeof manager>,
+    ): ThreadIdentity['status'] | undefined =>
+      threadIdentitiesOf(
+        [],
+        { ...manager, ...run },
+        () => null,
+        [],
+        new Map(),
+        NOW,
+        new Map(),
+      ).get(manager.id)?.status;
+
+    expect(statusOf({ monitorsOpen: 1 })).toMatchObject({
+      attention: 'working',
+      text: 'On a monitor',
+    });
+    expect(statusOf({ awaiting: 'question' })).toMatchObject({
+      attention: 'question',
+      text: 'Needs your answer',
+    });
+    expect(statusOf({})).toMatchObject({ attention: 'quiet', text: 'Idle' });
   });
 });
 

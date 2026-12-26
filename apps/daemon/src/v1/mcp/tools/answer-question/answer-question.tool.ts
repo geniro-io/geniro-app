@@ -15,7 +15,7 @@ import {
 import { answerQuestionSchema } from './answer-question.schema';
 
 /**
- * `answer_question` — offered only on a command-center manager turn.
+ * `answer_question` — offered only to the command center's manager and a project's own chat.
  * `tools/call` skips `isOffered`, so the command center refuses any other run
  * from its row.
  */
@@ -30,7 +30,7 @@ export class AnswerQuestionTool extends BaseMcpTool {
   }
 
   protected isOffered({ runId, memberId }: McpListContext): boolean {
-    return this.managers.canManage(runId, memberId);
+    return this.managers.canReachThreads(runId, memberId);
   }
 
   protected instructions(): string {

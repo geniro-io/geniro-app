@@ -24485,7 +24485,10 @@ describe('ChatService — the command center manager', () => {
     cancelFor: vi.fn(async () => undefined),
   } as unknown as ThreadInboxService;
 
-  it('approves tell_threads in a command-center chat, in an ask chat, with no card', async () => {
+  it.each([
+    ['the command-center chat', { commandCenter: true }],
+    ["a project's own chat", { editsProjectId: 'web' }],
+  ])('approves tell_threads in %s in ask, with no card', async (_, own) => {
     const { service, claude, itemDao, approvals } = setup({
       threadInbox: inbox,
     });
@@ -24493,7 +24496,7 @@ describe('ChatService — the command center manager', () => {
       agentKind: 'claude',
       cwd: dir,
       approval: 'ask',
-      commandCenter: true,
+      ...own,
     });
     await service.sendMessage(run.id, 'hi');
 

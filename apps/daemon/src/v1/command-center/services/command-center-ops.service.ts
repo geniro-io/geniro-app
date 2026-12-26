@@ -29,6 +29,8 @@ import {
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { CommandCenterOpsBroker } from '../../agents/services/command-center-ops.broker';
+import { isCommandCenterChat } from '../../agents/utils/host-command-center';
+import { isProjectChat } from '../../agents/utils/project-chat';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
 import { isMessageableThread } from '../../agents/utils/thread-runs';
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
@@ -147,8 +149,9 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     managerRunId: string,
     input: TellThreadsInput,
   ): Promise<TellThreadsAnswer> {
-    await this.assertManager(managerRunId);
-    const roster = await this.nameable(managerRunId);
+    const projectId = await this.projectReached(managerRunId);
+    const watch = projectId === null ? input.watch : undefined;
+    const roster = await this.nameable(managerRunId, projectId);
     const resolved: { to: string; thread: RosterName }[] = [];
     const unresolved: Unresolved[] = [];
     for (const to of input.to) {
@@ -184,8 +187,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       seen.add(thread.runId);
       const newsSince = new Date();
       await this.roster.clearAnnounced(managerRunId, [thread.runId], newsSince);
-      if (input.watch !== undefined) {
-        await this.roster.setWatch(managerRunId, [thread.runId], input.watch);
+      if (watch !== undefined) {
+        await this.roster.setWatch(managerRunId, [thread.runId], watch);
       }
       const row = await this.sendOne(
         managerRunId,
@@ -202,7 +205,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
           thread.runId,
           {
             announcedFinish: null,
-            watch: input.watch ?? before.watch,
+            watch: watch ?? before.watch,
             finishNewsSince: newsSince,
           },
           before,
@@ -213,9 +216,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     return {
       sent,
       unresolved: [],
-      ...(input.watch === undefined || !reachedAny
-        ? {}
-        : { watch: input.watch }),
+      ...(watch === undefined || !reachedAny ? {} : { watch }),
     };
   }
 
@@ -337,8 +338,10 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     managerRunId: string,
     input: AnswerQuestionInput,
   ): Promise<AnswerQuestionAnswer> {
-    await this.assertManager(managerRunId);
-    const roster = await this.nameable(managerRunId);
+    const roster = await this.nameable(
+      managerRunId,
+      await this.projectReached(managerRunId),
+    );
     const found = await this.resolve(input.thread, roster);
     return 'thread' in found
       ? this.answers.answer(
@@ -537,34 +540,38 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The graph as the user sees it on the board: every active thread, the
-   * roster brought in line first so each carries its handle, finished threads
-   * last.
+   * The threads on the asker's roster as the board shows them, finished ones
+   * last — each under the handle that asker's other calls know it by.
    */
   async read(managerRunId: string): Promise<ReadCommandCenterAnswer> {
-    await this.assertManager(managerRunId);
-    await this.managers.rosterThreads(managerRunId);
-    const [board, items, entries] = await Promise.all([
-      this.board.board(),
-      this.userItems.listOfManager(),
-      this.roster.listOf(managerRunId),
+    const projectId = await this.projectReached(managerRunId);
+    const roster = await this.managers.rosterThreads(managerRunId, projectId);
+    const now = Date.now();
+    const [cards, pendingStarts, items] = await Promise.all([
+      this.board.cardsOf(
+        managerRunId,
+        roster.flatMap(({ run }) => (run === null ? [] : [run])),
+        now,
+      ),
+      this.board.pendingStartsOf(managerRunId),
+      projectId === null ? this.userItems.listOfManager() : [],
     ]);
     const handles = new Map(
-      entries.map((entry) => [entry.threadRunId, entry.handle]),
+      roster.map(({ entry }) => [entry.threadRunId, entry.handle]),
     );
     const requests = await this.answers.openRequestsOf(
-      board.cards.map(({ run }) => run.id),
+      cards.map(({ run }) => run.id),
     );
-    const threads = board.cards.map((card) =>
+    const threads = cards.map((card) =>
       graphThreadOf(card, requests.get(card.run.id) ?? []),
     );
     return {
-      generatedAt: board.generatedAt,
+      generatedAt: new Date(now).toISOString(),
       threads: [
         ...threads.filter((thread) => thread.column !== 'done'),
         ...threads.filter((thread) => thread.column === 'done'),
       ],
-      pendingStarts: board.pendingStarts,
+      pendingStarts,
       todos: items.map((item) => ({
         id: item.id,
         text: item.text,
@@ -663,8 +670,30 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async nameable(managerRunId: string): Promise<RosterName[]> {
-    return nameableOf(await this.managers.rosterThreads(managerRunId));
+  /**
+   * The one project whose threads this chat reaches, or null for the manager,
+   * which reaches them all. Any other chat is refused.
+   */
+  private async projectReached(chatRunId: string): Promise<string | null> {
+    const run = await this.runDao.getById(chatRunId, this.em.fork());
+    if (run !== null && isCommandCenterChat(run)) {
+      return null;
+    }
+    if (run === null || !isProjectChat(run)) {
+      throw new Error(
+        "only the command center manager or a project's own chat may call this tool",
+      );
+    }
+    return run.editsProjectId;
+  }
+
+  private async nameable(
+    managerRunId: string,
+    projectId: string | null = null,
+  ): Promise<RosterName[]> {
+    return nameableOf(
+      await this.managers.rosterThreads(managerRunId, projectId),
+    );
   }
 
   /** A name on the roster, or why not — `NOT_MANAGED` for a thread that exists off it. */

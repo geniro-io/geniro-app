@@ -141,9 +141,16 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** The roster's threads as they stand, after bringing it in line with the board. */
-  async rosterThreads(managerRunId: string): Promise<RosterThread[]> {
-    const active = await this.syncRoster(managerRunId);
+  /**
+   * The roster's threads as they stand, after bringing it in line with the
+   * board — with `projectId`, a project's own chat's, which holds that
+   * project's threads alone.
+   */
+  async rosterThreads(
+    managerRunId: string,
+    projectId: string | null = null,
+  ): Promise<RosterThread[]> {
+    const active = await this.syncRoster(managerRunId, projectId);
     const rows = (await this.roster.listOf(managerRunId)).filter(
       (row) => row.leftAt === null,
     );
@@ -200,8 +207,15 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Bring the roster in line with the board's active set and answer that set. */
-  async syncRoster(managerRunId: string): Promise<RunWire[]> {
-    const { runs } = await this.board.activeThreads();
+  async syncRoster(
+    managerRunId: string,
+    projectId: string | null = null,
+  ): Promise<RunWire[]> {
+    const { runs: active } = await this.board.activeThreads();
+    const runs =
+      projectId === null
+        ? active
+        : active.filter((run) => run.project?.id === projectId);
     const rows = await this.roster.listOf(managerRunId);
     const onRoster = new Set(
       rows.filter((row) => row.leftAt === null).map((row) => row.threadRunId),

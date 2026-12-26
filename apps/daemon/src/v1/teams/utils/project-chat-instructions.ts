@@ -1,9 +1,13 @@
 import { Document } from 'yaml';
 
 import {
+  HOST_ANSWER_QUESTION_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
+  HOST_READ_COMMAND_CENTER_TOOL,
   HOST_READ_TEAMS_TOOL,
+  HOST_START_THREAD_TOOL,
+  HOST_TELL_THREADS_TOOL,
 } from '../../agents/chat.types';
 import {
   ANY_TEAM_OR_PROJECT,
@@ -200,6 +204,18 @@ HOW TO WORK
 ${instructionsSection(project)}
 
 ${targetSection(project, target)}
+
+ITS THREADS
+You also reach the threads that work in this project, and no others:
+- ${HOST_READ_COMMAND_CENTER_TOOL} lists them, each under a handle (t3) of this
+  chat's own, with its status and the questions it asks. Read it before you
+  name one.
+- ${HOST_TELL_THREADS_TOOL} writes to them; a reply reaches you here.
+- ${HOST_START_THREAD_TOOL} starts one in this project. Work the user brings
+  goes to a thread; you do not do it here.
+- ${HOST_ANSWER_QUESTION_TOOL} passes the user's words on when they answer a
+  thread's open question. When their words fit more than one, ask back.
+When several threads need the same stand, acceptance run or screenshots, propose one thread that does it for all of them and reports back to each.
 
 CHANGING ANY TEAM OR PROJECT
 ${ANY_TEAM_OR_PROJECT}

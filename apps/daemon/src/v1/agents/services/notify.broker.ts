@@ -20,6 +20,7 @@ import type {
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
+import { speaksForUser } from '../utils/host-command-center';
 import { asRecord } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
 import { persistItemAndEmit } from '../utils/persist-item';
@@ -253,7 +254,8 @@ export class NotifyBroker
         for (const message of await this.messages.listByIds(messageIds, em)) {
           const sender = await this.runDao.getById(message.fromRunId, em);
           if (
-            sender?.commandCenter === true &&
+            sender !== null &&
+            speaksForUser(sender) &&
             message.createdAt.getTime() >= raisedAt
           ) {
             return true;

@@ -39,6 +39,7 @@ import { ProfileIdentityService } from '../../agents/services/profile-identity.s
 import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
+import { speaksForUser } from '../../agents/utils/host-command-center';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
 import { originFields } from '../../agents/utils/row-origin';
@@ -278,7 +279,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     const { origin, ...message } = draft;
     const accepted = await this.inbox.accept({ ...message, fromMember });
     const sender = await this.runDao.getById(draft.from.runId, this.em.fork());
-    const forUser = sender?.commandCenter === true;
+    const forUser = sender !== null && speaksForUser(sender);
     const routed = await this.routing.run(draft.toRunId, () =>
       this.route(draft.toRunId, [accepted], {
         mayJoin: true,

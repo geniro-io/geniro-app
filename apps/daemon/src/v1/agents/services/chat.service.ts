@@ -199,6 +199,7 @@ import { isHostChartCall } from '../utils/host-chart';
 import {
   isCommandCenterChat,
   isHostCommandCenterCall,
+  speaksForUser,
 } from '../utils/host-command-center';
 import { isHostComparisonCall } from '../utils/host-comparison';
 import { hostEndpointPath } from '../utils/host-endpoint';
@@ -7897,11 +7898,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           isHostBuilderTeamCall(hostServerName, toolName)) ||
         ((isProjectChat(run) || isAnalysisRun(run)) &&
           isHostLibraryReadCall(hostServerName, toolName)) ||
-        // The manager's own tools: the user delegated messaging the threads it
-        // manages by opening the command center (user decision), each send is
-        // a row on both transcripts, and `start_thread`'s Start card is the
-        // one approval of a start. Never `message_thread`, in any chat.
-        (isCommandCenterChat(run) &&
+        // The manager's own tools, and a project chat's: the user delegated
+        // messaging their threads by opening the chat (user decision), each
+        // send is a row on both transcripts, and `start_thread`'s Start card is
+        // the one approval of a start. Never `message_thread`, in any chat.
+        (speaksForUser(run) &&
           isHostCommandCenterCall(hostServerName, toolName)) ||
         // The board tools: a card filed or changed is on the board in front of
         // the user and one click to undo. The writes that would hand an
@@ -9179,11 +9180,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             })
           : null;
       const disposeCommandCenter =
-        mcpEndpoint &&
-        isCommandCenterChat(run) &&
-        this.commandCenters !== undefined
+        mcpEndpoint && speaksForUser(run) && this.commandCenters !== undefined
           ? this.commandCenters.register(runId, SINGLE_AGENT_NODE, {
               managerRunId: runId,
+              ...(isProjectChat(run) ? { projectId: run.editsProjectId } : {}),
             })
           : null;
       const disposeProjectCards =

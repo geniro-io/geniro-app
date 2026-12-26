@@ -9,6 +9,17 @@ import {
   HOST_TELL_THREADS_TOOL,
 } from '../chat.types';
 import { isHostToolCall } from './host-tool';
+import { isProjectChat } from './project-chat';
+
+/**
+ * Whether what a chat sends to another thread counts as the user's words: the
+ * manager's, and a project's own chat's, both of which only pass them on.
+ */
+export function speaksForUser(
+  run: Pick<Run, 'commandCenter' | 'editsProjectId' | 'editsTeamSlug'>,
+): boolean {
+  return isCommandCenterChat(run) || isProjectChat(run);
+}
 
 /** Whether a run is the command center's manager chat. */
 export function isCommandCenterChat(run: Pick<Run, 'commandCenter'>): boolean {
@@ -19,7 +30,9 @@ export function isCommandCenterChat(run: Pick<Run, 'commandCenter'>): boolean {
  * Whether a permission request names one of the manager's own tools,
  * `tell_threads`, `note_thread`, `start_thread`, `read_command_center`,
  * `add_todo`, `close_todo` or `answer_question`.
- * Auto-approved in the manager's chat only (user decision): there the user
+ * Auto-approved in the manager's chat and a project's own (user decision),
+ * which the command center refuses all but reading, messaging, starting and
+ * answering its own project's threads: there the user
  * delegated messaging the threads it manages, every send is a row with the
  * manager as sender on both transcripts, a `start_thread` call only raises its
  * Start card, which is what decides whether the thread starts,

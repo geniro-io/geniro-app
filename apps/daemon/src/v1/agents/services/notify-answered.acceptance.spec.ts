@@ -21,6 +21,7 @@ describe('a flag answered through the command center’s manager', () => {
   beforeEach(async () => {
     db = await threadInboxDb();
     await db.seedRun('manager', { commandCenter: true });
+    await db.seedRun('project-chat', { editsProjectId: 'web' });
     await db.seedRun('peer');
     await db.seedRun('target', {
       userFlag: writeUserFlag({
@@ -67,11 +68,14 @@ describe('a flag answered through the command center’s manager', () => {
     readUserFlag(await new RunDao(db.em).userFlagOf('target', db.em.fork()))
       ?.message ?? null;
 
-  it('is lowered once the agent has the message', async () => {
-    await agentReceives('manager', AFTER);
+  it.each(['manager', 'project-chat'])(
+    'is lowered once the agent has the message of the %s',
+    async (sender) => {
+      await agentReceives(sender, AFTER);
 
-    expect(await standingFlag()).toBeNull();
-  });
+      expect(await standingFlag()).toBeNull();
+    },
+  );
 
   it('stands when it was raised after the message was sent, which does not answer it', async () => {
     await agentReceives('manager', BEFORE);

@@ -13,8 +13,8 @@ import {
   type FileWrite,
   writeFilesTogether,
 } from '../../../utils/write-files-together';
-import { moveTeamToBackups } from '../../teams/utils/team-backup';
 import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
+import { moveTeamToBackups } from '../../teams/utils/team-backup';
 import { teamFileHash } from '../../teams/utils/team-hash';
 import { withForAgent } from '../../teams/utils/team-overlay';
 import {

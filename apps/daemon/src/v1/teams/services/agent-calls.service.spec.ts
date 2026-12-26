@@ -583,7 +583,10 @@ describe('AgentCallsService', () => {
         },
         teamOf([member(SINGLE_AGENT_NODE), member('scout'), member('judge')]),
       );
-      await row('t1', 'call_started', { title: titles[0] });
+      await row('t1', 'call_started', {
+        calleeNodeId: 'scout',
+        title: titles[0],
+      });
     }
 
     it('makes no call a second time after a stop once it was made', async () => {

@@ -707,7 +707,7 @@ function orCliDefault<T extends z.ZodType>(
     .optional()
     .describe(
       `${setting.description}; null = the CLI's own default over a value below; omitted = the value below`,
-    ) as z.ZodOptional<z.ZodNullable<T>>;
+    );
 }
 
 /**

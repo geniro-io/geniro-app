@@ -8,10 +8,10 @@ import type {
   SavedAgent,
   SavedAgentChanges,
 } from '../../agent-library/agent-library.types';
-import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import { baseRefusal } from '../../agent-library/utils/library-scope';
 import { agentPartOf } from '../../agent-library/utils/saved-agent-resolve';
 import { compactChanges } from '../../agent-library/utils/saved-agent-yaml';
+import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import {
   type ExchangedAgent,
   type ExchangedBasedAgent,

@@ -233,7 +233,7 @@ export function resolveBasedTeam(
       ...(stages === undefined ? {} : { stages }),
     },
     {
-      ...without(changes as TeamChanges, [
+      ...without(changes, [
         'lead',
         'without',
         'add',
@@ -255,7 +255,7 @@ export function resolveBasedTeam(
     team: TeamSchema.parse({
       ...team,
       name: child.name,
-      ...(lead == null ? { triggers: [] } : {}),
+      ...((lead ?? null) === null ? { triggers: [] } : {}),
     }),
     uses: roster.uses,
     under: [

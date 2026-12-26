@@ -475,7 +475,6 @@ import {
   RESTART_TRANSCRIPT_LEAD,
 } from '../utils/agent-pool';
 import { CALLEE_TURN_SILENCE_MS, openToolLabel } from '../utils/call-activity';
-import { joinedCalleesLine } from '../utils/callee-text';
 import { probeCallEndpoint } from '../utils/call-endpoint-self-check';
 import { callFolderPath, callTurnFolder } from '../utils/call-folder';
 import {
@@ -483,6 +482,7 @@ import {
   geniroSideFailure,
   readCalleeFailure,
 } from '../utils/callee-failure';
+import { joinedCalleesLine } from '../utils/callee-text';
 import {
   callerConversationOf,
   callerKey,

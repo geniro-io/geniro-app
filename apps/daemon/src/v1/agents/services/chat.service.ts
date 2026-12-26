@@ -184,12 +184,12 @@ import { refusedFolderAt } from '../utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../utils/follow-up-background-work';
 import { joinsRunningTurn } from '../utils/follow-up-joins';
 import { isHostActionCall } from '../utils/host-action';
+import { isHostAboutCallsCall } from '../utils/host-agent-calls';
 import {
   isHostAnalysisReadCall,
   isHostLessonsCall,
   isHostRecommendationsCall,
 } from '../utils/host-analysis';
-import { isHostAboutCallsCall } from '../utils/host-agent-calls';
 import {
   isHostArtifactAnswersCall,
   isHostArtifactCall,

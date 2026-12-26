@@ -803,8 +803,9 @@ function QuestionCard({
   const active = questions[activeIndex]!;
   // A click can only BE the whole answer when there is exactly one question
   // and it takes exactly one pick; otherwise picks stage until Submit —
-  // which is also what makes each of them re-answerable.
-  const staged = questions.length > 1 || questions[0]!.multiSelect;
+  // which is also what makes each of them re-answerable. In the Inbox a pick
+  // always stages: only Send answer sends.
+  const staged = gallery || questions.length > 1 || questions[0]!.multiSelect;
   // What the ACTIVE tab's options are drawn as. Read off the tab rather than
   // off the card, because a multi-question ask mixes the two freely: tab one
   // may take several answers and tab two exactly one, and a card-wide shape
@@ -1447,7 +1448,9 @@ function QuestionCard({
                         }
                         className={gallery ? GALLERY_ACTION_CLASS : undefined}
                         onClick={() => answerPress.press(null)}>
-                        {staged ? 'Submit answers' : 'Send answer'}
+                        {questions.length > 1 || questions[0]!.multiSelect
+                          ? 'Submit answers'
+                          : 'Send answer'}
                       </Button>
                     )}
                     {footerNote === null ? null : (
@@ -2527,6 +2530,11 @@ function askedOfRelay(relay: ThreadQuestionRelay): unknown {
 /** The questions a relayed request's card draws; none for a permission. */
 export function questionsOfRelay(relay: ThreadQuestionRelay): ParsedQuestion[] {
   return readQuestions(askedOfRelay(relay));
+}
+
+/** The questions a request row asks; none for a permission. */
+export function questionsOfRow(payload: unknown): ParsedQuestion[] {
+  return readQuestions((payload as { questions?: unknown } | null)?.questions);
 }
 
 /** Whether a request row asks a question, so what answers it is words. */

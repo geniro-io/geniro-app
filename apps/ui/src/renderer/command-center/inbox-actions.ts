@@ -39,7 +39,7 @@ function layoutOf(state: InboxCardState, canRetry: boolean): Layout {
     return {
       primary: 'unarchive',
       row: ['reply', ...OPENERS],
-      apart: state.kind === 'failed' ? null : 'dismiss',
+      apart: 'dismiss',
     };
   }
   if (state.kind === 'unsent') {
@@ -52,9 +52,13 @@ function layoutOf(state: InboxCardState, canRetry: boolean): Layout {
     return { primary: 'archive', row: ['reply', ...OPENERS], apart: 'dismiss' };
   }
   if (canRetry) {
-    return { primary: 'retry', row: ['reply', ...OPENERS], apart: 'archive' };
+    return {
+      primary: 'retry',
+      row: ['reply', 'archive', ...OPENERS],
+      apart: 'dismiss',
+    };
   }
-  return { primary: 'reply', row: ['archive', ...OPENERS], apart: null };
+  return { primary: 'reply', row: ['archive', ...OPENERS], apart: 'dismiss' };
 }
 
 function offered(

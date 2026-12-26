@@ -12,12 +12,17 @@ import type {
 import type { ManagerNotices } from '../chats/use-manager-notices';
 import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import type { WorkingThread } from '../chats/working-threads-card';
-import { createLiveValue } from '../components/live-value';
+import { createLiveValue, type LiveValue } from '../components/live-value';
 import type { ThreadIdentity } from '../components/thread-head';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { MANAGER_TITLE } from './card-view';
+import type { ManagerChrome } from './inbox-store';
 import { managerStartRequest } from './manager-start-request';
+
+/** Which stored queue is the manager's; it outlives the page. */
+export const MANAGER_QUEUE_SCOPE = 'command-center';
 
 const CONFIRM_START_OVER = {
   title: 'Start a new manager chat?',
@@ -34,8 +39,8 @@ const START_OVER_PRESS: StartOverPress = {
 };
 
 /**
- * The command center's manager, filling the page: one conversation for the
- * whole app. The user writes in plain words and the manager works out
+ * The manager's chat, filling the Chats page's own column: one conversation for
+ * the whole app. The user writes in plain words and the manager works out
  * which threads they mean. Opening it with `choice` matters only the first
  * time — an existing manager keeps its own agent and settings.
  */
@@ -46,6 +51,7 @@ export function ManagerDock({
   choice,
   hidden,
   active,
+  chrome,
   threadIdentities,
   threadReports,
   workingThreads,
@@ -66,6 +72,8 @@ export function ManagerDock({
   hidden: boolean;
   /** Whether the page is on screen. */
   active: boolean;
+  /** What the page around it lends the chat's header. */
+  chrome: LiveValue<ManagerChrome>;
   /** The board's threads as the manager's transcript names them. */
   threadIdentities: ReadonlyMap<string, ThreadIdentity>;
   /** What each board thread last reported, for the Done cards in the manager's transcript. */
@@ -111,11 +119,12 @@ export function ManagerDock({
       discard,
       onDiscarded,
       hideHeaderFolder: true,
-      hideHeaderTitle: true,
+      title: MANAGER_TITLE,
+      chrome,
       compact: true,
       shelf: true,
       shelfRoster,
-      queueScope: 'command-center',
+      queueScope: MANAGER_QUEUE_SCOPE,
       emptyText:
         'Tell the manager what you want in plain words — "ask billing and cache to rebase on main", "start a thread to fix the login redirect in Web". It works out which threads you mean, and asks back when it cannot tell.',
       composerLabel: 'Message the manager',
@@ -136,6 +145,7 @@ export function ManagerDock({
       open,
       discard,
       onDiscarded,
+      chrome,
       shelfRoster,
       onTurnSettled,
       threadIdentities,
@@ -152,9 +162,8 @@ export function ManagerDock({
 
   return (
     <HostedChatDock
-      label="Command center manager"
+      label="Manager"
       panelName="manager panel"
-      storageKey="commandCenter.panelHeight"
       handle={handle}
       client={client}
       hidden={hidden}

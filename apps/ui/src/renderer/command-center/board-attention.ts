@@ -67,7 +67,7 @@ export type BoardAttention = 'failed' | 'decision' | 'finished';
 /**
  * What a board thread waits on the user for — a failure, a finish with a
  * decision, a plain finish — the one reading the Inbox and the manager chat
- * both draw from. A finish the user dismissed on any device waits on nothing,
+ * both draw from. What the user dismissed on any device waits on nothing,
  * and none is read before the dismissals are known, so a dismissed card never
  * flashes in.
  */
@@ -85,7 +85,15 @@ function attentionOf(
   dismissalsKnown: boolean,
 ): BoardWait | { kind: 'finished' } | null {
   if (card.run.status === 'failed') {
-    return { kind: 'failed' };
+    return dismissalsKnown &&
+      isFinishDismissed(
+        doneDismissals,
+        card.run.id,
+        card.finishKey ?? null,
+        lastAskedAt(card.run),
+      )
+      ? null
+      : { kind: 'failed' };
   }
   if (
     !finishStandsOn(card) ||

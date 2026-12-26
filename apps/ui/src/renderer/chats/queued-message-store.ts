@@ -74,6 +74,13 @@ function storageKeyOf(scope: string | null): string {
   return scope === null ? STORAGE_KEY : `${STORAGE_KEY}:${scope}`;
 }
 
+/** Whether this surface left messages queued when it last closed. */
+export function hasStoredQueue(scope: string): boolean {
+  return Object.values(readStoredQueueState(scope).queues).some(
+    (queue) => queue.length > 0,
+  );
+}
+
 /** The stored queue scopes that start with `prefix`. */
 export function storedQueueScopes(prefix: string): string[] {
   const head = storageKeyOf(prefix);

@@ -27,6 +27,7 @@ export function ChatListHeader({
   archived,
   onLeaveArchive,
   leading,
+  cardsControl,
   filterControl,
   newChat,
   onNewGroup,
@@ -42,6 +43,8 @@ export function ChatListHeader({
   onLeaveArchive: () => void;
   /** A control before the filter (the browser's chat search). */
   leading?: React.ReactNode;
+  /** Hides and shows the Inbox's cards at the head of the list. */
+  cardsControl?: React.ReactNode;
   filterControl: React.ReactNode;
   newChat: React.ReactNode;
   onNewGroup: () => void;
@@ -53,7 +56,8 @@ export function ChatListHeader({
   };
   filter: ChatListFilter;
   onFilter: (filter: ChatListFilter) => void;
-  waitingCount: number;
+  /** How many things wait on the user; null while it is not known. */
+  waitingCount: number | null;
   workingCount: number;
 }): React.JSX.Element {
   const [moreOpen, setMoreOpen] = React.useState(false);
@@ -104,6 +108,7 @@ export function ChatListHeader({
           ) : null}
         </span>
         {leading}
+        {cardsControl}
         {filterControl}
         <Button
           ref={moreRef}

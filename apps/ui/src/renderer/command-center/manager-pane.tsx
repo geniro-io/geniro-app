@@ -1,0 +1,300 @@
+import { ChevronLeft, PanelLeft } from 'lucide-react';
+import { useContext, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+import type { DaemonHandle, ProfileColor } from '../../shared/contracts';
+import { AgentIdentityContext } from '../agent-identity';
+import type { ThreadMessage } from '../chats/hosted-thread';
+import { hasStoredQueue } from '../chats/queued-message-store';
+import type { ManagerNotices } from '../chats/use-manager-notices';
+import {
+  rowPullRequestOf,
+  type ThreadPullRequestStore,
+} from '../chats/use-thread-pull-requests';
+import type { WaitingItemsStore } from '../chats/waiting-items-context';
+import type { WorkingThread } from '../chats/working-threads-card';
+import { type LiveValue, useLiveValue } from '../components/live-value';
+import { LoadFailed, LoadingState } from '../components/load-state';
+import {
+  bareThreadIdentity,
+  type ThreadIdentity,
+} from '../components/thread-head';
+import { Button } from '../components/ui/button';
+import { useKeptWhileSame } from '../components/use-kept-while-same';
+import type { DaemonApis } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
+import { useRunConfigSources } from '../projects/use-run-config-sources';
+import { sameJson } from '../same-json';
+import { useSharedCapabilities } from '../use-capabilities';
+import {
+  type BoardThread,
+  isWorkingThread,
+  MANAGER_TITLE,
+  type TeamFace,
+  threadCardViewOf,
+} from './card-view';
+import type { ManagerChrome } from './inbox-store';
+import { MANAGER_QUEUE_SCOPE, ManagerDock } from './manager-dock';
+import { ManagerStart } from './manager-start';
+import {
+  rosterMonitorThreadsOf,
+  rosterPullRequestGroupsOf,
+} from './shelf-roster';
+import type { CommandCenterBoardState } from './use-command-center-board';
+import { useManagerChoice } from './use-manager-choice';
+import { useRosterMonitors } from './use-roster-monitors';
+
+export interface ManagerPaneProps {
+  apis: DaemonApis;
+  handle: DaemonHandle;
+  client: DaemonClient;
+  /** Where the Chats page draws it, beside the chat list; null while that page is not mounted. */
+  slot: HTMLElement | null;
+  /** Whether the Chats page is on screen. */
+  active: boolean;
+  /** The manager is what that page shows. */
+  open: boolean;
+  chrome: LiveValue<ManagerChrome>;
+  board: CommandCenterBoardState;
+  boardCards: readonly BoardThread[] | null;
+  now: number;
+  threadIdentities: ReadonlyMap<string, ThreadIdentity>;
+  threadReports: ReadonlyMap<string, string>;
+  colorOfProject: ReadonlyMap<string, ProfileColor>;
+  pullRequests: ThreadPullRequestStore;
+  managerNotices: ManagerNotices;
+  waitingItems: WaitingItemsStore | null;
+  onOpenThread: (runId: string) => void;
+  onOpenMemoryConflicts: () => void;
+  /** A message of the manager's chat to bring on show, until it is taken. */
+  managerMessage: ThreadMessage | null;
+  onManagerMessageTaken: () => void;
+}
+
+/** The manager's head while its chat, which draws its own, is not there. */
+function ManagerHead({ chrome }: { chrome: ManagerChrome }): React.JSX.Element {
+  return (
+    <header
+      data-slot="manager-head"
+      className="flex h-page-header shrink-0 items-center gap-[8px] border-b border-border bg-background pr-[12px] pl-[20px] max-sm:h-[52px] max-sm:pl-[8px]">
+      {chrome.onBack === null ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Back to the chat list"
+          onClick={chrome.onBack}>
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+      )}
+      {chrome.onShowList === null ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Show the chat list"
+          title="Show the chat list"
+          onClick={chrome.onShowList}>
+          <PanelLeft aria-hidden="true" />
+        </Button>
+      )}
+      <h1 className="min-w-0 flex-1 truncate type-page-header text-foreground">
+        {MANAGER_TITLE}
+      </h1>
+      {chrome.waiting}
+    </header>
+  );
+}
+
+/**
+ * The manager's chat in the Chats page's own column. Once opened it stays
+ * mounted, hidden, while another thread is on show, and a queue left from
+ * before mounts it at once: its queued messages go out only while it is there.
+ * It is never mounted before the board names a manager, since its opening
+ * would make one.
+ */
+export function ManagerPane(props: ManagerPaneProps): React.JSX.Element | null {
+  const { slot, open, board } = props;
+  const chrome = useLiveValue(props.chrome);
+  const [wanted, setWanted] = useState(() =>
+    hasStoredQueue(MANAGER_QUEUE_SCOPE),
+  );
+  if (open && !wanted) {
+    setWanted(true);
+  }
+  if (slot === null || (!open && !wanted)) {
+    return null;
+  }
+  const waiting =
+    board.cards !== null ? null : board.error === null ? (
+      <LoadingState>Loading the manager…</LoadingState>
+    ) : (
+      <LoadFailed
+        what="the manager"
+        message={board.error}
+        onRetry={board.retry}
+      />
+    );
+  return createPortal(
+    <>
+      {waiting === null && board.manager !== null ? null : (
+        <ManagerHead chrome={chrome} />
+      )}
+      {waiting ?? <ManagerChat {...props} chrome={props.chrome} />}
+    </>,
+    slot,
+  );
+}
+
+function ManagerChat({
+  apis,
+  handle,
+  client,
+  active,
+  open,
+  chrome,
+  board,
+  boardCards,
+  now,
+  threadIdentities,
+  threadReports,
+  colorOfProject,
+  pullRequests,
+  managerNotices,
+  waitingItems,
+  onOpenThread,
+  onOpenMemoryConflicts,
+  managerMessage,
+  onManagerMessageTaken,
+}: ManagerPaneProps): React.JSX.Element | null {
+  const identities = useContext(AgentIdentityContext);
+  const sources = useRunConfigSources(apis);
+  const { capabilities, loading: capabilitiesLoading } = useSharedCapabilities(
+    apis.capabilities,
+  );
+  const { choice, pick } = useManagerChoice(sources.cliDetections);
+  const cards = useMemo(() => boardCards ?? [], [boardCards]);
+
+  const monitorThreads = useKeptWhileSame(
+    useMemo(
+      () => rosterMonitorThreadsOf(cards, threadIdentities),
+      [cards, threadIdentities],
+    ),
+    sameJson,
+  );
+  const monitors = useRosterMonitors(apis.chats, monitorThreads, client);
+  const pullRequestGroups = useKeptWhileSame(
+    useMemo(
+      () =>
+        rosterPullRequestGroupsOf(cards, pullRequests.byKey, threadIdentities),
+      [cards, pullRequests.byKey, threadIdentities],
+    ),
+    sameJson,
+  );
+  // Its functions forward to the latest render's code, so a kept copy whose
+  // data reads the same calls what a fresh one would.
+  const shelfRoster = useKeptWhileSame(
+    useMemo(
+      () => ({
+        ownName: MANAGER_TITLE,
+        monitors: monitors.groups,
+        refreshMonitors: monitors.refresh,
+        pullRequests: pullRequestGroups,
+        refreshPullRequests: pullRequests.refreshIfStale,
+      }),
+      [
+        monitors.groups,
+        monitors.refresh,
+        pullRequestGroups,
+        pullRequests.refreshIfStale,
+      ],
+    ),
+    sameJson,
+  );
+  const workingThreads = useKeptWhileSame(
+    useMemo(
+      () =>
+        cards.flatMap((card): WorkingThread[] => {
+          const view = threadCardViewOf(
+            card,
+            rowPullRequestOf(card.run, pullRequests.byKey),
+            identities,
+            NO_TEAMS,
+            now,
+            colorOfProject,
+          );
+          return isWorkingThread(view)
+            ? [
+                {
+                  runId: card.run.id,
+                  identity:
+                    threadIdentities.get(card.run.id) ??
+                    bareThreadIdentity(view.title),
+                  status: 'working',
+                  lastMessage: view.lastMessage,
+                  lastAt: view.lastAt,
+                  background: {
+                    held: (card.run.holdingFor ?? 0) > 0,
+                    subagents: card.run.subagentsOut ?? 0,
+                    commands: card.run.shellsOpen ?? 0,
+                    monitors: card.run.monitorsOpen ?? 0,
+                    scripts: card.run.scriptWaits ?? [],
+                  },
+                },
+              ]
+            : [];
+        }),
+      [
+        cards,
+        pullRequests.byKey,
+        identities,
+        now,
+        colorOfProject,
+        threadIdentities,
+      ],
+    ),
+    sameJson,
+  );
+
+  if (choice === null) {
+    return null;
+  }
+  return board.manager === null ? (
+    <ManagerStart
+      apis={apis}
+      choice={choice}
+      onPick={pick}
+      cliDetections={sources.cliDetections}
+      capabilities={capabilities}
+      capabilitiesLoading={capabilitiesLoading}
+      approvalCapabilityFor={sources.approvalCapabilityFor}
+      recentConfigDirs={sources.recentConfigDirs}
+      configProfiles={sources.configProfiles}
+      onOpened={board.reload}
+    />
+  ) : (
+    <ManagerDock
+      apis={apis}
+      handle={handle}
+      client={client}
+      choice={choice}
+      hidden={!open}
+      active={active}
+      chrome={chrome}
+      threadIdentities={threadIdentities}
+      threadReports={threadReports}
+      workingThreads={workingThreads}
+      shelfRoster={shelfRoster}
+      onOpenThread={onOpenThread}
+      onOpenMemoryConflicts={onOpenMemoryConflicts}
+      managerNotices={managerNotices}
+      waitingItems={waitingItems}
+      onTurnSettled={board.reload}
+      onDiscarded={board.reload}
+      showMessage={managerMessage}
+      onMessageTaken={onManagerMessageTaken}
+    />
+  );
+}
+
+const NO_TEAMS: ReadonlyMap<string, TeamFace> = new Map();

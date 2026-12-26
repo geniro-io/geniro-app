@@ -43,7 +43,7 @@ export function TranscriptCard({
         className,
       )}
       {...props}>
-      {needsYou && !barAbove ? (
+      {needsYou && !barAbove && layout !== 'gallery' ? (
         <AttentionBar inset="card" className="z-[2]" />
       ) : null}
       <AttentionBarAboveContext.Provider value={barAbove || needsYou}>
@@ -114,7 +114,8 @@ export function TranscriptCardHeader({
       data-slot="transcript-card-header"
       className={cn(
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
-        gallery && 'max-sm:flex-wrap max-sm:gap-y-1',
+        // The gallery's ✕ stands over the row's end.
+        gallery && 'pr-[44px] max-sm:flex-wrap max-sm:gap-y-1 max-sm:pr-[48px]',
         wrapTitleOnPhone && 'max-sm:py-[8px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         className,

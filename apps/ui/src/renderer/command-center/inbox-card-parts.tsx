@@ -55,7 +55,7 @@ export function InboxCardTop({
       <div
         data-slot="inbox-card-status"
         data-kind={kind}
-        className="flex min-w-0 items-center gap-[8px] text-[12px] leading-5 text-muted-foreground">
+        className="flex min-w-0 items-center gap-[8px] pr-[34px] text-[12px] leading-5 text-muted-foreground max-sm:pr-[42px]">
         <Tag variant="kind" hue={look.hue} icon={<Icon />}>
           {status.word}
         </Tag>

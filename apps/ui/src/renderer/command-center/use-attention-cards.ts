@@ -26,14 +26,23 @@ export type AttentionCard =
   | (CardBase & { kind: 'failed'; card: CommandCenterCard })
   | (CardBase & { kind: 'decision' | 'finished'; card: CommandCenterCard })
   | (CardBase & { kind: 'unsent-reply'; card: CommandCenterCard })
-  | (CardBase & { kind: 'review'; review: ReviewKind; id: string })
+  | (CardBase & {
+      kind: 'review';
+      review: ReviewKind;
+      id: string;
+      /** What waits for the review, in its own words. */
+      line: string;
+    })
   | (CardBase & { kind: 'notice'; notice: SettingsNotice });
 
 export type AttentionKind = AttentionCard['kind'];
 
-/** How many cards wait, split the way the header's tooltip and the gallery's head name them. */
+/** How many cards wait, split the way the stack's label and the gallery's head name them. */
 export interface AttentionCounts {
-  total: number;
+  /** The one number of the app: what stands still until the user deals with it. */
+  needsYou: number;
+  /** Reviews and Settings notices, which can wait. */
+  later: number;
   questions: number;
   /** Finished threads whose agent said what the user must decide or do. */
   decisions: number;
@@ -61,6 +70,31 @@ const GROUP: Record<AttentionKind, number> = {
   notice: 6,
 };
 
+const LATER_KINDS: ReadonlySet<AttentionKind> = new Set(['review', 'notice']);
+
+/** Whether the card counts in "need you", rather than waiting for later. */
+export function needsYouNow(card: AttentionCard): boolean {
+  return !LATER_KINDS.has(card.kind);
+}
+
+/** The thread a card is about, or null for one about no thread. */
+export function cardRunId(card: AttentionCard): string | null {
+  switch (card.kind) {
+    case 'question':
+    case 'approval':
+    case 'unsent':
+      return card.request.runId;
+    case 'decision':
+    case 'finished':
+    case 'failed':
+    case 'unsent-reply':
+      return card.card.run.id;
+    case 'review':
+    case 'notice':
+      return null;
+  }
+}
+
 export interface AttentionSources {
   requests: readonly OpenRequest[];
   requestsLoaded: boolean;
@@ -74,6 +108,8 @@ export interface AttentionSources {
   doneDismissals: ThreadDoneDismissals;
   /** Threads whose last Reply did not go out on this device. */
   failedReplies?: ReadonlyMap<string, string>;
+  /** The threads nobody opened since they last reported; null until the chat list was read. */
+  unseen: ReadonlySet<string> | null;
 }
 
 function threadAt(card: CommandCenterCard): string {
@@ -91,6 +127,7 @@ function reviewCards(waiting: WaitingItemsStore | null): AttentionCard[] {
       kind: 'review',
       review: 'memory',
       id: entry.id,
+      line: entry.title,
     })),
     ...[...(waiting.lessons?.values() ?? [])].map((lesson): AttentionCard => ({
       key: `review:lesson:${lesson.id}`,
@@ -98,6 +135,7 @@ function reviewCards(waiting: WaitingItemsStore | null): AttentionCard[] {
       kind: 'review',
       review: 'lesson',
       id: lesson.id,
+      line: lesson.title,
     })),
     ...[...(waiting.knowledge?.values() ?? [])].map(
       (revision): AttentionCard => ({
@@ -106,6 +144,7 @@ function reviewCards(waiting: WaitingItemsStore | null): AttentionCard[] {
         kind: 'review',
         review: 'knowledge',
         id: revision.id,
+        line: revision.title,
       }),
     ),
   ];
@@ -122,7 +161,8 @@ function noticeRowOf(notice: SettingsNotice) {
  * oldest first inside each group. A finish or a notice the user dismissed on
  * any device is left out, and both wait for the manager's notices to be first
  * read, so a dismissed card never flashes in; a notice whose card would draw
- * nothing right now is left out too.
+ * nothing right now is left out too. A finish that asks for nothing stands only
+ * while its thread was not opened since.
  */
 export function attentionCardsOf({
   requests,
@@ -131,6 +171,7 @@ export function attentionCardsOf({
   notices,
   doneDismissals,
   failedReplies,
+  unseen,
 }: Omit<AttentionSources, 'requestsLoaded' | 'noticesRead'>): AttentionCard[] {
   const dismissalsKnown = notices.notices !== null;
   const cards: AttentionCard[] = requests.map((request) => ({
@@ -148,7 +189,10 @@ export function attentionCardsOf({
         kind: 'failed',
         card,
       });
-    } else if (attention !== null) {
+    } else if (
+      attention === 'decision' ||
+      (attention === 'finished' && unseen?.has(card.run.id) === true)
+    ) {
       cards.push({
         key: `finished:${card.run.id}`,
         at: threadAt(card),
@@ -190,8 +234,10 @@ export function attentionCardsOf({
 export function attentionCountsOf(
   cards: readonly AttentionCard[],
 ): AttentionCounts {
+  const later = cards.filter((card) => !needsYouNow(card)).length;
   const counts: AttentionCounts = {
-    total: cards.length,
+    needsYou: cards.length - later,
+    later,
     questions: 0,
     decisions: 0,
     finished: 0,
@@ -233,7 +279,10 @@ export function attentionCountsOf(
   return counts;
 }
 
-export type AttentionGroup = Exclude<keyof AttentionCounts, 'total'>;
+export type AttentionGroup = Exclude<
+  keyof AttentionCounts,
+  'needsYou' | 'later'
+>;
 
 export interface AttentionSplitPart {
   group: AttentionGroup;
@@ -281,9 +330,11 @@ export function attentionSourcesAnswered({
   boardCards,
   waiting,
   noticesRead,
+  unseen,
 }: AttentionSources): boolean {
   return (
     requestsLoaded &&
+    unseen !== null &&
     boardCards !== null &&
     noticesRead &&
     (waiting === null ||
@@ -325,7 +376,8 @@ export function useAttentionCards(sources: AttentionSources): {
   counts: AttentionCounts;
   loaded: boolean;
 } {
-  const { requests, boardCards, waiting, notices, doneDismissals } = sources;
+  const { requests, boardCards, waiting, notices, doneDismissals, unseen } =
+    sources;
   const failedReplies = useFailedReplies();
   const loaded = attentionSourcesAnswered(sources);
   return useMemo(() => {
@@ -336,6 +388,7 @@ export function useAttentionCards(sources: AttentionSources): {
       notices,
       doneDismissals,
       failedReplies,
+      unseen,
     });
     return { cards, counts: attentionCountsOf(cards), loaded };
   }, [
@@ -345,6 +398,7 @@ export function useAttentionCards(sources: AttentionSources): {
     notices,
     doneDismissals,
     failedReplies,
+    unseen,
     loaded,
   ]);
 }

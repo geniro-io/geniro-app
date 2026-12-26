@@ -2,9 +2,10 @@ import {
   Bot,
   Brain,
   Lightbulb,
-  type LucideIcon,
   Plus,
+  RadioTower,
   Sparkles,
+  type LucideIcon,
 } from 'lucide-react';
 
 import { type AppView, navItem } from '../components/nav-rail';
@@ -101,14 +102,14 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
   },
   {
     id: 'command',
-    icon: navItem('command-center').icon,
-    title: 'Command center',
+    icon: RadioTower,
+    title: 'Manager and Inbox',
     oneLiner: 'One manager for all your threads.',
     description:
-      'Talk to one manager in plain words; it starts, steers and archives threads. A live graph shows every thread and what waits on you.',
+      'Talk to the manager at the top of your chats in plain words; it starts, steers and archives threads. The Inbox above it stacks what waits on you, one card at a time.',
     example:
       '“Ask billing and docs to rebase on main” — one sentence, two threads.',
-    where: [{ view: 'command-center' }],
+    where: [{ view: 'chats' }],
     animated: true,
   },
   {

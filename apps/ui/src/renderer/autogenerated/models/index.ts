@@ -4939,6 +4939,12 @@ export interface CommandCenterBoardDto {
      */
     manager: ThreadOverviewDtoAnalysisAnalysis | null;
     /**
+     * 
+     * @type {RunAwaiting}
+     * @memberof CommandCenterBoardDto
+     */
+    managerAwaiting: RunAwaiting | null;
+    /**
      * Threads the manager asked to start that wait on the user's Start
      * @type {number}
      * @memberof CommandCenterBoardDto
@@ -4951,6 +4957,8 @@ export interface CommandCenterBoardDto {
      */
     cards: Array<CommandCenterCard>;
 }
+
+
 /**
  * 
  * @export

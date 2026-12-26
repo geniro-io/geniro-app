@@ -8,7 +8,6 @@ import {
   type LucideIcon,
   MessageSquare,
   Plug,
-  RadioTower,
   Settings,
   UsersRound as TeamIcon,
 } from 'lucide-react';
@@ -19,11 +18,10 @@ import { cn } from './ui/utils';
 
 /**
  * The top-level views. `more` is the phone's own page listing the views its
- * five tabs leave out; the rail never shows it.
+ * tabs leave out; the rail never shows it.
  */
 export type AppView =
   | 'chats'
-  | 'command-center'
   | 'teams'
   | 'tasks'
   | 'scheduled'
@@ -41,6 +39,8 @@ export interface NavItem {
   /** What a rail item or a tab prints under its icon. */
   shortLabel: string;
   icon: LucideIcon;
+  /** What lies there can wait: it is marked by a dot, never by a figure. */
+  quiet?: boolean;
   /** The practice tour's data-tour name on the rail. */
   tour?: string;
 }
@@ -52,12 +52,6 @@ const ITEM: Record<AppView, NavItem> = {
     shortLabel: 'Chats',
     icon: MessageSquare,
     tour: 'nav-chats',
-  },
-  'command-center': {
-    view: 'command-center',
-    label: 'Command center',
-    shortLabel: 'Command',
-    icon: RadioTower,
   },
   teams: { view: 'teams', label: 'Teams', shortLabel: 'Teams', icon: TeamIcon },
   tasks: {
@@ -102,6 +96,7 @@ const ITEM: Record<AppView, NavItem> = {
     label: 'Settings',
     shortLabel: 'Settings',
     icon: Settings,
+    quiet: true,
   },
   more: {
     view: 'more',
@@ -113,7 +108,6 @@ const ITEM: Record<AppView, NavItem> = {
 
 const RAIL_TOP: readonly NavItem[] = [
   ITEM.chats,
-  ITEM['command-center'],
   ITEM.teams,
   ITEM.tasks,
   ITEM.scheduled,
@@ -132,10 +126,9 @@ export function navItem(view: AppView): NavItem {
 /** Every destination the rail offers, in its order. */
 export const NAV_ITEMS: readonly NavItem[] = [...RAIL_TOP, ...RAIL_BOTTOM];
 
-/** The phone's five tabs. */
+/** The phone's four tabs. */
 export const PHONE_TABS: readonly NavItem[] = [
   ITEM.chats,
-  ITEM['command-center'],
   ITEM.tasks,
   ITEM.teams,
   ITEM.more,
@@ -190,7 +183,15 @@ function NavButton({
         {item.shortLabel}
       </span>
       {count > 0 ? (
-        <NavCount count={count} className="top-[2px] right-[calc(50%-20px)]" />
+        <NavCount
+          count={count}
+          quiet={item.quiet}
+          className={
+            item.quiet === true
+              ? 'top-[4px] right-[calc(50%-14px)]'
+              : 'top-[2px] right-[calc(50%-20px)]'
+          }
+        />
       ) : null}
     </button>
   );

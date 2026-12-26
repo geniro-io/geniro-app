@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 
 import type { TagHue } from '../components/ui/tag';
-import type { AttentionGroup } from './use-attention-cards';
+import type { AttentionGroup, AttentionKind } from './use-attention-cards';
 
 /**
  * How each group of Needs you cards looks — its icon and its hue — in the
@@ -31,3 +31,29 @@ export const ATTENTION_GROUP_LOOK: Record<
   reviews: { icon: Inbox, hue: 'caramel' },
   other: { icon: Settings, hue: 'neutral' },
 };
+
+export const ATTENTION_GROUP_OF: Record<AttentionKind, AttentionGroup> = {
+  question: 'questions',
+  approval: 'approvals',
+  unsent: 'unsent',
+  'unsent-reply': 'unsent',
+  decision: 'decisions',
+  failed: 'failed',
+  finished: 'finished',
+  review: 'reviews',
+  notice: 'other',
+};
+
+const TINT = {
+  caramel: '[--tint:var(--attention)]',
+  crimson: '[--tint:var(--destructive)]',
+  green: '[--tint:var(--success)]',
+  violet: '[--tint:var(--violet)]',
+  sky: '[--tint:var(--info)]',
+  neutral: '[--tint:var(--muted-foreground)]',
+} as const satisfies Record<TagHue, string>;
+
+/** Sets `--tint` to the kind's hue, for the card edges and glyphs washed in it. */
+export function attentionKindTint(kind: AttentionKind): string {
+  return TINT[ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[kind]].hue];
+}

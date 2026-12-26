@@ -94,7 +94,7 @@ export function writeBoardProject(
     instructions: null,
     instructionBlocks: null,
     instructionsRevision: 0,
-    agentKind: AgentKind.Claude,
+    agentKind: spec.teamSlug === undefined ? AgentKind.Claude : null,
     model: null,
     effort: null,
     contextWindow: null,

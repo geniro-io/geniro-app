@@ -228,7 +228,12 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       }
     />
   );
-  const account = look === 'row' ? control('account') : null;
+  const account =
+    look === 'row' ? (
+      <div className="border-t border-border empty:hidden">
+        {control('account')}
+      </div>
+    ) : null;
   if (!allowCustom) {
     return (
       <>

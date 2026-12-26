@@ -188,6 +188,7 @@ function galleryCard(board: ThreadBoard, runId: string): HTMLElement {
   const [card] = attentionCardsOf({
     requests: [],
     boardCards: [...board.cards.values()],
+    items: [],
     waiting: null,
     notices: { notices: new Map() } as unknown as SettingsNoticesStore,
     doneDismissals: board.dismissals,
@@ -205,7 +206,11 @@ function galleryCard(board: ThreadBoard, runId: string): HTMLElement {
   return render(
     <Surfaces board={board}>
       <CardLayoutProvider value="gallery">
-        <AttentionCardBody card={card} onAnswer={() => undefined} />
+        <AttentionCardBody
+          card={card}
+          onAnswer={() => undefined}
+          onCloseItem={() => undefined}
+        />
       </CardLayoutProvider>
     </Surfaces>,
   );
@@ -432,6 +437,7 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
       attentionCardsOf({
         requests: [],
         boardCards: cards,
+        items: [],
         waiting: null,
         notices: { notices: new Map() } as unknown as SettingsNoticesStore,
         doneDismissals: board.dismissals,

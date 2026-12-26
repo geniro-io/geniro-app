@@ -57,7 +57,11 @@ const meta = {
     counts: attentionCountsOf(ALL_KINDS),
     phone: false,
     renderCard: (card) => (
-      <AttentionCardBody card={card} onAnswer={() => undefined} />
+      <AttentionCardBody
+        card={card}
+        onAnswer={() => undefined}
+        onCloseItem={() => undefined}
+      />
     ),
   },
   decorators: [

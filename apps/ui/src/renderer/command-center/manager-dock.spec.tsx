@@ -17,7 +17,7 @@ import { createLiveValue } from '../components/live-value';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { NO_CHROME } from './inbox-store';
+import { EMPTY_INBOX, NO_CHROME } from './inbox-store';
 import { ManagerDock } from './manager-dock';
 
 (
@@ -145,6 +145,7 @@ const ROSTER: ShelfRoster = {
 
 const WAITING = { readFailed: false } as WaitingItemsStore;
 const CHROME = createLiveValue(NO_CHROME);
+const VIEW = createLiveValue(EMPTY_INBOX);
 
 async function paint(
   workingThreads: readonly WorkingThread[] = [],
@@ -158,6 +159,7 @@ async function paint(
         choice={CHOICE}
         hidden={false}
         chrome={CHROME}
+        view={VIEW}
         threadIdentities={IDENTITIES}
         threadReports={REPORTS}
         workingThreads={workingThreads}

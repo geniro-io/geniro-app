@@ -60,6 +60,7 @@ describe('boardWaitsOf', () => {
     const inbox = attentionCardsOf({
       requests: [],
       boardCards: CARDS,
+      items: [],
       waiting: null,
       notices: { notices: new Map() } as unknown as SettingsNoticesStore,
       doneDismissals: threadDoneDismissalsOf(notices, null),

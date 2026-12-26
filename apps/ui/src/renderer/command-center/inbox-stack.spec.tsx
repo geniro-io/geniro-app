@@ -106,7 +106,12 @@ describe('InboxStack', () => {
   it('opens the Inbox on that card from a press, an option only marked for it and nothing sent', async () => {
     const store = inboxStoreOf(WAITS);
     const answered = vi.fn();
-    store.controls.set({ retry: answered, dismissFinish: answered });
+    store.controls.set({
+      retry: answered,
+      dismissFinish: answered,
+      addItem: answered,
+      closeItem: answered,
+    });
     const el = draw(store);
 
     await press(slot(el, 'inbox-stack-open'));
@@ -171,7 +176,7 @@ describe('InboxStack', () => {
       failure: 'database is locked',
     });
     const retry = vi.fn();
-    store.controls.set({ retry, dismissFinish: vi.fn() });
+    store.controls.set({ ...store.controls.get(), retry });
     const el = draw(store);
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(

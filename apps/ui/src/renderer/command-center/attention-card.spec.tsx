@@ -49,6 +49,7 @@ function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
             }),
           }}
           onAnswer={() => undefined}
+          onCloseItem={() => undefined}
         />
       </ThreadOpenContext.Provider>
     </CardLayoutProvider>,
@@ -138,6 +139,7 @@ describe('AttentionCardBody in the gallery', () => {
               }),
             }}
             onAnswer={() => undefined}
+            onCloseItem={() => undefined}
           />
         </ThreadContextReaderContext.Provider>
       </CardLayoutProvider>,
@@ -188,6 +190,7 @@ describe('AttentionCardBody — a failed thread', () => {
       <AttentionCardBody
         card={{ key: 'failed:f-1', at: null, kind: 'failed', card: failed }}
         onAnswer={() => undefined}
+        onCloseItem={() => undefined}
         onRetry={onRetry}
       />,
     );
@@ -236,6 +239,7 @@ describe('AttentionCardBody — a failed thread', () => {
           <AttentionCardBody
             card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
             onAnswer={() => undefined}
+            onCloseItem={() => undefined}
           />
         </ThreadOpenContext.Provider>,
       );
@@ -254,6 +258,7 @@ describe('AttentionCardBody — a failed thread', () => {
           <AttentionCardBody
             card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
             onAnswer={() => undefined}
+            onCloseItem={() => undefined}
           />
         </ThreadReplyContext.Provider>,
       );
@@ -297,6 +302,7 @@ describe('AttentionCardBody — a failed thread', () => {
             <AttentionCardBody
               card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
               onAnswer={() => undefined}
+              onCloseItem={() => undefined}
             />
           </ThreadReplyContext.Provider>,
         );

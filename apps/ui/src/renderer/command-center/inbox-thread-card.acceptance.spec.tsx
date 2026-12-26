@@ -133,6 +133,7 @@ async function draw(
                       <AttentionCardBody
                         card={card}
                         onAnswer={() => undefined}
+                        onCloseItem={() => undefined}
                         onRetry={setup.onRetry}
                       />
                     </ThreadContextReaderContext.Provider>

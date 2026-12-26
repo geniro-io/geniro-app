@@ -9,7 +9,7 @@ import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { WhereProject } from '../chats/where-pill';
 import { createLiveValue } from '../components/live-value';
 import type { DaemonApis } from '../daemon-api';
-import { EMPTY_INBOX } from './inbox-store';
+import { EMPTY_INBOX, type InboxView } from './inbox-store';
 import { ManagerProjects } from './manager-projects';
 
 (
@@ -32,7 +32,10 @@ const PROJECTS: WhereProject[] = ['web', 'api'].map((id) => ({
   taskTeamId: null,
   color: 'teal',
 }));
-const VIEW = createLiveValue({ ...EMPTY_INBOX, projectWaits: { web: 2 } });
+const VIEW = createLiveValue<InboxView>({
+  ...EMPTY_INBOX,
+  projectWaits: { web: 2 },
+});
 const chat = (runId: string, archivedAt: string | null = null): object => ({
   runId,
   archivedAt,

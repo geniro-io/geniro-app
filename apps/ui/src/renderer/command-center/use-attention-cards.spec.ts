@@ -83,6 +83,7 @@ function sources(over: Partial<AttentionSources> = {}): AttentionSources {
     requests: [],
     requestsLoaded: true,
     boardCards,
+    items: [],
     waiting: null,
     notices: noticeStore([]),
     noticesRead: true,
@@ -99,8 +100,9 @@ const kinds = (s: AttentionSources): string[] =>
   attentionCardsOf(s).map((card) => card.kind);
 
 describe('attentionSourcesAnswered', () => {
-  it('holds until the requests, the board, the notices and every waiting list answered', () => {
+  it('holds until the requests, the board, the own items, the notices and every waiting list answered', () => {
     expect(attentionSourcesAnswered(sources())).toBe(true);
+    expect(attentionSourcesAnswered(sources({ items: null }))).toBe(false);
     expect(attentionSourcesAnswered(sources({ requestsLoaded: false }))).toBe(
       false,
     );
@@ -180,6 +182,7 @@ describe('attentionReadFailure', () => {
     requestsError: null,
     boardCards: [],
     boardError: null,
+    itemsFailed: false,
     waiting: null,
     noticesFailed: false,
   };
@@ -459,6 +462,7 @@ describe('attentionCountsOf', () => {
       approvals: 1,
       unsent: 0,
       failed: 1,
+      yours: 0,
       reviews: 1,
       other: 1,
     });

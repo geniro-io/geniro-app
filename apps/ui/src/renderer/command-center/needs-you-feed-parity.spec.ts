@@ -96,6 +96,7 @@ describe('Needs you and the manager chat feed', () => {
     const cards = attentionCardsOf({
       requests: [],
       boardCards,
+      items: [],
       waiting: null,
       notices: {
         notices: new Map(),

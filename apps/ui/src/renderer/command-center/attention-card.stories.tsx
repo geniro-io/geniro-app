@@ -57,6 +57,7 @@ const meta = {
       request: questionRequest('q', 'q-1', { title: 'Fix the login redirect' }),
     },
     onAnswer: () => undefined,
+    onCloseItem: () => undefined,
   },
   decorators: [
     (story) => (

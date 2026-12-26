@@ -7,6 +7,7 @@ import {
 } from '../../agents/chat.types';
 import {
   DueFollowsSchema,
+  MergedPullRequestSchema,
   PullRequestOfRunSchema,
   RunFixAnswerSchema,
   RunFollowsSchema,
@@ -34,6 +35,10 @@ export class SetPullRequestFixDto extends createZodDto(
 
 export class SendPullRequestNewsDto extends createZodDto(
   PullRequestOfRunSchema,
+) {}
+
+export class ReportMergeFromGeniroDto extends createZodDto(
+  MergedPullRequestSchema,
 ) {}
 
 export class SetRunPullRequestFixDto extends createZodDto(

@@ -31,6 +31,8 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
+import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
+import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
 import {
   type LoweredFlag,
@@ -46,9 +48,11 @@ import {
   toldPatch,
 } from '../../agents/services/pull-request-news.service';
 import { parseJsonColumn } from '../../agents/utils/json-util';
+import { persistItemAndEmit } from '../../agents/utils/persist-item';
 import { readRunPullRequests } from '../../agents/utils/pull-request-capture';
 import {
   PULL_REQUEST_WAKE_PROMPT,
+  pullRequestMergedRow,
   pullRequestWakeRow,
 } from '../../agents/utils/pull-request-news-text';
 import {
@@ -67,8 +71,9 @@ import { TeamExecutorService } from '../../teams/services/team-executor.service'
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import { callerNodeOf } from '../../teams/utils/caller-key';
 import { resetInstantFrom } from '../../teams/utils/reset-instant';
-import type { DueFollows } from '../pull-requests.types';
+import type { DueFollows, MergedPullRequest } from '../pull-requests.types';
 import {
+  ENDED_FOLLOW,
   type FollowState,
   followStep,
   isUnattended,
@@ -139,6 +144,8 @@ export class PullRequestFollowService implements OnModuleInit {
     private readonly threads: ThreadDeliveryService,
     private readonly approvals: ApprovalRegistry,
     private readonly executor: TeamExecutorService,
+    private readonly calls: ItemCallIndexService,
+    private readonly seqs: ItemSeqAllocator,
   ) {}
 
   onModuleInit(): void {
@@ -1005,6 +1012,78 @@ export class PullRequestFollowService implements OnModuleInit {
     await this.news.lowerFlag(follow);
     await this.news.announceAll([follow.prKey]);
     return this.list(runId);
+  }
+
+  /**
+   * The user merged one of the thread's pull requests: its thread says so, no
+   * turn opens for it, and nothing about it is followed any longer.
+   */
+  async merged({
+    runId,
+    url,
+    how,
+    base,
+    skippedReview,
+  }: MergedPullRequest): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run === null) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    this.profiles.assertOwns(run);
+    const ref = parsePullRequestUrl(url);
+    const prKey = ref === null ? null : pullRequestOutcomeKey(ref);
+    if (ref === null || prKey === null || !prKeysOf(run).includes(prKey)) {
+      throw new NotFoundException(
+        'PULL_REQUEST_NOT_FOUND',
+        'this thread did not open that pull request',
+      );
+    }
+    await persistItemAndEmit(
+      {
+        itemDao: this.itemDao,
+        bus: this.bus,
+        calls: this.calls,
+        seqs: this.seqs,
+      },
+      em,
+      {
+        runId,
+        memberId: null,
+        seq: await this.seqs.reserve(runId),
+        kind: 'system',
+        role: null,
+        payload: pullRequestMergedRow({
+          label: pullRequestLabel(ref),
+          url: ref.url,
+          how,
+          base,
+          skippedReview,
+        }),
+      },
+    );
+    this.bus.publishRunStatus({ runId, status: null, pullRequestMerged: url });
+    const ended = await this.news.write(async () => {
+      const [follow] = await this.follows.byKeys([prKey]);
+      if (follow === undefined || follow.phase === 'ended') {
+        return null;
+      }
+      this.news.hold(follow.id, null);
+      this.keepAwake(follow.id, null);
+      await this.follows.patch(follow.id, {
+        ...ENDED_FOLLOW,
+        toldNames: null,
+        delivery: null,
+        flagSeq: null,
+        flagKey: null,
+        nextReadAt: null,
+      });
+      return follow;
+    });
+    if (ended !== null) {
+      await this.news.lowerFlag(ended);
+      await this.news.announceAll([prKey]);
+    }
   }
 
   private async openRun(runId: string): Promise<Run> {

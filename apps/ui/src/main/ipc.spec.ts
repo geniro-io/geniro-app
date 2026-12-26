@@ -15,6 +15,7 @@ import { type RemoteAccessState, TUNNEL_OFF } from '../shared/remote';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
+import type { PullRequestMerger } from './pull-request-merge';
 import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import type * as taskRunStartModule from './task-run-start';
@@ -130,7 +131,12 @@ const mocks = vi.hoisted(() => {
     lastSeenChangelogVersion: null,
     keptSessionIdleMinutes: 60,
     keptSessionLimit: null,
-    pullRequests: { autoFix: true, offSince: null, followSince: null },
+    pullRequests: {
+      autoFix: true,
+      offSince: null,
+      followSince: null,
+      mergeMethods: {},
+    },
     preventSleepWhileWorking: true,
     agentOptions: {},
     geniroTools: 'code',
@@ -1388,6 +1394,56 @@ describe('registerIpc getChangesSince', () => {
     expect(mocks.readChangesSince).toHaveBeenCalledWith('/repo', sha, true, [
       pullRequest,
     ]);
+  });
+});
+
+describe('registerIpc mergePullRequest', () => {
+  const request = {
+    ref: {
+      owner: 'acme',
+      repo: 'platform',
+      number: 7,
+      url: 'https://github.com/acme/platform/pull/7',
+    },
+    runId: 'run-1',
+    headSha: 'a'.repeat(40),
+    choice: { method: 'squash' },
+    base: 'main',
+    skipReview: false,
+  };
+
+  it('merges for the Mac and a paired phone alike, and refuses anything but a commit and a known way of merging', () => {
+    vi.clearAllMocks();
+    mocks.handlers.clear();
+    const merge = vi.fn();
+    const registry = registerIpc(
+      {} as DaemonSupervisor,
+      {} as UpdateService,
+      {} as SearchModelService,
+      noTerminals,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => ({ merge }) as unknown as PullRequestMerger,
+    );
+
+    void handler(IPC.mergePullRequest)({}, request);
+    expect(merge).toHaveBeenCalledExactlyOnceWith(request);
+    expect(registry.get(IPC.mergePullRequest)?.policy.remote).toBe('allow');
+
+    for (const wrong of [
+      { ...request, headSha: '--admin' },
+      { ...request, choice: { method: 'auto' } },
+      { ...request, admin: true },
+      { ...request, ref: { ...request.ref, repo: 'other' } },
+    ]) {
+      expect(() => handler(IPC.mergePullRequest)({}, wrong)).toThrow();
+    }
+    expect(merge).toHaveBeenCalledOnce();
   });
 });
 

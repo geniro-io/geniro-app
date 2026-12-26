@@ -31,6 +31,7 @@ import {
   onSettingsWritten,
   patchSettings,
   readSettings,
+  rememberMergeMethod,
   stampFollowSince,
   updateSettings,
   updateSettingsIfHeld,
@@ -1607,6 +1608,7 @@ describe('pull request fix settings', () => {
     autoFix: true,
     offSince: null,
     followSince: '2026-12-01T00:00:00.000Z',
+    mergeMethods: { 'github:github.com/o/r': 'squash' as const },
   };
 
   it('dates the first launch that follows pull requests once, and keeps it', () => {
@@ -1632,16 +1634,33 @@ describe('pull request fix settings', () => {
       autoFix: true,
       offSince: off,
       followSince: stored.followSince,
+      mergeMethods: stored.mergeMethods,
     });
   });
 
-  it('keeps the two dates main wrote, whatever a write says of them', () => {
+  it('remembers how each repository was last merged beside the rest of the block', () => {
+    writeRaw({ pullRequests: stored });
+
+    rememberMergeMethod('github:github.com/o/other', 'rebase');
+    rememberMergeMethod('github:github.com/o/r', 'merge');
+
+    expect(readSettings().pullRequests).toEqual({
+      ...stored,
+      mergeMethods: {
+        'github:github.com/o/other': 'rebase',
+        'github:github.com/o/r': 'merge',
+      },
+    });
+  });
+
+  it('keeps what main wrote, whatever a write says of it', () => {
     writeRaw({ pullRequests: stored });
 
     patchSettings({
       pullRequests: {
         offSince: '2027-01-01T00:00:00.000Z',
         followSince: '2027-01-01T00:00:00.000Z',
+        mergeMethods: {},
       },
     });
 
@@ -1650,7 +1669,7 @@ describe('pull request fix settings', () => {
 
   it('keeps the rest of the block when one field is unreadable', () => {
     writeRaw({
-      pullRequests: { autoFix: 'no', followSince: stored.followSince },
+      pullRequests: { ...stored, autoFix: 'no' },
       onboardingComplete: true,
     });
 

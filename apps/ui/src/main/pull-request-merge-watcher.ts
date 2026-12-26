@@ -97,6 +97,8 @@ export class PullRequestMergeWatcher {
   private timer: ReturnType<typeof setInterval> | null = null;
   /** One tick at a time: a slow sweep must not overlap the next. */
   private ticking = false;
+  /** Asked for a sweep while one was running, which had already read its cards. */
+  private again = false;
   /** When the last sweep finished, for {@link sweepIfStale}. */
   private sweptAt = 0;
   private leftOver: readonly string[] = [];
@@ -134,6 +136,15 @@ export class PullRequestMergeWatcher {
     await this.tick();
   }
 
+  /** A sweep that starts now, or as soon as the running one ends: a merge just landed. */
+  async sweepAgain(): Promise<void> {
+    if (this.ticking) {
+      this.again = true;
+      return;
+    }
+    await this.tick();
+  }
+
   /**
    * One sweep. Exposed so a spec drives it directly, like `UpdateService.check`.
    *
@@ -164,6 +175,10 @@ export class PullRequestMergeWatcher {
       // route would otherwise have every window focus retry it at once.
       this.sweptAt = this.now();
       this.ticking = false;
+    }
+    if (this.again) {
+      this.again = false;
+      await this.tick();
     }
   }
 

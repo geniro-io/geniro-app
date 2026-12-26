@@ -18,6 +18,7 @@ import {
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
 import type { ThreadMessage } from './chats/hosted-thread';
+import { announcePullRequestMerged } from './chats/pull-request-merges';
 import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
@@ -906,6 +907,11 @@ export function App(): React.JSX.Element {
       });
       client.onTeamsChanged(announceTeamsChanged);
       client.onReconnect(announceTeamsChanged);
+      client.onRunStatus(({ pullRequestMerged }) => {
+        if (pullRequestMerged !== undefined) {
+          announcePullRequestMerged(pullRequestMerged);
+        }
+      });
       if (!isRemoteRuntime()) {
         client.onProjectsChanged(nudgeAutopilotOn);
       }

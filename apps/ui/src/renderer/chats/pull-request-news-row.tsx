@@ -1,9 +1,12 @@
-import { Info } from 'lucide-react';
+import { GitMerge, Info } from 'lucide-react';
 
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
-import type { PullRequestNews } from './pull-request-news-payload';
+import type {
+  PullRequestMergedNote,
+  PullRequestNews,
+} from './pull-request-news-payload';
 import { useThreadFlag } from './thread-ui-memory';
 
 const NAMED_CHECKS = 3;
@@ -90,6 +93,40 @@ export function PullRequestNewsRow({
           memoryKey={`${memoryKey}:${entry.url}`}
         />
       ))}
+    </div>
+  );
+}
+
+const MERGED_HOW: Record<PullRequestMergedNote['how'], string> = {
+  squashed: 'squashed into',
+  merged: 'merged into',
+  rebased: 'rebased onto',
+};
+
+/** The user's own Merge, in the line and place of the news about the same pull request. */
+export function PullRequestMergedRow({
+  merged,
+  time,
+}: {
+  merged: PullRequestMergedNote;
+  time: string;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="pull-request-merged"
+      className="flex min-w-0 items-start gap-2 py-[3px] text-[12.5px] leading-[18px] text-muted-foreground">
+      <GitMerge
+        aria-hidden="true"
+        className="mt-[2px] size-[14px] shrink-0 text-violet"
+      />
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        <b className="font-medium text-foreground">Merged {merged.label}</b> —{' '}
+        {MERGED_HOW[merged.how]} {merged.base}
+        {merged.skippedReview ? ' without a review' : ''}, by you
+      </span>
+      <span className="shrink-0 text-[12px] text-hint tabular-nums">
+        {time}
+      </span>
     </div>
   );
 }

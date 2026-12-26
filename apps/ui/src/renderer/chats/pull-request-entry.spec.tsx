@@ -37,6 +37,42 @@ const entry = (
 const switchOf = (el: HTMLElement): HTMLButtonElement | null =>
   el.querySelector<HTMLButtonElement>('[data-slot="pull-request-fix-switch"]');
 
+describe('the Merge button of a pull request', () => {
+  const mergeOf = (el: HTMLElement): HTMLButtonElement | undefined =>
+    [...el.querySelectorAll('button')].find((button) =>
+      button.textContent.startsWith('Merge'),
+    );
+
+  it('asks before anything is merged, and takes no press on an archived thread or while one is under way', () => {
+    const openMerge = vi.fn();
+    const shown = result();
+    const how = fixing({ openMerge });
+
+    const press = (drawn: HTMLElement): void => {
+      const button = mergeOf(drawn)!;
+      act(() => button.click());
+    };
+
+    press(entry(shown, how));
+    expect(openMerge).toHaveBeenCalledExactlyOnceWith(
+      shown.ref,
+      shown.pullRequest,
+    );
+
+    press(entry(shown, { ...how, archived: true }));
+    press(
+      entry(shown, {
+        ...how,
+        merging: {
+          ...how.merging,
+          byUrl: new Map([[URL, { phase: 'merging' }]]),
+        },
+      }),
+    );
+    expect(openMerge).toHaveBeenCalledOnce();
+  });
+});
+
 describe('the automatic-fix switch of a pull request', () => {
   it('sits beside the link, not inside it, is named by the number and changes the pull request when pressed', () => {
     const setFix = vi.fn();

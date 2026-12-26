@@ -14,6 +14,7 @@ import {
   type PullRequestFixing,
   PullRequestListFixHeader,
 } from './pull-request-entry';
+import type { PullRequestMerge } from './pull-request-merges';
 
 const SHA = '4f21c9a';
 
@@ -36,11 +37,13 @@ interface Sample {
   pullRequest?: Partial<PullRequestInfo> | null;
   landing?: Partial<PullRequestLanding> | null;
   follow?: Partial<PullRequestFollowView> | null;
+  merge?: PullRequestMerge;
 }
 
 interface Built {
   result: PullRequestRefResult;
   follow: PullRequestFollowView | null;
+  merge?: PullRequestMerge;
 }
 
 function sample({
@@ -51,6 +54,7 @@ function sample({
   pullRequest,
   landing,
   follow,
+  merge,
 }: Sample): Built {
   const url = gitlab
     ? `https://gitlab.com/atlas/atlas-web/-/merge_requests/${number}`
@@ -67,6 +71,7 @@ function sample({
       }
     : { owner: 'atlas', repo: 'atlas-web', number, url };
   return {
+    ...(merge === undefined ? {} : { merge }),
     result: {
       ref,
       pullRequest:
@@ -133,6 +138,18 @@ const calls = (needsUser: PullRequestFollowView['needsUser']) =>
 const offFix = { on: false, from: 'pull_request' } as const;
 
 const STATES: [string, Sample][] = [
+  ['Merging', { merge: { phase: 'merging' } }],
+  [
+    'The host refused',
+    {
+      merge: {
+        phase: 'refused',
+        text: 'a new commit arrived on this branch, check it again',
+      },
+    },
+  ],
+  ['The host did not confirm', { merge: { phase: 'unconfirmed' } }],
+  ['The Mac did not answer a phone', { merge: { phase: 'unanswered' } }],
   ['Reading', { pullRequest: null, unread: 'pending' }],
   ['No answer from the host', { unread: 'failed' }],
   ['Sent, the agent works', { landing: failed, follow: told }],
@@ -225,6 +242,14 @@ function useSampleFixing(
   const [choices, setChoices] = useState(new Map<string, boolean>());
   return {
     archived,
+    merging: {
+      byUrl: new Map(
+        built.flatMap(({ result, merge }) =>
+          merge === undefined ? [] : [[result.ref.url, merge]],
+        ),
+      ),
+      open: () => undefined,
+    },
     follows: {
       byUrl: new Map(
         built.flatMap(({ follow }) => {
@@ -435,6 +460,7 @@ function CardResult(): React.JSX.Element {
           runId: 'run-1',
           rowFix: { on: true, from: 'app' },
           archived: false,
+          working: false,
         }}
       />
     </div>
@@ -450,6 +476,7 @@ const meta = {
     showRepo: false,
     fixing: {
       archived: false,
+      merging: { byUrl: new Map(), open: () => undefined },
       follows: {
         byUrl: new Map(),
         runFix: null,

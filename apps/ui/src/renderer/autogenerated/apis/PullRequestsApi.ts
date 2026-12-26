@@ -17,6 +17,7 @@ import * as runtime from '../runtime';
 import type {
   DuePullRequestFollowsDto,
   PullRequestFixConfigDto,
+  ReportMergeFromGeniroDto,
   ReportPullRequestFollowsDto,
   RunPullRequestFixAnswerDto,
   RunPullRequestFollowsDto,
@@ -27,6 +28,10 @@ import type {
 
 export interface PullRequestsApiListPullRequestFollowsRequest {
     runId: string;
+}
+
+export interface PullRequestsApiReportMergeFromGeniroRequest {
+    reportMergeFromGeniroDto: ReportMergeFromGeniroDto;
 }
 
 export interface PullRequestsApiReportPullRequestFollowsRequest {
@@ -138,6 +143,52 @@ export class PullRequestsApi extends runtime.BaseAPI {
     async listPullRequestFollowsDue(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DuePullRequestFollowsDto> {
         const response = await this.listPullRequestFollowsDueRaw(initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async reportMergeFromGeniroRaw(requestParameters: PullRequestsApiReportMergeFromGeniroRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['reportMergeFromGeniroDto'] == null) {
+            throw new runtime.RequiredError(
+                'reportMergeFromGeniroDto',
+                'Required parameter "reportMergeFromGeniroDto" was null or undefined when calling reportMergeFromGeniro().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/pull-requests/follows/merged`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['reportMergeFromGeniroDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async reportMergeFromGeniro(requestParameters: PullRequestsApiReportMergeFromGeniroRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.reportMergeFromGeniroRaw(requestParameters, initOverrides);
     }
 
     /**

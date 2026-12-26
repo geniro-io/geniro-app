@@ -923,6 +923,7 @@ export function TaskDetail({
                 runId: task.runId,
                 rowFix: archive.run?.pullRequestFix,
                 archived: archive.state === 'archived',
+                working: running,
               }
         }
       />

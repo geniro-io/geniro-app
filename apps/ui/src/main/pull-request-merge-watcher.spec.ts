@@ -195,6 +195,30 @@ describe('PullRequestMergeWatcher', () => {
     });
   });
 
+  it('looks again right after a sweep that had read its cards before the merge', async () => {
+    const server = daemon([awaiting({ taskId: 'task-1', numbers: [7] })]);
+    vi.stubGlobal('fetch', server.fetchMock);
+    let landed = false;
+    const watcher: PullRequestMergeWatcher = new PullRequestMergeWatcher(
+      deps({
+        readPullRequests: async (refs) => {
+          const answer = await github(landed ? [7] : [])(refs);
+          if (!landed) {
+            landed = true;
+            await watcher.sweepAgain();
+          }
+          return answer;
+        },
+      }),
+    );
+
+    await watcher.tick();
+
+    expect(server.reports.map(({ path }) => path)).toEqual([
+      '/v1/tasks/task-1/pull-request-merged',
+    ]);
+  });
+
   describe('a card with several pull requests', () => {
     it('leaves the card in review while another of its pull requests is still open', async () => {
       const server = daemon([awaiting({ taskId: 'task-1', numbers: [7, 8] })]);

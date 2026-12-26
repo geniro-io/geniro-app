@@ -6538,6 +6538,29 @@ export interface PullRequestChecksRow {
   text: string;
 }
 
+/** What the user's Merge did to the branch's commits. */
+export const PULL_REQUEST_MERGED_HOWS = [
+  'squashed',
+  'merged',
+  'rebased',
+] as const;
+
+/**
+ * A pull request the user merged from geniro, as its thread's row records it.
+ *
+ * TWIN PARSER: `apps/ui/src/renderer/chats/pull-request-news-payload.ts`.
+ */
+export interface PullRequestMergedRow {
+  /** `#482` or `!482`. */
+  label: string;
+  url: string;
+  how: (typeof PULL_REQUEST_MERGED_HOWS)[number];
+  /** The branch it went into, cleaned and cut. */
+  base: string;
+  /** Pressed as Merge without review. */
+  skippedReview: boolean;
+}
+
 /** A standing with when Electron main read it, ISO-8601. */
 export interface ReadPullRequestStanding extends PullRequestStanding {
   readAt: string;
@@ -8354,6 +8377,8 @@ export interface HostRowWire {
   pullRequestWake?: true;
   /** What a turn was told about the thread's pull requests. */
   pullRequestChecks?: PullRequestChecksRow[];
+  /** The user merged one of the thread's pull requests from geniro. */
+  pullRequestMerged?: PullRequestMergedRow;
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;
@@ -10731,6 +10756,8 @@ export interface RunStatusEvent {
   pullRequestFollows?: PullRequestFollowView[];
   /** Whether geniro fixes this thread's pull requests, sent with the list above. */
   pullRequestFix?: RunPullRequestFix;
+  /** The URL of a pull request geniro just merged, so every screen that shows it reads its host again. */
+  pullRequestMerged?: string;
   /** The run's whole goal list, sent after every goals write; the client replaces its copy. */
   goals?: RunGoal[];
   /** The thread's outcome as it stands after a goals write or a recorded outcome. */

@@ -10,6 +10,7 @@ import {
   pullRequestLineOf,
   type PullRequestLineView,
 } from './pull-request-line';
+import type { PullRequestMerge } from './pull-request-merges';
 
 const NOW = Date.parse('2026-12-25T12:00:00Z');
 const SHA = 'abc1234';
@@ -97,7 +98,7 @@ function lineOf(
   pullRequest: PullRequestInfo | null,
   record: PullRequestFollowView | null = null,
   ref = GITHUB,
-  local: { unread?: 'pending' | 'failed' } = {},
+  local: { unread?: 'pending' | 'failed'; merge?: PullRequestMerge } = {},
 ): PullRequestLineView | null {
   return pullRequestLineOf(pullRequest, record, { ref, now: NOW, ...local });
 }
@@ -160,7 +161,7 @@ describe('pullRequestLineOf', () => {
       null,
       'An optional check failed',
       null,
-      null,
+      'merge-check',
     ],
     [
       '7: past a missing review',
@@ -172,7 +173,7 @@ describe('pullRequestLineOf', () => {
       null,
       'An optional check failed',
       null,
-      null,
+      'merge-check',
     ],
     [
       '8: out of tries',
@@ -375,7 +376,7 @@ describe('pullRequestLineOf', () => {
       null,
       'Needs an approving review',
       null,
-      'open',
+      'merge-check',
     ],
     [
       '31: review required',
@@ -423,13 +424,56 @@ describe('pullRequestLineOf', () => {
       null,
       'Ready to merge',
       'no CI ran',
-      null,
+      'merge',
     ],
-    ['36: ready', info(), null, 'Ready to merge', null, null],
+    ['36: ready', info(), null, 'Ready to merge', null, 'merge'],
   ];
 
   it.each(rows)('%s', (_name, pullRequest, record, strong, text, action) => {
     expect(said(lineOf(pullRequest, record))).toEqual([strong, text, action]);
+  });
+
+  it.each<
+    [string, PullRequestInfo, PullRequestMerge, typeof GITHUB, unknown[]]
+  >([
+    [
+      '1: under way',
+      info(),
+      { phase: 'merging' },
+      GITHUB,
+      ['Merging…', null, 'merge'],
+    ],
+    [
+      '2: refused, and still mergeable',
+      info(),
+      { phase: 'refused', text: 'the policy prohibits it' },
+      GITHUB,
+      ['GitHub refused:', 'the policy prohibits it', 'merge'],
+    ],
+    [
+      '2: refused, and CI runs again',
+      info({ checks: 'running' }),
+      { phase: 'refused', text: 'a new commit arrived' },
+      GITLAB,
+      ['GitLab refused:', 'a new commit arrived', null],
+    ],
+    [
+      '3: not confirmed',
+      info(),
+      { phase: 'unconfirmed' },
+      GITHUB,
+      ['GitHub did not confirm the merge', null, 'open'],
+    ],
+  ])('%s', (_name, pullRequest, merge, ref, expected) => {
+    expect(said(lineOf(pullRequest, null, ref, { merge }))).toEqual(expected);
+  });
+
+  it('forgets the press once the pull request is over', () => {
+    expect(
+      lineOf(info({}, { state: 'merged' }), null, GITHUB, {
+        merge: { phase: 'merging' },
+      }),
+    ).toBeNull();
   });
 
   it('words the host and the number’s kind for GitLab', () => {
@@ -447,7 +491,7 @@ describe('pullRequestLineOf', () => {
   it('shows an optional failure to a stopped thread as the optional check it is', () => {
     expect(
       said(lineOf(info({ checks: 'optional-failed' }), waiting('stopped'))),
-    ).toEqual(['An optional check failed', null, null]);
+    ).toEqual(['An optional check failed', null, 'merge-check']);
   });
 
   it('does not call an allowed GitLab job a failure', () => {
@@ -471,19 +515,19 @@ describe('pullRequestLineOf', () => {
     ]);
     expect(
       said(lineOf(info(), { ...called('tries'), headSha: 'old0000' })),
-    ).toEqual(['Ready to merge', null, null]);
+    ).toEqual(['Ready to merge', null, 'merge']);
   });
 
   it('trusts a host that says the same commit is healthy now', () => {
     expect(said(lineOf(info(), told()))).toEqual([
       'Ready to merge',
       null,
-      null,
+      'merge',
     ]);
     expect(said(lineOf(info(), called('tries')))).toEqual([
       'Ready to merge',
       null,
-      null,
+      'merge',
     ]);
   });
 

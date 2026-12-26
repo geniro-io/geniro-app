@@ -35,6 +35,7 @@ import {
   ONBOARDING_STEP_IDS,
   PRACTICE_STEP_IDS,
   PROFILE_COLORS,
+  PULL_REQUEST_MERGE_METHODS,
   type RememberedPickKey,
   SEMANTIC_SEARCH_WINDOW_MAX_DAYS,
   SEMANTIC_SEARCH_WINDOW_MIN_DAYS,
@@ -502,11 +503,12 @@ const practiceSchema = z.strictObject({
   chipRemoved: z.boolean().default(false),
 });
 
-/** `offSince` and `followSince` are main's: `settings.ts` drops what a write says of them. */
+/** Everything but `autoFix` is main's: `settings.ts` drops what a write says of it. */
 export const pullRequestFixesSchema = z.strictObject({
   autoFix: z.boolean(),
   offSince: z.iso.datetime({ offset: true }).nullable(),
   followSince: z.iso.datetime({ offset: true }).nullable(),
+  mergeMethods: z.record(z.string(), z.enum(PULL_REQUEST_MERGE_METHODS)),
 });
 
 /**
@@ -891,7 +893,7 @@ export const epochMsSchema = z.number().int().nonnegative();
  * `/-/merge_requests/N` one; every other field must then AGREE with that parse,
  * so nothing reaches a command that the URL does not itself say.
  */
-const pullRequestRefSchema = z
+export const pullRequestRefSchema = z
   .object({
     owner: z.string().min(1).max(500),
     repo: z.string().min(1).max(100),
@@ -913,6 +915,19 @@ const pullRequestRefSchema = z
       (row.path === undefined || row.path === parsed.path)
     );
   }, 'must be a github.com pull request or a merge request URL its fields agree with');
+
+/** `mergePullRequest`'s argument: the ref, the commit and the choices become argv of the merge itself. */
+export const pullRequestMergeRequestSchema = z.strictObject({
+  ref: pullRequestRefSchema,
+  runId: z.string().min(1).max(200),
+  headSha: z.string().regex(/^[0-9a-f]{40,64}$/u),
+  base: z.string().min(1).max(1000),
+  choice: z.union([
+    z.strictObject({ method: z.enum(PULL_REQUEST_MERGE_METHODS) }),
+    z.strictObject({ squash: z.boolean() }),
+  ]),
+  skipReview: z.boolean(),
+});
 
 export const pullRequestRefsSchema = z
   .array(pullRequestRefSchema)

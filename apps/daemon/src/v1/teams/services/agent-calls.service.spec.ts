@@ -503,7 +503,7 @@ describe('AgentCallsService', () => {
       const promote = executor.promoteChat.getMockImplementation()!;
       executor.promoteChat.mockImplementation(async (...args: unknown[]) => {
         held.push(claims.has('c1'));
-        return promote(...args);
+        return (await promote(...args)) as unknown;
       });
       await service.call('c1', SINGLE_AGENT_NODE, ask('scout'));
 

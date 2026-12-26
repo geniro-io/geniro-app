@@ -5853,6 +5853,7 @@ describe('ClaudeAdapter.askPlain', () => {
     expect(captured.options?.env).toMatchObject({
       CLAUDE_CONFIG_DIR: '/Users/x/.claude-work',
       CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+      CLAUDE_CODE_ENABLE_CFC: '0',
       DISABLE_PROMPT_CACHING: '1',
     });
   });

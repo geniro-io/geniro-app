@@ -74,7 +74,7 @@ export function SuggestedReplyLayer({
       data-slot="suggested-reply"
       className={cn(
         'pointer-events-none absolute inset-0 flex animate-[fade-in_120ms_var(--motion-ease)] items-start gap-[8px] text-[14px]/[21px] text-muted-foreground motion-reduce:animate-none max-sm:text-[16px]',
-        oneLine && 'max-sm:pl-[6px]',
+        oneLine && 'max-sm:pl-[6px] sm:leading-[24px]',
       )}>
       <span
         aria-hidden="true"
@@ -85,7 +85,11 @@ export function SuggestedReplyLayer({
         )}>
         {text}
       </span>
-      <span className="flex h-[21px] shrink-0 items-center">
+      <span
+        className={cn(
+          'flex h-[21px] shrink-0 items-center',
+          oneLine && 'sm:h-[24px]',
+        )}>
         <button
           type="button"
           tabIndex={touch ? undefined : -1}

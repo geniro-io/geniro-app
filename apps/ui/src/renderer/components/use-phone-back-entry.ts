@@ -657,9 +657,7 @@ export function usePhoneBackEntry(
       stepsRef.current = null;
       clearTimeout(landingRef.current);
       settled(tokenRef.current);
-      if (tokenRef.current !== null) {
-        forget(tokenRef.current);
-      }
+      letGo();
     },
     [],
   );
@@ -774,8 +772,10 @@ export function usePhoneBackEntry(
       if (holdsEntry(entryState())) {
         return;
       }
+      const marked = entryState()?.[UNDER];
       const landedUnder =
-        tokenRef.current !== null && entryState()?.[UNDER] === tokenRef.current;
+        tokenRef.current !== null && marked === tokenRef.current;
+      const poppedOpenPage = typeof marked === 'string' && held.has(marked);
       if (poppingRef.current) {
         const steps = stepsRef.current;
         if (steps !== null) {
@@ -798,13 +798,12 @@ export function usePhoneBackEntry(
         tokenRef.current !== null &&
         entryState()?.[PAGE] === tokenRef.current
       ) {
-        const marked = entryState()?.[UNDER];
         const above =
           aboveRef.current ??
           (typeof marked === 'string' && isStacked(stackedRef.current, marked)
             ? marked
             : null);
-        const takenAbove = takenAboveRef.current;
+        const takenAbove = takenAboveRef.current || poppedOpenPage;
         aboveRef.current = null;
         takenAboveRef.current = false;
         // A stacked page popped, and this page's own entry is current again.
@@ -827,12 +826,13 @@ export function usePhoneBackEntry(
           return;
         }
         if (held.has(page)) {
+          takenAboveRef.current = false;
           if (!stackOf(entryState()).includes(above)) {
             aboveRef.current = page;
           }
           return;
         }
-        if (held.has(above)) {
+        if (poppedOpenPage) {
           takenAboveRef.current = true;
         }
         goBack(1);

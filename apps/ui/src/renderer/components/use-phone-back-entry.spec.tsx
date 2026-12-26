@@ -770,6 +770,7 @@ describe('usePhoneBackEntry — a page reloaded with a sheet and its confirmatio
   const onPage = vi.fn();
   const onSheet = vi.fn();
   const onConfirm = vi.fn();
+  let closeSheet: () => void = () => undefined;
   function Page({
     sheet,
     confirm,
@@ -778,7 +779,9 @@ describe('usePhoneBackEntry — a page reloaded with a sheet and its confirmatio
     confirm: boolean;
   }): null {
     usePhoneBackEntry('projects', true, onPage);
-    usePhoneBackEntry('bottom-sheet', sheet, onSheet, { passWhenClosed: true });
+    closeSheet = usePhoneBackEntry('bottom-sheet', sheet, onSheet, {
+      passWhenClosed: true,
+    });
     usePhoneBackEntry('full-screen-dialog', confirm, onConfirm, {
       passWhenClosed: true,
     });
@@ -853,6 +856,22 @@ describe('usePhoneBackEntry — a page reloaded with a sheet and its confirmatio
     expect(closed()).toEqual([1, 1, 1]);
   });
 
+  it('closes the sheet alone when its confirmation does not come back', async () => {
+    await drawPage(true, false);
+
+    await afterPopstate(() => closeSheet(), 'the sheet’s own close');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+    expect(closed()).toEqual([0, 1, 0]);
+    await drawPage(false, false);
+
+    await backAndSettle();
+    expect(closed()).toEqual([0, 1, 1]);
+  });
+
   it('closes a dialog opened from the page itself alone, past the entry the sheet left', async () => {
     await drawPage(false, true);
 
@@ -862,6 +881,141 @@ describe('usePhoneBackEntry — a page reloaded with a sheet and its confirmatio
 
     await backAndSettle();
     expect(closed()).toEqual([1, 0, 1]);
+  });
+});
+
+describe('usePhoneBackEntry — a page reloaded with a window open that does not come back', () => {
+  const onOuter = vi.fn();
+  const onPage = vi.fn();
+  const onList = vi.fn();
+  let closeList: () => void = () => undefined;
+  function List({ onClose }: { onClose: () => void }): null {
+    closeList = usePhoneBackEntry('bottom-sheet', true, onClose, {
+      passWhenClosed: true,
+    });
+    return null;
+  }
+  function Screen({
+    list,
+    kept,
+    page = true,
+  }: {
+    list: boolean;
+    kept: boolean;
+    page?: boolean;
+  }) {
+    usePhoneBackEntry('team', true, onOuter, {
+      stackedOwners: ['team-member'],
+    });
+    usePhoneBackEntry('team-member', page, onPage);
+    usePhoneBackEntry('bottom-sheet', kept && list, onList, {
+      passWhenClosed: true,
+    });
+    return !kept && list ? <List onClose={onList} /> : null;
+  }
+  const drawScreen = async (list: boolean, kept = false): Promise<void> => {
+    await act(async () => {
+      root.render(<Screen list={list} kept={kept} />);
+    });
+  };
+  const settle = (): Promise<void> =>
+    act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 60);
+      });
+    });
+  const backAndSettle = async (): Promise<void> => {
+    await systemBack();
+    await settle();
+  };
+  const closed = (): number[] =>
+    [onList, onPage, onOuter].map((spy) => spy.mock.calls.length);
+
+  beforeEach(async () => {
+    for (const spy of [onList, onPage, onOuter]) {
+      spy.mockReset();
+    }
+    const run = Math.random();
+    const [outer, page, dialog] = [
+      `team:${run}`,
+      `team-member:${run}`,
+      `full-screen-dialog:${run}`,
+    ];
+    history.replaceState({ geniroPhoneUnder: outer }, '');
+    history.pushState(
+      {
+        geniroPhonePage: outer,
+        geniroPhoneUnder: page,
+        geniroPhoneStack: [outer],
+      },
+      '',
+    );
+    history.pushState(
+      {
+        geniroPhonePage: page,
+        geniroPhoneUnder: dialog,
+        geniroPhoneStack: [outer, page],
+      },
+      '',
+    );
+    history.pushState(
+      {
+        geniroPhonePage: dialog,
+        geniroPhoneStack: [outer, page, dialog],
+      },
+      '',
+    );
+    await drawScreen(false);
+  });
+
+  it('closes a list alone, then one page per Back', async () => {
+    await drawScreen(true);
+
+    await afterPopstate(() => closeList(), 'the list’s own close');
+    await settle();
+    expect(closed()).toEqual([1, 0, 0]);
+    await drawScreen(false);
+
+    await backAndSettle();
+    expect(closed()).toEqual([1, 1, 0]);
+  });
+
+  it('takes one Back to close the outer page once the page over it closed itself after a list', async () => {
+    await drawScreen(true);
+    await afterPopstate(() => closeList(), 'the list’s own close');
+    await settle();
+    await act(async () => {
+      root.render(<Screen list={false} kept={false} page={false} />);
+    });
+    await settle();
+
+    await backAndSettle();
+
+    expect(closed()).toEqual([1, 0, 1]);
+  });
+
+  it('closes a list opened again after a pick alone', async () => {
+    await drawScreen(true, true);
+    await drawScreen(false, true);
+    await settle();
+    await drawScreen(true, true);
+
+    await backAndSettle();
+
+    expect(closed()).toEqual([1, 0, 0]);
+  });
+
+  it.each([
+    ['closes with it still drawn', true],
+    ['takes it off the screen', false],
+  ])('closes the page on one Back after a pick that %s', async (_, kept) => {
+    await drawScreen(true, kept);
+    await drawScreen(false, kept);
+    await settle();
+
+    await backAndSettle();
+
+    expect(closed()).toEqual([0, 1, 0]);
   });
 });
 

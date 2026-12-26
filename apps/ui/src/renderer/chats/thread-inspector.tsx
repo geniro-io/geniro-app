@@ -318,7 +318,9 @@ export function ThreadInspector({
       data-placement="column"
       aria-label="Thread inspector"
       className={cn(
-        'flex h-full min-h-0 w-[360px] shrink-0 flex-col border-l border-border bg-sidebar',
+        'relative flex h-full min-h-0 w-[360px] shrink-0 flex-col bg-sidebar',
+        // Drawn over the edge: a border would take 1px of the column's 360.
+        'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-px before:bg-border',
       )}>
       <div className="flex h-[46px] shrink-0 items-center gap-[2px] border-b border-border pr-[6px] pl-[8px]">
         {strip}

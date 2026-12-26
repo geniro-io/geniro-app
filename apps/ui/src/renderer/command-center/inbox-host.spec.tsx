@@ -227,6 +227,7 @@ const onOpenManager = vi.fn();
 const CLIENT = {
   onRunStatus: () => () => undefined,
   onReconnect: () => () => undefined,
+  onUserItemsChanged: () => () => undefined,
 } as unknown as DaemonClient;
 
 beforeEach(() => {

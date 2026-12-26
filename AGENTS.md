@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents (Claude Code, Codex, Cursor) working in this repository.
 
-- Guidance lives only in `AGENTS.md` files (this one, `apps/daemon/AGENTS.md`, `apps/ui/AGENTS.md`, `apps/ui/src/main/AGENTS.md`) and the path-scoped rules in `.claude/rules/`. `.geniro/instructions/` holds the Geniro plugin's own run rules (Claude Code only).
+- Guidance lives only in `AGENTS.md` files (this one, `apps/daemon/AGENTS.md`, `apps/ui/AGENTS.md`, `apps/ui/src/main/AGENTS.md`) and the path-scoped rules in `.claude/rules/`.
 - Beside each `AGENTS.md` stands a `CLAUDE.md` that is exactly one line, `@AGENTS.md`: Claude Code reads nested guides only through it. Never write guidance in a `CLAUDE.md`.
 - Codex reads only the `AGENTS.md` files from the root down to its start directory; it reaches the rules and the nested guides as the skills `rule-<name>` and `guide-<dir>`. `.codex/config.toml` raises its size limit only in a project the user trusted, so keep what an agent must not miss near the top.
 - State each fact once, where the reader who needs it already is; elsewhere link to it.
@@ -132,6 +132,8 @@ pnpm full-check         # must pass
 - It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration (`build:tests`, `test:integration` and `test:e2e*` are placeholders). It runs `lint` without fixing, as CI does: on a failure run `pnpm lint:fix` and commit what it changed. CI also runs `pnpm build-storybook`, the only gate that compiles story files.
 - To time its steps, or run them on a cold cache: `scripts/perf/README.md`.
 - `turbo.json` sets `agentGuidance: false`. If turbo ever injects a managed block into `AGENTS.md`, delete it by hand.
+- A guard, cleanup or fix added on one path: check every sibling path that reaches the same operation, failure branches included.
+- "Verified" means seen working in the app the user runs; name evidence from a stand, a harness or a spec as exactly that. Never kill the user's daemon to get there while `isBusy` is true or errors: a killed turn cannot be recovered.
 
 ### Packaging, changelog and releases
 

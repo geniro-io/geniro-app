@@ -37,6 +37,7 @@ export const SHORTCUT_IDS = [
   'focus-composer',
   'composer-settings',
   'dictate',
+  'accept-suggestion',
   'send',
   'newline',
   'stop',
@@ -227,6 +228,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
     chords: [{ code: 'KeyD', meta: true }],
   },
   {
+    id: 'accept-suggestion',
+    area: 'composer',
+    label: 'Put the suggested reply in the empty message field',
+    chords: [{ code: 'Tab' }, { code: 'ArrowRight' }],
+  },
+  {
     id: 'send',
     area: 'composer',
     label: 'Send',
@@ -295,6 +302,7 @@ const KEY_GLYPHS: Record<string, string> = {
   Enter: '↩',
   ArrowUp: '↑',
   ArrowDown: '↓',
+  ArrowRight: '→',
 };
 
 const ACCELERATOR_KEYS: Record<string, string> = {
@@ -308,6 +316,7 @@ const ACCELERATOR_KEYS: Record<string, string> = {
   Enter: 'Enter',
   ArrowUp: 'Up',
   ArrowDown: 'Down',
+  ArrowRight: 'Right',
 };
 
 function keyName(code: string, names: Record<string, string>): string {

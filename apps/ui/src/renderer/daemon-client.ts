@@ -1910,6 +1910,7 @@ export class DaemonClient {
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
+  private readonly suggestedRepliesChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
@@ -2164,6 +2165,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `app_settings_changed`
         // emit: no payload — the listener re-reads the settings it draws.
         for (const listener of this.appSettingsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'suggested_replies_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s
+        // `suggested_replies_changed` emit: no payload.
+        for (const listener of this.suggestedRepliesChangedListeners) {
           listener();
         }
       }
@@ -2452,6 +2460,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every change of whether replies can be suggested, read over HTTP. */
+  onSuggestedRepliesChanged(listener: () => void): () => void {
+    this.suggestedRepliesChangedListeners.add(listener);
+    return () => {
+      this.suggestedRepliesChangedListeners.delete(listener);
     };
   }
 

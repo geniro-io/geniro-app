@@ -4,15 +4,19 @@ export interface SettingsWaitingInput {
   cliUpdatesAvailable: number;
   cliSignInsNeeded: number;
   memoryWaiting: number | null;
+  /** Suggested replies stand still until the user puts their model right. */
+  suggestedRepliesNeedUser: boolean;
 }
 
 export interface SettingsWaiting {
+  general: number;
   agents: number;
   memory: number;
   total: number;
 }
 
 export interface SettingsWaitingTitles {
+  general: string;
   agents: string;
   memory: string;
   /** Every line that has something waiting, for the rail's announcement. */
@@ -24,7 +28,8 @@ export function settingsWaitingCounts(
 ): SettingsWaiting {
   const agents = input.cliUpdatesAvailable + input.cliSignInsNeeded;
   const memory = input.memoryWaiting ?? 0;
-  return { agents, memory, total: agents + memory };
+  const general = input.suggestedRepliesNeedUser ? 1 : 0;
+  return { general, agents, memory, total: general + agents + memory };
 }
 
 export function settingsWaitingTitles(
@@ -41,11 +46,15 @@ export function settingsWaitingTitles(
   ]
     .filter((line) => line !== null)
     .join(' · ');
+  const general = input.suggestedRepliesNeedUser
+    ? 'Suggested replies need a model'
+    : '';
   const memoryTitle = `${memory} waiting for your review`;
   return {
+    general,
     agents,
     memory: memoryTitle,
-    total: [agents, memory > 0 ? memoryTitle : '']
+    total: [general, agents, memory > 0 ? memoryTitle : '']
       .filter((line) => line !== '')
       .join(' · '),
   };

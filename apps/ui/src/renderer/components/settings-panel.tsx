@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type React from 'react';
 
+import { AttentionBar } from './attention-bar';
 import { HelpHint } from './help-hint';
 import { Label } from './ui/label';
 import { cn } from './ui/utils';
@@ -142,6 +143,7 @@ export function SettingsPanelRow({
   layout,
   settingId,
   action,
+  attention = false,
   children,
 }: {
   label?: string;
@@ -163,13 +165,16 @@ export function SettingsPanelRow({
    * setting. It draws no "?": the button carries the hint as its `title`.
    */
   action?: boolean;
+  /** The setting waits on the user: the bar at its left edge, its description in the attention colour. */
+  attention?: boolean;
   children: React.ReactNode;
 } & VariantProps<typeof settingsPanelRow>): React.JSX.Element {
   return (
     <div
       data-slot="settings-panel-row"
       data-setting-id={settingId}
-      className={cn(settingsPanelRow({ layout }))}>
+      className={cn(settingsPanelRow({ layout }), attention && 'relative')}>
+      {attention ? <AttentionBar /> : null}
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
           <span className="flex items-center gap-[6px]">
@@ -197,7 +202,11 @@ export function SettingsPanelRow({
             )}
           </span>
           {description === undefined ? null : (
-            <span className="max-w-[470px] text-[12.5px] leading-[1.45] text-muted-foreground">
+            <span
+              className={cn(
+                'max-w-[470px] text-[12.5px] leading-[1.45]',
+                attention ? 'text-attention' : 'text-muted-foreground',
+              )}>
               {description}
             </span>
           )}

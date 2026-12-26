@@ -27,6 +27,7 @@ import {
   type ThreadAttention,
   type ThreadFlagMark,
 } from '../components/thread-labels';
+import { type ManagerRunReading, managerStatusOf } from './manager-state-chip';
 import {
   THREAD_STATUS_TEXT,
   threadCardIdentity,
@@ -315,18 +316,20 @@ export const MANAGER_TITLE = 'Manager';
 
 /** The command center manager as its node on the graph shows it. */
 export function managerIdentityOf(
-  manager: Pick<RunDto, 'agentKind' | 'status'>,
+  manager: Pick<RunDto, 'agentKind'> & ManagerRunReading,
   identities: readonly AgentIdentityCapability[],
 ): ThreadIdentity {
-  const working = manager.status === 'running';
+  const { kind, text } = managerStatusOf(manager);
   return {
     title: MANAGER_TITLE,
     face: { kind: 'manager' },
     pullRequest: null,
     workplace: null,
     status: {
-      attention: working ? 'working' : 'quiet',
-      text: working ? 'Working' : 'Idle',
+      attention:
+        kind === null ? 'quiet' : threadStateOf({ status: kind }).attention,
+      text,
+      glyph: kind,
     },
     agentLabel:
       manager.agentKind === null || manager.agentKind === undefined
@@ -342,7 +345,7 @@ export function managerIdentityOf(
 /** Every board thread, and the manager, as transcripts head them — the same face, status, labels and pull request as their nodes on the graph. */
 export function threadIdentitiesOf(
   cards: readonly BoardThread[],
-  manager: Pick<RunDto, 'id' | 'agentKind' | 'status'> | null,
+  manager: (Pick<RunDto, 'id' | 'agentKind'> & ManagerRunReading) | null,
   pullRequestOf: (card: CommandCenterCard) => PullRequestInfo | null,
   identities: readonly AgentIdentityCapability[],
   teams: ReadonlyMap<string, TeamFace>,

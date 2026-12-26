@@ -694,7 +694,14 @@ export function threadStatusShortPhrase(
   reading: ThreadStatusReading,
 ): string | null {
   if (reading.status === 'needs-input') {
-    return reading.awaiting === 'continue' ? 'Paused' : 'Needs you';
+    switch (reading.awaiting) {
+      case 'continue':
+        return 'Paused';
+      case 'approval':
+        return 'Needs approval';
+      default:
+        return 'Needs answer';
+    }
   }
   const waitsOn = /^Waiting (?:on|for) (.+)$/.exec(
     threadStatusPhrase(reading),
@@ -860,9 +867,9 @@ export const STATUS_GROUND: Partial<Record<RunStatusKind, string>> = {
   'needs-input': 'bg-attention-soft',
   stalled: 'bg-attention-soft',
   failed: 'bg-destructive-soft',
-  running: 'bg-accent',
-  held: 'bg-accent',
-  monitoring: 'bg-accent',
+  running: 'bg-info-soft',
+  held: 'bg-info-soft',
+  monitoring: 'bg-info-soft',
 };
 
 /** The status glyph alone — spinning only while running. */

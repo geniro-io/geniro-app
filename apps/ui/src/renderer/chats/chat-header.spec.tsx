@@ -1697,7 +1697,8 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
 
   it.each([
     [{ status: 'needs-input', awaiting: 'continue' }, 'Paused'],
-    [{ status: 'needs-input', awaiting: 'question' }, 'Needs you'],
+    [{ status: 'needs-input', awaiting: 'question' }, 'Needs answer'],
+    [{ status: 'needs-input', awaiting: 'approval' }, 'Needs approval'],
     [{ status: 'held', waits: { commands: 1 } }, 'On a command'],
     [{ status: 'held', waits: { commands: 3 } }, 'On 3 commands'],
     [{ status: 'held', waits: { commands: 3 }, deciding: true }, '3 commands'],
@@ -1719,10 +1720,19 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     },
   );
 
+  it('draws an approval the phone waits on under another glyph than a question', () => {
+    stubPhoneViewport();
+    const glyphOf = (awaiting: 'question' | 'approval'): string =>
+      render(
+        <ChatHeader {...baseProps} status="needs-input" awaiting={awaiting} />,
+      ).querySelector('[data-slot="chat-header-status-line"] svg')!.innerHTML;
+
+    expect(glyphOf('approval')).not.toBe(glyphOf('question'));
+  });
+
   describe('on a 360 px phone', () => {
     const WORD_PX: Record<string, number> = {
       Working: 47,
-      'Needs you': 60,
       'On a command': 86,
       'On 3 commands': 93,
       '3 commands': 73,

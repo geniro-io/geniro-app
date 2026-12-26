@@ -17,7 +17,10 @@ import {
   type ThreadQuestionCardInput,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
-import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import {
+  ApprovalRegistry,
+  type PendingApproval,
+} from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
@@ -305,7 +308,9 @@ export class CommandCenterNotifyService
         continue;
       }
       const target = relayTargetOf(payload?.input);
-      if (target === null || !this.stillWaits(target, onRoster)) {
+      const request =
+        target === null ? undefined : this.openRequestOf(target, onRoster);
+      if (target === null || request === undefined) {
         await this.chats.retireOwnedCard(
           managerRunId,
           relayId,
@@ -321,7 +326,11 @@ export class CommandCenterNotifyService
       this.chats.trackOwnedCard(
         managerRunId,
         relayId,
-        { toolName: HOST_THREAD_QUESTION_CARD, input: payload?.input },
+        {
+          toolName: HOST_THREAD_QUESTION_CARD,
+          input: payload?.input,
+          question: request.question,
+        },
         (allow, answer, optionId) => {
           this.answer(relay, allow, answer, optionId);
         },
@@ -329,18 +338,20 @@ export class CommandCenterNotifyService
     }
   }
 
-  /** Whether a roster thread still waits on the request, with no card of this boot answering it yet. */
-  private stillWaits(
+  /** The request a roster thread still waits on, with no card of this boot answering it yet. */
+  private openRequestOf(
     target: Pick<Relay, 'threadRunId' | 'threadRequestId'>,
     onRoster: ReadonlySet<string>,
-  ): boolean {
-    return (
-      onRoster.has(target.threadRunId) &&
-      !this.relays.has(relayKey(target.threadRunId, target.threadRequestId)) &&
-      this.approvals
-        .listByRun(target.threadRunId)
-        .some((entry) => entry.requestId === target.threadRequestId)
-    );
+  ): PendingApproval | undefined {
+    if (
+      !onRoster.has(target.threadRunId) ||
+      this.relays.has(relayKey(target.threadRunId, target.threadRequestId))
+    ) {
+      return undefined;
+    }
+    return this.approvals
+      .listByRun(target.threadRunId)
+      .find((entry) => entry.requestId === target.threadRequestId);
   }
 
   private async reviewNow(runId: string): Promise<void> {
@@ -740,7 +751,11 @@ export class CommandCenterNotifyService
         await this.chats.raiseOwnedCard(
           managerRunId,
           relay.relayId,
-          { toolName: HOST_THREAD_QUESTION_CARD, input },
+          {
+            toolName: HOST_THREAD_QUESTION_CARD,
+            input,
+            question: entry.question,
+          },
           (allow, answer, optionId) => {
             this.answer(relay, allow, answer, optionId);
           },

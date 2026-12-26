@@ -27,6 +27,7 @@ import {
   Pencil,
   ScanSearch,
   Search,
+  ShieldQuestion,
   Terminal,
   Undo2,
   Users,
@@ -1396,15 +1397,21 @@ export function ChatHeader({
   });
   const standing = { ...waits, status, awaiting, activity };
   const flagBeside = flagBesideOf(status, deciding, archived);
-  const shortPhrase =
-    pill.label === threadStatusPhrase(standing)
-      ? (threadStatusShortPhrase(standing) ?? pill.label)
-      : pill.label;
+  const saysStanding = pill.label === threadStatusPhrase(standing);
+  const shortPhrase = saysStanding
+    ? (threadStatusShortPhrase(standing) ?? pill.label)
+    : pill.label;
   const phoneWord = flagBeside
     ? shortPhrase.replace(/^On (?=\d)/, '')
     : shortPhrase;
-  const phonePill =
-    phoneWord === pill.label ? pill : { ...pill, shortLabel: phoneWord };
+  const phonePill: PillReading = {
+    ...pill,
+    shortLabel: phoneWord === pill.label ? pill.shortLabel : phoneWord,
+    icon:
+      saysStanding && status === 'needs-input' && awaiting === 'approval'
+        ? ShieldQuestion
+        : pill.icon,
+  };
   const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const titleRoomKey = [
     compact,
@@ -1790,7 +1797,7 @@ export function ChatHeader({
             data-slot="chat-header-status-line"
             className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[3px] overflow-hidden text-[12px] text-muted-foreground">
             <span className="flex w-[15px] shrink-0">
-              <PillGlyph reading={pill} />
+              <PillGlyph reading={phonePill} />
             </span>
             <span
               data-slot="chat-header-standing"

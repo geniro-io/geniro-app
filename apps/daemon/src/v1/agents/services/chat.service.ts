@@ -2075,7 +2075,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       requestId,
       toolName: card.toolName,
       input: card.input,
-      question: false,
+      question: card.question ?? false,
       deferred: true,
       standing: true,
       respond: (allow, answer, optionId) => {
@@ -7581,7 +7581,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (
       options.waitForAnswer === true &&
       (this.awaitsCardAnswer(runId) ||
-        this.approvals.awaitingFor(runId) === 'question')
+        this.approvals.awaitingFor(runId, isStandingCard) === 'question')
     ) {
       throw awaitsAnswer();
     }

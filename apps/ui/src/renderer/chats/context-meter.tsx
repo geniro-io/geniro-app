@@ -7,6 +7,7 @@ import { ProgressRing } from '../components/ui/progress-ring';
 import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useWhenBack } from '../components/use-retried-read';
 import {
   CONTEXT_ESTIMATE_NOTE,
   costEstimateNote,
@@ -460,6 +461,10 @@ export function useChatMetrics(
     nonce,
     requestRefresh,
   ]);
+  useWhenBack(
+    () => open && state.target === target && state.error !== null,
+    () => setNonce((value) => value + 1),
+  );
   if (load === null || runId === null) {
     return null;
   }

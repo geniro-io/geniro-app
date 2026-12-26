@@ -6,6 +6,7 @@ import type {
   GitChanges,
 } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useWhenBack } from '../components/use-retried-read';
 import { type ChangesSummary, summarizeAcrossFolders } from './changes-tree';
 import type { FolderReading } from './use-changes-source';
 
@@ -133,6 +134,9 @@ export function useChatChanges(
   const generation = useRef(0);
   const lastReadAt = useRef(0);
 
+  /** A folder of the newest read has no answer yet. */
+  const unread = useRef(false);
+
   /** The read a turn asked for inside the floor, taken when the floor ends. */
   const owedRead = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dropOwedRead = (): void => {
@@ -162,6 +166,8 @@ export function useChatChanges(
       dropOwedRead();
       lastReadAt.current = now;
       const mine = (generation.current += 1);
+      unread.current = true;
+      let folderLost = false;
       setLoading(true);
       setError(null);
       const folders = foldersKey === '' ? [] : foldersKey.split('\0');
@@ -189,7 +195,10 @@ export function useChatChanges(
                         truncated: result.truncated,
                       }
                     : null,
-                () => null,
+                () => {
+                  folderLost = true;
+                  return null;
+                },
               ),
           ),
         ),
@@ -198,6 +207,7 @@ export function useChatChanges(
           if (generation.current !== mine) {
             return;
           }
+          unread.current = folderLost;
           const held = others.filter((other) => other !== null);
           setChanges(result.changes);
           setElsewhere(held.map((other) => other.entry));
@@ -225,12 +235,17 @@ export function useChatChanges(
     },
     [cwd, startSha, foldersKey, pullRequestsKey],
   );
+  useWhenBack(
+    () => unread.current,
+    () => refresh(true),
+  );
 
   useEffect(() => {
     // A thread switch invalidates everything, including the "already read" flag
     // — without clearing it the incoming thread would state the previous one's
     // totals until its own read landed.
     generation.current += 1;
+    unread.current = false;
     dropOwedRead();
     setChanges([]);
     setElsewhere([]);

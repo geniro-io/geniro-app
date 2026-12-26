@@ -12,7 +12,7 @@ import type * as buttonModule from '../components/ui/button';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
 import { agentStanding } from './agent-standing';
-import { ChatHeader } from './chat-header';
+import { ChatHeader, type HeaderMember } from './chat-header';
 import { systemChatActions } from './system-chat-actions';
 
 const remote = vi.hoisted(() => ({ value: false }));
@@ -1674,25 +1674,25 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     }
   });
 
-  it('keeps the proven count beside the state on the phone, which gives way to it', () => {
+  it('says the proven count on the phone status line, after the worked time', () => {
     stubPhoneViewport();
     const el = render(
       <ChatHeader
         {...baseProps}
         status="needs-input"
+        workedMs={600_000}
         proof={{ proven: 0, counted: 5, state: 'waiting', line: '' }}
       />,
     );
-    const standing = el.querySelector('[data-slot="chat-header-standing"]')!;
-    const count = standing.querySelector('[data-slot="chat-header-proof"]')!;
+    const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
+    const count = line.querySelector('[data-slot="chat-header-proof"]')!;
+    const worked = [...line.querySelectorAll('[data-slot="thread-worked"]')];
 
     expect(count.textContent).toContain('0/5');
-    expect(count.classList).toContain('shrink-0');
     expect(
-      [...standing.querySelectorAll('span')].some(
-        (word) => word.textContent === 'Needs you',
-      ),
-    ).toBe(true);
+      worked.at(-1)!.compareDocumentPosition(count) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it.each([
@@ -1700,6 +1700,12 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     [{ status: 'needs-input', awaiting: 'question' }, 'Needs you'],
     [{ status: 'held', waits: { commands: 1 } }, 'On a command'],
     [{ status: 'held', waits: { commands: 3 } }, 'On 3 commands'],
+    [{ status: 'held', waits: { commands: 3 }, deciding: true }, '3 commands'],
+    [{ status: 'held', waits: { waitsFor: 'agents' } }, 'On agents'],
+    [{ status: 'held', waits: { waitsFor: 'usage-limit' } }, 'Usage limit'],
+    [{ status: 'held', waits: { scripts: ['ask_user'] } }, 'On a script'],
+    [{ status: 'running', waits: { subagents: 2 } }, 'On 2 sub-agents'],
+    [{ status: 'held' }, 'Waiting'],
   ] as const)(
     'leaves the worked time room on the phone: %o reads %s there',
     (state, words) => {
@@ -1713,91 +1719,110 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     },
   );
 
-  it.each([
-    ['checkout', '· Checkout'],
-    ['worktree', '· Worktree'],
-  ] as const)(
-    'says in words on the phone that a card’s agent works in a %s, and keeps it when the figures do not fit',
-    (workplace, words) => {
+  describe('on a 360 px phone', () => {
+    const WORD_PX: Record<string, number> = {
+      Working: 47,
+      'Needs you': 60,
+      'On a command': 86,
+      'On 3 commands': 93,
+      '3 commands': 73,
+    };
+
+    /** Widths as the phone draws them; the line takes what the faces leave. */
+    function stubWidths(): void {
+      const slotOf = (el: Element): string =>
+        el.getAttribute('data-slot') ?? '';
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(
+        function (this: Element) {
+          if (slotOf(this) !== 'chat-header-status-line') {
+            return 0;
+          }
+          const faces =
+            this.closest('header')!.querySelector(
+              '[data-slot="header-members"]',
+            )?.children.length ?? 0;
+          return 148 + 60 - (faces === 0 ? 0 : 20 + 14 * (faces - 1) + 12);
+        },
+      );
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(
+        function (this: Element) {
+          return slotOf(this) === 'chat-header-status-word'
+            ? WORD_PX[
+                (this.querySelector('.sm\\:hidden') ?? this).textContent ?? ''
+              ]!
+            : 0;
+        },
+      );
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: Element) {
+          const width =
+            this.parentElement?.getAttribute('data-slot') ===
+            'chat-header-status-line'
+              ? 18
+              : slotOf(this) === 'thread-worked'
+                ? { 2: 18, 3: 25, 4: 25, 5: 33 }[this.textContent.length]!
+                : slotOf(this) === 'chat-header-flag'
+                  ? 17
+                  : slotOf(this) === 'thread-workplace-word'
+                    ? 62
+                    : 0;
+          return new DOMRect(0, 0, width, 15);
+        },
+      );
+    }
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const member = (id: string): HeaderMember => ({
+      id,
+      name: id,
+      colorIndex: 0,
+      standing: null,
+      lead: id === 'lead',
+      called: id !== 'lead',
+    });
+    const open = (props: Partial<Parameters<typeof ChatHeader>[0]>) => {
       stubPhoneViewport();
+      stubWidths();
       const el = render(
         <ChatHeader
           {...baseProps}
-          status="running"
-          workplace={workplace}
-          workedMs={600_000}
+          members={[member('lead'), member('dev'), member('qa')]}
+          {...props}
         />,
       );
-      const standing = el.querySelector('[data-slot="chat-header-standing"]')!;
+      const faces = el.querySelector('[data-slot="header-members"]');
+      return {
+        faces: faces?.children.length ?? 0,
+        place: el.querySelector('[data-slot="thread-workplace-glyph"]'),
+      };
+    };
+    const HOURS = (9 * 3600 + 59 * 60 + 59) * 1000;
 
-      const place = standing.querySelector('[data-slot="thread-workplace"]')!;
+    it('keeps every member face while the state and the whole worked time fit', () => {
+      expect(open({ status: 'running', workedMs: 340_000 }).faces).toBe(3);
+    });
 
-      expect(place.textContent).toBe(words);
-      expect(place.classList).toContain('shrink-0');
-    },
-  );
+    it('gives the faces’ room to the worked time they would cut', () => {
+      expect(
+        open({ status: 'held', waits: { commands: 1 }, workedMs: HOURS }).faces,
+      ).toBe(0);
+      expect(
+        open({ status: 'held', waits: { commands: 3 }, workedMs: HOURS }).faces,
+      ).toBe(0);
+    });
 
-  it.each<[number, boolean, number | null]>([
-    [176, true, null],
-    [190, false, null],
-    [190, true, 5],
-  ])(
-    'on a status line %ipx wide draws the workplace as its glyph when its word would cut the state: %s, with %s goals counted',
-    (lineWidth, glyph, counted) => {
-      stubPhoneViewport();
-      const widths = {
-        clientWidth: { 'chat-header-status-line': lineWidth },
-        scrollWidth: {
-          'chat-header-status-word': 108,
-          'thread-workplace-word': 59,
-        },
-      } as const;
-      const spies = Object.entries(widths).map(([name, bySlot]) =>
-        vi
-          .spyOn(Element.prototype, name as 'clientWidth', 'get')
-          .mockImplementation(function (this: Element) {
-            return (
-              (bySlot as Record<string, number>)[
-                this.getAttribute('data-slot') ?? ''
-              ] ?? 0
-            );
-          }),
-      );
-      const offset = vi
-        .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
-        .mockReturnValue(15);
-      try {
-        const el = render(
-          <ChatHeader
-            {...baseProps}
-            status="needs-input"
-            workplace="worktree"
-            proof={
-              counted === null
-                ? null
-                : { proven: 0, counted, state: 'waiting', line: '' }
-            }
-          />,
-        );
-        const place = el.querySelector('[data-slot="thread-workplace"]')!;
-        const word = place.querySelector(
-          '[data-slot="thread-workplace-word"]',
-        )!;
-
-        expect(word.textContent).toBe('· Worktree');
-        expect(word.classList.contains('invisible')).toBe(glyph);
-        expect(
-          place.querySelector('[role="img"]')?.getAttribute('aria-label') ??
-            null,
-        ).toBe(glyph ? 'In a worktree' : null);
-      } finally {
-        offset.mockRestore();
-        for (const spy of spies) {
-          spy.mockRestore();
-        }
-      }
-    },
-  );
+    it('spells the workplace out only where the whole worked time fits beside it', () => {
+      expect(
+        open({ status: 'running', workplace: 'worktree', workedMs: 0 }).place,
+      ).toBeNull();
+      expect(
+        open({ status: 'running', workplace: 'worktree', workedMs: 340_000 })
+          .place,
+      ).not.toBeNull();
+    });
+  });
 
   it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {
     stubPhoneViewport();

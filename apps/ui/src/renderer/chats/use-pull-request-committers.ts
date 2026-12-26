@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import type { CommitEntry, PullRequestRef } from '../../shared/contracts';
+import { useReadAgain } from '../components/use-retried-read';
 import {
   commitLines,
   type RunCommitMember,
@@ -29,7 +30,10 @@ function commitsOf(
       answer === undefined || answer.unavailableReason !== null
         ? null
         : answer.commits,
-    () => null,
+    () => {
+      held.delete(ref.url);
+      return null;
+    },
   );
   held.set(ref.url, { at: Date.now(), commits });
   return commits;
@@ -46,6 +50,7 @@ export function usePullRequestCommitters(
   const context = useRunCommitMembersContext();
   const [commits, setCommits] = useState<readonly CommitEntry[] | null>(null);
   const wanted = active && context !== null;
+  const { attempt } = useReadAgain(wanted && commits === null);
   useEffect(() => {
     if (!wanted) {
       return;
@@ -59,7 +64,7 @@ export function usePullRequestCommitters(
     return () => {
       cancelled = true;
     };
-  }, [wanted, ref]);
+  }, [wanted, ref, attempt]);
   return useMemo(
     () =>
       commits === null || context === null

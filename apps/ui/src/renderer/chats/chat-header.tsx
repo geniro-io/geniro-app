@@ -113,43 +113,75 @@ const COMPACT_HEADER_PX = 480;
 const figureShape = (text: string | null): string =>
   text?.replace(/\d/g, '0') ?? '';
 
-/**
- * Whether the phone status line would cut the state's word with the workplace
- * spelled out beside it, from the parts' own widths: the workplace word is
- * measured even while its glyph stands for it.
- */
-function statusWordCut(line: HTMLElement): boolean {
-  const word = line.querySelector<HTMLElement>(
-    '[data-slot="chat-header-status-word"]',
-  );
-  const place = line.querySelector<HTMLElement>(
-    '[data-slot="thread-workplace-word"]',
-  );
-  const glyph = line.firstElementChild;
-  if (word === null || place === null || !(glyph instanceof HTMLElement)) {
-    return false;
+interface PhoneStatusRoom {
+  workplaceAsGlyph: boolean;
+  /** The member faces are not drawn, and Unarchive is its icon alone. */
+  asideCleared: boolean;
+}
+
+const PHONE_STATUS_ROOM: PhoneStatusRoom = {
+  workplaceAsGlyph: false,
+  asideCleared: false,
+};
+const FACE_PX = 20;
+const FACE_STEP_PX = 14;
+const PHONE_ACTIONS_GAP_PX = 12;
+const HEADER_ICON_BUTTON_PX = 28;
+/** A workplace drawn as its glyph: 12px and the 3px before it. */
+const WORKPLACE_GLYPH_PX = 15;
+
+/** What the faces take of the phone header's row, the gap beside them included. */
+function phoneFacesWidth(members: number): number {
+  if (members === 0) {
+    return 0;
   }
-  const flag = line.querySelector<HTMLElement>(
-    '[data-slot="chat-header-flag"]',
-  );
-  const proof = line.querySelector<HTMLElement>(
-    '[data-slot="chat-header-proof"]',
-  );
+  const circles = Math.min(members, FACES_PHONE + 1);
+  return FACE_PX + FACE_STEP_PX * (circles - 1) + PHONE_ACTIONS_GAP_PX;
+}
+
+/**
+ * What gives way on the phone so the state's word and the whole worked time
+ * stay in sight: the workplace's word first, then the right side. Read from
+ * the parts' own widths, so the answer never depends on what already gave way.
+ */
+function phoneStatusRoomOf(
+  line: HTMLElement,
+  asideWidth: number,
+  held: PhoneStatusRoom,
+): PhoneStatusRoom {
+  const part = (slot: string): HTMLElement | null =>
+    line.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
+  const word = part('chat-header-status-word');
+  const glyph = line.firstElementChild;
+  if (word === null || glyph === null) {
+    return held;
+  }
   const px = (value: string): number => Number.parseFloat(value) || 0;
-  const parts = [
-    glyph.offsetWidth,
-    word.scrollWidth,
+  const widthOf = (el: Element): number => el.getBoundingClientRect().width;
+  const flag = part('chat-header-flag');
+  const proof = part('chat-header-proof');
+  const place = part('thread-workplace-word');
+  const kept = [
+    widthOf(glyph),
+    word.scrollWidth + 1,
     ...(flag === null
       ? []
-      : [flag.offsetWidth + px(getComputedStyle(flag).marginLeft)]),
-    place.scrollWidth,
-    ...(proof === null ? [] : [proof.offsetWidth]),
+      : [widthOf(flag) + px(getComputedStyle(flag).marginLeft)]),
+    ...[...line.querySelectorAll('[data-slot="thread-worked"]')].map(widthOf),
+    ...(proof === null ? [] : [widthOf(proof)]),
   ];
-  return (
-    parts.reduce((total, part) => total + part, 0) +
-      px(getComputedStyle(line).columnGap) * (parts.length - 1) >
-    line.clientWidth
-  );
+  const gap = px(getComputedStyle(line).columnGap);
+  const needed =
+    kept.reduce((total, width) => total + width, 0) + gap * (kept.length - 1);
+  const room = line.clientWidth - (held.asideCleared ? asideWidth : 0);
+  if (place !== null && needed + gap + widthOf(place) <= room) {
+    return PHONE_STATUS_ROOM;
+  }
+  const tight = needed + (place === null ? 0 : gap + WORKPLACE_GLYPH_PX);
+  return {
+    workplaceAsGlyph: place !== null,
+    asideCleared: tight > room,
+  };
 }
 
 /**
@@ -632,31 +664,42 @@ function MetricsReadout({
   );
 }
 
-/** The phone header's status line readout, after the status: what the line has no room for goes from the end, the cost first and then the smallest unit of time. */
+/** The phone header's status line after the status: the worked time, `children`, then the cost. What the line has no room for goes from the end. */
 function PhoneMetrics({
   inputs,
+  onShape,
+  children,
 }: {
   inputs: MetricsInputs;
-}): React.JSX.Element | null {
+  onShape: (shape: string) => void;
+  children?: React.ReactNode;
+}): React.JSX.Element {
   const reading = useMetricsReading(inputs);
-  if (reading.worked === null && reading.spend === null) {
-    return null;
-  }
+  const shape = figureShape(reading.worked);
+  React.useLayoutEffect(() => {
+    onShape(shape);
+  }, [onShape, shape]);
+  const title = reading.title ?? undefined;
   return (
     <span data-slot="thread-metrics" className="contents">
-      {[
-        ...(reading.worked?.split(' ') ?? []).map((unit, index) =>
-          index === 0 ? `· ${unit}` : unit,
-        ),
-        ...(reading.spend === null ? [] : [`· ${reading.spend}`]),
-      ].map((part, index) => (
+      {(reading.worked?.split(' ') ?? []).map((unit, index) => (
         <span
           key={index}
-          title={reading.title ?? undefined}
+          data-slot="thread-worked"
+          title={title}
           className="shrink-0 whitespace-nowrap tabular-nums">
-          {part}
+          {index === 0 ? `· ${unit}` : unit}
         </span>
       ))}
+      {children}
+      {reading.spend === null ? null : (
+        <span
+          data-slot="thread-spend"
+          title={title}
+          className="shrink-0 whitespace-nowrap tabular-nums">
+          · {reading.spend}
+        </span>
+      )}
     </span>
   );
 }
@@ -1352,14 +1395,17 @@ export function ChatHeader({
     activity,
   });
   const standing = { ...waits, status, awaiting, activity };
-  const phoneWord =
-    pill.label === threadStatusPhrase(standing)
-      ? threadStatusShortPhrase(standing)
-      : null;
-  const phonePill =
-    phoneWord === null ? pill : { ...pill, shortLabel: phoneWord };
-  const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const flagBeside = flagBesideOf(status, deciding, archived);
+  const shortPhrase =
+    pill.label === threadStatusPhrase(standing)
+      ? (threadStatusShortPhrase(standing) ?? pill.label)
+      : pill.label;
+  const phoneWord = flagBeside
+    ? shortPhrase.replace(/^On (?=\d)/, '')
+    : shortPhrase;
+  const phonePill =
+    phoneWord === pill.label ? pill : { ...pill, shortLabel: phoneWord };
+  const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const titleRoomKey = [
     compact,
     systemKind,
@@ -1431,15 +1477,39 @@ export function ChatHeader({
   const phoneWorkplace = workplace === null ? null : WORKPLACE_META[workplace];
   const [measureStatusLine, statusLineSize, statusLine] =
     useElementSize<HTMLDivElement>();
-  const [workplaceAsGlyph, setWorkplaceAsGlyph] = React.useState(false);
+  const faceCount = surface ? members.length : 0;
+  const unarchiveWord = archived && !placeKept && onUnarchive !== undefined;
+  const unarchiveWidth = React.useRef(0);
+  const [statusRoom, setStatusRoom] = React.useState(PHONE_STATUS_ROOM);
+  const { workplaceAsGlyph } = statusRoom;
   React.useLayoutEffect(() => {
     if (statusLine === null || statusLineSize.width === 0) {
       return;
     }
-    setWorkplaceAsGlyph(statusWordCut(statusLine));
+    unarchiveWidth.current =
+      headerElement
+        ?.querySelector('[data-slot="chat-header-unarchive"]')
+        ?.getBoundingClientRect().width ?? unarchiveWidth.current;
+    const next = phoneStatusRoomOf(
+      statusLine,
+      phoneFacesWidth(faceCount) +
+        (unarchiveWord ? unarchiveWidth.current - HEADER_ICON_BUTTON_PX : 0),
+      statusRoom,
+    );
+    if (
+      next.workplaceAsGlyph !== statusRoom.workplaceAsGlyph ||
+      next.asideCleared !== statusRoom.asideCleared
+    ) {
+      setStatusRoom(next);
+    }
   }, [
     statusLine,
     statusLineSize.width,
+    statusRoom,
+    headerElement,
+    faceCount,
+    unarchiveWord,
+    readoutShape,
     phonePill.shortLabel ?? phonePill.label,
     flagBeside,
     phoneWorkplace,
@@ -1737,13 +1807,15 @@ export function ChatHeader({
                   role="img"
                   aria-label={DECIDING_PILL.label}
                   title={DECIDING_PILL.label}
-                  className="ml-[3px] flex shrink-0 items-center">
+                  className="ml-[2px] flex shrink-0 items-center">
                   <Flag
                     aria-hidden="true"
                     className="size-[12px] shrink-0 text-attention"
                   />
                 </span>
               ) : null}
+            </span>
+            <PhoneMetrics inputs={metrics} onShape={setReadoutShape}>
               {phoneWorkplace === null ? null : (
                 <span
                   data-slot="thread-workplace"
@@ -1779,13 +1851,12 @@ export function ChatHeader({
                   {proof.proven}/{proof.counted}
                 </span>
               )}
-            </span>
-            {pill.settled ? (
-              <span className="shrink-0 whitespace-nowrap">
-                · {formatRelativeTime(lastActivityAt)}
-              </span>
-            ) : null}
-            <PhoneMetrics inputs={metrics} />
+              {pill.settled ? (
+                <span className="shrink-0 whitespace-nowrap">
+                  · {formatRelativeTime(lastActivityAt)}
+                </span>
+              ) : null}
+            </PhoneMetrics>
           </div>
         </div>
       ) : (
@@ -1853,17 +1924,22 @@ export function ChatHeader({
           data-slot="chat-header-phone-actions"
           className="flex shrink-0 items-center gap-[12px]">
           {waiting}
-          {surface ? (
+          {surface && !statusRoom.asideCleared ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}
-          {!archived || onUnarchive === undefined ? null : placeKept ? (
+          {!archived || onUnarchive === undefined ? null : placeKept ||
+            statusRoom.asideCleared ? (
             <HeaderIconButton
               icon={ArchiveRestore}
               label="Unarchive"
               onPress={onUnarchive}
             />
           ) : (
-            <Button type="button" variant="secondary" onClick={onUnarchive}>
+            <Button
+              type="button"
+              variant="secondary"
+              data-slot="chat-header-unarchive"
+              onClick={onUnarchive}>
               <ArchiveRestore aria-hidden="true" />
               Unarchive
             </Button>

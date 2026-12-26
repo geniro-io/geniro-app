@@ -14,6 +14,7 @@ import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useWhenBack } from '../components/use-retried-read';
 import {
   currentOf,
   GLOBAL_PLACE,
@@ -984,6 +985,10 @@ export function KnowledgeToolRow({
       }
     },
     [entry, loadKnowledge, searchesItself],
+  );
+  useWhenBack(
+    () => ownSearch === 'failed' || [...fresh.values()].includes('failed'),
+    () => onOpenChange(true),
   );
   const words = (
     <>

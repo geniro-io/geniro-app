@@ -69,6 +69,7 @@ import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import { HELD_SPARES } from '../components/use-phone-back-entry';
+import { ReconnectContext } from '../components/use-retried-read';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonApis } from '../daemon-api';
@@ -22808,6 +22809,60 @@ describe('Chats sidebar list', () => {
     expect(cards().some((text) => text.includes('Critic'))).toBe(false);
   });
 
+  it('reads the agents of a team thread opened while the daemon was away once it is back, and takes the error off', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        ...run1,
+        id: 'w1',
+        title: 'Second run',
+        agentKind: null,
+        teamId: 'dev-team',
+      },
+    ]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client, undefined, {}, ({ children }) => (
+      <ReconnectContext.Provider value={client}>
+        {children}
+      </ReconnectContext.Provider>
+    ));
+    setInspectorOpen('w1', true);
+    await clickRun(container, 'My chat');
+    const lost = new FetchError(
+      new TypeError('Failed to fetch'),
+      'The request failed',
+    );
+    teamApi.getTeamRunSnapshot.mockRejectedValue(lost);
+    await act(async () => {
+      fireDisconnect();
+    });
+    await clickRun(container, 'Second run');
+    expect(container.textContent).toContain('load this team’s agents');
+
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Dev team',
+        members: ['Engineer', 'Critic', 'Poet'].map((name) => ({
+          id: name.toLowerCase(),
+          name,
+          agent: 'claude' as const,
+          approval: 'auto' as const,
+        })),
+        triggers: [{ kind: 'first-message' as const, member: 'engineer' }],
+        instructionBlocks: [],
+      },
+    });
+    await act(async () => {
+      fireReconnect();
+    });
+    await flushChats();
+
+    const cards = container.querySelectorAll('[data-slot="agent-cards"] li');
+    expect([...cards].map((card) => card.textContent).join()).toMatch(
+      /Engineer.*Critic.*Poet/,
+    );
+    expect(container.textContent).not.toContain('load this team’s agents');
+  });
+
   it('the side panel tracks live agent state — at-work status, context ring, spend', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {
@@ -24975,7 +25030,7 @@ describe('Chats error strip', () => {
     await clickRun(container, 'review-team');
 
     expect(container.textContent).toContain(
-      'Couldn’t load this team’s agents and terminals: boom',
+      'load this team’s agents and terminals: Geniro',
     );
     expect(container.textContent).not.toContain('/v1/teams/review-team');
     expect(deleteRunButton(container)).toBeNull();

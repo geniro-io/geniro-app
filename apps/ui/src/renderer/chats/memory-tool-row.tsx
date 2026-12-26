@@ -15,6 +15,7 @@ import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useWhenBack } from '../components/use-retried-read';
 import { daemonErrorDetail } from '../daemon-api';
 import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
@@ -636,6 +637,12 @@ export function MemoryToolRow({
       }
     },
     [handleKey, loadMemory],
+  );
+  useWhenBack(
+    () =>
+      loadMemory !== null &&
+      Object.values(peeks).some((peek) => peek.state === 'failed'),
+    () => onOpenChange(true),
   );
   const words = (
     <>

@@ -110,6 +110,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { useUnread } from '../components/use-retried-read';
 import { useTimeouts } from '../components/use-timeouts';
 import {
   createDaemonApis,
@@ -117,7 +118,6 @@ import {
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
-  describeDaemonError,
   isRunBusyError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -1295,6 +1295,9 @@ const DRAFT_UNSAVED =
 
 /** The strip's source for a refused change of a one-agent chat's settings. */
 const CHAT_SETTINGS_SOURCE = 'chat-settings';
+const GROUPS_SOURCE = 'chat-groups';
+/** The open team run's own copy of its team: its agents, terminals and stages. */
+const TEAM_SNAPSHOT_SOURCE = 'team-snapshot';
 
 const SENT_NOT_SHOWN =
   "Your message was sent, but the newest messages didn't load. Jump to the latest message to see it.";
@@ -3328,9 +3331,15 @@ export function Chats({
           releaseRunsOf(gone);
         }
         setGroups(listed);
+        setError(clearFailureFrom(GROUPS_SOURCE));
       })
       .catch((err: unknown) =>
-        setError(stripFailureOf(err, { action: 'load your chat groups' })),
+        setError(
+          stripFailureOf(err, {
+            action: 'load your chat groups',
+            source: GROUPS_SOURCE,
+          }),
+        ),
       );
   }, [groupApi, releaseRunsOf]);
 
@@ -4246,7 +4255,9 @@ export function Chats({
   >([]);
   const [triggerId, setTriggerId] = useState('');
   const [teamTargetMembers, setTeamTargetMembers] = useState<TeamMember[]>([]);
+  const { unread: teamUnread, attempt: teamAttempt } = useUnread();
   useEffect(() => {
+    teamUnread.current = Boolean(teamSlug);
     if (!teamSlug) {
       setTriggers([]);
       setTriggerId('');
@@ -4260,6 +4271,7 @@ export function Chats({
         if (stale) {
           return;
         }
+        teamUnread.current = false;
         const entries = runTriggersOf(team).map((entry) => ({
           ...entry,
           agentKinds: [entry.agent],
@@ -4278,7 +4290,7 @@ export function Chats({
     return () => {
       stale = true;
     };
-  }, [teamSlug, teamApi]);
+  }, [teamSlug, teamApi, teamAttempt]);
 
   // The app's shared answer, and only the data — every read below is a plain
   // `capabilities?.…`, never a loading readout of its own.
@@ -9796,13 +9808,16 @@ export function Chats({
   useEffect(() => {
     setMissingTeam(null);
     setRunStageDefinitions(null);
+    setError(clearFailureFrom(TEAM_SNAPSHOT_SOURCE));
   }, [activeRun?.id, activeRun?.teamId]);
+  const { unread: snapshotUnread, attempt: snapshotAttempt } = useUnread();
   const activeTeamHash = activeRun?.teamHash ?? null;
   const runSnapshots = useRef(new Map<string, typeof wfNodes>());
   useEffect(() => {
     let cancelled = false;
     const teamId = activeRun?.teamId;
     const runId = activeRun?.id;
+    snapshotUnread.current = Boolean(teamId && runId);
     if (!teamId || !runId) {
       setWfNodes({
         agents: [],
@@ -9845,6 +9860,8 @@ export function Chats({
         setWfNodes(read);
         setSnapshotRunId(runId);
         setRunStageDefinitions(team.stages ?? null);
+        snapshotUnread.current = false;
+        setError(clearFailureFrom(TEAM_SNAPSHOT_SOURCE));
       })
       .catch((err: unknown) => {
         if (cancelled) {
@@ -9863,6 +9880,7 @@ export function Chats({
         // let the banner offer the way out, instead of pasting a 404 body
         // under a caption about "terminal targets".
         if (daemonErrorStatus(err) === 404) {
+          snapshotUnread.current = false;
           setMissingTeam(teamId);
           setError(
             `The team “${teamId}” is no longer in your library, so this run's agents and terminals cannot be loaded. Its transcript above is all that is left of it.`,
@@ -9870,13 +9888,22 @@ export function Chats({
           return;
         }
         setError(
-          `Couldn’t load this team’s agents and terminals: ${describeDaemonError(err)}`,
+          stripFailureOf(err, {
+            action: 'load this team’s agents and terminals',
+            source: TEAM_SNAPSHOT_SOURCE,
+          }),
         );
       });
     return () => {
       cancelled = true;
     };
-  }, [activeRun?.id, activeRun?.teamId, activeTeamHash, teamApi]);
+  }, [
+    activeRun?.id,
+    activeRun?.teamId,
+    activeTeamHash,
+    teamApi,
+    snapshotAttempt,
+  ]);
   const memberRows = useMemo(() => memberRowSeqs(items), [items]);
   const resetWakes = activeRun?.resetWakes;
   const memberTargetOf = useLatestCallback(

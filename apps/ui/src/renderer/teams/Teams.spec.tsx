@@ -5036,8 +5036,8 @@ describe('Teams — the team page', () => {
     });
     await openBuilder();
     expect(
-      container.querySelector('[data-section-row="stages"]')?.textContent,
-    ).toContain('1 to fix');
+      container.querySelector('[data-slot="team-no-lead"]'),
+    ).not.toBeNull();
     await openSection('stages');
 
     const entry = (): HTMLButtonElement =>
@@ -5062,6 +5062,7 @@ describe('Teams — the team page', () => {
     await wait(900);
 
     expect(entry().getAttribute('aria-invalid')).toBeNull();
+    expect(container.querySelector('[data-slot="team-no-lead"]')).toBeNull();
     expect(lastChanges()).toMatchObject({
       lead: 'qa',
       without: ['lead'],
@@ -5500,6 +5501,7 @@ describe('Teams — a team based on another', () => {
     });
 
     await press('Back to Core Team’s');
+    await press('Go back');
     await wait(900);
 
     expect(lastChanges().blockTexts).toEqual({});

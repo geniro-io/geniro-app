@@ -95,8 +95,11 @@ export function MemberCardFoot({
         )}
       </span>
       {marks.length === 0 ? null : (
-        <span className="ml-auto flex shrink-0">
-          <Tag>{marks.join(', ')}</Tag>
+        // The tag gives way before the model does.
+        <span className="ml-auto flex min-w-0 shrink-[100]">
+          <Tag className="min-w-0 shrink" title={marks.join(', ')}>
+            <span className="truncate">{marks.join(', ')}</span>
+          </Tag>
         </span>
       )}
     </>

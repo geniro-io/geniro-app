@@ -33,7 +33,10 @@ export function AgentCard({
           name: wire.agent.name,
           job: personOf(base.agent.name, base.agent.role, false).job,
         };
-  const basedOn = base === null ? null : `Based on ${base.agent.name}`;
+  const basedOn =
+    base === null
+      ? null
+      : `Based on ${personOf(base.agent.name, base.agent.role, false).name}`;
   return (
     <li className="flex min-w-0 *:flex-1">
       <PersonCard
@@ -52,7 +55,9 @@ export function AgentCard({
         )}
         foot={
           narrow && basedOn !== null ? (
-            <Tag className="max-w-full truncate">{basedOn}</Tag>
+            <Tag className="max-w-full" title={basedOn}>
+              <span className="truncate">{basedOn}</span>
+            </Tag>
           ) : (
             <MemberCardFoot
               agentsApi={agentsApi}

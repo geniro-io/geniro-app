@@ -10,11 +10,17 @@ import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { ProjectRef } from '../projects/use-projects';
+import { personOf } from '../teams/member-person';
 import { newMember } from '../teams/team-doc';
 import { announceSavedAgentsChanged } from './agent-write-signals';
 
 const EVERY_PROJECT = '';
 const NOTHING = '';
+
+/** An agent's name without the job written after it. */
+function shortName({ agent }: SavedAgentWire): string {
+  return personOf(agent.name, agent.role, false).name;
+}
 
 /** A new agent: empty, or based on another. Open it by mounting it. */
 export function NewAgentDialog({
@@ -37,7 +43,7 @@ export function NewAgentDialog({
   onCreated: (agent: SavedAgentWire) => void;
 }): React.JSX.Element {
   const [name, setName] = useState(
-    basedOn === null ? '' : `${basedOn.agent.name} 2`,
+    basedOn === null ? '' : `${shortName(basedOn)} 2`,
   );
   const [projectId, setProjectId] = useState(
     basedOn?.projectId ?? EVERY_PROJECT,
@@ -98,7 +104,7 @@ export function NewAgentDialog({
       title={
         basedOn === null
           ? 'New agent'
-          : `New agent based on ${basedOn.agent.name}`
+          : `New agent based on ${shortName(basedOn)}`
       }>
       <form
         className="flex flex-col gap-3"
@@ -147,11 +153,11 @@ export function NewAgentDialog({
         </Field>
         {base === null ? null : (
           <p className="m-0 type-description text-muted-foreground">
-            It starts the same as {base.agent.name} and follows it. You change
+            It starts the same as {shortName(base)} and follows it. You change
             only what is different.
             {project === undefined
               ? ''
-              : ` In ${project.name} it is offered instead of ${base.agent.name}.`}
+              : ` In ${project.name} it is offered instead of ${shortName(base)}.`}
           </p>
         )}
         {error === null ? null : <ErrorText>{error}</ErrorText>}

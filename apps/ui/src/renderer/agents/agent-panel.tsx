@@ -295,7 +295,7 @@ export function AgentPanel({
     base === null || doc.kind !== 'based'
       ? null
       : {
-          name: base.agent.name,
+          name: baseNamed!.name,
           member: asMember(base.id, base.agent),
           onOpen: () => onOpenAgent(base.id),
           ownRole: doc.changes.role !== undefined,
@@ -308,7 +308,7 @@ export function AgentPanel({
             edit((current) => withExtra(current, text)),
           onReset: differsFromBase(doc) ? () => edit(followingBase) : null,
           asleep: wire.settingsAsleep
-            ? `Its own model settings were written for another CLI than ${base.agent.name} runs now, so they do not apply.`
+            ? `Its own model settings were written for another CLI than ${baseNamed!.name} runs now, so they do not apply.`
             : null,
         };
 
@@ -698,11 +698,10 @@ export function AgentPanel({
         onCancel={() => setAsking(null)}
         onConfirm={() => void confirm()}>
         It keeps everything it has now and stops following{' '}
-        {base?.agent.name ?? 'its base'}. Later changes there no longer reach
-        it.
+        {baseNamed?.name ?? 'its base'}. Later changes there no longer reach it.
         {project === undefined
           ? ''
-          : ` In ${project.name} it is still offered instead of ${base?.agent.name ?? 'its base'}.`}
+          : ` In ${project.name} it is still offered instead of ${baseNamed?.name ?? 'its base'}.`}
       </ConfirmDialog>
       <Dialog
         open={moveRefusal !== null}

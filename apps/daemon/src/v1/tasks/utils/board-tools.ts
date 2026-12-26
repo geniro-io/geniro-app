@@ -304,6 +304,13 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
         'names an agent or a team is what runs, and on one level a team wins over an agent.' +
         inherit('team'),
     },
+    agentId: {
+      type: type('string'),
+      description:
+        'Run the card as this saved agent — its handle, as list_agents gives it. It brings its own model, approval ' +
+        'and account, so set none of those beside it.' +
+        inherit('worker'),
+    },
     createWorktree: {
       type: type('boolean'),
       description:

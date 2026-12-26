@@ -155,14 +155,12 @@ export class TaskQueueService {
     if (task === undefined) {
       return;
     }
-    const teams = await this.teams.list();
     this.refusedStarts.hold(task, {
       reason,
       startedFrom: await this.startedFrom(
         raw,
         task,
         resolveRunTarget([task, raw]),
-        new Map(teams.map((team) => [team.slug, team.updatedAt])),
       ),
     });
     this.events.publishTaskChanged({
@@ -177,21 +175,32 @@ export class TaskQueueService {
     raw: ProjectQueueRaw,
     task: Task,
     target: ReturnType<typeof resolveRunTarget>,
-    teamUpdates: ReadonlyMap<string, string>,
   ): Promise<string> {
-    const slug =
-      !isRunTargetProblem(target) && target.kind === 'team'
-        ? target.teamSlug
-        : null;
-    const overlay =
-      slug === null || slug !== raw.teamSlug
-        ? null
-        : await this.overlays.storedOverlay(slug, raw.projectId);
     return JSON.stringify([
       cardContent(task),
       raw.runSettings,
-      slug === null ? null : [slug, teamUpdates.get(slug), overlay?.hash],
+      await this.versionOf(target, raw.projectId),
     ]);
+  }
+
+  /** The files the target is made of as they stand, its base and its agents included; null for a bare CLI. */
+  private async versionOf(
+    target: ReturnType<typeof resolveRunTarget>,
+    projectId: string,
+  ): Promise<string | null> {
+    try {
+      if (target.kind === 'team') {
+        const here = await this.overlays.teamHere(target.teamSlug, projectId);
+        return (await this.teams.get(here.slug)).hash;
+      }
+      if (target.kind === 'saved-agent') {
+        const id = await this.overlays.agentHere(target.agentId, projectId);
+        return (await this.teams.agents.get(id)).hash;
+      }
+      return null;
+    } catch {
+      return 'unreadable';
+    }
   }
 
   async read(projectId: string): Promise<ProjectQueue> {
@@ -203,9 +212,6 @@ export class TaskQueueService {
     const summaries = await this.teams.list();
     const teamNames = new Map(
       summaries.map((summary) => [summary.slug, summary.name]),
-    );
-    const teamUpdates = new Map(
-      summaries.map((summary) => [summary.slug, summary.updatedAt]),
     );
     const library = new Set(teamNames.keys());
 
@@ -340,11 +346,13 @@ export class TaskQueueService {
         });
         continue;
       }
-      // A project overlay a run start would refuse breaks both states too.
+      // A team or an agent that cannot be put together breaks both states too.
       const overlayRefusal =
         !isRunTargetProblem(target) && target.kind === 'team'
           ? await overlayRefusalOf(target.teamSlug)
-          : null;
+          : target.kind === 'saved-agent'
+            ? await this.overlays.agentRefusalOf(target.agentId, projectId)
+            : null;
       if (overlayRefusal !== null) {
         blocked.push({
           id: task.id,
@@ -423,7 +431,7 @@ export class TaskQueueService {
       const refused = raw.enabled
         ? this.refusedStarts.reasonOf(
             task.id,
-            await this.startedFrom(raw, task, target, teamUpdates),
+            await this.startedFrom(raw, task, target),
           )
         : null;
       if (refused !== null) {
@@ -542,6 +550,7 @@ function cardContent(task: Task): unknown[] {
     task.approval,
     task.configDir,
     task.teamSlug,
+    task.agentId,
     task.createWorktree,
     task.runId,
     task.runAttachedAt,

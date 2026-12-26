@@ -331,10 +331,13 @@ import {
   runBusy,
 } from '../../agents/utils/run-busy';
 import {
+  AGENT_ORIGIN,
+  agentTeamIdOf,
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
   chatTeamIdOf,
   isChatRun,
+  librarySlugOf,
   type TeamRun,
 } from '../../agents/utils/run-kind';
 import { runPullRequestRows } from '../../agents/utils/run-pull-request-rows';
@@ -450,6 +453,7 @@ import {
   type Team,
   type TeamAgentPoolMember,
   type TeamMember,
+  type TeamOverlayMemberSettings,
   type WakeResults,
 } from '../teams.types';
 import { CALL_START_BRIEF_MAX } from '../teams.types';
@@ -631,12 +635,24 @@ const OFF_TURN_BADGE_REASK_MS = 1_000;
 /** How a team conversation took a monitor's output. */
 export type MonitorWake = 'woken' | 'busy' | 'refused';
 
+/** Stands where a library team would while a saved agent's own is put together. */
+const NOBODY: Team = {
+  name: '',
+  members: [],
+  triggers: [],
+  instructionBlocks: [],
+};
+
 export interface StartTeamRunInput {
   /** The id the run takes; absent, one is generated. */
   runId?: string;
-  /** Library slug — persisted as `Run.teamId`. */
+  /** Library slug — persisted as `Run.teamId`, or its base's when it is based on another. */
   slug: string;
   team: Team;
+  /** The saved agent this chat is with, instead of a library team. */
+  agent?: { id: string; settings?: TeamOverlayMemberSettings };
+  /** The autopilot or a schedule opened it, not the user. See `Run.startedUnattended`. */
+  startedUnattended?: boolean;
   /** Shared working folder every member runs in. */
   cwd: string;
   /** The user's task — seeds every member's prompt. */
@@ -2900,6 +2916,30 @@ export class TeamExecutorService
     );
   }
 
+  /** A chat with a saved agent: a run of that one agent, which others may join. */
+  startAgentRun(
+    agentId: string,
+    input: Omit<StartTeamRunInput, 'slug' | 'team' | 'agent'> & {
+      settings?: TeamOverlayMemberSettings;
+    },
+  ): Promise<RunWire> {
+    const { settings, ...rest } = input;
+    return this.messageSends.startRun(
+      input.runId,
+      async (runId) => (await this.listRuns('all', { runId }))[0],
+      () =>
+        this.startRun({
+          ...rest,
+          slug: agentTeamIdOf(agentId),
+          team: NOBODY,
+          agent: {
+            id: agentId,
+            ...(settings === undefined ? {} : { settings }),
+          },
+        }),
+    );
+  }
+
   /**
    * Create the run + pending member states, persist the seed message, kick off
    * the pass, and return immediately — the transcript streams over the
@@ -2913,13 +2953,27 @@ export class TeamExecutorService
       projectId: input.projectId,
     };
     const placement = await this.projectScope.placeNewRun(scopeFacts);
-    // The project's overlay applies only to its DEFAULT team; every check
-    // below and the snapshot read the team as this project runs it.
-    const effective = await this.overlays.effective(
-      input.slug,
-      input.team,
-      placement.projectId,
-    );
+    const alone =
+      input.agent === undefined
+        ? null
+        : await this.overlays.agentAlone(
+            input.agent.id,
+            placement.projectId,
+            input.agent.settings,
+          );
+    const effective =
+      alone === null
+        ? await this.overlays.effective(
+            input.slug,
+            input.team,
+            placement.projectId,
+          )
+        : {
+            slug: agentTeamIdOf(alone.agentId),
+            base: alone.team,
+            team: alone.team,
+            overlay: null,
+          };
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
@@ -2951,11 +3005,12 @@ export class TeamExecutorService
         ? input.groupId
         : await this.groups.groupForNewRun({
             cwd,
-            teamId: input.slug,
+            teamId: librarySlugOf(effective.slug),
+            teamChild: effective.overlay?.child ?? null,
             chosenProjectGroupId: placement.chosenProjectGroupId,
           });
     const placed = placedFacts(
-      { ...scopeFacts, teamSlug: input.slug },
+      { ...scopeFacts, teamSlug: librarySlugOf(effective.slug) },
       placement,
     );
     const { indexIds, ...memory } = await this.memory.runSnapshot(
@@ -2972,12 +3027,17 @@ export class TeamExecutorService
     const run = await this.runDao.create(
       {
         ...(input.runId === undefined ? {} : { id: input.runId }),
-        teamId: input.slug,
+        teamId: effective.slug,
+        teamChild: effective.overlay?.child ?? null,
+        ...(alone === null
+          ? {}
+          : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),
+        startedUnattended: input.startedUnattended === true ? true : null,
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
         teamSnapshot: teamSnapshotOf(runTeam),
-        teamBaseSnapshot: teamSnapshotOf(input.team),
+        teamBaseSnapshot: teamSnapshotOf(effective.base),
         teamOverlaySnapshot: effective.overlay
           ? JSON.stringify(effective.overlay)
           : null,
@@ -3040,7 +3100,7 @@ export class TeamExecutorService
     let seed: { stored: AttachmentWire[]; turnImages: TurnImage[] };
     try {
       seed = this.storeImages(run.id, input.images ?? []);
-      for (const member of input.team.members) {
+      for (const member of runTeam.members) {
         await this.nodeStateDao.createPending(run.id, member.id, em);
       }
       await this.setRunStatus(em, run.id, 'running');

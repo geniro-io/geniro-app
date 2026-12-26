@@ -306,6 +306,18 @@ export class AgentLibraryStore {
     });
   }
 
+  /** Move a deleted project's agents to the backups. Only under the library lock. */
+  async retireProject(projectId: string): Promise<string[]> {
+    const gone = this.entriesOf(await this.files())
+      .filter((entry) => entry.projectId === projectId)
+      .map((entry) => entry.id);
+    for (const id of gone) {
+      await moveTeamToBackups(this.directory, id, this.pathOf(id));
+    }
+    await this.announce(gone);
+    return gone;
+  }
+
   /** Write files of both libraries as one change, then say which agents moved. Only under the library lock. */
   async commit(writes: readonly FileWrite[]): Promise<void> {
     await writeFilesTogether(writes);

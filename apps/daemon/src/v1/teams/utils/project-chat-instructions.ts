@@ -32,18 +32,18 @@ export interface ProjectChatProjectRef {
   revision: number;
 }
 
-/** Who the project's runs start with: its default team and that team's overlay here, or an agent. */
+/** Who the project's runs start with: a team and what this project's own version of it changes, a saved agent, or nobody yet. */
 export type ProjectChatTarget =
   | {
       kind: 'team';
       slug: string;
+      /** The team every project shares. */
       team: Team;
-      /** Absolute path of this project's overlay of it, which may not exist yet. */
-      overlayPath: string;
-      /** The overlay file's YAML as it stands; null when there is none. */
-      overlayYaml: string | null;
+      /** The project's own team based on it, and what that one changes, as YAML; null while it has none. */
+      own: { name: string; overlayYaml: string } | null;
     }
-  | { kind: 'agent'; agent: AgentKind | null };
+  | { kind: 'nobody' }
+  | { kind: 'saved-agent'; id: string; name: string };
 
 const MODEL_FIELDS = [
   'agent',
@@ -125,17 +125,22 @@ function targetSection(
   project: ProjectChatProjectRef,
   target: ProjectChatTarget,
 ): string {
-  if (target.kind === 'agent') {
+  if (target.kind === 'saved-agent') {
     return `WHO RUNS IT
-The project's runs start with ${target.agent === null ? 'the agent the user picks' : `the ${target.agent} agent`}
-by default. Who runs it is changed at the top of the project's page; you
-cannot change it.`;
+The project's runs start with the saved agent "${target.name}" by default. Who
+runs it is changed at the top of the project's page; you cannot change it.`;
+  }
+  if (target.kind === 'nobody') {
+    return `WHO RUNS IT
+Nobody works here by default yet: the user picks who runs each start. That is
+set at the top of the project's page; you cannot change it.`;
   }
   return `ITS TEAM
 The project's runs are run by the team "${target.team.name}" (slug
 \`${target.slug}\`). The team is shared by every project that uses it, so a
-change to it reaches them all: what only this project needs goes in the
-overlay below, and the team itself changes only when the user asks for that.
+change to it reaches them all. What only this project needs goes in the
+project's own team, which is based on it and keeps only what differs (its
+overlay, below); the shared team changes only when the user asks for that.
 Read it — its members' roles and instructions, its stages, trigger, mode and
 blocks — with ${HOST_READ_TEAMS_TOOL} whenever the user asks about it or a
 change needs to know it: with that slug alone it answers the whole team while
@@ -149,18 +154,14 @@ What it holds for each member's Model group, MCP switches
 ${membersYaml(target.team)}
 \`\`\`
 
-What only ${project.name}'s runs change about it lives in this project's
-overlay:
-
-  ${target.overlayPath}
-
 ${
-  target.overlayYaml === null
-    ? 'The project has no overlay yet: its runs run the team as it is.'
-    : `It stands as:
+  target.own === null
+    ? `The project has no team of its own yet: its runs run "${target.team.name}" as it
+is. The first overlay you propose makes one, based on it.`
+    : `The project's own team is "${target.own.name}". Its overlay stands as:
 
 \`\`\`yaml
-${target.overlayYaml.trimEnd()}
+${target.own.overlayYaml.trimEnd()}
 \`\`\``
 }
 

@@ -15,7 +15,7 @@ export function readTeamsInstructions(): string {
     "An agent's config directory reads as a token, " +
     `"${CONFIG_DIR_TOKEN_PREFIX}…>": a change that keeps the token on an agent of the same CLI keeps that ` +
     'profile, wherever the agent moves, and so does an overlay that keeps it; a new team cannot carry one. ' +
-    "`overlays` with `slug` reads every project's overlay of that team, each under its project's id; " +
+    '`overlays` with `slug` reads what every team based on that one changes, each under its slug and project; ' +
     '`projects` with `slug` reads every project that runs it by default with its instruction blocks and ' +
     `revision — what a \`project\` change on ${HOST_PROPOSE_TEAM_TOOL} starts from. ` +
     `Use it when the user talks about their teams, and before ${HOST_PROPOSE_TEAM_TOOL}: to see what ` +

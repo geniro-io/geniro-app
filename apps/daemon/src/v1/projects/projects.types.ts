@@ -257,26 +257,14 @@ export const ProjectWireSchema = z.object({
     .describe(
       'Counts every change to the description or instructions; quote it back as expectedInstructionsRevision so a stale write is refused instead of overwriting a newer one',
     ),
-  agentKind: AgentKindSchema.nullable(),
-  model: z.string().nullable(),
-  effort: z.string().nullable(),
-  contextWindow: z
-    .string()
-    .nullable()
-    .describe(
-      "Which of the model's context-window sizes a run here starts at, in the CLI's own vocabulary; null = the model's own default",
-    ),
-  modelParameters: z
-    .record(z.string(), z.string())
-    .describe(
-      "Every other model setting a run here starts with, keyed by the CLI's own parameter id; {} when none are set",
-    ),
-  approval: ChatApprovalModeSchema.nullable(),
-  configDir: z.string().nullable(),
   teamSlug: z
     .string()
     .nullable()
-    .describe('A team to run a task through instead of a single agent'),
+    .describe('The team that works here by default; never set beside agentId'),
+  agentId: z
+    .string()
+    .nullable()
+    .describe('The saved agent that works here by default'),
   createWorktree: z
     .boolean()
     .describe(
@@ -562,12 +550,8 @@ export interface ProjectQueueRaw {
    * (same field names, no narrower types) so a caller can pass it straight
    * into `resolveRunTarget([task, raw], …)` with no re-mapping.
    */
-  agentKind: AgentKind | null;
-  model: string | null;
-  effort: string | null;
-  approval: ChatApprovalMode | null;
-  configDir: string | null;
   teamSlug: string | null;
+  agentId: string | null;
   createWorktree: boolean;
   /** Every setting the project's runs start with, as one comparable text. */
   runSettings: string;
@@ -691,14 +675,8 @@ export interface ProjectCreateInput {
   groupId?: string;
   description?: string;
   instructionBlocks?: ProjectInstructionBlock[];
-  agentKind?: Project['agentKind'];
-  model?: string;
-  effort?: string;
-  contextWindow?: string;
-  modelParameters?: Record<string, string>;
-  approval?: Project['approval'];
-  configDir?: string;
   teamSlug?: string;
+  agentId?: string;
   createWorktree?: boolean;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
@@ -711,14 +689,8 @@ export type ExpectableProjectField =
   | 'name'
   | 'folder'
   | 'groupId'
-  | 'agentKind'
-  | 'model'
-  | 'effort'
-  | 'contextWindow'
-  | 'modelParameters'
-  | 'approval'
-  | 'configDir'
   | 'teamSlug'
+  | 'agentId'
   | 'createWorktree'
   | 'autopilotEnabled'
   | 'autopilotIntakeStatus'
@@ -735,15 +707,8 @@ export interface SaveProjectArgs {
   name: string;
   folder: string;
   groupId?: string;
-  agentKind?: AgentKind;
-  model?: string;
-  effort?: string;
-  contextWindow?: string;
-  modelParameters?: Record<string, string>;
-  approval?: ChatApprovalMode;
-  /** A `<set:…>` token from `list_projects` or `read_teams`, restored to its path by the card. */
-  configDir?: string;
   teamSlug?: string;
+  agentId?: string;
   createWorktree?: boolean;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: TaskStatus;
@@ -754,13 +719,11 @@ export interface DeleteProjectArgs {
   projectId: string;
 }
 
-/**
- * What a project card reads from the modules it does not import: the user's
- * CLI profiles (named by the settings snapshot, or by their folder), and
- * whether a team slug names a library team.
- */
+/** What a project card reads from the libraries it does not import: whether a name is there, for this project to use. */
 export interface ProjectCardSeams {
-  profileName(configDir: string): string;
-  profileDirs(): readonly string[];
-  teamExists(slug: string): Promise<boolean>;
+  /** Why the project cannot have this worker, or null. A null project is one being made. */
+  workerRefusal(
+    worker: { teamSlug: string } | { agentId: string },
+    projectId: string | null,
+  ): Promise<string | null>;
 }

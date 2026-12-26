@@ -884,72 +884,6 @@ export const TeamOverlaySnapshotSchema = z.object({
 });
 export type TeamOverlaySnapshot = z.infer<typeof TeamOverlaySnapshotSchema>;
 
-/** One project's overlay of one team, as stored. */
-export const TeamOverlayWireSchema = z.object({
-  slug: z.string(),
-  projectId: z.string(),
-  overlay: TeamOverlaySchema,
-  hash: z
-    .string()
-    .nullable()
-    .describe(
-      "The file's version as stored, sent back as a save's `baseHash`; null when the project has no overlay file yet",
-    ),
-  orphans: z
-    .array(z.string())
-    .describe(
-      'Overlay entries naming a member or stage the team no longer has, e.g. `members.reviewer`',
-    ),
-});
-export type TeamOverlayWire = z.infer<typeof TeamOverlayWireSchema>;
-
-/** A project in a team's scope list: it defaults to the team, or still holds an overlay of it. */
-export const TeamOverlayScopeSchema = z
-  .object({
-    projectId: z.string(),
-    projectName: z.string(),
-    active: z
-      .boolean()
-      .describe(
-        "True while the project's default team is this team — only then does a run apply the overlay",
-      ),
-    defaultTeamSlug: z
-      .string()
-      .nullable()
-      .describe('The team the project defaults to now; null for an agent'),
-    defaultTeamName: z.string().nullable(),
-    hasOverlay: z.boolean(),
-    hash: z.string().nullable(),
-    overrides: z
-      .number()
-      .int()
-      .describe('Model-group fields and pools the overlay overrides'),
-    blocks: z.number().int().describe('Overlay instruction blocks'),
-    notes: z.number().int().describe('Members with extra instructions'),
-    orphans: z.array(z.string()),
-    unreadable: z
-      .string()
-      .nullable()
-      .describe('Why the overlay file could not be read; null when it reads'),
-  })
-  .meta({ id: 'TeamOverlayScope' });
-export type TeamOverlayScope = z.infer<typeof TeamOverlayScopeSchema>;
-
-export const TeamOverlayScopesSchema = z.object({
-  scopes: z.array(TeamOverlayScopeSchema),
-});
-
-/** One team's overlay a project holds: the project's default team's (active), or another team's it kept (inactive). */
-export const ProjectTeamOverlaySchema = TeamOverlayScopeSchema.extend({
-  slug: z.string(),
-  teamName: z.string(),
-}).meta({ id: 'ProjectTeamOverlay' });
-export type ProjectTeamOverlay = z.infer<typeof ProjectTeamOverlaySchema>;
-
-export const ProjectTeamOverlaysSchema = z.object({
-  overlays: z.array(ProjectTeamOverlaySchema),
-});
-
 export const ProjectCliProfilesSchema = z
   .object({
     folder: z.string(),
@@ -962,17 +896,6 @@ export const ProjectCliProfilesSchema = z
   })
   .meta({ id: 'ProjectCliProfiles' });
 export type ProjectCliProfiles = z.infer<typeof ProjectCliProfilesSchema>;
-
-export const SaveTeamOverlaySchema = z.object({
-  overlay: TeamOverlaySchema,
-  baseHash: z
-    .string()
-    .nullable()
-    .optional()
-    .describe(
-      'The hash the overlay was read at (null = there was no file); a newer file refuses the save TEAM_OVERLAY_CHANGED',
-    ),
-});
 
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 export type TeamAgentPoolMember = z.infer<typeof TeamAgentPoolMemberSchema>;
@@ -1188,11 +1111,15 @@ export const TEAM_REASON_MAX = 1000;
 export const TeamProposalOverlaySchema = z.object({
   projectId: z.string(),
   projectName: z.string(),
-  overlay: TeamOverlaySchema,
-  /** The overlay file's hash when the card was raised; null = there was no file. */
+  overlay: TeamChangesSchema,
+  /** The hash of the based team's own file when the card was raised; null = the project had none. */
   baseHash: z.string().nullable(),
-  /** Unified diff of the overlay YAML, before → after. */
+  /** Unified diff of what the based team changes, before → after. */
   diffText: z.string(),
+  /** The based team it writes; absent = the project has none yet, and the approval makes it. */
+  child: z.string().optional(),
+  /** That team's name. */
+  name: z.string().optional(),
 });
 export type TeamProposalOverlay = z.infer<typeof TeamProposalOverlaySchema>;
 
@@ -1275,7 +1202,14 @@ const ReplaceTeamProposalSchema = TeamProposalBaseSchema.extend({
   overlay: TeamProposalOverlaySchema.optional(),
   /** A project's instructions the same approval writes, before the team. */
   project: TeamProposalProjectSchema.optional(),
+  /** The teams based on this one, which its change reaches too. */
+  reaches: z.array(z.string()).optional(),
+  /** The same change kept by the project's own team alone, which the user may pick instead. */
+  onlyHere: TeamProposalOverlaySchema.optional(),
 });
+
+/** The option of a team card that writes its `onlyHere` half instead of the shared team. */
+export const TEAM_CARD_ONLY_HERE = 'only-here';
 
 /** One member of a `run_team` card, as the card names it. */
 export const RunTeamCardMemberSchema = z.object({

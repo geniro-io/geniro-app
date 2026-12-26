@@ -62,7 +62,6 @@ import {
   AnalysisRunsCountDto,
   AnalysisRunsQueryDto,
   CreateTeamDto,
-  DeleteTeamOverlayQueryDto,
   DeleteTeamQueryDto,
   ExportedDto,
   ExportTeamDto,
@@ -74,12 +73,10 @@ import {
   MemberHealthDto,
   MoveTeamRunStageDto,
   NodeStateDto,
-  ProjectTeamOverlaysDto,
   ResetWakesCancelledDto,
   RunTeamDto,
   RunTeamSnapshotDto,
   SaveTeamDto,
-  SaveTeamOverlayDto,
   SetPoolMemberResultDto,
   SetRunMemberAutoCompactDto,
   SetRunMemberAutoCompactResultDto,
@@ -96,8 +93,6 @@ import {
   TeamFileDto,
   TeamHealthDto,
   TeamHealthQueryDto,
-  TeamOverlayDto,
-  TeamOverlayScopesDto,
   TeamRemovedDto,
   TeamSummaryDto,
   UnreadableTeamDto,
@@ -126,7 +121,6 @@ import type {
   MemberHealth,
   NodeStateWire,
   ProjectCliProfiles,
-  ProjectTeamOverlay,
   ResetWakesCancelled,
   RunTeamSnapshotWire,
   SetPoolMemberResult,
@@ -134,8 +128,6 @@ import type {
   SetRunMemberSettingsResult,
   StageMoveResultWire,
   TeamHealth,
-  TeamOverlayScope,
-  TeamOverlayWire,
   TeamSummary,
   TeamWire,
   UnreadableTeam,
@@ -613,16 +605,6 @@ export class TeamsController {
     );
   }
 
-  /** Every team's overlay one project holds: its default team's, then the ones it kept of teams it no longer defaults to. */
-  @Get('project-overlays/:projectId')
-  @ApiOperation({ operationId: 'listProjectTeamOverlays' })
-  @ZodResponse({ status: 200, type: ProjectTeamOverlaysDto })
-  async listProjectOverlays(
-    @Param('projectId') projectId: string,
-  ): Promise<{ overlays: ProjectTeamOverlay[] }> {
-    return { overlays: await this.overlays.forProject(projectId) };
-  }
-
   /** The CLI profiles a project's runs use: its own, then its default team's members and pool members. */
   @Get('project-cli-profiles/:projectId')
   @ApiOperation({ operationId: 'listProjectCliProfiles' })
@@ -631,55 +613,6 @@ export class TeamsController {
     @Param('projectId') projectId: string,
   ): Promise<ProjectCliProfiles> {
     return this.overlays.cliProfilesForProject(projectId);
-  }
-
-  /**
-   * The projects this team serves: every project whose default team it is
-   * (its overlay applies to its runs), then every project still holding an
-   * overlay of it while defaulting to something else (inactive).
-   */
-  @Get(':slug/overlays')
-  @ApiOperation({ operationId: 'listTeamOverlays' })
-  @ZodResponse({ status: 200, type: TeamOverlayScopesDto })
-  async listOverlays(
-    @Param('slug') slug: string,
-  ): Promise<{ scopes: TeamOverlayScope[] }> {
-    return { scopes: await this.overlays.scopes(slug) };
-  }
-
-  /** One project's overlay of this team; an empty overlay with a null hash when it has none yet. */
-  @Get(':slug/overlays/:projectId')
-  @ApiOperation({ operationId: 'getTeamOverlay' })
-  @ZodResponse({ status: 200, type: TeamOverlayDto })
-  getOverlay(
-    @Param('slug') slug: string,
-    @Param('projectId') projectId: string,
-  ): Promise<TeamOverlayWire> {
-    return this.overlays.get(slug, projectId);
-  }
-
-  /** Write one project's overlay; 409 `TEAM_OVERLAY_CHANGED` over a newer file, 400 `TEAM_OVERLAY_INVALID` when the team would not run with it. */
-  @Put(':slug/overlays/:projectId')
-  @ApiOperation({ operationId: 'saveTeamOverlay' })
-  @ZodResponse({ status: 200, type: TeamOverlayDto })
-  saveOverlay(
-    @Param('slug') slug: string,
-    @Param('projectId') projectId: string,
-    @Body() dto: SaveTeamOverlayDto,
-  ): Promise<TeamOverlayWire> {
-    return this.overlays.save(slug, projectId, dto.overlay, dto.baseHash);
-  }
-
-  /** Remove one project's overlay of this team, after a backup. */
-  @Delete(':slug/overlays/:projectId')
-  @ApiOperation({ operationId: 'deleteTeamOverlay' })
-  @ZodResponse({ status: 200, type: TeamDeletedDto })
-  deleteOverlay(
-    @Param('slug') slug: string,
-    @Param('projectId') projectId: string,
-    @Query() query: DeleteTeamOverlayQueryDto,
-  ): Promise<{ deleted: boolean }> {
-    return this.overlays.remove(slug, projectId, query.baseHash);
   }
 
   @Put(':slug')

@@ -58,7 +58,6 @@ import { TeamLibraryEventBus } from './services/team-library-events.bus';
 import { TeamLibraryWatcher } from './services/team-library-watcher.service';
 import { TeamLiveWorkSources } from './services/team-live-work.service';
 import { TeamOverlayService } from './services/team-overlay.service';
-import { TeamOverlayStoreService } from './services/team-overlay-store.service';
 import { TeamProposalService } from './services/team-proposal.service';
 import {
   DeleteTeamCard,
@@ -122,10 +121,6 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
       provide: TeamLibraryWatcher,
       useFactory: (store: TeamStoreService) => new TeamLibraryWatcher(store),
       inject: [TeamStoreService],
-    },
-    {
-      provide: TeamOverlayStoreService,
-      useFactory: () => new TeamOverlayStoreService({}),
     },
     TeamOverlayService,
     CapabilitiesService,
@@ -194,7 +189,6 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     RestartContinuationService,
     ThreadDeliveryService,
     TeamStoreService,
-    TeamOverlayStoreService,
     TeamOverlayService,
     TeamExecutorService,
     CallBroker,
@@ -213,10 +207,12 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
 export class TeamsModule implements OnModuleInit {
   constructor(
     private readonly projectCards: ProjectResourceCards,
-    private readonly teams: TeamStoreService,
+    private readonly overlays: TeamOverlayService,
   ) {}
 
   onModuleInit(): void {
-    this.projectCards.useTeamCheck((slug) => this.teams.has(slug));
+    this.projectCards.useWorkerCheck((worker, projectId) =>
+      this.overlays.workerRefusal(worker, projectId),
+    );
   }
 }

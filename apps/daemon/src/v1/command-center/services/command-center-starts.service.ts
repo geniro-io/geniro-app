@@ -190,6 +190,9 @@ export class CommandCenterStartsService
         ? {}
         : { agentKind: input.agent as AgentKind }),
       ...(input.team === undefined ? {} : { teamSlug: input.team }),
+      ...(input.saved_agent === undefined
+        ? {}
+        : { agentId: input.saved_agent }),
     });
     const requestedAt = new Date();
     const auto = isUnattendedApproval(manager.approval);
@@ -367,6 +370,7 @@ export class CommandCenterStartsService
         target: {
           agentKind: row.agentKind as AgentKind | null,
           teamSlug: row.teamSlug,
+          agentId: row.agentId,
         },
         startedBy: 'manager',
       }));
@@ -457,6 +461,7 @@ export class CommandCenterStartsService
       brief: input.brief,
       agentKind: input.agent ?? null,
       teamSlug: input.team ?? null,
+      agentId: input.saved_agent ?? null,
       note: input.note?.trim() ? input.note.trim() : null,
       watch: input.watch,
       requestedAt,

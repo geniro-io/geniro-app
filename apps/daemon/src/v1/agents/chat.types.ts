@@ -12905,6 +12905,12 @@ export const StartThreadSchema = z.object({
     .string()
     .optional()
     .describe("A library team's slug to run it with, instead of one agent."),
+  saved_agent: z
+    .string()
+    .optional()
+    .describe(
+      'A saved agent’s handle to run it as (list_agents), with its own model, account and instructions.',
+    ),
   note: z
     .string()
     .max(THREAD_NOTE_MAX_CHARS)

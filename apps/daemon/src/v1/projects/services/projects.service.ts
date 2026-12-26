@@ -60,14 +60,8 @@ export type ProjectPatch = {
   groupId?: string | null;
   description?: string | null;
   instructionBlocks?: ProjectInstructionBlock[] | null;
-  agentKind?: Project['agentKind'];
-  model?: string | null;
-  effort?: string | null;
-  contextWindow?: string | null;
-  modelParameters?: Record<string, string> | null;
-  approval?: Project['approval'];
-  configDir?: string | null;
   teamSlug?: string | null;
+  agentId?: string | null;
   createWorktree?: boolean;
   lessons?: Project['lessons'];
   commitAttribution?: Project['commitAttribution'];
@@ -231,19 +225,7 @@ export class ProjectsService {
         groupId: input.groupId ?? null,
         description: blankToNull(input.description),
         ...blockColumns(checkedBlocks(input.instructionBlocks ?? [])),
-        agentKind: input.agentKind ?? null,
-        model: input.model ?? null,
-        effort: input.effort ?? null,
-        contextWindow: input.contextWindow ?? null,
-        modelParameters: writeModelParameters(input.modelParameters),
-        approval: input.approval ?? null,
-        configDir: input.configDir
-          ? resolveValidDirectory(input.configDir, {
-              errorCode: 'INVALID_CONFIG_DIR',
-              noun: 'config directory',
-            })
-          : null,
-        teamSlug: input.teamSlug ?? null,
+        ...workerOf(input),
         createWorktree: input.createWorktree ?? true,
         ...(input.autopilotEnabled === undefined
           ? {}
@@ -366,35 +348,10 @@ export class ProjectsService {
       project.instructionsRevision += 1;
       await this.logTextChanges(project.id, textChanges, origin, em);
     }
-    if (patch.agentKind !== undefined) {
-      project.agentKind = patch.agentKind;
-    }
-    if (patch.model !== undefined) {
-      project.model = patch.model;
-    }
-    if (patch.effort !== undefined) {
-      project.effort = patch.effort;
-    }
-    if (patch.contextWindow !== undefined) {
-      project.contextWindow = patch.contextWindow;
-    }
-    if (patch.modelParameters !== undefined) {
-      project.modelParameters = writeModelParameters(patch.modelParameters);
-    }
-    if (patch.approval !== undefined) {
-      project.approval = patch.approval;
-    }
-    if (patch.configDir !== undefined) {
-      project.configDir =
-        patch.configDir === null
-          ? null
-          : resolveValidDirectory(patch.configDir, {
-              errorCode: 'INVALID_CONFIG_DIR',
-              noun: 'config directory',
-            });
-    }
-    if (patch.teamSlug !== undefined) {
-      project.teamSlug = patch.teamSlug;
+    if (patch.teamSlug !== undefined || patch.agentId !== undefined) {
+      const { teamSlug, agentId } = workerOf(patch);
+      project.teamSlug = teamSlug;
+      project.agentId = agentId;
     }
     if (patch.createWorktree !== undefined) {
       project.createWorktree = patch.createWorktree;
@@ -764,6 +721,18 @@ function blankToNull(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
+/** One worker or none: a team named beside an agent wins. */
+function workerOf(named: {
+  teamSlug?: string | null;
+  agentId?: string | null;
+}): { teamSlug: string | null; agentId: string | null } {
+  const teamSlug = named.teamSlug ?? null;
+  return {
+    teamSlug,
+    agentId: teamSlug === null ? (named.agentId ?? null) : null,
+  };
+}
+
 function toWire(project: Project): ProjectWire {
   return {
     id: project.id,
@@ -775,14 +744,8 @@ function toWire(project: Project): ProjectWire {
     instructions: project.instructions,
     instructionBlocks: projectBlocksOf(project),
     instructionsRevision: project.instructionsRevision,
-    agentKind: project.agentKind,
-    model: project.model,
-    effort: project.effort,
-    contextWindow: project.contextWindow,
-    modelParameters: readModelParameters(project.modelParameters),
-    approval: project.approval,
-    configDir: project.configDir,
     teamSlug: project.teamSlug,
+    agentId: project.teamSlug === null ? project.agentId : null,
     createWorktree: project.createWorktree,
     autopilotEnabled: project.autopilotEnabled,
     autopilotIntakeStatus: project.autopilotIntakeStatus,

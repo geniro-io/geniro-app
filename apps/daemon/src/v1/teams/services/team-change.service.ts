@@ -1,5 +1,3 @@
-import { stat } from 'node:fs/promises';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
@@ -41,11 +39,10 @@ import {
   unknownOverlayKeysOf,
   unknownOverlayKeysRefusal,
 } from '../utils/overlay-change-keys';
-import { backUpTeam, readTeamSource } from '../utils/team-backup';
+import { backUpTeam } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
 import type { TeamEdit } from '../utils/team-edits';
 import { parseTeamSnapshot } from '../utils/team-snapshot';
-import { parseTeamYaml } from '../utils/team-yaml';
 import { CliProfilesService } from './cli-profiles.service';
 import { FreshSessionBaseService } from './fresh-session-base.service';
 import {
@@ -55,7 +52,7 @@ import {
 import { RuleMoveCheckService } from './rule-move-check.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamStoreService } from './team-store.service';
+import { TeamStoreService, type WholeTeam } from './team-store.service';
 
 /**
  * Who may write this save, and against which version of the file. An analysis
@@ -228,7 +225,7 @@ export class TeamChangeService {
       projectId: null,
     },
   ): Promise<Answer> {
-    const current = await this.readCurrent(slug);
+    const current = await this.store.whole(slug);
     if (current === null) {
       return {
         error: 'TEAM_GONE',
@@ -350,7 +347,7 @@ export class TeamChangeService {
         unknownOverlayKeysRefusal('overlay', unknownKeys),
       );
     }
-    const current = await this.readCurrent(change.slug);
+    const current = await this.store.whole(change.slug);
     if (current === null) {
       return refuse(
         'TEAM_GONE',
@@ -507,16 +504,9 @@ export class TeamChangeService {
         : authority.kind === 'lesson'
           ? 'save the lesson again'
           : 'read the team again with read_teams';
-    const file = await this.readFile(change.slug);
-    if (file === null) {
-      return refuse(
-        'TEAM_GONE',
-        `the team '${change.slug}' is no longer in the library — it is not re-created`,
-      );
-    }
-    let team: Team;
+    let current: WholeTeam | null;
     try {
-      team = parseTeamYaml(file.source);
+      current = await this.store.whole(change.slug);
     } catch (error) {
       // The parser quotes the file's lines around the fault, a profile path
       // among them: the agent gets the first line, which names the fault.
@@ -529,7 +519,12 @@ export class TeamChangeService {
         }`,
       );
     }
-    const current: CurrentTeam = { ...file, team };
+    if (current === null) {
+      return refuse(
+        'TEAM_GONE',
+        `the team '${change.slug}' is no longer in the library — it is not re-created`,
+      );
+    }
     if (changedSinceRead(authority, current)) {
       return {
         ...refuse(
@@ -598,9 +593,7 @@ export class TeamChangeService {
       ) {
         // Only the version: the write that beat this one may have left a file
         // that does not parse, and this answer must stay a refusal.
-        const after = await readTeamSource(
-          this.store.locate(change.slug).path,
-        ).catch(() => null);
+        const after = await this.store.whole(change.slug).catch(() => null);
         return {
           ...refuse(
             'HASH_DRIFT',
@@ -638,7 +631,7 @@ export class TeamChangeService {
 
   private async editsToMake(
     change: TeamChange,
-    current: CurrentTeam,
+    current: WholeTeam,
   ): Promise<CardEdits> {
     const { authority, edits } = change;
     return authority.kind === 'apply'
@@ -665,7 +658,7 @@ export class TeamChangeService {
     summary: string;
   }): Promise<Answer> {
     const { slug, projectId, memberId, line, summary } = input;
-    const current = await this.readCurrent(slug);
+    const current = await this.store.whole(slug);
     if (!current) {
       return refuse('TEAM_GONE', 'The team is no longer available.');
     }
@@ -805,22 +798,22 @@ export class TeamChangeService {
     sourceRunId: string;
     summary: string;
   }): Promise<Answer> {
-    const file = await this.readFile(input.slug);
-    if (file === null) {
-      return refuse(
-        'TEAM_GONE',
-        `the team '${input.slug}' is no longer in the library`,
-      );
-    }
-    let team: Team;
+    let file: WholeTeam | null;
     try {
-      team = parseTeamYaml(file.source);
+      file = await this.store.whole(input.slug);
     } catch {
       return refuse(
         'TEAM_UNREADABLE',
         'the team file cannot be loaded — open it in the team editor first',
       );
     }
+    if (file === null) {
+      return refuse(
+        'TEAM_GONE',
+        `the team '${input.slug}' is no longer in the library`,
+      );
+    }
+    const { team } = file;
     const member = team.members.find(({ id }) => id === input.memberId);
     if (member === undefined) {
       return refuse(
@@ -936,33 +929,6 @@ export class TeamChangeService {
     return refusal === null ? null : refuse(refusal.error, refusal.message);
   }
 
-  private async readCurrent(slug: string): Promise<CurrentTeam | null> {
-    const file = await this.readFile(slug);
-    return file === null ? null : { ...file, team: parseTeamYaml(file.source) };
-  }
-
-  /**
-   * The file's text, hash and mtime, or null when it is gone. The mtime is
-   * taken AFTER the text: a write landing between the two makes the mtime
-   * newer than the text, which refuses the save, where the other order would
-   * apply the edits to a version the agent never read.
-   */
-  private async readFile(
-    slug: string,
-  ): Promise<Omit<CurrentTeam, 'team'> | null> {
-    const path = this.store.locate(slug).path;
-    // Any unreadable file reads as gone here, as it always has: a save
-    // refuses it either way.
-    const current = await readTeamSource(path).catch(() => null);
-    if (current === null) {
-      return null;
-    }
-    const modifiedAt = await stat(path)
-      .then((stats) => stats.mtimeMs)
-      .catch(() => null);
-    return { ...current, modifiedAt };
-  }
-
   /** The selection of the newest Apply sent in this chat, or null. */
   private async latestApply(
     runId: string,
@@ -975,14 +941,6 @@ export class TeamChangeService {
   }
 }
 
-interface CurrentTeam {
-  source: string;
-  hash: string;
-  /** The file's mtime, or null when it could not be read. */
-  modifiedAt: number | null;
-  team: Team;
-}
-
 /**
  * Whether the file is not the version the save was asked against. A builder
  * turn before its first save holds no hash: anything written after the turn
@@ -991,7 +949,7 @@ interface CurrentTeam {
  */
 function changedSinceRead(
   authority: TeamChangeAuthority,
-  current: CurrentTeam,
+  current: WholeTeam,
 ): boolean {
   if (authority.kind === 'apply' || authority.kind === 'lesson') {
     return authority.baseHash !== null && current.hash !== authority.baseHash;

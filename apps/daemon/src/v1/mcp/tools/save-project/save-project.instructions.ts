@@ -8,8 +8,8 @@ import { resourceCardWait } from '../resource-card-tool';
 /** What a model reads about `save_project`. */
 export function saveProjectInstructions(answersAtOnce: boolean): string {
   return (
-    'Create a project, or change one: its name, folder, default agent or team, approval mode, model, CLI profile, group and autopilot. It never writes Geniro’s database directly; the card is the only write. ' +
-    'Use it when the user asks to create a project or to change one of those settings. To change a project, read it first with list_projects (its id and current values) and pass its projectId; leave projectId out to create one. A folder is an absolute path. A configDir is the <set:…> token list_projects or read_teams shows, never a path. ' +
+    'Create a project, or change one: its name, folder, the team or saved agent that works there by default, group and autopilot. It never writes Geniro’s database directly; the card is the only write. ' +
+    'Use it when the user asks to create a project or to change one of those settings. To change a project, read it first with list_projects (its id and current values) and pass its projectId; leave projectId out to create one. A folder is an absolute path. ' +
     resourceCardWait(answersAtOnce, 'Create project or Save changes') +
     'Project instructions are changed with ' +
     HOST_PROJECT_INSTRUCTIONS_TOOL +

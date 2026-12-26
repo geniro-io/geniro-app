@@ -84,7 +84,7 @@ export class TeamChatService implements OnModuleInit {
   }
 
   /**
-   * The library teams and their project overlays whose text names one of the
+   * The library teams and the teams based on them whose text names one of the
    * knowledge `handles`, each with the runs that read it. A file that cannot
    * be read is said only as "some": whoever hears it may not see that team.
    */
@@ -121,8 +121,8 @@ export class TeamChatService implements OnModuleInit {
           if (mentionsHandle(overlay.source ?? '', handle)) {
             sources.push({
               kind: 'overlay',
-              label: `${name} in ${overlay.projectName}`,
-              id: slug,
+              label: overlay.name,
+              id: overlay.slug,
               audience: { projectId: overlay.projectId, teamSlug: slug },
               handle,
             });
@@ -311,7 +311,6 @@ export class TeamChatService implements OnModuleInit {
     forgetUpTo?: Date,
   ): Promise<KnowledgeRenamed[]> {
     await this.store.delete(slug);
-    await this.overlays.deleteForTeam(slug);
     await this.discard(slug);
     await this.analyses.deleteTeamAnalyses(slug);
     await this.memory.settleDeletedTeam(slug, memories, forgetUpTo);

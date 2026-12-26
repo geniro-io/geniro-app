@@ -20,7 +20,7 @@ import {
   composeProjectChatInstructions,
   type ProjectChatTarget,
 } from '../utils/project-chat-instructions';
-import { serializeTeamOverlayYaml } from '../utils/team-overlay-yaml';
+import { changesText } from '../utils/team-overlay';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -144,13 +144,6 @@ export class ProjectChatService
     });
   }
 
-  private async defaultTeamOf(project: ProjectWire): Promise<string | null> {
-    const slug = project.teamSlug;
-    return slug !== null && slug !== '' && (await this.store.has(slug))
-      ? slug
-      : null;
-  }
-
   private async briefFor(projectId: string, cwd: string): Promise<string> {
     const project = await this.projects.get(projectId);
     return composeProjectChatInstructions({
@@ -168,20 +161,35 @@ export class ProjectChatService
   }
 
   private async targetOf(project: ProjectWire): Promise<ProjectChatTarget> {
-    const slug = await this.defaultTeamOf(project);
-    if (slug === null) {
-      return { kind: 'agent', agent: project.agentKind };
+    const slug = project.teamSlug;
+    if (slug !== null && slug !== '' && (await this.store.has(slug))) {
+      const {
+        slug: base,
+        base: team,
+        overlay,
+      } = await this.overlays.effectiveBySlug(slug, project.id);
+      return {
+        kind: 'team',
+        slug: base,
+        team,
+        own:
+          overlay === null
+            ? null
+            : {
+                name: overlay.name ?? base,
+                overlayYaml: changesText(overlay.overlay),
+              },
+      };
     }
-    const { team } = await this.store.get(slug);
-    const stored = await this.overlays.storedOverlay(slug, project.id);
-    return {
-      kind: 'team',
-      slug,
-      team,
-      overlayPath: this.overlays.overlayPathOf(slug, project.id),
-      overlayYaml:
-        stored === null ? null : serializeTeamOverlayYaml(stored.overlay),
-    };
+    if (project.agentId !== null) {
+      const agent = await this.store.agents
+        .get(project.agentId)
+        .catch(() => null);
+      if (agent !== null) {
+        return { kind: 'saved-agent', id: agent.id, name: agent.agent.name };
+      }
+    }
+    return { kind: 'nobody' };
   }
 
   private async discardIfProjectGone(projectId: string): Promise<void> {

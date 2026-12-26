@@ -1,12 +1,10 @@
 import { z } from 'zod';
 
-import { ChatApprovalModeSchema } from '../../../agents/chat.types';
 import {
   PROJECT_MAX_CONCURRENT_CEILING,
   PROJECT_NAME_MAX,
   type SaveProjectArgs,
 } from '../../../projects/projects.types';
-import { AgentKindSchema } from '../../../runs/runs.types';
 import { AutopilotIntakeStatusSchema } from '../../../tasks/tasks.types';
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
@@ -38,44 +36,19 @@ export const SaveProjectArgsSchema = z
       .describe(
         'The sidebar group the project sits in, by id (list_projects with include groups).',
       ),
-    agentKind: AgentKindSchema.optional().describe(
-      'The default agent for the project’s cards: a CLI name, as board_vocabulary lists it.',
-    ),
     teamSlug: z
       .string()
       .min(1)
       .optional()
       .describe(
-        'The default team for the project’s cards, by its library slug. Set one or an agent, not both.',
+        'The team that works here by default, by its library slug. Set one or agentId, not both.',
       ),
-    approval: ChatApprovalModeSchema.optional().describe(
-      'The approval mode of the project’s runs: ask, acceptEdits, plan or auto (auto runs without asking).',
-    ),
-    model: z
-      .string()
-      .min(1)
-      .optional()
-      .describe('The model of the default agent.'),
-    effort: z
-      .string()
-      .min(1)
-      .optional()
-      .describe('The effort of the default agent.'),
-    contextWindow: z
-      .string()
-      .min(1)
-      .optional()
-      .describe('The context window of the default agent.'),
-    modelParameters: z
-      .record(z.string(), z.string())
-      .optional()
-      .describe('Model parameters as name → value.'),
-    configDir: z
+    agentId: z
       .string()
       .min(1)
       .optional()
       .describe(
-        'The CLI profile, as the <set:…> token list_projects or read_teams shows it. Never a path.',
+        'The saved agent that works here by default, by its handle (list_agents). What it runs on is the agent’s own.',
       ),
     createWorktree: z
       .boolean()

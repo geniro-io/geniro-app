@@ -111,6 +111,7 @@ export const createTaskSchema = z.object({
   approval: ChatApprovalModeSchema.optional(),
   configDir: z.string().min(1).optional(),
   teamSlug: z.string().min(1).optional(),
+  agentId: z.string().min(1).optional(),
   createWorktree: z.boolean().optional(),
   source: TaskSourceSchema.optional(),
   sourceRef: z.string().min(1).max(TASK_SOURCE_REF_MAX).optional(),
@@ -168,6 +169,7 @@ export const updateTaskSchema = z
     approval: ChatApprovalModeSchema.nullable().optional(),
     configDir: z.string().min(1).nullable().optional(),
     teamSlug: z.string().min(1).nullable().optional(),
+    agentId: z.string().min(1).nullable().optional(),
     createWorktree: z.boolean().nullable().optional(),
   })
   .refine(

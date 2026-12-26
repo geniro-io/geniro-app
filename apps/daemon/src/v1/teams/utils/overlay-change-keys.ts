@@ -1,11 +1,11 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-import { TeamOverlaySchema } from '../teams.types';
+import { TeamChangesSchema } from '../teams.types';
 
 /**
  * The keys an overlay item's `change` writes that a project's overlay does
- * not have, read off `TeamOverlaySchema` itself: a member id or a CLI is
+ * not have, read off `TeamChangesSchema` itself: a member id or a CLI is
  * held to what its record takes, and a dotted key (`members.reviewer.pool`)
  * reads as the path it spells. Empty for a change that is no YAML mapping, as
  * words are, and for one every key of which the overlay takes.
@@ -23,7 +23,7 @@ export function unknownOverlayKeys(change: string): string[] {
 /** The same for an overlay document already read, as `save_team_change` takes one. */
 export function unknownOverlayKeysOf(overlay: unknown): string[] {
   return isMapping(overlay)
-    ? unknownIn(TeamOverlaySchema, expanded(overlay), [])
+    ? unknownIn(TeamChangesSchema, expanded(overlay), [])
     : [];
 }
 
@@ -36,7 +36,7 @@ export function overlayKeysInWords(): string {
   const plain: string[] = [];
   const keyed: string[] = [];
   for (const [key, schema] of Object.entries(
-    TeamOverlaySchema.shape as Record<string, z.ZodType>,
+    TeamChangesSchema.shape as Record<string, z.ZodType>,
   )) {
     const inner = unwrapped(schema);
     const entry =

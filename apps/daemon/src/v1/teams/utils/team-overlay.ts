@@ -1,18 +1,20 @@
 import { BadRequestException } from '@packages/common';
 import { createTwoFilesPatch } from 'diff';
 
+import { serializeYaml } from '../../../utils/yaml-merge';
 import {
   INSTRUCTION_BLOCK_EVERYONE,
   type InstructionBlock,
   type Team,
   type TeamAgentPoolMember,
+  type TeamChanges,
   type TeamMember,
   type TeamOverlay,
   type TeamOverlayAgentDefaults,
   type TeamOverlayMember,
   TeamSchema,
 } from '../teams.types';
-import { serializeTeamOverlayYaml } from './team-overlay-yaml';
+import { compactTeamChanges } from './team-definition';
 import { validateTeam } from './team-validate';
 
 /** The member fields a project's Model-group override may set, `agent` aside. */
@@ -222,7 +224,7 @@ export function overlayOrphans(team: Team, overlay: TeamOverlay): string[] {
 }
 
 /**
- * The team one project runs: the shared `team` with `overlay` applied.
+ * The team a based one runs: the base `team` with `overlay` applied.
  *
  * TWIN PARSER: `effectiveMemberOf` in
  * `apps/ui/src/renderer/teams/team-overlay-doc.ts` (the member part).
@@ -258,68 +260,30 @@ export function applyTeamOverlay(
   const parsed = TeamSchema.safeParse(candidate);
   if (!parsed.success) {
     return invalid(
-      `This project's overlay makes the team invalid: ${parsed.error.issues
+      `What this team changes makes it invalid: ${parsed.error.issues
         .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
         .join('; ')}`,
     );
   }
   const [first] = validateTeam(parsed.data).errors;
   if (first !== undefined) {
-    return invalid(
-      `This project's overlay makes the team invalid: ${first.message}`,
-    );
+    return invalid(`What this team changes makes it invalid: ${first.message}`);
   }
   return { team: parsed.data, orphans };
 }
 
-/** How much one overlay changes, for the scope list and the project page. */
-export function overlayCounts(overlay: TeamOverlay): {
-  overrides: number;
-  blocks: number;
-  notes: number;
-} {
-  let overrides = 0;
-  let notes = 0;
-  for (const values of Object.values(overlay.allMembers ?? {})) {
-    overrides += Object.keys(values ?? {}).length;
-  }
-  for (const member of Object.values(overlay.members ?? {})) {
-    overrides += Object.keys(member.settings ?? {}).length;
-    if (member.pool !== undefined) {
-      overrides += 1;
-    }
-    if (member.mcpDisabled !== undefined) {
-      overrides += 1;
-    }
-    if (member.mcpAllowed !== undefined) {
-      overrides += 1;
-    }
-    if (member.mcpRegistryDisabled !== undefined) {
-      overrides += 1;
-    }
-    if (member.extraInstructions?.trim()) {
-      notes += 1;
-    }
-  }
-  return {
-    overrides,
-    blocks: overlay.instructionBlocks?.length ?? 0,
-    notes,
-  };
-}
-
-/** A unified diff of two overlays as their files would hold them; empty when they read alike. */
+/** A unified diff of what a based team changes, as its file would hold it; empty when the two read alike. */
 export function overlayDiffText(
-  projectId: string,
-  before: TeamOverlay,
-  after: TeamOverlay,
+  slug: string,
+  before: TeamChanges,
+  after: TeamChanges,
 ): string {
-  const from = serializeTeamOverlayYaml(before);
-  const to = serializeTeamOverlayYaml(after);
+  const from = changesText(before);
+  const to = changesText(after);
   if (from === to) {
     return '';
   }
-  const file = `${projectId}.overlay.yaml`;
+  const file = `${slug}.team.yaml`;
   return createTwoFilesPatch(
     `a/${file}`,
     `b/${file}`,
@@ -327,8 +291,10 @@ export function overlayDiffText(
     to,
     undefined,
     undefined,
-    {
-      context: 3,
-    },
+    { context: 3 },
   );
+}
+
+export function changesText(changes: TeamChanges): string {
+  return serializeYaml({ ...compactTeamChanges(changes) });
 }

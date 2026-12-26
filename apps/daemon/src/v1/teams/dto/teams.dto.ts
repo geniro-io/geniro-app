@@ -22,10 +22,8 @@ import {
   InstructionSizesWireSchema,
   MemberHealthSchema,
   NodeStateWireSchema,
-  ProjectTeamOverlaysSchema,
   ResetWakesCancelledSchema,
   RunTeamSnapshotWireSchema,
-  SaveTeamOverlaySchema,
   SetPoolMemberRequestSchema,
   SetPoolMemberResultSchema,
   SetRunMemberAutoCompactRequestSchema,
@@ -38,11 +36,9 @@ import {
   TeamAvatarDataSchema,
   TeamAvatarIdSchema,
   TeamAvatarUploadSchema,
+  TeamChangesSchema,
   TeamChatsDiscardedSchema,
   TeamHealthSchema,
-  TeamOverlaySchema,
-  TeamOverlayScopesSchema,
-  TeamOverlayWireSchema,
   TeamSchema,
   TeamSummarySchema,
   TeamWireSchema,
@@ -94,7 +90,7 @@ export const measureInstructionSizesSchema = z.object({
     .min(1)
     .optional()
     .describe('With `overlay`: measure the team as this project runs it'),
-  overlay: TeamOverlaySchema.optional().describe(
+  overlay: TeamChangesSchema.optional().describe(
     "The project's overlay as the editor holds it, applied to `team` before measuring",
   ),
 });
@@ -336,26 +332,4 @@ export class AnalysisRunsQueryDto extends createZodDto(
 /** How many runs that period holds — see {@link AnalysisRunsCountSchema}. */
 export class AnalysisRunsCountDto extends createZodDto(
   AnalysisRunsCountSchema,
-) {}
-
-export class TeamOverlayDto extends createZodDto(TeamOverlayWireSchema) {}
-export class TeamOverlayScopesDto extends createZodDto(
-  TeamOverlayScopesSchema,
-) {}
-export class ProjectTeamOverlaysDto extends createZodDto(
-  ProjectTeamOverlaysSchema,
-) {}
-export class SaveTeamOverlayDto extends createZodDto(SaveTeamOverlaySchema) {}
-export const deleteTeamOverlayQuerySchema = z.object({
-  baseHash: z
-    .string()
-    .min(1)
-    .max(64)
-    .optional()
-    .describe(
-      'The hash the overlay was read at; a newer file refuses TEAM_OVERLAY_CHANGED',
-    ),
-});
-export class DeleteTeamOverlayQueryDto extends createZodDto(
-  deleteTeamOverlayQuerySchema,
 ) {}

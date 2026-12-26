@@ -34,6 +34,10 @@ export class CommandCenterThreadStart extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
 
+  /** The saved agent that runs it. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
+
   /** The manager's note on the thread, kept on its roster once it starts. */
   @Property({ type: 'text', nullable: true })
   note: string | null = null;

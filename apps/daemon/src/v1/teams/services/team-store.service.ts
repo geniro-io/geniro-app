@@ -3,6 +3,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
@@ -59,7 +60,7 @@ import {
   TeamYamlSchema,
   type UnreadableTeam,
 } from '../teams.types';
-import { moveTeamToBackups } from '../utils/team-backup';
+import { backUpTeam, moveTeamToBackups } from '../utils/team-backup';
 import {
   parseTeamDefinition,
   serializeBasedTeam,
@@ -135,6 +136,15 @@ export interface TeamFiles {
 /** A team as it runs, with the file text a backup or a diff keeps of it: every member whole. */
 export interface WholeTeam {
   team: Team;
+  source: string;
+  hash: string;
+  /** When the newest of the files it is made of was written; null when one could not be asked. */
+  modifiedAt: number | null;
+}
+
+/** The own file of a team based on another. */
+export interface BasedTeamFile {
+  definition: BasedTeamDefinition;
   source: string;
   hash: string;
 }
@@ -530,8 +540,46 @@ export class TeamStoreService {
     if (!(await this.exists(this.fileFor(slug)))) {
       return null;
     }
-    const { team, hash } = await this.get(slug);
-    return { team, hash, source: serializeTeamYaml(team) };
+    const files = await this.files();
+    const { team, hash } = this.wireOf(files, slug);
+    // After the text: a write landing in between reads as newer than it.
+    const written = await Promise.all(
+      this.pathsOf(files, slug).map((path) =>
+        stat(path)
+          .then(({ mtimeMs }) => mtimeMs)
+          .catch(() => null),
+      ),
+    );
+    return {
+      team,
+      hash,
+      source: serializeTeamYaml(team),
+      modifiedAt: written.includes(null)
+        ? null
+        : Math.max(...(written as number[])),
+    };
+  }
+
+  /** Every file `slug` is made of: its own, the one it is based on and its agents'. */
+  private pathsOf(files: TeamFiles, slug: string): string[] {
+    const document = files.teams.get(slug)?.document;
+    const own = this.fileFor(slug);
+    if (document === undefined || document.kind === 'inline') {
+      return [own];
+    }
+    const { definition } = document;
+    return 'basedOn' in definition
+      ? [
+          own,
+          ...this.pathsOf(files, definition.basedOn),
+          ...(definition.changes.add ?? []).map(({ uses }) =>
+            this.agents.pathOf(uses),
+          ),
+        ]
+      : [
+          own,
+          ...definition.members.map(({ uses }) => this.agents.pathOf(uses)),
+        ];
   }
 
   /** What the name `slug` means in `projectId`; `preferred` is the project's own team. */
@@ -743,10 +791,119 @@ export class TeamStoreService {
     });
   }
 
-  /** What `slug` would run with `changes` in place of its own; throws as a save would. */
-  previewChanges(files: TeamFiles, slug: string, changes: TeamChanges): Team {
-    const held = this.basedOf(files, slug);
-    return this.checkBased(files, slug, { ...held.definition, changes });
+  /** The file of a team based on another as it stands, or null when `slug` is not one. */
+  changesOf(files: TeamFiles, slug: string): BasedTeamFile | null {
+    const held = files.teams.get(slug);
+    return held?.document.kind !== 'based'
+      ? null
+      : {
+          definition: held.document.definition,
+          source: held.source,
+          hash: teamFileHash(held.source),
+        };
+  }
+
+  /**
+   * What a team based on `base` runs with `changes`, where `base` may be a
+   * version of that team nothing has saved yet; throws as a save would.
+   */
+  previewChanges(
+    files: TeamFiles,
+    child: { slug: string; name: string; projectId: string | null },
+    base: { slug: string; team: Team },
+    changes: TeamChanges,
+  ): Team {
+    this.checkUses(files, child.projectId, [
+      ...new Set((changes.add ?? []).map((ref) => ref.uses)),
+    ]);
+    return resolveBasedTeam(
+      child,
+      { team: base.team, uses: this.ownTeamOf(files, base.slug).uses },
+      changes,
+      this.agentReader(files),
+    ).team;
+  }
+
+  /**
+   * Replace what a based team keeps of its own, against the version of its own
+   * file the caller read (`TEAM_OVERLAY_CHANGED`), after a copy of that file.
+   */
+  async replaceChanges(
+    slug: string,
+    changes: TeamChanges,
+    fileHash: string,
+  ): Promise<{ hash: string; backup: string; before: string }> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const held = this.changesOf(files, slug);
+      if (held === null || held.hash !== fileHash) {
+        throw new ConflictException(
+          'TEAM_OVERLAY_CHANGED',
+          `What '${slug}' keeps of its own changed since this copy was read — read it again before saving`,
+        );
+      }
+      const backup = await backUpTeam(this.dir, slug, held.source);
+      await this.landBased(
+        files,
+        slug,
+        { ...held.definition, changes },
+        held.source,
+      );
+      const written = await this.readSource(this.fileFor(slug), slug);
+      return { hash: teamFileHash(written), backup, before: held.source };
+    });
+  }
+
+  /** Undo a write this process just made, while the file still holds it; answers whether it did. */
+  async putBack(
+    slug: string,
+    source: string | null,
+    onlyIfHash: string,
+  ): Promise<boolean> {
+    return libraryLock.run(async () => {
+      const path = this.fileFor(slug);
+      const now = await readFile(path, 'utf8').catch(() => null);
+      if (now === null || teamFileHash(now) !== onlyIfHash) {
+        return false;
+      }
+      if (source === null) {
+        await rm(path, { force: true });
+      } else {
+        await atomicWrite(path, source);
+      }
+      await this.announce(slug);
+      return true;
+    });
+  }
+
+  /** The teams and agents of a deleted project, moved to the backups. */
+  async retireProject(
+    projectId: string,
+  ): Promise<{ teams: string[]; agents: string[] }> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const teams = this.entriesOf(files).flatMap((entry) =>
+        entry.projectId === projectId ? [entry.id] : [],
+      );
+      for (const slug of teams) {
+        await moveTeamToBackups(this.dir, slug, this.fileFor(slug));
+        await this.announce(slug);
+      }
+      return { teams, agents: await this.agents.retireProject(projectId) };
+    });
+  }
+
+  /** Every project a team or an agent lives in. */
+  async projectsNamed(): Promise<string[]> {
+    const files = await this.files();
+    return [
+      ...new Set(
+        [
+          ...this.entriesOf(files),
+          ...this.agents.entriesOf(files.agents),
+        ].flatMap(({ projectId }) => projectId ?? []),
+      ),
+    ].sort();
   }
 
   /** Rename a team, or move it to one project or to every project. */
@@ -903,7 +1060,7 @@ export class TeamStoreService {
         `Team '${slug}' was deleted since this copy was read`,
       );
     }
-    let hash: string | null = null;
+    let hash: string | null;
     try {
       hash = this.wireOf(files, slug).hash;
     } catch {

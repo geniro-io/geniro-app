@@ -13,6 +13,11 @@ import {
   resolveRunTarget,
   RUN_TARGET_PROBLEM_REASON,
 } from '../../tasks/utils/run-target';
+import {
+  namedWorker,
+  projectLevel,
+  settleWorker,
+} from '../../tasks/utils/worker';
 import { ScheduleDao } from '../dao/schedule.dao';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
 import type {
@@ -59,6 +64,7 @@ function targetOfInput(input: CreateScheduleInput['target']): ScheduleTarget {
   return {
     agentKind: input?.agentKind ?? null,
     teamSlug: input?.teamSlug ?? null,
+    agentId: input?.agentId ?? null,
     model: input?.model ?? null,
     effort: input?.effort ?? null,
     contextWindow: input?.contextWindow ?? null,
@@ -72,6 +78,7 @@ export function targetOf(row: Schedule): ScheduleTarget {
   return {
     agentKind: row.agentKind,
     teamSlug: row.teamSlug,
+    agentId: row.agentId,
     model: row.model,
     effort: row.effort,
     contextWindow: row.contextWindow,
@@ -462,7 +469,7 @@ export class SchedulesService implements OnModuleInit {
           ...target,
           modelParameters: JSON.stringify(target.modelParameters),
         },
-        project,
+        projectLevel(project),
       ],
       'schedule',
     );
@@ -484,6 +491,7 @@ export class SchedulesService implements OnModuleInit {
   private applyTarget(row: Schedule, target: ScheduleTarget): void {
     row.agentKind = target.agentKind;
     row.teamSlug = target.teamSlug;
+    row.agentId = target.agentId;
     row.model = target.model;
     row.effort = target.effort;
     row.contextWindow = target.contextWindow;
@@ -493,6 +501,11 @@ export class SchedulesService implements OnModuleInit {
         : JSON.stringify(target.modelParameters);
     row.approval = target.approval;
     row.configDir = target.configDir;
+    const named = namedWorker(target);
+    if (named === 'teamSlug' || named === 'agentId') {
+      settleWorker(row, named);
+      row.contextWindow = null;
+    }
   }
 
   private applyRepeat(row: Schedule, repeat: ScheduleRepeat): void {

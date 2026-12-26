@@ -68,14 +68,14 @@ export const ScheduleRepeatSchema = z
 export type ScheduleRepeat = z.infer<typeof ScheduleRepeatSchema>;
 
 /**
- * Who runs a schedule. Neither an agent nor a team named means the project's
- * default, read at each fire. The trim fields fall back to the project's the
- * way a card's do (`resolveRunTarget`).
+ * Who runs a schedule. Nobody named means the project's default, read at
+ * each fire. The settings after them are a bare CLI's alone.
  */
 export const ScheduleTargetSchema = z
   .object({
     agentKind: AgentKindSchema.nullable(),
     teamSlug: z.string().min(1).nullable(),
+    agentId: z.string().min(1).nullable().describe('A saved agent'),
     model: z.string().min(1).nullable(),
     effort: z.string().min(1).nullable(),
     contextWindow: z.string().min(1).nullable(),

@@ -37,9 +37,16 @@ import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
 import { Run } from '../../runs/entity/run.entity';
-import { isTerminalRunStatus, type TaskRunPlace } from '../../runs/runs.types';
+import {
+  type AgentKind,
+  isTerminalRunStatus,
+  type TaskRunPlace,
+} from '../../runs/runs.types';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
+import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import { triggerMemberId } from '../../teams/utils/team-roster';
+import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -78,6 +85,7 @@ import {
   taskRunFolder,
   taskWorktreesRoot,
 } from '../utils/task-worktree';
+import { projectLevel } from '../utils/worker';
 import { LabelInstructionsService } from './label-instructions.service';
 import {
   TaskWorkplaceService,
@@ -167,6 +175,7 @@ export class TaskRunsService implements OnModuleInit {
     private readonly itemDao: ItemDao,
     private readonly bus: AgentEventBus,
     private readonly workplaces: TaskWorkplaceService,
+    private readonly libraries: TeamOverlayService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() worktreesRoot?: string,
   ) {
@@ -298,7 +307,10 @@ export class TaskRunsService implements OnModuleInit {
     }
     // Most specific first: this press, then the card, then the project. The
     // first rung naming a target decides whether an agent or a team runs.
-    const target = resolveRunTarget([input, task, project], input.startedBy);
+    const target = resolveRunTarget(
+      [input, task, projectLevel(project)],
+      input.startedBy,
+    );
     if (isRunTargetProblem(target)) {
       throw new BadRequestException(
         RUN_TARGET_PROBLEM_CODE[target.reason],
@@ -413,12 +425,25 @@ export class TaskRunsService implements OnModuleInit {
     // worked in, whichever engine made it. `resumableRun` only ever hands back
     // a run of the engine AND the target this press resolved to, so a chat is
     // never sent into a team run, nor the reverse.
-    const resumed =
-      target.kind === 'agent'
-        ? await this.resume(task, placed, target, labelInstructions, em)
-        : await this.resumeTeam(task, placed, target, labelInstructions, em);
-    if (resumed !== null) {
-      return resumed;
+    const held = await this.resumableRun(task, target, em);
+    if (
+      held !== null &&
+      (held.teamId === null ||
+        input.startedBy !== 'autopilot' ||
+        (await this.teamIsReadable(held, em)))
+    ) {
+      // A CLI's chat that called agents since is a team run now, and is
+      // continued as one.
+      return target.kind === 'agent' && held.teamId === null
+        ? await this.resume(task, placed, target, held, labelInstructions, em)
+        : await this.resumeTeam(
+            task,
+            placed,
+            target,
+            held,
+            labelInstructions,
+            em,
+          );
     }
 
     // Where the run is FILED in the sidebar: the project's group, else the
@@ -473,7 +498,10 @@ export class TaskRunsService implements OnModuleInit {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
     const cwd = this.projectRunFolder(project, input.schedule);
-    const target = resolveRunTarget([input.target, project], input.startedBy);
+    const target = resolveRunTarget(
+      [input.target, projectLevel(project)],
+      input.startedBy,
+    );
     if (isRunTargetProblem(target)) {
       throw new BadRequestException(
         RUN_TARGET_PROBLEM_CODE[target.reason],
@@ -563,9 +591,14 @@ export class TaskRunsService implements OnModuleInit {
     ) {
       return project.groupId;
     }
+    const team =
+      target.kind === 'team'
+        ? await this.libraries.teamHere(target.teamSlug, project.id)
+        : null;
     return this.groups.resolveAutoGroupId({
       cwd: folder,
-      teamId: target.kind === 'team' ? target.teamSlug : null,
+      teamId: team?.base ?? null,
+      teamChild: team?.slug ?? null,
     });
   }
 
@@ -591,6 +624,16 @@ export class TaskRunsService implements OnModuleInit {
         prompt: spec.prompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
+      });
+    }
+    if (target.kind === 'saved-agent') {
+      return this.executor.startAgentRun(target.agentId, {
+        ...common,
+        prompt: spec.prompt,
+        taskInstructions: spec.taskInstructions('team'),
+        membersInAuto: 'taskId' in spec.owner,
+        startedUnattended:
+          spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
       });
     }
     return this.chats.createChat({
@@ -650,13 +693,10 @@ export class TaskRunsService implements OnModuleInit {
     task: Task,
     input: PlacedTaskRun,
     target: ResolvedAgentTarget,
+    run: Run,
     labelInstructions: string | null,
     em: EntityManager,
-  ): Promise<TaskWire | null> {
-    const run = await this.resumableRun(task, target, em);
-    if (run === null) {
-      return null;
-    }
+  ): Promise<TaskWire> {
     try {
       // Read before the move back into the worktree, whose transcript row
       // would otherwise stand after the interruption as the run's last word.
@@ -755,17 +795,11 @@ export class TaskRunsService implements OnModuleInit {
   private async resumeTeam(
     task: Task,
     input: PlacedTaskRun,
-    target: ResolvedTeamTarget,
+    target: ResolvedRunTarget,
+    run: Run,
     labelInstructions: string | null,
     em: EntityManager,
-  ): Promise<TaskWire | null> {
-    const run = await this.resumableRun(task, target, em);
-    if (
-      run === null ||
-      (input.startedBy === 'autopilot' && !(await this.teamIsReadable(run, em)))
-    ) {
-      return null;
-    }
+  ): Promise<TaskWire> {
     try {
       // Before the send, on `resume`'s reasoning: the worktree and branch this
       // press prepared are written onto the card, and the settle path reads
@@ -780,7 +814,9 @@ export class TaskRunsService implements OnModuleInit {
           em,
         );
       }
-      await this.executor.putMembersInAuto(run.id);
+      if (target.kind !== 'agent' || input.startedBy === 'autopilot') {
+        await this.executor.putMembersInAuto(run.id);
+      }
       await this.tell(run, message, input);
       return wire;
     } catch (error) {
@@ -942,11 +978,39 @@ export class TaskRunsService implements OnModuleInit {
       !run ||
       run.archivedAt !== null ||
       !isTerminalRunStatus(run.status) ||
-      !isRunOf(run, target)
+      !(await this.isRunOf(run, target, task.projectId))
     ) {
       return null;
     }
     return run;
+  }
+
+  /**
+   * Whether `run` was made for what `target` means in this project: the same
+   * team (the one based on it that worked, when the run recorded one), the
+   * same saved agent, or a chat on the same CLI.
+   */
+  private async isRunOf(
+    run: Run,
+    target: ResolvedRunTarget,
+    projectId: string,
+  ): Promise<boolean> {
+    switch (target.kind) {
+      case 'team': {
+        const here = await this.libraries.teamHere(target.teamSlug, projectId);
+        return run.teamChild === null
+          ? run.teamId === here.base
+          : run.teamChild === here.slug;
+      }
+      case 'saved-agent':
+        return (
+          run.agentId !== null &&
+          run.agentId ===
+            (await this.libraries.agentHere(target.agentId, projectId))
+        );
+      case 'agent':
+        return chatCliOf(run) === target.agentKind;
+    }
   }
 
   /**
@@ -1275,14 +1339,14 @@ export class TaskRunsService implements OnModuleInit {
   }
 }
 
-/**
- * Whether `run` was made for `target`: a team run of the same team,
- * or a chat on the same CLI.
- */
-function isRunOf(run: Run, target: ResolvedRunTarget): boolean {
-  return target.kind === 'team'
-    ? run.teamId === target.teamSlug
-    : run.teamId === null && run.agentKind === target.agentKind;
+/** The CLI a chat runs on, one that called agents since included; null for a run of a team or a saved agent. */
+function chatCliOf(run: Run): AgentKind | null {
+  if (run.teamId === null) {
+    return run.agentKind;
+  }
+  const team = isChatTeamRun(run) ? readTeamSnapshot(run.teamSnapshot) : null;
+  const lead = team === null ? null : triggerMemberId(team);
+  return team?.members.find((member) => member.id === lead)?.agent ?? null;
 }
 
 /** The card's option, or the worktree it kept, moved between the caller's read and this start. */

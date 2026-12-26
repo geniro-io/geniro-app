@@ -87,11 +87,6 @@ export class ResourceCardService implements OnModuleInit {
     if (this.projectCards === undefined) {
       return;
     }
-    this.projectCards.useProfiles({
-      profileName: (configDir) => this.profileName(configDir),
-      profileDirs: () =>
-        this.configProfiles().map((profile) => profile.configDir),
-    });
     for (const adapter of this.projectCards.adapters()) {
       this.register(adapter);
     }

@@ -28,6 +28,7 @@ import { useTouchDevice } from '../components/use-touch-device';
 import type { DaemonApis } from '../daemon-api';
 import {
   type CliLoginController,
+  isLoginOver,
   loginBesideAccount,
   loginUnderWay,
 } from '../use-cli-login';
@@ -42,6 +43,15 @@ import {
   WRITER_CHOICES,
   writerNote,
 } from './suggested-replies-words';
+
+const blankChoice = (
+  agent: CliKind,
+): NonNullable<SuggestedRepliesSettings['chosen']> => ({
+  agent,
+  model: null,
+  modelName: null,
+  configDir: null,
+});
 
 /** What a screen draws one of the two rows with. */
 export interface SuggestedRepliesRowProps {
@@ -116,11 +126,20 @@ export function SuggestedRepliesRows({
         cliDetections === null ||
         cliDetections.some(({ kind, found }) => kind === agent && found),
     );
+  // The one chosen stays on offer when its CLI is gone, so it can be changed.
+  const offered =
+    chosen === null || installed.includes(chosen.agent)
+      ? installed
+      : [chosen.agent, ...installed];
+  // The agents may be listed after the writer was picked: the picker then stands
+  // on the first of them, and nothing of it is saved until the user picks.
+  const picked =
+    chosen ?? (offered[0] === undefined ? null : blankChoice(offered[0]));
   const { models } = useAgentModels(
     agentsApi,
-    chosen?.agent ?? null,
-    chosen?.configDir ?? null,
-    chosen?.model ?? null,
+    picked?.agent ?? null,
+    picked?.configDir ?? null,
+    picked?.model ?? null,
   );
   const listedName = (model: string | null): string | null => {
     const name = model === null ? null : modelDisplayName(models, model);
@@ -138,25 +157,12 @@ export function SuggestedRepliesRows({
         )
       : [],
   );
-  // The one chosen stays on offer when its CLI is gone, so it can be changed.
-  const offered =
-    chosen === null || installed.includes(chosen.agent)
-      ? installed
-      : [chosen.agent, ...installed];
 
   const pickWriter = (next: SuggestedReplyWriter): void => {
-    const first = offered[0];
     onSave({
       writer: next,
-      ...(next === 'chosen' && chosen === null && first !== undefined
-        ? {
-            chosen: {
-              agent: first,
-              model: null,
-              modelName: null,
-              configDir: null,
-            },
-          }
+      ...(next === 'chosen' && chosen === null && picked !== null
+        ? { chosen: picked }
         : {}),
     });
   };
@@ -184,6 +190,12 @@ export function SuggestedRepliesRows({
     target.server === null &&
     target.configDir === chosen.configDir;
   const session = loginBesideAccount(login.login);
+  // The running sign-in and its Cancel hang off these choices.
+  const signingIn =
+    signsIn &&
+    ((login.starting !== null && mine(login.starting)) ||
+      (session !== null && mine(session) && !isLoginOver(session.session)));
+  const held = locked || signingIn;
   const switchId = `${idPrefix}-suggested-replies`;
 
   return (
@@ -198,7 +210,7 @@ export function SuggestedRepliesRows({
         <Switch
           id={switchId}
           checked={enabled}
-          disabled={locked}
+          disabled={held}
           onCheckedChange={(next) => onSave({ enabled: next })}
         />
       </Row>
@@ -218,24 +230,24 @@ export function SuggestedRepliesRows({
             placeholder="Choose a model…"
             groups={[{ items: WRITER_CHOICES }]}
             value={writer}
-            disabled={locked || !enabled}
+            disabled={held || !enabled}
             onValueChange={(next) => pickWriter(next as SuggestedReplyWriter)}
           />
-          {writer !== 'chosen' || chosen === null ? null : (
+          {writer !== 'chosen' || picked === null ? null : (
             <div
-              inert={locked || !enabled}
+              inert={held || !enabled}
               className={cn(
                 'max-w-full',
-                (locked || !enabled) && !dimmedByRow && 'opacity-45',
+                (held || !enabled) && !dimmedByRow && 'opacity-45',
               )}>
               <MemoryTriageSettings
                 modelOnly
                 modelName={chosenName}
                 agents={offered}
                 value={{
-                  ...blankTriageChoice(chosen.agent),
-                  model: chosen.model,
-                  configDir: chosen.configDir,
+                  ...blankTriageChoice(picked.agent),
+                  model: picked.model,
+                  configDir: picked.configDir,
                 }}
                 onChange={({ agent, model, configDir }) =>
                   onSave({
@@ -244,7 +256,7 @@ export function SuggestedRepliesRows({
                       model,
                       modelName:
                         listedName(model) ??
-                        (model === chosen.model ? chosen.modelName : null),
+                        (model === picked.model ? picked.modelName : null),
                       configDir,
                     },
                   })

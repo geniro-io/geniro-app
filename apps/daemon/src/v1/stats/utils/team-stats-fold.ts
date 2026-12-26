@@ -194,7 +194,7 @@ export function foldTeamStats(
     const day = dayOf(row.occurredAt);
     if (withoutTurn) {
       if (costUsd > 0) {
-        addPolledSpend(day.spend, costUsd, 0);
+        addPolledSpend(day.spend, costUsd, 0, row.estimatedCostUsd);
       }
     } else {
       addUsage(day.spend, row);
@@ -206,7 +206,7 @@ export function foldTeamStats(
     member.measuredMs += measuredOf.get(row) ?? 0;
     if (withoutTurn) {
       if (costUsd > 0) {
-        addPolledSpend(member.spend, costUsd, 0);
+        addPolledSpend(member.spend, costUsd, 0, row.estimatedCostUsd);
       }
     } else {
       addUsage(member.spend, row);

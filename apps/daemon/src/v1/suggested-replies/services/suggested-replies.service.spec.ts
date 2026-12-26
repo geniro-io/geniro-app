@@ -24,6 +24,7 @@ import type {
   AgentPlainAnswer,
   AgentPlainAskInput,
 } from '../../agents/adapters/adapter.types';
+import { readCodexExecAnswer } from '../../agents/adapters/codex/utils/codex-exec.utils';
 import type { RunAwaiting, SideSpend } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
@@ -44,6 +45,8 @@ import { Run } from '../../runs/entity/run.entity';
 import { AgentKind, type ItemKind } from '../../runs/runs.types';
 import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import { UsageEvent } from '../../stats/entity/usage-event.entity';
+import { UsageEventBus } from '../../stats/services/usage-events.bus';
+import { UsageRecorderService } from '../../stats/services/usage-recorder.service';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
@@ -412,6 +415,7 @@ describe('suggested replies (in-memory sqlite)', () => {
       used: 1,
       sentAsIs: 1,
       costUsd: 0.0012,
+      estimatedCostUsd: null,
       resting: false,
       unusedBeforeRest: UNUSED_BEFORE_REST,
     });
@@ -427,6 +431,46 @@ describe('suggested replies (in-memory sqlite)', () => {
         none: 0,
       }),
     ]);
+  });
+
+  it('states the part of the cost Geniro priced from the catalog', async () => {
+    models = [{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }];
+    config.set({
+      ...HAIKU,
+      chosen: { agent: AgentKind.Codex, model: 'gpt-6-luna', configDir: null },
+    });
+    reply = async () =>
+      readCodexExecAnswer(
+        [
+          '{"type":"item.completed","item":{"type":"agent_message","text":"write the tests | 62"}}',
+          '{"type":"turn.completed","usage":{"input_tokens":1000,"output_tokens":100}}',
+        ].join('\n'),
+        'gpt-6-luna',
+        {
+          input: 1,
+          output: 6,
+          cacheRead: null,
+          cacheWrite: null,
+          tiers: [],
+          contextTokens: null,
+        },
+        () => 'refused',
+      );
+    new UsageRecorderService(
+      orm.em.fork(),
+      bus,
+      runs,
+      nodes,
+      new UsageEventDao(orm.em.fork()),
+      new UsageEventBus(),
+    ).onModuleInit();
+    await replies.suggest('run-1');
+    await vi.waitFor(async () =>
+      expect(await replies.figures()).toMatchObject({
+        costUsd: 0.0016,
+        estimatedCostUsd: 0.0016,
+      }),
+    );
   });
 
   it('asks once about an answer that suggests nothing, and never keeps its words', async () => {

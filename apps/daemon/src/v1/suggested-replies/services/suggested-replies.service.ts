@@ -160,20 +160,20 @@ export class SuggestedRepliesService implements OnModuleInit {
       now.getDate() - (SUGGESTED_REPLY_FIGURES_DAYS - 1),
     );
     const sums = await this.days.sumsSince(localDateKey(from));
-    const costs = (
-      await this.usage.ofPurposesSince(
-        ['suggested_reply'],
-        from,
-        this.em.fork(),
-      )
-    ).flatMap(({ costUsd }) => costUsd ?? []);
+    const spends = await this.usage.ofPurposesSince(
+      ['suggested_reply'],
+      from,
+      this.em.fork(),
+    );
     return {
       days: SUGGESTED_REPLY_FIGURES_DAYS,
       shown: sums.shown,
       used: sums.used,
       sentAsIs: sums.sent_as_is,
-      costUsd:
-        costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0),
+      costUsd: totalOf(spends.map(({ costUsd }) => costUsd)),
+      estimatedCostUsd: totalOf(
+        spends.map(({ estimatedCostUsd }) => estimatedCostUsd),
+      ),
       resting: await this.isResting(),
       unusedBeforeRest: UNUSED_BEFORE_REST,
     };
@@ -347,6 +347,14 @@ export class SuggestedRepliesService implements OnModuleInit {
     this.logger.debug(`run ${runId}: no suggested reply (${reason})`);
     return { status: 'none', id: null, text: null, reason, afterSeq };
   }
+}
+
+/** Null, never 0, when no row states the figure. */
+function totalOf(figures: readonly (number | null)[]): number | null {
+  const stated = figures.flatMap((figure) => figure ?? []);
+  return stated.length === 0
+    ? null
+    : stated.reduce((sum, figure) => sum + figure, 0);
 }
 
 function spentAnything({ inputTokens, outputTokens }: AgentUsage): boolean {

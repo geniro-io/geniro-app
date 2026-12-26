@@ -162,6 +162,10 @@ export const SuggestedReplyFiguresSchema = z.object({
     .number()
     .nullable()
     .describe('null when nothing priced was asked in these days'),
+  estimatedCostUsd: z
+    .number()
+    .nullable()
+    .describe('the part of costUsd geniro priced, not billed by a CLI'),
   resting: z
     .boolean()
     .describe(

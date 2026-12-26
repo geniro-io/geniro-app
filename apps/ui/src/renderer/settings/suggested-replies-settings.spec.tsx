@@ -309,6 +309,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
         used: 61,
         sentAsIs: 44,
         costUsd: 0.21,
+        estimatedCostUsd: 0.21,
         resting: true,
         unusedBeforeRest: 20,
       }),
@@ -316,7 +317,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
 
     expect(container.textContent).toContain('Last 30 days');
     expect(container.textContent).toContain(
-      '214 shown · 61 used · $0.21 · showing fewer: the last 20 went unused',
+      '214 shown · 61 used · ≈$0.21 · showing fewer: the last 20 went unused',
     );
   });
 
@@ -330,6 +331,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
         used: 0,
         sentAsIs: 0,
         costUsd: null,
+        estimatedCostUsd: null,
         resting: false,
         unusedBeforeRest: 20,
       });

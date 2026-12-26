@@ -2002,6 +2002,14 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** Every run with a call accepted and not started yet — read once after listen. */
+  async listRunsWithPendingAgentCalls(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { pendingAgentCalls: { $ne: null } },
+      { disableIdentityMap: true },
+    );
+  }
+
   /** Every run standing on a team proposal card — the boot rehydration's read. */
   async listRunsWithPendingTeamProposal(txEm?: EntityManager): Promise<Run[]> {
     return this.getRepo(txEm).find(

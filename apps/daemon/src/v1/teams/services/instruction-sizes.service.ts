@@ -26,7 +26,11 @@ import {
 } from '../utils/member-instructions';
 import { stageMapOf } from '../utils/stage-text';
 import { applyTeamOverlay } from '../utils/team-overlay';
-import { calleesOf, onDemandMemberIds } from '../utils/team-roster';
+import {
+  callMapOf,
+  onDemandMemberIds,
+  triggerMemberId,
+} from '../utils/team-roster';
 
 /** What every run in one project carries, whatever its CLI or team. */
 export interface ProjectInstructionSizesInput {
@@ -92,7 +96,12 @@ export class InstructionSizesService {
   measure(input: InstructionSizesInput): InstructionSizesWire {
     const { team } = input;
     const blocksOf = instructionBlocksByMember(team);
-    const callees = calleesOf(team.members);
+    const lead = triggerMemberId(team);
+    const callees = callMapOf(team.members, new Set(), {
+      kind: 'team',
+      lead,
+      joined: new Map(),
+    });
     const onDemand = onDemandMemberIds(team);
     const stageMap = stageMapOf(team);
     const members: MemberInstructionSize[] = [];
@@ -101,6 +110,7 @@ export class InstructionSizesService {
         this.measureMember(member, {
           blocks: blocksOf.get(member.id) ?? [],
           callees: callees.get(member.id),
+          leads: member.id === lead,
           answeringACall: onDemand.has(member.id),
           customInstructions: input.customInstructions,
           replyLanguage: input.replyLanguage,
@@ -142,6 +152,7 @@ export class InstructionSizesService {
     context: {
       blocks: readonly ComposedInstructionBlock[];
       callees: readonly TeamMember[] | undefined;
+      leads: boolean;
       answeringACall: boolean;
       customInstructions: string | undefined;
       replyLanguage: string | undefined;
@@ -166,6 +177,7 @@ export class InstructionSizesService {
         ...memberInstructionFields(member, {
           blocks: context.blocks,
           callees: context.callees,
+          leads: context.leads,
           answeringACall: context.answeringACall,
           config: adapter.getConfig(),
           stageMap: context.stageMap,

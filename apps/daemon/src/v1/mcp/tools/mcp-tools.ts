@@ -51,6 +51,7 @@ import type { ScheduleProposalsService } from '../../schedules/services/schedule
 import type { ShareService } from '../../shares/services/share.service';
 import type { TeamHistoryService } from '../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../system-analysis/services/system-analysis-history.service';
+import type { AgentCallsService } from '../../teams/services/agent-calls.service';
 import type { CallBroker } from '../../teams/services/call-broker.service';
 import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { StageService } from '../../teams/services/stage.service';
@@ -97,6 +98,7 @@ import { KnowledgeManageTool } from './knowledge-manage/knowledge-manage.tool';
 import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
 import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
+import { ListAgentsTool } from './list-agents/list-agents.tool';
 import { ListAgentThreadsTool } from './list-agent-threads/list-agent-threads.tool';
 import { ListMonitorsTool } from './list-monitors/list-monitors.tool';
 import { ListSchedulesTool } from './list-schedules/list-schedules.tool';
@@ -160,6 +162,7 @@ export const MCP_TOOLS = Symbol('MCP_TOOLS');
 /** What the tools answer through — the brokers they sit in front of. */
 export interface McpToolDeps {
   calls: CallBroker;
+  agentCalls: AgentCallsService;
   questions: UserQuestionBroker;
   charts: ChartBroker;
   metrics: MetricsBroker;
@@ -260,12 +263,13 @@ export function createMcpTools(deps: McpToolDeps): McpTool[] {
 
 function allMcpTools(deps: McpToolDeps): McpTool[] {
   return [
-    new CallAgentTool(deps.calls),
-    new AwaitAgentTool(deps.calls),
-    new AnswerAgentTool(deps.calls),
-    new CancelAgentTool(deps.calls),
-    new MessageAgentTool(deps.calls),
-    new ListAgentThreadsTool(deps.calls),
+    new CallAgentTool(deps.calls, deps.agentCalls),
+    new AwaitAgentTool(deps.calls, deps.agentCalls),
+    new AnswerAgentTool(deps.calls, deps.agentCalls),
+    new CancelAgentTool(deps.calls, deps.agentCalls),
+    new MessageAgentTool(deps.calls, deps.agentCalls),
+    new ListAgentThreadsTool(deps.calls, deps.agentCalls),
+    new ListAgentsTool(deps.agentCalls),
     new TeamNoteTool(deps.teamNotes),
     new TeamNotesTool(deps.teamNotes),
     new RecordOutcomeTool(deps.runOutcomes),

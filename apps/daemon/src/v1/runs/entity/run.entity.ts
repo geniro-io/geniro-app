@@ -1090,11 +1090,26 @@ export class Run extends TimestampsEntity {
   agentId: string | null = null;
 
   /**
+   * JSON `RunJoinedAgent[]`: the saved agents that joined this run while it
+   * ran. They are members of {@link teamSnapshot} too; the saved team is not
+   * changed by them.
+   */
+  @Property({ type: 'text', nullable: true })
+  teamJoined: string | null = null;
+
+  /**
    * JSON `PendingAgentCall[]`: calls this plain chat's agent made and geniro
    * accepted, which start once its turn ends and it leads their agents.
    */
   @Property({ type: 'text', nullable: true })
   pendingAgentCalls: string | null = null;
+
+  /**
+   * JSON `CallsPause`: where this chat's count of calls since the user last
+   * spoke starts, when the user let it go on, or that they told it to finish.
+   */
+  @Property({ type: 'text', nullable: true })
+  callsPause: string | null = null;
 
   /**
    * `'chat'` for a chat promoted in place into a team run it leads (a chat

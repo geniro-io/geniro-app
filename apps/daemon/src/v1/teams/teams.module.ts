@@ -20,6 +20,7 @@ import { RecommendationsTextController } from './controllers/recommendations-tex
 import { TeamsController } from './controllers/teams.controller';
 import { ThreadMessageDeliveryController } from './controllers/thread-message-delivery.controller';
 import { TeamChangeLogDao } from './dao/team-change-log.dao';
+import { AgentCallsService } from './services/agent-calls.service';
 import { AnalysisJudgeService } from './services/analysis-judge.service';
 import { AnswerImagesService } from './services/answer-images.service';
 import { AvatarStoreService } from './services/avatar-store.service';
@@ -165,6 +166,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamProposalService,
     TeamCardsService,
     ChatTeamService,
+    AgentCallsService,
     TeamHealthService,
     CliProfilesService,
   ],
@@ -185,6 +187,8 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
   // restore, which writes the library too, and for its team history read.
   // `RestartContinuationService` for `main.ts`, which starts it on listen.
   exports: [
+    AgentLibraryModule,
+    AgentCallsService,
     AnswerImagesService,
     TeamLibraryEventBus,
     RestartContinuationService,

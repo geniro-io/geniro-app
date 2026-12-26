@@ -231,7 +231,11 @@ import {
   withCompactionTurnMark,
 } from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
-import { readTeamDepartures } from '../../agents/utils/chat-team';
+import {
+  readJoinedAgents,
+  readTeamDepartures,
+  type RunJoinedAgent,
+} from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
 import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
@@ -330,6 +334,7 @@ import {
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
   chatTeamIdOf,
+  isChatRun,
   type TeamRun,
 } from '../../agents/utils/run-kind';
 import { runPullRequestRows } from '../../agents/utils/run-pull-request-rows';
@@ -528,7 +533,8 @@ import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
 import { teamApprovesHostTool } from '../utils/team-host-approvals';
 import {
-  calleeMapOf,
+  callMapOf,
+  type CallScope,
   onDemandMemberIds,
   triggerMemberId,
 } from '../utils/team-roster';
@@ -832,6 +838,11 @@ interface TypedCompaction {
   command: AgentGeniroCommand;
   /** Pays off what the summary now carries: history a session-less conversation was owed. */
   summarised: () => Promise<void>;
+}
+
+interface RunCallScope {
+  kind: CallScope['kind'];
+  joined: readonly RunJoinedAgent[];
 }
 
 interface RunContext {
@@ -1888,6 +1899,30 @@ export class TeamExecutorService
   /** The members removed from each run's team while it ran, read off the run each pass. */
   private readonly departedMembers = new Map<string, readonly string[]>();
 
+  /** Who may call whom in each run, read off the run each pass. */
+  private readonly callScopes = new Map<string, RunCallScope>();
+
+  private scopeOf(runId: string, lead: string | null): CallScope {
+    const held = this.callScopes.get(runId);
+    return {
+      kind: held?.kind ?? 'team',
+      lead,
+      joined: new Map(
+        (held?.joined ?? []).map((agent) => [
+          agent.memberId,
+          { callable: agent.callable },
+        ]),
+      ),
+    };
+  }
+
+  private noteCallScope(run: Run): void {
+    this.callScopes.set(run.id, {
+      kind: isChatRun(run) ? 'chat' : 'team',
+      joined: readJoinedAgents(run.teamJoined ?? null),
+    });
+  }
+
   onModuleInit(): void {
     // Every way a run is destroyed announces it here — this executor's own
     // delete and the archive sweep's shared teardown alike — so the per-key
@@ -1897,6 +1932,7 @@ export class TeamExecutorService
       this.workingRoots.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
+      this.callScopes.delete(runId);
       this.disposeHostPublishers(runId);
       // `deleteRun` forgets these itself; the archive sweep reaches this run
       // only through the shared teardown, so without this line a swept run's
@@ -3028,6 +3064,7 @@ export class TeamExecutorService
       );
     }
     this.markRootsStarting(run.id, lead);
+    this.noteCallScope(run);
     this.drive(
       em,
       run.id,
@@ -3797,7 +3834,11 @@ export class TeamExecutorService
     );
   }
 
-  async promoteChat(runId: string, team: Team): Promise<boolean> {
+  async promoteChat(
+    runId: string,
+    team: Team,
+    joined: readonly RunJoinedAgent[] = [],
+  ): Promise<boolean> {
     const em = this.em.fork();
     const snapshot = teamSnapshotOf(team);
     const flipped = await this.runDao.promoteToTeam(
@@ -3809,6 +3850,7 @@ export class TeamExecutorService
         teamBaseSnapshot: snapshot,
         teamOverlaySnapshot: null,
         teamDeparted: null,
+        teamJoined: joined.length === 0 ? null : JSON.stringify(joined),
         stageProgress: initialStageProgress(team),
         agentKind: null,
         approval: null,
@@ -3825,6 +3867,7 @@ export class TeamExecutorService
       return false;
     }
     this.departedMembers.set(runId, []);
+    this.callScopes.set(runId, { kind: 'chat', joined });
     await this.announceRun(runId);
     return true;
   }
@@ -3867,6 +3910,23 @@ export class TeamExecutorService
     }
   }
 
+  /**
+   * Start a pass of a run whose lead takes no turn, for calls made on its
+   * behalf: `call` runs once the pass can place them.
+   */
+  async openCallPass(
+    runId: string,
+    notice: Record<string, unknown>,
+    call: () => void,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    await this.walkAgain(em, run, '', [], notice, {
+      leadTurn: false,
+      afterRegister: call,
+    });
+  }
+
   /** Write one system row into a team run's own flow, outside any pass. */
   async writeRunNote(
     runId: string,
@@ -3896,6 +3956,7 @@ export class TeamExecutorService
     next: Team,
     baseHash: string,
     removed: readonly string[],
+    joining: readonly RunJoinedAgent[] = [],
   ): Promise<
     | {
         status: 'changed';
@@ -3930,9 +3991,18 @@ export class TeamExecutorService
       };
     }
     const leftAt = new Date().toISOString();
+    const back = new Set(joining.map((agent) => agent.memberId));
     const departures = [
-      ...readTeamDepartures(run.teamDeparted),
+      ...readTeamDepartures(run.teamDeparted).filter(
+        (left) => !back.has(left.memberId),
+      ),
       ...removed.map((memberId) => ({ memberId, leftAt })),
+    ];
+    const joined = [
+      ...readJoinedAgents(run.teamJoined).filter(
+        (agent) => !back.has(agent.memberId),
+      ),
+      ...joining,
     ];
     await this.runDao.updateWithoutActivity(
       runId,
@@ -3940,9 +4010,14 @@ export class TeamExecutorService
         teamSnapshot: teamSnapshotOf(next),
         teamDeparted:
           departures.length === 0 ? null : JSON.stringify(departures),
+        teamJoined: joined.length === 0 ? null : JSON.stringify(joined),
       },
       em,
     );
+    this.callScopes.set(runId, {
+      kind: isChatRun(run) ? 'chat' : 'team',
+      joined,
+    });
     const departedIds = departures.map((left) => left.memberId);
     this.departedMembers.set(runId, departedIds);
     const known = new Set(
@@ -4480,6 +4555,7 @@ export class TeamExecutorService
       run.id,
       readTeamDepartures(run.teamDeparted).map((left) => left.memberId),
     );
+    this.noteCallScope(run);
     const cwd = await this.turnFolderOf(run.id, run.cwd);
     const resumeSessions = new Map<string, string>();
     const nodePoolMembers = new Map<string, number>();
@@ -5662,10 +5738,10 @@ export class TeamExecutorService
             this.adapterFor(node.agent).getConfig().mcp.toolCallDeadlineMs,
           toolOutputLimitChars: () =>
             this.adapterFor(node.agent).getConfig().mcp.toolOutputLimitChars,
-          decide: (_caller, toolName) =>
+          decide: (_caller, toolName, input) =>
             approvalOf(node) === 'auto' ||
             teamApprovesHostTool(serverName, toolName) ||
-            (this.mcpGrants?.allows(runId, toolName) ?? false)
+            (this.mcpGrants?.allows(runId, toolName, input) ?? false)
               ? true
               : null,
           policy: (caller) => {
@@ -7080,7 +7156,21 @@ export class TeamExecutorService
     // from the run's team is never a callee again; the broker reads this map
     // live, so a change while the pass runs refills it in place.
     const departed = new Set(this.departedMembers.get(runId) ?? []);
-    const calleesOf = new Map(calleeMapOf(team.members, departed));
+    const calleesOf = callMapOf(
+      team.members,
+      departed,
+      this.scopeOf(runId, run.lead),
+    );
+    // What its instructions name, which an agent joining must not change: that
+    // would restart every member's kept process.
+    const namedCallees = (memberId: string): readonly TeamMember[] | null => {
+      const scope = this.scopeOf(runId, run.lead);
+      return scope.kind === 'chat'
+        ? null
+        : (calleesOf.get(memberId) ?? []).filter(
+            (callee) => !scope.joined.has(callee.id),
+          );
+    };
 
     const settled = new Map<string, NodeOutcome>();
     const runningHandles = new Map<string, AgentTurnHandle>();
@@ -9013,8 +9103,13 @@ export class TeamExecutorService
             // A gateway grant is Geniro's to keep, not the CLI's.
             const optionId =
               allow &&
-              this.mcpGrants?.grant(runId, event.toolName, pickedOptionId) ===
-                true
+              this.mcpGrants?.grant(
+                runId,
+                event.toolName,
+                pickedOptionId,
+                undefined,
+                event.input,
+              ) === true
                 ? undefined
                 : pickedOptionId;
             // The card is gone whatever the delivery outcome, so the
@@ -9416,7 +9511,8 @@ export class TeamExecutorService
       const geniroTools = this.geniroToolsMode?.mode ?? 'classic';
       const teamFields = memberInstructionFields(node, {
         blocks: blocksOf.get(node.id),
-        callees: calleesOf.get(node.id),
+        callees: namedCallees(node.id),
+        leads: node.id === run.lead,
         answeringACall: callContext !== undefined,
         config: adapter.getConfig(),
         stageMap,
@@ -10327,7 +10423,8 @@ export class TeamExecutorService
             if (
               !isQuestion &&
               (teamApprovesHostTool(HOST_MCP_SERVER_NAME, event.toolName) ||
-                (this.mcpGrants?.allows(runId, event.toolName) ?? false))
+                (this.mcpGrants?.allows(runId, event.toolName, event.input) ??
+                  false))
             ) {
               handle.respondApproval(event.id, true, event.input);
               return;
@@ -10845,6 +10942,7 @@ export class TeamExecutorService
        */
       const onBetweenTurnApproval = (request: {
         toolName: string;
+        input?: unknown;
       }): boolean | null => {
         if (
           (questionCapable &&
@@ -10854,7 +10952,8 @@ export class TeamExecutorService
               request.toolName,
             )) ||
           teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
-          (this.mcpGrants?.allows(runId, request.toolName) ?? false)
+          (this.mcpGrants?.allows(runId, request.toolName, request.input) ??
+            false)
         ) {
           return true;
         }
@@ -14509,7 +14608,11 @@ export class TeamExecutorService
         departed.add(id);
       }
       calleesOf.clear();
-      for (const [caller, callees] of calleeMapOf(nodes, departed)) {
+      for (const [caller, callees] of callMapOf(
+        nodes,
+        departed,
+        this.scopeOf(runId, run.lead),
+      )) {
         calleesOf.set(caller, callees);
       }
       onDemand.clear();

@@ -33,6 +33,7 @@ import {
   lateResultText,
   scriptCallName,
 } from '../../agents/utils/late-script-result';
+import { agentGrantOptions } from '../../agents/utils/host-agent-calls';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { scriptReadRoots } from '../../agents/utils/read-roots';
 import {
@@ -1483,7 +1484,10 @@ export class CodeModeService {
             toolName: mcpName,
             args,
             pending: call.pending,
-            options: mcpGrantOptions(mcpName),
+            options: [
+              ...mcpGrantOptions(mcpName),
+              ...agentGrantOptions(HOST_MCP_SERVER_NAME, mcpName, args),
+            ],
           })
         : decision;
     if (allowed === null || stopped()) {
@@ -1622,7 +1626,13 @@ export class CodeModeService {
             respond: (allow, _answer, optionId) => {
               script.innerStop.signal.removeEventListener('abort', onStop);
               if (allow) {
-                this.grants?.grant(context.runId, toolName, optionId, action);
+                this.grants?.grant(
+                  context.runId,
+                  toolName,
+                  optionId,
+                  action,
+                  args,
+                );
               }
               void sink
                 .persist(context.caller, 'approval_verdict', null, {

@@ -233,6 +233,7 @@ import {
 } from '../tools/execute/execute.instructions';
 import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
+import { brokerOnly } from '../tools/__tests__/agent-calls-double';
 import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
 import { NotifyUserTool } from '../tools/notify-user/notify-user.tool';
@@ -418,6 +419,7 @@ function service(
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks,
       calls: callBroker,
+      agentCalls: brokerOnly(callBroker),
       questions,
       charts,
       metrics,
@@ -5506,6 +5508,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -5623,6 +5626,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -5960,6 +5964,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -6117,6 +6122,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
         attachments: {} as AttachmentStoreService,
         calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
         questions: new UserQuestionBroker(),
         charts: new ChartBroker(),
         metrics: new MetricsBroker(),
@@ -6283,6 +6289,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -6364,6 +6371,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
         attachments: {} as AttachmentStoreService,
         calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
         questions: new UserQuestionBroker(),
         charts: new ChartBroker(),
         metrics: new MetricsBroker(),

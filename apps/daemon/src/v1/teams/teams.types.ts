@@ -1352,6 +1352,13 @@ const RunChangeProposalSchema = TeamProposalBaseSchema.extend({
   ),
 });
 
+/** The pause after many calls with no word from the user: allowed, the chat may make as many again. */
+const CallsPauseProposalSchema = TeamProposalBaseSchema.extend({
+  mode: z.literal('calls-pause'),
+  calls: z.number().int(),
+});
+export type CallsPauseProposal = z.infer<typeof CallsPauseProposalSchema>;
+
 /** A card that writes the team library: a new team, or a replacement. */
 export const LibraryTeamProposalSchema = z.discriminatedUnion('mode', [
   CreateTeamProposalSchema,
@@ -1362,7 +1369,8 @@ export type LibraryTeamProposal = z.infer<typeof LibraryTeamProposalSchema>;
 /** A `run_team` card: start a chat team, or change a running team for its run. */
 export type RunTeamProposal =
   | z.infer<typeof RunStartProposalSchema>
-  | z.infer<typeof RunChangeProposalSchema>;
+  | z.infer<typeof RunChangeProposalSchema>
+  | z.infer<typeof CallsPauseProposalSchema>;
 export type RunStartProposal = z.infer<typeof RunStartProposalSchema>;
 export type RunChangeProposal = z.infer<typeof RunChangeProposalSchema>;
 
@@ -1371,8 +1379,12 @@ export const TeamProposalSchema = z.discriminatedUnion('mode', [
   ReplaceTeamProposalSchema,
   RunStartProposalSchema,
   RunChangeProposalSchema,
+  CallsPauseProposalSchema,
 ]);
 export type TeamProposal = z.infer<typeof TeamProposalSchema>;
+
+/** Calls one chat may make on one message of the user's, nested ones counted, before it asks. */
+export const CALLS_PER_MESSAGE = 20;
 
 /** At most this many agents join a chat team beside the chat's own (user decision). */
 export const MAX_CHAT_TEAM_MEMBERS = 12;
@@ -1428,7 +1440,11 @@ export interface RunTeamChangeRequest {
 export function isRunTeamProposal(
   proposal: TeamProposal,
 ): proposal is RunTeamProposal {
-  return proposal.mode === 'run-start' || proposal.mode === 'run-change';
+  return (
+    proposal.mode === 'run-start' ||
+    proposal.mode === 'run-change' ||
+    proposal.mode === 'calls-pause'
+  );
 }
 
 /** The local picture files an agent proposes as members' faces, by member id. */

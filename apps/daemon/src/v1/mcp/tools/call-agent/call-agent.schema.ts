@@ -15,7 +15,7 @@ export function callAgentSchema(): Record<string, unknown> {
         agent: {
           type: 'string',
           description:
-            'The callee — its member id or display name from your "May call" list.',
+            'The callee: a member id or name from your "May call" list, or a handle from list_agents.',
         },
         message: {
           type: 'string',

@@ -165,6 +165,8 @@ export function runTeamResultText(outcome: ProposalOutcome): string {
   const what =
     proposal.mode === 'run-start'
       ? `a team of ${proposal.members.length} agent${proposal.members.length === 1 ? '' : 's'} led by this chat. Nothing starts until they press Start`
-      : 'a change to the running team. Nothing changes until they press Apply';
+      : proposal.mode === 'calls-pause'
+        ? 'a pause. No agent is called until they press Go on'
+        : 'a change to the running team. Nothing changes until they press Apply';
   return `Shown to the user on a card: ${what}. End your turn now — their verdict arrives as your next message.`;
 }

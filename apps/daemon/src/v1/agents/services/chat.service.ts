@@ -189,6 +189,7 @@ import {
   isHostLessonsCall,
   isHostRecommendationsCall,
 } from '../utils/host-analysis';
+import { isHostAboutCallsCall } from '../utils/host-agent-calls';
 import {
   isHostArtifactAnswersCall,
   isHostArtifactCall,
@@ -2428,6 +2429,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.runHeldAction(runId, action);
       return;
     }
+    this.heldActions.set(runId, [
+      ...(this.heldActions.get(runId) ?? []),
+      action,
+    ]);
+  }
+
+  /** Run `action` at the end of this chat's NEXT turn, never now. Dropped when the chat is archived or deleted first. */
+  atNextTurnEnd(runId: string, action: () => Promise<void>): void {
     this.heldActions.set(runId, [
       ...(this.heldActions.get(runId) ?? []),
       action,
@@ -7835,7 +7844,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ): boolean =>
         isHostQuestionCall(hostServerName, toolName) ||
         // A gateway call the user allowed for the rest of this chat.
-        (this.mcpGrants?.allows(runId, toolName) ?? false) ||
+        (this.mcpGrants?.allows(runId, toolName, input) ?? false) ||
+        isHostAboutCallsCall(hostServerName, toolName) ||
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
         // The run's own outcome, goals and team notes: `isHostRunRecordCall`.
@@ -9943,6 +9953,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                       runId,
                       event.toolName,
                       pickedOptionId,
+                      undefined,
+                      event.input,
                     ) === true
                       ? undefined
                       : pickedOptionId;

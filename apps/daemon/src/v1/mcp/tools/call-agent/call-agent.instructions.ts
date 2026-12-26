@@ -8,17 +8,13 @@ import {
 /**
  * What a model reads about `call_agent`.
  *
- * `callable` is the one-line roster of this member's callees
- * (`calleeSummary`, joined) — each callee's public role is the routing
- * signal, so no role has to carry a hand-written roster. `answeringACall` is
- * true when the asker is itself a callee, answering a call.
+ * It names no agent: a listing is read once, and who there is changes under it.
+ * `answeringACall` is true when the asker is itself a callee, answering a call.
  */
-export function callAgentInstructions(
-  callable: string,
-  answeringACall: boolean,
-): string {
+export function callAgentInstructions(answeringACall: boolean): string {
   return (
-    `Invoke another member of your team and get its result envelope. Callable now: ${callable}. A member waiting on your own answer cannot be called. ` +
+    'Hand a task to another agent and get its result envelope: a member your "May call" list names, or one of the user\'s saved agents, which list_agents names with what each one does. Use it when the user names an agent, or when an agent\'s role fits a part of the work better than you do. An agent waiting on your own answer cannot be called. ' +
+    '{"status":"pending"} whose note says the agent starts when this turn ends is not a failure either: end your turn, and you are started again with its result. An error is final for this call and says what to do: UNKNOWN_AGENT, NOT_CALLABLE, ASK_THE_LEAD, DECLINED, PLAN_MODE, CALLS_PAUSED, CALLS_SPENT, NEEDS_PERSON. ' +
     'Choose by what each agent says it does; when none of them fits the task, do it yourself or ask the user rather than forcing it on the closest one. ' +
     'PREFER mode "async" for any task that is not a quick lookup: a sync call blocks you for the whole of the callee\'s work, and you are the one the user and your other callees are waiting on. ' +
     "After an async call you do NOT wait for it: carry on with other work, launch more calls in parallel, or END YOUR TURN — when a callee finishes or asks you a question after your turn has ended, you are started again with a message that carries the call's result or its question. A result that came whole in that message is collected: do not call await_agent for it. " +

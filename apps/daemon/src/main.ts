@@ -85,6 +85,7 @@ import { UsageCounterBackfillService } from './v1/stats/services/usage-counter-b
 import { UsageOriginRecountService } from './v1/stats/services/usage-origin-recount.service';
 import { StorageService } from './v1/storage/services/storage.service';
 import { TaskSettleService } from './v1/tasks/services/task-settle.service';
+import { AgentCallsService } from './v1/teams/services/agent-calls.service';
 import { RestartContinuationService } from './v1/teams/services/restart-continuation.service';
 import { TeamCardsService } from './v1/teams/services/team-cards.service';
 import { TeamExecutorService } from './v1/teams/services/team-executor.service';
@@ -175,6 +176,7 @@ let callIndex: ItemCallIndexService | null = null;
 let monitorChats: MonitorChatDelivery | null = null;
 let hostWakeChats: HostWakeChatDelivery | null = null;
 let restartContinuations: RestartContinuationService | null = null;
+let agentCalls: AgentCallsService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
 let pullRequestFollows: PullRequestFollowService | null = null;
@@ -258,6 +260,7 @@ bootstrapper.addExtension(
         // above must already be held for the chats it does not continue.
         if (!environment.standMode) {
           void restartContinuations?.drain();
+          void agentCalls?.startOwed();
         }
         // A stand wakes nothing it did not start in this launch: its database
         // may be a copy of a real profile's, identity and all.
@@ -461,6 +464,7 @@ bootstrapper.addExtension(
       monitorChats = app.get(MonitorChatDelivery);
       hostWakeChats = app.get(HostWakeChatDelivery);
       restartContinuations = app.get(RestartContinuationService);
+      agentCalls = app.get(AgentCallsService);
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);
       pullRequestFollows = app.get(PullRequestFollowService);

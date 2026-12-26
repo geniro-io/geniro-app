@@ -43,6 +43,14 @@ export class AwaitAgentTool extends CallMcpTool {
     if ('status' in checked) {
       return checked;
     }
+    const later = await this.agents.aboutPending(
+      context.runId,
+      'await',
+      checked.args.call_id as string | undefined,
+    );
+    if (later !== null) {
+      return later;
+    }
     const envelope = await this.waiting(context, (signal) =>
       this.calls.awaitAgent(
         context.runId,

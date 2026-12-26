@@ -683,6 +683,38 @@ export function threadStatusPhrase({
   }
 }
 
+/** The longest wait the phone's header names; a longer one reads Waiting. */
+const SHORT_PHRASE_CHARS = 16;
+
+/**
+ * {@link threadStatusPhrase} for the phone's header, whose one line holds the
+ * worked time beside it; null where the whole phrase leaves it room.
+ */
+export function threadStatusShortPhrase(
+  reading: ThreadStatusReading,
+): string | null {
+  if (reading.status === 'needs-input') {
+    return reading.awaiting === 'continue' ? 'Paused' : 'Needs you';
+  }
+  const waitsOn = /^Waiting (?:on|for) (.+)$/.exec(
+    threadStatusPhrase(reading),
+  )?.[1];
+  if (waitsOn === undefined) {
+    return null;
+  }
+  if (reading.waitsFor === 'usage-limit') {
+    return 'Usage limit';
+  }
+  const scripts = reading.scripts?.length ?? 0;
+  const short =
+    reading.status === 'held' && reading.waitsFor !== 'agents' && scripts > 0
+      ? scripts === 1
+        ? 'On a script'
+        : `On ${scripts} scripts`
+      : `On ${waitsOn}`;
+  return short.length <= SHORT_PHRASE_CHARS ? short : 'Waiting';
+}
+
 /**
  * The phrase under a chat-list row's glyph while the thread is not settled, or
  * null for a settled one (the row then shows its last message). The waiting

@@ -162,6 +162,25 @@ describe("wallMeasuredTurns — a team's members", () => {
     ).toEqual([{ seq: later.seq, memberId: 'a', ms: 5_000 }]);
   });
 
+  it('measures a turn a killed daemon left open up to the stop, less its open card, and never one closed by a row dated by the boot', () => {
+    const closed = row('status', 60_000, {
+      status: 'cancelled',
+      continues: true,
+      datedByStop: true,
+    });
+    const rows = [
+      running(0),
+      row('approval_request', 50_000, { id: 'card-1' }),
+      closed,
+    ];
+    expect(nodes(rows)).toEqual([
+      { seq: closed.seq, memberId: 'a', ms: 50_000 },
+    ]);
+    expect(
+      nodes([running(0), row('status', 86_400_000, { status: 'failed' })]),
+    ).toEqual([]);
+  });
+
   it('measures nothing for a settle with no start, or a run-level row', () => {
     expect(nodes([settle(9_000)])).toEqual([]);
     expect(
@@ -220,7 +239,19 @@ describe("wallMeasuredTurns — a 1:1 chat's agent", () => {
     ).toEqual([{ seq: end.seq, memberId: null, ms: 7_000 }]);
   });
 
-  it('does not measure a turn that ended in error, a boot-interrupted one included', () => {
+  it('measures a turn a killed daemon cut off up to the stop its row is dated by', () => {
+    const cut = chatRow('error', 45_000, {
+      interrupted: true,
+      datedByStop: true,
+    });
+    const next = chatSettle(4_010_000);
+    expect(chat([said(0), cut, said(4_000_000), next])).toEqual([
+      { seq: cut.seq, memberId: null, ms: 45_000 },
+      { seq: next.seq, memberId: null, ms: 10_000 },
+    ]);
+  });
+
+  it('does not measure a turn that ended in error, one closed by a row dated by the boot included', () => {
     const next = chatSettle(40_000);
     expect(
       chat([

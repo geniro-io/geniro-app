@@ -9,7 +9,8 @@ import {
 } from './handshake';
 import { consumeStopCause, type InterruptCause } from './stop-cause';
 
-export const HEARTBEAT_EVERY_MS = 30_000;
+/** Also how much worked time a killed daemon can lose: its beat dates the turns it left open. */
+export const HEARTBEAT_EVERY_MS = 10_000;
 
 const ERROR_MESSAGE_MAX_LENGTH = 160;
 
@@ -48,6 +49,8 @@ export interface PreviousStopRecords {
 export interface PreviousStop {
   cause: InterruptCause;
   detail: string | null;
+  /** The last moment that daemon was seen running, epoch ms; null when it left no beat. */
+  lastSeenAt: number | null;
 }
 
 export function writeHeartbeat(
@@ -155,6 +158,7 @@ export function readPreviousStop(
       (records.exit !== null && records.exit.killedAfterMs !== null)
         ? composeStopDetail(records, macBootedAt)
         : null,
+    lastSeenAt: records.heartbeat?.at ?? null,
   };
 }
 

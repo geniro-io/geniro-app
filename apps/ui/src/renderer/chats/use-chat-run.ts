@@ -93,6 +93,7 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
+import { continuesAfterInterrupt } from './turn-duration';
 import { laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {
@@ -580,6 +581,8 @@ export interface ChatRunState {
   catchUp: TailCatchUp | null;
   /** Read the newer rows again after `catchUp` failed or the socket dropped. */
   retryCatchUp: () => void;
+  /** See `RunStream.socketDown`. */
+  socketDown: boolean;
   /** The run opened from its kept window, which draws before the daemon answers; null for a full open. */
   restoredRunId: string | null;
   /** The run whose open has landed its own rows in this window; null until then. */
@@ -1775,7 +1778,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           }
           const next = { ...run };
           const settled = replayedEnding(run, lastItem);
-          if (settled !== null && run.status === 'running') {
+          // The daemon keeps a run its stop cut off `running` while the work
+          // goes on or waits for the user to continue it.
+          if (
+            settled !== null &&
+            run.status === 'running' &&
+            !continuesAfterInterrupt(lastItem.payload)
+          ) {
             next.status = settled;
           }
           if (previewText !== null) {
@@ -4729,6 +4738,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ? { runId: activeRunId, phase: 'offline' as const }
           : null,
     retryCatchUp,
+    socketDown,
     restoredRunId,
     openedRunId,
     joinedRunId,

@@ -149,6 +149,7 @@ describe('composeStopDetail — a daemon that ran out of memory', () => {
         cause: 'unknown',
         detail:
           'ran out of memory; last reading 8 s before it stopped: JavaScript heap 1.5 GB of 4.0 GB',
+        lastSeenAt: read.at,
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -531,6 +532,7 @@ describe('readPreviousStop', () => {
       expect(readPreviousStop(dir, BOOTED_AT)).toEqual({
         cause,
         detail: null,
+        lastSeenAt: BEAT_BEFORE_BOOT,
       });
       expect(readdirSync(dir)).toEqual([]);
     },
@@ -547,6 +549,7 @@ describe('readPreviousStop', () => {
         cause,
         detail:
           'killed by Geniro after it did not stop within 7 s, memory 1.2 GB',
+        lastSeenAt: BEAT_BEFORE_BOOT,
       });
       expect(readdirSync(dir)).toEqual([]);
     },
@@ -560,6 +563,7 @@ describe('readPreviousStop', () => {
     expect(readPreviousStop(dir, BOOTED_AT)).toEqual({
       cause: 'quit',
       detail: null,
+      lastSeenAt: BEAT_BEFORE_BOOT,
     });
   });
 
@@ -571,6 +575,7 @@ describe('readPreviousStop', () => {
     expect(readPreviousStop(dir, BOOTED_AT)).toEqual({
       cause: 'crash',
       detail: 'uncaught TypeError in team-executor.service: boom',
+      lastSeenAt: BEAT_BEFORE_BOOT,
     });
   });
 
@@ -581,6 +586,7 @@ describe('readPreviousStop', () => {
       cause: 'unknown',
       detail:
         'the Mac shut down or restarted; last heartbeat 2026-11-24T10:20:53Z, memory 1.2 GB',
+      lastSeenAt: BEAT_BEFORE_BOOT,
     });
     expect(existsSync(join(dir, DAEMON_HEARTBEAT_NAME))).toBe(false);
   });

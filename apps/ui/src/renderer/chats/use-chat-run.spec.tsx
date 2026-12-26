@@ -2935,6 +2935,43 @@ describe('useChatRun', () => {
     },
   );
 
+  it.each([
+    ['running', true],
+    ['failed', false],
+  ])(
+    'reads a run cut off by a stop as %s after a reconnect when its row says the work goes on: %s',
+    async (status, continues) => {
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      chatApi.listChats.mockResolvedValue([{ ...run1, status: 'running' }]);
+      chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+      const harness = await mount(client);
+      await open(harness, 'r1');
+
+      chatApi.listChats.mockReturnValue(new Promise(() => {}));
+      chatApi.listRunItems.mockResolvedValue([
+        {
+          ...msg('r1', 1, 'assistant', ''),
+          kind: 'error',
+          role: null,
+          payload: {
+            message: 'interrupted',
+            interrupted: true,
+            ...(continues ? { continues: true } : {}),
+          },
+        },
+      ]);
+      await act(async () => {
+        fireDisconnect();
+        fireReconnect();
+        await Promise.resolve();
+      });
+
+      expect(harness.state().runs.find((run) => run.id === 'r1')?.status).toBe(
+        status,
+      );
+    },
+  );
+
   it('reads a reconnect replay PAST a background command that ended after the turn', async () => {
     // The daemon writes `shell_info` when a backgrounded command finishes,
     // which is routinely after the turn's own terminal row — so the plain last

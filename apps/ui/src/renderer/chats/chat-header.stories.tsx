@@ -5,6 +5,7 @@ import { Button } from '../components/ui/button';
 import { agentStanding } from './agent-standing';
 import { ChatHeader, type HeaderMember } from './chat-header';
 import type { ProofCount } from './goal-state';
+import { WaitingStatus } from './waiting-status';
 
 const hoursAgo = (hours: number): string =>
   new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -269,6 +270,83 @@ export const TabletListCollapsed: Story = {
 export const Phone: Story = {
   args: { onBack: () => undefined },
   decorators: [(story) => <div className="w-full">{story()}</div>],
+};
+
+const PHONE_STATES: Partial<React.ComponentProps<typeof ChatHeader>>[] = [
+  { status: 'running' },
+  { status: 'running', waits: { subagents: 2 } },
+  { status: 'running', waits: { waitsFor: 'sub-agents' } },
+  { status: 'needs-input', awaiting: 'question' },
+  { status: 'needs-input', awaiting: 'approval' },
+  { status: 'needs-input', awaiting: 'continue' },
+  { status: 'held', waits: { commands: 1 } },
+  { status: 'held', waits: { commands: 12 } },
+  { status: 'monitoring', waits: { monitors: 1 } },
+  { status: 'monitoring', waits: { monitors: 3 } },
+  { status: 'held', waits: { waitsFor: 'agents' } },
+  { status: 'held', waits: { waitsFor: 'usage-limit' } },
+  { status: 'held', waits: { scripts: ['ask_user_question'] } },
+  { status: 'held', waits: { scripts: ['call_agent', 'browser_open'] } },
+  { status: 'held', waits: { scripts: ['goals'] } },
+  { status: 'held' },
+  { status: 'completed' },
+  { status: 'failed' },
+  { status: 'cancelled' },
+  { status: 'monitor-stopped' },
+  { status: 'pending' },
+  { status: 'queued' },
+  { status: 'stalled' },
+  { status: 'untracked' },
+  { status: 'completed', deciding: true },
+  { status: 'completed', awaitingReply: true },
+  { status: 'running', deciding: true },
+  { status: 'held', waits: { commands: 1 }, deciding: true },
+  { status: 'held', waits: { commands: 12 }, deciding: true },
+  { status: 'monitoring', waits: { monitors: 1 }, deciding: true },
+  { status: 'running', workplace: 'worktree' },
+  { status: 'held', waits: { commands: 1 }, workplace: 'checkout' },
+  { status: 'running', proof: PROOFS[1] },
+  { status: 'held', waits: { commands: 1 }, proof: PROOFS[1] },
+  { status: 'completed', archived: true, onUnarchive: () => undefined },
+  { status: 'completed', systemKind: 'Analysis' },
+];
+const PHONE_CREW: HeaderMember[] = [
+  ...TEAM,
+  { ...TEAM[2]!, id: 'ola', name: 'Ola', colorIndex: 3 },
+  { ...TEAM[2]!, id: 'ravi', name: 'Ravi', colorIndex: 4 },
+];
+
+/** Phone, worst case: every state worked for 9h 59m 59s, five members and a two-digit waiting count. Open it in an iframe under 640px wide. */
+export const PhoneStates: Story = {
+  args: {
+    onBack: () => undefined,
+    workedMs: 35_999_000,
+    members: PHONE_CREW,
+    waiting: (
+      <WaitingStatus
+        compact
+        readings={Array.from({ length: 12 }, (_, index) => ({
+          runId: `waits-${index}`,
+          state: 'unseen' as const,
+          since: hoursAgo(1),
+        }))}
+        onJump={() => undefined}
+      />
+    ),
+  },
+  decorators: [(story) => <div className="w-[360px]">{story()}</div>],
+  render: (args) => (
+    <div className="flex flex-col">
+      {PHONE_STATES.map((state, index) => (
+        <ChatHeader key={index} {...args} {...state} />
+      ))}
+    </div>
+  ),
+};
+
+export const PhoneStatesDark: Story = {
+  ...PhoneStates,
+  globals: { theme: 'dark' },
 };
 
 /** Phone actions sheet, opened from the menu button. */

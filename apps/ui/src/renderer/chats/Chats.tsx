@@ -110,6 +110,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { useUnread } from '../components/use-retried-read';
 import { useTimeouts } from '../components/use-timeouts';
 import {
   createDaemonApis,
@@ -117,12 +118,12 @@ import {
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
-  describeDaemonError,
   isRunBusyError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import { openResolvedTarget as openResolvedHandoff } from '../handoff-open';
+import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import {
   useLessonsFiledNotifications,
   useRunNotifications,
@@ -747,6 +748,7 @@ import {
   useNewMessagesLine,
 } from './use-new-messages-line';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
+import { useOfflineClock } from './use-offline-clock';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
@@ -1294,6 +1296,9 @@ const DRAFT_UNSAVED =
 
 /** The strip's source for a refused change of a one-agent chat's settings. */
 const CHAT_SETTINGS_SOURCE = 'chat-settings';
+const GROUPS_SOURCE = 'chat-groups';
+/** The open team run's own copy of its team: its agents, terminals and stages. */
+const TEAM_SNAPSHOT_SOURCE = 'team-snapshot';
 
 const SENT_NOT_SHOWN =
   "Your message was sent, but the newest messages didn't load. Jump to the latest message to see it.";
@@ -1331,7 +1336,6 @@ const NO_PARAMETER_VALUES: Record<string, string> = {};
  * common case — so the memo would only ever hit once a directory was stored.
  */
 const EMPTY_RECENT_CONFIG_DIRS: readonly string[] = [];
-const NO_HELD_RUNS: ReadonlySet<string> = new Set();
 const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 const NO_WAIT_READINGS: readonly WaitReading[] = [];
 const NO_SECTIONS: ReadonlySet<string> = new Set();
@@ -1416,7 +1420,6 @@ export function Chats({
   onFolderChange,
   onWaitingChange,
   onJumpToWaiting,
-  heldRunIds = NO_HELD_RUNS,
   boardWaits,
   awaitingReplyRunIds = NO_AWAITING_REPLY,
   onDismissDecision,
@@ -1541,11 +1544,6 @@ export function Chats({
   onWaitingChange?: (readings: readonly WaitReading[]) => void;
   /** Opens the thread that has waited longest — the phone header's waiting count. */
   onJumpToWaiting?: () => void;
-  /**
-   * The team runs a crash cut off that wait for the user's choice in the
-   * start-up dialog: each row reads as waiting on the user, not as working.
-   */
-  heldRunIds?: ReadonlySet<string>;
   /**
    * What each thread's Inbox card waits on, read by the shell from the command
    * center's board (`boardWaitsOf`): counted, filtered and marked as waiting
@@ -2593,6 +2591,7 @@ export function Chats({
     loadingOlder,
     loadingHistory,
     catchUp,
+    socketDown,
     retryCatchUp,
     restoredRunId,
     openedRunId,
@@ -3182,6 +3181,7 @@ export function Chats({
     [teams],
   );
   const identities = useContext(AgentIdentityContext);
+  const heldRunIds = useContext(HeldRunIdsContext);
 
   useMinuteClock(active, composerText);
 
@@ -3332,9 +3332,15 @@ export function Chats({
           releaseRunsOf(gone);
         }
         setGroups(listed);
+        setError(clearFailureFrom(GROUPS_SOURCE));
       })
       .catch((err: unknown) =>
-        setError(stripFailureOf(err, { action: 'load your chat groups' })),
+        setError(
+          stripFailureOf(err, {
+            action: 'load your chat groups',
+            source: GROUPS_SOURCE,
+          }),
+        ),
       );
   }, [groupApi, releaseRunsOf]);
 
@@ -4250,7 +4256,9 @@ export function Chats({
   >([]);
   const [triggerId, setTriggerId] = useState('');
   const [teamTargetMembers, setTeamTargetMembers] = useState<TeamMember[]>([]);
+  const { unread: teamUnread, attempt: teamAttempt } = useUnread();
   useEffect(() => {
+    teamUnread.current = Boolean(teamSlug);
     if (!teamSlug) {
       setTriggers([]);
       setTriggerId('');
@@ -4264,6 +4272,7 @@ export function Chats({
         if (stale) {
           return;
         }
+        teamUnread.current = false;
         const entries = runTriggersOf(team).map((entry) => ({
           ...entry,
           agentKinds: [entry.agent],
@@ -4282,7 +4291,7 @@ export function Chats({
     return () => {
       stale = true;
     };
-  }, [teamSlug, teamApi]);
+  }, [teamSlug, teamApi, teamAttempt]);
 
   // The app's shared answer, and only the data — every read below is a plain
   // `capabilities?.…`, never a loading readout of its own.
@@ -7821,6 +7830,7 @@ export function Chats({
     refresh: refreshRunState,
     loaded: runStateLoaded,
     fresh: runStateFresh,
+    current: runStateCurrent,
   } = useRunState(chatApi, client, activeRunId, reconnectNonce);
   const closedOnDaemon = useMemo(
     () =>
@@ -9808,13 +9818,16 @@ export function Chats({
   useEffect(() => {
     setMissingTeam(null);
     setRunStageDefinitions(null);
+    setError(clearFailureFrom(TEAM_SNAPSHOT_SOURCE));
   }, [activeRun?.id, activeRun?.teamId]);
+  const { unread: snapshotUnread, attempt: snapshotAttempt } = useUnread();
   const activeTeamHash = activeRun?.teamHash ?? null;
   const runSnapshots = useRef(new Map<string, typeof wfNodes>());
   useEffect(() => {
     let cancelled = false;
     const teamId = activeRun?.teamId;
     const runId = activeRun?.id;
+    snapshotUnread.current = Boolean(teamId && runId);
     if (!teamId || !runId) {
       setWfNodes({
         agents: [],
@@ -9857,6 +9870,8 @@ export function Chats({
         setWfNodes(read);
         setSnapshotRunId(runId);
         setRunStageDefinitions(team.stages ?? null);
+        snapshotUnread.current = false;
+        setError(clearFailureFrom(TEAM_SNAPSHOT_SOURCE));
       })
       .catch((err: unknown) => {
         if (cancelled) {
@@ -9875,6 +9890,7 @@ export function Chats({
         // let the banner offer the way out, instead of pasting a 404 body
         // under a caption about "terminal targets".
         if (daemonErrorStatus(err) === 404) {
+          snapshotUnread.current = false;
           setMissingTeam(teamId);
           setError(
             `The team “${teamId}” is no longer in your library, so this run's agents and terminals cannot be loaded. Its transcript above is all that is left of it.`,
@@ -9882,13 +9898,22 @@ export function Chats({
           return;
         }
         setError(
-          `Couldn’t load this team’s agents and terminals: ${describeDaemonError(err)}`,
+          stripFailureOf(err, {
+            action: 'load this team’s agents and terminals',
+            source: TEAM_SNAPSHOT_SOURCE,
+          }),
         );
       });
     return () => {
       cancelled = true;
     };
-  }, [activeRun?.id, activeRun?.teamId, activeTeamHash, teamApi]);
+  }, [
+    activeRun?.id,
+    activeRun?.teamId,
+    activeTeamHash,
+    teamApi,
+    snapshotAttempt,
+  ]);
   const memberRows = useMemo(() => memberRowSeqs(items), [items]);
   const resetWakes = activeRun?.resetWakes;
   const memberTargetOf = useLatestCallback(
@@ -10217,7 +10242,8 @@ export function Chats({
     // it shows open ended somewhere below it, and what is working now belongs
     // under the tail, which is not on screen. Drawing the row here put a live
     // "Tuning… 224h 12m" under the first message of an archived thread.
-    if (!activeRun || awayFromTail) {
+    // Nobody works in a run that waits for the user to continue it either.
+    if (!activeRun || awayFromTail || heldRunIds.has(activeRun.id)) {
       return {
         keys: new Set<string>(),
         waiting: new Set<string>(),
@@ -10258,6 +10284,7 @@ export function Chats({
     delegatesOut,
     runLead,
     runState.calls,
+    heldRunIds,
   ]);
   /**
    * The badge for the run currently on screen.
@@ -11005,6 +11032,15 @@ export function Chats({
           arrived.clockRows,
         ].join('|')
       : '',
+    reconnectNonce,
+  );
+  useOfflineClock(
+    client,
+    !socketDown &&
+      catchUp === null &&
+      joinedRunId === activeRunId &&
+      threadTotals.current &&
+      runStateCurrent,
   );
   const threadLiveCost = useSettlingCost(
     liveRunCost(liveText),

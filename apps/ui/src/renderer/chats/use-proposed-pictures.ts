@@ -7,6 +7,7 @@ import {
 } from '../components/avatar-images';
 import { squareOfDataUrl } from '../components/avatar-picker';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useReadAgain } from '../components/use-retried-read';
 import type { ProposedPicture } from './team-proposal-payload';
 
 type Prepared =
@@ -33,9 +34,11 @@ export function useProposedPictures(
 } {
   const loader = useContext(AvatarImageLoaderContext);
   const uploader = useContext(AvatarCropUploaderContext);
-  const [attempt, setAttempt] = useState(0);
   const [prepared, setPrepared] = useState<Prepared>({ status: 'preparing' });
   const needed = standing && pictures.length > 0;
+  const { attempt, retry } = useReadAgain(
+    needed && prepared.status === 'failed',
+  );
   // By content: a card read again from its row is a new array of the same pictures.
   const asked = JSON.stringify(pictures);
 
@@ -78,7 +81,6 @@ export function useProposedPictures(
     };
   }, [asked, needed, loader, attempt]);
 
-  const retry = useLatestCallback(() => setAttempt((count) => count + 1), []);
   const send = useLatestCallback(async (): Promise<void> => {
     if (!needed) {
       return;

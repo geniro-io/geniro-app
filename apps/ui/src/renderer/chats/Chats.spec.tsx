@@ -69,6 +69,7 @@ import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import { HELD_SPARES } from '../components/use-phone-back-entry';
+import { ReconnectContext } from '../components/use-retried-read';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonApis } from '../daemon-api';
@@ -78,6 +79,7 @@ import type {
   VerdictAck,
 } from '../daemon-client';
 import type * as debugReportUiErrorsModule from '../debug/report-ui-errors';
+import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import type { SettingsSection } from '../settings/Settings';
 import { announceTeamsChanged } from '../teams/team-write-signals';
@@ -859,6 +861,8 @@ const LIVE_DELTA_REST = {
 };
 
 const roots: Root[] = [];
+
+const HELD_IDS: ReadonlySet<string> = new Set(['r2']);
 
 async function mount(
   client: DaemonClient,
@@ -5953,10 +5957,16 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     ]);
     const onWaitingChange = vi.fn();
     const { client } = makeClient();
-    const container = await mount(client, undefined, {
-      heldRunIds: new Set(['r2']),
-      onWaitingChange,
-    });
+    const container = await mount(
+      client,
+      undefined,
+      { onWaitingChange },
+      ({ children }) => (
+        <HeldRunIdsContext.Provider value={HELD_IDS}>
+          {children}
+        </HeldRunIdsContext.Provider>
+      ),
+    );
     await clickRun(container, 'My chat');
 
     const secondRow = [
@@ -8407,6 +8417,31 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
       expect(memberBlockHeads(container)).toEqual([]);
     },
   );
+
+  it('draws no agent at work in a run that waits for the user to continue it', async () => {
+    const heldIds: ReadonlySet<string> = new Set(['w1']);
+    teamApi.listTeamRuns.mockResolvedValue([teamRun]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({ team });
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      throughSeq: 4,
+      calls: [stateCall('call-2', 3, null)],
+    });
+    api.listRunItems.mockImplementation((args: { runId: string }) =>
+      args.runId === 'w1' ? openedPage : [msg(1, 'user', 'hi')],
+    );
+    const { client } = makeClient();
+    const container = await mount(client, undefined, {}, ({ children }) => (
+      <HeldRunIdsContext.Provider value={heldIds}>
+        {children}
+      </HeldRunIdsContext.Provider>
+    ));
+    await clickRun(container, 'Dev team');
+    await flushChats();
+
+    expect(container.textContent).toContain('Handing it over.');
+    expect(liveRows(container)).toEqual([]);
+  });
 });
 
 describe('Chats — what the transcript says the agent is doing', () => {
@@ -9987,6 +10022,65 @@ describe('Chats team runs', () => {
         vi.useRealTimers();
       }
     });
+
+    it.each([
+      {
+        name: 'the time a killed daemon kept',
+        after: { endMs: T - 5_000, workingSince: null },
+        shown: '1m 35s',
+      },
+      {
+        name: 'the time worked meanwhile, when the daemon never stopped',
+        after: { endMs: T - 60_000, workingSince: T - 90_000 },
+        shown: '2m 10s',
+      },
+    ])(
+      'stands while the daemon is out of reach and until its figures are read again, then shows $name',
+      async ({ after, shown }) => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          vi.setSystemTime(T);
+          teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+          api.listRunItems.mockResolvedValue([]);
+          api.readChatTotals.mockResolvedValue(
+            clockReading({ endMs: T - 60_000, workingSince: T - 90_000 }),
+          );
+          const { client, fireDisconnect, fireReconnect } = makeClient();
+          const container = await mount(client);
+          await clickRun(container, 'Review team');
+          const clock = (): string =>
+            container.querySelector('[data-slot="thread-metrics"]')
+              ?.textContent ?? '';
+          expect(clock()).toBe('1m 40s');
+
+          await act(async () => {
+            fireDisconnect();
+            await vi.advanceTimersByTimeAsync(28_000);
+          });
+          expect(clock()).toBe('1m 40s');
+
+          let land = (_: ReturnType<typeof clockReading>): void => undefined;
+          api.readChatTotals.mockReturnValue(
+            new Promise((resolve) => {
+              land = resolve;
+            }),
+          );
+          await act(async () => {
+            fireReconnect();
+            await vi.advanceTimersByTimeAsync(2_000);
+          });
+          expect(clock()).toBe('1m 40s');
+
+          await act(async () => {
+            land(clockReading(after));
+            await vi.advanceTimersByTimeAsync(0);
+          });
+          expect(clock()).toBe(shown);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
   });
 
   it('gives a CALLEE node’s card the context of the call it is running', async () => {
@@ -22715,6 +22809,60 @@ describe('Chats sidebar list', () => {
     expect(cards().some((text) => text.includes('Critic'))).toBe(false);
   });
 
+  it('reads the agents of a team thread opened while the daemon was away once it is back, and takes the error off', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        ...run1,
+        id: 'w1',
+        title: 'Second run',
+        agentKind: null,
+        teamId: 'dev-team',
+      },
+    ]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client, undefined, {}, ({ children }) => (
+      <ReconnectContext.Provider value={client}>
+        {children}
+      </ReconnectContext.Provider>
+    ));
+    setInspectorOpen('w1', true);
+    await clickRun(container, 'My chat');
+    const lost = new FetchError(
+      new TypeError('Failed to fetch'),
+      'The request failed',
+    );
+    teamApi.getTeamRunSnapshot.mockRejectedValue(lost);
+    await act(async () => {
+      fireDisconnect();
+    });
+    await clickRun(container, 'Second run');
+    expect(container.textContent).toContain('load this team’s agents');
+
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Dev team',
+        members: ['Engineer', 'Critic', 'Poet'].map((name) => ({
+          id: name.toLowerCase(),
+          name,
+          agent: 'claude' as const,
+          approval: 'auto' as const,
+        })),
+        triggers: [{ kind: 'first-message' as const, member: 'engineer' }],
+        instructionBlocks: [],
+      },
+    });
+    await act(async () => {
+      fireReconnect();
+    });
+    await flushChats();
+
+    const cards = container.querySelectorAll('[data-slot="agent-cards"] li');
+    expect([...cards].map((card) => card.textContent).join()).toMatch(
+      /Engineer.*Critic.*Poet/,
+    );
+    expect(container.textContent).not.toContain('load this team’s agents');
+  });
+
   it('the side panel tracks live agent state — at-work status, context ring, spend', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {
@@ -24882,7 +25030,7 @@ describe('Chats error strip', () => {
     await clickRun(container, 'review-team');
 
     expect(container.textContent).toContain(
-      'Couldn’t load this team’s agents and terminals: boom',
+      'load this team’s agents and terminals: Geniro',
     );
     expect(container.textContent).not.toContain('/v1/teams/review-team');
     expect(deleteRunButton(container)).toBeNull();

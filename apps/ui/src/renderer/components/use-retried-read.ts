@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type RefObject,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import type { DaemonClient } from '../daemon-client';
 import { useLatestCallback } from './use-latest-callback';
@@ -9,26 +16,12 @@ export const ReconnectContext = createContext<Pick<
   'onReconnect'
 > | null>(null);
 
-/**
- * `attempt` moves on `retry` and, while something is `missing`, each time the
- * daemon is back; `unasked` says the newest one was the daemon's return.
- */
-export function useReadAgain(missing: boolean): {
-  attempt: number;
-  unasked: boolean;
-  retry: () => void;
-} {
+/** Calls `again` each time the daemon is back while something is `missing`, asked at that moment. */
+export function useWhenBack(missing: () => boolean, again: () => void): void {
   const source = useContext(ReconnectContext);
-  const [{ attempt, unasked }, setAttempt] = useState({
-    attempt: 0,
-    unasked: false,
-  });
-  const again = (byReturn: boolean): void =>
-    setAttempt((was) => ({ attempt: was.attempt + 1, unasked: byReturn }));
-  const retry = useLatestCallback(() => again(false), []);
   const back = useLatestCallback(() => {
-    if (missing) {
-      again(true);
+    if (missing()) {
+      again();
     }
   }, []);
   const heard = useRef(source);
@@ -39,7 +32,43 @@ export function useReadAgain(missing: boolean): {
     }
     return source?.onReconnect(back);
   }, [source, back]);
+}
+
+/**
+ * `attempt` moves on `retry` and, while something is `missing`, each time the
+ * daemon is back; `unasked` says the newest one was the daemon's return.
+ */
+export function useReadAgain(missing: boolean | (() => boolean)): {
+  attempt: number;
+  unasked: boolean;
+  retry: () => void;
+} {
+  const [{ attempt, unasked }, setAttempt] = useState({
+    attempt: 0,
+    unasked: false,
+  });
+  const again = (byReturn: boolean): void =>
+    setAttempt((was) => ({ attempt: was.attempt + 1, unasked: byReturn }));
+  const retry = useLatestCallback(() => again(false), []);
+  useWhenBack(typeof missing === 'function' ? missing : () => missing, () =>
+    again(true),
+  );
   return { attempt, unasked, retry };
+}
+
+/**
+ * {@link useReadAgain} for a hook that reads in an effect of its own: the
+ * effect depends on `attempt` and holds `unread` true from the moment it asks
+ * until an answer lands, so a read lost with the connection is asked again.
+ */
+export function useUnread(): {
+  unread: RefObject<boolean>;
+  attempt: number;
+  retry: () => void;
+} {
+  const unread = useRef(false);
+  const { attempt, retry } = useReadAgain(() => unread.current);
+  return { unread, attempt, retry };
 }
 
 export interface RetriedRead<T> {

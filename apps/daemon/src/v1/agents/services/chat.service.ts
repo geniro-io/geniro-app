@@ -327,6 +327,7 @@ import {
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../utils/standing-questions';
+import { DATED_BY_STOP, lastSignOfWork } from '../utils/stop-dated-row';
 import { withoutBreakdown } from '../utils/stored-reading';
 import { memberQuestionIds } from '../utils/team-member-questions';
 import {
@@ -1263,6 +1264,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     detail: string | null = null,
     /** False on a stand: no chat continues by itself after any stop. */
     unattended = true,
+    /** When the stopped daemon was last seen running (`PreviousStop.lastSeenAt`). */
+    lastSeenAt: number | null = null,
   ): Promise<void> {
     try {
       const em = this.em.fork();
@@ -1271,6 +1274,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const stale = this.profiles
         ? await this.profiles.ownedOf(listed)
         : listed;
+      const lastActivity = await this.itemDao.latestItemAtPerRun(
+        stale.map((run) => run.id),
+        em,
+      );
       let reconciled = 0;
       for (const run of stale) {
         if (this.registry.has(run.id)) {
@@ -1293,16 +1300,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             null,
             {
               message: `run interrupted — ${interruptCauseClause(cause, detail)} while this turn was running${continues ? ' — work continues' : ''}`,
-              // Written at BOOT, which can be hours after the work stopped — so
-              // a clock reading this row as the turn's end must not (the
-              // renderer's wall-clock fallback ends such a turn at its last
-              // real row).
               interrupted: true,
               interruptCause: cause,
               ...(detail !== null ? { interruptDetail: detail } : {}),
               ...(continues ? { continues: true } : {}),
+              ...DATED_BY_STOP,
             },
+            null,
+            lastSignOfWork(lastActivity.get(run.id), lastSeenAt),
           );
+          await this.catchUpWallWork(run.id);
         }
         // The kill took the in-memory registry with it, so no settle path ever
         // swept these — without this the cards come back looking answerable.
@@ -11579,6 +11586,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      * which today is a stranded delegate's close.
      */
     memberId: string | null = null,
+    createdAt?: Date,
   ): Promise<ItemWire> {
     return persistItemAndEmit(
       {
@@ -11597,6 +11605,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         payload: this.compactingRuns.has(runId)
           ? withCompactionTurnMark(kind, role, payload)
           : payload,
+        createdAt,
       },
     );
   }

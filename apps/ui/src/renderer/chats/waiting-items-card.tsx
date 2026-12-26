@@ -19,6 +19,7 @@ import {
   editingOf,
   useMemoryEditor,
 } from '../components/use-memory-editor';
+import { useUnread } from '../components/use-retried-read';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import { KnowledgeReview } from '../knowledge/knowledge-review';
 import { approvalOf } from '../knowledge/knowledge-review-bar';
@@ -176,14 +177,19 @@ function useResolvedOutcomes(
   const key = resolved.map((item) => item.id).join('\n');
   const held = store === null ? null : heldOf(store, kind);
   const apis = store?.apis ?? null;
+  const { unread, attempt } = useUnread();
   useEffect(() => {
+    unread.current = false;
     if (store === null || key === '') {
       return;
     }
     let live = true;
-    readOutcomes(store, kind, key.split('\n')).then(
+    const ids = key.split('\n');
+    unread.current = true;
+    readOutcomes(store, kind, ids).then(
       (read) => {
         if (live) {
+          unread.current = read.size < ids.length;
           setOutcomes(read);
         }
       },
@@ -192,7 +198,7 @@ function useResolvedOutcomes(
     return () => {
       live = false;
     };
-  }, [apis, kind, key, held]);
+  }, [apis, kind, key, held, attempt]);
   return outcomes;
 }
 

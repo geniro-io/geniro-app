@@ -6,11 +6,15 @@ const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let notified = 0;
 
+/** The second the clock stands on while anything holds it; null while it runs. */
+let stoodAt: number | null = null;
+let holds = 0;
+
 const hidden = (): boolean => document.visibilityState === 'hidden';
 
 /** The wall clock rounded down to a whole second: every readout shares it between two ticks. */
 function wholeSecond(): number {
-  return Math.floor(Date.now() / SECOND_MS) * SECOND_MS;
+  return stoodAt ?? Math.floor(Date.now() / SECOND_MS) * SECOND_MS;
 }
 
 function arm(): void {
@@ -25,6 +29,27 @@ function wake(): void {
   for (const each of [...listeners]) {
     each();
   }
+}
+
+/**
+ * Stops the shared second for every readout until the function it answers is
+ * called: with the daemon out of reach nothing says the work still goes on.
+ */
+export function holdSecond(): () => void {
+  stoodAt ??= wholeSecond();
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    holds -= 1;
+    if (holds === 0) {
+      stoodAt = null;
+      wake();
+    }
+  };
 }
 
 function fire(): void {

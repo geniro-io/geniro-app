@@ -20,6 +20,6 @@
 
 ![A new chat: the New chat menu lists three saved run configurations (Opus with high effort, Codex, Cursor); under the message box sit four fast actions with their Edit button, and the same three configurations](../screenshots/run-configs.png)
 
-![Settings, General: the theme, keyboard shortcuts, running onboarding again, notifications and their delivery, the transcript and archive retention](../screenshots/settings.png)
+![Settings, General: the theme, keyboard shortcuts, running onboarding again, practice with sample items, and the notification rows for system banners, macOS permission, the Dock count, memory and disk warnings and recent notifications](../screenshots/settings.png)
 
 ![The same chat in the dark theme](../screenshots/theme-dark.png)

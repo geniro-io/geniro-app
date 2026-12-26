@@ -14,8 +14,7 @@ const GENIRO = aProject({
   description:
     'Local-first desktop app for composing and running teams of CLI coding agents.',
   instructions: 'Use pnpm only. Run pnpm full-check before a PR.',
-  agentKind: 'claude',
-  model: 'opus',
+  agentId: 'ada',
   autopilotEnabled: true,
 });
 

@@ -15,7 +15,6 @@ import {
   useOwnLiveValue,
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
-import { Menu, type MenuGroup } from '../components/ui/menu';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
@@ -31,7 +30,6 @@ import {
   newProjectBlock,
   projectBlockIssues,
 } from './project-instruction-blocks';
-import type { ProjectTeamInstructions } from './project-team-instructions';
 import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
 
 /** Whether the page's texts are saved: the page's save state reads it. `unchanged` is what is on screen being the saved copy, with nothing to write. */
@@ -80,8 +78,6 @@ export const projectTextDrafts = new KeptMap(
   'geniro.projectTextDrafts',
   isTextDraft,
 );
-
-const EVERY_RUN = '__every_run__';
 
 const blankToNull = (text: string): string | null => text.trim() || null;
 
@@ -178,16 +174,10 @@ export function ProjectInstructionsForm({
   onSaved,
   onError,
   onErrorCleared,
-  team = null,
-  teamUnread,
   addSlot,
 }: {
   /** The daemon's latest copy, adopted whenever no edit is waiting on it. */
   project: ProjectDto;
-  /** The default team's part of the list — its blocks for some members and the members' extra texts — once read; null for none. */
-  team?: ProjectTeamInstructions | null;
-  /** Stands for the team's part while it is not read: the list then never claims to be empty. */
-  teamUnread?: React.ReactNode;
   /** Where the page's header holds Add instruction; null draws none. */
   addSlot: HTMLElement | null;
   api: DaemonApis['projects'] | null;
@@ -489,40 +479,12 @@ export function ProjectInstructionsForm({
     texts.blocks.map((block) => block.id).join('\n'),
   );
   const ids = blockIds === '' ? [] : blockIds.split('\n');
-  const total = ids.length + (team?.count ?? 0);
-  const [addOpen, setAddOpen] = useState(false);
-  const addRef = useRef<HTMLButtonElement | null>(null);
   const addProjectBlock = (): void => {
     const { blocks } = store.get();
     if (blocks.length < MAX_PROJECT_INSTRUCTION_BLOCKS) {
       editBlocks([...blocks, newProjectBlock()]);
     }
   };
-  const addGroups: MenuGroup[] = [
-    {
-      label: 'Who reads it',
-      items: [
-        {
-          value: EVERY_RUN,
-          label: 'Every run',
-          subLabel: `Every chat and team started in ${project.name}`,
-          disabled: ids.length >= MAX_PROJECT_INSTRUCTION_BLOCKS,
-        },
-      ],
-    },
-    ...(team === null || team.members.length === 0
-      ? []
-      : [
-          {
-            label: `Only one ${team.teamName} member`,
-            items: team.members.map((member) => ({
-              value: member.id,
-              label: member.name.trim() || member.id,
-            })),
-          },
-        ]),
-  ];
-
   return (
     <div className="flex flex-col gap-5">
       {drift ? (
@@ -544,62 +506,36 @@ export function ProjectInstructionsForm({
       {addSlot === null
         ? null
         : createPortal(
-            <>
-              <Button
-                ref={addRef}
-                type="button"
-                variant="ghost"
-                data-tour="project-add-instruction"
-                data-menu-trigger
-                aria-haspopup="menu"
-                aria-expanded={addOpen}
-                aria-label="Add instruction"
-                title="Add instruction"
-                className="gap-[6px] text-muted-foreground"
-                onClick={() => setAddOpen((open) => !open)}>
-                <Plus aria-hidden="true" className="size-[14px]" />
-                <span aria-hidden="true" className="max-sm:hidden">
-                  Add instruction
-                </span>
-              </Button>
-              <Menu
-                open={addOpen}
-                groups={addGroups}
-                anchor="viewport"
-                triggerRef={addRef}
-                align="end"
-                side="bottom"
-                onSelect={(value) => {
-                  setAddOpen(false);
-                  if (value === EVERY_RUN) {
-                    addProjectBlock();
-                  } else {
-                    team?.addFor([value]);
-                  }
-                }}
-                onClose={() => setAddOpen(false)}
-              />
-            </>,
+            <Button
+              type="button"
+              variant="ghost"
+              data-tour="project-add-instruction"
+              aria-label="Add instruction"
+              title="Add instruction"
+              className="gap-[6px] text-muted-foreground"
+              disabled={ids.length >= MAX_PROJECT_INSTRUCTION_BLOCKS}
+              onClick={addProjectBlock}>
+              <Plus aria-hidden="true" className="size-[14px]" />
+              <span aria-hidden="true" className="max-sm:hidden">
+                Add instruction
+              </span>
+            </Button>,
             addSlot,
           )}
-      {total === 0 && teamUnread ? null : (
-        <InstructionBlockList
-          empty={total === 0}
-          emptyLabel={`No instructions in ${project.name} yet.`}>
-          {ids.map((id) => (
-            <LiveBlockCard
-              key={id}
-              store={store}
-              id={id}
-              sizes={sizes}
-              onEdit={editBlock}
-              onRemove={removeBlock}
-            />
-          ))}
-          {team?.rows}
-        </InstructionBlockList>
-      )}
-      {teamUnread}
+      <InstructionBlockList
+        empty={ids.length === 0}
+        emptyLabel={`No instructions in ${project.name} yet. Every chat and team started here reads what you add.`}>
+        {ids.map((id) => (
+          <LiveBlockCard
+            key={id}
+            store={store}
+            id={id}
+            sizes={sizes}
+            onEdit={editBlock}
+            onRemove={removeBlock}
+          />
+        ))}
+      </InstructionBlockList>
     </div>
   );
 }

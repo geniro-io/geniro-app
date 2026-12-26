@@ -8,6 +8,7 @@ import {
   MessageCircleX,
   Settings,
   ShieldQuestion,
+  SquareCheck,
 } from 'lucide-react';
 
 import type { TagHue } from '../components/ui/tag';
@@ -27,6 +28,7 @@ export const ATTENTION_GROUP_LOOK: Record<
   unsent: { icon: MessageCircleX, hue: 'crimson' },
   decisions: { icon: Flag, hue: 'caramel' },
   failed: { icon: CircleX, hue: 'crimson' },
+  yours: { icon: SquareCheck, hue: 'neutral' },
   finished: { icon: CircleCheck, hue: 'green' },
   reviews: { icon: Inbox, hue: 'caramel' },
   other: { icon: Settings, hue: 'neutral' },
@@ -39,6 +41,7 @@ export const ATTENTION_GROUP_OF: Record<AttentionKind, AttentionGroup> = {
   'unsent-reply': 'unsent',
   decision: 'decisions',
   failed: 'failed',
+  item: 'yours',
   finished: 'finished',
   review: 'reviews',
   notice: 'other',

@@ -90,6 +90,10 @@ import {
   NO_CHROME,
 } from '../command-center/inbox-store';
 import { ManagerRow } from '../command-center/manager-row';
+import {
+  UserItemsSection,
+  WaitingSectionLabel,
+} from '../command-center/user-items-section';
 import { useNotice } from '../components/action-notice';
 import {
   archiveWorkOf,
@@ -1360,7 +1364,6 @@ const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 const NO_WAIT_READINGS: readonly WaitReading[] = [];
 const NO_SECTIONS: ReadonlySet<string> = new Set();
 /** The New replies section, folded by its own key. */
-const NEW_REPLIES = 'new-replies';
 const NO_INBOX = createLiveValue(EMPTY_INBOX);
 const NO_CHROME_VALUE = createLiveValue(NO_CHROME);
 /** How often a list of today's chats checks that it is still today. */
@@ -14253,6 +14256,7 @@ export function Chats({
     [groups],
   );
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
+  const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
   // A filter opens every section for the rows it found; what is folded while it
@@ -14271,6 +14275,14 @@ export function Chats({
       behavior: again && !prefersReducedMotion() ? 'smooth' : 'auto',
     });
   };
+  const pickProject = (projectId: string | null): void => {
+    setProjectFilter(projectId);
+    setFilterFolded(NO_SECTIONS);
+  };
+  const showAllChats = (): void => {
+    setProjectFilter(null);
+    pickListFilter('all');
+  };
   const toggleFiltered = useLatestCallback((sectionKey: string): void => {
     setFilterFolded((current) => {
       const next = new Set(current);
@@ -14287,22 +14299,44 @@ export function Chats({
   const workingCount = sections
     .flatMap((section) => section.runs)
     .filter((run) => listFilterMatches(run, 'working')).length;
+  const listedProjects = useMemo(
+    () =>
+      [
+        ...new Map(
+          orderedRuns.flatMap(({ project }) =>
+            project === null || project === undefined
+              ? []
+              : [[project.id, project] as const],
+          ),
+        ).values(),
+      ].sort((a, b) => a.name.localeCompare(b.name)),
+    [orderedRuns],
+  );
+  /** The one project the list is narrowed to; one no listed thread is in narrows nothing. */
+  const projectShown = listedProjects.find(({ id }) => id === projectFilter);
+  const inProjectShown = (run: ChatRun): boolean =>
+    projectShown === undefined || run.project?.id === projectShown.id;
   /** Threads that said something new and ask for nothing. */
   const newReplies =
     listFilter === 'waiting'
-      ? orderedRuns.filter((run) => owedRuns.has(run.id) && !owesRun(run.id))
+      ? orderedRuns.filter(
+          (run) =>
+            owedRuns.has(run.id) && !owesRun(run.id) && inProjectShown(run),
+        )
       : NO_RUN_ROWS;
-  const shownSections =
-    listFilter === 'all'
-      ? sections
-      : sections
-          .map((section) => ({
-            ...section,
-            runs: section.runs.filter((run) =>
-              listFilterMatches(run, listFilter),
-            ),
-          }))
-          .filter((section) => section.runs.length > 0);
+  const narrowed = listFilter !== 'all' || projectShown !== undefined;
+  const shownSections = !narrowed
+    ? sections
+    : sections
+        .map((section) => ({
+          ...section,
+          runs: section.runs.filter(
+            (run) =>
+              inProjectShown(run) &&
+              (listFilter === 'all' || listFilterMatches(run, listFilter)),
+          ),
+        }))
+        .filter((section) => section.runs.length > 0);
 
   // A long section is folded to its WORKING set — the threads that are running
   // or waiting on the user, plus the one that is open — and the rest go behind
@@ -14331,8 +14365,9 @@ export function Chats({
     const savedCollapsed =
       section.group?.collapsed ??
       (section.system ? !systemOpen : ungroupedLabel && !ungroupedOpen);
-    const sectionCollapsed =
-      listFilter === 'all' ? savedCollapsed : filterFolded.has(sectionKey);
+    const sectionCollapsed = narrowed
+      ? filterFolded.has(sectionKey)
+      : savedCollapsed;
     return {
       ...section,
       group:
@@ -14425,7 +14460,7 @@ export function Chats({
     ...sectionLayouts.flatMap((layout) =>
       layout.sectionCollapsed ? [] : layout.drawn,
     ),
-    ...(filterFolded.has(NEW_REPLIES) ? [] : newReplies),
+    ...newReplies,
   ].map((run) => run.id);
 
   useEffect(() => setRenameTarget(null), [activeRunId]);
@@ -14451,6 +14486,9 @@ export function Chats({
       !newReplies.some((run) => run.id === activeRun.id)
     ) {
       pickListFilter('all');
+    }
+    if (!inProjectShown(activeRun)) {
+      setProjectFilter(null);
     }
     const group = groups.find((entry) => entry.id === activeRun.groupId);
     if (isSystemChat(activeRun)) {
@@ -15422,6 +15460,9 @@ export function Chats({
                                 window={activityWindow}
                                 preset={activityPreset}
                                 onWindowChange={handleActivityWindow}
+                                projects={listedProjects}
+                                projectId={projectShown?.id ?? null}
+                                onProjectChange={pickProject}
                               />
                             }
                             onNewGroup={handleNewGroup}
@@ -15639,9 +15680,9 @@ export function Chats({
                                             }
                                             onNameFocused={clearNamingGroup}
                                             onToggle={
-                                              listFilter === 'all'
-                                                ? handleToggleGroup
-                                                : toggleFiltered
+                                              narrowed
+                                                ? toggleFiltered
+                                                : handleToggleGroup
                                             }
                                             onRename={handleRenameGroup}
                                             onCommand={handleGroupCommand}
@@ -15654,9 +15695,9 @@ export function Chats({
                                             slot="system-label"
                                             open={!sectionCollapsed}
                                             onToggle={() =>
-                                              listFilter === 'all'
-                                                ? setSystemOpen((open) => !open)
-                                                : toggleFiltered(sectionKey)
+                                              narrowed
+                                                ? toggleFiltered(sectionKey)
+                                                : setSystemOpen((open) => !open)
                                             }
                                             icon={
                                               <ScanSearch
@@ -15677,11 +15718,11 @@ export function Chats({
                                             slot="ungrouped-label"
                                             open={!sectionCollapsed}
                                             onToggle={() =>
-                                              listFilter === 'all'
-                                                ? setUngroupedOpen(
+                                              narrowed
+                                                ? toggleFiltered(sectionKey)
+                                                : setUngroupedOpen(
                                                     (open) => !open,
                                                   )
-                                                : toggleFiltered(sectionKey)
                                             }
                                             label="Ungrouped"
                                             count={sectionRuns.length}
@@ -15717,25 +15758,34 @@ export function Chats({
                                     );
                                   },
                                 )}
+                                {listFilter === 'waiting' &&
+                                runs.length > 0 &&
+                                sectionLayouts.length === 0 &&
+                                newReplies.length === 0 ? (
+                                  <EmptyChatList
+                                    message="No chats are waiting on you"
+                                    reset={{
+                                      label: 'Show all',
+                                      onPress: showAllChats,
+                                    }}
+                                  />
+                                ) : null}
+                                {inbox !== null &&
+                                listFilter === 'waiting' &&
+                                chatScope !== 'archived' ? (
+                                  <UserItemsSection store={inbox} />
+                                ) : null}
                                 {newReplies.length === 0 ? null : (
                                   <li
                                     data-slot="new-replies"
                                     className="list-none">
-                                    <SectionToggle
-                                      slot="new-replies-label"
-                                      open={!filterFolded.has(NEW_REPLIES)}
-                                      onToggle={() =>
-                                        toggleFiltered(NEW_REPLIES)
-                                      }
+                                    <WaitingSectionLabel
                                       label="New replies"
                                       count={newReplies.length}
-                                      className="mt-[6px] h-[28px] gap-[7px] pr-[10px] pl-[16px] font-semibold"
                                     />
-                                    {filterFolded.has(NEW_REPLIES) ? null : (
-                                      <ul className="m-0 flex list-none flex-col gap-[2px] p-0">
-                                        {newReplies.map(chatRow)}
-                                      </ul>
-                                    )}
+                                    <ul className="m-0 flex list-none flex-col gap-[2px] p-0">
+                                      {newReplies.map(chatRow)}
+                                    </ul>
                                   </li>
                                 )}
                                 {runs.length === 0 ? (
@@ -15773,16 +15823,12 @@ export function Chats({
                                     />
                                   )
                                 ) : sectionLayouts.length === 0 &&
-                                  newReplies.length === 0 ? (
+                                  listFilter === 'working' ? (
                                   <EmptyChatList
-                                    message={
-                                      listFilter === 'waiting'
-                                        ? 'No chats are waiting on you'
-                                        : 'No chats are working'
-                                    }
+                                    message="No chats are working"
                                     reset={{
                                       label: 'Show all',
-                                      onPress: () => pickListFilter('all'),
+                                      onPress: showAllChats,
                                     }}
                                   />
                                 ) : null}

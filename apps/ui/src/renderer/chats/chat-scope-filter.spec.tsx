@@ -28,6 +28,8 @@ async function mount(
       preset: ActivityPreset,
       window: ActivityWindow | null,
     ) => void;
+    projectId?: string | null;
+    onProjectChange?: (projectId: string | null) => void;
   } = {},
 ): Promise<HTMLElement> {
   ({ root, container: host } = openRoot());
@@ -39,6 +41,12 @@ async function mount(
         window={extra.window ?? null}
         preset={extra.preset ?? 'any'}
         onWindowChange={extra.onWindowChange ?? vi.fn()}
+        projects={[
+          { id: 'p-api', name: 'acme-api' },
+          { id: 'p-web', name: 'acme-web' },
+        ]}
+        projectId={extra.projectId ?? null}
+        onProjectChange={extra.onProjectChange ?? vi.fn()}
       />,
     );
   });
@@ -72,6 +80,28 @@ describe('ChatScopeFilter', () => {
     // And it closes behind the press — a filter panel left standing covers the
     // list it just changed.
     expect(options(container)).toHaveLength(0);
+  });
+
+  it.each([
+    ['acme-web', null, 'p-web'],
+    ['All projects', 'p-web', null],
+  ])('reports the project %s names', async (row, projectId, picked) => {
+    const onProjectChange = vi.fn();
+    const container = await mount('active', vi.fn(), {
+      projectId,
+      onProjectChange,
+    });
+    await act(async () => {
+      trigger(container).click();
+    });
+
+    await act(async () => {
+      options(container)
+        .find((el) => el.textContent === row)!
+        .click();
+    });
+
+    expect(onProjectChange).toHaveBeenCalledExactlyOnceWith(picked);
   });
 
   it('reports a window starting at local midnight for Today', async () => {

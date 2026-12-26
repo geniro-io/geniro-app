@@ -2,6 +2,7 @@ import type { DaemonHandle } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
 import {
   AgentsApi,
+  AttentionApi,
   BackgroundJobsApi,
   CapabilitiesApi,
   ChatsApi,
@@ -460,6 +461,8 @@ export interface DaemonApis {
   backgroundJobs: BackgroundJobsApi;
   /** The command center's board, manager chat and starts (`/v1/command-center`). */
   commandCenter: CommandCenterApi;
+  /** The user's own to-do items (`/v1/attention/items`). */
+  attention: AttentionApi;
   systemAnalyses: SystemAnalysesApi;
 }
 
@@ -630,6 +633,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     storage: new StorageApi(config),
     backgroundJobs: new BackgroundJobsApi(config),
     commandCenter: new CommandCenterApi(config),
+    attention: new AttentionApi(config),
     systemAnalyses: new SystemAnalysesApi(config),
   };
 }

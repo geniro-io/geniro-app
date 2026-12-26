@@ -463,7 +463,9 @@ export function ThreadCardHead({
                 flagAlone={status.flag === 'alone'}
                 className="min-w-0 shrink"
                 title={status.text}>
-                <span className="min-w-0 truncate">{status.text}</span>
+                <span className="min-w-0 truncate leading-[16px]">
+                  {status.text}
+                </span>
               </ThreadStatusChip>
             )}
             {status?.flag === 'beside' ? (

@@ -79,7 +79,7 @@ export function ManagerStateChip({
       {kind === null ? null : (
         <RunStatusIcon status={kind} className="size-[10px]" />
       )}
-      <span className="truncate">{status.text}</span>
+      <span className="truncate leading-[16px]">{status.text}</span>
     </span>
   );
 }

@@ -241,7 +241,7 @@ export function ThreadLabelChip({
             : 'max-w-28 shrink-0',
       )}>
       {mark ?? <Icon aria-hidden="true" className="size-3 shrink-0" />}
-      <span className="truncate">{text}</span>
+      <span className="truncate leading-[16px]">{text}</span>
     </Tag>
   );
 }

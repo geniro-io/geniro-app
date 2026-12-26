@@ -77,7 +77,7 @@ function devTeam(): Team {
       ...(at < 6 ? { next: [`stage-${at + 1}`] } : {}),
       responsible: [IDS[at]!],
     })),
-  } as Team;
+  };
 }
 
 const OVERLAYS: Record<string, TeamOverlay> = {
@@ -109,7 +109,7 @@ const OVERLAYS: Record<string, TeamOverlay> = {
   p5: {
     allMembers: { codex: { model: 'gpt-7' }, claude: { approval: 'ask' } },
   },
-} as Record<string, TeamOverlay>;
+};
 
 describe('0008-saved-agents-and-based-on-teams', () => {
   let orm: MikroORM;
@@ -296,10 +296,10 @@ describe('0008-saved-agents-and-based-on-teams', () => {
       ...savedAgentsAndBasedOnTeams,
       kind: 'library',
       up: async (context) => {
-        await savedAgentsAndBasedOnTeams.up(context as never);
+        await savedAgentsAndBasedOnTeams.up(context);
         throw new Error('power cut');
       },
-    } as Migration;
+    };
     await expect(migrate(cut)).rejects.toThrow('power cut');
     expect(read('teams/dev-team.team.yaml')).not.toBe(team);
 

@@ -28,7 +28,6 @@ import { TeamChangeLogEntry } from '../../teams/entity/team-change-log-entry.ent
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { LegacyTeamGraph, Team } from '../../teams/teams.types';
-import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import {
   canonicalGraphJson,
   canonicalGraphOf,
@@ -36,6 +35,7 @@ import {
   legacyGraphVersionOf,
   teamVersionOf,
 } from '../../teams/utils/team-version';
+import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import { TeamVersionDao } from '../dao/team-version.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao } from '../dao/usage-event.dao';

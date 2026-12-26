@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { CommitAttributionService } from '../agents/services/commit-attribution.service';
 import { ResourceCardService } from '../agents/services/resource-card.service';
-import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import type { KnowledgeService } from '../knowledge/services/knowledge.service';
 import { AppSettingsModule } from './app-settings.module';
 import type { AppSettingsValues } from './app-settings.types';

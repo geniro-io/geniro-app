@@ -15,6 +15,7 @@ import {
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentApprovalCapability,
+  AgentKind,
   CapabilitiesDto,
   ChatApprovalMode,
   SavedAgentWire,
@@ -557,7 +558,9 @@ export function RunConfigSummary({
   );
   const modelName = useModelDisplayName(
     React.useContext(AgentsApiContext),
-    isCliTarget(config.target) ? config.target : (agent?.agent.agent ?? null),
+    isCliTarget(config.target)
+      ? (config.target as AgentKind)
+      : (agent?.agent.agent ?? null),
     config.model,
   );
   const approval = isChatApprovalMode(config.approval)

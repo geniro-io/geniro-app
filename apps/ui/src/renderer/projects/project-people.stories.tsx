@@ -28,6 +28,15 @@ const TEAM: TeamFileDto = {
     dev: { extraInstructions: 'Run the end-to-end tests here.' },
   },
   changes: null,
+  under: {
+    name: null,
+    lead: null,
+    members: [],
+    baseCount: 0,
+    uses: {},
+    instructionBlocks: [],
+    extraInstructions: {},
+  },
   team: {
     name: 'Release crew',
     members: [

@@ -20,8 +20,6 @@ export interface QueuedMessage {
   pressTrace?: SendMessageDtoPressTrace;
   /** A send of it went unanswered, so the daemon may have taken it already. */
   answerLost?: boolean;
-  /** The queue scope of the surface that queued it and takes it back. */
-  origin?: string;
 }
 
 /** A message refused for good, its text handed back to the field it came from. */

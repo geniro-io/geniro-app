@@ -14645,9 +14645,9 @@ export function Chats({
       {/* The readings run DURABLE → VOLATILE, left to
             right, and that is the whole of the ordering
             rule: a chip that comes and goes must never shift
-            one that stays. The pull requests lead: their chip is
-            drawn as soon as one is opened, and the changes'
-            figures only once its host has answered; a team ends
+            one that stays. The working TREE outlives every
+            pull request opened from it, so it leads; pull
+            requests outlive the thread; a team ends
             within a turn. The counters live in `status`.
 
             Only where there is something to compare: a run
@@ -14655,6 +14655,12 @@ export function Chats({
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
             "since" to answer about, so only their pull requests can. */}
+      <FolderChangesChip
+        reading={changesReading}
+        comments={reviewCounts}
+        reviewWaiting={review.sending === 'waiting'}
+        onOpen={openChatChanges}
+      />
       <ThreadPullRequestChips
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
@@ -14666,12 +14672,6 @@ export function Chats({
         onReview={
           shelfPullRequestGroups === undefined ? undefined : openRosterReview
         }
-      />
-      <FolderChangesChip
-        reading={changesReading}
-        comments={reviewCounts}
-        reviewWaiting={review.sending === 'waiting'}
-        onOpen={openChatChanges}
       />
       {/* After the pull requests: on a phone the row shows few chips, and the
           project is the one a reader needs least. */}

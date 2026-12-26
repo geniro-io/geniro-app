@@ -27,7 +27,49 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   notifications: {
     label: 'Show system notifications',
     description: 'A banner when an agent asks you something or finishes.',
-    hint: 'On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Off, Geniro posts nothing and you see news only when you look at the app.',
+    hint: 'On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Which events count is set under Notify me about; other notices, such as a missed scheduled run or a finished download, follow this switch alone. Off, Geniro posts nothing and you see news only when you look at the app.',
+  },
+  notifyQuestion: {
+    label: 'Questions',
+    description: 'An agent asks you something and waits.',
+    hint: 'A banner when an agent stops on a question card, or a team waits for you to continue it after a crash. Off, the thread still waits for you in the list and the Inbox.',
+  },
+  notifyApproval: {
+    label: 'Approvals',
+    description: 'An agent needs your permission to go on.',
+    hint: 'A banner when an agent stops for a yes or no: a command, an edit or a new site. Off, the card still waits in the thread and the Inbox.',
+  },
+  notifyDecision: {
+    label: 'Decisions',
+    description: 'A thread leaves you something to decide.',
+    hint: 'A banner when an agent notifies you itself, or ends its turn with something only you can decide, check or do. Off, a finish that needs you posts nothing, even with Finished threads on.',
+  },
+  notifyFinished: {
+    label: 'Finished threads',
+    description: 'A turn ends and nothing waits on you.',
+    hint: 'A banner when an agent ends its turn and asks nothing of you. A turn you stopped yourself never posts one.',
+  },
+  notifyFailed: {
+    label: 'Failed threads',
+    description: 'A turn ends with an error.',
+    hint: 'A banner with the reason when a turn fails.',
+  },
+  notifyMonitor: {
+    label: 'Monitor reports',
+    description: 'An agent answers what its running monitor printed.',
+    hint: 'A monitor is a background command that wakes the agent with what it prints. On, every such answer posts a banner while the command still runs, which can be many. Off, you hear once the command has ended and the agent finishes.',
+  },
+  dockBadge: {
+    label: 'Show a count on the Dock icon',
+    description: 'How many cards wait in your Inbox.',
+    hint: "The number on Geniro's Dock icon is the Inbox's own count: questions, approvals, decisions, failed and finished threads, and reviews. It goes away once nothing waits. macOS draws it only while Geniro is allowed to notify.",
+    desktopOnly: true,
+  },
+  recentNotifications: {
+    label: 'Recent notifications',
+    description: 'The last 20 since Geniro started: sent or not, and why.',
+    hint: 'Every notification Geniro had to post, newest first. Sent means macOS took it; a Focus or the banner style in macOS settings can still keep it off the screen. Not sent names the switch, or that you were looking at the thread.',
+    desktopOnly: true,
   },
   resourceAlerts: {
     label: 'Warn about memory and disk use',
@@ -37,8 +79,8 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     desktopOnly: true,
   },
   delivery: {
-    label: 'Delivery',
-    hint: "Send a test posts one banner right now, so you can see whether macOS lets Geniro show notifications. The first time, macOS may ask for permission instead of showing it.\n\nIf nothing appears, macOS settings opens the place where Geniro's notifications are allowed or silenced.",
+    label: 'macOS permission',
+    hint: "macOS does not tell Geniro whether notifications are allowed, only whether it took one. This row shows that last answer. Send a test posts one banner right now; the first time, macOS may ask for permission instead of showing it.\n\nIf nothing appears, macOS settings opens the place where Geniro's notifications are allowed or silenced.",
     desktopOnly: true,
   },
   collapseToolSteps: {

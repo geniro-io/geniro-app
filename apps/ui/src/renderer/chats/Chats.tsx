@@ -1253,8 +1253,12 @@ function compareCallIds(a: string, b: string): number {
   return number(a) - number(b) || a.localeCompare(b);
 }
 
-function runAwaiting(run: ChatRun): RunAwaiting | null {
-  return run.awaiting;
+/** Names the recorded outcome that leaves the user something to decide or do; null for none. */
+function runNeedsYou(run: ChatRun): string | null {
+  const outcome = run.outcome ?? null;
+  return (outcome?.needsYou ?? '').trim() === ''
+    ? null
+    : `${outcome?.seq ?? ''}:${outcome?.at ?? ''}`;
 }
 
 /**
@@ -2622,6 +2626,7 @@ export function Chats({
     settleSummaries,
     answeredSettles,
     quietSettles,
+    monitorSettles,
     settleOwed,
     offScopeRuns,
     agentNotices,
@@ -13895,6 +13900,20 @@ export function Chats({
     [teamNames],
   );
 
+  // The open thread's card is on screen before its row says what it waits on.
+  const openCard = openRequests.at(-1);
+  const openCardAsks =
+    openCard === undefined
+      ? null
+      : isQuestionRow(openCard.payload)
+        ? 'question'
+        : 'approval';
+  const notificationAwaiting = useLatestCallback(
+    (run: ChatRun): RunAwaiting | null =>
+      run.awaiting ?? (run.id === activeRunId ? openCardAsks : null),
+    [activeRunId, openCardAsks],
+  );
+
   /** What this run said as it settled, from the live channel — see the map. */
   const settleSummaryOf = useLatestCallback(
     (run: ChatRun): string | null => settleSummaries.get(run.id) ?? null,
@@ -13943,9 +13962,11 @@ export function Chats({
     runs: notifiedRuns,
     statusOf: agentStoppedRunStatus,
     labelOf: notificationLabel,
-    awaitingOf: runAwaiting,
+    awaitingOf: notificationAwaiting,
     summaryOf: settleSummaryOf,
     quiet: quietSettles,
+    monitorTurns: monitorSettles,
+    needsYouOf: runNeedsYou,
     // The open thread's ending lands on its terminal ITEM, ahead of the settle
     // announce that says whether it was housekeeping — so it waits for that.
     // A team run whose leads ended their turns has no settle coming while its

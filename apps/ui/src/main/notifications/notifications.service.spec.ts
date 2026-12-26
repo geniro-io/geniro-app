@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { RunNotification } from '../../shared/contracts';
+import {
+  DEFAULT_NOTIFICATION_EVENTS,
+  NOTIFICATION_EVENTS,
+  type RunNotification,
+  type Settings,
+} from '../../shared/contracts';
 import { type PresentedWindow, setHeadless } from '../headless';
+import { NOTIFICATION_LOG_SIZE, NotificationLog } from './notification-log';
 import {
   DOWNLOAD_NOTICE_MS,
   NotificationService,
@@ -14,6 +20,14 @@ const notification: RunNotification = {
   title: 'Refactor the parser',
   body: 'Waiting for your answer.',
 };
+
+const switches =
+  (over: Partial<Settings> = {}) =>
+  (): Pick<Settings, 'notificationsEnabled' | 'notificationEvents'> => ({
+    notificationsEnabled: true,
+    notificationEvents: DEFAULT_NOTIFICATION_EVENTS,
+    ...over,
+  });
 
 /** A notifier double that records what it was asked to post and replays a click. */
 function fakeNotifier(
@@ -73,10 +87,7 @@ afterEach(() => setHeadless(false));
 describe('NotificationService', () => {
   it('posts a banner carrying the thread name and the reason', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
 
     const posted = service.post(notification, {
       window: fakeWindow(),
@@ -92,7 +103,7 @@ describe('NotificationService', () => {
   it('posts NOTHING when the user switched notifications off', () => {
     const notifier = fakeNotifier();
     const service = new NotificationService(
-      () => ({ notificationsEnabled: false }),
+      switches({ notificationsEnabled: false }),
       notifier,
     );
 
@@ -109,10 +120,7 @@ describe('NotificationService', () => {
 
   it('posts nothing on a system that cannot show notifications', () => {
     const notifier = fakeNotifier(false);
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
 
     expect(
       service.post(notification, {
@@ -125,10 +133,7 @@ describe('NotificationService', () => {
 
   it('raises the window and reports the run when the banner is clicked', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     const window = fakeWindow();
     const onActivate = vi.fn();
 
@@ -142,10 +147,7 @@ describe('NotificationService', () => {
   it('reports the run without raising the window on a headless stand', () => {
     setHeadless(true);
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     const window = fakeWindow();
     const onActivate = vi.fn();
 
@@ -158,10 +160,7 @@ describe('NotificationService', () => {
 
   it('still reports the run when the window is gone by the time it is clicked', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     const onActivate = vi.fn();
     const window = fakeWindow({
       isDestroyed: () => true,
@@ -180,10 +179,7 @@ describe('NotificationService', () => {
 
   it("opens the schedule, not a chat, when a schedule's banner is clicked", () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     const onActivate = vi.fn();
 
     service.post(
@@ -206,10 +202,7 @@ describe('NotificationService', () => {
 
   it('reports the run when the sender has no window at all', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     const onActivate = vi.fn();
 
     service.post(notification, { window: null, onActivate });
@@ -222,15 +215,12 @@ describe('NotificationService', () => {
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      {
-        isSupported: () => true,
-        post: () => {
-          throw new Error('no notification centre');
-        },
+    const service = new NotificationService(switches(), {
+      isSupported: () => true,
+      post: () => {
+        throw new Error('no notification centre');
       },
-    );
+    });
 
     // The renderer awaits the IPC call behind this; a throw would surface as a
     // failed request in the middle of a chat, over a banner.
@@ -247,7 +237,7 @@ describe('NotificationService', () => {
 
 describe('withdrawing a banner', () => {
   const provisional: RunNotification = {
-    kind: 'turn-end',
+    kind: 'finished',
     runId: 'run-1',
     title: 'Start the dev server',
     body: 'The turn finished — 1 command still running.',
@@ -260,10 +250,7 @@ describe('withdrawing a banner', () => {
 
   it('closes a retractable banner, once', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     service.post(provisional, target());
 
     service.retract('run-1');
@@ -274,10 +261,7 @@ describe('withdrawing a banner', () => {
 
   it('never closes a final banner', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     service.post(notification, target());
 
     service.retract('run-1');
@@ -287,10 +271,7 @@ describe('withdrawing a banner', () => {
 
   it('has nothing to close once the banner was clicked', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     service.post(provisional, target());
     notifier.click();
 
@@ -307,10 +288,7 @@ describe('the on-demand test banner', () => {
   });
 
   it('reports a banner the platform SHOWED', async () => {
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      fakeNotifier(),
-    );
+    const service = new NotificationService(switches(), fakeNotifier());
 
     await expect(service.testPost(target())).resolves.toEqual({
       posted: true,
@@ -324,7 +302,7 @@ describe('the on-demand test banner', () => {
     // fails here, silently, and every other path in this file would report
     // "posted" and move on.
     const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
+      switches(),
       fakeNotifier(true, { shown: false, error: 'not authorized' }),
     );
 
@@ -337,7 +315,7 @@ describe('the on-demand test banner', () => {
   it('says it is the SETTING when the switch is off, and posts nothing', async () => {
     const notifier = fakeNotifier();
     const service = new NotificationService(
-      () => ({ notificationsEnabled: false }),
+      switches({ notificationsEnabled: false }),
       notifier,
     );
 
@@ -346,16 +324,18 @@ describe('the on-demand test banner', () => {
     expect(result).toMatchObject({ posted: false, shown: null });
     expect(result.reason).toContain('switched off');
     expect(notifier.posted).toHaveLength(0);
+    expect(service.readLog().records[0]).toMatchObject({
+      kind: 'test',
+      outcome: 'withheld',
+      reason: 'off',
+    });
   });
 });
 
 describe('NotificationService: search model failure', () => {
   it('posts the failure under the search model title with its plain sentence', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
 
     service.postSearchModelFailure('checksum', {
       window: fakeWindow(),
@@ -372,10 +352,7 @@ describe('NotificationService: search model failure', () => {
 
   it('a click opens Settings → Search rather than a chat, and raises the window', () => {
     const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
+    const service = new NotificationService(switches(), notifier);
     const win = fakeWindow();
     const onActivate = vi.fn();
 
@@ -409,7 +386,7 @@ describe('NotificationService: a browser download', () => {
     };
   };
   const service = (notifier: Notifier) =>
-    new NotificationService(() => ({ notificationsEnabled: true }), notifier);
+    new NotificationService(switches(), notifier);
 
   afterEach(() => vi.useRealTimers());
 
@@ -452,5 +429,136 @@ describe('NotificationService: a browser download', () => {
     await end('cancelled');
 
     expect(notifier.posted).toEqual([]);
+  });
+});
+
+describe('NotificationService: the event switches and the log', () => {
+  const target = (): Parameters<NotificationService['post']>[1] => ({
+    window: fakeWindow(),
+    onActivate: vi.fn(),
+  });
+  const allOn = {
+    question: true,
+    approval: true,
+    decision: true,
+    finished: true,
+    failed: true,
+    monitor: true,
+  };
+  const withLog = (
+    over: Partial<Settings> = {},
+    notifier: ReturnType<typeof fakeNotifier> = fakeNotifier(),
+  ) => ({
+    notifier,
+    service: new NotificationService(
+      switches({ notificationEvents: allOn, ...over }),
+      notifier,
+      new NotificationLog(),
+    ),
+  });
+
+  it.each(NOTIFICATION_EVENTS)(
+    'with %s off posts every other event and logs why that one was not sent',
+    (off) => {
+      const { service, notifier } = withLog({
+        notificationEvents: { ...allOn, [off]: false },
+      });
+
+      for (const kind of NOTIFICATION_EVENTS) {
+        service.post({ ...notification, kind, title: kind }, target());
+      }
+
+      expect(notifier.posted.map((banner) => banner.title)).toEqual(
+        NOTIFICATION_EVENTS.filter((kind) => kind !== off),
+      );
+      expect(
+        service
+          .readLog()
+          .records.filter((record) => record.outcome === 'withheld'),
+      ).toMatchObject([{ kind: off, reason: 'event-off' }]);
+    },
+  );
+
+  it('posts a notice that is no thread event whatever the event switches say', () => {
+    const { service, notifier } = withLog({
+      notificationEvents: {
+        question: false,
+        approval: false,
+        decision: false,
+        finished: false,
+        failed: false,
+        monitor: false,
+      },
+    });
+
+    service.post({ ...notification, kind: 'lessons' }, target());
+
+    expect(notifier.posted).toHaveLength(1);
+  });
+
+  it('posts nothing about the thread on screen, and logs that it was watched', () => {
+    const { service, notifier } = withLog();
+
+    service.post({ ...notification, watched: true }, target());
+
+    expect(notifier.posted).toEqual([]);
+    expect(service.readLog().records).toMatchObject([
+      { outcome: 'withheld', reason: 'watching', title: 'Refactor the parser' },
+    ]);
+  });
+
+  it('logs a refusal by macOS with its words, and keeps it as the last answer', () => {
+    const { service } = withLog(
+      {},
+      fakeNotifier(true, { shown: false, error: 'not allowed' }),
+    );
+    expect(service.readLog().verdict).toBeNull();
+
+    service.post(notification, target());
+
+    expect(service.readLog()).toMatchObject({
+      verdict: { shown: false, error: 'not allowed' },
+      records: [{ outcome: 'refused', error: 'not allowed' }],
+    });
+  });
+
+  it('says a banner it took back was taken back, not merely sent', () => {
+    const { service } = withLog();
+    service.post(
+      { ...notification, kind: 'finished', retractable: true },
+      target(),
+    );
+    expect(service.readLog().records[0]?.outcome).toBe('shown');
+
+    service.retract('run-1');
+
+    expect(service.readLog().records[0]?.outcome).toBe('withdrawn');
+  });
+
+  it('keeps the newest twenty, newest first', () => {
+    const { service } = withLog();
+    for (let at = 0; at <= NOTIFICATION_LOG_SIZE; at += 1) {
+      service.post({ ...notification, title: `n${at}` }, target());
+    }
+
+    const titles = service.readLog().records.map((record) => record.title);
+    expect(titles).toHaveLength(NOTIFICATION_LOG_SIZE);
+    expect(titles[0]).toBe(`n${NOTIFICATION_LOG_SIZE}`);
+    expect(titles.at(-1)).toBe('n1');
+  });
+
+  it('a chatty monitor whose reports are off does not push the other rows out', () => {
+    const { service } = withLog({
+      notificationEvents: { ...allOn, monitor: false },
+    });
+    service.post(notification, target());
+    for (let at = 0; at <= NOTIFICATION_LOG_SIZE; at += 1) {
+      service.post({ ...notification, kind: 'monitor' }, target());
+    }
+
+    expect(service.readLog().records.map((record) => record.kind)).toEqual([
+      'monitor',
+      'question',
+    ]);
   });
 });

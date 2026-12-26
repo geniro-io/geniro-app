@@ -6097,7 +6097,7 @@ describe('Chats — the system notifications a thread earns', () => {
     });
 
     expect(notify).toHaveBeenCalledWith({
-      kind: 'turn-end',
+      kind: 'finished',
       runId: 'r2',
       title: 'Second chat',
       body: 'The turn finished.',
@@ -6236,7 +6236,7 @@ describe('Chats — the system notifications a thread earns', () => {
     expect(rowEl()?.textContent).toContain('on a monitor');
     expect(row()).not.toContain('completed');
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'r2', kind: 'turn-end' }),
+      expect.objectContaining({ runId: 'r2', kind: 'finished' }),
     );
 
     await act(async () => {
@@ -6304,7 +6304,7 @@ describe('Chats — the system notifications a thread earns', () => {
       });
     });
     expect(notify).toHaveBeenCalledWith({
-      kind: 'turn-end',
+      kind: 'decision',
       runId: 'r2',
       title: 'Second chat',
       body: 'The dev server is running at http://localhost:3000.',
@@ -6346,7 +6346,7 @@ describe('Chats — the system notifications a thread earns', () => {
       });
     });
     expect(notify).toHaveBeenCalledWith({
-      kind: 'turn-end',
+      kind: 'finished',
       runId: 'r2',
       title: 'Second chat',
       body: 'The turn finished — 1 command still running.',
@@ -6370,7 +6370,7 @@ describe('Chats — the system notifications a thread earns', () => {
     });
     expect(notify).toHaveBeenCalledTimes(2);
     expect(notify).toHaveBeenLastCalledWith({
-      kind: 'turn-end',
+      kind: 'finished',
       runId: 'r2',
       title: 'Second chat',
       body: 'The turn finished.',
@@ -6399,7 +6399,7 @@ describe('Chats — the system notifications a thread earns', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it('says NOTHING about the chat you are looking at, on a focused window', async () => {
+  it('reports the ending of the chat you are looking at as watched, on a focused window', async () => {
     // The OPEN chat settles on its own terminal item, not on the broadcast:
     // for the focused run the live plane outranks the row (`displayRunStatus`),
     // which is exactly why the hook is fed `sidebarRunStatus` and not
@@ -6415,7 +6415,7 @@ describe('Chats — the system notifications a thread earns', () => {
       emitItem({ ...terminal(1), runId: 'r2' });
     });
 
-    expect(notify).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toMatchObject([[{ runId: 'r2', watched: true }]]);
     hasFocus.mockRestore();
   });
 
@@ -6446,7 +6446,7 @@ describe('Chats — the system notifications a thread earns', () => {
     });
 
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'r2', kind: 'turn-end' }),
+      expect.objectContaining({ runId: 'r2', kind: 'finished' }),
     );
     hasFocus.mockRestore();
   });
@@ -6511,13 +6511,12 @@ describe('Chats — the system notifications a thread earns', () => {
     });
 
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'r2', kind: 'turn-end' }),
+      expect.objectContaining({ runId: 'r2', kind: 'finished' }),
     );
     hasFocus.mockRestore();
   });
 
-  it('posts no banner for a background turn geniro started for a monitor’s output', async () => {
-    // A watch reporting step after step would otherwise post one per batch.
+  it('reports a background turn a running monitor’s output opened as that, never as a finish', async () => {
     twoChats();
     const { client, emitRunStatus } = makeClient();
     const container = await mount(client);
@@ -6534,7 +6533,9 @@ describe('Chats — the system notifications a thread earns', () => {
       });
     });
 
-    expect(notify).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toMatchObject([
+      [{ runId: 'r2', kind: 'monitor', body: 'CI is green' }],
+    ]);
   });
 
   it('says nothing when a delegate lease hands a settled status BACK', async () => {
@@ -20341,7 +20342,7 @@ describe('Chats queued messages — a team run', () => {
     });
     expect(row()).toContain('running');
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'turn-end', runId: 'w1' }),
+      expect.objectContaining({ kind: 'finished', runId: 'w1' }),
     );
     expect(waitOfRun()).toBe('working');
 
@@ -20489,7 +20490,7 @@ describe('Chats queued messages — a team run', () => {
       emitRunStatus({ runId: 'w1', status: null, rootsWorking: 0 });
     });
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'turn-end', runId: 'w1' }),
+      expect.objectContaining({ kind: 'finished', runId: 'w1' }),
     );
   });
 });
@@ -29240,7 +29241,7 @@ describe('Chats — background sub-agents', () => {
     expect(sidebarRow(container)).toContain('running');
     expect(sidebarRow(container)).not.toContain('working');
     expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'r1', kind: 'turn-end' }),
+      expect.objectContaining({ runId: 'r1', kind: 'finished' }),
     );
     hasFocus.mockRestore();
   });
@@ -30945,7 +30946,7 @@ describe('Chats — the archive filter does not hide a thread from its notificat
       });
     });
     expect(notify).toHaveBeenCalledWith({
-      kind: 'turn-end',
+      kind: 'finished',
       runId: 'r2',
       title: 'Second chat',
       body: 'The turn finished.',

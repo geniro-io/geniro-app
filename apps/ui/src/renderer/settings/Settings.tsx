@@ -1,4 +1,4 @@
-import { ChevronLeft, ExternalLink, RefreshCw } from 'lucide-react';
+import { ChevronLeft, RefreshCw } from 'lucide-react';
 import {
   Fragment,
   useEffect,
@@ -31,6 +31,7 @@ import {
   MAX_KEPT_SESSION_LIMIT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
+  type NotificationEvent,
   REPLY_LANGUAGE_MAX_LENGTH,
   resolveDaemonInspect,
   type ResourceAlertSettings,
@@ -136,6 +137,12 @@ import {
   NewConfigProfileDialog,
   type NewConfigProfileRequest,
 } from './new-config-profile-dialog';
+import {
+  NotificationEventRows,
+  NotificationPermissionRow,
+  RecentNotifications,
+  useNotificationLog,
+} from './notification-rows';
 import { PluginsSettings } from './plugins-settings';
 import { PracticeSettingsRow } from './practice-settings-row';
 import { RemoteAccess } from './remote-access';
@@ -524,6 +531,10 @@ export function Settings({
   const [checkForUpdates, setCheckForUpdates] = useState(true);
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>('stable');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [notificationEvents, setNotificationEvents] = useState(
+    DEFAULT_SETTINGS.notificationEvents,
+  );
+  const [dockBadge, setDockBadge] = useState(DEFAULT_SETTINGS.dockBadge);
   const [resourceAlerts, setResourceAlerts] = useState<ResourceAlertSettings>(
     DEFAULT_RESOURCE_ALERTS,
   );
@@ -558,13 +569,6 @@ export function Settings({
   const theme = useThemePreference();
   /** What the last purge reached, in words — `null` until one has run. */
   const [forgetResult, setForgetResult] = useState<string | null>(null);
-  /** Where the on-demand banner got to: idle → testing → what happened. */
-  const [notificationTest, setNotificationTest] = useState<
-    'idle' | 'testing' | 'shown' | 'unknown'
-  >('idle');
-  const [notificationTestResult, setNotificationTestResult] = useState<
-    string | null
-  >(null);
   // The live update state, pushed by main — the same one the app-wide strip
   // reads, so this screen cannot show a stale reading of a running download.
   const update = useUpdateState();
@@ -635,6 +639,7 @@ export function Settings({
   // port's real state, not the stored `null`.
   const inspectEnabled = resolveDaemonInspect(storedInspect, isPackaged);
   const remote = isRemoteRuntime();
+  const notificationLog = useNotificationLog(remote);
   // The app's shared capabilities answer, read once for this whole screen; the
   // per-CLI config-directory slice goes through the pure selector below rather
   // than a hook of its own.
@@ -737,6 +742,12 @@ export function Settings({
       }
       if (free('notificationsEnabled')) {
         setNotificationsEnabled(s.notificationsEnabled);
+      }
+      if (free('notificationEvents')) {
+        setNotificationEvents((held) => keepIfSame(held, s.notificationEvents));
+      }
+      if (free('dockBadge')) {
+        setDockBadge(s.dockBadge);
       }
       if (free('collapseToolSteps')) {
         setCollapseToolSteps(s.collapseToolSteps ?? false);
@@ -1328,6 +1339,27 @@ export function Settings({
     [persist],
   );
 
+  const onToggleNotificationEvent = useLatestCallback(
+    (event: NotificationEvent, on: boolean): void => {
+      setNotificationEvents((held) => ({ ...held, [event]: on }));
+      setError(null);
+      void saveState.save
+        .track([`notificationEvents:${event}`], () =>
+          window.geniro.patchSettings({ notificationEvents: { [event]: on } }),
+        )
+        .catch(showError);
+    },
+    [saveState.save, showError],
+  );
+
+  const onToggleDockBadge = useLatestCallback(
+    (next: boolean): void => {
+      setDockBadge(next);
+      void persist({ dockBadge: next });
+    },
+    [persist],
+  );
+
   const onToggleResourceAlerts = useLatestCallback(
     (next: boolean): void => {
       const updated = { ...resourceAlerts, enabled: next };
@@ -1422,36 +1454,6 @@ export function Settings({
     },
     [persist],
   );
-
-  /**
-   * Post one banner on demand and say what the platform did with it.
-   *
-   * Four outcomes, kept apart because they need four different things from the
-   * user: it showed; the app itself refused (the switch above is off); the
-   * system refused (permission, or the app silenced in System Settings); or
-   * nothing was reported at all, which is not a failure and must not be
-   * announced as one — the banner may be sitting in Notification Centre.
-   */
-  const onTestNotification = useLatestCallback((): void => {
-    setNotificationTest('testing');
-    void window.geniro
-      .testNotification()
-      .then((result) => {
-        setNotificationTest(result.shown === true ? 'shown' : 'unknown');
-        setNotificationTestResult(
-          result.shown === true
-            ? 'Sent — you should have seen a banner. If you did not, macOS is holding it: open macOS settings above and switch Geniro on under Notifications.'
-            : (result.reason ??
-                'Sent, but the system said nothing about it — check Notification Centre.'),
-        );
-      })
-      .catch((err: unknown) => {
-        setNotificationTest('unknown');
-        setNotificationTestResult(
-          err instanceof Error ? err.message : String(err),
-        );
-      });
-  }, []);
 
   const onToggleInspect = useLatestCallback(
     (next: boolean): void => {
@@ -2156,6 +2158,23 @@ export function Settings({
                           onCheckedChange={onToggleNotifications}
                         />
                       </SettingsPanelRow>
+                      <NotificationPermissionRow
+                        reading={notificationLog}
+                        enabled={notificationsEnabled}
+                        remote={remote}
+                      />
+                      {remote ? null : (
+                        <SettingsPanelRow
+                          {...settingRow(GENERAL_SETTINGS.dockBadge)}
+                          htmlFor="settings-dock-badge"
+                          description={GENERAL_SETTINGS.dockBadge.description}>
+                          <Switch
+                            id="settings-dock-badge"
+                            checked={dockBadge}
+                            onCheckedChange={onToggleDockBadge}
+                          />
+                        </SettingsPanelRow>
+                      )}
                       {remote ? null : (
                         <SettingsPanelRow
                           {...settingRow(GENERAL_SETTINGS.resourceAlerts)}
@@ -2170,55 +2189,17 @@ export function Settings({
                           />
                         </SettingsPanelRow>
                       )}
-                      {/* It does not SET the setting above: it checks whether macOS
-                      honours it, so the test is its own row and its result line
-                      lands under this row's description, never under an unrelated one. */}
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.delivery)}
-                        hint={
-                          remote ? undefined : GENERAL_SETTINGS.delivery.hint
-                        }
-                        description={
-                          remote ? (
-                            'Check delivery in Geniro on your Mac.'
-                          ) : notificationTestResult ? (
-                            <span
-                              data-slot="notification-test-result"
-                              className={
-                                notificationTest === 'shown'
-                                  ? 'text-success'
-                                  : undefined
-                              }>
-                              {notificationTestResult}
-                            </span>
-                          ) : undefined
-                        }>
-                        {remote ? null : (
-                          <>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
-                              onClick={() =>
-                                void window.geniro.openNotificationSettings()
-                              }>
-                              <ExternalLink aria-hidden="true" />
-                              macOS settings
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              busy={notificationTest === 'testing'}
-                              title="Post one notification now to check that macOS shows Geniro's banners."
-                              onClick={onTestNotification}>
-                              Send a test
-                            </Button>
-                          </>
-                        )}
-                      </SettingsPanelRow>
+                      {remote ? null : (
+                        <RecentNotifications reading={notificationLog} />
+                      )}
                     </SettingsPanel>
+                  </SettingsGroup>
+                  <SettingsGroup title="Notify me about">
+                    <NotificationEventRows
+                      events={notificationEvents}
+                      enabled={notificationsEnabled}
+                      onChange={onToggleNotificationEvent}
+                    />
                   </SettingsGroup>
                   <SettingsGroup title="Transcript">
                     <SettingsPanel>

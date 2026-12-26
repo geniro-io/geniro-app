@@ -89,6 +89,7 @@ import {
   commitShaSchema,
   configProfileNameSchema,
   detectClisOptionsSchema,
+  dockBadgeSchema,
   epochMsSchema,
   fileLinesRequestSchema,
   finderPathSchema,
@@ -130,6 +131,8 @@ import {
   lineMeasurementFlush,
 } from './line-measurement-flush';
 import { applyTheme } from './native-appearance';
+import { dockBadge } from './notifications/dock-badge';
+import { appNotificationLog } from './notifications/notification-log';
 import { openNotificationSettings } from './notifications/notification-settings';
 import {
   NotificationService,
@@ -327,6 +330,14 @@ export function registerIpc(
   // function every other handler here does — so the toggle it consults is
   // always the file's current state, never a value captured at registration.
   const notifications = new NotificationService(readSettings);
+  appNotificationLog.onChange(() => {
+    const log = notifications.readLog();
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC.onNotificationLog, log);
+      }
+    }
+  });
   const cliUpdates = createCliUpdateService({
     run: (kind) => {
       const settings = readSettings();
@@ -1395,6 +1406,20 @@ export function registerIpc(
       'opens the macOS Notifications settings pane on the computer running geniro',
     ),
     () => openNotificationSettings((url) => shell.openExternal(url)),
+  );
+
+  handle(
+    IPC.getNotificationLog,
+    denyRemotely(
+      'lists the notifications of the computer running geniro, which a paired device never posts',
+    ),
+    () => notifications.readLog(),
+  );
+
+  handle(
+    IPC.setDockBadge,
+    denyRemotely('draws on the Dock icon of the computer running geniro'),
+    (_event, count: unknown) => dockBadge.set(dockBadgeSchema.parse(count)),
   );
 
   // Throws rather than answering a fabricated empty state: a call reaching

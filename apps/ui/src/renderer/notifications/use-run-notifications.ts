@@ -14,6 +14,7 @@ import {
   lessonsFiledNotice,
   MAX_NOTICE_TITLE_CHARS,
   notificationBody,
+  notificationEventOf,
   type RunNotificationTrigger,
   shareSignInNotice,
 } from './run-notifications';
@@ -60,6 +61,8 @@ export function useRunNotifications<TRun extends { id: string }>({
   settling,
   shellsOpenOf,
   answered,
+  monitorTurns,
+  needsYouOf,
   notices,
   activeRunId,
 }: {
@@ -109,13 +112,20 @@ export function useRunNotifications<TRun extends { id: string }>({
    * ending is final, whatever commands still run.
    */
   answered?: ReadonlySet<string>;
+  /** Runs whose last settle ended a turn that a still running monitor opened. */
+  monitorTurns?: ReadonlySet<string>;
+  /**
+   * Names the recorded outcome that leaves the user something to do, or null.
+   * Only one that appeared during the turn makes its ending a decision.
+   */
+  needsYouOf?: (run: TRun) => string | null;
   /**
    * Notifications the AGENT asked for (`notify_user`), oldest first. Each is
    * posted once, and the ending of the turn that sent one is not announced a
    * second time.
    */
   notices?: readonly AgentNotice[];
-  /** The chat on screen — suppressed while the window has focus. */
+  /** The chat on screen — reported as `watched` while the window has focus. */
   activeRunId: string | null;
 }): void {
   const seenRef = useRef<ReadonlyMap<string, RunStatusKind>>(new Map());
@@ -126,6 +136,8 @@ export function useRunNotifications<TRun extends { id: string }>({
   const noticedRef = useRef<Set<string>>(new Set());
   /** Runs whose last ending was posted provisionally and is still standing. */
   const provisionalRef = useRef<Set<string>>(new Set());
+  /** What {@link needsYouOf} said of each run as its turn under way began. */
+  const neededAtStartRef = useRef(new Map<string, string | null>());
   /** Endings waiting on their settle's announce — see {@link settling}. */
   const heldEndingsRef = useRef<Map<string, RunNotificationTrigger>>(new Map());
   // Read at post time, not captured: the effects below re-run on every list
@@ -161,14 +173,12 @@ export function useRunNotifications<TRun extends { id: string }>({
         continue;
       }
       unplacedRef.current.delete(notice.id);
-      if (watching(notice.runId)) {
-        continue;
-      }
       post({
-        kind: 'turn-end',
+        kind: 'decision',
         runId: notice.runId,
         title: labelOf(run),
         body: agentNoticeBody(notice.message),
+        ...(watching(notice.runId) ? { watched: true } : {}),
       });
     }
     // `runs` and `labelOf` are read for the title only; the id guard is what
@@ -185,6 +195,15 @@ export function useRunNotifications<TRun extends { id: string }>({
     // Whatever reopened the run (the command reporting back, or the user's own
     // message) the banner no longer describes it. An ending still HELD for its
     // settle announce is dropped with it, for the same reason.
+    for (const run of runs) {
+      const before = seenRef.current.get(run.id);
+      if (
+        !isSettledRunStatus(current.get(run.id)!) &&
+        (before === undefined || isSettledRunStatus(before))
+      ) {
+        neededAtStartRef.current.set(run.id, needsYouOf?.(run) ?? null);
+      }
+    }
     for (const [runId, status] of current) {
       const before = seenRef.current.get(runId);
       if (
@@ -219,24 +238,33 @@ export function useRunNotifications<TRun extends { id: string }>({
         }
         stillRunning = shellsOpenOf?.(run) ?? 0;
       }
-      if (watching(trigger.runId)) {
-        return;
-      }
-      const provisional = endingIsProvisional(
-        stillRunning,
-        answered?.has(trigger.runId) === true,
-      );
+      const watched = watching(trigger.runId);
+      const provisional =
+        !watched &&
+        endingIsProvisional(
+          stillRunning,
+          answered?.has(trigger.runId) === true,
+        );
+      const awaiting = awaitingOf(run);
+      const needed = needsYouOf?.(run) ?? null;
       post({
-        kind: trigger.kind,
+        kind: notificationEventOf(trigger, {
+          awaiting,
+          monitor: monitorTurns?.has(trigger.runId) === true,
+          needsYou:
+            needed !== null &&
+            needed !== neededAtStartRef.current.get(trigger.runId),
+        }),
         runId: trigger.runId,
         title: labelOf(run),
         body: notificationBody(
           trigger,
-          awaitingOf(run),
+          awaiting,
           summaryOf?.(run) ?? null,
           stillRunning,
         ),
         ...(provisional ? { retractable: true } : {}),
+        ...(watched ? { watched: true } : {}),
       });
       if (provisional) {
         provisionalRef.current.add(trigger.runId);
@@ -286,14 +314,16 @@ export function useRunNotifications<TRun extends { id: string }>({
     settling,
     shellsOpenOf,
     answered,
+    monitorTurns,
+    needsYouOf,
   ]);
 }
 
 /**
  * Banner an agent's share that began waiting on the user's sign-in, as the
  * daemon announces it (`shares_changed`). Clicking it opens the thread whose
- * card carries "Sign in to …". Skipped while the user is looking at that very
- * chat, where the card's own strip already says so.
+ * card carries "Sign in to …". Reported as watched while the user is looking at
+ * that very chat, where the card's own strip already says so.
  */
 export function useShareSignInNotifications<TRun extends { id: string }>({
   client,
@@ -321,14 +351,13 @@ export function useShareSignInNotifications<TRun extends { id: string }>({
       if (notice === null) {
         return;
       }
-      if (event.runId === activeRef.current && document.hasFocus()) {
-        return;
-      }
+      const watched = event.runId === activeRef.current && document.hasFocus();
       const run = runsRef.current.find((each) => each.id === event.runId);
       post({
         ...notice,
         runId: event.runId,
         title: run === undefined ? 'Geniro' : labelRef.current(run),
+        ...(watched ? { watched: true } : {}),
       });
     });
   }, [client]);
@@ -363,14 +392,13 @@ export function useLessonsFiledNotifications<TRun extends { id: string }>({
       if (notice === null) {
         return;
       }
-      if (event.runId === activeRef.current && document.hasFocus()) {
-        return;
-      }
+      const watched = event.runId === activeRef.current && document.hasFocus();
       const run = runsRef.current.find((each) => each.id === event.runId);
       post({
         ...notice,
         runId: event.runId,
         title: run === undefined ? 'Lessons' : labelRef.current(run),
+        ...(watched ? { watched: true } : {}),
       });
     });
   }, [client]);

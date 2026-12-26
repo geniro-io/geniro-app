@@ -85,6 +85,15 @@ const mocks = vi.hoisted(() => {
     updateChannel: 'stable',
     sidebarCollapsed: false,
     notificationsEnabled: true,
+    notificationEvents: {
+      question: true,
+      approval: true,
+      decision: true,
+      finished: true,
+      failed: true,
+      monitor: false,
+    },
+    dockBadge: true,
     remoteAccessEnabled: true,
     sharing: {
       destinations: [],

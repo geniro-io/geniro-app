@@ -134,6 +134,7 @@ import {
   createCommandCenterSharedStore,
   dismissBoardFinish,
 } from './command-center/command-center-shared';
+import { DockBadgeReader } from './command-center/dock-badge-reader';
 import { CoachMark } from './practice/coach-mark';
 import { PRACTICE_STEPS } from './practice/practice-content';
 import { PracticeOffer } from './practice/practice-offer';
@@ -1981,6 +1982,13 @@ export function App(): React.JSX.Element {
                                   store={commandCenterStore}
                                   onBoardWaits={setBoardWaits}
                                   onAwaitingReply={setAwaitingReply}
+                                />
+                              )}
+                              {apis === null || isRemoteRuntime() ? null : (
+                                <DockBadgeReader
+                                  apis={apis}
+                                  client={clientRef.current}
+                                  store={commandCenterStore}
                                 />
                               )}
                               {commandCenterMounted && handle !== null ? (

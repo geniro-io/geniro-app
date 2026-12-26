@@ -94,6 +94,7 @@ import {
   blackHoleProxy,
   installWebContentsLockdown,
 } from './network-lockdown';
+import { dockBadge } from './notifications/dock-badge';
 import { NotificationService } from './notifications/notifications.service';
 import { adoptLoginShellPath } from './process-path';
 import {
@@ -403,6 +404,7 @@ const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
   },
   () => pushSearchConfig(),
   (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
+  () => dockBadge.refresh(),
 ];
 onSettingsWritten((settings) => {
   settingsWritten(settings, {
@@ -1025,8 +1027,11 @@ function createWindow(): void {
   win.on('closed', () => {
     if (mainWindow === win) {
       mainWindow = null;
+      dockBadge.set(0);
     }
   });
+  // Its page alone counts what waits; a reloaded one counts it again.
+  win.webContents.on('render-process-gone', () => dockBadge.set(0));
   // On macOS ⌘W HIDES the window rather than destroying it. The app stays in
   // the Dock either way, but every notification is decided in the RENDERER
   // (`renderer/notifications/use-run-notifications.ts`) — a destroyed window

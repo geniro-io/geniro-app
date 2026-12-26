@@ -31,7 +31,7 @@ paths:
 - A surface with a run row and no live plane reads it through `runRowStatus`.
 - `held` and `needs-input` are derived in the renderer, never stored; there is no `idle`. `displayRunStatus` applies the one rank order.
 - What the run waits on after its turn (`subagentsOut`, `shellsRunning`, `scriptWaits`, `monitorsStopped`, `callsWaiting`) is the daemon's word, and is never passed to the notification readings (`agentRunStatus`, `unfocusedAgentStoppedStatus`). A stopped monitor the agent has not heard of reads Monitor stopped, never Done.
-- A team run stays `running` while anyone in it works. The notification rules read one whose leads have all ended (`teamLeadsDone`) as `completed`, so the Manager's reply is announced while its calls run on; an announce carrying `hostTurn` counts as a quiet ending.
+- A team run stays `running` while anyone in it works. The notification rules read one whose leads have all ended (`teamLeadsDone`) as `completed`, so the Manager's reply is announced while its calls run on; an announce carrying `hostTurn` is a `monitor` event when it carries the agent's words, else a quiet ending.
 - Every spinning glyph is the one `Spinner`; nothing but a refresh icon turns by `animate-spin`, which repaints the whole page every frame (`components/ui/spinner.spec.tsx` scans for it).
 
 ## Reading a run's state

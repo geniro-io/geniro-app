@@ -712,6 +712,8 @@ export interface ChatRunState {
    * to work, so a quiet ending cannot also silence the next one.
    */
   quietSettles: ReadonlySet<string>;
+  /** The runs whose LAST settle ended a turn that output of a still running monitor opened. */
+  monitorSettles: ReadonlySet<string>;
   /**
    * The runs that went back to work on a live announce and whose SETTLE the
    * daemon has not announced since.
@@ -1421,6 +1423,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const [quietSettles, setQuietSettles] = useState<ReadonlySet<string>>(
     new Set(),
+  );
+  /** See {@link ChatRunState.monitorSettles}. */
+  const [monitorSettles, setMonitorSettles] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
   /** See {@link ChatRunState.settleOwed}. */
   const [settleOwed, setSettleOwed] = useState<ReadonlySet<string>>(
@@ -3661,19 +3667,26 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // anything about this, and every settle says it — so an absent field is
       // an activity announce and must leave the reading alone, while a settle
       // that did real work clears the flag its predecessor may have set.
-      const rememberQuiet = (quiet: boolean): void =>
-        setQuietSettles((prev) => withMember(prev, event.runId, quiet));
+      const rememberQuiet = (quiet: boolean): void => {
+        // One put back after a start that failed ended no turn, and says nothing.
+        const said = (event.summary ?? null) !== null;
+        const monitor = event.hostTurn === true && said && !quiet;
+        setMonitorSettles((prev) => withMember(prev, event.runId, monitor));
+        setQuietSettles((prev) =>
+          withMember(
+            prev,
+            event.runId,
+            quiet || (event.hostTurn === true && !monitor),
+          ),
+        );
+      };
       // A team's leads all going idle is read as its ending (`teamLeadsDone`),
       // so that announce says whether it was news, as a settle does.
       if (event.status === null && event.rootsWorking === 0) {
-        rememberQuiet(event.hostTurn === true || event.housekeeping === true);
+        rememberQuiet(event.housekeeping === true);
       }
       if (event.status !== null && isSettledRunStatus(event.status)) {
-        rememberQuiet(
-          event.housekeeping === true ||
-            event.restored === true ||
-            event.hostTurn === true,
-        );
+        rememberQuiet(event.housekeeping === true || event.restored === true);
         setSettleOwed((prev) => {
           if (!prev.has(event.runId)) {
             return prev;
@@ -4768,6 +4781,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     settleSummaries,
     answeredSettles,
     quietSettles,
+    monitorSettles,
     settleOwed,
     offScopeRuns,
     runRowOf,

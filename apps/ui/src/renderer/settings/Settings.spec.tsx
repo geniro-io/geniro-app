@@ -530,6 +530,130 @@ describe('Settings notifications section', () => {
     expect(geniro.openNotificationSettings).toHaveBeenCalledWith();
   });
 
+  const eventSwitch = (event: string): HTMLButtonElement | null =>
+    container.querySelector(`#settings-notify-${event}`);
+
+  it('turns one event off by naming that event alone, and leaves the others on', async () => {
+    await mount('general');
+
+    await act(async () => eventSwitch('finished')!.click());
+
+    expect(geniro.patchSettings).toHaveBeenCalledWith({
+      notificationEvents: { finished: false },
+    });
+    expect(eventSwitch('finished')!.getAttribute('aria-checked')).toBe('false');
+    expect(eventSwitch('question')!.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows the event switches as they are, and inert, while notifications are off', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      notificationsEnabled: false,
+    });
+    await mount('general');
+
+    expect(eventSwitch('question')!.disabled).toBe(true);
+    expect(eventSwitch('question')!.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('says macOS does not allow notifications, and what became of each', async () => {
+    const at = new Date().toISOString();
+    const error =
+      'The operation couldn’t be completed. (UNErrorDomain error 1.)';
+    window.geniro.getNotificationLog = () =>
+      Promise.resolve({
+        supported: true,
+        verdict: { shown: false, error, at },
+        records: [
+          {
+            id: 2,
+            at,
+            kind: 'question',
+            runId: 'r1',
+            title: 'Fix the parser',
+            outcome: 'refused',
+            reason: null,
+            error,
+          },
+          {
+            id: 1,
+            at,
+            kind: 'finished',
+            runId: 'r2',
+            title: 'Write the docs',
+            outcome: 'withheld',
+            reason: 'event-off',
+            error: null,
+          },
+        ],
+      });
+    await mount('general');
+
+    expect(
+      container.querySelector('[data-slot="notification-permission"]')
+        ?.textContent,
+    ).toContain('Not allowed');
+    const rows = [
+      ...container.querySelectorAll('[data-slot="notification-record"]'),
+    ].map((row) => row.textContent);
+    expect(rows[0]).toContain('Fix the parser');
+    expect(rows[0]).toContain('macOS does not allow');
+    expect(rows[1]).toMatch(/Not sent.*off/);
+  });
+
+  it('never says the permission is granted before macOS has answered', async () => {
+    await mount('general');
+
+    expect(
+      container.querySelector('[data-slot="notification-permission"]')
+        ?.textContent,
+    ).toContain('Not checked yet');
+  });
+
+  it('stops saying notifications are off once they are switched back on', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      notificationsEnabled: false,
+    });
+    geniro.testNotification.mockResolvedValue({
+      posted: false,
+      shown: null,
+      reason: 'notifications are switched off in these settings',
+    });
+    await mount('general');
+    const permission = (): string | null | undefined =>
+      container.querySelector('[data-slot="notification-permission"]')
+        ?.textContent;
+
+    await act(async () => buttonNamed('Send a test')!.click());
+    expect(permission()).toContain('switched off');
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('#settings-notifications')!
+        .click(),
+    );
+    expect(permission()).not.toContain('switched off');
+  });
+
+  it('offers a paired device the event switches, and nothing that is the Mac’s alone', async () => {
+    runtime.remote = true;
+    try {
+      await mount('general');
+    } finally {
+      runtime.remote = false;
+    }
+
+    expect(eventSwitch('question')).not.toBeNull();
+    expect(container.querySelector('#settings-dock-badge')).toBeNull();
+    expect(buttonNamed('Send a test')).toBeUndefined();
+    expect(
+      container.querySelector(
+        '[data-setting-id="general.recentNotifications"]',
+      ),
+    ).toBeNull();
+  });
+
   describe('memory and disk watch switch', () => {
     const thresholds = {
       threadMemoryBytes: 5 * 1024 ** 3,

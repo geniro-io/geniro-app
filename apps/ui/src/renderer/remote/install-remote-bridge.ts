@@ -697,6 +697,15 @@ export function installRemoteBridge(): void {
       invoke(IPC.openNotificationSettings) as ReturnType<
         GeniroApi['openNotificationSettings']
       >,
+    getNotificationLog: () =>
+      invoke(IPC.getNotificationLog) as ReturnType<
+        GeniroApi['getNotificationLog']
+      >,
+    onNotificationLog: () => noSubscription(),
+    setDockBadge: (count) =>
+      invoke(IPC.setDockBadge, [count]) as ReturnType<
+        GeniroApi['setDockBadge']
+      >,
     onNotificationActivated: () => noSubscription(),
     getRemoteAccess: () =>
       invoke(IPC.getRemoteAccess) as ReturnType<GeniroApi['getRemoteAccess']>,

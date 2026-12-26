@@ -73,10 +73,14 @@ Rules: `renderer-design-system.md`, `renderer-components.md`. Not covered there:
 
 ## System notifications
 
-The renderer decides when (`renderer/notifications/run-notifications.ts`); `main/notifications/` decides whether and posts, and `notifier.ts` is the only file that touches a notification API (Electron's `Notification`, never `node-notifier`).
+The renderer decides when (`renderer/notifications/run-notifications.ts`); `main/notifications/` decides whether, posts and keeps the log, and `notifier.ts` is the only file that touches a notification API (Electron's `Notification`, never `node-notifier`).
 
-- The rules read display statuses, never the daemon's row, over `runs + offScopeRuns`, because "absent" reads as deleted. `notificationsEnabled` is read at the moment of posting.
-- A run seen for the first time never notifies. A cancelled turn is not announced; a failed one is. The open chat is skipped only while the window has focus and Chats is on screen.
+- The rules read display statuses, never the daemon's row, over `runs + offScopeRuns`, because "absent" reads as deleted. `notificationsEnabled` and `notificationEvents` are read at the moment of posting.
+- Every banner about a thread is one event of `NOTIFICATION_EVENTS`, never two (`notificationEventOf`): a finish that recorded something for the user, and `notify_user`, are a decision. Other notices follow `notificationsEnabled` alone.
+- What is not posted is still sent to main with its reason (`watched`), so the log can say it. The log is in memory only. Electron cannot read the macOS permission: never call it allowed before a post was answered.
+- The Dock count is the Inbox's total (`useDockBadge`), sent by the desktop window alone; main clears it when that window's page is gone.
+- A run seen for the first time never notifies. A cancelled turn is not announced; a failed one is. The open chat is withheld only while the window has focus and Chats is on screen.
+- A turn output of a still running monitor opened (`hostTurn`) is a `monitor` event, off by default.
 - A turn that ends with a command still running is announced provisionally and withdrawn if the run goes back to work, unless its agent marked its answer or recorded the outcome. Never guess with a timer.
 - Each daemon-raised notice (`notify_user`, a share sign-in, a resource alert, filed lessons) is posted once; a share's never carries the link.
 

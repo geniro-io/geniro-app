@@ -22,7 +22,7 @@ alwaysApply: false
 - Never into a running turn, on any CLI: output is held and goes out when the turn ends, a chat's through `MonitorChatDelivery`, a team conversation's through `TeamExecutorService.wakeConversation`. The opening row is the monitor's `system` row, not a user message.
 - A chat's delivery waits for listen, for a running turn and for a standing card. A failed send is retried at the next settled turn or after a delay, never on new output; the last allowed failure stops the run's monitors, owes the next turn a note with the output it never got, and writes a warning. A failure after the opening row counts as the last one, with the output left out of the note: a retry would show it twice. The settle a failed send announces is not a settled turn to retry at, and a host turn that could not start gives the run back the status it had. The thread's Stop drops it, and an archived chat stops its monitors.
 - The text sits in a `monitor-output-<random>` fence after a line saying it is the command's output, and names the monitors still running, or output that looks final reads as the monitor being over.
-- A turn only the output of still-running monitors woke settles with `hostTurn`, so no banner is posted; a monitor's end, a host wake or no monitor left makes it news.
+- A turn only the output of still-running monitors woke settles with `hostTurn`, which the renderer reports as a `monitor` event, off by default; a monitor's end, a host wake or no monitor left makes it news.
 
 ## Rows and restarts
 

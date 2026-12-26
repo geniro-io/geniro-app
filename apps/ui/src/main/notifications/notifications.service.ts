@@ -1,7 +1,11 @@
-import type {
-  NotificationActivation,
-  RunNotification,
-  Settings,
+import {
+  NOTIFICATION_EVENTS,
+  type NotificationActivation,
+  type NotificationLogState,
+  type NotificationRecord,
+  type NotificationWithheldReason,
+  type RunNotification,
+  type Settings,
 } from '../../shared/contracts';
 import {
   SEARCH_MODEL_FAILED_TITLE,
@@ -10,6 +14,7 @@ import {
 } from '../../shared/search-model';
 import type { BrowserDownload } from '../browser/browser-sessions';
 import { type PresentedWindow, raiseWindow } from '../headless';
+import { appNotificationLog, type NotificationLog } from './notification-log';
 import { electronNotifier, type Notifier, type PostedBanner } from './notifier';
 
 /**
@@ -56,6 +61,34 @@ const SEARCH_MODEL_ACTIVATION: NotificationActivation = {
   section: 'search',
 };
 
+type NotificationSwitches = Pick<
+  Settings,
+  'notificationsEnabled' | 'notificationEvents'
+>;
+
+/** One banner a caller wants on screen. */
+interface Banner {
+  kind: NotificationRecord['kind'];
+  runId: string | null;
+  title: string;
+  body: string;
+  watched?: true;
+}
+
+/** A banner that went out: it can be taken back, and the log told so. */
+interface SentBanner {
+  banner: PostedBanner;
+  recordId: number;
+}
+
+function eventSwitchedOff(
+  kind: Banner['kind'],
+  { notificationEvents }: NotificationSwitches,
+): boolean {
+  const event = NOTIFICATION_EVENTS.find((each) => each === kind);
+  return event !== undefined && !notificationEvents[event];
+}
+
 export class NotificationService {
   /**
    * What the platform said about the last banner this app posted, or null
@@ -73,15 +106,22 @@ export class NotificationService {
    * run: the renderer withdraws a run's banner as soon as the run goes back to
    * work, so a second one is only ever posted after the first is gone.
    */
-  private readonly retractable = new Map<string, PostedBanner>();
+  private readonly retractable = new Map<string, SentBanner>();
 
   constructor(
-    private readonly readSettings: () => Pick<Settings, 'notificationsEnabled'>,
+    private readonly readSettings: () => NotificationSwitches,
     private readonly notifier: Notifier = electronNotifier,
+    private readonly log: NotificationLog = appNotificationLog,
   ) {}
 
+  /** What Settings → General → Notifications says about the recent ones. */
+  readLog(): NotificationLogState {
+    return { supported: this.notifier.isSupported(), ...this.log.read() };
+  }
+
   /**
-   * Post one notification, unless the user has them switched off.
+   * Post one notification, unless the user has them, or its event, switched
+   * off, or was looking at the very thread it is about.
    *
    * Returns whether a banner was actually posted — which is what the specs pin
    * and what nobody else needs: a suppressed notification is a setting being
@@ -95,8 +135,13 @@ export class NotificationService {
         : { kind: 'schedule', scheduleId: notification.scheduleId };
     return (
       this.show(
-        notification.title,
-        notification.body,
+        {
+          kind: notification.kind,
+          runId: notification.runId === '' ? null : notification.runId,
+          title: notification.title,
+          body: notification.body,
+          watched: notification.watched,
+        },
         () => this.activate(activation, target),
         notification.retractable ? notification.runId : null,
       ) !== null
@@ -104,20 +149,24 @@ export class NotificationService {
   }
 
   announceDownload(download: BrowserDownload, onReveal: () => void): void {
-    let running: PostedBanner | null = null;
+    const show = (title: string): SentBanner | null =>
+      this.show(
+        { kind: 'download', runId: null, title, body: download.name },
+        onReveal,
+        null,
+      );
+    let running: SentBanner | null = null;
     const slow = setTimeout(() => {
-      running = this.show('Downloading', download.name, onReveal, null);
+      running = show('Downloading');
     }, DOWNLOAD_NOTICE_MS);
     void download.done.then((state) => {
       clearTimeout(slow);
-      running?.close();
+      if (running !== null) {
+        running.banner.close();
+        this.log.withdrawn(running.recordId);
+      }
       if (state !== 'cancelled') {
-        this.show(
-          state === 'completed' ? 'Downloaded' : 'Download failed',
-          download.name,
-          onReveal,
-          null,
-        );
+        show(state === 'completed' ? 'Downloaded' : 'Download failed');
       }
     });
   }
@@ -133,25 +182,48 @@ export class NotificationService {
   ): boolean {
     return (
       this.show(
-        SEARCH_MODEL_FAILED_TITLE,
-        SEARCH_MODEL_FAILURE_SENTENCES[reason],
+        {
+          kind: 'search-model',
+          runId: null,
+          title: SEARCH_MODEL_FAILED_TITLE,
+          body: SEARCH_MODEL_FAILURE_SENTENCES[reason],
+        },
         () => this.activate(SEARCH_MODEL_ACTIVATION, target),
         null,
       ) !== null
     );
   }
 
-  /** The one path every banner takes: the switch, the platform gate, the post and the withdrawable bookkeeping. */
+  private withheldReason(asked: Banner): NotificationWithheldReason | null {
+    const settings = this.readSettings();
+    if (!settings.notificationsEnabled) {
+      return 'off';
+    }
+    if (eventSwitchedOff(asked.kind, settings)) {
+      return 'event-off';
+    }
+    if (asked.watched === true) {
+      return 'watching';
+    }
+    return this.notifier.isSupported() ? null : 'unsupported';
+  }
+
+  /** The one path every banner takes: the switches, the platform gate, the post, the log and the withdrawable bookkeeping. */
   private show(
-    title: string,
-    body: string,
+    asked: Banner,
     onClick: () => void,
     retractKey: string | null,
-  ): PostedBanner | null {
-    if (!this.readSettings().notificationsEnabled) {
-      return null;
-    }
-    if (!this.notifier.isSupported()) {
+  ): SentBanner | null {
+    const { kind, runId, title, body } = asked;
+    const reason = this.withheldReason(asked);
+    const recordId = this.log.add({
+      kind,
+      runId,
+      title,
+      outcome: reason === null ? 'posted' : 'withheld',
+      reason,
+    });
+    if (reason !== null) {
       return null;
     }
     try {
@@ -161,7 +233,7 @@ export class NotificationService {
           // A clicked banner has left the screen: nothing is left to withdraw.
           if (
             retractKey !== null &&
-            this.retractable.get(retractKey) === banner
+            this.retractable.get(retractKey)?.recordId === recordId
           ) {
             this.retractable.delete(retractKey);
           }
@@ -169,6 +241,7 @@ export class NotificationService {
         },
         (outcome) => {
           this.lastOutcome = outcome;
+          this.log.answered(recordId, outcome);
           if (!outcome.shown) {
             // The one failure mode this app could not previously see. Logged
             // AND kept: the log is gone in a packaged Finder launch, and the
@@ -180,11 +253,16 @@ export class NotificationService {
           }
         },
       );
+      const sent = { banner, recordId };
       if (retractKey !== null) {
-        this.retractable.set(retractKey, banner);
+        this.retractable.set(retractKey, sent);
       }
-      return banner;
+      return sent;
     } catch (err) {
+      this.log.answered(recordId, {
+        shown: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
       // The renderer awaits the IPC call behind this; a throw would surface as
       // a failed request in the middle of a chat, over a banner.
       console.error('[ui] notification failed:', err);
@@ -199,13 +277,14 @@ export class NotificationService {
    * posted, already clicked, already withdrawn, or posted as final.
    */
   retract(runId: string): void {
-    const banner = this.retractable.get(runId);
-    if (banner === undefined) {
+    const sent = this.retractable.get(runId);
+    if (sent === undefined) {
       return;
     }
     this.retractable.delete(runId);
+    this.log.withdrawn(sent.recordId);
     try {
-      banner.close();
+      sent.banner.close();
     } catch (err) {
       // Same reason as `post`: the renderer awaits the IPC call behind this.
       console.error('[ui] withdrawing a notification failed:', err);
@@ -235,34 +314,31 @@ export class NotificationService {
     shown: boolean | null;
     reason: string | null;
   }> {
-    if (!this.readSettings().notificationsEnabled) {
-      return {
-        posted: false,
-        shown: null,
-        reason: 'notifications are switched off in these settings',
-      };
-    }
-    if (!this.notifier.isSupported()) {
-      return {
-        posted: false,
-        shown: null,
-        reason: 'this machine reports no notification service',
-      };
-    }
+    const test: Banner = {
+      kind: 'test',
+      runId: null,
+      title: 'Geniro',
+      body: 'Notifications are working — this is what a finished turn looks like.',
+    };
+    const withheld = this.withheldReason(test);
     this.lastOutcome = null;
-    const posted = this.post(
-      {
-        kind: 'turn-end',
-        // A real run id would send a click into a thread that does not exist;
-        // the empty one is refused by the activation path's own lookup.
-        runId: '',
-        title: 'Geniro',
-        body: 'Notifications are working — this is what a finished turn looks like.',
-      },
-      target,
+    const posted = this.show(
+      test,
+      // An empty run id is refused by the activation path's own lookup: the click only raises the window.
+      () => this.activate({ kind: 'run', runId: '' }, target),
+      null,
     );
-    if (!posted) {
-      return { posted: false, shown: null, reason: 'the banner was refused' };
+    if (posted === null) {
+      return {
+        posted: false,
+        shown: null,
+        reason:
+          withheld === 'off'
+            ? 'notifications are switched off in these settings'
+            : withheld === 'unsupported'
+              ? 'this machine reports no notification service'
+              : 'the banner was refused',
+      };
     }
     const verdict = await this.awaitOutcome();
     return {

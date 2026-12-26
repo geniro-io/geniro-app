@@ -10,12 +10,15 @@ import {
   effectiveMemberOf,
   OVERLAY_MODEL_FIELDS,
   type OverlaySettingsField,
+  setsAnything,
+  withAwakeMember,
   withExtraInstructions,
   withMemberMcpAllowed,
   withMemberMcpDisabled,
   withMemberMcpRegistryDisabled,
   withMemberPool,
   withMemberSettings,
+  withTeamSettings,
 } from '../teams/team-overlay-doc';
 
 /** A saved agent as its panel edits it. */
@@ -52,11 +55,15 @@ export function runningAgent(
   if (doc.kind === 'own') {
     return asMember(id, doc.agent);
   }
-  const under = asMember(id, base ?? { name: doc.name, agent: 'claude', approval: 'ask' });
-  const laid = effectiveMemberOf(under, overlayOf(id, doc.changes));
+  const under = asMember(
+    ID,
+    base ?? { name: doc.name, agent: 'claude', approval: 'ask' },
+  );
+  const laid = effectiveMemberOf(under, overlayOf(doc.changes));
   const { role, character, avatar, commitEmail } = doc.changes;
   return {
     ...laid,
+    id,
     name: doc.name,
     ...(role === undefined ? {} : { role }),
     ...(character === undefined ? {} : { character }),
@@ -85,8 +92,6 @@ const OWN_TEXT_FIELDS = [
   'commitEmail',
 ] as const;
 
-export type OwnTextField = 'role' | 'character';
-
 const SETTING_FIELDS: readonly string[] = ['agent', ...OVERLAY_MODEL_FIELDS];
 
 /** A panel's patch written into the agent: a based one keeps it as its own difference. */
@@ -98,14 +103,10 @@ export function patchDoc(
   if (doc.kind === 'own') {
     return { ...doc, agent: withoutUnset({ ...doc.agent, ...patch }) };
   }
-  let { name, changes } = doc;
-  if (patch.name !== undefined) {
-    name = patch.name;
-  }
+  let changes = { ...doc.changes };
   for (const field of OWN_TEXT_FIELDS) {
     if (field in patch) {
       const value = patch[field];
-      changes = { ...changes };
       if (value === undefined) {
         delete changes[field];
       } else {
@@ -117,11 +118,15 @@ export function patchDoc(
     Object.entries(patch).filter(([field]) => SETTING_FIELDS.includes(field)),
   ) as Partial<Pick<TeamMember, OverlaySettingsField>>;
   if (Object.keys(settings).length > 0) {
-    changes = ownChanges(withMemberSettings(overlayOf(ID, changes), ID, settings), changes);
+    const awake =
+      base === null
+        ? overlayOf(changes)
+        : withAwakeMember(overlayOf(changes), asMember(ID, base));
+    changes = ownChanges(withMemberSettings(awake, ID, settings));
   }
   if ('pool' in patch) {
     const pool = patch.pool ?? (base?.pool === undefined ? undefined : []);
-    changes = ownChanges(withMemberPool(overlayOf(ID, changes), ID, pool), changes);
+    changes = ownChanges(withMemberPool(overlayOf(changes), ID, pool));
   }
   if ('agent' in patch) {
     delete changes.mcpDisabled;
@@ -132,18 +137,14 @@ export function patchDoc(
         patch.mcpDisabled ??
         (base?.mcpDisabled === undefined ? undefined : []);
       changes = ownChanges(
-        withMemberMcpDisabled(overlayOf(ID, changes), ID, next),
-        changes,
+        withMemberMcpDisabled(overlayOf(changes), ID, next),
       );
     }
     if ('mcpAllowed' in patch) {
       const next =
         patch.mcpAllowed ??
         (base?.mcpAllowed === undefined ? undefined : null);
-      changes = ownChanges(
-        withMemberMcpAllowed(overlayOf(ID, changes), ID, next),
-        changes,
-      );
+      changes = ownChanges(withMemberMcpAllowed(overlayOf(changes), ID, next));
     }
   }
   if ('mcpRegistryDisabled' in patch) {
@@ -151,69 +152,48 @@ export function patchDoc(
       patch.mcpRegistryDisabled ??
       (base?.mcpRegistryDisabled === undefined ? undefined : []);
     changes = ownChanges(
-      withMemberMcpRegistryDisabled(overlayOf(ID, changes), ID, next),
-      changes,
+      withMemberMcpRegistryDisabled(overlayOf(changes), ID, next),
     );
   }
-  return { kind: 'based', name, changes };
+  return { kind: 'based', name: patch.name ?? doc.name, changes };
 }
 
 export function withExtra(doc: AgentDoc, text: string): AgentDoc {
-  if (doc.kind === 'own') {
-    return doc;
-  }
-  return {
-    ...doc,
-    changes: ownChanges(
-      withExtraInstructions(overlayOf(ID, doc.changes), ID, text),
-      doc.changes,
-    ),
-  };
+  return doc.kind === 'own'
+    ? doc
+    : {
+        ...doc,
+        changes: ownChanges(
+          withExtraInstructions(overlayOf(doc.changes), ID, text),
+        ),
+      };
 }
 
-/** A based agent following its base again, its extra instructions kept. */
+/** A based agent following its base's settings again, its texts kept. */
 export function followingBase(doc: AgentDoc): AgentDoc {
-  if (doc.kind === 'own') {
-    return doc;
-  }
-  const { extraInstructions } = doc.changes;
-  return {
-    ...doc,
-    changes: extraInstructions === undefined ? {} : { extraInstructions },
-  };
+  return doc.kind === 'own'
+    ? doc
+    : {
+        ...doc,
+        changes: ownChanges(withTeamSettings(overlayOf(doc.changes), ID)),
+      };
 }
 
-/** Whether a based agent differs from its base in anything but its extra instructions. */
+/** Whether a based agent sets anything {@link followingBase} puts back. */
 export function differsFromBase(doc: AgentDoc): boolean {
-  if (doc.kind === 'own') {
-    return false;
-  }
-  const { extraInstructions: _extra, forAgent: _for, ...rest } = doc.changes;
-  return Object.keys(rest).length > 0;
+  return doc.kind === 'based' && setsAnything(doc.changes);
 }
 
+/** The id the one agent stands under in the overlay shape the edits go through. */
 const ID = 'agent';
 
-function overlayOf(id: string, changes: SavedAgentChanges): TeamOverlay {
-  return { members: { [id]: changes } };
+function overlayOf(changes: SavedAgentChanges): TeamOverlay {
+  return { members: { [ID]: changes } };
 }
 
-/** The member's entry of an overlay as the agent's changes, keeping what an overlay does not carry. */
-function ownChanges(
-  overlay: TeamOverlay,
-  before: SavedAgentChanges,
-): SavedAgentChanges {
-  const next = overlay.members?.[ID] ?? {};
-  const { role, character, avatar, commitEmail, callable, forAgent } = before;
-  return withoutUnset({
-    ...next,
-    role,
-    character,
-    avatar,
-    commitEmail,
-    callable,
-    forAgent,
-  });
+/** The one entry of an overlay as the agent's changes: an overlay function keeps every field it does not know. */
+function ownChanges(overlay: TeamOverlay): SavedAgentChanges {
+  return overlay.members?.[ID] ?? {};
 }
 
 function withoutUnset<T extends object>(value: T): T {

@@ -268,7 +268,7 @@ function applyList(
     if (existing === undefined) {
       return { ok: false, message: `no item ${update.id} to update` };
     }
-    list[index] = { ...existing, ...update };
+    list[index] = withoutEmptyPrompt({ ...existing, ...update });
   }
   for (const id of change.remove ?? []) {
     if (!list.some((item) => item.id === id)) {
@@ -277,9 +277,16 @@ function applyList(
     list = list.filter((item) => item.id !== id);
   }
   for (const input of change.add ?? []) {
-    list.push({ ...defaults, id: randomUUID(), ...input });
+    list.push(withoutEmptyPrompt({ ...defaults, id: randomUUID(), ...input }));
   }
   return { ok: true, items: list };
+}
+
+function withoutEmptyPrompt(
+  item: Record<string, unknown>,
+): Record<string, unknown> {
+  const { prompt, ...rest } = item;
+  return prompt === '' ? rest : item;
 }
 
 function changeNotices(
@@ -595,11 +602,15 @@ function profileRows(
   return rows;
 }
 
-/** The agent whose model list names a run configuration's model; null for a team or no model. */
+/** The CLI whose model list names a run configuration's model; null where the runner brings its own, or no model is set. */
 function runConfigModelAgent(config: RunConfig): string | null {
-  return config.model === null || config.target.startsWith('team:')
+  return config.model === null || !isCliTarget(config.target)
     ? null
     : config.target;
+}
+
+function isCliTarget(target: string): boolean {
+  return target !== 'project' && !target.includes(':');
 }
 
 function runConfigFields(
@@ -610,7 +621,12 @@ function runConfigFields(
   const project = config.projectId ?? null;
   return [
     ['Name', config.name],
-    ['Agent or team', config.target],
+    [
+      'Agent or team',
+      config.target === 'project'
+        ? 'whoever works in the project'
+        : config.target,
+    ],
     ['Folder', config.cwd],
     ['Branch', config.branch ?? RESOURCE_CARD_UNSET],
     ['Model', config.model ?? 'default'],
@@ -630,6 +646,7 @@ function runConfigFields(
         ? RESOURCE_CARD_UNSET
         : (projects.get(project) ?? 'a project that no longer exists'),
     ],
+    ['Message', config.prompt ?? RESOURCE_CARD_UNSET],
   ];
 }
 

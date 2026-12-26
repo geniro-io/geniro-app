@@ -2898,6 +2898,12 @@ export interface AppSettingsSnapshotDtoSettingsRunConfigsInner {
      * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
      */
     projectId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    prompt?: string;
 }
 /**
  * 
@@ -29696,6 +29702,12 @@ export interface TeamFileDto {
      */
     changes: TeamChanges | null;
     /**
+     * 
+     * @type {TeamFileDtoUnder}
+     * @memberof TeamFileDto
+     */
+    under: TeamFileDtoUnder;
+    /**
      * Differences naming a member the base team no longer has, e.g. `members.reviewer`
      * @type {Array<string>}
      * @memberof TeamFileDto
@@ -29707,6 +29719,55 @@ export interface TeamFileDto {
      * @memberof TeamFileDto
      */
     asleep: Array<string>;
+}
+/**
+ * What this team's own differences are laid over: its agents as they are, or the base team as it runs, with the members and blocks this one leaves out
+ * @export
+ * @interface TeamFileDtoUnder
+ */
+export interface TeamFileDtoUnder {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDtoUnder
+     */
+    name: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDtoUnder
+     */
+    lead: string | null;
+    /**
+     * 
+     * @type {Array<TeamMember>}
+     * @memberof TeamFileDtoUnder
+     */
+    members: Array<TeamMember>;
+    /**
+     * How many of `members` lead the list as the base team's own
+     * @type {number}
+     * @memberof TeamFileDtoUnder
+     */
+    baseCount: number;
+    /**
+     * Saved agent behind each of the base team’s members
+     * @type {{ [key: string]: string; }}
+     * @memberof TeamFileDtoUnder
+     */
+    uses: { [key: string]: string; };
+    /**
+     * 
+     * @type {Array<InstructionBlock>}
+     * @memberof TeamFileDtoUnder
+     */
+    instructionBlocks: Array<InstructionBlock>;
+    /**
+     * What the base team adds to each member, by member id
+     * @type {{ [key: string]: string; }}
+     * @memberof TeamFileDtoUnder
+     */
+    extraInstructions: { [key: string]: string; };
 }
 /**
  * 

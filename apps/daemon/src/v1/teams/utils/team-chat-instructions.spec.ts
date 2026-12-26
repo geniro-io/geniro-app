@@ -40,9 +40,9 @@ describe('composeTeamChatInstructions', () => {
 
   it('tells the agent any team or project is within reach, whether or not the chat is bound to one', () => {
     const other = {
-      projectId: 'p2',
+      name: 'Dev Team · billing',
       projectName: 'Billing',
-      path: `${LIBRARY}/overlays/dev-team/p2.overlay.yaml`,
+      path: `${LIBRARY}/dev-team-billing.team.yaml`,
       active: true,
     };
     const shared = composeTeamChatInstructions({
@@ -64,7 +64,7 @@ describe('composeTeamChatInstructions', () => {
       expect(editing).not.toContain('This chat changes only this');
       expect(editing).not.toContain('never edit them here');
     }
-    expect(shared).toContain('- Billing');
+    expect(shared).toContain('- Dev Team · billing (project Billing)');
   });
 
   it('tells the agent what goes where, and offers knowledge items only while agents may write it', () => {

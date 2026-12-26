@@ -2443,9 +2443,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ]);
   }
 
+  /** Take this chat's turn slot without starting a turn, so none begins until {@link releaseTurn}; false while one runs. */
+  claimTurn(runId: string): boolean {
+    return this.registry.tryClaim(runId);
+  }
+
+  releaseTurn(runId: string): void {
+    this.registry.release(runId);
+  }
+
   private releaseHeldActions(runId: string): void {
     const held = this.heldActions.get(runId);
-    if (held === undefined || this.registry.has(runId)) {
+    // One a shutdown finds waiting is picked up by the next launch.
+    if (held === undefined || this.shuttingDown || this.registry.has(runId)) {
       return;
     }
     this.heldActions.delete(runId);
@@ -7500,6 +7510,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.profiles?.assertOwns(run);
     if (options.hostRow === undefined) {
       this.commandEndWakes?.userSpoke(runId);
+    }
+    if (options.byPerson !== undefined) {
+      await this.runDao.noteAttended(run, options.byPerson, em);
     }
     const { storedText, resends } = options;
     const said =

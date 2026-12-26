@@ -24,6 +24,21 @@ export function isUnread(run: UnreadMoments): boolean {
 }
 
 /**
+ * Whether the daemon holds no moment and no read position for this run: it
+ * finished before they were kept, or without a finish that counts as news, and
+ * nobody has read it since. Nothing says it is unread, nor that it was opened.
+ */
+export function isUnmarked(
+  run: UnreadMoments & { lastReadRootSeq: number | null },
+): boolean {
+  return (
+    run.attentionAt === null &&
+    run.seenAt === null &&
+    run.lastReadRootSeq === null
+  );
+}
+
+/**
  * The later of two instants. The moments only ever move forward, and two
  * announces about one run can land out of order — so a write keeps whichever is
  * later rather than whichever arrived last.

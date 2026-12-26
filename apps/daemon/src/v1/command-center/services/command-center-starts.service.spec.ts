@@ -892,6 +892,7 @@ describe('CommandCenterStartsService', () => {
         title: 'Billing cache',
         brief: 'Clear the cache',
         agentKind: null,
+        agentId: null,
         teamSlug: null,
         note: null,
         watch: false,
@@ -1143,7 +1144,7 @@ describe('CommandCenterStartsService', () => {
           projectId: PROJECT_ID,
           title: 'Billing cache',
           prompt: 'Clear the cache',
-          target: { agentKind: 'claude', teamSlug: null },
+          target: { agentKind: 'claude', agentId: null, teamSlug: null },
           startedBy: 'manager',
         });
         expect(state).toEqual({

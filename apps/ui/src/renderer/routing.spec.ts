@@ -16,6 +16,16 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'chats', runId: null },
   },
   {
+    label: 'an open agent',
+    hash: '#/agents/rosa',
+    route: { view: 'agents', agentId: 'rosa' },
+  },
+  {
+    label: 'the agents page with nothing open',
+    hash: '#/agents',
+    route: { view: 'agents', agentId: null },
+  },
+  {
     label: 'an open team',
     hash: '#/teams/dev-team',
     route: { view: 'teams', slug: 'dev-team' },

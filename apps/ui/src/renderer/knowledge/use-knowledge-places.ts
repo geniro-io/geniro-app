@@ -44,12 +44,14 @@ export function useKnowledgePlaces(
         kind: 'project' as const,
         color: colors.get(project.id),
       })),
-      ...teams.map((team) => ({
-        key: teamPlace(team.slug),
-        label: team.name,
-        kind: 'team' as const,
-        portrait: team.portrait ?? [],
-      })),
+      ...teams
+        .filter((team) => team.basedOn === null)
+        .map((team) => ({
+          key: teamPlace(team.slug),
+          label: team.name,
+          kind: 'team' as const,
+          portrait: team.portrait ?? [],
+        })),
       { key: GLOBAL_PLACE, label: 'Global', kind: 'global' as const },
     ];
   }, [projects, teams]);

@@ -252,7 +252,7 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       [
         'an agent and a team together',
         create({ agent: 'claude', team: 'crew' }),
-        'not both',
+        'name one to run it',
       ],
     ])('refuses %s before any card', async (_label, request, mention) => {
       const outcome = await service.propose('chat-1', request);

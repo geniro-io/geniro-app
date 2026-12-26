@@ -400,7 +400,12 @@ export class SaveAgentCard
     held: SavedAgentChanges,
   ): SavedAgentChanges {
     const { settings: was, ...rest } = held;
-    const settings = { ...was };
+    const settings: NonNullable<SavedAgentChanges['settings']> =
+      args.agent === undefined || args.agent === was?.agent
+        ? { ...was }
+        : was?.approval === undefined
+          ? {}
+          : { approval: was.approval };
     for (const key of ['model', 'effort'] as const) {
       const asked = args[key];
       if (asked === null) {

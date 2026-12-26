@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Brain,
   ChartColumn,
   Download,
@@ -6,6 +7,8 @@ import {
   FolderGit2,
   History,
   Info,
+  Link2,
+  Link2Off,
   MessagesSquare,
   MoreHorizontal,
   Pencil,
@@ -16,22 +19,26 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import {
-  commitAddress,
-  DEFAULT_COMMIT_ADDRESS_TEMPLATE,
-} from '../../shared/commit-identity';
 import type {
   CliDetection,
   CliKind,
   DaemonHandle,
 } from '../../shared/contracts';
 import { agentShortName } from '../agent-identity';
+import { ExportDialog } from '../agents/export-dialog';
+import { ImportDialog } from '../agents/import-dialog';
+import { visibleIn } from '../agents/library-scope';
+import { NewAgentDialog } from '../agents/new-agent-dialog';
+import { NewTeamDialog } from '../agents/new-team-dialog';
+import { useSavedAgents } from '../agents/use-saved-agents';
 import type {
   AgentKind,
   InstructionBlock,
+  SavedAgentWire,
   Team,
   TeamAgentPoolMember,
   TeamAnalysisSummary,
+  TeamFileDto,
   TeamMember,
   TeamsApi,
   TeamVersionRow,
@@ -64,11 +71,7 @@ import {
 import { LoadingState } from '../components/load-state';
 import type { CliCopy } from '../components/mcp-section';
 import { MemberAvatar } from '../components/member-avatar';
-import {
-  AddPersonCard,
-  PersonCard,
-  PersonGrid,
-} from '../components/person-card';
+import { PersonCard, PersonGrid } from '../components/person-card';
 import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
@@ -91,10 +94,15 @@ import {
   describeSaveFailure,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import type { KnowledgeRequest } from '../knowledge/Knowledge';
 import { renamedNotice } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { plural } from '../plural';
-import { useProjectRefs } from '../projects/use-projects';
+import {
+  type ProjectTargetRef,
+  useProjectRefs,
+} from '../projects/use-projects';
+import { projectColorsOf } from '../command-center/project-colors';
 import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
 import { useUnsavedEdits } from '../unsaved-edits';
@@ -118,7 +126,11 @@ import { personOf } from './member-person';
 import { memberLabels } from './member-pick';
 import { type MemberProblem, memberProblemsOf } from './member-problems';
 import { MemberRunsOn } from './member-runs-on';
-import { MEMBER_VIEW_BACK_OWNERS, MemberSheet } from './member-sheet';
+import {
+  MEMBER_VIEW_BACK_OWNERS,
+  MemberSheet,
+  type MemberView,
+} from './member-sheet';
 import {
   type MemberField,
   validateInstructionBlock,
@@ -142,27 +154,76 @@ import {
   useTeamDelete,
 } from './team-delete';
 import {
+  blockReach,
+  MakeIndependentDialog,
+  NewBasedDialog,
+  TeamsBasedOnIt,
+  useBasedTeams,
+  WorksByDefaultIn,
+} from './team-based';
+import {
   defaultMemberAgent,
-  newMember,
   nextBlockId,
-  normalizedTeam,
   teamFromMeta,
   type TeamMeta,
   teamSnapshot,
   triggerMemberOf,
-  withMember,
-  withoutMember,
-  withTriggerMember,
 } from './team-doc';
+import {
+  addedHere,
+  belowOf,
+  blockRowsOf,
+  fileSnapshot,
+  layerOf,
+  leftOut,
+  memberMarksOf,
+  namesAgents,
+  type OpenTeam,
+  openTeamOf,
+  rebased,
+  runBlockId,
+  sameBelow,
+  withAgent,
+  withBlock,
+  withBlockOff,
+  withLayer,
+  withLead,
+  withMemberBack,
+  withNewBlock,
+  withoutAgent,
+  withoutBlock,
+  withoutOrphanOf,
+  withoutRule,
+  withShared,
+} from './team-file';
 import { TeamFreshSessionBases } from './team-fresh-session-bases';
 import { TeamStatsTab } from './team-insights';
+import {
+  AddTeamDocument,
+  knowledgeWords,
+  TeamKnowledgeSection,
+  useTeamKnowledge,
+} from './team-knowledge';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
 import { TeamOpening, TeamPage, type TeamSection } from './team-page';
-import { TeamUsedBy } from './team-used-by';
+import {
+  AddAgentCard,
+  LivesInRow,
+  ruleWords,
+  TeamAsideRow,
+} from './team-page-rows';
+import {
+  cliDefaultsOf,
+  setsAnything,
+  settingsAsleep,
+  withExtraInstructions,
+  withMemberPatch,
+  withTeamSettings,
+} from './team-overlay-doc';
 import { repeatedBlockIssues, validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
-import { teamLibraryWrites } from './team-write-signals';
+import { announceTeamsChanged, teamLibraryWrites } from './team-write-signals';
 import { TeamsLibrary } from './teams-library';
 import {
   AUTOSAVE_DELAY_MS,
@@ -186,11 +247,17 @@ import { useMemberRegistryServers, useNodeMcp } from './use-node-mcp';
 import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
-import { useTeamScopes } from './use-team-scopes';
+import { useTeamPlaces } from './use-team-places';
+import { writeAsNewTeam, writeTeam } from './write-team';
 import { useTeamFigures, useTeamStats } from './use-team-stats';
 import { useTeamVersions } from './use-team-versions';
 
+/** A picture belongs to the agent, on its own page. */
+const NO_UPLOAD = (): Promise<string> =>
+  Promise.reject(new Error('A picture is changed on the agent’s own page.'));
+
 const NO_MEMBERS: readonly TeamMember[] = [];
+const NO_PROJECTS: readonly ProjectTargetRef[] = [];
 
 /** Everything the daemon would refuse about a team as it stands. */
 function problemsOf(team: Team, blocksOnDisk: readonly InstructionBlock[]) {
@@ -228,18 +295,42 @@ const NO_PROBLEMS: ReturnType<typeof problemsOf> = {
   count: 0,
 };
 
-const snapshots = new WeakMap<Team, string>();
-/** The team serialized as a write stores it, once per edit. */
-function snapshotOf(team: Team | null): string {
-  if (team === null) {
+const snapshots = new WeakMap<OpenTeam, string>();
+/** The team's file as a write stores it, serialized once per edit. */
+function snapshotOf(open: OpenTeam | null): string {
+  if (open === null) {
     return '';
   }
-  let snapshot = snapshots.get(team);
+  let snapshot = snapshots.get(open);
   if (snapshot === undefined) {
-    snapshot = teamSnapshot(team);
-    snapshots.set(team, snapshot);
+    snapshot = fileSnapshot(open);
+    snapshots.set(open, snapshot);
   }
   return snapshot;
+}
+
+/** What the page draws of the team's own differences: all of them but their texts. */
+function layerFactsOf(open: OpenTeam | null): string {
+  if (open === null) {
+    return '';
+  }
+  const { changes } = open;
+  return JSON.stringify([
+    Object.entries(layerOf(open).members ?? {}).map(
+      ([id, { extraInstructions, ...own }]) => [
+        id,
+        own,
+        (extraInstructions ?? '').trim() !== '',
+      ],
+    ),
+    changes?.allMembers,
+    changes?.lead,
+    changes?.without,
+    changes?.add,
+    changes?.blocksOff,
+    Object.keys(changes?.blockTexts ?? {}),
+    changes?.instructionBlocks?.map(({ id, audience }) => [id, audience]),
+  ]);
 }
 
 const drawnFacts = new WeakMap<Team, string>();
@@ -283,6 +374,7 @@ function drawnFactsOf(
   }
   return facts;
 }
+const MEMBER_ORPHAN = 'members.';
 const ELSEWHERE_LABEL = 'Changed elsewhere — your edits are not saved';
 const DELETED_LABEL = 'Deleted elsewhere — your edits are not saved';
 const SAVE_AS_NEW = 'Save as new team';
@@ -322,6 +414,8 @@ export function Teams({
   onOpenMcpServers,
   onOpenProject,
   onOpenThread,
+  onOpenAgent,
+  onOpenKnowledge,
   phoneHomeSignal = 0,
 }: {
   handle: DaemonHandle | null;
@@ -345,6 +439,9 @@ export function Teams({
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
   onOpenThread?: (runId: string, draft?: string) => void;
+  /** Opens a saved agent on its own page. */
+  onOpenAgent?: (agentId: string) => void;
+  onOpenKnowledge?: (request: KnowledgeRequest) => void;
   /** Bumped by the shell when the Teams tab is pressed while it is on show. */
   phoneHomeSignal?: number;
 }): React.JSX.Element {
@@ -375,18 +472,24 @@ export function Teams({
    * team is loaded over it.
    */
   const teamStore = useOwnLiveValue<Team | null>(null);
+  /** The same team as its file: `teamStore` holds what it runs. */
+  const openFile = useRef<OpenTeam | null>(null);
   const blocksOnDisk = useRef<readonly InstructionBlock[]>([]);
-  useLiveValueFact(teamStore, (held) =>
-    drawnFactsOf(held, blocksOnDisk.current),
+  useLiveValueFact(
+    teamStore,
+    (held) =>
+      drawnFactsOf(held, blocksOnDisk.current) + layerFactsOf(openFile.current),
   );
   const [, setLoads] = useState(0);
   const team = teamStore.get();
+  const started = team !== null;
   /** The meta a refused Save of Edit team replaced, put back when that dialog is dropped. */
   const metaBeforeRename = useRef<TeamMeta | null>(null);
-  const loadTeam = (next: Team | null): void => {
+  const loadTeam = (next: OpenTeam | null): void => {
     metaBeforeRename.current = null;
-    blocksOnDisk.current = next?.instructionBlocks ?? [];
-    teamStore.set(next);
+    blocksOnDisk.current = next?.team.instructionBlocks ?? [];
+    openFile.current = next;
+    teamStore.set(next?.team ?? null);
     setLoads((count) => count + 1);
   };
   /** The team a press asked for, drawn as its page at once while the daemon reads it. */
@@ -397,7 +500,6 @@ export function Teams({
   const openAsk = useRef(0);
   const [selection, setSelection] = useState<Selection>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
@@ -475,6 +577,8 @@ export function Teams({
    * every save, so a save over a file something else changed is refused.
    */
   const loadedHashRef = useRef<string | null>(null);
+  /** The name the file holds, which a based team's save writes apart from its differences. */
+  const savedName = useRef<string | null>(null);
   /** The file changed under edits the editor still holds; autosave holds off until Reload. */
   const [staleCopy, setStaleCopy] = useState(false);
   const staleRef = useRef(false);
@@ -493,6 +597,13 @@ export function Teams({
     add: boolean;
   } | null>(null);
   const [section, setSection] = useState<TeamSection | null>(null);
+  const [basedDialog, setBasedDialog] = useState(false);
+  const [independentAsked, setIndependentAsked] = useState(false);
+  /** A new team based on this one, or this one made independent, is being written. */
+  const [basing, setBasing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState<string | null>(null);
+  const [newAgentOpen, setNewAgentOpen] = useState(false);
   const memorySearch = useOwnLiveValue('');
   const memoryQuery = useSettledLiveValue(memorySearch, SEARCH_DEBOUNCE_MS);
   const sheetMemberId = selection?.id ?? null;
@@ -513,7 +624,18 @@ export function Teams({
     setStatsSlug(statsKey);
   }
   const teamStats = useTeamStats(apis, statsKey, client, active && statsShown);
-  const teamMemories = useTeamMemories(apis, activeSlug, memoryQuery, client);
+  const opened = openFile.current;
+  const basedOn = opened?.basedOn ?? null;
+  const baseName =
+    opened === null || basedOn === null ? null : (opened.under.name ?? basedOn);
+  /** Where the team's documents and memory live: its base's, for one based on another. */
+  const homeSlug = basedOn ?? activeSlug;
+  const teamMemories = useTeamMemories(apis, homeSlug, memoryQuery, client);
+  const teamKnowledge = useTeamKnowledge(apis, client, homeSlug);
+  const teamPlaces = useTeamPlaces(api, activeSlug, active);
+  const basedTeams = useBasedTeams(started ? api : null, teamPlaces);
+  const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
+  const projects = useProjectRefs(apis, client) ?? NO_PROJECTS;
   useEffect(() => {
     if (section !== 'memory') {
       memorySearch.set('');
@@ -521,8 +643,17 @@ export function Teams({
   }, [section, memorySearch]);
   const appLessonsMode = useAppLessonsMode();
   const appCommitMarking = useAppCommitAttribution();
-  /** A member just added, whose Name field takes the cursor. */
-  const [focusNameOf, setFocusNameOf] = useState<string | null>(null);
+  /** The member whose taking out of the team is asked about. */
+  const [removing, setRemoving] = useState<string | null>(null);
+  const sheetView = useMemo(
+    (): MemberView | null =>
+      selection?.backup !== undefined
+        ? { name: 'backup', index: selection.backup.index }
+        : selection?.mcpOpen === true
+          ? { name: 'tools' }
+          : null,
+    [selection?.backup?.index, selection?.mcpOpen],
+  );
   const narrow = useNarrowViewport();
   const launchClaimed = useRef<TeamLaunch | null>(null);
   const openClaimed = useRef<string | null>(null);
@@ -571,7 +702,6 @@ export function Teams({
   /** The error a failed autosave showed, dropped once that write stops mattering. */
   const saveError = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const started = team !== null;
 
   /** The library read's own failure, which its next successful read takes back. */
   const listError = useRef<string | null>(null);
@@ -664,14 +794,16 @@ export function Teams({
       setError(null);
       setNotice(null);
       try {
-        const { team: loaded, hash } = await api.getTeam({ slug });
+        const read = await api.getTeam({ slug });
+        const loaded = openTeamOf(read);
         if (!current()) {
           return;
         }
         setOpening(null);
         pendingTexts.commitAll();
         openGeneration.current += 1;
-        loadedHashRef.current = hash;
+        loadedHashRef.current = read.hash;
+        savedName.current = loaded.team.name;
         holdStale(false);
         setActiveSlug(slug);
         loadTeam(loaded);
@@ -696,38 +828,6 @@ export function Teams({
     setCreateOpen(true);
   }, []);
 
-  /**
-   * Create-dialog submit: persist a fresh team — the meta from the dialog and
-   * one member handling the first message, the smallest team a save accepts —
-   * then open it. On failure the dialog stays open showing the error.
-   */
-  const createTeam = useLatestCallback(
-    async (meta: TeamMeta): Promise<void> => {
-      if (!api) {
-        return;
-      }
-      setCreating(true);
-      setError(null);
-      try {
-        const saved = await api.createTeam({
-          createTeamDto: {
-            team: teamFromMeta(
-              meta,
-              defaultMemberAgent(capabilities?.agents ?? []),
-            ),
-          },
-        });
-        setCreateOpen(false);
-        await openTeam(saved.slug);
-      } catch (err) {
-        setError(describeDaemonError(err));
-      } finally {
-        setCreating(false);
-      }
-    },
-    [api, openTeam, capabilities],
-  );
-
   /** Clear the builder and return to the library. Callers flush first. */
   const backToLibrary = useLatestCallback((): void => {
     openGeneration.current += 1;
@@ -741,16 +841,19 @@ export function Teams({
     markSaved(null, null);
     setStagesDialog(null);
     setSection(null);
+    setBasedDialog(false);
+    setIndependentAsked(false);
+    setExporting(false);
     setLeavePrompt(false);
     heldOrder.current = [];
     void refreshList();
   }, [refreshList]);
 
   /** The team as drawn, serialized as a write would store it. */
-  const liveSnapshot = snapshotOf(team);
+  const liveSnapshot = snapshotOf(openFile.current);
   /** The team as it stands this instant, typed text committed since the last draw included. */
   const currentSnapshot = useLatestCallback(
-    (): string => snapshotOf(teamStore.get()),
+    (): string => snapshotOf(openFile.current),
     [],
   );
 
@@ -804,7 +907,7 @@ export function Teams({
   const invalid = problems.count > 0;
   /** Persist `next` as the open team; true on success. */
   const persist = useLatestCallback(
-    async (next: Team): Promise<boolean> => {
+    async (next: OpenTeam): Promise<boolean> => {
       if (!api) {
         return false;
       }
@@ -813,26 +916,25 @@ export function Teams({
         setError(null);
       }
       try {
-        const body = normalizedTeam(next);
-        const saved = activeSlug
-          ? await api.saveTeam({
-              slug: activeSlug,
-              saveTeamDto: {
-                team: body,
-                ...(loadedHashRef.current === null
-                  ? {}
-                  : { baseHash: loadedHashRef.current }),
-              },
-            })
-          : await api.createTeam({ createTeamDto: { team: body } });
+        const saved = await writeTeam(
+          api,
+          next,
+          loadedHashRef.current,
+          savedName.current,
+        );
         if (openGeneration.current !== generation) {
           return true;
         }
-        if (saved.slug !== activeSlug) {
-          setActiveSlug(saved.slug);
-        }
         loadedHashRef.current = saved.hash;
-        blocksOnDisk.current = next.instructionBlocks;
+        savedName.current = saved.team.name;
+        blocksOnDisk.current = next.team.instructionBlocks;
+        if (!namesAgents(next) && openFile.current === next) {
+          const stored = openTeamOf(saved);
+          loadTeam(stored);
+          markSaved(saved.slug, snapshotOf(stored));
+          await refreshList();
+          return true;
+        }
         markSaved(saved.slug, snapshotOf(next));
         await refreshList();
         return true;
@@ -863,7 +965,7 @@ export function Teams({
   );
 
   const saveNow = useLatestCallback((): Promise<boolean> => {
-    const current = teamStore.get();
+    const current = openFile.current;
     return current === null ? Promise.resolve(false) : persist(current);
   }, [persist]);
 
@@ -929,7 +1031,7 @@ export function Teams({
   const readOpenTeam = async (
     teams: TeamsApi,
     slug: string,
-  ): Promise<{ team: Team; hash: string } | null> => {
+  ): Promise<TeamFileDto | null> => {
     const generation = openGeneration.current;
     for (;;) {
       const base = loadedHashRef.current;
@@ -968,7 +1070,8 @@ export function Teams({
           return;
         }
         pendingTexts.commitAll();
-        const { team: loaded, hash } = read;
+        const { hash } = read;
+        const loaded = openTeamOf(read);
         const onDisk = snapshotOf(loaded);
         const live = currentSnapshot();
         const saved = autosave.saved();
@@ -978,9 +1081,14 @@ export function Teams({
           onDisk === saved
         ) {
           loadedHashRef.current = hash;
+          savedName.current = loaded.team.name;
           holdStale(false);
+          const mine = openFile.current;
+          if (mine !== null && !sameBelow(mine, loaded)) {
+            loadTeam(rebased(loaded, mine));
+          }
           if (onDisk === live) {
-            blocksOnDisk.current = loaded.instructionBlocks;
+            blocksOnDisk.current = loaded.team.instructionBlocks;
             markSaved(slug, onDisk);
           }
           return;
@@ -993,11 +1101,12 @@ export function Teams({
           return;
         }
         loadedHashRef.current = hash;
+        savedName.current = loaded.team.name;
         holdStale(false);
         loadTeam(loaded);
         setSelection((current) =>
           current !== null &&
-          loaded.members.some((member) => member.id === current.id)
+          loaded.team.members.some((member) => member.id === current.id)
             ? current
             : null,
         );
@@ -1024,11 +1133,11 @@ export function Teams({
       return;
     }
     pendingTexts.commitAll();
-    const current = teamStore.get();
+    const current = openFile.current;
     if (current === null) {
       return;
     }
-    const problems = problemsOf(current, []);
+    const problems = problemsOf(current.team, []);
     if (problems.count > 0) {
       const [issue] = [...problems.blocks.values()].flat();
       refusedNewTeam.current =
@@ -1041,20 +1150,20 @@ export function Teams({
     setNewTeamSave(generation);
     setError(null);
     try {
-      const saved = await api.createTeam({
-        createTeamDto: { team: normalizedTeam(current) },
-      });
+      const saved = await writeAsNewTeam(api, current);
       if (openGeneration.current !== generation) {
         return;
       }
       openGeneration.current += 1;
       setError(null);
       metaBeforeRename.current = null;
+      const stored = openTeamOf(saved);
       loadedHashRef.current = saved.hash;
+      savedName.current = saved.team.name;
       setActiveSlug(saved.slug);
       holdStale(false);
-      blocksOnDisk.current = current.instructionBlocks;
-      markSaved(saved.slug, snapshotOf(current));
+      loadTeam(stored);
+      markSaved(saved.slug, snapshotOf(stored));
       await refreshList();
     } catch (err) {
       if (openGeneration.current === generation) {
@@ -1435,9 +1544,22 @@ export function Teams({
             action: true,
             ...macDialogRow(),
           },
+          basedOn === null
+            ? {
+                value: 'based',
+                label: 'New team based on this…',
+                icon: <Plus />,
+                action: true,
+              }
+            : {
+                value: 'independent',
+                label: 'Make independent…',
+                icon: <Link2Off />,
+                action: true,
+              },
           {
             value: 'rename',
-            label: 'Edit name and description',
+            label: basedOn === null ? 'Edit name and description' : 'Edit name',
             icon: <Pencil />,
             action: true,
           },
@@ -1461,7 +1583,7 @@ export function Teams({
         ],
       },
     ];
-  }, [activeSlug, teamDelete.asking]);
+  }, [activeSlug, basedOn, teamDelete.asking]);
 
   const importTeam = useLatestCallback(async (): Promise<void> => {
     if (!api) {
@@ -1473,15 +1595,11 @@ export function Teams({
       if (!path) {
         return;
       }
-      const imported = await api.importTeam({
-        importTeamDto: { path },
-      });
-      await refreshList();
-      await openTeam(imported.slug);
+      setImporting(path);
     } catch (err) {
       setError(describeDaemonError(err));
     }
-  }, [api, refreshList, openTeam]);
+  }, [api]);
 
   useEffect(() => {
     if (
@@ -1569,124 +1687,181 @@ export function Teams({
     onOpenRequestHandled,
   ]);
 
+  /** The file holds what is saved, so what is typed goes out first. */
   const exportTeam = useLatestCallback(async (): Promise<void> => {
-    if (!api || !activeSlug) {
-      return;
-    }
     setError(null);
-    try {
-      const path = await window.geniro.pickTeamExport(
-        `${activeSlug}.team.yaml`,
-      );
-      if (!path) {
+    if (await flushTeam()) {
+      setExporting(true);
+    }
+  }, [flushTeam]);
+
+  const createBased = useLatestCallback(
+    async (name: string, projectId: string | null): Promise<void> => {
+      if (!api || activeSlug === null) {
         return;
       }
-      const written = await flushTeam();
-      await api.exportTeam({
-        slug: activeSlug,
-        exportTeamDto: { path },
-      });
-      const exported = team?.members.some(
-        (member) => member.avatar?.kind === 'picture',
-      )
-        ? `Exported to ${path}. Member pictures stay on this Mac.`
-        : `Exported to ${path}`;
-      setNotice(
-        written
-          ? exported
-          : `${exported.replace(/\.$/, '')}. Your unsaved edits are not in the file.`,
-      );
+      setBasing(true);
+      setError(null);
+      try {
+        const made = await api.createBasedTeam({
+          slug: activeSlug,
+          createBasedTeamDto: { name, projectId },
+        });
+        announceTeamsChanged();
+        if (!(await flushTeam())) {
+          setBasedDialog(false);
+          return;
+        }
+        setBasedDialog(false);
+        setSection(null);
+        await openTeam(made.slug);
+      } catch (err) {
+        setError(describeDaemonError(err));
+      } finally {
+        setBasing(false);
+      }
+    },
+    [api, activeSlug, flushTeam, openTeam],
+  );
+
+  const makeIndependent = useLatestCallback(async (): Promise<void> => {
+    if (!api || activeSlug === null) {
+      return;
+    }
+    setBasing(true);
+    setError(null);
+    try {
+      if (!(await flushTeam())) {
+        throw new Error('The team’s latest edits could not be saved first.');
+      }
+      await api.makeTeamIndependent({ slug: activeSlug });
+      announceTeamsChanged();
+      setIndependentAsked(false);
+      await openTeam(activeSlug);
     } catch (err) {
       setError(describeDaemonError(err));
+    } finally {
+      setBasing(false);
     }
-  }, [api, activeSlug, flushTeam]);
+  }, [api, activeSlug, flushTeam, openTeam]);
 
-  const editTeam = useLatestCallback(
-    (change: (current: Team) => Team): void => {
-      teamStore.set((current) =>
-        current === null ? current : change(current),
-      );
+  /** Moves the team to one project, or out of it. */
+  const moveTeam = useLatestCallback(
+    async (projectId: string | null): Promise<void> => {
+      if (!api || activeSlug === null || !(await flushTeam())) {
+        return;
+      }
+      setError(null);
+      try {
+        await api.placeTeam({
+          slug: activeSlug,
+          placeTeamDto: { projectId },
+        });
+        announceTeamsChanged();
+        await openTeam(activeSlug);
+      } catch (err) {
+        setError(describeDaemonError(err));
+      }
+    },
+    [api, activeSlug, flushTeam, openTeam],
+  );
+
+  /** Leaves the open team as Back does, and opens another. */
+  const goToTeam = useLatestCallback(
+    async (slug: string, at: TeamSection | null = null): Promise<void> => {
+      if (!(await flushTeam())) {
+        openAfterLeave.current = slug;
+        setLeavePrompt(true);
+        return;
+      }
+      setSection(at);
+      await openTeam(slug);
+    },
+    [flushTeam, openTeam],
+  );
+
+  const editFile = useLatestCallback(
+    (change: (current: OpenTeam) => OpenTeam): void => {
+      const current = openFile.current;
+      if (current === null) {
+        return;
+      }
+      const next = change(current);
+      openFile.current = next;
+      teamStore.set(next.team);
     },
     [],
   );
+  const editTeam = useLatestCallback(
+    (change: (current: Team) => Team): void =>
+      editFile((current) => withShared(current, change)),
+    [editFile],
+  );
 
-  const addMember = useLatestCallback((): void => {
-    const current = teamStore.get();
-    if (current === null) {
-      return;
-    }
-    const member = newMember(
-      current,
-      defaultMemberAgent(capabilities?.agents ?? []),
-    );
-    editTeam((current) => withMember(current, member));
-    setSelection({ kind: 'member', id: member.id });
-    setFocusNameOf(member.id);
-  }, [capabilities, editTeam]);
+  const addAgent = useLatestCallback(
+    (wire: Pick<SavedAgentWire, 'id' | 'agent'>): void => {
+      const current = openFile.current;
+      if (current === null) {
+        return;
+      }
+      const { open, memberId } = withAgent(current, wire.id, wire.agent);
+      editFile(() => open);
+      setSelection({ kind: 'member', id: memberId });
+    },
+    [editFile],
+  );
 
   const removeMember = useLatestCallback(
     (memberId: string): void => {
-      const current = teamStore.get();
-      if (current === null || current.members.length <= 1) {
+      const current = openFile.current;
+      if (current === null || current.team.members.length <= 1) {
         return;
       }
-      editTeam((current) => withoutMember(current, memberId));
+      editFile((open) => withoutAgent(open, memberId));
       if (selection?.kind === 'member' && selection.id === memberId) {
         setSelection(null);
       }
     },
-    [selection, editTeam],
+    [selection, editFile],
   );
 
   const patchMember = useLatestCallback(
     (memberId: string, patch: MemberPatch): void => {
-      editTeam((current) => ({
-        ...current,
-        members: current.members.map((member) =>
-          member.id === memberId ? { ...member, ...patch } : member,
-        ),
-      }));
+      editFile((open) => {
+        const below = belowOf(open, memberId);
+        return below === null
+          ? open
+          : withLayer(open, memberId, (layer) =>
+              withMemberPatch(layer, below, patch),
+            );
+      });
     },
-    [editTeam],
+    [editFile],
   );
 
   const addBlock = useLatestCallback((): void => {
-    const current = teamStore.get();
-    if (current === null) {
-      return;
-    }
-    const id = nextBlockId(current.instructionBlocks);
-    editTeam((current) => ({
-      ...current,
-      instructionBlocks: [
-        ...current.instructionBlocks,
-        { id, title: '', text: '', audience: 'everyone' },
-      ],
-    }));
-  }, [editTeam]);
+    editFile((open) =>
+      withNewBlock(open, {
+        id: nextBlockId([
+          ...open.team.instructionBlocks,
+          ...(open.changes?.instructionBlocks ?? []),
+        ]),
+        title: '',
+        text: '',
+        audience: 'everyone',
+      }),
+    );
+  }, [editFile]);
 
   const patchBlock = useLatestCallback(
-    (blockId: string, patch: Partial<Omit<InstructionBlock, 'id'>>): void => {
-      editTeam((current) => ({
-        ...current,
-        instructionBlocks: current.instructionBlocks.map((block) =>
-          block.id === blockId ? { ...block, ...patch } : block,
-        ),
-      }));
-    },
-    [editTeam],
+    (blockId: string, patch: Partial<Omit<InstructionBlock, 'id'>>): void =>
+      editFile((open) => withBlock(open, blockId, patch)),
+    [editFile],
   );
 
   const removeBlock = useLatestCallback(
-    (blockId: string): void => {
-      editTeam((current) => ({
-        ...current,
-        instructionBlocks: current.instructionBlocks.filter(
-          (block) => block.id !== blockId,
-        ),
-      }));
-    },
-    [editTeam],
+    (blockId: string): void => editFile((open) => withoutBlock(open, blockId)),
+    [editFile],
   );
 
   const selected =
@@ -1723,7 +1898,6 @@ export function Teams({
     memberId: string,
     poolMember: number | null = null,
   ): void => {
-    setFocusNameOf(null);
     setSelection({
       kind: 'member',
       id: memberId,
@@ -1736,7 +1910,6 @@ export function Teams({
     configDir,
     server,
   }: MemberMcpOpen): void => {
-    setFocusNameOf(null);
     setSelection({ kind: 'member', id: memberId, mcpOpen: true });
     if (server !== null) {
       mcpSignIn.own.start(agent, server, configDir);
@@ -1834,9 +2007,7 @@ export function Teams({
     () => ({
       get: () => {
         const current = teamStore.get();
-        return current === null
-          ? null
-          : { team: snapshotOf(current), overlay: null };
+        return current === null ? null : teamSnapshot(current);
       },
       subscribe: teamStore.subscribe,
     }),
@@ -1891,23 +2062,6 @@ export function Teams({
     }
   }, [phoneHomeSignal, narrow, team, opening, leaveForPhone]);
 
-  const uploadAvatar = useLatestCallback(
-    async (data: string): Promise<string> => {
-      if (!api) {
-        throw new Error('daemon unavailable');
-      }
-      try {
-        return (await api.uploadTeamAvatar({ uploadTeamAvatarDto: { data } }))
-          .id;
-      } catch (err) {
-        throw new Error(describeDaemonError(err), { cause: err });
-      }
-    },
-    [api],
-  );
-
-  const teamScopes = useTeamScopes(api, activeSlug, active);
-
   if (!handle) {
     return <LoadingState>Connecting to the daemon…</LoadingState>;
   }
@@ -1920,8 +2074,44 @@ export function Teams({
       onPick={teamDelete.pick}
       onCancel={teamDelete.close}
       onConfirm={() => void confirmDelete()}
+      onOpenTeam={(slug) => void goToTeam(slug)}
     />
   );
+  const importDialog =
+    importing === null || apis === null ? null : (
+      <ImportDialog
+        key={importing}
+        api={apis.libraryExchange}
+        path={importing}
+        onClose={() => setImporting(null)}
+        onImported={(imported) => {
+          setImporting(null);
+          if (imported.kind === 'agent') {
+            onOpenAgent?.(imported.id);
+            return;
+          }
+          void refreshList();
+          void openTeam(imported.id);
+        }}
+      />
+    );
+
+  const newAgentDialog = (
+    onCreated: (wire: SavedAgentWire) => void,
+  ): React.ReactNode =>
+    !newAgentOpen || apis === null ? null : (
+      <NewAgentDialog
+        api={apis.agentLibrary}
+        agents={savedAgents.agents}
+        projects={projects}
+        defaultAgent={defaultMemberAgent(capabilities?.agents ?? [])}
+        onClose={() => setNewAgentOpen(false)}
+        onCreated={(wire) => {
+          setNewAgentOpen(false);
+          onCreated(wire);
+        }}
+      />
+    );
 
   if (team === null && opening !== null) {
     return (
@@ -1974,7 +2164,7 @@ export function Teams({
     );
   }
 
-  if (team === null) {
+  if (team === null || opened === null) {
     return (
       <>
         <LiveTeamsLibrary
@@ -1991,6 +2181,13 @@ export function Teams({
               slug: entry.slug,
               name: entry.name,
               nameUsable: !isUnreadable(entry) || entry.nameUsable,
+              basedOn:
+                isUnreadable(entry) || entry.basedOn === null
+                  ? null
+                  : (library
+                      .get()
+                      ?.find((other) => other.slug === entry.basedOn)?.name ??
+                    entry.basedOn),
             });
           }}
           deleteAsking={teamDelete.asking}
@@ -1999,17 +2196,24 @@ export function Teams({
           onImport={() => void importTeam()}
         />
 
-        <TeamMetaDialog
-          open={createOpen}
-          busy={creating}
-          error={createOpen ? error : null}
-          title="New team"
-          submitLabel="Create"
-          maxActiveTurnsCeiling={capabilities?.maxActiveTurnsCeiling ?? null}
-          onClose={() => setCreateOpen(false)}
-          onSubmit={(meta) => void createTeam(meta)}
-        />
-
+        {!createOpen || api === null ? null : (
+          <NewTeamDialog
+            api={api}
+            agents={savedAgents.agents}
+            projects={projects}
+            onClose={() => setCreateOpen(false)}
+            onCreated={(slug) => {
+              setCreateOpen(false);
+              void openTeam(slug);
+            }}
+            onNewAgent={() => {
+              setCreateOpen(false);
+              setNewAgentOpen(true);
+            }}
+          />
+        )}
+        {newAgentDialog((wire) => onOpenAgent?.(wire.id))}
+        {importDialog}
         {deleteDialog}
       </>
     );
@@ -2095,6 +2299,8 @@ export function Teams({
       ]);
     }
   }
+  const removingName =
+    removing === null ? '' : (memberLabels(members).get(removing) ?? removing);
   const removeWarningOf = (memberId: string): string | null => {
     const owned = stagesOwnedBy(memberId);
     const parts = [
@@ -2102,9 +2308,6 @@ export function Teams({
         ? [
             `It is responsible for ${owned.length === 1 ? 'the stage' : 'the stages'} ${owned.join(', ')}.`,
           ]
-        : []),
-      ...(memberId === handlerKnown
-        ? ['It handles the first message, which goes to the first member left.']
         : []),
     ];
     return parts.length === 0 ? null : parts.join(' ');
@@ -2177,6 +2380,12 @@ export function Teams({
               teamDelete.drop();
               if (value === 'export') {
                 void exportTeam();
+              } else if (value === 'based') {
+                setError(null);
+                setBasedDialog(true);
+              } else if (value === 'independent') {
+                setError(null);
+                setIndependentAsked(true);
               } else if (value === 'rename') {
                 setRenameOpen(true);
               } else if (value === 'versions') {
@@ -2185,7 +2394,11 @@ export function Teams({
                 void openAnalysis();
               } else if (value === 'delete' && activeSlug !== null) {
                 setError(null);
-                void teamDelete.ask({ slug: activeSlug, name: team.name });
+                void teamDelete.ask({
+                  slug: activeSlug,
+                  name: team.name,
+                  basedOn: baseName,
+                });
               }
             }}
             onClose={() => {
@@ -2294,19 +2507,74 @@ export function Teams({
   ).length;
   const stagesToFix =
     problems.stageFields.length + (handlerKnown === null ? 1 : 0);
-  const usedBy = teamScopes.scopes.filter((scope) => scope.active).length;
   const runs = teamFigures.data?.runs;
+  const projectColors = new Map(
+    projectColorsOf(projects).map((row) => [row.id, row.color]),
+  );
+  const home = projects.find((project) => project.id === opened.projectId);
+  const kids = (teamPlaces.places ?? []).filter(
+    (place) => place.kind === 'team',
+  );
+  const defaultIn = (teamPlaces.places ?? []).filter(
+    (place) => place.kind === 'project',
+  );
+  const blockRows = blockRowsOf(opened);
+  const inheritedBlocks = blockRows.filter(({ state }) => state !== 'own');
+  const changedBlocks = inheritedBlocks.filter(({ state }) => state !== 'base');
+  const instructionWords =
+    baseName === null
+      ? blockRows.length === 0
+        ? 'None'
+        : plural(blockRows.length, 'block', 'blocks')
+      : [
+          `${inheritedBlocks.length} from ${baseName}${
+            changedBlocks.length === 0
+              ? ''
+              : `, ${changedBlocks.length} changed`
+          }`,
+          ...(blockRows.length === inheritedBlocks.length
+            ? []
+            : [`${blockRows.length - inheritedBlocks.length} own`]),
+        ].join(' · ');
+  const cliRules = cliDefaultsOf(layerOf(opened));
+  const outOfTeam = leftOut(opened);
+  const added = addedHere(opened);
+  const orphans = opened.orphans.filter((entry) =>
+    entry.startsWith(MEMBER_ORPHAN),
+  );
+  const standing = new Set([
+    ...Object.values(opened.uses),
+    ...outOfTeam.map(({ id }) => opened.under.uses[id] ?? ''),
+  ]);
+  const offered = visibleIn(savedAgents.agents, opened.projectId).filter(
+    (wire) => !standing.has(wire.id),
+  );
   const teamFace = (
     <>
+      {baseName === null || basedOn === null ? null : (
+        <ValueRows>
+          <ValueRow
+            icon={<Link2 />}
+            label={`Based on ${baseName}`}
+            {...(narrow
+              ? {}
+              : {
+                  value: 'Follows it; what is different here is bold or marked',
+                })}
+            onClick={() => void goToTeam(basedOn)}
+          />
+        </ValueRows>
+      )}
       <LiveTeamPart store={teamStore} read={memberIdentitiesOf}>
-        {(open) => {
-          const labels = memberLabels(open.members);
+        {(live) => {
+          const labels = memberLabels(live.members);
           return (
-            <PersonGrid label="Members">
-              {open.members.map((member) => {
+            <PersonGrid label="Agents">
+              {live.members.map((member) => {
                 const label = labels.get(member.id) ?? member.id;
                 const lead = member.id === handlerKnown;
                 const person = personOf(label, member.role, lead);
+                const file = openFile.current ?? opened;
                 return (
                   <PersonCard
                     key={member.id}
@@ -2331,6 +2599,12 @@ export function Teams({
                       <MemberCardFoot
                         agentsApi={apis?.agents ?? null}
                         member={member}
+                        below={belowOf(file, member.id)}
+                        configProfiles={configProfiles}
+                        marks={[
+                          ...(added.has(member.id) ? ['Only here'] : []),
+                          ...memberMarksOf(file, member.id),
+                        ]}
                         problem={cardProblemOf(member, label)}
                         unsure={uncheckedSignInOf(member.id)}
                       />
@@ -2338,12 +2612,76 @@ export function Teams({
                   />
                 );
               })}
-              <AddPersonCard label="Add member" onAdd={addMember} />
+              <AddAgentCard
+                agents={offered}
+                loading={!savedAgents.loaded}
+                onAdd={addAgent}
+                onNew={() => setNewAgentOpen(true)}
+              />
             </PersonGrid>
           );
         }}
       </LiveTeamPart>
+      {outOfTeam.length + cliRules.length + orphans.length === 0 ? null : (
+        <ValueRows>
+          {outOfTeam.map((member) => (
+            <TeamAsideRow
+              key={member.id}
+              icon={
+                <MemberAvatar
+                  name={member.name}
+                  avatar={member.avatar}
+                  colorKey={member.id}
+                  size={24}
+                />
+              }
+              label={member.name}
+              value="Not in this team"
+              action="Bring back"
+              actionLabel={`Bring back ${member.name}`}
+              onAction={() =>
+                editFile((current) => withMemberBack(current, member.id))
+              }
+            />
+          ))}
+          {cliRules.map(({ cli, values }) => (
+            <TeamAsideRow
+              key={cli}
+              label={`Every ${agentLabelOf(cli)} agent here`}
+              value={ruleWords(values)}
+              action="Remove"
+              actionLabel={`Remove the rule for ${agentLabelOf(cli)}`}
+              onAction={() => editFile((current) => withoutRule(current, cli))}
+            />
+          ))}
+          {orphans.map((orphan) => (
+            <TeamAsideRow
+              key={orphan}
+              label={orphan.slice(MEMBER_ORPHAN.length)}
+              value={`No longer in ${baseName ?? 'the team'}; its changes are not used`}
+              action="Remove"
+              actionLabel={`Remove the changes of ${orphan.slice(MEMBER_ORPHAN.length)}`}
+              onAction={() =>
+                editFile((current) => withoutOrphanOf(current, orphan))
+              }
+            />
+          ))}
+        </ValueRows>
+      )}
       <ValueRows>
+        {kids.length === 0 ? null : (
+          <ValueRow
+            data-section-row="based"
+            icon={<Link2 />}
+            label="Teams based on it"
+            value={
+              narrow
+                ? String(kids.length)
+                : kids.map((team) => team.name).join(', ')
+            }
+            onClick={() => openSection('based')}
+          />
+        )}
         <ValueRow
           data-section-row="stages"
           icon={<Route />}
@@ -2353,7 +2691,7 @@ export function Teams({
               ? toFix(stagesToFix)
               : stages.length === 0
                 ? 'None'
-                : String(stages.length)
+                : `${stages.length}${baseName === null ? '' : ` · from ${baseName}`}`
           }
           onClick={() => openSection('stages')}
         />
@@ -2361,17 +2699,18 @@ export function Teams({
           data-section-row="instructions"
           icon={<FileText />}
           label="Instructions"
-          value={
-            blockProblems > 0
-              ? toFix(blockProblems)
-              : team.instructionBlocks.length === 0
-                ? 'None'
-                : String(team.instructionBlocks.length)
-          }
+          value={blockProblems > 0 ? toFix(blockProblems) : instructionWords}
           onClick={() => openSection('instructions')}
         />
         {activeSlug === null ? null : (
           <>
+            <ValueRow
+              data-section-row="knowledge"
+              icon={<BookOpen />}
+              label="Knowledge"
+              value={knowledgeWords(teamKnowledge, baseName !== null)}
+              onClick={() => openSection('knowledge')}
+            />
             <ValueRow
               data-section-row="memory"
               icon={<Brain />}
@@ -2381,7 +2720,9 @@ export function Teams({
                   ? undefined
                   : teamMemories.entries.length === 0
                     ? 'Empty'
-                    : `${teamMemories.entries.length}${teamMemories.more ? '+' : ''}`
+                    : `${teamMemories.entries.length}${teamMemories.more ? '+' : ''} ${
+                        teamMemories.entries.length === 1 ? 'entry' : 'entries'
+                      }${baseName === null ? '' : ' · shared'}`
               }
               onClick={() => openSection('memory')}
             />
@@ -2394,40 +2735,57 @@ export function Teams({
                   ? undefined
                   : runs === 0
                     ? 'No runs yet'
-                    : plural(runs, 'run', 'runs')
+                    : `${plural(runs, 'run', 'runs')}${
+                        kids.length === 0 || narrow
+                          ? ''
+                          : ', with the teams based on it'
+                      }`
               }
               onClick={() => openSection('stats')}
             />
           </>
         )}
-        <CommitMarkingRow
-          value={team.commitAttribution ?? 'inherit'}
-          inherited={appCommitMarking?.mode ?? null}
-          inheritsFrom="app"
-          onChange={(next) =>
-            editTeam((current) => ({
-              ...current,
-              commitAttribution: ownCommitMarking(next) ?? undefined,
-            }))
-          }
-        />
-        {activeSlug === null ? null : (
+        {baseName !== null ? null : (
+          <CommitMarkingRow
+            value={team.commitAttribution ?? 'inherit'}
+            inherited={appCommitMarking?.mode ?? null}
+            inheritsFrom="app"
+            onChange={(next) =>
+              editTeam((current) => ({
+                ...current,
+                commitAttribution: ownCommitMarking(next) ?? undefined,
+              }))
+            }
+          />
+        )}
+        {opened.projectId === null ? (
           <ValueRow
             data-section-row="used-by"
             icon={<FolderGit2 />}
-            label="Used by"
+            label="Works by default in"
             value={
-              teamScopes.failed
-                ? 'Could not read'
-                : teamScopes.loaded !== true
-                  ? undefined
-                  : usedBy === 0
-                    ? 'No projects'
-                    : plural(usedBy, 'project', 'projects')
+              teamPlaces.places === null
+                ? teamPlaces.failed
+                  ? 'Could not read'
+                  : undefined
+                : defaultIn.length === 0
+                  ? 'No projects'
+                  : plural(defaultIn.length, 'project', 'projects')
             }
             onClick={() => openSection('used-by')}
           />
-        )}
+        ) : null}
+        <LivesInRow
+          projectId={opened.projectId}
+          projects={projects}
+          color={projectColors.get(opened.projectId ?? '')}
+          note={
+            defaultIn.some(({ id }) => id === opened.projectId) && !narrow
+              ? ' · works there by default'
+              : ''
+          }
+          onChange={(projectId) => void moveTeam(projectId)}
+        />
       </ValueRows>
     </>
   );
@@ -2452,17 +2810,28 @@ export function Teams({
                       triggerMemberId={handlerKnown}
                       warningStageIds={warningStageIds}
                       onPickTrigger={(memberId) =>
-                        editTeam((current) =>
-                          withTriggerMember(current, memberId),
-                        )
+                        editFile((current) => withLead(current, memberId))
                       }
-                      onOpenStage={(stageId) =>
-                        setStagesDialog({ stageId, add: false })
-                      }
-                      onAddStage={() =>
-                        setStagesDialog({ stageId: null, add: true })
-                      }
+                      onOpenStage={(stageId) => {
+                        if (basedOn === null) {
+                          setStagesDialog({ stageId, add: false });
+                        } else {
+                          void goToTeam(basedOn, 'stages');
+                        }
+                      }}
+                      {...(basedOn === null
+                        ? {
+                            onAddStage: () =>
+                              setStagesDialog({ stageId: null, add: true }),
+                          }
+                        : {})}
                     />
+                    {baseName === null ? null : (
+                      <p className="m-0 type-description text-muted-foreground">
+                        The stages are {baseName}’s: a press opens them there.
+                        Who takes the first message is chosen here.
+                      </p>
+                    )}
                     {stages.length === 0 ? (
                       <p
                         data-slot="stages-empty"
@@ -2484,34 +2853,66 @@ export function Teams({
             <LiveTeamPart store={teamStore} read={memberNamesOf}>
               {(open) => (
                 <InstructionsCard
-                  blocks={team.instructionBlocks}
+                  rows={blockRowsOf(openFile.current ?? opened)}
+                  baseName={baseName}
                   members={open.members}
                   issues={problems.blocks}
                   warnings={blockWarnings}
                   sizes={instructionSizes}
+                  runIdOf={(blockId) => runBlockId(opened, blockId)}
+                  reachOf={(blockId) => blockReach(basedTeams, blockId)}
                   pendingTexts={pendingTexts}
                   onChange={patchBlock}
                   onRemove={removeBlock}
+                  onTurnOff={(blockId, off) =>
+                    editFile((current) => withBlockOff(current, blockId, off))
+                  }
                 />
               )}
             </LiveTeamPart>
           </div>
         );
+      case 'based':
+        return (
+          <TeamsBasedOnIt
+            files={basedTeams}
+            places={teamPlaces}
+            projects={projects}
+            onOpen={(slug) => void goToTeam(slug)}
+          />
+        );
+      case 'knowledge':
+        return apis === null ? null : (
+          <TeamKnowledgeSection
+            knowledge={teamKnowledge}
+            apis={apis}
+            client={client}
+            teamName={team.name}
+            baseName={baseName}
+            projectName={home?.name ?? null}
+            reachesOthers={kids.length > 0}
+            onOpen={(documentId) => onOpenKnowledge?.({ documentId })}
+          />
+        );
       case 'memory':
-        return activeSlug === null ? null : (
+        return homeSlug === null ? null : (
           <TeamMemoryPanel
             apis={apis}
-            slug={activeSlug}
-            teamName={team.name}
+            slug={homeSlug}
+            teamName={baseName ?? team.name}
             memories={teamMemories}
             query={memoryQuery}
             search={memorySearch}
-            lessons={{
-              value: team.lessons,
-              appMode: appLessonsMode,
-              onChange: (value) =>
-                editTeam((current) => ({ ...current, lessons: value })),
-            }}
+            {...(baseName !== null
+              ? {}
+              : {
+                  lessons: {
+                    value: team.lessons,
+                    appMode: appLessonsMode,
+                    onChange: (value: Team['lessons']) =>
+                      editTeam((current) => ({ ...current, lessons: value })),
+                  },
+                })}
           />
         );
       case 'stats':
@@ -2581,13 +2982,9 @@ export function Teams({
           </div>
         );
       case 'used-by':
-        return activeSlug === null ? null : (
-          <TeamUsedBy
-            api={api}
-            slug={activeSlug}
-            readKey={active}
-            reading={teamScopes}
-            team={team}
+        return (
+          <WorksByDefaultIn
+            places={teamPlaces}
             onOpenProject={(projectId) => onOpenProject?.(projectId)}
           />
         );
@@ -2718,6 +3115,15 @@ export function Teams({
               selected;
             const label =
               memberLabels(open.members).get(selected.id) ?? selected.id;
+            const person = personOf(
+              label,
+              committed.role,
+              selected.id === handlerKnown,
+            );
+            const file = openFile.current ?? opened;
+            const ownLayer = layerOf(file).members?.[selected.id];
+            const below = belowOf(file, selected.id);
+            const canRemove = members.length > 1;
             const backups = committed.pool ?? [];
             const setBackups = (
               pool: TeamAgentPoolMember[] | undefined,
@@ -2725,11 +3131,79 @@ export function Teams({
             return (
               <MemberSheet
                 member={committed}
-                person={personOf(
-                  label,
-                  committed.role,
-                  selected.id === handlerKnown,
-                )}
+                person={{
+                  name: person.name,
+                  job: `${person.job}${person.mark} in ${team.name}`,
+                }}
+                inTeam={{
+                  note:
+                    baseName !== null && !addedHere(file).has(selected.id) ? (
+                      <>
+                        As in <b className="text-foreground">{baseName}</b>,
+                        except what is bold. Changes here stay here.
+                      </>
+                    ) : (
+                      <>
+                        Changes here stay in{' '}
+                        <b className="text-foreground">{team.name}</b>
+                        {kids.length > 0 ? ' and the teams based on it' : ''}.
+                        The agent itself is not touched.
+                      </>
+                    ),
+                  extraBelow:
+                    baseName === null ||
+                    file.under.extraInstructions[selected.id] === undefined
+                      ? null
+                      : {
+                          label: `Extra instructions from ${baseName}`,
+                          text: file.under.extraInstructions[selected.id]!,
+                        },
+                  extraInstructions: ownLayer?.extraInstructions ?? '',
+                  onExtraInstructions: (text) =>
+                    editFile((current) =>
+                      withLayer(current, selected.id, (layer) =>
+                        withExtraInstructions(layer, selected.id, text),
+                      ),
+                    ),
+                  below:
+                    baseName !== null && !addedHere(file).has(selected.id)
+                      ? baseName
+                      : 'the agent',
+                  onReset: setsAnything(ownLayer)
+                    ? () =>
+                        editFile((current) =>
+                          withLayer(current, selected.id, (layer) =>
+                            withTeamSettings(layer, selected.id),
+                          ),
+                        )
+                    : null,
+                  asleep:
+                    below !== null && settingsAsleep(ownLayer, below.agent)
+                      ? `Its settings here were made for ${agentLabelOf(ownLayer!.forAgent!)}, so they are not used now. Changing one starts them over.`
+                      : null,
+                  results: {
+                    ...(selectedStats === null
+                      ? {}
+                      : {
+                          value: plural(selectedStats.turns, 'turn', 'turns'),
+                        }),
+                    body: sheetPerformance,
+                    onShown: () => setResultsShownFor(selected.id),
+                  },
+                  onOpenAgent: () => {
+                    const agentId = file.uses[selected.id];
+                    if (agentId !== undefined) {
+                      void flushTeam().then((written) => {
+                        if (written) {
+                          onOpenAgent?.(agentId);
+                        } else {
+                          setLeavePrompt(true);
+                        }
+                      });
+                    }
+                  },
+                }}
+                openView={sheetView}
                 saveTrouble={
                   stale ? (
                     <ChangedElsewhereNotice {...elsewhereNotice} />
@@ -2756,15 +3230,13 @@ export function Teams({
                 ]}
                 fullScreen={narrow}
                 active={active}
-                focusName={focusNameOf === selected.id}
-                openTools={selection?.mcpOpen === true}
-                openBackup={selection?.backup ?? null}
                 runsOn={(onOpen) => (
                   <MemberRunsOn
                     agentsApi={apis?.agents ?? null}
                     capabilities={capabilities}
                     capabilitiesLoading={capabilitiesLoading}
                     member={committed}
+                    below={below}
                     sources={profileSources}
                     onBrowseConfigDir={() => void chooseMemberConfigDir()}
                     onPatch={(patch) => patchMember(selected.id, patch)}
@@ -2812,33 +3284,36 @@ export function Teams({
                   );
                 }}
                 tools={toolsGroup}
-                commitPlaceholder={commitAddress(
-                  appCommitMarking?.addressTemplate ??
-                    DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+                menuItems={[
                   {
-                    memberId: selected.id,
-                    memberName: committed.name,
-                    teamName: team.name,
-                    teamSlug: activeSlug ?? team.name,
+                    value: 'lead',
+                    label: 'Make lead',
+                    disabled: selected.id === handlerKnown,
+                    ...(selected.id === handlerKnown
+                      ? { subLabel: 'It takes the first message already.' }
+                      : {}),
                   },
-                )}
-                performance={sheetPerformance}
-                {...(selectedStats === null
-                  ? {}
-                  : {
-                      resultsValue: plural(
-                        selectedStats.turns,
-                        'turn',
-                        'turns',
-                      ),
-                    })}
-                onResultsShown={() => setResultsShownFor(selected.id)}
-                removeWarning={removeWarningOf(selected.id)}
-                canRemove={members.length > 1}
-                uploadAvatar={uploadAvatar}
+                  {
+                    value: 'remove',
+                    label: 'Take out of the team',
+                    disabled: selected.id === handlerKnown || !canRemove,
+                    ...(selected.id === handlerKnown
+                      ? { subLabel: 'Make another agent the lead first.' }
+                      : canRemove
+                        ? {}
+                        : { subLabel: 'A team keeps at least one agent.' }),
+                  },
+                ]}
+                onMenu={(value) => {
+                  if (value === 'lead') {
+                    editFile((current) => withLead(current, selected.id));
+                  } else if (value === 'remove') {
+                    setRemoving(selected.id);
+                  }
+                }}
+                uploadAvatar={NO_UPLOAD}
                 pendingTexts={pendingTexts}
                 onPatch={(patch) => patchMember(selected.id, patch)}
-                onRemove={() => removeMember(selected.id)}
                 onClose={narrow ? closeSheetForPhone : () => setSelection(null)}
               />
             );
@@ -2874,8 +3349,23 @@ export function Teams({
           ) : section === 'instructions' ? (
             <Button type="button" variant="ghost" onClick={addBlock}>
               <Plus aria-hidden="true" />
-              <span className="max-sm:sr-only">Add instruction</span>
+              <span className="max-sm:sr-only">Add block</span>
             </Button>
+          ) : section === 'based' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setBasedDialog(true)}>
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">New team based on it</span>
+            </Button>
+          ) : section === 'knowledge' && apis !== null && homeSlug !== null ? (
+            <AddTeamDocument
+              apis={apis}
+              client={client}
+              slug={homeSlug}
+              onNew={(place) => onOpenKnowledge?.({ place, create: true })}
+            />
           ) : null
         }
         section={section}
@@ -2901,6 +3391,7 @@ export function Teams({
           : {})}
         title="Edit team"
         submitLabel="Save"
+        nameOnly={basedOn !== null}
         initial={{
           name: savedMeta.name,
           ...(savedMeta.description?.trim()
@@ -2944,6 +3435,67 @@ export function Teams({
         onRestore={restoreVersion}
         restoreBlockedReason={writeHeldReason}
       />
+
+      <NewBasedDialog
+        open={basedDialog}
+        baseName={team.name}
+        initialProjectId={opened.projectId}
+        projects={
+          opened.projectId === null
+            ? projects
+            : projects.filter((project) => project.id === opened.projectId)
+        }
+        everyProject={opened.projectId === null}
+        busy={basing}
+        error={basedDialog ? error : null}
+        onClose={() => setBasedDialog(false)}
+        onCreate={(name, projectId) => void createBased(name, projectId)}
+      />
+      <MakeIndependentDialog
+        open={independentAsked}
+        name={team.name}
+        baseName={baseName ?? ''}
+        projectName={home?.name ?? null}
+        busy={basing}
+        error={independentAsked ? error : null}
+        onCancel={() => setIndependentAsked(false)}
+        onConfirm={() => void makeIndependent()}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        title={`Take ${removingName} out of the team?`}
+        confirmLabel="Take out"
+        busyLabel="Taking out…"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing !== null) {
+            removeMember(removing);
+          }
+          setRemoving(null);
+        }}>
+        <p>
+          The agent itself stays in your list.
+          {removing === null ? '' : ` ${removeWarningOf(removing) ?? ''}`}
+        </p>
+      </ConfirmDialog>
+      {!exporting || apis === null || activeSlug === null ? null : (
+        <ExportDialog
+          api={apis.libraryExchange}
+          teams={apis.teams}
+          target={{ kind: 'team', id: activeSlug, name: team.name }}
+          onClose={() => setExporting(false)}
+        />
+      )}
+      {newAgentDialog((wire) => {
+        addAgent(wire);
+        const agentId = wire.id;
+        void flushTeam().then((written) => {
+          if (written) {
+            onOpenAgent?.(agentId);
+          }
+        });
+      })}
+      {importDialog}
 
       {changeChat.dialogs}
       {activeSlug === null || apis === null ? null : (

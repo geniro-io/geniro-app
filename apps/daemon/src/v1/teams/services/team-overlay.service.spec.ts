@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,49 +8,64 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
-import type { Team } from '../teams.types';
+import type { Team, TeamChanges } from '../teams.types';
 import { configDirToken } from '../utils/config-dir-redaction';
 import {
   type OverlayProfileResolver,
   TeamOverlayService,
 } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
 
 interface FakeProject {
   id: string;
   name: string;
   teamSlug: string | null;
+  agentId?: string | null;
   folder?: string;
   agentKind?: string | null;
   configDir?: string | null;
 }
 
+const note = (text: string): TeamChanges => ({
+  members: { lead: { extraInstructions: text } },
+});
+
 describe('TeamOverlayService', () => {
   let dir: string;
   let store: TeamStoreService;
-  let overlays: TeamOverlayStoreService;
   let projects: Map<string, FakeProject>;
   let events: ProjectEventBus;
   let service: TeamOverlayService;
 
+  // Each fork has its own identity map, as the ORM’s do.
+  const fork = () => {
+    const loaded: FakeProject[] = [];
+    return {
+      loaded,
+      flush: async () => {
+        loaded.forEach((project) => projects.set(project.id, { ...project }));
+      },
+    };
+  };
+
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-overlay-service-'));
     store = new TeamStoreService({ teamsDir: dir });
-    overlays = new TeamOverlayStoreService({ teamsDir: dir });
     projects = new Map();
     events = new ProjectEventBus();
     const dao = {
-      getById: async (id: string) => projects.get(id) ?? null,
+      getById: async (id: string, em: ReturnType<typeof fork>) => {
+        const held = projects.get(id);
+        if (held === undefined) {
+          return null;
+        }
+        const copy = { ...held };
+        em.loaded.push(copy);
+        return copy;
+      },
       listAll: async () => [...projects.values()],
     } as unknown as ProjectDao;
-    service = new TeamOverlayService(
-      overlays,
-      store,
-      dao,
-      { fork: () => ({}) } as never,
-      events,
-    );
+    service = new TeamOverlayService(store, dao, { fork } as never, events);
     await store.create(
       teamOf(
         [member('lead', { instructions: 'Plan it.' }), member('reviewer')],
@@ -76,211 +91,274 @@ describe('TeamOverlayService', () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+    await rm(`${dir}-agents`, { recursive: true, force: true });
   });
 
-  it('lists projects defaulting to the team, then inactive overlays naming what they now default to', async () => {
-    await service.save(
-      'dev',
-      'p1',
-      { members: { lead: { settings: { effort: 'max' } } } },
-      null,
-    );
-    await service.save('dev', 'p2', { instructionBlocks: [] }, null);
+  const based = async (
+    slug: string,
+    projectId: string | null,
+    changes: TeamChanges = {},
+    name = slug,
+  ): Promise<void> => {
+    await store.createBased({ name, basedOn: 'dev', projectId, changes }, slug);
+  };
 
-    const scopes = await service.scopes('dev');
+  const leadInstructions = async (
+    slug: string,
+    projectId: string | null,
+  ): Promise<string | undefined> =>
+    (await service.effectiveBySlug(slug, projectId)).team.members[0]!
+      .instructions;
 
-    expect(
-      scopes.map((s) => [s.projectName, s.active, s.defaultTeamName]),
-    ).toEqual([
-      ['Geniro', true, 'Dev'],
-      ['Manifest', false, 'Ops'],
-    ]);
-    expect(scopes[0]).toMatchObject({ hasOverlay: true, overrides: 1 });
+  it('runs the project’s own based team where the base is named, and nowhere else', async () => {
+    await based('dev-web', 'p1', note('Ours.'), 'Dev web');
+
+    const here = await service.effectiveBySlug('dev', 'p1');
+    expect(here.slug).toBe('dev');
+    expect(here.team.name).toBe('Dev web');
+    expect(here.team.members[0]!.instructions).toBe('Plan it.\n\nOurs.');
+    expect(here.overlay).toMatchObject({ projectId: 'p1', child: 'dev-web' });
+
+    expect((await service.effectiveBySlug('dev', 'p2')).overlay).toBeNull();
+    expect((await service.effectiveBySlug('dev', null)).overlay).toBeNull();
   });
 
-  it('lists the projects of a team whose file does not load, and still refuses a team that is not there', async () => {
-    await service.save('dev', 'p1', { instructionBlocks: [] }, null);
-    await writeFile(store.locate('dev').path, 'name: [');
+  it('refuses a team of another project as TEAM_NOT_HERE', async () => {
+    await based('dev-web', 'p1');
 
-    expect(await service.scopes('dev')).toMatchObject([
-      { projectName: 'Geniro', active: true, hasOverlay: true, orphans: [] },
-    ]);
-    await expect(service.scopes('gone')).rejects.toMatchObject({
-      errorCode: 'TEAM_NOT_FOUND',
+    for (const projectId of ['p2', null]) {
+      await expect(
+        service.effectiveBySlug('dev-web', projectId),
+      ).rejects.toMatchObject({ errorCode: 'TEAM_NOT_HERE' });
+    }
+  });
+
+  it('refuses two based teams in one project, naming both, unless one is its worker', async () => {
+    await based('dev-web', 'p1', note('Web.'), 'Dev web');
+    await based('dev-api', 'p1', note('Api.'), 'Dev api');
+
+    await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject({
+      errorCode: 'TEAM_SEVERAL_HERE',
+      message: expect.stringMatching(/Dev api and Dev web/),
     });
+
+    projects.get('p1')!.teamSlug = 'dev-api';
+    expect(await leadInstructions('dev', 'p1')).toBe('Plan it.\n\nApi.');
   });
 
-  it('applies the overlay only to the project’s default team', async () => {
-    await service.save(
+  it('makes a project’s first based team its worker, leaving a project on another team alone', async () => {
+    const first = await service.createFor('dev', { projectId: 'p1' });
+    await service.createFor('dev', { projectId: 'p1' });
+    await service.createFor('dev', { projectId: 'p2' });
+
+    expect(projects.get('p1')!.teamSlug).toBe(first.slug);
+    expect(projects.get('p2')!.teamSlug).toBe('ops');
+  });
+
+  it('writes a project’s differences to a based team made on the first write, and refuses a stale one', async () => {
+    const first = await service.writeOverlay('dev', 'p1', note('one'), null);
+
+    expect(projects.get('p1')!.teamSlug).toBe(first.child);
+    expect(await leadInstructions('dev', 'p1')).toBe('Plan it.\n\none');
+    expect((await store.get('dev')).team.members[0]!.instructions).toBe(
+      'Plan it.',
+    );
+
+    const second = await service.writeOverlay(
       'dev',
       'p1',
-      { members: { lead: { settings: { effort: 'max' } } } },
-      null,
+      note('two'),
+      first.hash,
     );
-    await service.save(
-      'dev',
-      'p2',
-      { members: { lead: { settings: { effort: 'max' } } } },
-      null,
-    );
-
-    const inDefault = await service.effectiveBySlug('dev', 'p1');
-    const elsewhere = await service.effectiveBySlug('dev', 'p2');
-    const none = await service.effectiveBySlug('dev', null);
-
-    expect(inDefault.team.members[0]!.effort).toBe('max');
-    expect(inDefault.overlay).toMatchObject({ projectId: 'p1' });
-    expect(elsewhere.team.members[0]!.effort).toBeUndefined();
-    expect(elsewhere.overlay).toBeNull();
-    expect(none.overlay).toBeNull();
+    await expect(
+      service.writeOverlay('dev', 'p1', note('three'), first.hash),
+    ).rejects.toMatchObject({ errorCode: 'TEAM_OVERLAY_CHANGED' });
+    await expect(
+      service.writeOverlay('dev', 'p1', note('three'), null),
+    ).rejects.toMatchObject({ errorCode: 'TEAM_OVERLAY_CHANGED' });
+    expect((await service.storedOverlay('dev', 'p1'))!.hash).toBe(second.hash);
+    expect(await leadInstructions('dev', 'p1')).toBe('Plan it.\n\ntwo');
+    await expect(
+      service.writeOverlay('dev', 'p3', note('x'), second.hash),
+    ).rejects.toMatchObject({ errorCode: 'TEAM_OVERLAY_CHANGED' });
   });
 
-  it('answers a broken overlay file in one short sentence, with the file and the parser’s first line kept apart', async () => {
-    await overlays.save('dev', 'p1', {}, null);
-    await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
-    const sentence = 'Project “Geniro”: team “Dev” settings can’t be read.';
-    const detail = expect.stringMatching(
-      /^\S+overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: [^\n]+$/,
-    );
+  it('keeps a copy of the file it replaces, and lets one of two writes from the same version through', async () => {
+    const first = await service.writeOverlay('dev', 'p1', note('v1'), null);
+    expect(first.backup).toBeNull();
 
+    const results = await Promise.allSettled([
+      service.writeOverlay('dev', 'p1', note('left'), first.hash),
+      service.writeOverlay('dev', 'p1', note('right'), first.hash),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    const won = results.find((result) => result.status === 'fulfilled')!;
+    expect(
+      results.find((result) => result.status === 'rejected'),
+    ).toMatchObject({ reason: { errorCode: 'TEAM_OVERLAY_CHANGED' } });
+    expect(await readFile(join(dir, won.value.backup!), 'utf8')).toContain(
+      'v1',
+    );
+  });
+
+  it('answers a team that cannot be put together in one short sentence, with the file and first line apart', async () => {
+    await based('dev-web', 'p1', {}, 'Dev web');
+    await writeFile(store.locate('dev').path, 'name: [');
     const refused = {
-      errorCode: 'TEAM_OVERLAY_UNREADABLE',
-      message: sentence,
-      data: { fields: [{ name: 'detail', path: 'detail', message: detail }] },
+      errorCode: 'TEAM_BASE_UNREADABLE',
+      message: 'Team “Dev web” can’t be put together.',
+      data: {
+        fields: [
+          {
+            name: 'detail',
+            path: 'detail',
+            message: expect.stringMatching(
+              /dev-web\.team\.yaml\n[^\n]*base team 'dev'[^\n]*$/,
+            ),
+          },
+        ],
+      },
     };
 
-    await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject(
-      refused,
-    );
-    await expect(service.get('dev', 'p1')).rejects.toMatchObject(refused);
-    await expect(service.refusalOf('dev', 'p1')).resolves.toEqual({
-      reason: sentence,
-      detail,
+    await expect(
+      service.effectiveBySlug('dev-web', 'p1'),
+    ).rejects.toMatchObject(refused);
+    await expect(service.refusalOf('dev-web', 'p1')).resolves.toEqual({
+      reason: 'Team “Dev web” can’t be put together.',
+      detail: expect.stringMatching(/dev-web\.team\.yaml/),
     });
   });
 
   it('writes a file under the home folder with ~', async () => {
-    await overlays.save('dev', 'p1', {}, null);
-    await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
+    await based('dev-web', 'p1', {}, 'Dev web');
+    await writeFile(store.locate('dev').path, 'name: [');
     vi.stubEnv('HOME', dir);
     try {
-      const refusal = await service.refusalOf('dev', 'p1');
+      const refusal = await service.refusalOf('dev-web', 'p1');
 
-      expect(refusal?.detail).toMatch(/^~\/overlays\/dev\/p1\.overlay\.yaml\n/);
+      expect(refusal?.detail).toMatch(/^~\/dev-web\.team\.yaml\n/);
     } finally {
       vi.unstubAllEnvs();
     }
   });
 
-  it('answers an overlay the team cannot take the same way', async () => {
-    await overlays.save(
-      'dev',
-      'p1',
-      {
-        instructionBlocks: [
-          { id: 'b', title: 'One', text: 'x', audience: 'everyone' },
-          { id: 'b', title: 'Two', text: 'y', audience: 'everyone' },
-        ],
-      },
-      null,
+  it('refuses a based team whose own changes make it invalid', async () => {
+    await based('dev-web', 'p1', {}, 'Dev web');
+    await writeFile(
+      store.locate('dev-web').path,
+      [
+        'name: Dev web',
+        'project: p1',
+        'basedOn: dev',
+        'changes:',
+        '  instructionBlocks:',
+        '    - { id: b, title: One, text: x, audience: everyone }',
+        '    - { id: b, title: Two, text: y, audience: everyone }',
+        '',
+      ].join('\n'),
     );
 
-    await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject({
-      errorCode: 'TEAM_OVERLAY_INVALID',
-      message: 'Project “Geniro”: team “Dev” settings can’t be used.',
-      data: {
-        fields: [
-          {
-            message: expect.stringMatching(
-              /p1\.overlay\.yaml\n.*Duplicate instruction block/,
-            ),
-          },
-        ],
-      },
-    });
-  });
-
-  it('refuses a save that would not run and writes nothing', async () => {
     await expect(
-      service.save(
-        'dev',
-        'p1',
-        { members: { lead: { settings: { agent: 'codex', model: '' } } } },
-        null,
-      ),
-    ).rejects.toMatchObject({ errorCode: 'TEAM_OVERLAY_INVALID' });
-    expect(await overlays.get('dev', 'p1')).toBeNull();
-  });
-
-  it('reports orphans on read', async () => {
-    await overlays.save('dev', 'p1', {
-      members: { gone: { extraInstructions: 'x' } },
+      service.effectiveBySlug('dev-web', 'p1'),
+    ).rejects.toMatchObject({
+      errorCode: 'TEAM_OVERLAY_INVALID',
+      message: 'Team “Dev web” can’t be put together.',
     });
-
-    expect((await service.get('dev', 'p1')).orphans).toEqual(['members.gone']);
   });
 
-  it('removes a deleted project’s overlays when the project event says so', async () => {
+  // The file of a based team that no longer loads is left out of the library,
+  // so naming its base must refuse rather than run the shared team without it.
+  it('refuses the base’s name too while the project’s based file does not load', async () => {
+    await based('dev-web', 'p1', note('Ours.'), 'Dev web');
+    projects.get('p1')!.teamSlug = 'dev-web';
+    await writeFile(
+      store.locate('dev-web').path,
+      'name: Dev web\nproject: p1\nbasedOn: dev\nchanges:\n  members:\n    lead:\n      settings:\n        effort: 123\n',
+    );
+
+    const ran = await service.effectiveBySlug('dev', 'p1').then(
+      (effective) => effective.team.members[0]!.instructions,
+      () => 'refused',
+    );
+    expect(ran).toBe('refused');
+  });
+
+  it('refuses a based team whose old differences were never read', async () => {
+    await based('dev-web', 'p1');
+    await writeFile(
+      store.locate('dev-web').path,
+      'name: Dev web\nproject: p1\nbasedOn: dev\nchanges: {}\nunread: it did not parse\n',
+    );
+
+    await expect(
+      service.effectiveBySlug('dev-web', 'p1'),
+    ).rejects.toMatchObject({ errorCode: 'TEAM_CHANGES_UNREAD' });
+    await expect(service.storedOverlay('dev', 'p1')).rejects.toMatchObject({
+      errorCode: 'TEAM_OVERLAY_UNREADABLE',
+    });
+  });
+
+  it('moves a deleted project’s teams and agents to the backups when the project event says so', async () => {
     service.onModuleInit();
-    await overlays.save('dev', 'p3', {});
-    await overlays.save('ops', 'p3', {});
+    await based('dev-web', 'p3', note('kept'));
+    await store.create(teamOf([member('own')], { name: 'Own' }), 'own', {
+      projectId: 'p3',
+    });
 
     events.publish({ projectId: 'p3' });
     await new Promise((resolve) => {
       setTimeout(resolve, 20);
     });
-    expect(await overlays.listForProject('p3')).toEqual(['dev', 'ops']);
+    expect(await store.has('dev-web')).toBe(true);
 
     projects.delete('p3');
     events.publish({ projectId: 'p3' });
     await vi.waitFor(async () => {
-      expect(await overlays.listForProject('p3')).toEqual([]);
+      expect(await store.has('dev-web')).toBe(false);
+      expect(await store.has('own')).toBe(false);
     });
+    await vi.waitFor(async () => {
+      await expect(store.agents.get('own')).rejects.toThrow();
+    });
+    expect(await store.has('dev')).toBe(true);
+    const copies = await readdir(join(dir, '.backups'));
+    const kept = await Promise.all(
+      copies.map((name) => readFile(join(dir, '.backups', name), 'utf8')),
+    );
+    expect(kept.some((text) => text.includes('kept'))).toBe(true);
+    expect(await readdir(join(`${dir}-agents`, '.backups'))).not.toEqual([]);
     service.onModuleDestroy();
   });
 
-  it('lists every team’s overlay a project holds, its default team’s first', async () => {
-    await overlays.save('ops', 'p1', {
-      members: { solo: { extraInstructions: 'kept' } },
-    });
-    await overlays.save('dev', 'p1', {
-      instructionBlocks: [
-        { id: 'x', title: 'P', text: 'Project rule', audience: 'everyone' },
-      ],
-    });
-
-    expect(await service.forProject('p1')).toMatchObject([
-      { slug: 'dev', teamName: 'Dev', active: true, blocks: 1 },
-      { slug: 'ops', teamName: 'Ops', active: false, notes: 1 },
-    ]);
-    expect(await service.forProject('p3')).toEqual([]);
-  });
-
-  it('sweeps at boot the overlays of projects deleted while the daemon was down', async () => {
-    await overlays.save('dev', 'p1', {});
-    await overlays.save('dev', 'gone', {});
-    await overlays.save('ops', 'gone', {});
-    await overlays.save('ops', 'p2', {});
+  it('sweeps at boot the teams of projects deleted while the daemon was down', async () => {
+    await based('dev-web', 'p1');
+    await based('dev-gone', 'gone');
 
     service.onApplicationBootstrap();
     await vi.waitFor(async () => {
-      expect(await overlays.listForProject('gone')).toEqual([]);
+      expect(await store.has('dev-gone')).toBe(false);
     });
-    expect(await overlays.listForTeam('dev')).toEqual(['p1']);
-    expect(await overlays.listForTeam('ops')).toEqual(['p2']);
+    expect(await store.has('dev-web')).toBe(true);
+    expect(await store.has('dev')).toBe(true);
   });
 
-  it('checks a proposed overlay against the team and diffs it from the file', async () => {
+  it('checks a proposed change against the team and diffs it from the file', async () => {
     const { team } = await store.get('dev');
-    await overlays.save('dev', 'p1', {
+    await based('dev-web', 'p1', {
       members: { lead: { settings: { effort: 'low' } } },
     });
+    projects.get('p1')!.teamSlug = 'dev-web';
 
     const ok = await service.prepareChange('dev', team, 'p1', {
       members: { lead: { settings: { effort: 'max' } } },
     });
     expect(ok).toMatchObject({
       ok: true,
+      child: { slug: 'dev-web' },
       current: {
         overlay: { members: { lead: { settings: { effort: 'low' } } } },
       },
@@ -307,7 +385,6 @@ describe('TeamOverlayService', () => {
     const proposed = (configDir: string) => ({
       members: { lead: { pool: [{ agent: 'claude' as const, configDir }] } },
     });
-
     const resolver =
       (own: Team): OverlayProfileResolver =>
       (overlay, recorded) =>
@@ -343,73 +420,157 @@ describe('TeamOverlayService', () => {
     ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
   });
 
-  it('writes the overlay and then the team, putting the overlay back when the team write fails', async () => {
-    const before = await overlays.save('dev', 'p1', {
-      members: { lead: { extraInstructions: 'old' } },
-    });
+  it('writes the differences and then the team, putting them back when the team write fails', async () => {
+    const before = await service.writeOverlay('dev', 'p1', note('old'), null);
+    const fail = () => Promise.reject(new Error('team write failed'));
 
     await expect(
-      service.writeWithTeam(
-        'dev',
-        'p1',
-        { members: { lead: { extraInstructions: 'new' } } },
-        before.hash,
-        () => Promise.reject(new Error('team write failed')),
-      ),
+      service.writeWithTeam('dev', 'p1', note('new'), before.hash, fail),
     ).rejects.toThrow('team write failed');
-    expect((await overlays.get('dev', 'p1'))!.hash).toBe(before.hash);
+    expect((await service.storedOverlay('dev', 'p1'))!.hash).toBe(before.hash);
 
     const restoreFails = vi
-      .spyOn(overlays, 'restore')
+      .spyOn(store, 'putBack')
       .mockRejectedValueOnce(new Error('disk gone'));
     await expect(
-      service.writeWithTeam(
-        'dev',
-        'p1',
-        { members: { lead: { extraInstructions: 'newer' } } },
-        before.hash,
-        () => Promise.reject(new Error('team write failed')),
-      ),
+      service.writeWithTeam('dev', 'p1', note('newer'), before.hash, fail),
     ).rejects.toThrow('team write failed');
     restoreFails.mockRestore();
 
-    const meanwhile = await overlays.get('dev', 'p1');
+    const meanwhile = (await service.storedOverlay('dev', 'p1'))!;
     await expect(
       service.writeWithTeam(
         'dev',
         'p1',
-        { members: { lead: { extraInstructions: 'mine' } } },
-        meanwhile!.hash,
+        note('mine'),
+        meanwhile.hash,
         async () => {
-          const written = await overlays.get('dev', 'p1');
-          await overlays.save(
+          const written = (await service.storedOverlay('dev', 'p1'))!;
+          await service.writeOverlay(
             'dev',
             'p1',
-            { members: { lead: { extraInstructions: 'typed meanwhile' } } },
-            written!.hash,
+            note('typed meanwhile'),
+            written.hash,
           );
           throw new Error('team write failed');
         },
       ),
     ).rejects.toThrow('team write failed');
-    expect(
-      (await overlays.get('dev', 'p1'))!.overlay.members!.lead!
-        .extraInstructions,
-    ).toBe('typed meanwhile');
+    expect(await leadInstructions('dev', 'p1')).toBe(
+      'Plan it.\n\ntyped meanwhile',
+    );
 
     const written = await service.writeWithTeam(
       'dev',
       'p1',
-      { members: { lead: { extraInstructions: 'new' } } },
-      (await overlays.get('dev', 'p1'))!.hash,
+      note('new'),
+      (await service.storedOverlay('dev', 'p1'))!.hash,
       () => Promise.resolve('team-saved'),
     );
     expect(written.team).toBe('team-saved');
-    expect((await overlays.get('dev', 'p1'))!.hash).toBe(written.overlay.hash);
+    expect((await service.storedOverlay('dev', 'p1'))!.hash).toBe(
+      written.overlay.hash,
+    );
+  });
+
+  it('takes back a first based team and its place as the worker when the team write fails', async () => {
+    await expect(
+      service.writeWithTeam('dev', 'p1', note('new'), null, () =>
+        Promise.reject(new Error('team write failed')),
+      ),
+    ).rejects.toThrow('team write failed');
+
+    expect(projects.get('p1')!.teamSlug).toBe('dev');
+    expect(await store.basedOn('dev')).toEqual([]);
+  });
+
+  describe('a saved agent working alone', () => {
+    beforeEach(async () => {
+      await store.agents.create({
+        agent: {
+          name: 'Rosa',
+          agent: 'claude',
+          approval: 'ask',
+          configDir: '/accounts/personal',
+        },
+      });
+    });
+
+    it('is a team of one, with the project’s own agent in its base’s place and the chat’s settings on top', async () => {
+      await store.agents.create({
+        basedOn: 'rosa',
+        name: 'Rosa web',
+        projectId: 'p1',
+      });
+
+      const here = await service.agentAlone('rosa', 'p1', { effort: 'low' });
+      const elsewhere = await service.agentAlone('rosa', 'p2');
+
+      expect(here.agentId).toBe('rosa-web');
+      expect(here.team.members).toMatchObject([
+        { id: 'rosa-web', effort: 'low', configDir: '/accounts/personal' },
+      ]);
+      expect(here.team.triggers).toEqual([
+        { kind: 'first-message', member: 'rosa-web' },
+      ]);
+      expect(elsewhere.agentId).toBe('rosa');
+    });
+
+    it('refuses the base’s name while the project’s own agent file does not load', async () => {
+      const own = await store.agents.create({
+        basedOn: 'rosa',
+        name: 'Rosa web',
+        projectId: 'p1',
+      });
+      await store.agents.save(own.id, {
+        changes: { settings: { configDir: '/accounts/work' } },
+      });
+      await writeFile(
+        store.agents.pathOf(own.id),
+        'name: Rosa web\nproject: p1\nbasedOn: rosa\nchanges:\n  settings:\n    effort: 123\n',
+      );
+
+      const ran = await service.agentAlone('rosa', 'p1').then(
+        (alone) => alone.team.members[0]!.configDir,
+        () => 'refused',
+      );
+      expect(ran).toBe('refused');
+    });
+
+    it('refuses an agent of another project, two stand-ins and a missing one', async () => {
+      await store.agents.create({
+        agent: { name: 'Local', agent: 'claude', approval: 'ask' },
+        projectId: 'p2',
+      });
+      await store.agents.create({
+        basedOn: 'rosa',
+        name: 'Rosa web',
+        projectId: 'p1',
+      });
+      await store.agents.create({
+        basedOn: 'rosa',
+        name: 'Rosa api',
+        projectId: 'p1',
+      });
+
+      await expect(service.agentAlone('local', 'p1')).rejects.toMatchObject({
+        errorCode: 'AGENT_NOT_HERE',
+      });
+      await expect(service.agentAlone('rosa', 'p1')).rejects.toMatchObject({
+        errorCode: 'AGENT_SEVERAL_HERE',
+      });
+      await expect(service.agentAlone('nobody', 'p1')).rejects.toMatchObject({
+        errorCode: 'AGENT_NOT_FOUND',
+      });
+      expect(await service.agentRefusalOf('rosa', 'p1')).toMatchObject({
+        reason: expect.stringContaining('Rosa api and Rosa web'),
+      });
+      expect(await service.agentRefusalOf('rosa', 'p2')).toBeNull();
+    });
   });
 
   describe('cliProfilesForProject', () => {
-    it('lists the project’s own profile, then the overlaid members and pool members, each once', async () => {
+    it('lists the project’s own profile, then the team’s members and backups as they run there, each once', async () => {
       await store.create(
         teamOf(
           [
@@ -436,10 +597,10 @@ describe('TeamOverlayService', () => {
         agentKind: 'claude',
         configDir: '/cfg/project',
       });
-      await overlays.save(
+      await service.writeOverlay(
         'cli',
         'p4',
-        { members: { lead: { settings: { configDir: '/cfg/overlay' } } } },
+        { members: { lead: { settings: { configDir: '/cfg/own' } } } },
         null,
       );
 
@@ -447,7 +608,7 @@ describe('TeamOverlayService', () => {
         folder: '/work/cli',
         profiles: [
           { agentKind: 'claude', dir: '/cfg/project' },
-          { agentKind: 'claude', dir: '/cfg/overlay' },
+          { agentKind: 'claude', dir: '/cfg/own' },
           { agentKind: 'codex', dir: null },
           { agentKind: 'claude', dir: '/cfg/pool' },
           { agentKind: 'claude', dir: null },
@@ -455,52 +616,42 @@ describe('TeamOverlayService', () => {
       });
     });
 
-    it('answers the project’s own profile alone when it has no team', async () => {
+    it('lists the profile of a project worked by a saved agent', async () => {
+      await store.agents.create({
+        agent: {
+          name: 'Rosa',
+          agent: 'codex',
+          approval: 'ask',
+          configDir: '/cfg/rosa',
+        },
+      });
       projects.set('p5', {
         id: 'p5',
-        name: 'Bare',
+        name: 'Alone',
         teamSlug: null,
-        folder: '/work/bare',
-        agentKind: 'codex',
-        configDir: null,
+        agentId: 'rosa',
+        folder: '/work/alone',
+        agentKind: null,
       });
 
-      expect(await service.cliProfilesForProject('p5')).toEqual({
-        folder: '/work/bare',
-        profiles: [{ agentKind: 'codex', dir: null }],
-      });
+      expect((await service.cliProfilesForProject('p5')).profiles).toEqual([
+        { agentKind: 'codex', dir: '/cfg/rosa' },
+      ]);
     });
 
-    it('answers the project’s own profile alone when its team cannot be read', async () => {
+    it('adds none for a team that cannot be read, and refuses an unknown project', async () => {
       projects.set('p6', {
         id: 'p6',
         name: 'Gone',
         teamSlug: 'no-such-team',
         folder: '/work/gone',
-        agentKind: 'claude',
-        configDir: '/cfg/project',
+        agentKind: null,
       });
 
       expect(await service.cliProfilesForProject('p6')).toEqual({
         folder: '/work/gone',
-        profiles: [{ agentKind: 'claude', dir: '/cfg/project' }],
+        profiles: [],
       });
-    });
-
-    it('answers an empty list for a project with no profile of its own and no team', async () => {
-      projects.set('p7', {
-        id: 'p7',
-        name: 'Empty',
-        teamSlug: null,
-        folder: '/work/empty',
-        agentKind: null,
-        configDir: null,
-      });
-
-      expect((await service.cliProfilesForProject('p7')).profiles).toEqual([]);
-    });
-
-    it('refuses an unknown project', async () => {
       await expect(service.cliProfilesForProject('nope')).rejects.toThrow(
         /No project/,
       );

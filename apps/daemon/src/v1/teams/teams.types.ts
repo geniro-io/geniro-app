@@ -1088,6 +1088,29 @@ export const TeamWireSchema = z.object({
   changes: TeamChangesSchema.nullable().describe(
     'Everything a team based on another keeps of its own; null for a team of its own',
   ),
+  under: z
+    .object({
+      name: z
+        .string()
+        .nullable()
+        .describe('Name of the base team; null for a team of its own'),
+      lead: z.string().nullable(),
+      members: z.array(TeamMemberSchema),
+      baseCount: z
+        .number()
+        .int()
+        .describe("How many of `members` lead the list as the base team's own"),
+      uses: z
+        .record(z.string(), z.string())
+        .describe('Saved agent behind each of the base team’s members'),
+      instructionBlocks: z.array(InstructionBlockSchema),
+      extraInstructions: z
+        .record(z.string(), z.string())
+        .describe('What the base team adds to each member, by member id'),
+    })
+    .describe(
+      "What this team's own differences are laid over: its agents as they are, or the base team as it runs, with the members and blocks this one leaves out",
+    ),
   orphans: z
     .array(z.string())
     .describe(

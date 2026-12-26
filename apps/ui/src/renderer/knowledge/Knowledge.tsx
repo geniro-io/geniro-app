@@ -89,6 +89,8 @@ const TABLET_QUERY = '(max-width: 1023px)';
 export interface KnowledgeRequest {
   /** Pick this place in the list. */
   place?: string;
+  /** Start a document in `place`. */
+  create?: boolean;
   /** Open this document. */
   documentId?: string;
   /** Open a document a transcript named by its handle. */
@@ -510,10 +512,27 @@ export function Knowledge({
     [openDocument],
   );
 
+  const openNewForm = useLatestCallback(
+    (at: string | null): void => {
+      const next = { ...EMPTY_FORM, place: at ?? NO_PLACE };
+      closeDocument();
+      setInfo(null);
+      form.set(next);
+      startForm.current = next;
+      setFormRound((round) => round + 1);
+      setMode('new');
+    },
+    [closeDocument, form],
+  );
+
   const follow = useLatestCallback(
     (asked: KnowledgeRequest): void => {
       if (asked.place !== undefined) {
         onPlaceChange(asked.place);
+        if (asked.create === true) {
+          openNewForm(asked.place);
+          return;
+        }
         closeDocument();
       }
       if (asked.documentId !== undefined) {
@@ -539,7 +558,7 @@ export function Knowledge({
           .catch(fail);
       }
     },
-    [apis, onPlaceChange, openDocument, closeDocument, fail],
+    [apis, onPlaceChange, openDocument, closeDocument, openNewForm, fail],
   );
 
   /** A request asks before it replaces typed text; one for the document being edited keeps the form. */
@@ -643,18 +662,7 @@ export function Knowledge({
   }, [apis, recover]);
 
   const startNew = (): void => {
-    const next = {
-      ...EMPTY_FORM,
-      place: place ?? NO_PLACE,
-    };
-    const begin = (): void => {
-      closeDocument();
-      setInfo(null);
-      form.set(next);
-      startForm.current = next;
-      setFormRound((round) => round + 1);
-      setMode('new');
-    };
+    const begin = (): void => openNewForm(place);
     if (hasUnsavedEdits()) {
       setLeaving({ to: 'elsewhere', go: begin });
     } else {

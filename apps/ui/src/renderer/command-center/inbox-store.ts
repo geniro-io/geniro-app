@@ -46,6 +46,8 @@ export interface InboxOpening {
 export interface ChatListReading {
   /** The threads nobody opened since they last reported, of those in `known`. */
   unseen: ReadonlySet<string>;
+  /** Those the daemon holds no mark of (`isUnmarked`). */
+  unmarked: ReadonlySet<string>;
   known: ReadonlySet<string>;
   /** The system chats that ask something; the board holds none of them. */
   systemAsking: readonly AskingThread[];

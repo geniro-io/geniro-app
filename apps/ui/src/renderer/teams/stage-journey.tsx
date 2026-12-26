@@ -478,7 +478,8 @@ export function StageJourney({
   errorStageIds?: ReadonlySet<string>;
   onPickTrigger: (memberId: string) => void;
   onOpenStage: (stageId: string) => void;
-  onAddStage: () => void;
+  /** Absent for a team that takes its stages from another. */
+  onAddStage?: () => void;
   triggerDisabled?: boolean;
 }): React.JSX.Element {
   const columns = layoutStages(stages);
@@ -522,23 +523,25 @@ export function StageJourney({
             />
           </li>
         ))}
-        <li className="flex">
-          <button
-            type="button"
-            data-slot="add-stage"
-            className={cn(ROW, 'text-[13px] text-muted-foreground')}
-            onClick={onAddStage}>
-            <PathRail first={false} last split="row" />
-            <span className={rowVariants({ gap: 3 })}>
-              <ChainNode>
-                <StageNumber className="relative z-[1] border border-dashed border-border bg-card text-muted-foreground">
-                  <Plus aria-hidden="true" className="size-[12px]" />
-                </StageNumber>
-              </ChainNode>
-              Add stage
-            </span>
-          </button>
-        </li>
+        {onAddStage === undefined ? null : (
+          <li className="flex">
+            <button
+              type="button"
+              data-slot="add-stage"
+              className={cn(ROW, 'text-[13px] text-muted-foreground')}
+              onClick={onAddStage}>
+              <PathRail first={false} last split="row" />
+              <span className={rowVariants({ gap: 3 })}>
+                <ChainNode>
+                  <StageNumber className="relative z-[1] border border-dashed border-border bg-card text-muted-foreground">
+                    <Plus aria-hidden="true" className="size-[12px]" />
+                  </StageNumber>
+                </ChainNode>
+                Add stage
+              </span>
+            </button>
+          </li>
+        )}
       </SettingsList>
     </div>
   );

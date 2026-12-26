@@ -71,7 +71,9 @@ export function readPendingCalls(column: string | null): PendingAgentCall[] {
     return [];
   }
   try {
-    const parsed = z.array(PendingAgentCallSchema).safeParse(JSON.parse(column));
+    const parsed = z
+      .array(PendingAgentCallSchema)
+      .safeParse(JSON.parse(column));
     return parsed.success ? parsed.data : [];
   } catch {
     return [];

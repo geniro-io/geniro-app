@@ -121,6 +121,8 @@ export function InstructionBlockCard({
   onRemove,
   fixedTitle = false,
   removeLabel = 'Delete block',
+  tag,
+  actions,
 }: {
   id: string;
   title: string;
@@ -145,6 +147,10 @@ export function InstructionBlockCard({
   onTitleChange: (title: string) => void;
   onTextChange: (text: string) => void;
   onRemove: () => void;
+  /** What sets the block apart in its list, shown before `summary`. */
+  tag?: React.ReactNode;
+  /** Presses in place of Delete block, for a block that is not deleted here. */
+  actions?: React.ReactNode;
 }): React.JSX.Element {
   const [ownOpen, setOwnOpen] = useState(
     defaultOpen ?? (title.trim() === '' && text.trim() === ''),
@@ -203,6 +209,7 @@ export function InstructionBlockCard({
               </span>
             )}
           </span>
+          {tag}
           {summary === undefined || summary === null ? null : (
             <span className="flex max-w-[50%] shrink-0 items-center text-muted-foreground">
               {summary}
@@ -302,7 +309,11 @@ export function InstructionBlockCard({
             </span>
           ))}
         </span>
-        {empty ? (
+        {actions !== undefined ? (
+          <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-[4px]">
+            {actions}
+          </span>
+        ) : empty ? (
           <Button
             type="button"
             variant="ghost"

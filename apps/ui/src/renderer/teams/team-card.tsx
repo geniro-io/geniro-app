@@ -28,6 +28,8 @@ export const TeamCard = memo(function TeamCard({
   blocking = false,
   deleteDisabledReason = null,
   projects = [],
+  basedOnName = null,
+  basedCount = 0,
   onOpen,
   onDelete,
   deleteAsking = false,
@@ -44,6 +46,10 @@ export const TeamCard = memo(function TeamCard({
   deleteDisabledReason?: string | null;
   /** The names of the projects that run on this team. */
   projects?: readonly string[];
+  /** The team this one is based on, by name. */
+  basedOnName?: string | null;
+  /** How many teams are based on this one. */
+  basedCount?: number;
   onOpen: (slug: string) => void;
   /** Asks to delete this team — the page confirms in a modal first. */
   onDelete: (summary: TeamSummary) => void;
@@ -89,7 +95,12 @@ export const TeamCard = memo(function TeamCard({
       line={
         <>
           <span className="truncate">
-            {plural(summary.memberCount, 'member', 'members')}
+            {plural(summary.memberCount, 'agent', 'agents')}
+            {basedOnName !== null
+              ? ` · based on ${basedOnName}`
+              : basedCount === 0
+                ? ''
+                : ` · ${plural(basedCount, 'team', 'teams')} based on it`}
             {projects.length === 0 ? null : (
               <span title={projects.join(', ')}>
                 {` · ${plural(projects.length, 'project', 'projects')}`}

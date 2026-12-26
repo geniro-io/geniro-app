@@ -43,6 +43,7 @@ export function TeamMetaDialog({
   submitLabel,
   initial,
   maxActiveTurnsCeiling,
+  nameOnly = false,
   onClose,
   onSubmit,
 }: {
@@ -63,6 +64,8 @@ export function TeamMetaDialog({
    * be set to. Null until it is read.
    */
   maxActiveTurnsCeiling: number | null;
+  /** The rest is the base team's, for a team based on another. */
+  nameOnly?: boolean;
   onClose: () => void;
   onSubmit: (meta: TeamMeta) => void;
 }): React.JSX.Element {
@@ -153,56 +156,60 @@ export function TeamMetaDialog({
         <Field label="Name" htmlFor="team-name">
           <LiveInput id="team-name" text={name} placeholder="Review team" />
         </Field>
-        <Field
-          label="Description"
-          htmlFor="team-description"
-          hint="Optional — shown on the team's library card.">
-          <LiveTextarea
-            id="team-description"
-            text={description}
-            rows={3}
-            placeholder="What this agent team does…"
-          />
-        </Field>
-        <Field
-          label="Agents working at once"
-          htmlFor="team-limit-turns"
-          hint="How many agent calls of a run may work at the same time, at any depth; the rest wait their turn.">
-          <div className="flex min-h-[34px] items-center justify-between gap-x-[10px] gap-y-[4px] max-sm:flex-wrap">
-            <label
+        {nameOnly ? null : (
+          <>
+            <Field
+              label="Description"
+              htmlFor="team-description"
+              hint="Optional — shown on the team's library card.">
+              <LiveTextarea
+                id="team-description"
+                text={description}
+                rows={3}
+                placeholder="What this agent team does…"
+              />
+            </Field>
+            <Field
+              label="Agents working at once"
               htmlFor="team-limit-turns"
-              className="flex min-w-0 items-center gap-2 text-sm max-sm:min-h-[34px]">
-              <Switch
-                id="team-limit-turns"
-                checked={limited}
-                onCheckedChange={setLimited}
-              />
-              <span className="truncate">
-                {limited ? 'Limited to' : 'No limit of its own'}
-              </span>
-            </label>
-            {limited ? (
-              <Stepper
-                value={maxActiveTurns}
-                min={1}
-                // Until the ceiling is read, the value can go down but not up.
-                max={maxActiveTurnsCeiling ?? maxActiveTurns}
-                aria-label="Agents working at once"
-                onChange={setMaxActiveTurns}
-              />
-            ) : null}
-            <span
-              data-slot="max-active-turns-ceiling"
-              className={cn(
-                'text-sm text-muted-foreground tabular-nums max-sm:w-full',
-                limited && 'sm:hidden',
-              )}>
-              {maxActiveTurnsCeiling === null
-                ? 'this Mac’s ceiling'
-                : `up to ${maxActiveTurnsCeiling}, this Mac’s ceiling`}
-            </span>
-          </div>
-        </Field>
+              hint="How many agent calls of a run may work at the same time, at any depth; the rest wait their turn.">
+              <div className="flex min-h-[34px] items-center justify-between gap-x-[10px] gap-y-[4px] max-sm:flex-wrap">
+                <label
+                  htmlFor="team-limit-turns"
+                  className="flex min-w-0 items-center gap-2 text-sm max-sm:min-h-[34px]">
+                  <Switch
+                    id="team-limit-turns"
+                    checked={limited}
+                    onCheckedChange={setLimited}
+                  />
+                  <span className="truncate">
+                    {limited ? 'Limited to' : 'No limit of its own'}
+                  </span>
+                </label>
+                {limited ? (
+                  <Stepper
+                    value={maxActiveTurns}
+                    min={1}
+                    // Until the ceiling is read, the value can go down but not up.
+                    max={maxActiveTurnsCeiling ?? maxActiveTurns}
+                    aria-label="Agents working at once"
+                    onChange={setMaxActiveTurns}
+                  />
+                ) : null}
+                <span
+                  data-slot="max-active-turns-ceiling"
+                  className={cn(
+                    'text-sm text-muted-foreground tabular-nums max-sm:w-full',
+                    limited && 'sm:hidden',
+                  )}>
+                  {maxActiveTurnsCeiling === null
+                    ? 'this Mac’s ceiling'
+                    : `up to ${maxActiveTurnsCeiling}, this Mac’s ceiling`}
+                </span>
+              </div>
+            </Field>
+          </>
+        )}
         {heldReason === null ? null : heldAction === undefined ? (
           <p role="status" className="m-0 type-meta text-attention">
             {heldReason}

@@ -34,6 +34,9 @@ const SUMMARY: TeamSummary = {
     { id: 'tester', name: 'Tester' },
   ],
   updatedAt: new Date().toISOString(),
+  projectId: null,
+  basedOn: null,
+  insteadOf: null,
 };
 
 let container: HTMLDivElement;

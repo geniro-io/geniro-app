@@ -430,14 +430,18 @@ export class MemoryDao extends BaseDao<Memory> {
     return Number(result.numUpdatedRows);
   }
 
-  /** Every entry of a team that is not forgotten, again under another, each with a handle of its own. */
+  /** Every entry of a team that is not forgotten, again under another, each with a handle of its own; one that reads the same there is not made twice. */
   async copyTeam(from: string, to: string, em: EntityManager): Promise<number> {
     const rows = await em.find(Memory, {
       teamSlug: from,
       status: { $ne: 'forgotten' },
     });
+    const textOf = ({ title, body }: Memory): string => `${title}\0${body}`;
+    const there = new Set(
+      (await em.find(Memory, { teamSlug: to })).map(textOf),
+    );
     let handle = await this.nextHandle(em);
-    for (const row of rows) {
+    for (const row of rows.filter((entry) => !there.has(textOf(entry)))) {
       const {
         id: _id,
         createdAt: _c,

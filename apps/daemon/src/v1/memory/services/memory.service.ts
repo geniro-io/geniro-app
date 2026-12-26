@@ -558,7 +558,6 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     return this.config.removeNotUseful;
   }
 
-  /** Apply what the user chose for a deleted team's entries. */
   /** A copy of every entry of one team, filed with another: what a team made independent takes along. */
   copyTeam(from: string, to: string): Promise<number> {
     return this.serialize(async () => {
@@ -570,6 +569,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     });
   }
 
+  /** Apply what the user chose for a deleted team's entries. */
   settleDeletedTeam(
     slug: string,
     fate: TeamMemoryFate,

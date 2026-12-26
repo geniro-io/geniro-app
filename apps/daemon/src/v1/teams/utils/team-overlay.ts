@@ -272,14 +272,28 @@ export function applyTeamOverlay(
   return { team: parsed.data, orphans };
 }
 
+/** The differences without the note of which CLI each was written for, which nobody writes by hand. */
+function asWritten(changes: TeamChanges): TeamChanges {
+  return changes.members === undefined
+    ? changes
+    : {
+        ...changes,
+        members: Object.fromEntries(
+          Object.entries(changes.members).map(
+            ([id, { forAgent: _, ...change }]) => [id, change],
+          ),
+        ),
+      };
+}
+
 /** A unified diff of what a based team changes, as its file would hold it; empty when the two read alike. */
 export function overlayDiffText(
   slug: string,
   before: TeamChanges,
   after: TeamChanges,
 ): string {
-  const from = changesText(before);
-  const to = changesText(after);
+  const from = changesText(asWritten(before));
+  const to = changesText(asWritten(after));
   if (from === to) {
     return '';
   }

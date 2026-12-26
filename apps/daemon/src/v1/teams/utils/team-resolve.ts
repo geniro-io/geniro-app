@@ -20,6 +20,8 @@ export interface ResolvedTeam {
   team: Team;
   /** Saved agent behind each member, by member id. */
   uses: Record<string, string>;
+  /** Each member without what this team changes about it. */
+  under: TeamMember[];
 }
 
 export function resolveOwnTeam(
@@ -33,15 +35,19 @@ export function resolveOwnTeam(
     members,
     ...rest
   } = definition;
+  const under = members.map((ref): TeamMember => ({
+    id: ref.id,
+    ...agentOf(ref.uses),
+  }));
   return {
+    under,
     team: {
       ...rest,
-      members: members.map((ref) => {
-        const member: TeamMember = { id: ref.id, ...agentOf(ref.uses) };
-        return ref.changes === undefined
-          ? member
-          : changedMember(member, ref.changes);
-      }),
+      members: members.map(({ changes }, index) =>
+        changes === undefined
+          ? under[index]!
+          : changedMember(under[index]!, changes),
+      ),
       triggers: [{ kind: 'first-message', member: lead }],
     },
     uses: Object.fromEntries(members.map((ref) => [ref.id, ref.uses])),
@@ -61,7 +67,7 @@ interface Roster {
 }
 
 function rosterOf(
-  base: ResolvedTeam,
+  base: Omit<ResolvedTeam, 'under'>,
   changes: TeamChanges,
   agentOf: AgentReader,
 ): Roster {
@@ -115,7 +121,7 @@ export function leadMissing(name: string): BadRequestException {
  */
 export function resolveBasedTeam(
   child: { slug: string; name: string; projectId: string | null },
-  base: ResolvedTeam,
+  base: Omit<ResolvedTeam, 'under'>,
   changes: TeamChanges,
   agentOf: AgentReader,
 ): ResolvedTeam & { orphans: string[] } {
@@ -125,11 +131,14 @@ export function resolveBasedTeam(
   const here = (id: string): string => roster.alias.get(id) ?? id;
   const audienceHere = (
     audience: InstructionBlock['audience'],
+    ofBase = false,
   ): InstructionBlock['audience'] =>
     audience === INSTRUCTION_BLOCK_EVERYONE ||
-    (gone.size === 0 && roster.alias.size === 0)
+    (gone.size === 0 && (ofBase || roster.alias.size === 0))
       ? audience
-      : [...new Set(audience.map(here))].filter((id) => !gone.has(id));
+      : [...new Set(ofBase ? audience : audience.map(here))].filter(
+          (id) => !gone.has(id),
+        );
   const lead = [
     changes.lead === undefined ? null : here(changes.lead),
     triggerMemberId(base.team),
@@ -145,7 +154,10 @@ export function resolveBasedTeam(
     .map((block) => {
       const own = changes.blockTexts?.[block.id];
       const version = own === undefined ? block : { id: block.id, ...own };
-      return { ...version, audience: audienceHere(version.audience) };
+      return {
+        ...version,
+        audience: audienceHere(version.audience, own === undefined),
+      };
     });
   const orphaned: InstructionBlock[] = Object.entries(changes.blockTexts ?? {})
     .filter(([id]) => !baseIds.has(id) && !off.has(id))
@@ -195,6 +207,12 @@ export function resolveBasedTeam(
   return {
     team: TeamSchema.parse({ ...team, name: child.name }),
     uses: roster.uses,
+    under: [
+      ...base.team.members,
+      ...roster.members.filter(
+        (member) => !base.team.members.some((entry) => entry.id === member.id),
+      ),
+    ],
     orphans,
   };
 }

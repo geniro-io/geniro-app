@@ -167,6 +167,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   const runWire = (id: string): RunWire => ({
     id,
     status: 'pending',
+    teamChild: null,
+    agentId: null,
+    workerName: null,
+    joinedAgents: [],
+    pendingAgentCalls: [],
     taskIdentifier: null,
     workplace: null,
     scheduleId: null,

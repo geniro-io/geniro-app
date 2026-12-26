@@ -171,11 +171,30 @@ describe('KnowledgeService', () => {
       expect(
         refusalOf(await service.create(doc({ place: 'project:nope' }))),
       ).toBe('NO_PROJECT');
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       expect(refusalOf(await service.create(doc({ place: 'team:nope' })))).toBe(
         'NO_TEAM',
       );
     });
+  });
+
+  describe('what another team takes along', () => {
+    it('copies a team’s documents to another once, however often asked', async () => {
+      applied(await service.create(doc({ place: 'team:t1' })));
+
+      await service.copyTeam('t1', 't2');
+      await service.copyTeam('t1', 't2');
+
+      expect((await service.list({ place: 'team:t2' })).documents).toHaveLength(
+        1,
+      );
+    });
+  });
+
+  it('puts an imported document up for review even when agent writes apply at once', async () => {
+    service.setConfig({ enabled: true, agentWrites: 'direct' });
+
+    expect((await service.create(doc(), 'import')).kind).toBe('proposed');
   });
 
   describe('visibility', () => {
@@ -1662,9 +1681,9 @@ describe('KnowledgeService', () => {
     });
 
     it('refuses a new document in a team that is gone, from the agent and the user alike', async () => {
-      service.useTeamLookup(async () => true);
+      service.useTeamPlace(async (slug) => slug);
       applied(await service.create(doc({ handle: 'kept', place: 'team:t1' })));
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       expect(
         refusalOf(
           await service.save(
@@ -1732,7 +1751,7 @@ describe('KnowledgeService', () => {
       await expect(
         service.placeNamed({ projectId: 'ghost', teamSlug: null }),
       ).resolves.toMatchObject({ kind: 'refused', code: 'NO_PROJECT' });
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       await expect(
         service.placeNamed({ projectId: null, teamSlug: 'ghost' }),
       ).resolves.toMatchObject({ kind: 'refused', code: 'NO_TEAM' });

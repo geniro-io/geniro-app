@@ -26,6 +26,15 @@ const wireOf = (slug: string, hash: string, team: Team): TeamWire => ({
   uses: {},
   memberChanges: {},
   changes: null,
+  under: {
+    name: null,
+    lead: null,
+    members: team.members,
+    baseCount: team.members.length,
+    uses: {},
+    instructionBlocks: [],
+    extraInstructions: {},
+  },
   orphans: [],
   asleep: [],
 });

@@ -24,6 +24,52 @@ import { persistItemAndEmit, runToWire } from './persist-item';
  * than one so reverting either is not masked by the other passing.
  */
 describe('runToWire', () => {
+  it('says which based team and saved agent work the run, who joined it and what waits to start', () => {
+    const run = Object.assign(new Run(), {
+      teamId: 'dev-team',
+      teamChild: 'dev-web',
+      agentId: 'rosa',
+      workerName: 'Dev Team · web',
+      teamJoined: JSON.stringify([
+        {
+          memberId: 'scout',
+          agentId: 'scout',
+          callable: true,
+          joinedAt: '2026-10-01T10:00:00.000Z',
+          by: 'user',
+        },
+      ]),
+      pendingAgentCalls: JSON.stringify([
+        {
+          callId: 'call-1',
+          agentId: 'judge',
+          name: 'Judge',
+          title: 'Rate',
+          message: 'Rate the work',
+          mode: 'async',
+        },
+      ]),
+    });
+
+    expect(runToWire(run)).toMatchObject({
+      teamChild: 'dev-web',
+      agentId: 'rosa',
+      workerName: 'Dev Team · web',
+      joinedAgents: [
+        { memberId: 'scout', agentId: 'scout', callable: true, by: 'user' },
+      ],
+      pendingAgentCalls: [
+        {
+          callId: 'call-1',
+          agentId: 'judge',
+          name: 'Judge',
+          title: 'Rate',
+          waitsFor: null,
+        },
+      ],
+    });
+  });
+
   it("serves the worked time net of the card time that held it, plus the chat's wall turns", () => {
     const run = new Run();
     run.workedMs = 600_000;

@@ -44,8 +44,8 @@ export async function knowledgeWorld(
   const db = await knowledgeDb();
   const knowledge: KnowledgeService = db.service;
   const orm: MikroORM = db.orm;
-  knowledge.useTeamLookup(async (slug) =>
-    [SHARED_TEAM, OTHER_TEAM].includes(slug),
+  knowledge.useTeamPlace(async (slug) =>
+    [SHARED_TEAM, OTHER_TEAM].includes(slug) ? slug : null,
   );
   knowledge.setConfig({
     enabled: true,

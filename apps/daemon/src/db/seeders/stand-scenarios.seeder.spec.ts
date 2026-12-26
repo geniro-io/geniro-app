@@ -15,6 +15,7 @@ import { json } from 'node:stream/consumers';
 import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { AgentLibraryStore } from '../../v1/agent-library/services/agent-library-store.service';
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
 import {
   ACTION_LABEL_MAX,
@@ -75,7 +76,6 @@ import { UsageEventBus } from '../../v1/stats/services/usage-events.bus';
 import { Task } from '../../v1/tasks/entity/task.entity';
 import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
-import { AgentLibraryStore } from '../../v1/agent-library/services/agent-library-store.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
@@ -556,6 +556,7 @@ describe('StandScenariosSeeder', () => {
       versionDao,
       changeLog,
       new MemberCommitDao(em),
+      new TeamStoreService({ teamsDir: libraryDir }),
     );
   }
 

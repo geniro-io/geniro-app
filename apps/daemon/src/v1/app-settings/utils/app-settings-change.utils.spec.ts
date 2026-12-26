@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
-import type {
-  AppSettingsValues,
-  SettingsPatchInput,
+import {
+  type AppSettingsValues,
+  RunConfigSchema,
+  type SettingsPatchInput,
 } from '../app-settings.types';
 import {
   planSettingsChange,
@@ -187,6 +188,42 @@ describe('planSettingsChange', () => {
         dirs,
       ),
     ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
+  });
+
+  it('takes run configurations for a saved agent or the project’s own worker, with a prompt an empty one removes', () => {
+    const patched = (current: AppSettingsValues, patch: SettingsPatchInput) => {
+      const planned = planSettingsChange(current, patch, dirs);
+      if (!planned.ok) {
+        throw new Error(planned.message);
+      }
+      return settingsCardOf('rev-1', current, planned).input.settings!.patch
+        .runConfigs as AppSettingsValues['runConfigs'];
+    };
+    const added = patched(base, {
+      runConfigs: {
+        add: [
+          {
+            name: 'Scout',
+            cwd: '/work/atlas',
+            target: 'agent:scout',
+            prompt: 'Look around',
+          },
+          { name: 'Usual', cwd: '/work/atlas', target: 'project' },
+        ],
+      },
+    });
+
+    expect(added.map((config) => RunConfigSchema.parse(config))).toMatchObject([
+      {},
+      { target: 'agent:scout', prompt: 'Look around' },
+      { target: 'project' },
+    ]);
+    const emptied = patched(
+      { ...base, runConfigs: added },
+      { runConfigs: { update: [{ id: added[1]!.id, prompt: '' }] } },
+    );
+    expect(emptied[1]).not.toHaveProperty('prompt');
+    expect(RunConfigSchema.safeParse(emptied[1]).success).toBe(true);
   });
 
   it('refuses a change that leaves every value as it is', () => {

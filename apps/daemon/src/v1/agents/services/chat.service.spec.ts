@@ -119,7 +119,7 @@ import {
 import type { CallContextDao } from '../dao/call-context.dao';
 import type { ItemDao } from '../dao/item.dao';
 import type { NodeStateDao } from '../dao/node-state.dao';
-import type { RunDao } from '../dao/run.dao';
+import { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import { LEFT_RUNNING_COMMAND_MAX } from '../utils/command-text';
 import { spendOnlyUsage } from '../utils/fold-turn-complete';
@@ -254,6 +254,8 @@ const NO_PROJECT: Pick<ProjectScopeService, 'placeNewRun' | 'liveNamesOf'> = {
 
 // ── In-memory fakes (the DAOs ignore the passed EntityManager) ───────────────
 class FakeRunDao {
+  noteAttended = RunDao.prototype.noteAttended.bind(this as unknown as RunDao);
+
   readonly runs = new Map<string, Run>();
   /** Every `hardDeleteIncludingSoftDeleted` call, so the spec can spy it. */
   readonly hardDeleted: unknown[] = [];
@@ -24772,6 +24774,71 @@ describe('ChatService — card values and the pictures a card draws', () => {
 });
 
 describe('ChatService — a chat on its way to becoming a team', () => {
+  const settle = (claude: ReturnType<typeof setup>['claude']) => {
+    claude.emit({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: null,
+    });
+    claude.finish();
+  };
+
+  it('starts no turn for a message sent while the turn slot is held', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+
+    expect(service.claimTurn(run.id)).toBe(true);
+    await service.sendMessage(run.id, 'go').catch(() => undefined);
+    await drain();
+    expect(claude.handles).toHaveLength(0);
+
+    service.releaseTurn(run.id);
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    expect(claude.handles).toHaveLength(1);
+  });
+
+  it('leaves a held action to the next launch when the daemon is shutting down', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    const action = vi.fn(async () => undefined);
+    service.atNextTurnEnd(run.id, action);
+
+    service.beforeApplicationShutdown();
+    settle(claude);
+    await drain();
+
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it('keeps who wrote last in a chat, the user or the autopilot', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    runDao.runs.get(run.id)!.scheduleId = null;
+    const send = async (byPerson: boolean) => {
+      await service.sendMessage(run.id, 'go', [], { byPerson });
+      await drain();
+      settle(claude);
+      await drain();
+      return runDao.runs.get(run.id)!.attended;
+    };
+
+    expect(await send(false)).toBe(false);
+    expect(await send(true)).toBe(true);
+  });
+
   it('runs an action at once when no turn of the chat runs', async () => {
     const { service } = setup();
     const run = await service.createChat({

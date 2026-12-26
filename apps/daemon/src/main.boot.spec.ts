@@ -143,8 +143,9 @@ describe('the daemon boots and serves', () => {
   });
 
   it('runs the migrations before the schema sync', async () => {
+    const beforeSync = MIGRATIONS.filter(({ kind }) => kind !== 'library');
     expect(output()).toContain(
-      `${MIGRATING_LINE_PREFIX} {"id":"0001-app-migrations-journal","step":1,"of":${MIGRATIONS.length}}`,
+      `${MIGRATING_LINE_PREFIX} {"id":"0001-app-migrations-journal","step":1,"of":${beforeSync.length}}`,
     );
     const orm = await MikroORM.init(
       defineConfig({

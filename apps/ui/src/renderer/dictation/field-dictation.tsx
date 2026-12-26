@@ -17,6 +17,7 @@ import {
   type DictatedFieldKind,
   useComposerDictation,
 } from './composer-dictation';
+import type { DictationPhase } from './dictation';
 import {
   DictationAlert,
   DictationAnnouncer,
@@ -193,8 +194,11 @@ const LOOK_CLASS: Record<DictatedLook, string> = {
 
 const CONTROLS_CLASS: Record<DictatedLook, string> = {
   row: 'flex min-h-[34px] items-center justify-end gap-[2px] px-[4px] pb-[4px]',
-  line: 'flex h-[32px] max-w-[60%] shrink-0 items-center gap-[2px] px-[2px]',
+  line: 'flex h-[32px] shrink-0 items-center gap-[2px] px-[2px]',
 };
+
+/** A recording beside the text keeps one width while it waits, records and transcribes, so the text beside it stays as it is. */
+const RECORDING_WIDTH_CLASS = 'min-w-[274px]';
 
 /** How a field is dictated into. */
 export interface FieldDictation {
@@ -219,19 +223,19 @@ function wraps(field: HTMLTextAreaElement): boolean {
 /** Whether a recording has gone under the text. It stays there to its end: words still being corrected would move it back and forth. */
 function useRecordsBelow(
   root: RefObject<HTMLElement | null>,
-  isRecording: boolean,
+  phase: DictationPhase | null,
   value: string,
 ): boolean {
   const [below, setBelow] = useState(false);
   useLayoutEffect(() => {
     const field = root.current?.querySelector('textarea') ?? null;
-    if (!isRecording) {
+    if (phase === null) {
       setBelow(false);
     } else if (field !== null && wraps(field)) {
       setBelow(true);
     }
-  }, [root, isRecording, value]);
-  return isRecording && below;
+  }, [root, phase, value]);
+  return phase !== null && below;
 }
 
 /**
@@ -266,7 +270,7 @@ export function DictatedField({
   });
   const below = useRecordsBelow(
     root,
-    look === 'line' && view !== null && view.phase !== null,
+    look === 'line' && view !== null ? view.phase : null,
     value,
   );
   if (view === null) {
@@ -294,7 +298,11 @@ export function DictatedField({
           {children(true)}
         </div>
         <DictationAnnouncer view={view} />
-        <span className={CONTROLS_CLASS[drawn]}>
+        <span
+          className={cn(
+            CONTROLS_CLASS[drawn],
+            drawn === 'line' && phase !== null && RECORDING_WIDTH_CLASS,
+          )}>
           {phase === null ? null : <DictationRow phase={phase} />}
           {press}
         </span>

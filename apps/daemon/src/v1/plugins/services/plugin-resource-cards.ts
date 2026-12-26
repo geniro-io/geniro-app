@@ -18,7 +18,7 @@ export interface DeletePluginArgs {
   slug: string;
 }
 
-/** The card a `delete_plugin` call raises, and its write: the plugin file and its approved copy go. */
+/** The card a `delete_plugin` call raises, and its write: the plugin folder and its approved copy go. */
 @Injectable()
 export class DeletePluginCard
   implements ResourceCardAdapter<DeletePluginArgs>, OnModuleInit
@@ -57,7 +57,10 @@ export class DeletePluginCard
           summary: `Delete plugin ${name}`,
           primary: 'Delete plugin',
           consequences: [
-            { kind: 'deleted', label: 'The plugin file and its approved copy' },
+            {
+              kind: 'deleted',
+              label: 'The plugin folder and its approved copy',
+            },
             { kind: 'kept', label: 'Its backups' },
           ],
         },

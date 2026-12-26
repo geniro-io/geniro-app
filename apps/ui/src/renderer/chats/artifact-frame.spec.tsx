@@ -31,7 +31,6 @@ import {
 } from './artifact-answers-outbox';
 import {
   ArtifactFrame,
-  FRAME_READY_GRACE_MS,
   MAX_ANSWER_NAME,
   MAX_INLINE_HEIGHT,
 } from './artifact-frame';
@@ -47,6 +46,7 @@ import {
   type PublishedArtifact,
 } from './published-artifact';
 import { FRAME_GESTURE_EVENT } from './scroll-follow';
+import { FRAME_READY_GRACE_MS } from './use-framed-page';
 import { OPEN_PATH_GAP_MS } from './use-show-in-finder';
 
 const { reloadFrame } = vi.hoisted(() => ({

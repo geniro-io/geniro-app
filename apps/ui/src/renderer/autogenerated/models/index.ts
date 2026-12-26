@@ -17757,6 +17757,19 @@ export interface PlanWindow {
 /**
  * 
  * @export
+ * @interface PluginAdmitsDto
+ */
+export interface PluginAdmitsDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginAdmitsDto
+     */
+    admitted: boolean;
+}
+/**
+ * 
+ * @export
  * @interface PluginApproveRequestDto
  */
 export interface PluginApproveRequestDto {
@@ -17792,13 +17805,25 @@ export interface PluginBlock {
      */
     state: PluginBlockStateEnum;
     /**
-     * The file's hash: it moves with every edit
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    error: string | null;
+    /**
+     * The folder's version: it moves with every edit
      * @type {string}
      * @memberof PluginBlock
      */
     hash: string;
     /**
-     * The folder the command runs in for this run
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    contentHash: string | null;
+    /**
+     * The folder the command runs in here
      * @type {string}
      * @memberof PluginBlock
      */
@@ -17814,7 +17839,19 @@ export interface PluginBlock {
      * @type {Array<{ [key: string]: any; }>}
      * @memberof PluginBlock
      */
-    view: Array<{ [key: string]: any; }>;
+    view: Array<{ [key: string]: any; }> | null;
+    /**
+     * 
+     * @type {PluginPage}
+     * @memberof PluginBlock
+     */
+    page: PluginPage | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    pageError: string | null;
     /**
      * 
      * @type {number}
@@ -17827,6 +17864,24 @@ export interface PluginBlock {
      * @memberof PluginBlock
      */
     buttons: Array<PluginButton>;
+    /**
+     * 
+     * @type {PluginSummaryReading}
+     * @memberof PluginBlock
+     */
+    summary: PluginSummaryReading | null;
+    /**
+     * Where it stands: what the approved and the current plugin.yaml both name
+     * @type {Array<string>}
+     * @memberof PluginBlock
+     */
+    places: Array<PluginBlockPlacesEnum>;
+    /**
+     * What the current plugin.yaml names: how the switches stand
+     * @type {Array<string>}
+     * @memberof PluginBlock
+     */
+    placesOn: Array<PluginBlockPlacesOnEnum>;
     /**
      * 
      * @type {PluginRunResult}
@@ -17852,6 +17907,24 @@ export const PluginBlockStateEnum = {
     Invalid: 'invalid'
 } as const;
 export type PluginBlockStateEnum = typeof PluginBlockStateEnum[keyof typeof PluginBlockStateEnum];
+
+/**
+ * @export
+ */
+export const PluginBlockPlacesEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginBlockPlacesEnum = typeof PluginBlockPlacesEnum[keyof typeof PluginBlockPlacesEnum];
+
+/**
+ * @export
+ */
+export const PluginBlockPlacesOnEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginBlockPlacesOnEnum = typeof PluginBlockPlacesOnEnum[keyof typeof PluginBlockPlacesOnEnum];
 
 /**
  * 
@@ -17891,7 +17964,7 @@ export interface PluginButton {
      */
     confirm: boolean;
     /**
-     * Each variable the command reads, and the JSON pointer into the data its value comes from
+     * Each variable the command reads, and where its value comes from: a JSON pointer into the data, where * is the row pressed, or input:<id>, a field of the page
      * @type {{ [key: string]: string; }}
      * @memberof PluginButton
      */
@@ -17916,7 +17989,7 @@ export interface PluginDetailDto {
      */
     name: string | null;
     /**
-     * 
+     * The text of plugin.yaml
      * @type {string}
      * @memberof PluginDetailDto
      */
@@ -17946,11 +18019,35 @@ export interface PluginDetailDto {
      */
     error: string | null;
     /**
-     * 
+     * plugin.yaml's absolute path
      * @type {string}
      * @memberof PluginDetailDto
      */
     path: string;
+    /**
+     * 
+     * @type {Array<PluginFileEntry>}
+     * @memberof PluginDetailDto
+     */
+    files: Array<PluginFileEntry>;
+    /**
+     * 
+     * @type {Array<PluginSiteEntry>}
+     * @memberof PluginDetailDto
+     */
+    sites: Array<PluginSiteEntry>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginDetailDto
+     */
+    hasPage: boolean;
+    /**
+     * Whether a preview has data to draw
+     * @type {boolean}
+     * @memberof PluginDetailDto
+     */
+    hasSample: boolean;
 }
 
 
@@ -17968,6 +18065,103 @@ export type PluginDetailDtoStateEnum = typeof PluginDetailDtoStateEnum[keyof typ
 /**
  * 
  * @export
+ * @interface PluginFileContentDto
+ */
+export interface PluginFileContentDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    text: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    approvedText: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    picture: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    approvedPicture: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginFileEntry
+ */
+export interface PluginFileEntry {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileEntry
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginFileEntry
+     */
+    size: number;
+    /**
+     * Against the copy the user approved
+     * @type {string}
+     * @memberof PluginFileEntry
+     */
+    change: PluginFileEntryChangeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileEntry
+     */
+    kind: PluginFileEntryKindEnum;
+    /**
+     * The invisible or bidirectional characters the file holds, as U+202E
+     * @type {Array<string>}
+     * @memberof PluginFileEntry
+     */
+    hidden: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginFileEntryChangeEnum = {
+    New: 'new',
+    Changed: 'changed',
+    Removed: 'removed',
+    Unchanged: 'unchanged'
+} as const;
+export type PluginFileEntryChangeEnum = typeof PluginFileEntryChangeEnum[keyof typeof PluginFileEntryChangeEnum];
+
+/**
+ * @export
+ */
+export const PluginFileEntryKindEnum = {
+    Text: 'text',
+    Picture: 'picture',
+    Other: 'other'
+} as const;
+export type PluginFileEntryKindEnum = typeof PluginFileEntryKindEnum[keyof typeof PluginFileEntryKindEnum];
+
+/**
+ * 
+ * @export
  * @interface PluginFileSaveRequestDto
  */
 export interface PluginFileSaveRequestDto {
@@ -17978,7 +18172,7 @@ export interface PluginFileSaveRequestDto {
      */
     text: string;
     /**
-     * The hash of the file the user opened in the editor
+     * The version of the folder the user opened in the editor
      * @type {string}
      * @memberof PluginFileSaveRequestDto
      */
@@ -18000,6 +18194,31 @@ export interface PluginListDto {
 /**
  * 
  * @export
+ * @interface PluginPage
+ */
+export interface PluginPage {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPage
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPage
+     */
+    key: string;
+    /**
+     * Whether this page may reach the sites the plugin names
+     * @type {boolean}
+     * @memberof PluginPage
+     */
+    open: boolean;
+}
+/**
+ * 
+ * @export
  * @interface PluginPatchRequestDto
  */
 export interface PluginPatchRequestDto {
@@ -18017,10 +18236,65 @@ export interface PluginPatchRequestDto {
     folders?: Array<string>;
     /**
      * 
+     * @type {Array<string>}
+     * @memberof PluginPatchRequestDto
+     */
+    places?: Array<PluginPatchRequestDtoPlacesEnum>;
+    /**
+     * 
      * @type {string}
      * @memberof PluginPatchRequestDto
      */
     baseHash: string;
+}
+
+
+/**
+ * @export
+ */
+export const PluginPatchRequestDtoPlacesEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginPatchRequestDtoPlacesEnum = typeof PluginPatchRequestDtoPlacesEnum[keyof typeof PluginPatchRequestDtoPlacesEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginPictureDto
+ */
+export interface PluginPictureDto {
+    /**
+     * Base64
+     * @type {string}
+     * @memberof PluginPictureDto
+     */
+    png: string;
+    /**
+     * The page's height, CSS pixels
+     * @type {number}
+     * @memberof PluginPictureDto
+     */
+    height: number;
+}
+/**
+ * 
+ * @export
+ * @interface PluginPictureRequestDto
+ */
+export interface PluginPictureRequestDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginPictureRequestDto
+     */
+    width: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPictureRequestDto
+     */
+    theme: string;
 }
 /**
  * 
@@ -18034,6 +18308,12 @@ export interface PluginPress {
      * @memberof PluginPress
      */
     buttonId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginPress
+     */
+    item: number | null;
     /**
      * When the command started (ISO 8601)
      * @type {string}
@@ -18072,17 +18352,91 @@ export interface PluginPress {
  */
 export interface PluginPressRequestDto {
     /**
-     * 
+     * A thread: its folder
      * @type {string}
      * @memberof PluginPressRequestDto
      */
-    runId: string;
+    runId?: string;
+    /**
+     * A project: its own folder, with no thread
+     * @type {string}
+     * @memberof PluginPressRequestDto
+     */
+    projectId?: string;
+    /**
+     * With projectId: the folder the user was shown
+     * @type {string}
+     * @memberof PluginPressRequestDto
+     */
+    folder?: string;
     /**
      * The `at` of the result the user saw when pressing
      * @type {string}
      * @memberof PluginPressRequestDto
      */
     dataAt: string;
+    /**
+     * The row pressed, counted from 0
+     * @type {number}
+     * @memberof PluginPressRequestDto
+     */
+    item?: number;
+    /**
+     * The text of each field of the page the button names
+     * @type {{ [key: string]: string; }}
+     * @memberof PluginPressRequestDto
+     */
+    inputs?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface PluginPreviewDto
+ */
+export interface PluginPreviewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPreviewDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPreviewDto
+     */
+    key: string | null;
+    /**
+     * 
+     * @type {any}
+     * @memberof PluginPreviewDto
+     */
+    sample: any | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginProjectBlocksDto
+ */
+export interface PluginProjectBlocksDto {
+    /**
+     * 
+     * @type {Array<PluginBlock>}
+     * @memberof PluginProjectBlocksDto
+     */
+    blocks: Array<PluginBlock>;
+    /**
+     * The project's own folder, where commands run
+     * @type {string}
+     * @memberof PluginProjectBlocksDto
+     */
+    folder: string;
+    /**
+     * False when the folder is gone: nothing runs
+     * @type {boolean}
+     * @memberof PluginProjectBlocksDto
+     */
+    folderFound: boolean;
 }
 /**
  * 
@@ -18104,17 +18458,35 @@ export interface PluginRemovedDto {
  */
 export interface PluginRunRequestDto {
     /**
-     * 
+     * A thread: its folder
      * @type {string}
      * @memberof PluginRunRequestDto
      */
-    runId: string;
+    runId?: string;
+    /**
+     * A project: its own folder, with no thread
+     * @type {string}
+     * @memberof PluginRunRequestDto
+     */
+    projectId?: string;
+    /**
+     * With projectId: the folder the user was shown
+     * @type {string}
+     * @memberof PluginRunRequestDto
+     */
+    folder?: string;
     /**
      * 
      * @type {boolean}
      * @memberof PluginRunRequestDto
      */
     force?: boolean;
+    /**
+     * Answer without the data
+     * @type {boolean}
+     * @memberof PluginRunRequestDto
+     */
+    summaryOnly?: boolean;
 }
 /**
  * 
@@ -18152,6 +18524,37 @@ export interface PluginRunResult {
      * @memberof PluginRunResult
      */
     stderrTail: string;
+    /**
+     * 
+     * @type {PluginSummaryReading}
+     * @memberof PluginRunResult
+     */
+    summary: PluginSummaryReading | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginSiteEntry
+ */
+export interface PluginSiteEntry {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSiteEntry
+     */
+    site: string;
+    /**
+     * Not in the copy the user approved
+     * @type {boolean}
+     * @memberof PluginSiteEntry
+     */
+    isNew: boolean;
+    /**
+     * Not encrypted
+     * @type {boolean}
+     * @memberof PluginSiteEntry
+     */
+    plain: boolean;
 }
 /**
  * 
@@ -18196,11 +18599,29 @@ export interface PluginSummary {
      */
     command: string | null;
     /**
+     * The sites its page may load data from
+     * @type {Array<string>}
+     * @memberof PluginSummary
+     */
+    sites: Array<string>;
+    /**
      * 
      * @type {Array<PluginButton>}
      * @memberof PluginSummary
      */
     buttons: Array<PluginButton>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginSummary
+     */
+    hasSummary: boolean;
+    /**
+     * The places it is switched on for, besides the Plugins tab
+     * @type {Array<string>}
+     * @memberof PluginSummary
+     */
+    places: Array<PluginSummaryPlacesEnum>;
     /**
      * 
      * @type {string}
@@ -18220,7 +18641,7 @@ export interface PluginSummary {
      */
     hash: string;
     /**
-     * The file's absolute path
+     * The plugin folder's absolute path
      * @type {string}
      * @memberof PluginSummary
      */
@@ -18243,6 +18664,15 @@ export interface PluginSummary {
 /**
  * @export
  */
+export const PluginSummaryPlacesEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginSummaryPlacesEnum = typeof PluginSummaryPlacesEnum[keyof typeof PluginSummaryPlacesEnum];
+
+/**
+ * @export
+ */
 export const PluginSummaryStateEnum = {
     Approved: 'approved',
     Unapproved: 'unapproved',
@@ -18251,6 +18681,81 @@ export const PluginSummaryStateEnum = {
 } as const;
 export type PluginSummaryStateEnum = typeof PluginSummaryStateEnum[keyof typeof PluginSummaryStateEnum];
 
+/**
+ * 
+ * @export
+ * @interface PluginSummaryReading
+ */
+export interface PluginSummaryReading {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    label: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    value: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    state: PluginSummaryReadingStateEnum | null;
+    /**
+     * 
+     * @type {Array<PluginSummaryReadingBarsInner>}
+     * @memberof PluginSummaryReading
+     */
+    bars: Array<PluginSummaryReadingBarsInner> | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    text: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    problem: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginSummaryReadingStateEnum = {
+    Ok: 'ok',
+    Warning: 'warning',
+    Failed: 'failed',
+    None: 'none'
+} as const;
+export type PluginSummaryReadingStateEnum = typeof PluginSummaryReadingStateEnum[keyof typeof PluginSummaryReadingStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginSummaryReadingBarsInner
+ */
+export interface PluginSummaryReadingBarsInner {
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginSummaryReadingBarsInner
+     */
+    good: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginSummaryReadingBarsInner
+     */
+    bad: number;
+}
 /**
  * 
  * @export

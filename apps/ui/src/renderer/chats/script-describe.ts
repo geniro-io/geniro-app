@@ -587,6 +587,10 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   import_team: resource('create', 'Imported', 'team'),
   export_team: resource('read', 'Exported', 'team'),
   delete_plugin: resource('delete', 'Deleted', 'plugin'),
+  read_plugin: (input) => ({
+    kind: 'read',
+    phrase: named('Read plugin', input.slug),
+  }),
   save_settings: () => ({ kind: 'change', phrase: 'Changed settings' }),
   Read: (input, answer) => {
     const read = recordOf(answer);

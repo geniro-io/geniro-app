@@ -53,6 +53,7 @@ import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../__tests__/notify-broker';
+import { pluginProposal } from '../__tests__/plugin-proposal';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type {
   AgentApprovalMode,
@@ -1991,21 +1992,8 @@ afterAll(() => {
 });
 
 describe('ChatService', () => {
-  const PLUGIN_PATH = '/plugins/prod-deploys.plugin.yaml';
-  const PLUGIN_PROPOSAL: HostPluginProposal = {
-    slug: 'prod-deploys',
-    name: 'Prod deploys',
-    text: 'name: Prod deploys\ncommand: echo 2\n',
-    previousText: null,
-    baseHash: null,
-    command: 'echo 2',
-    folders: ['/srv/deploys'],
-    refreshMinutes: 5,
-    timeoutSeconds: 30,
-    buttons: [],
-    view: [{ id: 'root', component: 'Column', children: [] }],
-    sample: null,
-  };
+  const PLUGIN_PATH = '/plugins/prod-deploys';
+  const PLUGIN_PROPOSAL = pluginProposal();
   const RESOURCE_CARD: HostResourceCard = {
     toolName: HOST_SAVE_PROJECT_TOOL,
     plan: { create: { name: 'Atlas', folder: '/srv/atlas' } },

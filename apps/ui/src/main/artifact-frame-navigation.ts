@@ -1,18 +1,21 @@
 import type { WebContents } from 'electron';
 
+import { isPluginPagePath } from '../shared/plugin-page-address';
+
 /**
  * The daemon route published artifact pages are served from.
  *
  * TWIN PARSER: `ArtifactsController` (`@Controller('v1/artifacts')`) serves it, and
  * the renderer's `artifactPageUrl` builds the URL the frame loads. A route renamed
  * on one side leaves every artifact frame refused here. There is no generated type
- * for a URL path, so the three files are the whole contract.
+ * for a URL path, so the three files are the whole contract. A plugin's page has
+ * a route of its own, whose shape is `shared/plugin-page-address.ts`.
  */
 const ARTIFACT_ROUTE_PREFIX = '/v1/artifacts/';
 
 /**
  * Whether a subframe of the app window may navigate to `targetUrl`: only to an
- * artifact page served by the daemon at `daemonOrigin`, over plain http, which
+ * artifact page, or to a plugin's page under its key, served by the daemon at `daemonOrigin`, over plain http, which
  * is all the daemon speaks on loopback. With no daemon up (`null`) nothing is
  * admitted.
  *
@@ -35,7 +38,8 @@ export function isAllowedArtifactFrameNavigation(
     return (
       target.protocol === 'http:' &&
       target.origin === daemonOrigin &&
-      target.pathname.startsWith(ARTIFACT_ROUTE_PREFIX)
+      (target.pathname.startsWith(ARTIFACT_ROUTE_PREFIX) ||
+        isPluginPagePath(`${target.pathname}${target.search}`))
     );
   } catch {
     return false;
@@ -43,10 +47,10 @@ export function isAllowedArtifactFrameNavigation(
 }
 
 /**
- * Keeps every subframe of `contents` on an artifact page, through a navigation
- * or a server redirect; with `only`, on that one page. The window's only
- * subframe is an artifact frame, so the guard judges nothing else; the main
- * frame stays with the top-frame guards (`pinTopFrame`).
+ * Keeps every subframe of `contents` on an artifact page or a plugin's page,
+ * through a navigation or a server redirect; with `only`, on that one page. The
+ * window has no other subframe, so the guard judges nothing else; the main frame
+ * stays with the top-frame guards (`pinTopFrame`).
  */
 export function guardArtifactFrameNavigations(
   contents: Pick<WebContents, 'on'>,

@@ -45,9 +45,10 @@ const NEEDS_USER_FILL = {
 } as const;
 
 /** Matches a chip whose fill says its subject needs the user. */
-export const SHELF_NEEDS_USER_SELECTOR = Object.values(NEEDS_USER_FILL)
-  .map((fill) => `.${fill}`)
-  .join(', ');
+export const SHELF_NEEDS_USER_SELECTOR = [
+  ...Object.values(NEEDS_USER_FILL).map((fill) => `.${fill}`),
+  '[data-shelf-needs-user]',
+].join(', ');
 
 /**
  * COUNTER — a reading (what the thread produced or runs): the card ground and

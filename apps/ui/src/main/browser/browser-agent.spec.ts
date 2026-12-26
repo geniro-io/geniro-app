@@ -97,6 +97,7 @@ interface Rig {
       ) => Promise<PreviewShot[]>
     >
   >;
+  picturePlugin: ReturnType<typeof vi.fn<BrowserAgentHost['picturePlugin']>>;
 }
 
 function rig(): Rig {
@@ -149,8 +150,13 @@ function rig(): Rig {
       _signal: AbortSignal,
     ): Promise<PreviewShot[]> => Promise.resolve([]),
   );
+  const picturePlugin = vi.fn<BrowserAgentHost['picturePlugin']>(async () => ({
+    png: 'cG5n',
+    height: 640,
+  }));
   const host: BrowserAgentHost = {
     previewArtifact,
+    picturePlugin,
     userHosts: () => userHosts,
     getTab: (_runId, tabId) => (tabId === 't1' ? tab : undefined),
     listTabs: () => [tab],
@@ -179,6 +185,7 @@ function rig(): Rig {
     userHosts,
     labelTab,
     previewArtifact,
+    picturePlugin,
   };
 }
 
@@ -2130,6 +2137,73 @@ describe('artifact previews', () => {
       expect(sender.eventNames()).toEqual([]);
     },
   );
+
+  const PLUGIN_PAGE = `/v1/plugin-pages/0f8fad5b-d9cb-469f-a165-70867728950e?key=${'a'.repeat(64)}`;
+  const PICTURE_OP = {
+    kind: 'pluginPicture',
+    src: PLUGIN_PAGE,
+    width: 366,
+    theme: 'dark',
+    sample: { rows: [1] },
+  } as const;
+
+  it('answers the picture of a plugin’s page and the height it shows', async () => {
+    const { host, picturePlugin } = rig();
+
+    const reply = await runBrowserAgentRequest(host, request(PICTURE_OP));
+
+    expect(reply).toEqual({
+      id: 'q1',
+      ok: true,
+      text: '',
+      png: 'cG5n',
+      pictureHeight: 640,
+    });
+    expect(picturePlugin).toHaveBeenCalledWith(
+      { src: PLUGIN_PAGE, width: 366, theme: 'dark', sample: { rows: [1] } },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it.each([
+    ['an artifact page', { src: address('0', 'a') }],
+    ['another address', { src: `https://example.com${PLUGIN_PAGE}` }],
+    ['a theme the app has not', { theme: 'sepia' }],
+    ['a width over the limit', { width: 1601 }],
+  ])('refuses to picture %s', async (_case, change) => {
+    const { host, picturePlugin } = rig();
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ ...PICTURE_OP, ...change } as BrowserOp),
+    );
+
+    expect(reply).toMatchObject({ ok: false });
+    expect(picturePlugin).not.toHaveBeenCalled();
+  });
+
+  it('gives a plugin’s picture up with the window that asked for it', async () => {
+    const { host, picturePlugin } = rig();
+    const held: { signal?: AbortSignal } = {};
+    picturePlugin.mockImplementation(
+      (_page, signal) =>
+        new Promise((_resolve, reject) => {
+          held.signal = signal;
+          signal.addEventListener('abort', () => reject(new Error('given up')));
+        }),
+    );
+    const sender = new EventEmitter();
+
+    const reply = runBrowserAgentRequest(
+      host,
+      request(PICTURE_OP),
+      sender as unknown as Electron.WebContents,
+    );
+    sender.emit('destroyed');
+
+    expect(held.signal?.aborted).toBe(true);
+    await expect(reply).resolves.toMatchObject({ ok: false });
+  });
 
   it('marks a preview that ran out of time as a timeout', async () => {
     const { host, previewArtifact } = rig();

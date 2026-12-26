@@ -420,7 +420,10 @@ import {
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
+import { pluginOpenFlag } from './plugin-blocks';
 import { type OpenPluginFile, PluginDialogs } from './plugin-dialogs';
+import { PluginPageDialog } from './plugin-page-dialog';
+import { PluginStrip } from './plugin-strip';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -728,6 +731,7 @@ import {
 import { useChatSearch } from './use-chat-search';
 import { useChatTimeline } from './use-chat-timeline';
 import { useChatTotals } from './use-chat-totals';
+import { useDisconnected } from './use-disconnected';
 import {
   appendPaths,
   CHAT_UPLOAD_TIMEOUT_MS,
@@ -753,6 +757,7 @@ import { useOfflineClock } from './use-offline-clock';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
+import { usePluginRuns } from './use-plugin-runs';
 import { usePullRequestFollows } from './use-pull-request-follows';
 import { usePullRequestMerge } from './use-pull-request-merge';
 import {
@@ -11339,9 +11344,47 @@ export function Chats({
     }),
     [client],
   );
-  const { blocks: pluginBlocks, refresh: refreshPluginBlocks } =
-    usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
+  const {
+    blocks: pluginBlocks,
+    known: pluginBlocksKnown,
+    refresh: refreshPluginBlocks,
+  } = usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
+  const pluginRuns = usePluginRuns({
+    place: { runId: activeRun?.id ?? '' },
+    blocks: pluginBlocks,
+    api: apis.plugins,
+    active,
+    onStale: refreshPluginBlocks,
+  });
+  const pluginsOffline = useDisconnected(client);
   const [pluginFile, setPluginFile] = useState<OpenPluginFile | null>(null);
+  const [pluginLarge, setPluginLarge] = useState<string | null>(null);
+  const pluginLargeBlock = pluginBlocks.find(
+    ({ slug }) => slug === pluginLarge,
+  );
+  useEffect(() => {
+    if (pluginLargeBlock === undefined) {
+      setPluginLarge(null);
+    }
+  }, [pluginLargeBlock]);
+  const openPluginSettings = onOpenSettings
+    ? (): void => onOpenSettings('plugins')
+    : undefined;
+  /** The plugin pressed in the line above the composer, until its tab has gone to it. */
+  const [pluginPressed, setPluginPressed] = useState<string | null>(null);
+  const openPlugin = useLatestCallback(
+    (slug: string): void => {
+      if (activeRunId === null) {
+        return;
+      }
+      writeThreadFlag(activeRunId, pluginOpenFlag(slug), true);
+      setPluginPressed(slug);
+      openInspector('plugins');
+    },
+    [activeRunId, openInspector],
+  );
+  const pluginRevealed = useLatestCallback(() => setPluginPressed(null), []);
+  useEffect(() => setPluginPressed(null), [activeRunId]);
   const teamNotesRead = useRunTeamNotes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
@@ -16808,7 +16851,24 @@ export function Chats({
                                       : 'thread'
                                   }
                                   queued={queuedRows}
-                                  shelf={composerShelf}
+                                  shelf={
+                                    activeRun === null || isHosted ? (
+                                      composerShelf
+                                    ) : (
+                                      <>
+                                        <PluginStrip
+                                          key={activeRun.id}
+                                          blocks={pluginBlocks}
+                                          known={pluginBlocksKnown}
+                                          runs={pluginRuns}
+                                          folder={activeRun.cwd}
+                                          offline={pluginsOffline}
+                                          onOpen={openPlugin}
+                                        />
+                                        {composerShelf}
+                                      </>
+                                    )
+                                  }
                                   alert={composerAlert}
                                   attachments={attachments.attachments}
                                   onRemoveAttachment={attachments.remove}
@@ -17194,14 +17254,15 @@ export function Chats({
                           ]}
                           plugins={{
                             blocks: pluginBlocks,
+                            runs: pluginRuns,
                             api: apis.plugins,
-                            runId: activeRun.id,
+                            offline: pluginsOffline,
                             onOpenFile: setPluginFile,
+                            onOpenLarge: setPluginLarge,
                             onStale: refreshPluginBlocks,
-                            active,
-                            onOpenSettings: onOpenSettings
-                              ? () => onOpenSettings('plugins')
-                              : undefined,
+                            onOpenSettings: openPluginSettings,
+                            reveal: pluginPressed,
+                            onRevealed: pluginRevealed,
                           }}
                           agents={{
                             agents,
@@ -17348,6 +17409,19 @@ export function Chats({
                           }}
                         />
                       ) : null}
+
+                      {pluginLargeBlock === undefined ? null : (
+                        <PluginPageDialog
+                          block={pluginLargeBlock}
+                          runs={pluginRuns}
+                          api={apis.plugins}
+                          offline={pluginsOffline}
+                          onOpenFile={setPluginFile}
+                          onStale={refreshPluginBlocks}
+                          onOpenSettings={openPluginSettings}
+                          onClose={() => setPluginLarge(null)}
+                        />
+                      )}
 
                       <PluginDialogs
                         file={pluginFile}

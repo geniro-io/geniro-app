@@ -1,18 +1,28 @@
 import type {
   BrowserWindow,
   IpcMainInvokeEvent,
+  NativeImage,
+  Rectangle,
   WebContents,
   WebFrameMain,
 } from 'electron';
 
-import { artifactPreviewHash } from '../shared/artifact-preview-route';
+import {
+  artifactPreviewHash,
+  PLUGIN_SAMPLE_EVENT,
+  PLUGIN_SAMPLE_GLOBAL,
+  pluginPictureHash,
+} from '../shared/artifact-preview-route';
 import type { ThemeId } from '../shared/themes';
 import { type ContrastScan, contrastScanScript } from './artifact-contrast';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
   ARTIFACT_PREVIEW_THEMES,
   type ArtifactPreviewPages,
+  BROWSER_SCREENSHOT_MAX_BASE64,
   type ContrastFinding,
+  type PluginPicture,
+  type PluginPictureInput,
   PREVIEW_WAITED_LINE_MAX,
   type PreviewShot,
   UNREADABLE_CONTRAST,
@@ -34,6 +44,10 @@ export const ARTIFACT_PREVIEW_PICTURE_WIDTH = 600;
 export const ARTIFACT_PREVIEW_DEADLINE_MS = 15_000;
 /** The most unreadable texts one theme reports; the rest are counted. */
 export const ARTIFACT_PREVIEW_FINDINGS = 40;
+/** The tallest stretch of a plugin's page a picture shows. */
+export const PLUGIN_PICTURE_MAX_HEIGHT = 4000;
+/** How long a plugin's picture may take in all, the capture included. */
+export const PLUGIN_PICTURE_DEADLINE_MS = 10_000;
 
 const POLL_MS = 100;
 /** How long each step of picturing a page that never settled may take. */
@@ -46,6 +60,10 @@ const LISTED_COMPONENTS = 8;
 /** The marks the preview root sets on its document: the settled height and the ground, then the latest height reported and how often it changed. */
 const MARKS_SCRIPT =
   '[document.documentElement.dataset.previewHeight ?? null, document.documentElement.dataset.previewGround ?? null, document.documentElement.dataset.previewReported ?? null, document.documentElement.dataset.previewChanges ?? null]';
+
+/** The page's full height, marked by the plugin picture root once it is drawn. */
+const PLUGIN_READY_SCRIPT =
+  'document.documentElement.dataset.pluginPictureReady ?? null';
 
 /**
  * What inside the page had not arrived: pictures, libraries and components drawn
@@ -73,8 +91,8 @@ export class ArtifactPreviewTimeoutError extends Error {}
 export interface ArtifactPreviewDeps {
   /** The daemon's loopback origin, or null while it is not serving. */
   daemonOrigin: () => string | null;
-  /** A window that is never shown, not loaded yet. */
-  openWindow: (theme: ThemeId) => BrowserWindow;
+  /** A window that is never shown, `width` CSS pixels wide, not loaded yet. */
+  openWindow: (theme: ThemeId, width: number) => BrowserWindow;
   /** Loads the renderer into `win` at `hash`. */
   load: (win: BrowserWindow, hash: string) => void;
 }
@@ -146,6 +164,90 @@ export async function renderArtifactPreview(
   );
 }
 
+/**
+ * Picture a plugin's page on its sample, in a window that is never shown. The
+ * page has {@link PLUGIN_PICTURE_DEADLINE_MS} for everything, and once `signal`
+ * trips the window closes at once.
+ */
+export async function renderPluginPicture(
+  deps: ArtifactPreviewDeps,
+  { src: path, theme, width, sample }: PluginPictureInput,
+  signal: AbortSignal,
+): Promise<PluginPicture> {
+  const origin = deps.daemonOrigin();
+  if (origin === null) {
+    throw new Error('the daemon is not serving');
+  }
+  const src = `${origin}${path}`;
+  const limit = { deadline: Date.now() + PLUGIN_PICTURE_DEADLINE_MS, signal };
+  return inHiddenWindow(
+    deps,
+    { src, theme, width, hash: pluginPictureHash({ src, theme, width }) },
+    signal,
+    async (win) => {
+      const contents = win.webContents;
+      await beforeDeadline(
+        contents.executeJavaScript(sampleScript(sample)),
+        limit,
+      );
+      const drawn = await untilMarked(
+        contents,
+        PLUGIN_READY_SCRIPT,
+        readPixels,
+        limit,
+      );
+      const height = Math.min(drawn, PLUGIN_PICTURE_MAX_HEIGHT);
+      await resize(win, width, height, limit);
+      const image = await capturedImage(contents, limit, {
+        x: 0,
+        y: 0,
+        width,
+        height,
+      });
+      const png = image.toPNG().toString('base64');
+      if (png.length > BROWSER_SCREENSHOT_MAX_BASE64) {
+        throw new Error('the picture is too large to send');
+      }
+      return { png, height };
+    },
+  );
+}
+
+/** Hands the renderer page its sample, as `shared/artifact-preview-route.ts` says. */
+function sampleScript(sample: unknown): string {
+  const json = JSON.stringify(JSON.stringify(sample ?? null));
+  return `(() => {
+  window[${JSON.stringify(PLUGIN_SAMPLE_GLOBAL)}] = JSON.parse(${json});
+  window.dispatchEvent(new Event(${JSON.stringify(PLUGIN_SAMPLE_EVENT)}));
+  return true;
+})()`;
+}
+
+/** Runs `draw` over a locked down hidden window loaded at `hash`, and closes the window however it ends. */
+async function inHiddenWindow<T>(
+  deps: ArtifactPreviewDeps,
+  page: { src: string; theme: ThemeId; width: number; hash: string },
+  signal: AbortSignal,
+  draw: (win: BrowserWindow) => Promise<T>,
+): Promise<T> {
+  signal.throwIfAborted();
+  const win = deps.openWindow(page.theme, page.width);
+  const close = (): void => {
+    if (!win.isDestroyed()) {
+      win.destroy();
+    }
+  };
+  signal.addEventListener('abort', close, { once: true });
+  try {
+    guardArtifactPreviewWindow(win, page.src, deps.daemonOrigin);
+    deps.load(win, page.hash);
+    return await draw(win);
+  } finally {
+    signal.removeEventListener('abort', close);
+    close();
+  }
+}
+
 /** One theme's picture, drawn in a window per address until one settles. */
 async function shoot(
   deps: ArtifactPreviewDeps,
@@ -154,31 +256,34 @@ async function shoot(
   signal: AbortSignal,
 ): Promise<PreviewShot> {
   for (const [index, src] of addresses.entries()) {
-    signal.throwIfAborted();
-    const win = deps.openWindow(theme);
-    const close = (): void => {
-      if (!win.isDestroyed()) {
-        win.destroy();
-      }
-    };
-    signal.addEventListener('abort', close, { once: true });
-    try {
-      guardArtifactPreviewWindow(win, src, deps.daemonOrigin);
-      deps.load(win, artifactPreviewHash({ src, theme }));
-      return await settledShot(win, src, theme, signal);
-    } catch (error) {
-      signal.throwIfAborted();
-      if (!(error instanceof ArtifactPreviewTimeoutError)) {
-        throw error;
-      }
-      if (index === addresses.length - 1) {
-        const shot = await unsettledShot(win, src, theme, signal);
-        signal.throwIfAborted();
-        return shot;
-      }
-    } finally {
-      signal.removeEventListener('abort', close);
-      close();
+    const shot = await inHiddenWindow(
+      deps,
+      {
+        src,
+        theme,
+        width: ARTIFACT_PREVIEW_WIDTH,
+        hash: artifactPreviewHash({ src, theme }),
+      },
+      signal,
+      async (win) => {
+        try {
+          return await settledShot(win, src, theme, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof ArtifactPreviewTimeoutError)) {
+            throw error;
+          }
+          if (index < addresses.length - 1) {
+            return null;
+          }
+          const unsettled = await unsettledShot(win, src, theme, signal);
+          signal.throwIfAborted();
+          return unsettled;
+        }
+      },
+    );
+    if (shot !== null) {
+      return shot;
     }
   }
   throw new Error('the preview was given no address to draw');
@@ -192,9 +297,9 @@ async function settledShot(
 ): Promise<PreviewShot> {
   const limit = { deadline: Date.now() + ARTIFACT_PREVIEW_DEADLINE_MS, signal };
   const contents = win.webContents;
-  const drawn = await untilDrawn(contents, limit);
+  const drawn = await untilMarked(contents, MARKS_SCRIPT, readDrawn, limit);
   const shown = Math.min(drawn.height, ARTIFACT_PREVIEW_MAX_HEIGHT);
-  await resize(win, shown, limit);
+  await resize(win, ARTIFACT_PREVIEW_WIDTH, shown, limit);
   const frame = pageFrame(contents, src);
   if (frame === null) {
     throw new Error("the page's frame is not in the preview window");
@@ -238,7 +343,9 @@ async function unsettledShot(
   const waitedFor = waitingLines(progress, frame !== null, inside);
   const height = progress?.reported ?? UNREPORTED_HEIGHT;
   const shown = Math.min(height, ARTIFACT_PREVIEW_MAX_HEIGHT);
-  await resize(win, shown, step()).catch(() => undefined);
+  await resize(win, ARTIFACT_PREVIEW_WIDTH, shown, step()).catch(
+    () => undefined,
+  );
   const ground = progress?.ground ?? null;
   // A scan of a page the theme never reached would report its default colours.
   const scan =
@@ -273,10 +380,11 @@ interface Limit {
 
 async function resize(
   win: BrowserWindow,
+  width: number,
   height: number,
   limit: Limit,
 ): Promise<void> {
-  win.setContentSize(ARTIFACT_PREVIEW_WIDTH, height);
+  win.setContentSize(width, height);
   await beforeDeadline(
     win.webContents.executeJavaScript(
       'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
@@ -304,11 +412,19 @@ async function contrastScan(
   );
 }
 
-async function capture(contents: WebContents, limit: Limit): Promise<string> {
-  const image = await beforeDeadline(
-    contents.capturePage(undefined, { stayHidden: true }),
+function capturedImage(
+  contents: WebContents,
+  limit: Limit,
+  area?: Rectangle,
+): Promise<NativeImage> {
+  return beforeDeadline(
+    contents.capturePage(area, { stayHidden: true }),
     limit,
   );
+}
+
+async function capture(contents: WebContents, limit: Limit): Promise<string> {
+  const image = await capturedImage(contents, limit);
   const picture =
     image.getSize().width > ARTIFACT_PREVIEW_PICTURE_WIDTH
       ? image.resize({
@@ -321,6 +437,7 @@ async function capture(contents: WebContents, limit: Limit): Promise<string> {
 
 type Ground = [number, number, number];
 
+/** The page's settled height and the app's ground behind it. */
 interface Drawn {
   height: number;
   ground: Ground;
@@ -334,14 +451,19 @@ interface Progress {
   ground: Ground | null;
 }
 
-/** The page's settled height and the app's ground behind it, as the preview route marks them. */
-async function untilDrawn(contents: WebContents, limit: Limit): Promise<Drawn> {
+/** What `read` makes of the marks the preview root sets on its document, once it can read them. */
+async function untilMarked<T>(
+  contents: WebContents,
+  marksScript: string,
+  read: (marks: unknown) => T | null,
+  limit: Limit,
+): Promise<T> {
   for (;;) {
     const marks: unknown = await beforeDeadline(
-      contents.executeJavaScript(MARKS_SCRIPT).catch(() => null),
+      contents.executeJavaScript(marksScript).catch(() => null),
       limit,
     );
-    const drawn = readDrawn(marks);
+    const drawn = read(marks);
     if (drawn !== null) {
       return drawn;
     }

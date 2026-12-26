@@ -2,14 +2,24 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import {
+  PluginAdmitsQuerySchema,
+  PluginAdmitsSchema,
   PluginApproveRequestSchema,
   PluginBlockListSchema,
   PluginDetailSchema,
+  PluginFileContentSchema,
+  PluginFileQuerySchema,
   PluginFileSaveRequestSchema,
   PluginListSchema,
   PluginPatchRequestSchema,
+  PluginPictureRequestSchema,
+  PluginPictureSchema,
   PluginPressRequestSchema,
   PluginPressSchema,
+  PluginPreviewSchema,
+  PluginProjectBlocksSchema,
+  PluginProjectQuerySchema,
+  PluginProposalFileQuerySchema,
   PluginRemovedSchema,
   PluginRunRequestSchema,
   PluginRunResultSchema,
@@ -53,3 +63,34 @@ export class PluginFileSaveRequestDto extends createZodDto(
 ) {}
 
 export class PluginRemovedDto extends createZodDto(PluginRemovedSchema) {}
+export class PluginProjectBlocksDto extends createZodDto(
+  PluginProjectBlocksSchema,
+) {}
+
+export class PluginProjectQueryDto extends createZodDto(
+  PluginProjectQuerySchema,
+) {}
+
+export class PluginFileContentDto extends createZodDto(
+  PluginFileContentSchema,
+) {}
+
+export class PluginFileQueryDto extends createZodDto(PluginFileQuerySchema) {}
+
+export class PluginProposalFileQueryDto extends createZodDto(
+  PluginProposalFileQuerySchema,
+) {}
+
+export class PluginPreviewDto extends createZodDto(PluginPreviewSchema) {}
+
+export class PluginPictureRequestDto extends createZodDto(
+  PluginPictureRequestSchema,
+) {}
+
+export class PluginPictureDto extends createZodDto(PluginPictureSchema) {}
+
+export class PluginAdmitsQueryDto extends createZodDto(
+  PluginAdmitsQuerySchema,
+) {}
+
+export class PluginAdmitsDto extends createZodDto(PluginAdmitsSchema) {}

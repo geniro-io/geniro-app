@@ -7,7 +7,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
 
 import { StateGlyph } from '../components/state-mark';
 import { TabStrip, type TabStripTab } from '../components/tab-strip';
@@ -18,7 +18,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
 import { FailedReadsLine } from './failed-reads-line';
 import { NotesBody } from './notes-dialog';
-import { PluginBlocks, type PluginNeed } from './plugin-blocks';
+import { PluginBlocks } from './plugin-blocks';
+import type { PluginNeed } from './plugin-body';
 import { teamNoteCount } from './team-note-count';
 import { TimelineTab } from './timeline-tab';
 import type { FailedRead } from './use-run-daemon-read';
@@ -56,7 +57,11 @@ export interface ThreadInspectorProps {
   /** The lists of the thread the daemon could not be asked for. */
   failedReads?: readonly FailedRead[];
   /** The thread's plugin blocks; with none the Plugins tab is left out. */
-  plugins: Omit<ComponentProps<typeof PluginBlocks>, 'onNeedChange'>;
+  plugins: Omit<ComponentProps<typeof PluginBlocks>, 'onNeedChange'> & {
+    /** The plugin whose block to bring to the top of its tab, once. */
+    reveal?: string | null;
+    onRevealed?: () => void;
+  };
 }
 
 const NO_FAILED_READS: readonly FailedRead[] = [];
@@ -179,9 +184,9 @@ function InspectorBody({
  * (goals, stages and what happened), its pull requests, its notes and its
  * plugin blocks.
  *
- * The plugin blocks stay mounted, hidden, while another tab is shown, so each
- * keeps its refresh timer and its state for the tab's mark while the panel is
- * open.
+ * The plugin blocks stay mounted, hidden, while another tab is shown, so their
+ * commands go on for the tab's mark and what the reader typed on a plugin's
+ * page stays.
  */
 export function ThreadInspector({
   tab,
@@ -196,6 +201,8 @@ export function ThreadInspector({
   failedReads = NO_FAILED_READS,
   plugins,
 }: ThreadInspectorProps): React.JSX.Element {
+  const { reveal = null, onRevealed, ...pluginProps } = plugins;
+  const pluginsPanel = useRef<HTMLDivElement>(null);
   const [needs, setNeeds] = useState<Readonly<Record<string, PluginNeed>>>({});
   const onNeedChange = useLatestCallback(
     (slug: string, need: PluginNeed): void =>
@@ -225,6 +232,22 @@ export function ThreadInspector({
       plugins.blocks.map((block) => block.slug),
     ),
   );
+  const revealed = shown === 'plugins' ? reveal : null;
+  useLayoutEffect(() => {
+    const panel = pluginsPanel.current;
+    if (revealed === null || panel === null) {
+      return;
+    }
+    const block = [
+      ...panel.querySelectorAll<HTMLElement>('[data-plugin-slug]'),
+    ].find((each) => each.dataset.pluginSlug === revealed);
+    const section = block?.closest('section');
+    if (section) {
+      panel.scrollTop +=
+        section.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    }
+    onRevealed?.();
+  }, [revealed, onRevealed]);
   const strip = (
     <TabStrip
       tabs={tabs}
@@ -248,6 +271,7 @@ export function ThreadInspector({
       )}
       {pluginCount === 0 ? null : (
         <div
+          ref={pluginsPanel}
           data-slot="thread-inspector-tab"
           data-tab="plugins"
           hidden={shown !== 'plugins'}
@@ -255,7 +279,7 @@ export function ThreadInspector({
             'flex min-h-0 flex-1 flex-col overflow-y-auto [&>section:first-child]:border-t-0',
             shown !== 'plugins' && 'hidden',
           )}>
-          <PluginBlocks {...plugins} onNeedChange={onNeedChange} />
+          <PluginBlocks {...pluginProps} onNeedChange={onNeedChange} />
         </div>
       )}
       <FailedReadsLine reads={failedReads} />

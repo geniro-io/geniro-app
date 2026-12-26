@@ -1,21 +1,28 @@
 import {
   HOST_PLUGIN_TOOL,
+  HOST_READ_PLUGIN_TOOL,
   type HostPluginButton,
+  type HostPluginFile,
   type HostPluginOutcome,
   type HostPluginProposal,
+  type HostPluginSite,
 } from '../chat.types';
 import { instructionsDiff } from './host-project-instructions';
 import { isHostToolCall } from './host-tool';
 
 /**
- * Whether a permission request names `save_plugin`. Auto-approved because
- * the call writes nothing: its card showing the command is the gate.
+ * Whether a permission request names `save_plugin` or `read_plugin`.
+ * Auto-approved because neither changes a plugin: a card showing the command is
+ * the first one's gate, and the second only copies out plugins this chat shows.
  */
 export function isHostPluginCall(
   serverName: string | null,
   toolName: string,
 ): boolean {
-  return isHostToolCall(serverName, toolName, HOST_PLUGIN_TOOL);
+  return (
+    isHostToolCall(serverName, toolName, HOST_PLUGIN_TOOL) ||
+    isHostToolCall(serverName, toolName, HOST_READ_PLUGIN_TOOL)
+  );
 }
 
 /**
@@ -39,6 +46,13 @@ export function pluginCardInput(
     timeoutSeconds: proposal.timeoutSeconds,
     buttons: proposal.buttons,
     view: proposal.view,
+    page: proposal.page,
+    sites: proposal.sites,
+    files: proposal.files,
+    summaryReading: proposal.summary,
+    places: proposal.places,
+    placesKeptOff: proposal.placesKeptOff,
+    proposalId: proposal.id,
     sample: proposal.sample,
     ...(proposal.previousText === null
       ? {}
@@ -74,7 +88,7 @@ export function pluginVerdict(outcome: HostPluginOutcome): {
 export function pluginCardKey(proposal: HostPluginProposal): string {
   return `plugin:${JSON.stringify({
     slug: proposal.slug,
-    text: proposal.text,
+    files: proposal.filesHash ?? proposal.text,
     baseHash: proposal.baseHash,
   })}`;
 }
@@ -90,6 +104,31 @@ function isButton(value: unknown): value is HostPluginButton {
     typeof record.confirm === 'boolean'
   );
 }
+
+function isSite(value: unknown): value is HostPluginSite {
+  const record = value as Partial<HostPluginSite> | null;
+  return (
+    typeof record?.site === 'string' &&
+    typeof record.isNew === 'boolean' &&
+    typeof record.plain === 'boolean'
+  );
+}
+
+function isFile(value: unknown): value is HostPluginFile {
+  const record = value as Partial<HostPluginFile> | null;
+  return (
+    typeof record?.path === 'string' &&
+    typeof record.size === 'number' &&
+    typeof record.change === 'string' &&
+    typeof record.kind === 'string' &&
+    Array.isArray(record.hidden)
+  );
+}
+
+const listOf = <T>(value: unknown, is: (entry: unknown) => entry is T): T[] =>
+  Array.isArray(value) ? value.filter(is) : [];
+
+const isText = (value: unknown): value is string => typeof value === 'string';
 
 /** A stored proposal read back, or null for anything that does not read as one. */
 export function readHostPluginProposal(
@@ -116,14 +155,19 @@ export function readHostPluginProposal(
     !count(record.timeoutSeconds) ||
     !Array.isArray(record.buttons) ||
     !record.buttons.every(isButton) ||
-    !Array.isArray(record.view) ||
-    !record.view.every(
-      (component) => component !== null && typeof component === 'object',
+    !(
+      record.view === null ||
+      (Array.isArray(record.view) &&
+        record.view.every(
+          (component) => component !== null && typeof component === 'object',
+        ))
     )
   ) {
     return null;
   }
   return {
+    id: isText(record.id) ? record.id : null,
+    filesHash: isText(record.filesHash) ? record.filesHash : null,
     slug: record.slug,
     name: record.name,
     text: record.text,
@@ -134,7 +178,16 @@ export function readHostPluginProposal(
     refreshMinutes: record.refreshMinutes,
     timeoutSeconds: record.timeoutSeconds,
     buttons: record.buttons,
-    view: record.view as Record<string, unknown>[],
+    view: record.view as Record<string, unknown>[] | null,
+    page: isText(record.page) ? record.page : null,
+    sites: listOf(record.sites, isSite),
+    files: listOf(record.files, isFile),
+    summary:
+      record.summary !== null && typeof record.summary === 'object'
+        ? (record.summary as Record<string, unknown>)
+        : null,
+    places: listOf(record.places, isText),
+    placesKeptOff: listOf(record.placesKeptOff, isText),
     sample: record.sample ?? null,
   };
 }
@@ -144,8 +197,8 @@ export function hostPluginResultText(outcome: HostPluginOutcome): string {
   switch (outcome.status) {
     case 'saved':
       return outcome.disabled === true
-        ? `The user approved the plugin; it is saved as ${outcome.path}. It is switched off, so no block shows until the user turns it on in Settings → Plugins. Do not write the file yourself.`
-        : `The user approved the plugin; it is saved as ${outcome.path} and its block shows in the right panel of chats in its folders. Do not write the file yourself.`;
+        ? `The user approved the plugin; it is saved as ${outcome.path}. It is switched off, so no block shows until the user turns it on in Settings → Plugins. Do not write its files yourself.`
+        : `The user approved the plugin; it is saved as ${outcome.path} and its block shows in the right panel of chats in its folders. Do not write its files yourself: to change it, read_plugin gives you a copy.`;
     case 'declined':
       return 'The user rejected the plugin. Nothing was saved; ask what they would change.';
     case 'stale':

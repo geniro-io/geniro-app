@@ -12,6 +12,8 @@ import {
   type BrowserReply,
   type BrowserRequest,
   browserRequestSchema,
+  type PluginPicture,
+  type PluginPictureInput,
   type PreviewShot,
 } from './browser-agent-wire';
 import {
@@ -90,6 +92,11 @@ export interface BrowserAgentHost {
     pages: ArtifactPreviewPages,
     signal: AbortSignal,
   ): Promise<PreviewShot[]>;
+  /** A plugin's page pictured on its sample, until `signal` trips. */
+  picturePlugin(
+    page: PluginPictureInput,
+    signal: AbortSignal,
+  ): Promise<PluginPicture>;
 }
 
 class AgentError extends Error {}
@@ -128,6 +135,7 @@ interface Done {
   viewPng?: string;
   tab?: string;
   shots?: PreviewShot[];
+  pictureHeight?: number;
 }
 
 interface TabState {
@@ -1843,28 +1851,44 @@ async function cookieSession(
   return tab.session;
 }
 
+/** Draws in a hidden window until the request is cancelled. */
+async function drawHidden<T>(
+  id: string,
+  draw: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const given = new AbortController();
+  operations.set(id, given);
+  try {
+    return await draw(given.signal);
+  } catch (error) {
+    if (error instanceof ArtifactPreviewTimeoutError) {
+      throw new AgentTimeoutError(error.message);
+    }
+    throw error;
+  } finally {
+    operations.delete(id);
+  }
+}
+
 async function execute(
   host: BrowserAgentHost,
   req: BrowserRequest,
   op: BrowserOp,
 ): Promise<Done> {
   switch (op.kind) {
-    case 'artifactPreview': {
-      const given = new AbortController();
-      operations.set(req.id, given);
-      try {
-        return {
-          text: '',
-          shots: await host.previewArtifact(op.pages, given.signal),
-        };
-      } catch (error) {
-        if (error instanceof ArtifactPreviewTimeoutError) {
-          throw new AgentTimeoutError(error.message);
-        }
-        throw error;
-      } finally {
-        operations.delete(req.id);
-      }
+    case 'artifactPreview':
+      return {
+        text: '',
+        shots: await drawHidden(req.id, (signal) =>
+          host.previewArtifact(op.pages, signal),
+        ),
+      };
+    case 'pluginPicture': {
+      const { kind: _kind, ...page } = op;
+      const { png, height } = await drawHidden(req.id, (signal) =>
+        host.picturePlugin(page, signal),
+      );
+      return { text: '', png, pictureHeight: height };
     }
     // Not a tab's: the daemon runs no git, and this is its one line to main.
     case 'codeStamp':
@@ -2076,6 +2100,13 @@ function requestIdOf(raw: unknown): string {
   return '';
 }
 
+/** The operations given up with the window that relayed them. */
+const ENDS_WITH_SENDER: ReadonlySet<BrowserOp['kind']> = new Set([
+  'waitFor',
+  'artifactPreview',
+  'pluginPicture',
+]);
+
 /** Runs one operation the daemon relayed and answers the reply it sends back to `sender`. */
 export async function runBrowserAgentRequest(
   host: BrowserAgentHost,
@@ -2096,8 +2127,7 @@ export async function runBrowserAgentRequest(
   }
   const request = parsed.data;
   const unwatch =
-    sender !== undefined &&
-    (request.op.kind === 'waitFor' || request.op.kind === 'artifactPreview')
+    sender !== undefined && ENDS_WITH_SENDER.has(request.op.kind)
       ? cancelWithSender(sender, request.id)
       : null;
   try {

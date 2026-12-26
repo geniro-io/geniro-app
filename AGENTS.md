@@ -167,7 +167,7 @@ pnpm commit             # conventional commit via commitizen
 ```
 
 - Use `pnpm run upgrade`, never bare `pnpm upgrade` (that is pnpm's own `update`). It holds back `typescript`, `zod` and `nestjs-zod` (`scripts/upgrade.sh` says why). The `fastify` / `socket.io` pins under `overrides` in `pnpm-workspace.yaml` match what the Nest platform packages pin; never move them in an upgrade.
-- After an upgrade: `pnpm generate:api` must produce an empty diff, `apps/daemon/src/main.boot.spec.ts` must pass, and drive a real chat turn in the app.
+- After an upgrade: `pnpm generate:api` must produce an empty diff, `apps/daemon/src/main.boot.spec.ts` must pass, and drive a real chat turn in the app. After an Electron upgrade also run the plugin page's network probe on a stand (the network-constraints rule, item 11).
 - The husky `commit-msg` hook rejects a message that is not conventional. The `pre-commit` hook refuses a staged `.ts`/`.tsx` that git would treat as binary: write a control character as an escape (`\u0000`). Never `--no-verify`.
 
 ### Database schema
@@ -207,7 +207,7 @@ pnpm commit             # conventional commit via commitizen
 
 ## Constraints (local-first & security)
 
-**No cloud service of geniro's own and no remote code paths.** No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, syncs user data anywhere, or talks to a machine on someone else's say-so. Exactly ten kinds of outbound call are allowed — the user's own login for the user's own data; geniro's own public release metadata and artifacts; an artifact page loading public libraries; the public model price catalog; a CLI vendor's installer on the user's press; an encrypted artifact page sent through the user's own CLI; a gallery picture or a card's media an agent named by URL; the in-app browser; a plugin command the user approved; an MCP server the user added to Geniro — and the LAN gateway, with its public tunnel, is the one inbound exception. The limits of each are in `.claude/rules/network-constraints.md`; read it before adding or changing anything that reaches the network.
+**No cloud service of geniro's own and no remote code paths.** No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, syncs user data anywhere, or talks to a machine on someone else's say-so. Exactly eleven kinds of outbound call are allowed — the user's own login for the user's own data; geniro's own public release metadata and artifacts; an artifact page loading public libraries; the public model price catalog; a CLI vendor's installer on the user's press; an encrypted artifact page sent through the user's own CLI; a gallery picture or a card's media an agent named by URL; the in-app browser; a plugin command the user approved; an MCP server the user added to Geniro; a plugin's page, to the sites its approved `plugin.yaml` names — and the LAN gateway, with its public tunnel, is the one inbound exception. The limits of each are in `.claude/rules/network-constraints.md`; read it before adding or changing anything that reaches the network.
 
 **Other hard rules**
 

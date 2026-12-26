@@ -38,6 +38,7 @@ import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
 import { NO_COMMANDS } from '../../agents/__tests__/no-commands';
 import { NO_STOPS } from '../../agents/__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
+import { pluginProposal } from '../../agents/__tests__/plugin-proposal';
 import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
@@ -12481,20 +12482,7 @@ describe('TeamExecutorService — agent calls', () => {
       cardSeq: null,
     };
 
-    const PLUGIN = {
-      slug: 'ci',
-      name: 'CI',
-      text: 'name: CI',
-      previousText: null,
-      baseHash: null,
-      command: 'gh run list',
-      folders: [],
-      refreshMinutes: 5,
-      timeoutSeconds: 30,
-      buttons: [],
-      view: [],
-      sample: null,
-    };
+    const PLUGIN = pluginProposal();
 
     it('offers them to the lead in its own conversation only, never another member, and drops them with the run', async () => {
       const { service, teamProposals, projectInstructionCards, raised, team } =

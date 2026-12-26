@@ -24,6 +24,9 @@ function makeApi() {
     readPlugin: vi.fn(),
     approvePlugin: vi.fn(),
     savePluginFile: vi.fn(),
+    readPluginFileContent: vi.fn(),
+    previewPlugin: vi.fn(),
+    picturePluginPreview: vi.fn(),
   };
 }
 
@@ -60,11 +63,14 @@ function aPlugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
     folders: [],
     refreshMinutes: 5,
     command: 'gh run list --limit 5',
+    sites: [],
     buttons: [],
+    hasSummary: false,
+    places: [],
     state: 'approved',
     error: null,
     hash: 'h1',
-    path: '/Users/me/Library/Application Support/Geniro/plugins/deploys.plugin.yaml',
+    path: '/Users/me/Library/Application Support/Geniro/plugins/deploys',
     lastRunAt: null,
     lastRunError: null,
     ...overrides,
@@ -180,6 +186,24 @@ describe('PluginsSettings', () => {
     expect(api.updatePlugin).toHaveBeenCalledWith({
       slug: 'deploys',
       pluginPatchRequestDto: { enabled: false, baseHash: 'h1' },
+    });
+  });
+
+  it('takes a plugin off one place and leaves the other as it was', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ hasSummary: true, places: ['strip', 'project'] })],
+    });
+    api.updatePlugin.mockResolvedValue(
+      aPlugin({ hasSummary: true, places: ['project'] }),
+    );
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Show above the message box');
+
+    expect(api.updatePlugin).toHaveBeenCalledWith({
+      slug: 'deploys',
+      pluginPatchRequestDto: { places: ['project'], baseHash: 'h1' },
     });
   });
 
@@ -555,22 +579,26 @@ describe('PluginsSettings', () => {
     expect(api.listPlugins).toHaveBeenCalledTimes(2);
   });
 
-  it('leaves Show file in Finder out of the menu on a paired device', async () => {
+  it('leaves Show in Finder out of the menu on a paired device', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     await mount({ remote: true });
 
     await openMenu('Prod deploys');
 
-    expect(optionLabels()).toEqual(['Edit file', 'Edit folders', 'Delete']);
+    expect(optionLabels()).toEqual([
+      'Edit plugin.yaml',
+      'Edit folders',
+      'Delete',
+    ]);
   });
 
-  it('offers Show file in Finder on the Mac', async () => {
+  it('offers Show in Finder on the Mac', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     await mount({ remote: false });
 
     await openMenu('Prod deploys');
 
-    expect(optionLabels()).toContain('Show file in Finder');
+    expect(optionLabels()).toContain('Show in Finder');
   });
 
   it('offers Review… first in the menu of a changed plugin only, and never a Run now item', async () => {
@@ -585,32 +613,36 @@ describe('PluginsSettings', () => {
     await openMenu('Changed');
     expect(optionLabels()).toEqual([
       'Review…',
-      'Show file in Finder',
-      'Edit file',
+      'Show in Finder',
+      'Edit plugin.yaml',
       'Edit folders',
       'Delete',
     ]);
     await openMenu('Changed');
     await openMenu('Fine');
     expect(optionLabels()).toEqual([
-      'Show file in Finder',
-      'Edit file',
+      'Show in Finder',
+      'Edit plugin.yaml',
       'Edit folders',
       'Delete',
     ]);
   });
 
-  it('edits the file from Edit file, never approves it, and opens the review once it is saved changed', async () => {
+  it('edits the file from Edit plugin.yaml, never approves it, and opens the review once it is saved changed', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     api.readPlugin.mockResolvedValue({
       slug: 'deploys',
       name: 'Prod deploys',
       text: 'name: Prod deploys',
       approvedText: 'name: Prod deploys',
+      files: [],
+      sites: [],
+      hasPage: false,
+      hasSample: false,
       hash: 'h1',
       state: 'approved',
       error: null,
-      path: '/Users/me/plugins/deploys.plugin.yaml',
+      path: '/Users/me/plugins/deploys',
     });
     api.savePluginFile.mockResolvedValue(
       aPlugin({ state: 'changed', hash: 'h2' }),
@@ -618,10 +650,10 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit file');
+    await pressOption('Edit plugin.yaml');
     await settle();
     const field = document.querySelector<HTMLTextAreaElement>(
-      'textarea[aria-label="Plugin file deploys.plugin.yaml"]',
+      'textarea[aria-label="plugin.yaml of deploys"]',
     )!;
     expect(field.value).toBe('name: Prod deploys');
     const setter = Object.getOwnPropertyDescriptor(
@@ -655,6 +687,10 @@ describe('PluginsSettings', () => {
       name: 'Prod deploys',
       text: 'command: echo NEW_COMMAND',
       approvedText: 'command: echo OLD_COMMAND',
+      files: [],
+      sites: [],
+      hasPage: false,
+      hasSample: false,
       hash: 'h2',
       state: 'changed',
       error: null,
@@ -694,6 +730,10 @@ describe('PluginsSettings', () => {
       name: 'Prod deploys',
       text: 'command: echo NEW_COMMAND',
       approvedText: 'command: echo OLD_COMMAND',
+      files: [],
+      sites: [],
+      hasPage: false,
+      hasSample: false,
       hash: 'h3',
       state: 'changed',
       error: null,

@@ -38,8 +38,9 @@ import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
-  ARTIFACT_PREVIEW_WIDTH,
+  type ArtifactPreviewDeps,
   renderArtifactPreview,
+  renderPluginPicture,
 } from './artifact-preview';
 import { AutopilotConductor } from './autopilot-conductor';
 import { BrowserService } from './browser/browser-service';
@@ -91,11 +92,13 @@ import {
 import { pinTopFrame } from './navigation-policy';
 import {
   applyNetworkLockdownSwitches,
-  blackHoleProxy,
+  installSessionProxy,
   installWebContentsLockdown,
+  refuseClientCertificates,
 } from './network-lockdown';
 import { dockBadge } from './notifications/dock-badge';
 import { NotificationService } from './notifications/notifications.service';
+import { daemonAdmitsSite } from './plugin-site-admission';
 import { adoptLoginShellPath } from './process-path';
 import {
   pullRequestFixConfigOf,
@@ -230,6 +233,7 @@ applyNetworkLockdownSwitches(app.commandLine);
 const fakeMicrophone = readFakeMicrophone(process.env, app.isPackaged);
 applyFakeMicrophone(app.commandLine, fakeMicrophone);
 installWebContentsLockdown(app);
+refuseClientCertificates(app, () => session.defaultSession);
 
 /** Absolute path to the app icon (the lightbulb-robot mascot). */
 const ICON_PATH = join(app.getAppPath(), 'resources', 'icon.png');
@@ -725,6 +729,7 @@ let teardownDone = false;
 let remoteAccess: RemoteAccess | null = null;
 
 let egressProxy: EgressProxy | null = null;
+let sessionProxy: EgressProxy | null = null;
 let browser: BrowserService | null = null;
 let browserSweepStarted = false;
 let releaseBrowserReady: () => void = () => undefined;
@@ -931,9 +936,12 @@ function createBrowserPopout(runId: string, title: string): BrowserWindow {
   return win;
 }
 
-function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
+function createArtifactPreviewWindow(
+  theme: ThemeId,
+  width: number,
+): BrowserWindow {
   return new BrowserWindow({
-    width: ARTIFACT_PREVIEW_WIDTH,
+    width,
     height: 900,
     useContentSize: true,
     show: false,
@@ -947,6 +955,12 @@ function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
     },
   });
 }
+
+const hiddenPageDeps: ArtifactPreviewDeps = {
+  daemonOrigin: daemonOriginNow,
+  openWindow: createArtifactPreviewWindow,
+  load: loadRenderer,
+};
 
 /** Whether the main window may go: its edits are on disk, or the user discards what is not. */
 async function mayLeaveEdits(leaving: Leaving): Promise<boolean> {
@@ -1485,13 +1499,25 @@ function main(): void {
     // failure is logged and does not hold the window: the resolver rules were
     // measured to refuse a TCP connect to an address literal as well, so this
     // is the second lock on that door, not the only one.
-    await blackHoleProxy(session.defaultSession).catch((err: unknown) => {
+    const lockdownFailed = (what: string, err: unknown): void => {
       void reportMainLog(
         supervisor.getHandle(),
         'error',
-        `could not install the black-hole proxy: ${err instanceof Error ? err.message : String(err)}`,
+        `${what}: ${err instanceof Error ? err.message : String(err)}`,
         { source: 'network-lockdown' },
       );
+    };
+    sessionProxy = await installSessionProxy(session.defaultSession, {
+      admitsSite: (host, port, signal) =>
+        daemonAdmitsSite(supervisor.getHandle(), host, port, signal),
+      onFallback: (err) =>
+        lockdownFailed(
+          "could not start the window's proxy, so plugin sites and page libraries will not load",
+          err,
+        ),
+    }).catch((err: unknown) => {
+      lockdownFailed('could not install the black-hole proxy', err);
+      return null;
     });
     try {
       egressProxy = await startEgressProxy();
@@ -1513,15 +1539,9 @@ function main(): void {
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,
         previewArtifact: (pages, signal) =>
-          renderArtifactPreview(
-            {
-              daemonOrigin: daemonOriginNow,
-              openWindow: createArtifactPreviewWindow,
-              load: loadRenderer,
-            },
-            pages,
-            signal,
-          ),
+          renderArtifactPreview(hiddenPageDeps, pages, signal),
+        picturePlugin: (page, signal) =>
+          renderPluginPicture(hiddenPageDeps, page, signal),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),
         log: (message) => {
@@ -1629,6 +1649,7 @@ function main(): void {
         () => terminals.disposeAll(),
         () => browser?.shutdown(),
         () => egressProxy?.close(),
+        () => sessionProxy?.close(),
         // The daemon and the gateway together, not one after the other:
         // neither owns the other, and the app must not quit while either is
         // still tearing down. The daemon stops once every window has posted the

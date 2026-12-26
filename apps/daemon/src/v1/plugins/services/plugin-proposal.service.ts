@@ -1,7 +1,13 @@
+import { mkdtemp, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+
 import { Injectable } from '@nestjs/common';
 
 import type { HostPluginProposal } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import { localMediaRoots } from '../../agents/utils/local-media-roots';
+import { isWithinDirectory } from '../../agents/utils/path-within';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
 import {
@@ -9,20 +15,85 @@ import {
   PLUGIN_SAMPLE_MAX_CHARS,
   PLUGIN_SLUG_RE,
   PLUGIN_UNDRAWN_COMPONENTS,
+  type PluginState,
   type SavePluginInput,
+  type StoredPlugin,
 } from '../plugins.types';
 import {
   pluginFileFields,
   type PluginFileInput,
   pluginFileText,
+  pluginPlaces,
   pluginRowButtons,
+  type PluginSettingsChange,
   readPluginText,
+  withPluginSettings,
 } from '../utils/plugin-file';
+import {
+  copyPluginFiles,
+  type PluginFiles,
+  pluginFilesHash,
+  readPluginFolder,
+} from '../utils/plugin-folder';
+import {
+  describePluginFiles,
+  describePluginSites,
+} from '../utils/plugin-review';
+import { readPluginSummary } from '../utils/plugin-summary';
+import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { pluginMatchesFolder } from './plugin-runner.service';
-import { PluginStoreService } from './plugin-store.service';
+import {
+  manifestText,
+  PluginStoreService,
+  withManifest,
+} from './plugin-store.service';
+
+interface Refusal {
+  ok: false;
+  error: string;
+  /** The code the call is refused with; `INVALID_ARGS` when absent. */
+  code?: 'PLUGIN_CHANGED';
+}
 
 export type PluginProposalRead =
-  { ok: true; proposal: HostPluginProposal } | { ok: false; error: string };
+  { ok: true; proposal: HostPluginProposal & { id: string } } | Refusal;
+
+type FilesRead = { ok: true; files: PluginFiles } | Refusal;
+
+/** A plugin of this chat, as `read_plugin` lists it. */
+export interface PluginListing {
+  slug: string;
+  name: string;
+  state: PluginState;
+  kind: 'page' | 'view';
+  folders: string[];
+}
+
+/** A copy of a plugin's files an agent may change. */
+export interface PluginCopy {
+  slug: string;
+  dir: string;
+  state: PluginState;
+  error: string | null;
+  base: string;
+  files: string[];
+  sample: unknown;
+}
+
+const refuse = (error: string): Refusal => ({ ok: false, error });
+
+/** The fields a manifest is written from; a call that names `dir` brings the manifest itself. */
+const FIELDS = [
+  'name',
+  'folders',
+  'refresh_minutes',
+  'timeout_seconds',
+  'command',
+  'view',
+  'summary',
+  'places',
+  'buttons',
+] as const satisfies readonly (keyof SavePluginInput)[];
 
 /** A name made into a free slug: lowercase, dashes, `-2`, `-3`… when taken. */
 export function slugOfName(name: string): string {
@@ -37,12 +108,15 @@ export function slugOfName(name: string): string {
 }
 
 /**
- * Turns a `save_plugin` call into the card it raises: the file text Approve
- * would write, checked as the store checks it, and what the card shows. A
- * slug naming an existing plugin is an update quoting the hash it was read
- * at; folders left out are the chat's own folder for a new plugin — the
- * repository for a worktree, which goes when its card is done — and the
- * plugin's own for an update. Nothing is run and nothing is written here.
+ * Turns a `save_plugin` call into the card it raises: Geniro's own copy of the
+ * files Approve would write, checked as the store checks them, and what the card
+ * shows of them against the copy the user approved. The files are the agent's
+ * folder, or the plugin's own with a manifest written from the call's fields.
+ *
+ * What the user sets in Geniro is never the agent's to change: a plugin switched
+ * off stays off, a place switched off stays off, and folders left out are the
+ * plugin's own, or for a new one the chat's folder — the repository for a
+ * worktree, which goes when its card is done. Nothing is run here.
  */
 @Injectable()
 export class PluginProposalService {
@@ -50,116 +124,315 @@ export class PluginProposalService {
     private readonly store: PluginStoreService,
     private readonly runs: RunDao,
     private readonly roots: ProjectRootsService,
+    private readonly copies: PluginProposalFilesService,
   ) {}
+
+  /** The call that raised a prepared card is over; see {@link PluginProposalFilesService.settled}. */
+  settled(id: string, standing: boolean): Promise<void> {
+    return this.copies.settled(id, standing);
+  }
 
   async prepare(
     runId: string,
     input: SavePluginInput,
   ): Promise<PluginProposalRead> {
     if (input.slug !== undefined && !PLUGIN_SLUG_RE.test(input.slug)) {
-      return {
-        ok: false,
-        error: '/slug: lowercase letters, digits, - and _ only',
-      };
+      return refuse('/slug: lowercase letters, digits, - and _ only');
     }
-    const existing =
-      input.slug === undefined ? null : await this.store.get(input.slug);
-    const slug = input.slug ?? (await this.freeSlug(slugOfName(input.name)));
-    const pictured = input.view.findIndex((component) =>
-      PLUGIN_UNDRAWN_COMPONENTS.has(String(component.component)),
-    );
-    if (pictured >= 0) {
-      return {
-        ok: false,
-        error: `/view/${pictured}/component: a plugin block shows no pictures, video or sound`,
-      };
-    }
-    let folders = input.folders ?? existing?.plugin?.folders;
-    if (folders === undefined) {
-      const run = await this.runs.getById(runId);
-      const folder = run?.cwd ? existingDirectory(run.cwd) : null;
-      if (folder === null) {
-        return {
-          ok: false,
-          error:
-            '/folders: this chat has no folder; name the folders the block shows in',
-        };
-      }
-      const root = (await this.roots.rootsOf([folder])).get(folder);
-      folders = [
-        (root === undefined ? null : existingDirectory(root)) ?? folder,
-      ];
+    const given = FIELDS.find((field) => input[field] !== undefined);
+    if (input.dir !== undefined && given !== undefined) {
+      return refuse(
+        `/dir: the folder brings its own plugin.yaml, so leave out ${given}; pass either dir or the fields`,
+      );
     }
     if (
       input.sample !== undefined &&
       JSON.stringify(input.sample).length > PLUGIN_SAMPLE_MAX_CHARS
     ) {
-      return {
-        ok: false,
-        error: `/sample: at most ${PLUGIN_SAMPLE_MAX_CHARS / 1024} KB; trim it to a few rows`,
-      };
+      return refuse(
+        `/sample: at most ${PLUGIN_SAMPLE_MAX_CHARS / 1024} KB; trim it to a few rows`,
+      );
     }
-    const kept = existing === null ? {} : pluginFileFields(existing.text);
-    const refresh = input.refresh_minutes ?? kept.refresh_minutes;
-    const timeout = input.timeout_seconds ?? kept.timeout_seconds;
-    const buttons = input.buttons ?? kept.buttons;
-    const file: PluginFileInput = {
-      name: input.name,
-      ...(existing?.plugin && !existing.plugin.enabled
-        ? { enabled: false }
-        : {}),
-      folders,
-      ...(refresh === undefined ? {} : { refresh_minutes: refresh as number }),
-      ...(timeout === undefined ? {} : { timeout_seconds: timeout as number }),
-      command: input.command,
-      view: input.view,
-      ...(!Array.isArray(buttons) || buttons.length === 0
-        ? {}
-        : { buttons: buttons as NonNullable<SavePluginInput['buttons']> }),
-    };
-    const text = pluginFileText(file, existing?.text ?? null);
-    const read = readPluginText(text);
+    const existing =
+      input.slug === undefined ? null : await this.store.get(input.slug);
+    const folder = await this.chatFolder(runId);
+    const brought =
+      input.dir === undefined
+        ? this.filesOfFields(input, existing)
+        : await this.filesOfFolder(input.dir, input, existing, folder);
+    if (!brought.ok) {
+      return brought;
+    }
+    const settings = await this.settingsOf(brought.files, existing, folder);
+    if (!settings.ok) {
+      return settings;
+    }
+    const text = withPluginSettings(
+      manifestText(brought.files),
+      settings.change,
+    );
+    const files = withManifest(brought.files, text);
+    const filesHash = pluginFilesHash(files);
+    const read = this.store.read({ files, hash: filesHash, error: null });
     if (!read.ok) {
-      return { ok: false, error: read.error };
+      return refuse(read.error);
     }
-    const plugin = read.plugin;
+    const { plugin } = read;
+    const viewError = this.viewError(plugin);
+    if (viewError !== null) {
+      return refuse(viewError);
+    }
     if (input.slug === undefined) {
       const namesake = await this.namesakeOf(plugin);
       if (namesake !== null) {
-        return {
-          ok: false,
-          error: `/name: "${namesake.name}" already shows in these folders as slug "${namesake.slug}"; pass that slug to change it, or choose another name`,
-        };
+        return refuse(
+          `/name: "${namesake.name}" already shows in these folders as slug "${namesake.slug}"; pass that slug to change it, or choose another name`,
+        );
       }
     }
-    const rowButton = pluginRowButtons(plugin.view)[0];
-    if (rowButton !== undefined) {
-      return {
-        ok: false,
-        error: `/view/${rowButton.index}: this Button is inside a list template, so it repeats in every row, but its command cannot tell which row was pressed; put the Button outside the list`,
-      };
+    const approved = existing?.approved ?? null;
+    const sample =
+      input.sample ??
+      (existing === null || approved === null
+        ? undefined
+        : await this.store.sampleOf(existing.slug, approved.hash));
+    if (plugin.page !== undefined && sample === undefined) {
+      return refuse(
+        '/sample: a plugin with a page needs what its command printed, or the card has nothing to draw the page with',
+      );
     }
+    const id = await this.copies.keep(files, sample);
     return {
       ok: true,
       proposal: {
-        slug,
+        id,
+        filesHash,
+        slug: input.slug ?? (await this.freeSlug(slugOfName(plugin.name))),
         name: plugin.name,
         text,
-        previousText: existing?.text ?? null,
+        previousText: approved?.text ?? null,
         baseHash: existing?.hash ?? null,
         command: plugin.command,
         folders: plugin.folders,
         refreshMinutes: plugin.refresh_minutes,
         timeoutSeconds: plugin.timeout_seconds,
-        buttons: plugin.buttons.map(({ id, command, confirm }) => ({
-          id,
+        buttons: plugin.buttons.map(({ id: buttonId, command, confirm }) => ({
+          id: buttonId,
           command,
           confirm,
         })),
-        view: plugin.view,
-        sample: input.sample ?? null,
+        view: plugin.view ?? null,
+        page: plugin.page ?? null,
+        sites: describePluginSites(
+          approved?.plugin?.sites ?? [],
+          plugin.sites ?? [],
+        ),
+        files: describePluginFiles(approved?.files ?? null, files),
+        summary:
+          plugin.summary === undefined
+            ? null
+            : readPluginSummary(plugin.summary, sample ?? null),
+        places: pluginPlaces(plugin),
+        placesKeptOff: settings.placesKeptOff,
+        sample: sample ?? null,
       },
     };
+  }
+
+  /** The plugins whose blocks this chat shows, or would once they are switched on. */
+  async listFor(runId: string): Promise<PluginListing[]> {
+    const place = await this.chatPlace(runId);
+    return (await this.store.list()).flatMap((stored) => {
+      const plugin = stored.plugin ?? stored.approved?.plugin ?? null;
+      return plugin !== null &&
+        (plugin.folders.length === 0 || pluginMatchesFolder(plugin, place))
+        ? [
+            {
+              slug: stored.slug,
+              name: plugin.name,
+              state: stored.state,
+              kind: plugin.page === undefined ? 'view' : 'page',
+              folders: plugin.folders,
+            } as const,
+          ]
+        : [];
+    });
+  }
+
+  /** The plugin's files as they stand, copied into a fresh temporary folder. */
+  async copyFor(runId: string, slug: string): Promise<PluginCopy | null> {
+    const listed = await this.listFor(runId);
+    const stored = listed.some((plugin) => plugin.slug === slug)
+      ? await this.store.get(slug)
+      : null;
+    if (stored === null) {
+      return null;
+    }
+    const dir = await mkdtemp(join(tmpdir(), `geniro-plugin-${slug}-`));
+    await copyPluginFiles(dir, stored.files);
+    return {
+      slug,
+      dir,
+      state: stored.state,
+      error: stored.error,
+      base: stored.hash,
+      files: [...stored.files.keys()].sort(),
+      sample:
+        stored.approved === null
+          ? null
+          : ((await this.store.sampleOf(slug, stored.approved.hash)) ?? null),
+    };
+  }
+
+  private filesOfFields(
+    input: SavePluginInput,
+    existing: StoredPlugin | null,
+  ): FilesRead {
+    const { name, command, view } = input;
+    if (name === undefined || command === undefined || view === undefined) {
+      return refuse(
+        `/${name === undefined ? 'name' : command === undefined ? 'command' : 'view'}: required, unless dir names a folder with a plugin.yaml`,
+      );
+    }
+    const kept = existing === null ? {} : pluginFileFields(existing.text);
+    const refresh = input.refresh_minutes ?? kept.refresh_minutes;
+    const timeout = input.timeout_seconds ?? kept.timeout_seconds;
+    const buttons = input.buttons ?? kept.buttons;
+    const summary = input.summary ?? kept.summary;
+    const places = input.places ?? kept.places;
+    const folders = input.folders ?? kept.folders;
+    const file = {
+      name,
+      ...(kept.enabled === undefined ? {} : { enabled: kept.enabled }),
+      ...(folders === undefined ? {} : { folders }),
+      ...(refresh === undefined ? {} : { refresh_minutes: refresh }),
+      ...(timeout === undefined ? {} : { timeout_seconds: timeout }),
+      command,
+      view,
+      ...(summary === undefined ? {} : { summary }),
+      ...(summary === undefined || places === undefined ? {} : { places }),
+      ...(!Array.isArray(buttons) || buttons.length === 0 ? {} : { buttons }),
+    } as PluginFileInput;
+    return {
+      ok: true,
+      files: withManifest(
+        existing?.files ?? new Map(),
+        pluginFileText(file, existing?.text ?? null),
+      ),
+    };
+  }
+
+  private async filesOfFolder(
+    dir: string,
+    { slug, base }: SavePluginInput,
+    existing: StoredPlugin | null,
+    chatFolder: string | null,
+  ): Promise<FilesRead> {
+    const real = isAbsolute(dir) ? await realpath(dir).catch(() => null) : null;
+    if (real === null) {
+      return refuse('/dir: must be the absolute path of a folder that exists');
+    }
+    const roots = await Promise.all(
+      localMediaRoots(chatFolder).map((root) =>
+        realpath(root).catch(() => root),
+      ),
+    );
+    if (!roots.some((root) => isWithinDirectory(real, root))) {
+      return refuse(
+        "/dir: must be inside this chat's folder or a temporary folder",
+      );
+    }
+    if (slug !== undefined && base === undefined && existing !== null) {
+      return refuse(
+        '/base: pass the base read_plugin answered with these files',
+      );
+    }
+    if (base !== undefined && base !== existing?.hash) {
+      return {
+        ok: false,
+        code: 'PLUGIN_CHANGED',
+        error: `plugin ${slug ?? ''} is not what you read any more; call read_plugin again and make your change on its files`,
+      };
+    }
+    const folder = await readPluginFolder(real);
+    return folder === null || folder.error !== null
+      ? refuse(`/dir: ${folder?.error ?? 'no such folder'}`)
+      : { ok: true, files: folder.files };
+  }
+
+  /** What Geniro puts into the manifest before the card shows it. */
+  private async settingsOf(
+    files: PluginFiles,
+    existing: StoredPlugin | null,
+    chatFolder: string | null,
+  ): Promise<
+    | { ok: true; change: PluginSettingsChange; placesKeptOff: string[] }
+    | Refusal
+  > {
+    const text = manifestText(files);
+    const read = readPluginText(text);
+    if (!read.ok) {
+      return refuse(read.error);
+    }
+    const held = existing?.plugin ?? existing?.approved?.plugin ?? null;
+    const change: PluginSettingsChange = {};
+    if (!('folders' in pluginFileFields(text))) {
+      const folders =
+        held?.folders ??
+        (chatFolder === null
+          ? undefined
+          : [await this.repositoryOf(chatFolder)]);
+      if (folders === undefined) {
+        return refuse(
+          '/folders: this chat has no folder; name the folders the block shows in',
+        );
+      }
+      change.folders = folders;
+    }
+    if (held?.enabled === false && read.plugin.enabled) {
+      change.enabled = false;
+    }
+    const wanted = pluginPlaces(read.plugin);
+    const kept =
+      held?.summary === undefined
+        ? wanted
+        : wanted.filter((place) => pluginPlaces(held).includes(place));
+    if (kept.length < wanted.length) {
+      change.places = kept;
+    }
+    return {
+      ok: true,
+      change,
+      placesKeptOff: wanted.filter((place) => !kept.includes(place)),
+    };
+  }
+
+  private viewError({ view = [] }: Plugin): string | null {
+    const pictured = view.findIndex((component) =>
+      PLUGIN_UNDRAWN_COMPONENTS.has(String(component.component)),
+    );
+    if (pictured >= 0) {
+      return `/view/${pictured}/component: a view shows no pictures, video or sound; a plugin with a page can`;
+    }
+    const rowButton = pluginRowButtons(view)[0];
+    return rowButton === undefined
+      ? null
+      : `/view/${rowButton.index}: this Button is inside a list template, so it repeats in every row, but its command cannot tell which row was pressed; put the Button outside the list, or make the plugin with a page, whose buttons say their row`;
+  }
+
+  private async chatFolder(runId: string): Promise<string | null> {
+    const run = await this.runs.getById(runId);
+    return run?.cwd ? existingDirectory(run.cwd) : null;
+  }
+
+  private async repositoryOf(folder: string): Promise<string> {
+    const root = (await this.roots.rootsOf([folder])).get(folder);
+    return (root === undefined ? null : existingDirectory(root)) ?? folder;
+  }
+
+  private async chatPlace(runId: string): Promise<string[]> {
+    const folder = await this.chatFolder(runId);
+    return folder === null ? [] : [folder, await this.repositoryOf(folder)];
   }
 
   private async namesakeOf(

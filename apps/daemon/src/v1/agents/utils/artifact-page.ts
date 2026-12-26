@@ -262,6 +262,19 @@ export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
  */
 export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
 
+/** How a published page measures itself: never shorter than the frame it stands in. */
+const ROOT_HEIGHT = `Math.max(
+      body ? body.scrollHeight : 0,
+      body ? body.offsetHeight : 0,
+      root.scrollHeight
+    )`;
+
+/**
+ * How a plugin's page measures itself: its content alone, so a block that once
+ * grew shrinks again.
+ */
+export const BODY_CONTENT_HEIGHT = `body ? Math.max(Math.ceil(body.getBoundingClientRect().height), body.scrollHeight) : 0`;
+
 /**
  * geniro's own script inside the page — the only code here the agent did not
  * write, and it does eight things: it applies the theme, reports the height,
@@ -332,7 +345,11 @@ export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
  * pixel height and the answers back — so this is about a stray message from
  * another frame confusing the page, not about secrecy.
  */
-export const ARTIFACT_WRAPPER_SCRIPT = `
+export function artifactWrapperScript({
+  measure = ROOT_HEIGHT,
+  pictures = true,
+}: { measure?: string; pictures?: boolean } = {}): string {
+  return `
 (function () {
   var root = document.documentElement;
   var last = -1;
@@ -433,11 +450,7 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
 
   function report() {
     var body = document.body;
-    var height = Math.max(
-      body ? body.scrollHeight : 0,
-      body ? body.offsetHeight : 0,
-      root.scrollHeight
-    );
+    var height = ${measure};
     if (height === last) return;
     last = height;
     post({ type: 'height', height: height });
@@ -475,7 +488,7 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   window.addEventListener('resize', report);
   window.addEventListener('click', function (event) {
     var node = event.target;
-    if (!node || node.tagName !== 'IMG' || event.button !== 0) return;
+    if (${pictures ? '' : 'true || '}!node || node.tagName !== 'IMG' || event.button !== 0) return;
     var src = node.currentSrc || node.getAttribute('src') || '';
     if (!picture.test(src) || node.closest(controls)) return;
     event.preventDefault();
@@ -650,6 +663,10 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   post({ type: 'ready' });
 })();
 `.trim();
+}
+
+/** The wrapper of a published page. */
+export const ARTIFACT_WRAPPER_SCRIPT = artifactWrapperScript();
 
 /**
  * The one way a link leaves the frame: the address of a link the reader clicked,
@@ -855,7 +872,7 @@ const ELEMENT_STYLE_BLOCK = `<style data-geniro="elements">@layer geniro-element
  * appended after that one in the same layer, so carrying this line there would
  * win and undo it.
  */
-const FRAME_GROUND = 'html, body { background: transparent; }';
+export const FRAME_GROUND = 'html, body { background: transparent; }';
 
 /**
  * Where geniro's own block goes, if the document gave it a place to go.
@@ -876,7 +893,7 @@ const BODY_CLOSE = /<\/body\s*>(?![\s\S]*<\/body\s*>)/i;
  * outranks all of it. The element floor ({@link ELEMENT_STYLE}) travels with
  * it; its layer, not its place in the document, is what ranks it.
  */
-function baseStyleBlock(ground: string | null): string {
+export function baseStyleBlock(ground: string | null): string {
   const css = ground === null ? BASE_STYLE : `${ground}\n${BASE_STYLE}`;
   return `${ELEMENT_STYLE_BLOCK}<style data-geniro="base">@layer geniro-base {\n${css}\n}</style>`;
 }

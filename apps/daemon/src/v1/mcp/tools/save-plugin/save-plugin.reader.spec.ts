@@ -14,6 +14,28 @@ describe('readSavePluginArgs', () => {
     expect(readSavePluginArgs(MINIMAL)).toEqual({ ok: true, query: MINIMAL });
   });
 
+  it('reads a folder with the version it was made from, and no fields', () => {
+    const args = {
+      dir: '/tmp/geniro-plugin-deploys',
+      slug: 'deploys',
+      base: 'a'.repeat(64),
+      sample: [1],
+    };
+
+    expect(readSavePluginArgs(args)).toEqual({ ok: true, query: args });
+  });
+
+  it('reads a summary and its places, and refuses a place there is none of', () => {
+    const args = {
+      ...MINIMAL,
+      summary: { value: '/n', label: 'today' },
+      places: ['strip'],
+    };
+
+    expect(readSavePluginArgs(args)).toEqual({ ok: true, query: args });
+    expect(readSavePluginArgs({ ...args, places: ['dock'] }).ok).toBe(false);
+  });
+
   it('refuses an argument the schema does not name', () => {
     const read = readSavePluginArgs({ ...MINIMAL, refresh: 5 });
 

@@ -26,6 +26,11 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import {
+  pluginBlock,
+  pluginReading,
+  pluginResult,
+} from '../__fixtures__/plugin-blocks';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import {
@@ -50,6 +55,7 @@ import type {
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
+  PluginBlockListDto,
   ProjectDto,
   RunDto as ChatRun,
   RunGroupDto,
@@ -96,6 +102,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
 import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
+import { pluginOpenFlag } from './plugin-blocks';
 import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { forgetReviewSends } from './review-sends';
@@ -297,6 +304,12 @@ const sharesApi = vi.hoisted(() => ({
   listShares: vi.fn(() => Promise.resolve({ shares: [] })),
 }));
 const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
+const pluginsApi = vi.hoisted(() => ({
+  listPluginBlocksForRun: vi.fn((): Promise<PluginBlockListDto> =>
+    Promise.resolve({ blocks: [] }),
+  ),
+  runPlugin: vi.fn(),
+}));
 /** Unset but for a case that reads what geniro does about a thread's pull requests. */
 const pullRequestsApi = vi.hoisted(() => ({
   current: undefined as
@@ -328,6 +341,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     commandCenter: commandCenterApi,
     mcpRegistry: mcpRegistryApi,
     tasks: tasksApi,
+    plugins: pluginsApi,
     pullRequests: pullRequestsApi.current,
   })),
 }));
@@ -37163,5 +37177,70 @@ describe('Chats — export', () => {
       [{ runId: 'r1' }, { signal: expect.any(AbortSignal) }],
     ]);
     expect(document.body.textContent).toContain('Exporting the thread…');
+  });
+});
+
+describe('Chats — the plugins above the composer', () => {
+  beforeEach(() => {
+    const summary = pluginReading({ value: '79%', state: 'ok' });
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({
+      blocks: [
+        pluginBlock({
+          slug: 'deploys',
+          name: 'Deploys',
+          view: [{ id: 'root', component: 'Text', text: 'Every deploy' }],
+          summary,
+          places: ['strip'],
+          placesOn: ['strip'],
+        }),
+      ],
+    });
+    pluginsApi.runPlugin.mockResolvedValue(pluginResult({}, { summary }));
+  });
+
+  afterEach(() => {
+    pluginsApi.listPluginBlocksForRun
+      .mockReset()
+      .mockResolvedValue({ blocks: [] });
+    pluginsApi.runPlugin.mockReset();
+  });
+
+  const segment = (container: HTMLElement): HTMLElement | null =>
+    container.querySelector('[data-slot="plugin-strip-segment"]');
+
+  it('shows the figure with the panel closed, and a press opens the plugin’s folded block, all from one run', async () => {
+    const container = await mount(makeClient().client);
+    writeThreadFlag('r1', pluginOpenFlag('deploys'), false);
+    await clickRun(container, 'My chat');
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+    expect(segment(container)?.textContent).toContain('79%');
+
+    await clickEl(segment(container)!);
+
+    expect(
+      container.querySelector(
+        '[data-tab="plugins"]:not([hidden]) [data-plugin-slug="deploys"]',
+      )?.textContent,
+    ).toContain('Every deploy');
+    expect(pluginsApi.runPlugin).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs nothing for a thread shown on the command center', async () => {
+    const container = await mount(makeClient().client, undefined, {
+      hosted: {
+        open: async () => run1,
+        queueScope: 'command-center-thread:r1',
+        emptyText: '',
+        composerLabel: 'Message this thread',
+        composerPlaceholder: '',
+        shelf: true,
+      },
+    });
+
+    expect(pluginsApi.listPluginBlocksForRun).toHaveBeenCalled();
+    expect(segment(container)).toBeNull();
+    expect(pluginsApi.runPlugin).not.toHaveBeenCalled();
   });
 });

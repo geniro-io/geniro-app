@@ -175,6 +175,7 @@ export class SuggestedRepliesService implements OnModuleInit {
       costUsd:
         costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0),
       resting: await this.isResting(),
+      unusedBeforeRest: UNUSED_BEFORE_REST,
     };
   }
 

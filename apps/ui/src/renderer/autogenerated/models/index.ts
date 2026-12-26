@@ -27066,6 +27066,12 @@ export interface SuggestedReplyFiguresDto {
      * @memberof SuggestedReplyFiguresDto
      */
     resting: boolean;
+    /**
+     * how many unused in a row make fewer be asked for
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    unusedBeforeRest: number;
 }
 /**
  * 

@@ -413,6 +413,7 @@ describe('suggested replies (in-memory sqlite)', () => {
       sentAsIs: 1,
       costUsd: 0.0012,
       resting: false,
+      unusedBeforeRest: UNUSED_BEFORE_REST,
     });
     expect(await orm.em.fork().find(SuggestedReplyDay, {})).toEqual([
       expect.objectContaining({

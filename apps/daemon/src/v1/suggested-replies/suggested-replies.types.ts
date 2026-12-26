@@ -167,5 +167,9 @@ export const SuggestedReplyFiguresSchema = z.object({
     .describe(
       'true while fewer are asked for, the last ones having gone unused',
     ),
+  unusedBeforeRest: z
+    .number()
+    .int()
+    .describe('how many unused in a row make fewer be asked for'),
 });
 export type SuggestedReplyFigures = z.infer<typeof SuggestedReplyFiguresSchema>;

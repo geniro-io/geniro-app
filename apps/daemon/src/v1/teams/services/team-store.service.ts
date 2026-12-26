@@ -436,7 +436,12 @@ export class TeamStoreService {
       );
     }
     if (held.document.kind === 'inline') {
-      return { team: held.document.team, uses: {}, sources: [held.source] };
+      return {
+        team: held.document.team,
+        uses: {},
+        under: held.document.team.members,
+        sources: [held.source],
+      };
     }
     const { definition } = held.document;
     return {
@@ -486,6 +491,13 @@ export class TeamStoreService {
               )
             : {},
         changes: null,
+        under: {
+          name: null,
+          lead: null,
+          members: own.under,
+          instructionBlocks: [],
+          extraInstructions: {},
+        },
         orphans: [],
         asleep: asleepIn(files, document, this.agentReader(files)),
       };
@@ -518,6 +530,13 @@ export class TeamStoreService {
       uses: resolved.uses,
       memberChanges: {},
       changes: definition.changes,
+      under: {
+        name: base.team.name,
+        lead: triggerMemberId(base.team),
+        members: resolved.under,
+        instructionBlocks: base.team.instructionBlocks,
+        extraInstructions: extrasOf(files.teams.get(definition.basedOn)),
+      },
       orphans: resolved.orphans,
       asleep: Object.entries(definition.changes.members ?? {}).flatMap(
         ([id, change]) => {
@@ -1507,6 +1526,19 @@ function asleepIn(
     : document.definition.members
         .filter((ref) => settingsAsleep(ref.changes, agentOf(ref.uses).agent))
         .map((ref) => ref.id);
+}
+
+function extrasOf(
+  held: { document: TeamDocument } | undefined,
+): Record<string, string> {
+  return held?.document.kind === 'own'
+    ? Object.fromEntries(
+        held.document.definition.members.flatMap((ref) => {
+          const text = ref.changes?.extraInstructions?.trim();
+          return text ? [[ref.id, text]] : [];
+        }),
+      )
+    : {};
 }
 
 function hashOf(sources: readonly string[]): string {

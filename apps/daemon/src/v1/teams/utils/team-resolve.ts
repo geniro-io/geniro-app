@@ -20,6 +20,8 @@ export interface ResolvedTeam {
   team: Team;
   /** Saved agent behind each member, by member id. */
   uses: Record<string, string>;
+  /** Each member without what this team changes about it. */
+  under: TeamMember[];
 }
 
 export function resolveOwnTeam(
@@ -33,15 +35,18 @@ export function resolveOwnTeam(
     members,
     ...rest
   } = definition;
+  const under = members.map(
+    (ref): TeamMember => ({ id: ref.id, ...agentOf(ref.uses) }),
+  );
   return {
+    under,
     team: {
       ...rest,
-      members: members.map((ref) => {
-        const member: TeamMember = { id: ref.id, ...agentOf(ref.uses) };
-        return ref.changes === undefined
-          ? member
-          : changedMember(member, ref.changes);
-      }),
+      members: members.map(({ changes }, index) =>
+        changes === undefined
+          ? under[index]!
+          : changedMember(under[index]!, changes),
+      ),
       triggers: [{ kind: 'first-message', member: lead }],
     },
     uses: Object.fromEntries(members.map((ref) => [ref.id, ref.uses])),
@@ -195,6 +200,12 @@ export function resolveBasedTeam(
   return {
     team: TeamSchema.parse({ ...team, name: child.name }),
     uses: roster.uses,
+    under: [
+      ...base.team.members,
+      ...roster.members.filter(
+        (member) => !base.team.members.some((entry) => entry.id === member.id),
+      ),
+    ],
     orphans,
   };
 }

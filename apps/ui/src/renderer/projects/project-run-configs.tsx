@@ -45,6 +45,7 @@ export function ProjectRunConfigs({
       showProject={false}
       emptyNote=""
       agentsApi={agentsApi}
+      agents={sources.agents}
       teams={sources.teams}
       projects={projects}
       cliDetections={sources.cliDetections}

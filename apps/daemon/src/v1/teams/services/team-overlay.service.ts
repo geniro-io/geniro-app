@@ -41,7 +41,7 @@ import {
   overlayDiffText,
 } from '../utils/team-overlay';
 import { placeEdit } from '../utils/team-placing';
-import { blockScopeOf } from '../utils/team-resolve';
+import { blockScopeOf, ledTeam } from '../utils/team-resolve';
 import { slugifyTeamName } from '../utils/team-slug';
 import { asOwnChanges } from '../utils/team-split';
 import { underHome } from '../utils/under-home';
@@ -729,7 +729,7 @@ export class TeamOverlayService
       return {
         slug: entry.basedOn,
         base: this.store.wireOf(files, entry.basedOn).team,
-        team: wire.team,
+        team: ledTeam(wire.team),
         overlay: {
           projectId: entry.projectId ?? '',
           hash: file.hash,

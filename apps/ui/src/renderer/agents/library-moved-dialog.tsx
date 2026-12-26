@@ -64,7 +64,9 @@ export function LibraryMovedDialog({
     <Dialog open onClose={close} title="Agents now live on their own">
       <div className="flex min-w-0 flex-col gap-[14px] text-[13px] leading-[1.5]">
         {report.based.length === 0 ? null : (
-          <p className="m-0">Each project has its own team, based on {baseName}.</p>
+          <p className="m-0">
+            Each project has its own team, based on {baseName}.
+          </p>
         )}
         <ul className="m-0 flex min-w-0 list-none flex-col gap-[4px] p-0 text-muted-foreground">
           {report.agents.length === 0 ? null : (
@@ -103,7 +105,9 @@ export function LibraryMovedDialog({
             <p className="m-0 font-medium">Not carried over</p>
             <ul className="m-0 flex min-w-0 list-none flex-col gap-[4px] p-0 text-muted-foreground">
               {report.notApplied.map((entry) => (
-                <li key={`${entry.what}${entry.reason}`} className="break-words">
+                <li
+                  key={`${entry.what}${entry.reason}`}
+                  className="break-words">
                   {entry.what}: {entry.reason}
                 </li>
               ))}

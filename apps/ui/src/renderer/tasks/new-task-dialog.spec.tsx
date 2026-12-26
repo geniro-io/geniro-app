@@ -41,16 +41,11 @@ afterEach(() => {
 
 const openRoot = mountRoots();
 
-/** A board pointed at claude, in a folder, with nothing else pinned. */
+/** A board whose project names nobody, in a folder, with nothing else pinned. */
 const context = (over: Partial<TaskFieldsContext> = {}): TaskFieldsContext => ({
   project: {
-    target: 'claude',
-    runConfig: {
-      model: null,
-      effort: null,
-      modelParameters: {},
-      approval: null,
-    },
+    projectId: 'p1',
+    target: null,
     folder: '/repo',
     createWorktree: true,
   },
@@ -96,6 +91,20 @@ const typeTitle = (text: string): void => {
   act(() => {
     setter?.call(title, text);
     title.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
+
+/** Points the open card at claude, which is what brings the model chip in. */
+const pickClaude = (): void => {
+  openChip('Who works on this task');
+  act(() => {
+    [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[data-slot="composer-panel-row"]',
+      ),
+    ]
+      .find((row) => row.textContent?.trim() === 'claude')!
+      .click();
   });
 };
 
@@ -273,6 +282,7 @@ describe('the properties a draft carries', () => {
     });
 
     openChip('Runs as');
+    pickClaude();
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -330,6 +340,7 @@ describe('the properties a draft carries', () => {
     });
 
     openChip('Runs as');
+    pickClaude();
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();

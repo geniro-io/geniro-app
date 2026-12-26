@@ -41,6 +41,27 @@ function menuOption(
       }
     }
   }
+  return pickerOption(labels);
+}
+
+/** The same for a row of a searchable picker, which is no menu of options. */
+function pickerOption(
+  labels: readonly string[],
+): { option: HTMLElement; panel: HTMLElement } | null {
+  for (const panel of document.querySelectorAll<HTMLElement>(
+    '[data-slot="composer-panel"]',
+  )) {
+    for (const option of panel.querySelectorAll<HTMLElement>(
+      '[data-slot="composer-panel-row"]',
+    )) {
+      const label = option
+        .querySelector('[data-slot="row-text"]')
+        ?.textContent?.trim();
+      if (label !== undefined && labels.includes(label) && visible(option)) {
+        return { option, panel };
+      }
+    }
+  }
   return null;
 }
 
@@ -119,19 +140,6 @@ export interface CoachContext {
   teamName: string | null;
 }
 
-function runDefaultsTarget(where: string): CoachTarget | null {
-  const trigger = tourTarget('project-run-config');
-  return (
-    tourStep('project-model', 'Pick a model, for example Sonnet.') ??
-    (trigger !== null && trigger.dataset.runSet !== 'true'
-      ? {
-          element: trigger,
-          text: `Open ${where} and pick an agent and a model.`,
-        }
-      : null)
-  );
-}
-
 function navTarget(view: 'projects' | 'chats'): CoachTarget | null {
   if (view === 'projects') {
     return tourStep('nav-projects', 'Open Projects.');
@@ -142,15 +150,10 @@ function navTarget(view: 'projects' | 'chats'): CoachTarget | null {
 function projectTarget(context: CoachContext): CoachTarget | null {
   const create = tourTarget('project-create');
   if (create !== null) {
-    return (
-      runDefaultsTarget('Default agent or team') ?? {
-        element: create,
-        text: 'Press Create project.',
-      }
-    );
+    return { element: create, text: 'Press Create project.' };
   }
   if (context.projectName !== null) {
-    return runDefaultsTarget('Runs with') ?? navTarget('projects');
+    return navTarget('projects');
   }
   return (
     tourStep(
@@ -214,55 +217,21 @@ function teamTarget(
   if (picked !== null) {
     return picked;
   }
-  const chooser = firstVisible('[aria-label="Agent or team for this project"]');
-  if (chooser !== null) {
-    return {
-      element: chooser,
-      text: 'Open Agent or team and pick a team. Its members then run this project.',
-    };
-  }
-  const runsWith = firstVisible(`[data-slot="project-page"] ${RUN_CONFIG}`);
-  return runsWith !== null
-    ? { element: runsWith, text: 'Open Runs with.' }
+  const chooser = firstVisible(`[data-slot="project-page"] ${RUN_CONFIG}`);
+  return chooser !== null
+    ? {
+        element: chooser,
+        text: 'Open Works here by default and pick a team.',
+      }
     : intoProject(context.projectName);
 }
 
 function ruleTarget(context: CoachContext): CoachTarget | null {
-  const extra = document.getElementById('member-project-instructions');
-  if (extra !== null && visible(extra)) {
-    return {
-      element: extra,
-      text: 'Write a rule, for example: also run the end-to-end tests. It saves by itself.',
-    };
-  }
-  if (context.runsAsTeam) {
-    const onlyHere = firstVisible(
-      '[data-slot="side-sheet"] [data-view="extra"]',
-    );
-    if (onlyHere !== null) {
-      return {
-        element: onlyHere,
-        text: `Open Only in ${context.projectName ?? 'this project'} to give this member a rule for it.`,
-      };
-    }
-    const team = firstVisible('[data-slot="project-team"]');
-    const member =
-      team?.querySelector<HTMLElement>('[aria-label="Open Reviewer"]') ??
-      team?.querySelector<HTMLElement>('[aria-label^="Open "]') ??
-      null;
-    if (member !== null && visible(member)) {
-      return {
-        element: member,
-        text: 'Open a member to give it a rule only for this project.',
-      };
-    }
-    return intoProject(context.projectName);
-  }
   const add = firstVisible('[data-tour="project-add-instruction"]');
   if (add !== null) {
     return {
       element: add,
-      text: 'Press Add instruction, pick Every run, then write a rule, for example: run the end-to-end tests.',
+      text: 'Press Add instruction, then write a rule, for example: run the end-to-end tests.',
     };
   }
   const instructions = firstVisible(

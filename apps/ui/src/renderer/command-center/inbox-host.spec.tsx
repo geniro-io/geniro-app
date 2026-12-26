@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useMemo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { memoryEntry } from '../__fixtures__/memories';
 import { questionRequest } from '../__fixtures__/open-requests';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -31,6 +32,7 @@ interface Fakes {
   requests: unknown;
   notices: unknown;
   asked: unknown;
+  waiting: unknown;
   remote: boolean;
 }
 
@@ -40,6 +42,7 @@ const { fakes, stable } = vi.hoisted(() => ({
     requests: null,
     notices: null,
     asked: null,
+    waiting: null,
     remote: false,
   } as Fakes,
   stable: {
@@ -69,14 +72,24 @@ vi.mock('./use-open-requests', async (importOriginal) => ({
 }));
 vi.mock('../chats/use-waiting-items', async (importOriginal) => ({
   ...(await importOriginal<typeof waitingItemsModule>()),
-  useWaitingItems: () => null,
+  useWaitingItems: () => fakes.waiting,
 }));
 vi.mock('../chats/use-manager-notices', () => ({
   useManagerNotices: () => fakes.notices,
 }));
 // The store reads the manager's notices, so it says what they say.
 vi.mock('../chats/use-settings-notices', () => ({
-  useSettingsNotices: ({ manager }: { manager: unknown }) => manager,
+  useSettingsNotices: ({
+    manager,
+    onOpenMemoryConflicts,
+  }: {
+    manager: object;
+    onOpenMemoryConflicts: () => void;
+  }) =>
+    useMemo(
+      () => ({ ...manager, onOpenMemoryConflicts }),
+      [manager, onOpenMemoryConflicts],
+    ),
 }));
 vi.mock('../remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<typeof remoteSessionModule>()),
@@ -238,6 +251,9 @@ let store: InboxStore;
 const setDockBadge = vi.fn(() => Promise.resolve());
 const onOpenThread = vi.fn();
 const onOpenManager = vi.fn();
+const onOpenMemoryConflicts = vi.fn();
+const onOpenMemory = vi.fn();
+const onOpenKnowledge = vi.fn();
 const onManagerMessageTaken = vi.fn();
 
 const CLIENT = {
@@ -252,11 +268,15 @@ beforeEach(() => {
   setDockBadge.mockClear();
   onOpenThread.mockClear();
   onOpenManager.mockClear();
+  onOpenMemoryConflicts.mockClear();
+  onOpenMemory.mockClear();
+  onOpenKnowledge.mockClear();
   onManagerMessageTaken.mockClear();
   fakes.board = boardOf([]);
   fakes.requests = requestsOf();
   fakes.notices = noticesOf();
   fakes.asked = null;
+  fakes.waiting = null;
   fakes.remote = false;
   store = createInboxStore();
   container = document.createElement('div');
@@ -272,16 +292,18 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** Reports the chat list read, with `unread` of the board's threads unopened. */
+/** Reports the chat list read, with `unread` of the board's threads unopened and `unmarked` with no mark. */
 function listRead(
   unread: string[],
   systemAsking: NonNullable<
     ReturnType<InboxStore['list']['get']>
   >['systemAsking'] = [],
+  unmarked: string[] = [],
 ): void {
   const cards = (fakes.board as { cards: CommandCenterCard[] }).cards;
   store.list.set({
     unseen: new Set(unread),
+    unmarked: new Set(unmarked),
     known: new Set(cards.map((card) => card.run.id)),
     systemAsking,
   });
@@ -321,9 +343,9 @@ function element({
         onManagerMessageTaken={onManagerMessageTaken}
         onOpenThread={onOpenThread}
         onOpenManager={onOpenManager}
-        onOpenMemoryConflicts={() => undefined}
-        onOpenMemory={() => undefined}
-        onOpenKnowledge={() => undefined}
+        onOpenMemoryConflicts={onOpenMemoryConflicts}
+        onOpenMemory={onOpenMemory}
+        onOpenKnowledge={onOpenKnowledge}
         onBoardWaits={() => undefined}
         onAwaitingReply={() => undefined}
       />
@@ -606,6 +628,78 @@ describe('InboxHost — what the cards’ presses reach', () => {
     expect(onOpenThread).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['review:memory:m1', 'Open in Settings → Memory', onOpenMemory, 'm-handle'],
+    [
+      'review:knowledge:k1',
+      'Open in Knowledge',
+      onOpenKnowledge,
+      { documentId: 'doc-1' },
+    ],
+    ['notice:n1', 'Review conflicts', onOpenMemoryConflicts, undefined],
+  ])(
+    'leaves the Inbox for the page %s opens',
+    async (key, label, opened, target) => {
+      const nothing = new Map();
+      fakes.waiting = {
+        apis: {},
+        memories: new Map([
+          [
+            'm1',
+            memoryEntry({ id: 'm1', handle: 'm-handle', status: 'pending' }),
+          ],
+        ]),
+        lessons: nothing,
+        knowledge: new Map([
+          [
+            'k1',
+            {
+              id: 'k1',
+              documentId: 'doc-1',
+              title: 'Release checklist',
+              createdAt: '2026-11-27T09:00:00.000Z',
+              source: { actor: 'agent', agentKind: 'claude' },
+            },
+          ],
+        ]),
+        projects: [],
+        teams: [],
+        readFailed: false,
+      };
+      fakes.notices = noticesOf({
+        notices: new Map([
+          [
+            'n1',
+            {
+              id: 'n1',
+              kind: 'memory-conflicts',
+              key: 'memory-conflicts',
+              items: ['pair-1'],
+              openedAt: '2026-11-27T09:00:00.000Z',
+              resolvedAt: null,
+              dismissedAt: null,
+            },
+          ],
+        ]),
+        login: { starting: null, login: null },
+        conflictIds: null,
+      });
+      listRead([]);
+      await draw();
+      await openInbox(key);
+      await pastTheGuard();
+
+      const link = [
+        ...gallery()!.querySelectorAll<HTMLButtonElement>('button'),
+      ].find((button) => button.textContent?.trim() === label);
+      await press(link!);
+
+      expect(opened).toHaveBeenCalledTimes(1);
+      expect(opened.mock.lastCall?.[0]).toEqual(target);
+      expect(gallery()).toBeNull();
+    },
+  );
+
   it('marks the option pressed in the list on that question, never over an answer already begun, and sends nothing', async () => {
     const answer = vi.fn();
     fakes.board = boardOf([]);
@@ -684,6 +778,35 @@ describe('InboxHost — what it reads', () => {
       expect(setDockBadge).toHaveBeenLastCalledWith(0);
     },
   );
+
+  it('keeps an old finish nobody marked in the Inbox, out of the number, until the thread is read', async () => {
+    const marks = { attentionAt: null, seenAt: null, lastReadRootSeq: null };
+    fakes.board = boardOf([
+      finishedCard('old', marks),
+      finishedCard('off-list', marks),
+      finishedCard('off-list-read', { ...marks, lastReadRootSeq: 7 }),
+      finishedCard('run-b'),
+    ]);
+    const report = (unmarked: string[]): void =>
+      store.list.set({
+        unseen: new Set(['run-b']),
+        unmarked: new Set(unmarked),
+        known: new Set(['old', 'run-b']),
+        systemAsking: [],
+      });
+    report(['old']);
+    await draw();
+
+    const { counts, stack, needs } = store.view.get();
+    expect([counts.needsYou, counts.later]).toEqual([1, 2]);
+    expect(stack?.key).toBe('finished:run-b');
+    expect([...needs.keys()]).toEqual(['run-b']);
+    expect(setDockBadge).toHaveBeenLastCalledWith(1);
+
+    act(() => report([]));
+    await settle();
+    expect(store.view.get().counts).toMatchObject({ needsYou: 1, later: 1 });
+  });
 
   it('leaves the Dock to the desktop window: a paired phone sends nothing', async () => {
     fakes.remote = true;

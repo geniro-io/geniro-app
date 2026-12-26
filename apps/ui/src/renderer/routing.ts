@@ -14,6 +14,7 @@ import {
  */
 export type Route =
   | { view: 'chats'; runId: string | null }
+  | { view: 'agents'; agentId: string | null }
   | { view: 'teams'; slug: string | null }
   | { view: 'tasks'; projectId: string | null }
   | { view: 'scheduled'; scheduleId: string | null }
@@ -64,6 +65,8 @@ export function parseRoute(hash: string): Route | null {
     switch (rawView) {
       case 'chats':
         return { view: 'chats', runId: id };
+      case 'agents':
+        return { view: 'agents', agentId: id };
       case 'teams':
       case LEGACY_TEAMS_VIEW:
         return { view: 'teams', slug: id };
@@ -93,6 +96,8 @@ export function parseRoute(hash: string): Route | null {
   switch (rawView) {
     case 'chats':
       return { view: 'chats', runId: null };
+    case 'agents':
+      return { view: 'agents', agentId: null };
     case 'teams':
     case LEGACY_TEAMS_VIEW:
       return { view: 'teams', slug: null };
@@ -160,6 +165,8 @@ function idOf(route: Route): string | null {
   switch (route.view) {
     case 'chats':
       return route.runId;
+    case 'agents':
+      return route.agentId;
     case 'teams':
       return route.slug;
     case 'tasks':

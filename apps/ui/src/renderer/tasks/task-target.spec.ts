@@ -38,6 +38,7 @@ describe('targetPatch', () => {
     expect(targetPatch('claude')).toEqual({
       agentKind: 'claude',
       teamSlug: null,
+      agentId: null,
     });
   });
 
@@ -45,11 +46,23 @@ describe('targetPatch', () => {
     expect(targetPatch('team:dev-team')).toEqual({
       agentKind: null,
       teamSlug: 'dev-team',
+      agentId: null,
     });
   });
 
+  it('CLEARS both when a saved agent is chosen, and reads it back', () => {
+    const patch = targetPatch('agent:ada');
+
+    expect(patch).toEqual({ agentKind: null, teamSlug: null, agentId: 'ada' });
+    expect(targetOf(patch)).toBe('agent:ada');
+  });
+
   it('clears both for the reset, which is what hands a card back to its project', () => {
-    expect(targetPatch(null)).toEqual({ agentKind: null, teamSlug: null });
+    expect(targetPatch(null)).toEqual({
+      agentKind: null,
+      teamSlug: null,
+      agentId: null,
+    });
   });
 
   it('round-trips a slug carrying a colon of its own', () => {

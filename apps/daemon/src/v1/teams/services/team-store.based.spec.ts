@@ -169,7 +169,7 @@ describe('a team based on another', () => {
         { id: 'researcher', uses: iris.id },
       ],
     });
-    const { team } = await store.get('dev-web');
+    const { team, changes } = await store.get('dev-web');
     expect(team.members.map((entry) => entry.id)).toEqual([
       'ada',
       'linus',
@@ -177,14 +177,54 @@ describe('a team based on another', () => {
       'researcher',
     ]);
     expect(team.members[3]?.model).toBe('haiku');
+    expect(changes).toMatchObject({
+      add: [],
+      members: { researcher: { settings: { model: 'haiku' } } },
+    });
   });
 
-  it('refuses to run with nobody to take the first message, and takes its own lead', async () => {
+  it('is saved only with somebody to take the first message, and takes its own lead', async () => {
     await change({ lead: 'grace', without: ['ada'] });
     expect((await store.get('dev-web')).team.triggers[0]?.member).toBe('grace');
     await expect(change({ without: ['ada'] })).rejects.toMatchObject({
       errorCode: 'TEAM_LEAD_MISSING',
     });
+  });
+
+  it('still opens once its base makes an agent it left out the lead, so its page can pick another', async () => {
+    await change({ without: ['grace'] });
+    const base = await store.get('dev-team');
+    await store.save('dev-team', {
+      ...base.team,
+      triggers: [{ kind: 'first-message', member: 'grace' }],
+    });
+    const left = await store.get('dev-web');
+    expect(left.team.triggers).toEqual([]);
+    expect(await store.listUnreadable()).toEqual([]);
+    await store.saveChanges(
+      'dev-web',
+      { ...left.changes, lead: 'linus' },
+      left.hash,
+    );
+    expect((await store.get('dev-web')).team.triggers[0]?.member).toBe('linus');
+  });
+
+  it('goes back to the CLI’s own account and effort over a base that sets them', async () => {
+    await change({
+      members: { linus: { settings: { effort: null, configDir: null } } },
+    });
+    const base = await store.get('dev-team');
+    await store.save('dev-team', {
+      ...base.team,
+      members: base.team.members.map((entry) => ({
+        ...entry,
+        configDir: '/work',
+      })),
+    });
+    const { team } = await store.get('dev-web');
+    expect(team.members[0]?.configDir).toBe('/work');
+    expect(team.members[1]).not.toHaveProperty('configDir');
+    expect(team.members[1]).not.toHaveProperty('effort');
   });
 
   it('refuses a base that is itself based, a shared team on a project’s, and deleting a base', async () => {

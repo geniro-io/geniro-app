@@ -5331,7 +5331,9 @@ describe('the Mac’s file dialogs on a paired phone', () => {
     window.geniro = createPreloadStub({ pickTeamImport });
     await openLibrary();
 
-    const button = await openImportRow();
+    const button = [...document.body.querySelectorAll('button')].find(
+      (entry) => entry.textContent === 'Import…',
+    )!;
     await act(async () => {
       button.click();
     });

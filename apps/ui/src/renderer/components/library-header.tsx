@@ -1,7 +1,10 @@
 import { Plus } from 'lucide-react';
 import type React from 'react';
 
+import { macDialogRow } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { PageHeader, PEOPLE_PAGE_COLUMN } from './page-header';
+import { RowActionsMenu } from './row-actions-menu';
 import { Button } from './ui/button';
 import { SegmentedControl } from './ui/segmented-control';
 import { PHONE_TOUCH_TILE_CLASS } from './ui/touch-reach';
@@ -57,7 +60,10 @@ export function LibraryHeader({
       />
       {narrow ? (
         <div
-          className={cn(PEOPLE_PAGE_COLUMN, 'flex flex-col gap-[8px] pt-[10px]')}>
+          className={cn(
+            PEOPLE_PAGE_COLUMN,
+            'flex flex-col gap-[8px] pt-[10px]',
+          )}>
           {tabs}
           {search}
         </div>
@@ -88,6 +94,38 @@ export function LibraryNewButton({
       onClick={onPress}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />
       <span className={compact ? 'max-sm:sr-only' : undefined}>{label}</span>
+    </Button>
+  );
+}
+
+/**
+ * Import of a file: a button on a Mac's wide window, a ⋯ row elsewhere, greyed
+ * on a paired device since the file dialog is the Mac's.
+ */
+export function LibraryImportAction({
+  menuLabel,
+  onImport,
+}: {
+  menuLabel: string;
+  onImport: () => void;
+}): React.JSX.Element {
+  const narrow = useNarrowViewport();
+  if (narrow || isRemoteRuntime()) {
+    return (
+      <RowActionsMenu
+        label={menuLabel}
+        items={[{ value: 'import', label: 'Import…', ...macDialogRow() }]}
+        onSelect={onImport}
+      />
+    );
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="rounded-control text-muted-foreground"
+      onClick={onImport}>
+      Import…
     </Button>
   );
 }

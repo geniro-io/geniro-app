@@ -31,6 +31,8 @@ export interface PanelItem {
   key: string;
   label: string;
   icon?: React.ReactNode;
+  /** A face or stack of faces, drawn at its own size where an icon's box would cut it. */
+  face?: React.ReactNode;
   /** A second line under the label, muted. */
   subLabel?: string;
   /** The right-hand value: a word, or a node such as a coloured dot and a name. */
@@ -242,6 +244,9 @@ function PanelRowView({
           onPicked();
         }}>
         <Row gap={2} className="w-full">
+          {item.face === undefined ? null : (
+            <span className="flex shrink-0 items-center">{item.face}</span>
+          )}
           {item.icon === undefined ? null : (
             <span className="flex size-[14px] shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-[14px]">
               {item.icon}

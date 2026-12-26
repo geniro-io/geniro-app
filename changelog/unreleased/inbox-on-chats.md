@@ -22,7 +22,7 @@
 
 ### Improved
 
-- **One number:** the stack, Chats, Waiting, the title bar, the phone's thread header and the Dock show the same count of things that need you; a finished thread leaves it once you open it
+- **One number:** the stack, Chats, Waiting, the title bar, the phone's thread header and the Dock show the same count of things that need you; a finished thread leaves it once you open it, and old ones Geniro has no read mark for wait as cards outside the count
 - **Chat list:** a waiting thread's row says what it asks — Answer, Approve, Decide, Check, Merge or Retry — and the words of the request
 - **Chat list:** threads that answered and ask nothing stand apart under New replies, and the filter has a Project section
 - A request to merge closes by itself once every pull request of the thread is merged

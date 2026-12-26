@@ -45,10 +45,12 @@ import {
 // Value imports: the generated enum OBJECTS are what validate a stored mode
 // string before it reaches a run, and what name the mirror kinds.
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
+import { useSavedAgents } from '../agents/use-saved-agents';
 import type {
   AgentApprovalCapability,
   AgentSkillDto as AgentSkill,
   AgentWithheldCommand,
+  ApprovalMode,
   ArchiveChatLessonsEnum,
   CallStartReading,
   ChatApprovalMode,
@@ -151,10 +153,6 @@ import {
   useShareSignInNotifications,
 } from '../notifications/use-run-notifications';
 import {
-  type ProjectTargetSeed,
-  projectTargetSeed,
-} from '../projects/project-composer-target';
-import {
   type ProjectTargetRef,
   useProjectRefs,
 } from '../projects/use-projects';
@@ -174,6 +172,7 @@ import {
   type StripMessage,
   stripMessageOf,
 } from '../strip-failure';
+import { targetOf } from '../tasks/task-target';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import { useTeamLibrary } from '../teams/use-team-library';
@@ -239,6 +238,7 @@ import {
   isQuestionRow,
   questionsOfRelay,
 } from './approval-card';
+import { PLAN_WITHHELD } from './approval-mode-select';
 import { ArchivedBar } from './archived-bar';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
@@ -329,6 +329,8 @@ import { createComposerText, useComposerTextFact } from './composer-text';
 import {
   isChatApprovalMode,
   NEW_CHAT_APPROVAL,
+  PROJECT_TARGET,
+  savedAgentIdOf,
   targetAgentKind,
   teamSlugOf,
 } from './composer-values';
@@ -609,6 +611,7 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
+import { rememberedTarget, targetInProject } from './target-options';
 import type { AgentTaskGroup } from './task-list';
 import {
   type AgentTaskRow,
@@ -697,6 +700,7 @@ import {
   withDurableChatTurn,
   withDurableOpenTurns,
 } from './turn-duration';
+import { isUnmarked } from './unread';
 import {
   type GoneFromPlace,
   goneRecipientWords,
@@ -1908,7 +1912,20 @@ export function Chats({
   // which key its model is remembered under is a rule, and an invariant held by
   // two copies is one edit from being false.
   const teamSlug = teamSlugOf(target);
-  const agentKind = targetAgentKind(target);
+  const savedAgentId = savedAgentIdOf(target);
+  const savedAgents = useSavedAgents(apis.agentLibrary, { enabled: active });
+  const savedAgent =
+    savedAgents.agents.find((entry) => entry.id === savedAgentId) ?? null;
+  const agentKind =
+    savedAgent === null ? targetAgentKind(target) : savedAgent.agent.agent;
+  /** Model and approvals picked for one new chat with a saved agent; the agent keeps its own. */
+  const [agentPicks, setAgentPicks] = useState<{
+    id: string;
+    model: string | null;
+    approval: ChatApprovalMode | null;
+  } | null>(null);
+  const ownPicks =
+    agentPicks !== null && agentPicks.id === savedAgentId ? agentPicks : null;
   // Approval mode for the NEXT new chat, narrowed to what its CLI honours.
   const [approvalMode, setApprovalMode] =
     useState<ChatApprovalMode>(NEW_CHAT_APPROVAL);
@@ -3106,6 +3123,9 @@ export function Chats({
     teamsLoaded &&
     teamSlug !== null &&
     !teams.some((library) => library.slug === teamSlug);
+  const targetAgentGone =
+    savedAgents.loaded && savedAgentId !== null && savedAgent === null;
+  const targetGone = targetTeamGone || targetAgentGone;
   /** The projects and teams listed since this screen opened, so one deleted under a message is still named. */
   const listedNames = useRef(new Map<string, string>());
   useLayoutEffect(() => {
@@ -3115,16 +3135,60 @@ export function Chats({
     for (const { slug, name } of teams) {
       listedNames.current.set(`team:${slug}`, name);
     }
-  }, [projects, teams]);
+    for (const { id, agent } of savedAgents.agents) {
+      listedNames.current.set(`agent:${id}`, agent.name);
+    }
+  }, [projects, teams, savedAgents.agents]);
 
   const pickedHere = useRef(new Set<'target' | 'approval' | 'autoCompact'>());
 
+  /** The target a chat outside every project starts from: the last one picked. */
+  const remembered = useRef<string | null>(null);
+  /** Whether the new chat still takes its project's own worker once that is known. */
+  const defaultDue = useRef(true);
+  /** Whether the target came from a project, so leaving it restores the last pick. */
+  const defaulted = useRef(false);
   /** Composer target change — remembered as the default for next time. */
-  const changeTarget = useLatestCallback((value: string): void => {
-    pickedHere.current.add('target');
-    setTarget(value);
-    void window.geniro.updateSettings({ lastChatTarget: value });
-  }, []);
+  const changeTarget = useLatestCallback(
+    (value: string): void => {
+      pickedHere.current.add('target');
+      defaultDue.current = false;
+      setTarget(value);
+      const kept = rememberedTarget(value, {
+        agents: savedAgents.agents,
+        teams,
+      });
+      if (kept !== null) {
+        remembered.current = kept;
+        void window.geniro.updateSettings({ lastChatTarget: kept });
+      }
+    },
+    [savedAgents.agents, teams],
+  );
+  const projectWorker = (projectId: string | null): string | null => {
+    const project = projects.find((entry) => entry.id === projectId);
+    const own = project === undefined ? null : targetOf(project);
+    return targetInProject(
+      own,
+      projectId,
+      { agents: savedAgents.agents, teams },
+      own,
+    );
+  };
+  /** A project's own worker, or the last pick again after leaving one that had it. */
+  const applyProjectDefault = useLatestCallback(
+    (projectId: string | null): void => {
+      const worker = projectWorker(projectId);
+      if (worker !== null) {
+        setTarget(worker);
+        setAgentPicks(null);
+      } else if (defaulted.current) {
+        setTarget(remembered.current ?? CLI_KINDS[0]!);
+      }
+      defaulted.current = worker !== null;
+    },
+    [projects, savedAgents.agents, teams],
+  );
 
   /**
    * New-run approval mode — remembered like the target above, so the composer
@@ -4652,8 +4716,11 @@ export function Chats({
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
       setRunConfigsLoaded(true);
-      if (s.lastChatTarget && !pickedHere.current.has('target')) {
-        setTarget(s.lastChatTarget);
+      if (s.lastChatTarget) {
+        remembered.current = s.lastChatTarget;
+        if (!pickedHere.current.has('target')) {
+          setTarget(s.lastChatTarget);
+        }
       }
       // settings.json is a file the user can edit, and the mode vocabulary
       // lives in the daemon — so the stored string is checked against the
@@ -5831,13 +5898,13 @@ export function Chats({
    * default agent and the folder's own project; one that holds a message keeps
    * both, and its Send waits until the user picks who and what it is for.
    */
-  const recipientGone = targetTeamGone || chosenProjectGone;
+  const recipientGone = targetGone || chosenProjectGone;
   const settleGoneRecipient = useLatestCallback((): void => {
     const empty =
       composerOwnerRef.current === NEW_CHAT_DRAFT
         ? composerText.get() === '' && attachmentsRef.current.length === 0
         : !draftsRef.current.has(NEW_CHAT_DRAFT);
-    if (targetTeamGone && empty) {
+    if (targetGone && empty) {
       setTarget(CLI_KINDS[0]!);
     }
     if (chosenProjectGone) {
@@ -5854,6 +5921,9 @@ export function Chats({
   /** A folder picked by hand: also the answer to where a deleted project's message goes. */
   const pickChatFolder = useLatestCallback((chosen: string): void => {
     leaveSending();
+    if (chosenProjectGone || composerProject.source === 'folder') {
+      defaultDue.current = true;
+    }
     if (chosenProjectGone) {
       setComposerProject(FOLDER_PROJECT);
     }
@@ -5861,6 +5931,12 @@ export function Chats({
   }, []);
 
   const folderProjectFor = composerProject.source === 'folder' ? folder : null;
+  /** The folder last resolved to a project, so a default waits for this folder's. */
+  const resolvedFolder = useRef<{
+    folder: string;
+    projectId: string | null;
+  } | null>(null);
+  const [defaultAsk, setDefaultAsk] = useState(0);
   useEffect(() => {
     if (folderProjectFor === null) {
       return;
@@ -5868,6 +5944,7 @@ export function Chats({
     let live = true;
     const settle = (projectId: string | null): void => {
       if (live) {
+        resolvedFolder.current = { folder: folderProjectFor, projectId };
         setComposerProject((current) =>
           current.source === 'folder'
             ? { projectId, source: 'folder' }
@@ -5883,6 +5960,28 @@ export function Chats({
       live = false;
     };
   }, [apis, folderProjectFor, projects]);
+  useEffect(() => {
+    if (!defaultDue.current || projectRefs === null || !settingsRead) {
+      return;
+    }
+    if (
+      composerProject.source === 'folder' &&
+      (folder === null ||
+        resolvedFolder.current?.folder !== folder ||
+        resolvedFolder.current.projectId !== composerProject.projectId)
+    ) {
+      return;
+    }
+    defaultDue.current = false;
+    applyProjectDefault(composerProject.projectId);
+  }, [
+    defaultAsk,
+    projectRefs,
+    settingsRead,
+    composerProject,
+    folder,
+    applyProjectDefault,
+  ]);
 
   const createChatRun = useLatestCallback(
     async (
@@ -6467,6 +6566,16 @@ export function Chats({
       settleGoneRecipient();
       return;
     }
+    const untouched =
+      composerOwnerRef.current === NEW_CHAT_DRAFT
+        ? (composerText.get() === '' ||
+            composerText.get() === composerMemory.inserted()) &&
+          attachmentsRef.current.length === 0
+        : !draftsRef.current.has(NEW_CHAT_DRAFT);
+    if (untouched) {
+      defaultDue.current = true;
+      setDefaultAsk((count) => count + 1);
+    }
     setComposerProject((current) => {
       if (current.restored === true) {
         return { projectId: current.projectId, source: current.source };
@@ -6482,6 +6591,18 @@ export function Chats({
     onManagerOpenChange?.(false);
     leaveNewChat();
     closeOpenThread();
+    // A prompt the user never touched is not their message: a new chat starts
+    // without it.
+    if (
+      composerOwnerRef.current === NEW_CHAT_DRAFT &&
+      composerText.get() !== '' &&
+      composerText.get() === composerMemory.inserted()
+    ) {
+      composerText.set('');
+      composerMemory.keepInserted(null);
+    }
+    setOfferedPrompt(null);
+    setAppliedConfig(null);
     if (recipientGone) {
       settleGoneRecipient();
     }
@@ -7106,9 +7227,10 @@ export function Chats({
       sent.box = runId;
     };
     try {
-      // A team target ALWAYS seeds a fresh run — never routes the task
-      // into whatever run happens to be open (activateRun leaves the old room).
-      if (teamSlug) {
+      // A team or saved-agent target ALWAYS seeds a fresh run — never routes
+      // the task into whatever run happens to be open (activateRun leaves the
+      // old room).
+      if (teamSlug || savedAgentId !== null) {
         const answer = await ensureFolder('run');
         if ('missing' in answer) {
           sent.refusal = noFolderRefusal(answer.missing);
@@ -7119,28 +7241,42 @@ export function Chats({
         if (!(await branchSettled(cwd))) {
           return;
         }
-        const run = await teamApi.startTeamRun({
-          slug: teamSlug,
-          // A team run snapshots the instructions exactly as a chat does;
-          // every agent node then composes them behind its own role.
-          runTeamDto: {
-            runId: sendAttempts.next(sent.box, draft, [
-              'team',
-              teamSlug,
-              cwd,
-              project,
-            ]).id,
-            cwd,
-            prompt: text,
-            ...(images.length > 0 ? { images } : {}),
-            ...(await currentRunSettings()),
-            // The folder's commit, as a chat is stamped with it — what the team's
-            // line totals are measured against.
-            ...(await chatGitStamp(cwd)),
-            ...project,
-          },
-        });
+        const settings = {
+          ...(ownPicks?.model ? { model: ownPicks.model } : {}),
+          ...(ownPicks?.approval
+            ? { approval: ownPicks.approval as ApprovalMode }
+            : {}),
+        };
+        const body = {
+          runId: sendAttempts.next(
+            sent.box,
+            draft,
+            teamSlug
+              ? ['team', teamSlug, cwd, project]
+              : ['agent', savedAgentId, cwd, project, settings],
+          ).id,
+          cwd,
+          prompt: text,
+          ...(images.length > 0 ? { images } : {}),
+          // The run snapshots the instructions exactly as a chat does; every
+          // agent then composes them behind its own role.
+          ...(await currentRunSettings()),
+          // The folder's commit, as a chat is stamped with it — what the run's
+          // line totals are measured against.
+          ...(await chatGitStamp(cwd)),
+          ...project,
+        };
+        const run = teamSlug
+          ? await teamApi.startTeamRun({ slug: teamSlug, runTeamDto: body })
+          : await apis.agentLibrary.startSavedAgentRun({
+              id: savedAgentId!,
+              startSavedAgentRunDto: {
+                ...body,
+                ...(Object.keys(settings).length > 0 ? { settings } : {}),
+              },
+            });
         sendAttempts.settle(sent.box);
+        setAgentPicks(null);
         const stayed = sent.box === shownBox();
         made(run.id);
         addRun(run);
@@ -7220,7 +7356,10 @@ export function Chats({
   }, [
     streaming,
     teamSlug,
+    savedAgentId,
+    ownPicks,
     teamApi,
+    apis,
     ensureFolder,
     activateRun,
     ensureRun,
@@ -9097,8 +9236,17 @@ export function Chats({
         triggers.find((entry) => entry.id === triggerId)?.agentKinds ?? []
       ).map((kind) => ({ kind, configDir: null }));
     }
-    return [{ kind: agentKind, configDir }];
+    return [
+      {
+        kind: agentKind,
+        configDir:
+          savedAgent === null
+            ? configDir
+            : (savedAgent.agent.configDir ?? null),
+      },
+    ];
   }, [
+    savedAgent,
     activeRunId,
     activeRun,
     teamFeedAgents,
@@ -9126,8 +9274,13 @@ export function Chats({
         ? activeRun.configDir
         : null;
     }
-    return teamSlug ? null : configDir;
-  }, [activeRunId, activeRun, teamSlug, configDir]);
+    if (teamSlug) {
+      return null;
+    }
+    return savedAgent === null
+      ? configDir
+      : (savedAgent.agent.configDir ?? null);
+  }, [activeRunId, activeRun, teamSlug, savedAgent, configDir]);
   const skillCwd = activeRunId !== null ? (activeRun?.cwd ?? null) : folder;
   const skillQuery = useComposerTextFact(composerText, slashQuery);
   const skills = useAgentSkills(
@@ -9208,8 +9361,21 @@ export function Chats({
     if (activeRunId !== null) {
       return activeRun && activeRun.teamId === null ? activeRun.model : null;
     }
-    return teamSlug ? null : (models[agentKind] ?? null);
-  }, [activeRunId, activeRun, teamSlug, models, agentKind]);
+    if (teamSlug) {
+      return null;
+    }
+    return savedAgent === null
+      ? (models[agentKind] ?? null)
+      : (ownPicks?.model ?? savedAgent.agent.model ?? null);
+  }, [
+    activeRunId,
+    activeRun,
+    teamSlug,
+    savedAgent,
+    ownPicks,
+    models,
+    agentKind,
+  ]);
   // After `effortModel`, so the model list is asked in the same request as the
   // three listings below (`requestAgentVocabulary`).
   const { models: agentModels, loading: agentModelsLoading } = useAgentModels(
@@ -9284,10 +9450,62 @@ export function Chats({
     setComposerFocusRequests((n) => n + 1);
   }, []);
 
+  const composerProjectName = projects.find(
+    (project) => project.id === composerProject.projectId,
+  )?.name;
+  const composerWorker = projectWorker(composerProject.projectId);
+  const composerDefault =
+    composerProjectName === undefined || composerWorker === null
+      ? null
+      : {
+          target: composerWorker,
+          label: `${composerProjectName} default`,
+          value: composerWorker,
+        };
+
+  /** A prompt a configuration could not put into a box holding the user's own text. */
+  const [offeredPrompt, setOfferedPrompt] = useState<{
+    name: string;
+    text: string;
+  } | null>(null);
+  /** The configuration the new chat was last set up from. */
+  const [appliedConfig, setAppliedConfig] = useState<string | null>(null);
+  /**
+   * Put a configuration's prompt into the new chat's box, never over the user's
+   * own text: that keeps it and offers the prompt instead. An untouched prompt
+   * another configuration put there is replaced.
+   */
+  const placePrompt = useLatestCallback(
+    (name: string, prompt: string | null): void => {
+      const held = composerText.get();
+      if (held === '' || held === composerMemory.inserted()) {
+        composerText.set(prompt ?? '');
+        composerMemory.keepInserted(prompt);
+        setOfferedPrompt(null);
+        return;
+      }
+      setOfferedPrompt(
+        prompt === null || prompt === held ? null : { name, text: prompt },
+      );
+    },
+    [composerMemory],
+  );
+  const takeOfferedPrompt = useLatestCallback((): void => {
+    if (offeredPrompt === null) {
+      return;
+    }
+    composerText.set(offeredPrompt.text);
+    composerMemory.keepInserted(offeredPrompt.text);
+    setOfferedPrompt(null);
+    setComposerFocusRequests((count) => count + 1);
+  }, [offeredPrompt, composerMemory]);
+
   const goneProjectName = (id: string | null): string | null =>
     id === null ? null : (listedNames.current.get(id) ?? null);
   const listedTeamName = (slug: string): string =>
     listedNames.current.get(`team:${slug}`) ?? slug;
+  const listedAgentName = (id: string): string =>
+    listedNames.current.get(`agent:${id}`) ?? id;
   /** The new chat as its page stands. */
   const newChatPlace = useLatestCallback((): NewChatPlace => {
     const { projectId, source } = composerProject;
@@ -9307,13 +9525,19 @@ export function Chats({
       contextWindows,
       modelParameters,
       approval: approvalMode,
+      agentPicks: ownPicks,
       projectId,
     });
     return {
       setup,
       projectSource: source,
       projectName: project?.name ?? goneProjectName(projectId),
-      teamName: teamSlug === null ? null : listedTeamName(teamSlug),
+      teamName:
+        teamSlug !== null
+          ? listedTeamName(teamSlug)
+          : savedAgentId === null
+            ? null
+            : listedAgentName(savedAgentId),
       otherFolder: project !== undefined && project.folder !== cwd,
     };
   }, []);
@@ -9401,6 +9625,7 @@ export function Chats({
             contextWindows,
             modelParameters,
             approval: approvalMode,
+            agentPicks: ownPicks,
             projectId: composerProject.projectId,
           }),
     [
@@ -9431,16 +9656,26 @@ export function Chats({
   );
 
   /**
-   * Select an applied configuration's target and every setting it holds. A
-   * team says NOTHING about any CLI's model, effort or profile — its nodes
-   * each name their own. These setters PERSIST and `null` through them DELETES
-   * the remembered entry, so writing the blanks a team reports would erase the
-   * user's own claude choices.
+   * Select an applied configuration's target and every setting it holds. Only a
+   * bare CLI carries per-CLI choices: these setters PERSIST and `null` through
+   * them DELETES the remembered entry, so a team or an agent writes none.
    */
   const seedComposerTarget = useLatestCallback(
-    (seed: ProjectTargetSeed): void => {
+    (seed: AppliedRunConfig): void => {
+      defaultDue.current = false;
+      if (seed.target === PROJECT_TARGET) {
+        return;
+      }
       changeTarget(seed.target);
-      if (seed.isTeam) {
+      const agentId = savedAgentIdOf(seed.target);
+      if (agentId !== null) {
+        setAgentPicks({
+          id: agentId,
+          model: seed.model,
+          approval: seed.approval,
+        });
+      }
+      if (!seed.isCli) {
         return;
       }
       chooseConfigDir(seed.agentKind, seed.configDir);
@@ -9455,51 +9690,6 @@ export function Chats({
       // deliberately left at the model's default — and merging would leave
       // whatever the composer happened to be carrying from the last chat.
       rememberModelParameters(seed.agentKind, seed.modelParameters);
-    },
-    [
-      changeTarget,
-      chooseConfigDir,
-      changeApprovalMode,
-      changeModel,
-      changeEffort,
-      changeContextWindow,
-      rememberModelParameters,
-    ],
-  );
-
-  /**
-   * Preselect a picked project's default target. Unlike a configuration, a
-   * project leaves most settings unnamed to mean "inherit", so only what it
-   * names is written and the user's remembered choices stay otherwise.
-   */
-  const seedProjectTarget = useLatestCallback(
-    (project: ProjectTargetRef): void => {
-      const seed = projectTargetSeed(project);
-      if (seed === null) {
-        return;
-      }
-      changeTarget(seed.target);
-      if (seed.isTeam) {
-        return;
-      }
-      if (seed.configDir !== null) {
-        chooseConfigDir(seed.agentKind, seed.configDir);
-      }
-      if (seed.approval !== null) {
-        changeApprovalMode(seed.approval);
-      }
-      if (seed.model !== null) {
-        changeModel(seed.agentKind, seed.model);
-      }
-      if (seed.effort !== null) {
-        changeEffort(seed.agentKind, seed.effort);
-      }
-      if (seed.contextWindow !== null) {
-        changeContextWindow(seed.agentKind, seed.contextWindow);
-      }
-      if (Object.keys(seed.modelParameters).length > 0) {
-        rememberModelParameters(seed.agentKind, seed.modelParameters);
-      }
     },
     [
       changeTarget,
@@ -9596,13 +9786,25 @@ export function Chats({
    */
   const applyRunConfigToComposer = useLatestCallback(
     (config: RunConfig): void => {
-      const applied = applyRunConfig(config);
-      if (applied === null) {
+      const projectId = config.projectId ?? null;
+      const own = projectWorker(projectId);
+      const stored = applyRunConfig(config, own);
+      if (stored === null) {
         setError(
-          `“${config.name}” starts ${config.target}, which this version cannot run. Edit the configuration to pick another agent.`,
+          `“${config.name}” starts ${config.target}, which this version cannot run. Edit the configuration to pick another one.`,
         );
         return;
       }
+      const applied = {
+        ...stored,
+        target:
+          targetInProject(
+            stored.target,
+            projectId,
+            { agents: savedAgents.agents, teams },
+            own,
+          ) ?? stored.target,
+      };
       setRunConfigPickerOpen(false);
       setRunConfigBranchNotice(null);
       setError(null);
@@ -9625,13 +9827,16 @@ export function Chats({
           : { projectId: applied.projectId, source: 'config' },
         `“${config.name}” names`,
       );
+      setAppliedConfig(config.id);
+      placePrompt(config.name, applied.prompt);
     },
-    [newChat, seedNewChat, git, setError],
+    [newChat, seedNewChat, placePrompt, git, setError],
   );
 
   /** What a kept message was written for and is no longer there. */
   const goneFromPlace = ({ setup }: NewChatPlace): GoneFromPlace => {
     const slug = teamSlugOf(setup.target);
+    const agentId = savedAgentIdOf(setup.target);
     return {
       project:
         projectRefs !== null &&
@@ -9641,6 +9846,10 @@ export function Chats({
         teamsLoaded &&
         slug !== null &&
         !teams.some((library) => library.slug === slug),
+      agent:
+        savedAgents.loaded &&
+        agentId !== null &&
+        !savedAgents.agents.some((entry) => entry.id === agentId),
     };
   };
 
@@ -9720,7 +9929,11 @@ export function Chats({
     ? null
     : {
         team:
-          targetTeamGone && teamSlug !== null ? listedTeamName(teamSlug) : null,
+          targetTeamGone && teamSlug !== null
+            ? listedTeamName(teamSlug)
+            : targetAgentGone && savedAgentId !== null
+              ? listedAgentName(savedAgentId)
+              : null,
         project: chosenProjectGone
           ? (goneProjectName(composerProject.projectId) ?? 'The project')
           : null,
@@ -14137,6 +14350,7 @@ export function Chats({
     }
     inbox.list.set({
       unseen,
+      unmarked: new Set(notifiedRuns.filter(isUnmarked).map((run) => run.id)),
       known: new Set(notifiedRuns.map((run) => run.id)),
       systemAsking: notifiedRuns.flatMap((run) =>
         isSystemChat(run) &&
@@ -15926,11 +16140,13 @@ export function Chats({
                                     const picked = projects.find(
                                       (project) => project.id === projectId,
                                     );
-                                    if (picked !== undefined) {
-                                      seedProjectTarget(picked);
-                                      if (picked.folder !== folder) {
-                                        chooseFolder(picked.folder);
-                                      }
+                                    defaultDue.current = false;
+                                    applyProjectDefault(projectId);
+                                    if (
+                                      picked !== undefined &&
+                                      picked.folder !== folder
+                                    ) {
+                                      chooseFolder(picked.folder);
                                     }
                                   }}
                                   folder={folder}
@@ -15975,7 +16191,9 @@ export function Chats({
                                       'aria-label': 'Task for the new run',
                                       placeholder: teamSlug
                                         ? 'Describe the task for the team…'
-                                        : 'Message the agent…',
+                                        : savedAgent === null
+                                          ? 'Message the agent…'
+                                          : `Message ${savedAgent.agent.name}…`,
                                       onKeyDown: (event) => {
                                         if (handleSkillMenuKeys(event)) {
                                           return;
@@ -16030,10 +16248,17 @@ export function Chats({
                                       who={
                                         targetTeamGone && teamSlug !== null
                                           ? listedTeamName(teamSlug)
-                                          : undefined
+                                          : targetAgentGone &&
+                                              savedAgentId !== null
+                                            ? listedAgentName(savedAgentId)
+                                            : undefined
                                       }
                                       target={target}
                                       teams={teams}
+                                      agents={savedAgents.agents}
+                                      projectId={composerProject.projectId}
+                                      projectDefault={composerDefault}
+                                      agentsApi={agentsApi}
                                       cliDetections={cliDetections}
                                       onTargetChange={(value) => {
                                         leaveSending();
@@ -16050,73 +16275,128 @@ export function Chats({
                                           : null
                                       }
                                       settings={
-                                        teamSlug
+                                        teamSlug ||
+                                        (savedAgentId !== null &&
+                                          savedAgent === null)
                                           ? undefined
-                                          : {
-                                              agentKind,
-                                              models: agentModels,
-                                              loading: agentModelsLoading,
-                                              settingsLoading:
-                                                modelSettingsLoading,
-                                              model: models[agentKind] ?? null,
-                                              onModelChange: (model) =>
-                                                changeModel(agentKind, model),
-                                              efforts: agentEfforts.efforts,
-                                              effort:
-                                                efforts[agentKind] ?? null,
-                                              onEffortChange: (effort) =>
-                                                changeEffort(agentKind, effort),
-                                              approvalCapability:
-                                                composerApprovalCapability,
-                                              approval:
-                                                composerApprovalCapability?.modes.includes(
-                                                  approvalMode,
-                                                )
-                                                  ? approvalMode
-                                                  : null,
-                                              onApprovalChange:
-                                                changeApprovalMode,
-                                              windows:
-                                                agentContextWindows.windows,
-                                              contextWindow:
-                                                contextWindows[agentKind] ??
-                                                null,
-                                              onContextWindowChange: (size) =>
-                                                changeContextWindow(
-                                                  agentKind,
-                                                  size,
-                                                ),
-                                              autoCompactPercent,
-                                              onAutoCompactChange:
-                                                changeAutoCompact,
-                                              parameters:
-                                                agentModelParameters.parameters,
-                                              parameterValues:
-                                                modelParameters[agentKind] ??
-                                                NO_PARAMETER_VALUES,
-                                              onParameterChange: (id, next) =>
-                                                changeModelParameter(
-                                                  agentKind,
-                                                  id,
-                                                  next,
-                                                ),
-                                              configProfiles:
-                                                configProfiles.filter(
-                                                  (profile) =>
-                                                    profile.agent === agentKind,
-                                                ),
-                                              configDir,
-                                              recentConfigDirs,
-                                              configDirUnavailableReason:
-                                                composerConfigDirUnavailableReason,
-                                              onConfigDirChange: (chosen) =>
-                                                chooseConfigDir(
-                                                  agentKind,
-                                                  chosen,
-                                                ),
-                                              onBrowseConfigDir: () =>
-                                                void pickConfigDir(),
-                                            }
+                                          : savedAgent !== null
+                                            ? {
+                                                agentKind,
+                                                models: agentModels,
+                                                loading: agentModelsLoading,
+                                                model: ownPicks?.model ?? null,
+                                                onModelChange: (model) =>
+                                                  setAgentPicks({
+                                                    id: savedAgent.id,
+                                                    model,
+                                                    approval:
+                                                      ownPicks?.approval ??
+                                                      null,
+                                                  }),
+                                                inherited: {
+                                                  label: 'As the agent does',
+                                                  model:
+                                                    savedAgent.agent.model ??
+                                                    null,
+                                                  effort: null,
+                                                  parameterValues: {},
+                                                },
+                                                efforts: [],
+                                                effort: null,
+                                                onEffortChange: () => undefined,
+                                                approvalCapability:
+                                                  composerApprovalCapability,
+                                                approval:
+                                                  ownPicks?.approval ??
+                                                  savedAgent.agent.approval,
+                                                withheld: PLAN_WITHHELD,
+                                                onApprovalChange: (approval) =>
+                                                  setAgentPicks({
+                                                    id: savedAgent.id,
+                                                    model:
+                                                      ownPicks?.model ?? null,
+                                                    approval,
+                                                  }),
+                                                windows: [],
+                                                contextWindow: null,
+                                                onContextWindowChange: () =>
+                                                  undefined,
+                                                parameters: [],
+                                                parameterValues:
+                                                  NO_PARAMETER_VALUES,
+                                                onParameterChange: () =>
+                                                  undefined,
+                                              }
+                                            : {
+                                                agentKind,
+                                                models: agentModels,
+                                                loading: agentModelsLoading,
+                                                settingsLoading:
+                                                  modelSettingsLoading,
+                                                model:
+                                                  models[agentKind] ?? null,
+                                                onModelChange: (model) =>
+                                                  changeModel(agentKind, model),
+                                                efforts: agentEfforts.efforts,
+                                                effort:
+                                                  efforts[agentKind] ?? null,
+                                                onEffortChange: (effort) =>
+                                                  changeEffort(
+                                                    agentKind,
+                                                    effort,
+                                                  ),
+                                                approvalCapability:
+                                                  composerApprovalCapability,
+                                                approval:
+                                                  composerApprovalCapability?.modes.includes(
+                                                    approvalMode,
+                                                  )
+                                                    ? approvalMode
+                                                    : null,
+                                                onApprovalChange:
+                                                  changeApprovalMode,
+                                                windows:
+                                                  agentContextWindows.windows,
+                                                contextWindow:
+                                                  contextWindows[agentKind] ??
+                                                  null,
+                                                onContextWindowChange: (size) =>
+                                                  changeContextWindow(
+                                                    agentKind,
+                                                    size,
+                                                  ),
+                                                autoCompactPercent,
+                                                onAutoCompactChange:
+                                                  changeAutoCompact,
+                                                parameters:
+                                                  agentModelParameters.parameters,
+                                                parameterValues:
+                                                  modelParameters[agentKind] ??
+                                                  NO_PARAMETER_VALUES,
+                                                onParameterChange: (id, next) =>
+                                                  changeModelParameter(
+                                                    agentKind,
+                                                    id,
+                                                    next,
+                                                  ),
+                                                configProfiles:
+                                                  configProfiles.filter(
+                                                    (profile) =>
+                                                      profile.agent ===
+                                                      agentKind,
+                                                  ),
+                                                configDir,
+                                                recentConfigDirs,
+                                                configDirUnavailableReason:
+                                                  composerConfigDirUnavailableReason,
+                                                onConfigDirChange: (chosen) =>
+                                                  chooseConfigDir(
+                                                    agentKind,
+                                                    chosen,
+                                                  ),
+                                                onBrowseConfigDir: () =>
+                                                  void pickConfigDir(),
+                                              }
                                       }
                                     />
                                     {teamSlug && triggers.length > 1 ? (
@@ -16151,22 +16431,41 @@ export function Chats({
                                 />
                               }
                               configurations={
-                                <SavedConfigurations
-                                  configs={runConfigs}
-                                  teams={teams}
-                                  colorOf={(projectId) =>
-                                    whereProjects.find(
-                                      (project) => project.id === projectId,
-                                    )?.color
-                                  }
-                                  onApply={(config) =>
-                                    void applyRunConfigToComposer(config)
-                                  }
-                                  onManage={() => {
-                                    setRunConfigPickerMode('list');
-                                    setRunConfigPickerOpen(true);
-                                  }}
-                                />
+                                <>
+                                  {offeredPrompt === null ? null : (
+                                    <div
+                                      data-slot="offered-prompt"
+                                      className="mt-[12px] flex flex-wrap items-center gap-[8px] text-[12px] text-muted-foreground">
+                                      Your text stayed.
+                                      <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={takeOfferedPrompt}>
+                                        Use the prompt of {offeredPrompt.name}
+                                      </Button>
+                                    </div>
+                                  )}
+                                  <SavedConfigurations
+                                    configs={runConfigs}
+                                    agents={savedAgents.agents}
+                                    teams={teams}
+                                    projects={projects}
+                                    appliedId={appliedConfig}
+                                    colorOf={(projectId) =>
+                                      whereProjects.find(
+                                        (project) => project.id === projectId,
+                                      )?.color
+                                    }
+                                    onApply={(config) =>
+                                      void applyRunConfigToComposer(config)
+                                    }
+                                    onManage={() => {
+                                      setRunConfigPickerMode('list');
+                                      setRunConfigPickerOpen(true);
+                                    }}
+                                  />
+                                </>
                               }
                               unsent={
                                 unsentMessages.length === 0 ? null : (
@@ -17699,6 +17998,7 @@ export function Chats({
                         configs={runConfigs}
                         configsLoaded={runConfigsLoaded}
                         agentsApi={agentsApi}
+                        agents={savedAgents.agents}
                         teams={teams}
                         projects={projects}
                         cliDetections={cliDetections}

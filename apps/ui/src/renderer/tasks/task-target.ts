@@ -87,19 +87,9 @@ export function targetLabel(
 
 /** What the Approval row of a board's run settings says while a team runs the card. */
 export const TEAM_APPROVAL_TEXT = 'auto-approve for every member';
+export const AGENT_APPROVAL_TEXT = 'auto-approve';
 
-/**
- * Whether the project's model, effort and approval reach this card.
- *
- * The DAEMON's rule, restated on the client so the panel can say what a card
- * would actually run with. `resolveRunTarget` reads the rungs
- * most-specific-first and a rung naming a DIFFERENT agent contributes nothing —
- * which is what stops a claude project's model being handed to a card pointed
- * at cursor. Naming the same agent, or naming none at all, inherits the lot.
- *
- * Its own function because the panel would otherwise state this inline three
- * times, once per inherited field, and a fourth field would make it four.
- */
+/** Whether this card works as the project does: it names nobody, or the same one. */
 export function inheritsProjectRunConfig(
   ownTarget: string | null,
   projectTarget: string | null,

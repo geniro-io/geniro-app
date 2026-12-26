@@ -1,4 +1,4 @@
-import { FolderGit2, Plus } from 'lucide-react';
+import { FolderGit2, Plus, RotateCcw } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
@@ -20,6 +20,7 @@ import { ProjectDot } from './project-mark';
 import { EVERY_PROJECT } from './team-based';
 
 const NEW_AGENT = '';
+const READ_AGAIN = ' retry';
 /** The menu shows a search field past this many agents. */
 const SEARCH_FROM = 12;
 
@@ -27,11 +28,16 @@ const SEARCH_FROM = 12;
 export function AddAgentCard({
   agents,
   loading,
+  failed = false,
+  onRetry,
   onAdd,
   onNew,
 }: {
   agents: readonly SavedAgentWire[];
   loading: boolean;
+  /** The list could not be read, and nothing of it is on show. */
+  failed?: boolean;
+  onRetry?: () => void;
   onAdd: (agent: SavedAgentWire) => void;
   onNew: () => void;
 }): React.JSX.Element {
@@ -61,16 +67,29 @@ export function AddAgentCard({
           ]),
       {
         items: [
+          ...(failed
+            ? [
+                {
+                  value: READ_AGAIN,
+                  label: 'Could not read the agents · Retry',
+                  icon: <RotateCcw />,
+                  action: true,
+                },
+              ]
+            : []),
           {
             value: NEW_AGENT,
-            label: loading ? 'New agent · reading the others…' : 'New agent',
+            label:
+              loading && !failed
+                ? 'New agent · reading the others…'
+                : 'New agent',
             icon: <Plus />,
             action: true,
           },
         ],
       },
     ],
-    [agents, loading],
+    [agents, loading, failed],
   );
   return (
     <AddPersonCard
@@ -89,6 +108,10 @@ export function AddAgentCard({
           ? { searchPlaceholder: 'Find an agent' }
           : {})}
         onSelect={(value) => {
+          if (value === READ_AGAIN) {
+            onRetry?.();
+            return;
+          }
           setOpen(false);
           const picked = agents.find((wire) => wire.id === value);
           if (picked === undefined) {
@@ -201,16 +224,24 @@ export function LivesInRow({
 /** What a rule for every agent of one CLI sets, in words. */
 export function ruleWords(values: TeamOverlayAgentDefaults): string {
   return [
-    values.model,
-    values.effort === undefined ? undefined : effortWords(values.effort),
-    values.configDir === undefined
-      ? undefined
-      : configDirName(values.configDir, []),
+    values.model === null ? 'Default model' : values.model,
+    values.effort === null
+      ? 'Default effort'
+      : values.effort === undefined
+        ? undefined
+        : effortWords(values.effort),
+    values.configDir === null
+      ? 'Default account'
+      : values.configDir === undefined
+        ? undefined
+        : configDirName(values.configDir, []),
     values.approval === undefined ? undefined : approvalWords(values.approval),
-    values.contextWindow,
-    values.autoCompactPercent === undefined
-      ? undefined
-      : `Auto-compact ${values.autoCompactPercent}%`,
+    values.contextWindow === null ? 'Default window' : values.contextWindow,
+    values.autoCompactPercent === null
+      ? 'Auto-compact off'
+      : values.autoCompactPercent === undefined
+        ? undefined
+        : `Auto-compact ${values.autoCompactPercent}%`,
   ]
     .filter((word) => word !== undefined)
     .join(' · ');

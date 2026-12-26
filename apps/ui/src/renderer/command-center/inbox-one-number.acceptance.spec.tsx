@@ -320,6 +320,7 @@ describe('one number of what needs the user', () => {
       act(() =>
         store.list.set({
           unseen: new Set(runIds),
+          unmarked: new Set(),
           known: new Set(daemon.runIds),
           systemAsking: [],
         }),

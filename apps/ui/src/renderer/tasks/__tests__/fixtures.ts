@@ -35,6 +35,7 @@ export function aTask(over: Partial<TaskDto> = {}): TaskDto {
     approval: null,
     configDir: null,
     teamSlug: null,
+    agentId: null,
     createWorktree: null,
     branch: null,
     worktreePath: null,

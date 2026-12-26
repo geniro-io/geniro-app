@@ -105,13 +105,8 @@ const newTask = (
     onCreate={saved}
     context={{
       project: {
-        target: 'claude',
-        runConfig: {
-          model: null,
-          effort: null,
-          modelParameters: {},
-          approval: null,
-        },
+        projectId: 'p1',
+        target: null,
         folder: '/repo',
         createWorktree: true,
       },
@@ -132,6 +127,7 @@ const schedule = (
     }}
     projects={[{ id: 'p1', name: 'Atlas' }]}
     teams={[]}
+    agents={[]}
     cliDetections={null}
     settings={{ apis: null, recentConfigDirs: {}, configProfiles: [] }}
     onSave={async () => {

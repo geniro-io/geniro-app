@@ -40,7 +40,7 @@ import {
   ThreadIdentityContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
-import { isUnread } from '../chats/unread';
+import { isUnmarked, isUnread } from '../chats/unread';
 import { readAsBase64 } from '../chats/use-attachments';
 import { CHAT_UPLOAD_TIMEOUT_MS } from '../chats/use-file-attach';
 import { useManagerNotices } from '../chats/use-manager-notices';
@@ -241,6 +241,22 @@ export function InboxHost({
   }, [apis, unknownTeams]);
   const { projects } = useProjects(apis, client);
 
+  const leaveForMemoryConflicts = useLatestCallback((): void => {
+    store.opening.set(null);
+    onOpenMemoryConflicts();
+  }, []);
+  const leaveForMemory = useLatestCallback((memoryHandle: string): void => {
+    store.opening.set(null);
+    onOpenMemory(memoryHandle);
+  }, []);
+  const leaveForKnowledge = useLatestCallback(
+    (target: KnowledgeOpenTarget): void => {
+      store.opening.set(null);
+      onOpenKnowledge(target);
+    },
+    [],
+  );
+
   const list = useLiveValue(store.list);
   const systemAsking = list?.systemAsking;
   const asking = useMemo((): AskingThread[] | null => {
@@ -278,7 +294,7 @@ export function InboxHost({
     client,
     active: true,
     manager: managerNotices,
-    onOpenMemoryConflicts,
+    onOpenMemoryConflicts: leaveForMemoryConflicts,
   });
   const finishKeys = useKeptWhileSame(
     useMemo(
@@ -313,6 +329,19 @@ export function InboxHost({
           ),
     [boardCards, list],
   );
+  const unmarked = useMemo(
+    () =>
+      new Set(
+        (boardCards ?? [])
+          .filter(({ run }) =>
+            list?.known.has(run.id) === true
+              ? list.unmarked.has(run.id)
+              : isUnmarked(run),
+          )
+          .map(({ run }) => run.id),
+      ),
+    [boardCards, list],
+  );
   const userItems = useUserItems(apis, client);
   const attention = useAttentionCards({
     requests: openRequests.requests,
@@ -324,6 +353,7 @@ export function InboxHost({
     noticesRead: managerNotices.read,
     doneDismissals,
     unseen,
+    unmarked,
   });
   const failure = attentionReadFailure({
     requestsError: openRequests.error,
@@ -758,9 +788,9 @@ export function InboxHost({
                     <ThreadIdentityContext.Provider value={threadIdentities}>
                       <ThreadReportsContext.Provider value={threadReports}>
                         <WaitingItemsContext.Provider value={waitingItems}>
-                          <MemoryOpenContext.Provider value={onOpenMemory}>
+                          <MemoryOpenContext.Provider value={leaveForMemory}>
                             <KnowledgeOpenContext.Provider
-                              value={onOpenKnowledge}>
+                              value={leaveForKnowledge}>
                               <SettingsNoticesContext.Provider
                                 value={noticeStore}>
                                 <AttentionGallery

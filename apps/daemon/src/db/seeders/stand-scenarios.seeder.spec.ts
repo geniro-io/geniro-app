@@ -75,6 +75,7 @@ import { UsageEventBus } from '../../v1/stats/services/usage-events.bus';
 import { Task } from '../../v1/tasks/entity/task.entity';
 import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
+import { AgentLibraryStore } from '../../v1/agent-library/services/agent-library-store.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
@@ -161,6 +162,7 @@ describe('standScenariosFrom', () => {
       'long-lists',
       'agent-authored',
       'changes-by-pr',
+      'saved-agents',
     ]);
   });
 
@@ -1500,6 +1502,29 @@ describe('StandScenariosSeeder', () => {
           false,
         );
       }
+    });
+  });
+
+  describe('saved-agents', () => {
+    it('writes agents and teams the library puts together, each project on a team of its own', async () => {
+      await seed(['saved-agents']);
+      const store = new TeamStoreService(
+        { teamsDir: join(userDataRoot, 'teams') },
+        undefined,
+        undefined,
+        new AgentLibraryStore({ agentsDir: join(userDataRoot, 'agents') }),
+      );
+
+      expect(await store.listUnreadable()).toEqual([]);
+      const { name, members } = (await store.get('dev-team-web')).team;
+      expect([name, members.map(({ id }) => id)]).toEqual([
+        'Dev Team · acme-web',
+        ['ada', 'linus', 'grace', 'margaret', 'iris'],
+      ]);
+      const projects = await db.em
+        .fork()
+        .find(Project, { teamSlug: { $like: 'dev-team-%' } });
+      expect(projects).toHaveLength(2);
     });
   });
 

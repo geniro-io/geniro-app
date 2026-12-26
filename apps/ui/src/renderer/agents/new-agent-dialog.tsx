@@ -50,8 +50,24 @@ export function NewAgentDialog({
       agent.basedOn === null &&
       (agent.projectId === null || agent.projectId === projectId),
   );
-  const base = bases.find((agent) => agent.id === picked) ?? null;
+  const base = basedOn ?? bases.find((agent) => agent.id === picked) ?? null;
   const project = projects.find((entry) => entry.id === projectId);
+  // A project's agent is a base only inside that project.
+  const home = base?.projectId ?? null;
+  const places =
+    home === null
+      ? [
+          { value: EVERY_PROJECT, label: 'Every project' },
+          ...projects.map((entry) => ({ value: entry.id, label: entry.name })),
+        ]
+      : [
+          {
+            value: home,
+            label:
+              projects.find((entry) => entry.id === home)?.name ??
+              'Its project',
+          },
+        ];
   const submit = async (): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -125,17 +141,7 @@ export function NewAgentDialog({
           <Select
             aria-label="Lives in"
             value={projectId}
-            groups={[
-              {
-                items: [
-                  { value: EVERY_PROJECT, label: 'Every project' },
-                  ...projects.map((entry) => ({
-                    value: entry.id,
-                    label: entry.name,
-                  })),
-                ],
-              },
-            ]}
+            groups={[{ items: places }]}
             onValueChange={setProjectId}
           />
         </Field>

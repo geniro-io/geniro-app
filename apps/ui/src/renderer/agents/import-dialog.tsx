@@ -303,7 +303,8 @@ function ImportRow({
                   variant={usesMine ? 'secondary' : 'default'}
                   aria-pressed={!usesMine}
                   onClick={() => onUseMine(false)}>
-                  Add as {usesMine ? item.name : item.as}
+                  {/* Once yours stands in, the daemon no longer says what the new one would be called. */}
+                  {usesMine ? 'Add as a second one' : `Add as ${item.as}`}
                 </Button>
                 <Button
                   type="button"

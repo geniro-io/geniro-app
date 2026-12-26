@@ -150,7 +150,8 @@ export function BottomTabBar({
     closeOverlays();
     forgetSheetSteps();
     afterPhoneBackSettles(() => {
-      if (to !== view) {
+      // A press that goes back to the list of the view on show opens no view over it.
+      if (to !== railViewOf(view)) {
         pushViewOverPage();
       }
       onNavigate(to);

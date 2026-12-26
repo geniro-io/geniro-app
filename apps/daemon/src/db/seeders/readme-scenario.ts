@@ -2241,6 +2241,17 @@ function writeBoard(
   const at = new Date(Date.now() - 6 * 86_400_000);
   const cards: Parameters<typeof writeBoardCard>[2][] = [
     {
+      key: 'readme-web-11',
+      type: 'epic',
+      number: 11,
+      status: 'in_progress',
+      title: 'Checkout never loses an order',
+      description:
+        'A customer whose signal drops, tab closes or payment is sent twice still gets exactly one order.',
+      priority: 'high',
+      unstarted: true,
+    },
+    {
       key: 'readme-web-1',
       type: 'bug',
       number: 1,
@@ -2276,6 +2287,7 @@ function writeBoard(
     },
     {
       key: 'readme-web-4',
+      epic: 'readme-web-11',
       type: 'bug',
       number: 4,
       status: 'todo',
@@ -2300,6 +2312,7 @@ function writeBoard(
     },
     {
       key: 'readme-web-6',
+      epic: 'readme-web-11',
       type: 'feature',
       number: 6,
       status: 'in_progress',
@@ -2350,6 +2363,7 @@ function writeBoard(
     },
     {
       key: 'readme-web-10',
+      epic: 'readme-web-11',
       type: 'bug',
       number: 10,
       status: 'done',

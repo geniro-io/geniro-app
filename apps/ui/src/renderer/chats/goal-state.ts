@@ -208,7 +208,6 @@ function checkState(goal: RunGoal, check: RunGoalCheck): GoalState {
   return state('not-checked', 'open', null, 'Not checked yet');
 }
 
-/** How one goal stands: its glyph, tone, label and the words beside them. */
 /** Whether the code is no longer the one the user confirmed the goal on. */
 export function codeChangedSince({
   status,
@@ -232,6 +231,7 @@ function confirmedUnshown(check: RunGoalCheck | undefined): boolean {
   );
 }
 
+/** How one goal stands: its glyph, tone, label and the words beside them. */
 export function goalStateOf(goal: RunGoal): GoalState {
   const { check } = goal;
   if (goal.status === GoalStatus.Dropped) {

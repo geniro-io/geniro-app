@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { liveProcesses } from '../../__tests__/live-processes';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { Goal } from '../../v1/runs/entity/goal.entity';
+import { GoalCheck } from '../../v1/runs/entity/goal-check.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
@@ -74,6 +75,7 @@ describe('UiFixturesSeeder', () => {
         entities: [
           CommandCenterRosterEntry,
           Goal,
+          GoalCheck,
           Item,
           NodeState,
           Run,

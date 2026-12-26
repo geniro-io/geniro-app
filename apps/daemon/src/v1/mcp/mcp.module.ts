@@ -17,6 +17,7 @@ import { GalleryBroker } from '../agents/services/gallery.broker';
 import { GalleryImageService } from '../agents/services/gallery-image.service';
 import { GeniroToolsModeService } from '../agents/services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from '../agents/services/global-chat-search.service';
+import { GoalCheckService } from '../agents/services/goal-check.service';
 import { GoalWritersBroker } from '../agents/services/goal-writers.broker';
 import { GoalsService } from '../agents/services/goals.service';
 import { KnowledgeItemsService } from '../agents/services/knowledge-items.service';
@@ -75,6 +76,7 @@ import { ThreadDeliveryService } from '../teams/services/thread-delivery.service
 import { TeamsModule } from '../teams/teams.module';
 import { CodeModeService } from './code-mode/code-mode.service';
 import { FilesCapability } from './code-mode/files/files.capability';
+import { GoalCommandPolicy } from './code-mode/goal-command-policy';
 import { McpCapability } from './code-mode/mcp/mcp.capability';
 import { ScriptSandbox } from './code-mode/script-sandbox';
 import { ShellCapability } from './code-mode/shell/shell.capability';
@@ -136,6 +138,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         milestones: MilestoneBroker,
         goals: GoalsService,
         goalWriters: GoalWritersBroker,
+        goalChecks: GoalCheckService,
+        goalCommands: GoalCommandPolicy,
         stages: StageService,
         plans: PlanBroker,
         notices: NotifyBroker,
@@ -201,6 +205,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           milestones,
           goals,
           goalWriters,
+          goalChecks,
+          goalCommands,
           stages,
           plans,
           notices,
@@ -263,6 +269,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         MilestoneBroker,
         GoalsService,
         GoalWritersBroker,
+        GoalCheckService,
+        GoalCommandPolicy,
         StageService,
         PlanBroker,
         NotifyBroker,
@@ -317,6 +325,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
     McpCapability,
     ShellCapability,
     CodeModeService,
+    GoalCommandPolicy,
   ],
 })
 export class McpModule {}

@@ -2,6 +2,8 @@ import type { ItemKind } from '../../runs/runs.types';
 import {
   type ChatTimelineEvent,
   type ChatTimelineEventKind,
+  GOAL_EVENT_KINDS,
+  type GoalEventKind,
   type NewestKindPick,
   TIMELINE_EVENTS_MAX,
 } from '../chat.types';
@@ -23,6 +25,13 @@ import {
 /** A stage move the user would call a step; a nudge or a stall is the daemon talking to itself. */
 const SHOWN_STAGE_ACTIONS = ['complete', 'skip', 'reopen', 'handoff'];
 
+/** The goal lines a reader counts as bad news; every other one is a plain step. */
+const GOAL_PROBLEMS: readonly GoalEventKind[] = [
+  'check_failed',
+  'out_of_date',
+  'success_refused',
+];
+
 /**
  * What the timeline reads newest-first, one index walk each. A kind most of
  * whose rows are no event is narrowed in the read, so those rows never crowd
@@ -39,6 +48,7 @@ export const TIMELINE_EVENT_PICKS: readonly NewestKindPick[] = [
   'team_note',
   'show_artifact',
   'milestone',
+  { kind: 'system', field: 'goalEvent.kind', values: GOAL_EVENT_KINDS },
 ];
 
 /**
@@ -251,6 +261,18 @@ export function eventOfRow(
         text: oneLine(asString(payload.text)),
         detail: asString(payload.kind),
       });
+    case 'system': {
+      const kind = GOAL_EVENT_KINDS.find(
+        (known) => known === asString(asRecord(payload.goalEvent)?.kind),
+      );
+      return kind === undefined
+        ? null
+        : eventOf('step', row, {
+            memberId: null,
+            text: oneLine(asString(payload.message)),
+            detail: GOAL_PROBLEMS.includes(kind) ? 'problem' : 'done',
+          });
+    }
     default:
       return null;
   }

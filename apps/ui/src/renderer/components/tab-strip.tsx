@@ -3,6 +3,7 @@ import { Fragment, useLayoutEffect, useRef } from 'react';
 
 import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
+import { useElementSize } from './use-element-size';
 
 export interface TabStripTab<T extends string> {
   id: T;
@@ -66,10 +67,9 @@ export function TabStrip<T extends string>({
 }): React.JSX.Element {
   const refs = useRef(new Map<T, HTMLButtonElement>());
   const boxes = useRef(new Map<T, HTMLElement>());
-  const stripRef = useRef<HTMLDivElement | null>(null);
+  const [stripRef, { width }, strip] = useElementSize<HTMLDivElement>();
 
   useLayoutEffect(() => {
-    const strip = stripRef.current;
     const active = boxes.current.get(value) ?? refs.current.get(value);
     if (strip === null || active === undefined) {
       return;
@@ -83,7 +83,7 @@ export function TabStrip<T extends string>({
     } else if (right > strip.scrollLeft + strip.clientWidth) {
       strip.scrollLeft = right - strip.clientWidth;
     }
-  }, [value]);
+  }, [value, strip, width]);
 
   const focusTab = (index: number): void => {
     const tab = tabs[(index + tabs.length) % tabs.length];

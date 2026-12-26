@@ -54,6 +54,8 @@ import type {
   ChatApprovalMode,
   ChatSearchThread,
   CloseRunGoalDtoGoalClosingStatus,
+  CreateRunGoalDtoRunGoalCheckInput,
+  EditRunGoalDto,
   GlobalChatSearchHit,
   HandoffTargetDto,
   ItemDto as ChatItem,
@@ -62,6 +64,7 @@ import type {
   RunAwaiting,
   RunCallState,
   RunDto as ChatRun,
+  RunGoalCheckRunDto,
   RunGroupColor,
   RunGroupDto,
   RunNotesDto,
@@ -332,9 +335,12 @@ import {
   parkedReason,
   steerReadiness,
 } from './follow-up-delivery';
-import { standsAcrossTurns } from './geniro-tool';
+import { GOAL_CHECK_CARD, standsAcrossTurns } from './geniro-tool';
 import { GitNoticeOffers } from './git-notice-offers';
 import { GlobalChatSearchDialog } from './global-chat-search-dialog';
+import { goalCheckCardOf } from './goal-cards';
+import type { StandingCheckCard } from './goal-check';
+import { goalsHaveChecks, proofCount } from './goal-state';
 import { goalCounts, type GoalsActions } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
@@ -953,6 +959,10 @@ const INSPECTOR_COLUMN_PX = 360;
 function progressSummaryOf(goals: RunGoals | undefined): string | null {
   if (goals === undefined || goals.goals.length === 0) {
     return null;
+  }
+  const proof = proofCount(goals.goals);
+  if (proof !== null) {
+    return `${proof.proven} of ${proof.counted} proven`;
   }
   const { achieved, counted } = goalCounts(goals.goals);
   return counted === 0
@@ -11167,6 +11177,39 @@ export function Chats({
     (): void => openInspector('timeline'),
     [openInspector],
   );
+  const [dockReveal, setDockReveal] = useState<string | null>(null);
+  const revealGoalCard = useLatestCallback(
+    (itemId: string): void => {
+      if (inspectorPlacement !== 'column') {
+        toggleInspector(false);
+      }
+      setDockReveal(itemId);
+    },
+    [inspectorPlacement, toggleInspector],
+  );
+  const dockRevealed = useLatestCallback(() => setDockReveal(null), []);
+  /** The open permission cards for goal checks, by request id, as the goal list presses them. */
+  const goalCheckCards = (): ReadonlyMap<string, StandingCheckCard> => {
+    const cards = new Map<string, StandingCheckCard>();
+    for (const item of requestRows) {
+      if (payloadString(item.payload, 'toolName') !== GOAL_CHECK_CARD) {
+        continue;
+      }
+      const requestId = openRequestId(item);
+      const card = goalCheckCardOf(
+        (item.payload as { input?: unknown } | null)?.input,
+      );
+      if (requestId === null || card === null) {
+        continue;
+      }
+      cards.set(requestId, {
+        commands: card.commands,
+        respond: (allow) => respondApproval(item, allow),
+        reveal: () => revealGoalCard(item.id),
+      });
+    }
+    return cards;
+  };
   useEffect(() => {
     setNotePressed(null);
   }, [activeRunId]);
@@ -12310,19 +12353,50 @@ export function Chats({
     return goalRunId;
   };
   const addGoal = useLatestCallback(
-    (text: string) =>
-      chatApi.addRunGoal({ runId: goalRun(), createRunGoalDto: { text } }),
-    [chatApi, goalRunId],
-  );
-  const editGoal = useLatestCallback(
-    (goalId: string, text: string) =>
-      chatApi.editRunGoal({
+    (text: string, check?: CreateRunGoalDtoRunGoalCheckInput) =>
+      chatApi.addRunGoal({
         runId: goalRun(),
-        goalId,
-        editRunGoalDto: { text },
+        createRunGoalDto: check === undefined ? { text } : { text, check },
       }),
     [chatApi, goalRunId],
   );
+  const editGoal = useLatestCallback(
+    (goalId: string, patch: EditRunGoalDto) =>
+      chatApi.editRunGoal({
+        runId: goalRun(),
+        goalId,
+        editRunGoalDto: patch,
+      }),
+    [chatApi, goalRunId],
+  );
+  const runGoalCheck = useLatestCallback(
+    (goalId: string, shown: RunGoalCheckRunDto) =>
+      chatApi.runGoalCheck({
+        runId: goalRun(),
+        goalId,
+        runGoalCheckRunDto: shown,
+      }),
+    [chatApi, goalRunId],
+  );
+  const stopGoalCheck = useLatestCallback(
+    (goalId: string) => chatApi.stopGoalCheck({ runId: goalRun(), goalId }),
+    [chatApi, goalRunId],
+  );
+  const readGoalOutput = useLatestCallback(
+    (goalId: string) =>
+      chatApi.readRunGoalCheckOutput({ runId: goalRun(), goalId }),
+    [chatApi, goalRunId],
+  );
+  const compareGoals = useLatestCallback(
+    () => chatApi.listRunGoals({ runId: goalRun() }),
+    [chatApi, goalRunId],
+  );
+  const [goalsAsked, setGoalsAsked] = useState<string | null>(null);
+  const openGoalsView = useLatestCallback((): void => {
+    setGoalsAsked(activeRunId);
+    openInspector('timeline');
+  }, [activeRunId, openInspector]);
+  const goalsViewShown = useLatestCallback(() => setGoalsAsked(null), []);
   const closeGoal = useLatestCallback(
     (
       goalId: string,
@@ -12349,8 +12423,19 @@ export function Chats({
             edit: editGoal,
             close: closeGoal,
             reopen: reopenGoal,
+            runCheck: runGoalCheck,
+            stopCheck: stopGoalCheck,
           },
-    [goalRunId, goalsArchived, addGoal, editGoal, closeGoal, reopenGoal],
+    [
+      goalRunId,
+      goalsArchived,
+      addGoal,
+      editGoal,
+      closeGoal,
+      reopenGoal,
+      runGoalCheck,
+      stopGoalCheck,
+    ],
   );
   const runGoals = useMemo(
     (): RunGoals | undefined =>
@@ -14601,7 +14686,11 @@ export function Chats({
             <TimelineChip
               goals={runGoals}
               stages={activeRun?.stages}
-              onOpen={openProgressTimeline}
+              onOpen={
+                goalsHaveChecks(runGoals.goals)
+                  ? openGoalsView
+                  : openProgressTimeline
+              }
             />
           )}
         </>
@@ -16137,6 +16226,8 @@ export function Chats({
                                   : toggleFolderTerminal
                               }
                               progressSummary={progressSummaryOf(runGoals)}
+                              proof={proofCount(runGoals?.goals ?? [])}
+                              onOpenGoals={openGoalsView}
                               // The delegate, task and terminal counters that used to
                               // end this row are chips on the composer shelf now.
                               // `sidePanelLive` still feeds all three from one place
@@ -16540,6 +16631,8 @@ export function Chats({
                                     requests={dockShown}
                                     renderCard={renderDockCard}
                                     askerOf={dockAskerOf}
+                                    reveal={dockReveal}
+                                    onRevealed={dockRevealed}
                                   />
                                 </ComposerPicturesContext.Provider>
                               ) : null}
@@ -17100,7 +17193,19 @@ export function Chats({
                             memberSettings: memberSettingsOffer,
                           }}
                           timeline={{
-                            goals: runGoals,
+                            goals: {
+                              ...runGoals,
+                              runId: activeRun.id,
+                              checks: {
+                                folder: activeRun.cwd ?? null,
+                                agentName: chatAgentName,
+                                cards: goalCheckCards(),
+                                readOutput: readGoalOutput,
+                              },
+                              refresh: compareGoals,
+                              showGoals: goalsAsked === activeRun.id,
+                              onGoalsShown: goalsViewShown,
+                            },
                             stages: activeRun.stages
                               ? {
                                   progress: activeRun.stages,

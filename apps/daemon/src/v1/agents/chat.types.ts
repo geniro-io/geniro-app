@@ -456,6 +456,13 @@ export interface OwnedCardHost {
     toolName: string,
   ): Promise<void>;
   isArchived(runId: string): Promise<boolean>;
+  /** Write the verdict row alone: the answer goes elsewhere. */
+  recordOwnedCardVerdict(
+    runId: string,
+    requestId: string,
+    allow: boolean,
+    fields: Record<string, unknown>,
+  ): Promise<void>;
   deliverOwnedCardVerdict(
     runId: string,
     requestId: string,
@@ -7318,6 +7325,145 @@ export const GoalSourceSchema = z
   .meta({ id: 'GoalSource' });
 export type GoalSource = z.infer<typeof GoalSourceSchema>;
 
+export const GOAL_CHECK_COMMAND_MAX = 4000;
+export const GOAL_CHECK_FOLDER_MAX = 4096;
+export const GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES = 10;
+export const GOAL_CHECK_TIMEOUT_MAX_MINUTES = 60;
+export const GOAL_CHECK_TOUCHED_MAX = 5;
+
+export const GoalClosedBySchema = z
+  .enum(['user', 'agent', 'geniro'])
+  .meta({ id: 'GoalClosedBy' });
+export type GoalClosedBy = z.infer<typeof GoalClosedBySchema>;
+
+export const GoalCheckActivitySchema = z
+  .enum(['none', 'waiting_approval', 'queued', 'running'])
+  .meta({ id: 'GoalCheckActivity' });
+export type GoalCheckActivity = z.infer<typeof GoalCheckActivitySchema>;
+
+export const GoalCheckResultSchema = z
+  .enum(['none', 'passed', 'failed', 'timed_out'])
+  .meta({ id: 'GoalCheckResult' });
+export type GoalCheckResult = z.infer<typeof GoalCheckResultSchema>;
+
+export const GoalCheckAttemptSchema = z
+  .enum(['moved', 'could_not_start', 'stopped', 'interrupted'])
+  .meta({ id: 'GoalCheckAttempt' });
+export type GoalCheckAttempt = z.infer<typeof GoalCheckAttemptSchema>;
+
+export const GoalCheckProofSchema = z
+  .enum(['none', 'current', 'stale', 'unidentified'])
+  .meta({ id: 'GoalCheckProof' });
+export type GoalCheckProof = z.infer<typeof GoalCheckProofSchema>;
+
+/** Why the code a check ran on, or the code now, has no stamp. */
+export const CodeStampNoteSchema = z
+  .enum(['no_window', 'no_repository', 'too_large', 'timed_out', 'failed'])
+  .meta({ id: 'CodeStampNote' });
+export type CodeStampNote = z.infer<typeof CodeStampNoteSchema>;
+
+export const GoalCheckStampSchema = z
+  .object({
+    root: z.string().describe('The root folder of the repository checked'),
+    sha: z.string().nullable().describe('HEAD; null before a first commit'),
+    branch: z.string().nullable().describe('Null on a detached HEAD'),
+    dirty: z.boolean().describe('Uncommitted changes were part of the code'),
+  })
+  .meta({ id: 'GoalCheckStamp' });
+export type GoalCheckStamp = z.infer<typeof GoalCheckStampSchema>;
+
+/**
+ * The code a check ran on, as Electron main reads it: `tree` names the content
+ * of every file git does not ignore, so a commit of the same content keeps it.
+ *
+ * TWIN PARSER: written by `readCodeStamp` in `apps/ui/src/main/code-stamp.ts`.
+ */
+export const CodeStampSchema = GoalCheckStampSchema.extend({
+  tree: z.string().min(1),
+});
+export type CodeStamp = z.infer<typeof CodeStampSchema>;
+
+/**
+ * Electron main's answer to a `codeStamp` request, as the reply's JSON text.
+ *
+ * TWIN PARSER: `CodeStampReading` in `apps/ui/src/main/code-stamp.ts` writes it.
+ */
+export const CodeStampReadingSchema = z.object({
+  stamp: CodeStampSchema.nullable(),
+  /** Why there is no stamp; null beside one. */
+  note: CodeStampNoteSchema.nullable(),
+  touched: z.array(z.string()).max(GOAL_CHECK_TOUCHED_MAX),
+});
+export type CodeStampReading = z.infer<typeof CodeStampReadingSchema>;
+
+export const RunGoalCheckSchema = z
+  .object({
+    command: z.string(),
+    folder: z.string().describe('The absolute folder the command runs in'),
+    timeoutMinutes: z.number().int(),
+    setBy: z.enum(['user', 'agent']),
+    setByMember: z.string().nullable(),
+    approved: z
+      .boolean()
+      .describe('This exact command may run in this exact folder'),
+    activity: GoalCheckActivitySchema,
+    approvalRequestId: z
+      .string()
+      .nullable()
+      .describe(
+        'The permission card its command stands on; one card may ask for the commands of several goals',
+      ),
+    result: GoalCheckResultSchema.describe('The last run that finished'),
+    lastAttempt: GoalCheckAttemptSchema.nullable().describe(
+      'A run after it that gave no result; null when the last run gave one',
+    ),
+    exitCode: z.number().int().nullable(),
+    startedAt: z.string().nullable(),
+    finishedAt: z.string().nullable(),
+    touched: z
+      .array(z.string())
+      .describe('Files written while the last run went on, five at most'),
+    stamp: GoalCheckStampSchema.nullable(),
+    stampNote: CodeStampNoteSchema.nullable().describe(
+      'Why the code was not identified, or not compared since',
+    ),
+    proof: GoalCheckProofSchema,
+    neverStale: z.boolean(),
+    proven: z
+      .boolean()
+      .describe('The goal counts as proven by this check, or by the user'),
+  })
+  .meta({ id: 'RunGoalCheck' });
+export type RunGoalCheck = z.infer<typeof RunGoalCheckSchema>;
+
+export const GoalCheckSpecSchema = z
+  .object({
+    command: z.string(),
+    folder: z.string(),
+    timeoutMinutes: z.number().int(),
+  })
+  .meta({ id: 'GoalCheckSpec' });
+export type GoalCheckSpec = z.infer<typeof GoalCheckSpecSchema>;
+
+export const GoalChangeKindSchema = z
+  .enum(['change', 'drop', 'remove'])
+  .meta({ id: 'GoalChangeKind' });
+export type GoalChangeKind = z.infer<typeof GoalChangeKindSchema>;
+
+/** An agent's request to change a protected goal, waiting on the user's card. */
+export const GoalPendingChangeSchema = z
+  .object({
+    kind: GoalChangeKindSchema,
+    requestId: z.string(),
+    text: z.string().optional(),
+    check: GoalCheckSpecSchema.nullable()
+      .optional()
+      .describe('The check asked for; null takes the check off'),
+    reason: z.string().optional(),
+  })
+  .meta({ id: 'GoalPendingChange' });
+export type GoalPendingChange = z.infer<typeof GoalPendingChangeSchema>;
+
 /**
  * One goal of a run, as `run_goals` keeps it.
  *
@@ -7345,6 +7491,21 @@ export const RunGoalSchema = z
       ),
     createdAt: z.string(),
     closedAt: z.string().nullable(),
+    byUser: z
+      .literal(true)
+      .optional()
+      .describe('The user added or reworded it in the app'),
+    closedBy: GoalClosedBySchema.optional().describe(
+      'Absent while it is open and on a goal closed before this was kept',
+    ),
+    pendingChange: GoalPendingChangeSchema.optional(),
+    check: RunGoalCheckSchema.optional(),
+    unprovenAtTurnEnd: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Its check did not hold at the end of the chat's last turn, so the goals say no outcome",
+      ),
   })
   .meta({ id: 'RunGoal' });
 export type RunGoal = z.infer<typeof RunGoalSchema>;
@@ -7357,18 +7518,80 @@ export type RunGoalsWire = z.infer<typeof RunGoalsWireSchema>;
 export const GOAL_HIDDEN_TEXT =
   'holds a control, format or line-separator character — write it as one plain line';
 
+export const GOAL_COMMAND_HIDDEN_TEXT =
+  'holds a control or format character — write the command as plain text';
+
+export const GoalCheckCommandSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(GOAL_CHECK_COMMAND_MAX)
+  .refine((command) => !hasHiddenText(command, true), GOAL_COMMAND_HIDDEN_TEXT);
+
+export const GoalCheckFolderSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(GOAL_CHECK_FOLDER_MAX)
+  .refine((folder) => !hasHiddenText(folder, false), GOAL_HIDDEN_TEXT);
+
+export const GoalCheckTimeoutSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(GOAL_CHECK_TIMEOUT_MAX_MINUTES);
+
+export const RunGoalCheckInputSchema = z
+  .object({
+    command: GoalCheckCommandSchema,
+    folder: GoalCheckFolderSchema.optional().describe(
+      "Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays",
+    ),
+    timeoutMinutes: GoalCheckTimeoutSchema.optional(),
+    neverStale: z
+      .boolean()
+      .optional()
+      .describe(
+        'The proof holds however the code changes. Absent: off for a new command, as it was for the same one',
+      ),
+  })
+  .meta({ id: 'RunGoalCheckInput' });
+export type RunGoalCheckInput = z.infer<typeof RunGoalCheckInputSchema>;
+
+const RunGoalTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(GOAL_TEXT_MAX)
+  .refine((text) => !hasHiddenText(text, false), GOAL_HIDDEN_TEXT);
+
 export const RunGoalCreateSchema = z.object({
-  text: z
-    .string()
-    .trim()
-    .min(1)
-    .max(GOAL_TEXT_MAX)
-    .refine((text) => !hasHiddenText(text, false), GOAL_HIDDEN_TEXT),
+  text: RunGoalTextSchema,
+  check: RunGoalCheckInputSchema.optional(),
 });
 export type RunGoalCreate = z.infer<typeof RunGoalCreateSchema>;
 
-export const RunGoalEditSchema = RunGoalCreateSchema;
+export const RunGoalEditSchema = z.object({
+  text: RunGoalTextSchema.optional(),
+  check: RunGoalCheckInputSchema.nullable()
+    .optional()
+    .describe('null takes the check off'),
+});
 export type RunGoalEdit = z.infer<typeof RunGoalEditSchema>;
+
+export const RunGoalCheckRunSchema = z.object({
+  command: z
+    .string()
+    .describe('As the screen showed it; another one now is refused'),
+  folder: z.string().describe('As the screen showed it'),
+});
+export type RunGoalCheckRun = z.infer<typeof RunGoalCheckRunSchema>;
+
+export const RunGoalCheckOutputSchema = z.object({
+  output: z.string().describe('The end of what the last run printed'),
+  truncated: z.boolean(),
+});
+export type RunGoalCheckOutput = z.infer<typeof RunGoalCheckOutputSchema>;
 
 export const RunGoalCloseSchema = z.object({
   status: GoalClosingStatusSchema,
@@ -7388,11 +7611,41 @@ export type RunGoalClose = z.infer<typeof RunGoalCloseSchema>;
 export interface GoalDraft {
   text: string;
   source: GoalSource;
+  check?: GoalCheckDraft;
+}
+
+/** A check to put on a goal: `folder` is canonical, `approved` lets the command run at once. */
+export interface GoalCheckDraft extends GoalCheckSpec {
+  /** The turn's own rules let it run now, without the user. */
+  approved: boolean;
+  /** The user allowed exactly this command on a card. */
+  allowedByUser?: true;
+  /** Set by the user's own routes only; absent keeps the mark of the same command. */
+  neverStale?: boolean;
+}
+
+/** Whose word lets a check's command run (`GoalCheck.approvedBy`). */
+export type GoalCheckApprover = 'user' | 'rules';
+
+/** What an agent's `goals update` or the user's edit asks to change; an absent field stays. */
+export interface GoalPatch {
+  text?: string;
+  check?: GoalCheckDraft | null;
+  /** Why, in the agent's words: shown on the user's card. */
+  reason?: string;
+}
+
+/** The conversation that asked Geniro for a check or a change, and hears how it ended. */
+export interface GoalAsker {
+  memberId: string;
+  conversationId: string | null;
+  caller: string;
 }
 
 /** Who changes a run's goals: the user from the app, or one of the run's agents. */
 export type GoalActor =
-  { kind: 'user' } | { kind: 'agent'; memberId: string | null };
+  | { kind: 'user' }
+  | { kind: 'agent'; memberId: string | null; asker?: GoalAsker };
 
 /** A goals write as its service answers it. */
 export type GoalsWriteOutcome =
@@ -7400,8 +7653,12 @@ export type GoalsWriteOutcome =
       status: 'ok';
       goals: RunGoal[];
       changed: RunGoal[];
-      /** On `set`: the open goals the user wrote or may have, left standing beside `changed`. */
+      /** On `set`: the open goals left standing beside `changed`: the user's, protected ones and ones being checked. */
       kept?: RunGoal[];
+      /** Protected goals whose change now waits on the user's card. */
+      asked?: RunGoal[];
+      /** On `set`: goals whose new check was not taken, with the reason. */
+      declined?: { id: string; reason: string }[];
     }
   | { status: 'unchanged'; goals: RunGoal[]; reason: string }
   | { status: 'refused'; code: GoalRefusalCode; reason: string };
@@ -7412,7 +7669,78 @@ export type GoalRefusalCode =
   | 'GOAL_CLOSED'
   | 'GOAL_OPEN'
   | 'TOO_MANY_GOALS'
-  | 'EMPTY_TEXT';
+  | 'EMPTY_TEXT'
+  | 'GOAL_CHECKING'
+  | 'GOAL_CHANGE_PENDING'
+  | 'GOAL_CHECK_CHANGED'
+  | 'GOAL_NO_CHECK';
+
+/** The permission card for commands an agent set as checks. Never an MCP tool. */
+export const HOST_GOAL_CHECK_CARD = 'goal_check';
+
+/** The card for an agent's change of a goal the user protects. Never an MCP tool. */
+export const HOST_GOAL_CHANGE_CARD = 'goal_change';
+
+/**
+ * The `input` of a `goal_check` card.
+ *
+ * TWIN PARSER: read by `goalCheckCardOf` in
+ * `apps/ui/src/renderer/chats/goal-cards.tsx`.
+ */
+export interface GoalCheckCardInput {
+  commands: {
+    goalId: string;
+    goalText: string;
+    command: string;
+    folder: string;
+    timeoutMinutes: number;
+  }[];
+}
+
+/**
+ * The `input` of a `goal_change` card.
+ *
+ * TWIN PARSER: read by `goalChangeCardOf` in
+ * `apps/ui/src/renderer/chats/goal-cards.tsx`.
+ */
+export interface GoalChangeCardInput {
+  goalId: string;
+  kind: GoalChangeKind;
+  /** Why the goal is protected: the user typed it, its check failed once, or the user asked for it. */
+  why: 'typed' | 'failed' | 'requested';
+  failedAt: string | null;
+  /** Only while that failure is still the check's last result. */
+  failedExitCode: number | null;
+  before: { text: string; check: GoalCheckSpec | null };
+  after: { text: string; check: GoalCheckSpec | null } | null;
+  reason: string | null;
+  clearsMark: boolean;
+}
+
+export const GOAL_EVENT_KINDS = [
+  'check_passed',
+  'check_failed',
+  'out_of_date',
+  'goal_changed',
+  'goal_dropped',
+  'goal_removed',
+  'goal_reopened',
+  'success_refused',
+] as const;
+export type GoalEventKind = (typeof GOAL_EVENT_KINDS)[number];
+
+/**
+ * What happened to a run's goals, on the `system` row whose `message` says it whole.
+ *
+ * TWIN PARSER: read by `readGoalEvent` in
+ * `apps/ui/src/renderer/chats/system-row-view.ts`.
+ */
+export interface GoalEventRow {
+  kind: GoalEventKind;
+  goalIds: string[];
+  title: string;
+  detail: string | null;
+}
 
 export const HOST_ANSWER_REVIEW_COMMENT_TOOL = 'answer_review_comment';
 
@@ -7636,6 +7964,25 @@ export const ThreadOutcomePayloadSchema = z.object({
   needsYou: z.string().optional(),
   mainPage: z.string().optional(),
   scriptCallId: z.string().optional(),
+  /** A success in a run whose goals carry checks: what stood behind each goal still counted. */
+  proofs: z
+    .array(
+      z.object({
+        goalId: z.string(),
+        sha: z.string().nullable(),
+        dirty: z.boolean(),
+        state: z.enum([
+          'proven',
+          'never_stale',
+          'confirmed',
+          'unidentified',
+          'not_compared',
+          'on_word',
+          'not_proven',
+        ]),
+      }),
+    )
+    .optional(),
 });
 export type ThreadOutcomePayload = z.infer<typeof ThreadOutcomePayloadSchema>;
 
@@ -7959,6 +8306,8 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/start-failures.ts`.
    */
   startFailed?: StartFailedRow;
+  /** What happened to the run's goals: a check's result, or an agent's change of one. */
+  goalEvent?: GoalEventRow;
 }
 
 /** `reason` is the sentence on its first line, the text behind it on the rest. */
@@ -8423,8 +8772,9 @@ export interface HostWake {
   /** Told when no turn could be started for a wake whose {@link note} is null. */
   onDropped?: () => void;
   /**
-   * The user pressed for this turn: a team run no pass of this launch drives is
-   * continued through its lead for it, at the press and never later.
+   * The user's own press led to this turn — it asked for it, or allowed the
+   * command it reports on: a team run no pass of this launch drives is continued
+   * through its lead for it, when it is published and never later.
    */
   reopens?: true;
 }

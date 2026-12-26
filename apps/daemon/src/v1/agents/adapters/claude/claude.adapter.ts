@@ -58,6 +58,7 @@ import type {
   DeleteSessionTranscriptResult,
   FollowUpMessage,
   InstalledApprovalSupport,
+  LoadedHooks,
   LoadedPlugin,
   NativeMemoryReading,
   NextTurnExtras,
@@ -1892,6 +1893,22 @@ export class ClaudeAdapter extends AgentAdapter {
     ];
   }
 
+  override startingHooks(
+    place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): LoadedHooks | null {
+    return this.loadedHooksOf(place).asOf(null);
+  }
+
+  private loadedHooksOf(
+    place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): ClaudeLoadedHooks {
+    return new ClaudeLoadedHooks(
+      this.scriptPolicyFiles(place),
+      place.cwd,
+      this.profileDir(place.configDir),
+    );
+  }
+
   /** Claude's settings files for a turn in `place`, the administrator's first. */
   private scriptPolicyFiles(
     place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
@@ -3321,12 +3338,10 @@ export class ClaudeAdapter extends AgentAdapter {
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
     const mapLine = this.lineMapperFor(input);
-    const configDir = input.configDir ?? null;
-    const loadedHooks = new ClaudeLoadedHooks(
-      this.scriptPolicyFiles({ cwd: input.cwd, configDir }),
-      input.cwd,
-      this.profileDir(configDir),
-    );
+    const loadedHooks = this.loadedHooksOf({
+      cwd: input.cwd,
+      configDir: input.configDir ?? null,
+    });
     const opened =
       input.resumeSessionId || this.assignedSessionIds.get(input) || null;
     const env = { ...process.env, ...input.env };

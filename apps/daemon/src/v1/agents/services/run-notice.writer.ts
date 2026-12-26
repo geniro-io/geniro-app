@@ -113,7 +113,11 @@ export class RunNoticeWriter {
     message: string,
     fields?: Pick<
       HostRowWire,
-      'threadDone' | 'waitingItems' | 'settingsNotice' | 'startFailed'
+      | 'threadDone'
+      | 'waitingItems'
+      | 'settingsNotice'
+      | 'startFailed'
+      | 'goalEvent'
     >,
   ): Promise<boolean> {
     const payload: HostRowWire = {

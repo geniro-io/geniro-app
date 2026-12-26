@@ -145,6 +145,27 @@ describe('eventOfRow', () => {
     expect(eventOfRow(request, new Set(['a1']))?.open).toBe(false);
   });
 
+  it('tells a check of a goal as a step, a failed one as a problem, and no other system line', () => {
+    const line = (kind: string) =>
+      eventOfRow(
+        row('system', {
+          severity: 'info',
+          message: 'Check failed — All payment tests pass · exit 1',
+          goalEvent: { kind, goalIds: ['g1'], title: 't', detail: null },
+        }),
+        none,
+      );
+    expect(line('check_failed')).toMatchObject({
+      kind: 'step',
+      text: 'Check failed — All payment tests pass · exit 1',
+      detail: 'problem',
+    });
+    expect(line('check_passed')?.detail).toBe('done');
+    expect(
+      eventOfRow(row('system', { message: 'Reconnected' }), none),
+    ).toBeNull();
+  });
+
   it('answers null for a payload that does not parse', () => {
     expect(eventOfRow(row('milestone', '{ broken'), none)).toBeNull();
   });

@@ -1,10 +1,22 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
+import { foldThreadMetrics } from '../../stats/utils/thread-metrics-fold';
+import {
+  CHECK_AGENT,
+  CHECK_USER,
+  goalChecksDb,
+  okGoals,
+} from '../__tests__/goal-checks-db';
 import type { GoalStatus, ThreadOutcomeKind } from '../chat.types';
 import {
   openGoalsRefusal,
   outcomeDivergesFromGoals,
   outcomeKindFromGoals,
+  readRunGoals,
   readThreadOutcome,
   threadOutcomeOf,
 } from './run-goals';
@@ -32,6 +44,90 @@ describe('outcomeKindFromGoals', () => {
   it('has no outcome without a counted goal', () => {
     expect(outcomeKindFromGoals([])).toBeNull();
     expect(outcomeKindFromGoals(goals('dropped'))).toBeNull();
+  });
+
+  it('gives no success to a thread that ended with a goal’s check not proven, in the statistics too', () => {
+    const left = [
+      { status: 'achieved' as const, unprovenAtTurnEnd: true },
+      { status: 'achieved' as const, unprovenAtTurnEnd: null },
+    ];
+    expect(outcomeKindFromGoals(left)).toBeNull();
+    expect(outcomeKindFromGoals(left.slice(1))).toBe('success');
+
+    const outcomes = foldThreadMetrics({
+      runs: [{ runId: 'silent' }, { runId: 'proven' }],
+      goals: [
+        { runId: 'silent', memberId: null, ...left[0]! },
+        { runId: 'proven', memberId: null, ...left[1]! },
+      ],
+      threadOutcomes: [],
+      toolCalls: [],
+      stages: [],
+      calls: [],
+    }).outcomes;
+    expect(outcomes).toMatchObject({ success: 1, derived: 1 });
+  });
+});
+
+describe('goals from before checks', () => {
+  it('reads a stored list with none of the new fields whole', () => {
+    const stored = {
+      id: 'g1',
+      text: 'Ship the export',
+      source: 'user',
+      status: 'achieved',
+      evidence: 'done',
+      memberId: null,
+      createdAt: '2026-12-04T10:00:00.000Z',
+      closedAt: '2026-12-04T11:00:00.000Z',
+    };
+    expect(readRunGoals(JSON.stringify([stored]))).toEqual([stored]);
+  });
+
+  it('opens a database written before them with every goal in place, readable and closable', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'goals-before-'));
+    const db = await goalChecksDb(dir);
+    try {
+      await db.seedRun('run-1');
+      okGoals(
+        await db.goals.add('run-1', CHECK_AGENT, [
+          { text: 'Ship the export', source: 'user' },
+          { text: 'The readme is updated', source: 'agent' },
+        ]),
+      );
+      okGoals(
+        await db.goals.close('run-1', CHECK_AGENT, 'g1', 'achieved', 'done'),
+      );
+      const connection = db.em.getConnection();
+      for (const column of [
+        'closed_by',
+        'pending_change',
+        'check_since',
+        'check_failed_at',
+        'unproven_at_turn_end',
+      ]) {
+        await connection.execute(`alter table run_goals drop column ${column}`);
+      }
+      await connection.execute('drop table goal_checks');
+
+      await db.orm.schema.update({ safe: true });
+
+      const read = (await db.goals.list('run-1'))!;
+      expect(read.map(({ text, status }) => [text, status])).toEqual([
+        ['Ship the export', 'achieved'],
+        ['The readme is updated', 'open'],
+      ]);
+      expect(read[0]).not.toHaveProperty('closedBy');
+      okGoals(
+        await db.goals.close('run-1', CHECK_USER, 'g2', 'achieved', 'read it'),
+      );
+      expect(outcomeKindFromGoals((await db.goals.list('run-1'))!)).toBe(
+        'success',
+      );
+    } finally {
+      await db.orm.close(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

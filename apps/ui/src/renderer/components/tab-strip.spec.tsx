@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TabStrip } from './tab-strip';
 
@@ -47,7 +47,10 @@ function laidOut(): HTMLElement {
   const strip = container.querySelector<HTMLElement>(
     '[data-slot="tab-strip"]',
   )!;
-  Object.defineProperty(strip, 'clientWidth', { value: 200 });
+  Object.defineProperty(strip, 'clientWidth', {
+    value: 200,
+    configurable: true,
+  });
   for (const id of Object.keys(LEFT) as Id[]) {
     const tab = container.querySelector<HTMLElement>(`#sections-tab-${id}`)!;
     Object.defineProperty(tab, 'offsetLeft', { value: LEFT[id] });
@@ -66,6 +69,30 @@ describe('TabStrip', () => {
 
     draw('first');
     expect(strip.scrollLeft).toBe(0);
+  });
+
+  it('keeps the selected tab whole when the strip gets narrower', () => {
+    let resize: (width: number) => void = () => undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(answer: (entries: unknown[]) => void) {
+          resize = (width) => answer([{ contentRect: { width, height: 40 } }]);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    draw('first');
+    const strip = laidOut();
+    draw('third');
+    expect(strip.scrollLeft).toBe(140);
+
+    Object.defineProperty(strip, 'clientWidth', { value: 170 });
+    act(() => resize(170));
+
+    expect(strip.scrollLeft).toBe(170);
+    vi.unstubAllGlobals();
   });
 
   it('scrolls a closable tab into view whole, its leading mark and × included', () => {

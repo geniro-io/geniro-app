@@ -201,6 +201,26 @@ describe('ClaudeAdapter.readScriptHooks', () => {
     ).rejects.toThrow(/settings\.json runs a prompt hook/);
   });
 
+  it('reads the hooks a process started now would hold, where none runs to tell what it loaded', async () => {
+    const place = { cwd, configDir: null };
+    const claude = adapter();
+    writeJson(join(cwd, '.claude/settings.json'), {
+      hooks: {
+        PreToolUse: [{ hooks: [{ type: 'command', command: 'guard.sh' }] }],
+      },
+    });
+    await expect(
+      claude.readScriptHooks({ ...place, loadedHooks: null }, 'command'),
+    ).rejects.toThrow('cannot tell');
+
+    const hooks = await claude.readScriptHooks(
+      { ...place, loadedHooks: claude.startingHooks(place) },
+      'command',
+    );
+
+    expect(hooks.map(({ command }) => command)).toEqual(['guard.sh']);
+  });
+
   it('refuses a settings file that cannot be parsed', async () => {
     mkdirSync(join(home, '.claude'), { recursive: true });
     writeFileSync(join(home, '.claude/settings.json'), '{ "hooks": ');

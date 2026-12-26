@@ -134,7 +134,9 @@ import { CommitAttributionService } from '../../agents/services/commit-attributi
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { GoalCheckService } from '../../agents/services/goal-check.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import { GoalsService } from '../../agents/services/goals.service';
 import { HeldWorkService } from '../../agents/services/held-work.service';
 import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { failedInside } from '../../agents/services/host-sink.broker';
@@ -1401,6 +1403,9 @@ export class TeamExecutorService
     @Optional() private readonly hostCallWaits?: HostCallWaits,
     /** The answers no agent has been handed yet. Optional for the positional specs. */
     @Optional() private readonly answerOutbox?: AnswerOutbox,
+    /** The checks of the run's goals, and the cards they stand on. Optional for the positional specs. */
+    @Optional() private readonly goalChecks?: GoalCheckService,
+    @Optional() private readonly goals?: GoalsService,
     /** News of the thread's pull requests, drained at a lead's turn. Optional for the positional specs. */
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {
@@ -3095,8 +3100,9 @@ export class TeamExecutorService
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
     this.commandEndWakes?.forgetRun(runId);
-    // The run's monitors end with it, waking nobody.
+    // The run's monitors and the checks of its goals end with it, waking nobody.
     this.monitors?.stopRun(runId, 'thread-stop');
+    this.goalChecks?.stopRun(runId);
     this.cacheKeepAlive?.stopRun(runId);
     this.browser?.stopWaits(runId);
     const cancelled = this.registry.cancel(runId);
@@ -6432,6 +6438,7 @@ export class TeamExecutorService
           [
             standingProposalCardId(run.pendingTeamProposal ?? null),
             teamProjectCardId(run.pendingTeamProjectCard ?? null),
+            ...((await this.goals?.standingCardIds(run.id)) ?? []),
           ].filter((id): id is string => id !== null),
         );
         for (const request of unansweredRequests(history).filter(

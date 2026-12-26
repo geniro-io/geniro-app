@@ -177,6 +177,11 @@ export const browserOpSchema = z.discriminatedUnion('kind', [
       dark: previewAddresses,
     }),
   }),
+  z.strictObject({
+    kind: z.literal('codeStamp'),
+    folder: z.string().min(1).max(4096).startsWith('/'),
+    touchedSince: z.number().finite().optional(),
+  }),
 ]);
 
 export type BrowserOp = z.infer<typeof browserOpSchema>;

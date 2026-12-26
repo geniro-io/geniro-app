@@ -3,6 +3,31 @@ import { describe, expect, it } from 'vitest';
 import { isPlainNoteRow, readSystemRowView } from './system-row-view';
 
 describe('readSystemRowView', () => {
+  it('reads a goal event as its own plain line, and a broken one as the daemon’s message', () => {
+    const payload = {
+      severity: 'info',
+      message: 'Check passed — All tests pass',
+      goalEvent: {
+        kind: 'check_passed',
+        goalIds: ['g1'],
+        title: 'Check passed',
+        detail: 'All tests pass',
+      },
+    };
+    expect(readSystemRowView(payload)).toEqual({
+      kind: 'goal-event',
+      event: {
+        kind: 'check_passed',
+        title: 'Check passed',
+        detail: 'All tests pass',
+      },
+    });
+    expect(isPlainNoteRow({ kind: 'system', payload })).toBe(true);
+    expect(
+      readSystemRowView({ ...payload, goalEvent: { kind: 'exploded' } }),
+    ).toMatchObject({ kind: 'info-note', message: payload.message });
+  });
+
   it('draws nothing for a row with no message', () => {
     expect(readSystemRowView({ severity: 'info' })).toEqual({ kind: 'empty' });
   });

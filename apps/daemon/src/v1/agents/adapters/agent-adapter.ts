@@ -1269,6 +1269,17 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * The hooks a process started in `place` now would hold, for a chat with
+   * none running (`ScriptPolicyPlace.loadedHooks`). Null where this CLI runs
+   * no hooks before its tools, and where they cannot be read.
+   */
+  startingHooks(
+    _place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): LoadedHooks | null {
+    return null;
+  }
+
+  /**
    * Why a script may not run a shell command under this approval mode —
    * where the CLI's own command runner holds what Geniro cannot reproduce —
    * or null when it may.

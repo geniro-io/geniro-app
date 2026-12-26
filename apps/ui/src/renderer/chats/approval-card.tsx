@@ -58,6 +58,8 @@ import {
 } from './diff-view';
 import {
   BROWSER_HOST_CARD,
+  GOAL_CHANGE_CARD,
+  GOAL_CHECK_CARD,
   isProposedChange,
   isResourceChangeTool,
   isTeamProposalTool,
@@ -65,6 +67,12 @@ import {
   namesGeniroMonitor,
   THREAD_QUESTION_CARD,
 } from './geniro-tool';
+import {
+  GoalChangeCard,
+  goalChangeCardOf,
+  GoalCheckCard,
+  goalCheckCardOf,
+} from './goal-cards';
 import { MarkdownContent } from './markdown-content';
 import { insertPastedFilePaths } from './paste-file-paths';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
@@ -2332,6 +2340,42 @@ function ApprovalCardBody({
         foldKey={cardFoldKey(requestId)}
         fold={fold}
         onRespond={onRespond}
+      />
+    );
+  }
+  const goalCheck =
+    toolName === GOAL_CHECK_CARD ? goalCheckCardOf(input) : null;
+  if (goalCheck !== null) {
+    return (
+      <GoalCheckCard
+        commands={goalCheck.commands}
+        chatFolder={folder}
+        requester={requester}
+        verdict={verdict}
+        verdictTime={verdictTime}
+        expired={expired}
+        foldKey={cardFoldKey(requestId)}
+        fold={fold}
+        headline={headline}
+        onRespond={(allow) => onRespond(allow)}
+      />
+    );
+  }
+  const goalChange =
+    toolName === GOAL_CHANGE_CARD ? goalChangeCardOf(input) : null;
+  if (goalChange !== null) {
+    return (
+      <GoalChangeCard
+        card={goalChange}
+        chatFolder={folder}
+        requester={requester}
+        verdict={verdict}
+        verdictTime={verdictTime}
+        expired={expired}
+        foldKey={cardFoldKey(requestId)}
+        fold={fold}
+        headline={headline}
+        onRespond={(allow) => onRespond(allow)}
       />
     );
   }

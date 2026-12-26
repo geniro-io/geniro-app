@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
 import type { ItemKind } from '../../runs/runs.types';
@@ -11,6 +11,7 @@ import {
   type ItemWire,
   type PullRequestOutcome,
   type RowOrigin,
+  type RunGoal,
   type RunOutcomeInput,
   type RunOutcomePayload,
   type RunOutcomeWriteOutcome,
@@ -19,6 +20,7 @@ import {
   type ThreadOutcomeWriteOutcome,
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
+import { unprovenGoals } from '../utils/goal-check-rules';
 import { KeyedChain } from '../utils/keyed-chain';
 import {
   pullRequestLabel,
@@ -30,6 +32,8 @@ import {
   readRunGoals,
   readThreadOutcome,
   threadOutcomeOf,
+  unprovenGoalsRefusal,
+  unprovenReason,
   writeThreadOutcome,
 } from '../utils/run-goals';
 import { librarySlugOf } from '../utils/run-kind';
@@ -41,7 +45,9 @@ import {
 } from '../utils/run-outcomes';
 import { AgentEventBus } from './agent-events.bus';
 import { ChatArtifactsService } from './chat-artifacts.service';
+import { GoalProofService } from './goal-proof.service';
 import { GoalWritersBroker } from './goal-writers.broker';
+import { GoalsService } from './goals.service';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
@@ -89,6 +95,8 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
   private readonly log = new Logger(RunOutcomeBroker.name);
   /** Per run, the tail of its write chain. */
   private readonly writes = new KeyedChain();
+  /** Per run, why its last success was refused, while no outcome came since. */
+  private readonly refused = new Map<string, string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -98,6 +106,9 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     private readonly bus: AgentEventBus,
     private readonly artifacts: ChatArtifactsService,
     private readonly goalWriters: GoalWritersBroker,
+    /** The goals as they stand and the code their checks ran on. Optional for the positional specs. */
+    @Optional() private readonly goals?: GoalsService,
+    @Optional() private readonly proofs?: GoalProofService,
   ) {
     super();
   }
@@ -138,22 +149,18 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       memberId,
       'no pass is running that could record it',
       'record how the thread ended',
-      (sink) =>
-        sink.compacting?.(caller) === true
-          ? Promise.resolve({
-              status: 'refused' as const,
-              reason: COMPACTION_RECORDS_NOTHING,
-            })
-          : this.writes.run(runId, () =>
-              this.recordThreadNow(
-                runId,
-                memberId,
-                caller,
-                input,
-                sink,
-                origin,
-              ),
-            ),
+      async (sink) => {
+        if (sink.compacting?.(caller) === true) {
+          return { status: 'refused', reason: COMPACTION_RECORDS_NOTHING };
+        }
+        if (input.kind === 'success') {
+          // Read before the chain: it asks the Mac's window which code is there.
+          await this.proofs?.refresh(runId);
+        }
+        return this.writes.run(runId, () =>
+          this.recordThreadNow(runId, memberId, caller, input, sink, origin),
+        );
+      },
     );
   }
 
@@ -200,6 +207,29 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
 
   forgetRun(runId: string): void {
     this.writes.forget(runId);
+    this.refused.delete(runId);
+  }
+
+  /** One feed line per refusal; the same one again in a row says nothing new. */
+  private async noteRefusal(
+    runId: string,
+    unproven: readonly RunGoal[],
+    goals: readonly RunGoal[],
+  ): Promise<void> {
+    const why = unproven
+      .map((goal) => `${goal.id}: ${unprovenReason(goal)}`)
+      .join('; ');
+    if (this.refused.get(runId) === why) {
+      return;
+    }
+    this.refused.set(runId, why);
+    const counted = goals.filter((goal) => goal.status !== 'dropped').length;
+    await this.goals?.note(runId, {
+      kind: 'success_refused',
+      goalIds: unproven.map((goal) => goal.id),
+      title: 'Success not recorded',
+      detail: `${unproven.length} of ${counted} goals ${unproven.length === 1 ? 'is' : 'are'} not proven`,
+    });
   }
 
   private async recordThreadNow(
@@ -216,17 +246,31 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       return { status: 'refused', reason: 'this run no longer exists' };
     }
     const recorder = sink.recorder(caller);
-    if (
-      input.kind === 'success' &&
-      this.goalWriters.canWrite(runId, memberId, recorder.conversationId)
-    ) {
-      const open = readRunGoals(run.goals).filter(
-        (goal) => goal.status === 'open',
-      );
+    const goals =
+      (await this.goals?.settledList(runId)) ?? readRunGoals(run.goals);
+    if (input.kind === 'success') {
+      const unproven = unprovenGoals(goals);
+      const open = this.goalWriters.canWrite(
+        runId,
+        memberId,
+        recorder.conversationId,
+      )
+        ? goals.filter(
+            (goal) => goal.status === 'open' && goal.check === undefined,
+          )
+        : [];
+      if (unproven.length > 0) {
+        await this.noteRefusal(runId, unproven, goals);
+        return {
+          status: 'refused',
+          reason: unprovenGoalsRefusal(unproven, open),
+        };
+      }
       if (open.length > 0) {
         return { status: 'refused', reason: openGoalsRefusal(open) };
       }
     }
+    this.refused.delete(runId);
     let published: boolean;
     try {
       published =
@@ -270,6 +314,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       conversationId: recorder.conversationId,
       ...(recorder.callId === null ? {} : { callId: recorder.callId }),
       ...asked,
+      ...(input.kind === 'success' ? proofsOf(goals) : {}),
       ...originFields(origin),
     };
     const item = await sink.persistItem(
@@ -300,7 +345,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     this.bus.publishRunStatus({
       runId,
       status: null,
-      outcome: threadOutcomeOf(outcome, readRunGoals(run.goals)),
+      outcome: threadOutcomeOf(outcome, goals),
     });
     return input.mainPage === null || mainPage !== null
       ? { status: 'recorded', seq: item.seq }
@@ -445,4 +490,46 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       );
     }
   }
+}
+
+/** What the goals' checks said when a success was recorded, so it is never judged by a later state. */
+function proofsOf(
+  goals: readonly RunGoal[],
+): Pick<ThreadOutcomePayload, 'proofs'> {
+  const counted = goals.filter(({ status }) => status !== 'dropped');
+  if (counted.every(({ check }) => check === undefined)) {
+    return {};
+  }
+  return {
+    proofs: counted.map((goal) => ({
+      goalId: goal.id,
+      sha: goal.check?.stamp?.sha ?? null,
+      dirty: goal.check?.stamp?.dirty ?? false,
+      state: proofStateOf(goal),
+    })),
+  };
+}
+
+function proofStateOf({
+  status,
+  closedBy,
+  check,
+}: RunGoal): NonNullable<ThreadOutcomePayload['proofs']>[number]['state'] {
+  if (check === undefined) {
+    return status !== 'achieved'
+      ? 'not_proven'
+      : closedBy === 'user'
+        ? 'confirmed'
+        : 'on_word';
+  }
+  if (closedBy === 'user' && check.result !== 'passed') {
+    return 'confirmed';
+  }
+  if (check.proof === 'unidentified') {
+    return 'unidentified';
+  }
+  if (check.neverStale) {
+    return 'never_stale';
+  }
+  return check.stampNote === null ? 'proven' : 'not_compared';
 }

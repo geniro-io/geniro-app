@@ -158,8 +158,8 @@ export function PluginPageFrame({
         scrolling={fill ? undefined : 'no'}
         onLoad={onLoad}
         className={cn(
-          'block border-0 bg-transparent',
-          fill ? 'size-full' : '-mx-[4px] w-[calc(100%+8px)]',
+          'block w-full border-0 bg-transparent',
+          fill && 'h-full',
           cutOff && 'mask-b-from-80%',
         )}
         style={

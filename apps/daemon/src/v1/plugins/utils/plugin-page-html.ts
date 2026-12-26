@@ -14,7 +14,10 @@ import {
   BODY_CONTENT_HEIGHT,
   FRAME_GROUND,
 } from '../../agents/utils/artifact-page';
-import { ARTIFACT_LAYER_ORDER } from '../../agents/utils/artifact-runtime';
+import {
+  ARTIFACT_LAYER_ORDER,
+  themeVar,
+} from '../../agents/utils/artifact-runtime';
 import type { PluginFiles } from './plugin-folder';
 import { pluginPageScript } from './plugin-page-script';
 import {
@@ -74,8 +77,8 @@ export function pluginMediaType(path: string): string | null {
 
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-/** Flush with the rows around the block; the renderer's frame hangs this far out, so a focus ring is whole. */
-const PLUGIN_GROUND = `${FRAME_GROUND}\nhtml body { padding: 4px; }`;
+/** Nothing pads a page, which is as wide as the block; a focus ring goes inside its control, since the frame's edge cuts one outside. */
+const PLUGIN_GROUND = `${FRAME_GROUND}\nhtml body { padding: 0; }\n:where(:focus-visible) { outline: 2px solid ${themeVar('primary')}; outline-offset: -2px; }`;
 const HANDLER = /^on[a-z]{3,}$/;
 const SCRIPT_URL = /^\s*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i;
 const JS_TYPES: ReadonlySet<string> = new Set([

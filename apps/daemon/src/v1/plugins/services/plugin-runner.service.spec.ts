@@ -24,6 +24,7 @@ import {
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { pluginFiles } from '../__tests__/plugin-files';
+import { withPluginSettings } from '../utils/plugin-file';
 import { type PluginFiles, removePluginFolder } from '../utils/plugin-folder';
 import { PluginEventBus } from './plugin-events.bus';
 import { PluginPagesService } from './plugin-pages.service';
@@ -917,6 +918,39 @@ describe('PluginRunnerService', () => {
       ).rejects.toMatchObject({
         errorCode: 'PLUGIN_INVALID',
       });
+    });
+
+    it('takes its block away once its readable plugin.yaml switches it off, changed or missing a file', async () => {
+      const page = (text: string): PluginFiles =>
+        pluginFiles({
+          'plugin.yaml': stringify({
+            name: 'Deploys',
+            folders: [work],
+            command: COMMAND,
+            page: 'index.html',
+          }),
+          'index.html': text,
+        });
+      for (const [slug, state] of [
+        ['edited', 'changed'],
+        ['missing', 'invalid'],
+      ] as const) {
+        await approvedFiles(slug, page('<p>One</p>'));
+        const html = join(root, 'plugins', slug, 'index.html');
+        await (state === 'changed' ? writeFile(html, '<p>Two</p>') : rm(html));
+        expect(await runner.blocksForRun('run-1')).toMatchObject([
+          { slug, state },
+        ]);
+
+        await store.writeManifest(
+          slug,
+          (await store.getOrThrow(slug)).hash,
+          (text) => withPluginSettings(text, { enabled: false }),
+          { keepsApproval: true },
+        );
+
+        expect(await runner.blocksForRun('run-1')).toEqual([]);
+      }
     });
 
     it('lists none for a file that was never approved, or in another folder', async () => {

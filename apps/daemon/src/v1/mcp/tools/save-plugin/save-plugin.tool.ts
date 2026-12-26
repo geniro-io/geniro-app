@@ -11,12 +11,13 @@ import type { PluginProposalService } from '../../../plugins/services/plugin-pro
 import type {
   McpCallContext,
   McpListContext,
+  McpToolIndexHint,
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
 import { savePluginInstructions } from './save-plugin.instructions';
 import { readSavePluginArgs } from './save-plugin.reader';
-import { savePluginSchema } from './save-plugin.schema';
+import { savePluginIndexHint, savePluginSchema } from './save-plugin.schema';
 
 /**
  * `save_plugin` — a chat's (or a team lead's) new or changed Geniro Plugin.
@@ -48,6 +49,10 @@ export class SavePluginTool extends BaseMcpTool {
 
   protected inputSchema(): Record<string, unknown> {
     return savePluginSchema();
+  }
+
+  protected catalogHint(): McpToolIndexHint {
+    return savePluginIndexHint();
   }
 
   protected async run(

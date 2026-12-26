@@ -374,7 +374,7 @@ export class PluginProposalService {
     if (!read.ok) {
       return refuse(read.error);
     }
-    const held = existing?.plugin ?? existing?.approved?.plugin ?? null;
+    const held = existing?.manifest ?? existing?.approved?.plugin ?? null;
     const change: PluginSettingsChange = {};
     if (!('folders' in pluginFileFields(text))) {
       const folders =

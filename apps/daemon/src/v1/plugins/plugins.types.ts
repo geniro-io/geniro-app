@@ -206,6 +206,8 @@ export interface StoredPlugin {
   files: PluginFiles;
   state: PluginState;
   plugin: Plugin | null;
+  /** Its `plugin.yaml` alone, while that reads: `plugin` without the check of the other files. */
+  manifest: Plugin | null;
   error: string | null;
   approved: ApprovedPlugin | null;
 }

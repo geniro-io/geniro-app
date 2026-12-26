@@ -83,7 +83,7 @@ function standsIn(stored: StoredPlugin): PluginPlace[] {
   if (!approved) {
     return [];
   }
-  const live = pluginPlaces(stored.plugin ?? approved);
+  const live = pluginPlaces(stored.manifest ?? approved);
   return pluginPlaces(approved).filter((place) => live.includes(place));
 }
 
@@ -288,9 +288,10 @@ export class PluginRunnerService {
     const blocks: PluginBlock[] = [];
     for (const stored of await this.store.list()) {
       const approved = stored.approved?.plugin ?? null;
-      const live = stored.plugin ?? approved;
+      const live = stored.manifest ?? approved;
       if (
         live === null ||
+        (stored.plugin === null && approved === null) ||
         !live.enabled ||
         !pluginMatchesFolder(live, place.candidates) ||
         (place.isProject && !this.standsInProject(stored, live))

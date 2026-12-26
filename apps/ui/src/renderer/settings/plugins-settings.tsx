@@ -387,8 +387,6 @@ function PluginRow({
     <WarnPill>Not approved yet</WarnPill>
   ) : null;
 
-  const approvalText = 'review and approve it to turn it on';
-
   return (
     <li
       data-slot="plugin-row"
@@ -398,8 +396,8 @@ function PluginRow({
       <Row gap={3} className="min-h-row px-[14px] py-[10px]">
         <Switch
           aria-label={`Enable ${name}`}
-          checked={plugin.enabled && plugin.state === 'approved'}
-          disabled={invalid || waiting}
+          checked={plugin.enabled}
+          disabled={invalid && !plugin.enabled}
           onCheckedChange={onToggle}
         />
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
@@ -441,7 +439,7 @@ function PluginRow({
             {invalid
               ? shortenPath(plugin.path)
               : waiting
-                ? `${foldersLabel(plugin.folders)} · ${approvalText}`
+                ? `${foldersLabel(plugin.folders)} · nothing runs until you approve it`
                 : `${foldersLabel(plugin.folders)} · `}
             {invalid || waiting ? null : (
               <span

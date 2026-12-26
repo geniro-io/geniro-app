@@ -272,7 +272,7 @@ export class PluginsService implements OnModuleInit {
     return {
       slug: stored.slug,
       name: plugin?.name ?? null,
-      enabled: plugin?.enabled ?? false,
+      enabled: stored.manifest?.enabled ?? false,
       folders: plugin?.folders ?? [],
       refreshMinutes: plugin?.refresh_minutes ?? 0,
       command: plugin?.command ?? null,

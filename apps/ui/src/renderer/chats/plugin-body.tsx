@@ -291,7 +291,7 @@ export function PluginBody({
       <Button
         type="button"
         variant="link"
-        className="ml-auto h-[20px] px-0 text-[11px] underline max-sm:z-[1] max-sm:after:top-[-6px] max-sm:after:min-w-touch max-sm:after:translate-y-0"
+        className="ml-auto h-[20px] px-0 text-[11px] underline max-sm:after:min-w-touch"
         onClick={onReview}>
         Review
       </Button>
@@ -315,7 +315,11 @@ export function PluginBody({
         'flex min-w-0 flex-col gap-2',
         large && 'h-full min-h-0 px-4 py-3 max-sm:px-3',
       )}>
-      <div className="flex h-[20px] min-w-0 shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+      <div
+        className={cn(
+          'flex h-[20px] min-w-0 shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground',
+          review !== null && 'max-sm:mt-[1px] max-sm:h-touch',
+        )}>
         {large ? (
           <span className="min-w-0 truncate" title={block.folder}>
             {[
@@ -398,7 +402,7 @@ export function PluginBody({
               keptAs={block.slug}
               fill={large}
               inert={held}
-              className={cn(large && '-mx-[4px]', waiting && 'invisible')}
+              className={cn(waiting && 'invisible')}
               onPress={onPagePress}
               clippedAction={
                 onOpenLarge === undefined ? null : (

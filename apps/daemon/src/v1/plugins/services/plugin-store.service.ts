@@ -316,9 +316,11 @@ export class PluginStoreService implements OnApplicationBootstrap {
     approved: ApprovedPlugin | null,
   ): StoredPlugin {
     const read = this.read(folder);
+    const text = manifestText(folder.files);
+    const manifest = read.ok ? read : readPluginText(text);
     return {
       slug,
-      text: manifestText(folder.files),
+      text,
       hash: folder.hash,
       files: folder.files,
       state: !read.ok
@@ -329,6 +331,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
             ? 'approved'
             : 'changed',
       plugin: read.ok ? read.plugin : null,
+      manifest: manifest.ok ? manifest.plugin : null,
       error: read.ok ? null : read.error,
       approved,
     };
@@ -516,6 +519,7 @@ function unreadable(slug: string, error: unknown): StoredPlugin {
     files: new Map(),
     state: 'invalid',
     plugin: null,
+    manifest: null,
     error: (error as Error).message,
     approved: null,
   };

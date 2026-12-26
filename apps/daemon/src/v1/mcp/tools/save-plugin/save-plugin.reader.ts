@@ -102,14 +102,65 @@ export const SavePluginArgsSchema = z
       .unknown()
       .optional()
       .describe(
-        'The JSON the command printed when you ran it yourself; the card previews the block from it. A new plugin with a page must bring one',
+        'The JSON value the command prints, itself: {"deploys": […]} when it prints {"deploys": […]}. Never JSON text, nor the whole answer of sh.run or fs.read around it. The card previews the block from it; a new plugin with a page must bring one',
       ),
   })
   .strict();
+
+/** The answers of a script's own readers, by every key each one carries. */
+const READER_ANSWERS = [
+  {
+    keys: ['exitCode', 'stdout', 'stderr', 'truncated', 'timedOut'],
+    error: 'the answer of sh.run; pass JSON.parse(answer.stdout)',
+  },
+  {
+    keys: [
+      'path',
+      'content',
+      'startLine',
+      'endLine',
+      'totalLines',
+      'truncated',
+    ],
+    error: 'the answer of fs.read; pass JSON.parse(answer.content)',
+  },
+];
+
+function isJsonDocument(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Why `sample` cannot be what a command printed, or null. */
+function sampleError(sample: unknown): string | null {
+  if (typeof sample === 'string') {
+    return isJsonDocument(sample)
+      ? 'JSON text; pass the value itself, JSON.parse(text)'
+      : null;
+  }
+  if (typeof sample !== 'object' || sample === null) {
+    return null;
+  }
+  const answer = READER_ANSWERS.find(({ keys }) =>
+    keys.every((key) => key in sample),
+  );
+  return answer?.error ?? null;
+}
 
 /** `save_plugin` arguments, or why they cannot be read. */
 export function readSavePluginArgs(
   args: Record<string, unknown>,
 ): ToolArgs<SavePluginInput> {
-  return readToolArgs(SavePluginArgsSchema, args);
+  const read = readToolArgs(SavePluginArgsSchema, args);
+  const error = read.ok ? sampleError(read.query.sample) : null;
+  return error === null
+    ? read
+    : {
+        ok: false,
+        error: `/sample: this is ${error}, so the card would preview the plugin on it instead of on what the command prints`,
+      };
 }

@@ -274,7 +274,8 @@ describe('PluginsSettings', () => {
     expect(name.getAttribute('title')).toBe(long);
   });
 
-  it('draws a changed or invalid plugin with its switch off and out of reach', async () => {
+  it('switches off a plugin that waits for review or no longer reads, whose block still stands, and holds only the switch of one it cannot write', async () => {
+    api.updatePlugin.mockResolvedValue(aPlugin({ slug: 'changed' }));
     api.listPlugins.mockResolvedValue({
       plugins: [
         aPlugin({
@@ -290,22 +291,29 @@ describe('PluginsSettings', () => {
           enabled: true,
           error: 'x',
         }),
-        aPlugin({ slug: 'on', name: 'On', enabled: true }),
+        aPlugin({
+          slug: 'unwritable',
+          name: null,
+          state: 'invalid',
+          enabled: false,
+          error: 'x',
+        }),
       ],
     });
     await mount();
+    const toggle = (slug: string): HTMLButtonElement =>
+      row(slug).querySelector<HTMLButtonElement>('[role="switch"]')!;
 
     for (const slug of ['changed', 'broken']) {
-      const toggle = row(slug).querySelector('[role="switch"]');
-      expect(toggle?.getAttribute('aria-checked')).toBe('false');
-      expect(
-        toggle?.hasAttribute('disabled') ||
-          toggle?.getAttribute('aria-disabled') === 'true',
-      ).toBe(true);
+      expect(toggle(slug).getAttribute('aria-checked')).toBe('true');
+      await act(async () => toggle(slug).click());
+      expect(api.updatePlugin.mock.lastCall?.[0]).toMatchObject({
+        slug,
+        pluginPatchRequestDto: { enabled: false },
+      });
     }
-    expect(
-      row('on').querySelector('[role="switch"]')?.getAttribute('aria-checked'),
-    ).toBe('true');
+    expect(toggle('unwritable').getAttribute('aria-checked')).toBe('false');
+    expect(toggle('unwritable').disabled).toBe(true);
   });
 
   it('shows a failed first read with Retry instead of the empty state', async () => {

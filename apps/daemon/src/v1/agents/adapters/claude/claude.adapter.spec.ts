@@ -5805,6 +5805,82 @@ describe('ClaudeAdapter.askOnce', () => {
   });
 });
 
+describe('ClaudeAdapter.askPlain', () => {
+  const reply = {
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    session_id: '2b289391-50b6-4152-ba11-71ee42d98d96',
+    total_cost_usd: 0.0001424,
+    usage: {
+      input_tokens: 1339,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      output_tokens: 17,
+      output_tokens_details: { thinking_tokens: 0 },
+    },
+    modelUsage: {
+      'claude-haiku-5-5': {
+        inputTokens: 1339,
+        outputTokens: 17,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        costUSD: 0.0001424,
+        contextWindow: 1000000,
+      },
+    },
+    result: 'Now write the tests for the CSV export | 40',
+  };
+  const ask = {
+    system: 'Guess the next message',
+    prompt: '<conversation>',
+    model: 'haiku',
+    configDir: '/Users/x/.claude-work',
+  };
+
+  it("sends only the caller's words: no tools, hooks, personal instructions or saved session", async () => {
+    const { groupSpawnFn, captured } = fakeListing(JSON.stringify(reply));
+    await new ClaudeAdapter({ groupSpawnFn }).askPlain(ask);
+    const args = captured.args!;
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args[args.indexOf('--system-prompt') + 1]).toBe(ask.system);
+    expect(args[args.indexOf('--model') + 1]).toBe('haiku');
+    expect(args).toContain('--no-session-persistence');
+    expect(args.at(-1)).toBe(ask.prompt);
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toMatchObject({
+      disableAllHooks: true,
+    });
+    expect(captured.options?.env).toMatchObject({
+      CLAUDE_CONFIG_DIR: '/Users/x/.claude-work',
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+      DISABLE_PROMPT_CACHING: '1',
+    });
+  });
+
+  it('answers what the CLI said and exactly what it says it cost', async () => {
+    const { groupSpawnFn } = fakeListing(JSON.stringify(reply));
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn }).askPlain(ask),
+    ).resolves.toMatchObject({
+      text: reply.result,
+      usage: { costUsd: 0.0001424, inputTokens: 1339, outputTokens: 17 },
+    });
+  });
+
+  it('keeps the spend of a turn that failed, and invents none for an unreadable reply', async () => {
+    const failed = fakeListing(
+      JSON.stringify({ ...reply, is_error: true, result: 'Overloaded' }),
+    );
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn: failed.groupSpawnFn }).askPlain(ask),
+    ).resolves.toMatchObject({ text: null, usage: { costUsd: 0.0001424 } });
+    const garbled = fakeListing('Not logged in');
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn: garbled.groupSpawnFn }).askPlain(ask),
+    ).resolves.toEqual({ text: null, usage: null });
+  });
+});
+
 describe('ClaudeAdapter — plan limits from a one-shot process', () => {
   const usageReply = (requestId: string): string =>
     `${JSON.stringify({

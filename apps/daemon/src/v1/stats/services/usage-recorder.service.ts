@@ -6,11 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 
-import type {
-  ItemWire,
-  PromptCacheWarmupSpend,
-  TurnMember,
-} from '../../agents/chat.types';
+import type { ItemWire, SideSpend, TurnMember } from '../../agents/chat.types';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -105,10 +101,10 @@ export class UsageRecorderService implements OnModuleInit {
         );
       });
     });
-    this.bus.allPromptCacheWarmups().subscribe((spend) => {
-      void this.recordPromptCacheWarmup(spend).catch((err: unknown) => {
+    this.bus.allSideSpends().subscribe((spend) => {
+      void this.recordSideSpend(spend).catch((err: unknown) => {
         this.logger.warn(
-          `failed to record prompt-cache warm-up for run ${spend.runId}: ${
+          `failed to record ${spend.purpose} spend for run ${spend.runId}: ${
             err instanceof Error ? err.message : String(err)
           }`,
         );
@@ -214,12 +210,10 @@ export class UsageRecorderService implements OnModuleInit {
     }
   }
 
-  private async recordPromptCacheWarmup(
-    spend: PromptCacheWarmupSpend,
-  ): Promise<void> {
+  private async recordSideSpend(spend: SideSpend): Promise<void> {
     const em = this.em.fork();
     const { usage } = spend;
-    await this.usageDao.recordPromptCacheWarmup(
+    await this.usageDao.recordSideSpend(
       {
         runId: spend.runId,
         memberId: spend.memberId,
@@ -232,7 +226,7 @@ export class UsageRecorderService implements OnModuleInit {
           em,
         )),
         cwd: spend.cwd,
-        purpose: 'cache_warmup',
+        purpose: spend.purpose,
         costUsd: usage.costUsd,
         estimatedCostUsd: usage.estimatedCostUsd ?? null,
         inputTokens: usage.inputTokens,

@@ -31,6 +31,7 @@ import {
   type ModelPriceRates,
 } from '../utils/model-prices';
 import {
+  localUsage,
   ollamaBaseUrl,
   ollamaModelName,
   qualifyOllamaEvent,
@@ -80,6 +81,8 @@ import type {
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
+  AgentPlainAnswer,
+  AgentPlainAskInput,
   AgentPlanLimits,
   AgentReportedCommand,
   AgentSession,
@@ -3165,6 +3168,28 @@ export abstract class AgentAdapter {
     _options: AgentCommandOptions = {},
   ): Promise<string | null> {
     return Promise.resolve(null);
+  }
+
+  /**
+   * Like {@link askOnce}, on the caller's own system prompt with nothing of the
+   * user's around it, and answering what it cost. Never throws.
+   */
+  askPlain(
+    _input: AgentPlainAskInput,
+    _options: AgentCommandOptions = {},
+  ): Promise<AgentPlainAnswer> {
+    return Promise.resolve({ text: null, usage: null });
+  }
+
+  /** An offline model's answer cost nothing, whatever hosted price its CLI worked out. */
+  protected localAnswer(
+    model: string,
+    answer: AgentPlainAnswer,
+  ): AgentPlainAnswer {
+    const name = ollamaModelName(model);
+    return name === null || answer.usage === null
+      ? answer
+      : { ...answer, usage: localUsage(answer.usage, name) };
   }
 
   /**

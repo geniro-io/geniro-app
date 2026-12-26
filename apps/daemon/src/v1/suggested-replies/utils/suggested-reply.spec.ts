@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+
+import { readSuggestedReply } from './suggested-reply';
+
+const nothing = (chance: number | null) => ({
+  status: 'none',
+  reason: 'nothing',
+  chance,
+});
+
+describe('readSuggestedReply', () => {
+  it.each([
+    ['write the tests and open the PR | 45', 'write the tests and open the PR'],
+    ['Теперь тесты и PR | 60', 'Теперь тесты и PR'],
+    ['мержи #11571 | 72', 'мержи #11571'],
+    ['Готово, проверяй | 41', 'Готово, проверяй'],
+    ['Let me know when it is live | 40', 'Let me know when it is live'],
+    ['Да | 55', 'Да'],
+    ['отлично, продолжай | 50', 'отлично, продолжай'],
+    ['go with a | b split | 48', 'go with a | b split'],
+  ])('offers %j', (answer, text) => {
+    expect(readSuggestedReply(answer, 'Add CSV export')).toMatchObject({
+      status: 'ready',
+      text,
+    });
+  });
+
+  it('holds back a fit message below 40 percent, and keeps its number', () => {
+    expect(readSuggestedReply('run the tests | 39', null)).toEqual({
+      status: 'none',
+      reason: 'low_chance',
+      chance: 39,
+    });
+    expect(readSuggestedReply('run the tests | 40', null).status).toBe('ready');
+  });
+
+  it.each([
+    '',
+    'NONE',
+    'run the tests',
+    'run the tests | 101',
+    'run the tests | soon',
+    'They will likely ask for tests.\n\nWrite the tests | 45',
+  ])(
+    'reads nothing from an answer that is not one line with a number: %j',
+    (answer) => {
+      expect(readSuggestedReply(answer, null)).toEqual(nothing(null));
+    },
+  );
+
+  it.each([
+    'NONE | 90',
+    'нечего предложить | 90',
+    'nothing to suggest | 90',
+    '(no message) | 90',
+    'Reply: | 90',
+    "I'll run the tests | 90",
+    'Let me check the logs | 90',
+    'Сделаю тесты | 90',
+    'Сейчас проверю логи | 90',
+    'Я запущу тесты | 90',
+    'Спасибо, всё хорошо | 90',
+    'Всё отлично | 90',
+    'Отличная работа! | 90',
+    'Thanks, merge it | 90',
+    'Looks great | 90',
+    '"run the tests" | 90',
+    'запусти «тесты» | 90',
+    '**run** the tests | 90',
+    '/compact now | 90',
+    'Run it! | 90',
+    'tests | 90',
+    'use ‹api key redacted› here | 90',
+    'send it to person@example.com | 90',
+    'one two three four five six seven eight nine ten eleven twelve thirteen | 90',
+    `${'длинное'.repeat(12)} слово | 90`,
+  ])('refuses words a person would not send as they stand: %j', (answer) => {
+    expect(readSuggestedReply(answer, null)).toEqual(nothing(90));
+  });
+
+  it("refuses the person's own last message said again", () => {
+    expect(readSuggestedReply('Запусти тесты | 80', 'запусти тесты.')).toEqual(
+      nothing(80),
+    );
+  });
+});

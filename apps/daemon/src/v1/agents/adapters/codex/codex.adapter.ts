@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -35,6 +36,8 @@ import type {
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
+  AgentPlainAnswer,
+  AgentPlainAskInput,
   AgentPlanLimits,
   AgentReportedCommand,
   AgentSession,
@@ -60,6 +63,7 @@ import type {
   ToolCallMetric,
   TurnDriver,
 } from '../adapter.types';
+import { PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import {
   MCP_CONFIG_MOVED_REASON,
@@ -101,6 +105,7 @@ import {
   CODEX_MODELS_TTL_MS,
   CODEX_OLLAMA_PROVIDER,
   CODEX_ONESHOT_TIMEOUT_MS,
+  CODEX_PLAIN_ASK_ARGS,
   CODEX_PLAN_LIMITS_TIMEOUT_MS,
   CODEX_PROBE_DIR_NAME,
   CODEX_QUESTION_TOOL_NAME,
@@ -109,6 +114,8 @@ import {
   CODEX_SCRIPT_SHELL_REFUSAL,
   CODEX_SESSION_SEARCH_PAGE,
   CODEX_SHELL_TOOL_FEATURE_KEY,
+  CODEX_SYSTEM_PROMPT_FILE_KEY,
+  CODEX_SYSTEM_PROMPT_FILE_NAME,
   CODEX_THREAD_FACTS_MAX,
   CODEX_THREAD_ID_PATTERN,
   CODEX_TITLE_ARGS,
@@ -134,6 +141,7 @@ import {
   codexWindowTokens,
   readCodexModelWindows,
 } from './utils/codex-context-windows.utils';
+import { readCodexExecAnswer } from './utils/codex-exec.utils';
 import {
   codexReservesCommandName,
   codexToolCallMetric,
@@ -911,6 +919,54 @@ export class CodexAdapter extends AgentAdapter {
       return answer === '' ? null : answer;
     } catch {
       return null;
+    } finally {
+      if (cwd !== '') {
+        this.removeProbeRoot(cwd);
+      }
+    }
+  }
+
+  override async askPlain(
+    input: AgentPlainAskInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentPlainAnswer> {
+    let cwd = '';
+    try {
+      await this.validateModel(input.model);
+      const local = this.modelConfiguration(input.model);
+      const model = local.model ?? input.model;
+      cwd = this.makeProbeRoot('ask');
+      const systemFile = join(cwd, CODEX_SYSTEM_PROMPT_FILE_NAME);
+      await writeFile(systemFile, input.system);
+      const stdout = await this.runCommand(
+        [
+          ...CODEX_PLAIN_ASK_ARGS,
+          CODEX_CONFIG_FLAG,
+          `${CODEX_SYSTEM_PROMPT_FILE_KEY}=${JSON.stringify(systemFile)}`,
+          ...local.args,
+          CODEX_TITLE_MODEL_FLAG,
+          model,
+          input.prompt,
+        ],
+        {
+          ...options,
+          cwd,
+          processGroup: true,
+          endStdin: true,
+          env: {
+            ...options.env,
+            ...this.configDirEnv(input.configDir),
+            ...local.env,
+          },
+          timeoutMs: options.timeoutMs ?? PLAIN_ASK_TIMEOUT_MS,
+        },
+      );
+      return this.localAnswer(
+        input.model,
+        readCodexExecAnswer(stdout, model, this.listPriceOf(model)),
+      );
+    } catch {
+      return { text: null, usage: null };
     } finally {
       if (cwd !== '') {
         this.removeProbeRoot(cwd);

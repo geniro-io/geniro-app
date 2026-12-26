@@ -242,6 +242,7 @@ import { TeamNoteEmbeddingSource } from './services/team-note-embedding-source.s
 import { TeamProposalBroker } from './services/team-proposal.broker';
 import { ThreadAnalysisService } from './services/thread-analysis.service';
 import { ThreadAnswerService } from './services/thread-answer.service';
+import { ThreadExcerptService } from './services/thread-excerpt.service';
 import { ThreadInboxService } from './services/thread-inbox.service';
 import { ThreadOverviewService } from './services/thread-overview.service';
 import { ThreadReaderService } from './services/thread-reader.service';
@@ -752,6 +753,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunWriteQueue,
     SubagentRecoveryService,
     ItemCallIndexService,
+    ThreadExcerptService,
     WallWorkService,
     HeldWorkService,
     PayloadRefsSweepService,

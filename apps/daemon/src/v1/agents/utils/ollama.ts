@@ -174,7 +174,7 @@ export function qualifyOllamaEvent(
  * whatever share of the hosted price geniro had priced goes too — and the CLI's
  * per-model split of that hosted figure with it.
  */
-function localUsage(usage: AgentUsage, model: string): AgentUsage {
+export function localUsage(usage: AgentUsage, model: string): AgentUsage {
   const { estimatedCostUsd: _hostedEstimate, ...rest } = usage;
   return { ...rest, contextModel: model, costUsd: 0, modelCosts: null };
 }

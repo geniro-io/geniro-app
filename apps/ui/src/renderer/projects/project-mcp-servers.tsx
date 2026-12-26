@@ -239,7 +239,7 @@ export function ProjectServerRow({
   /** Asks before the switch turns on a server that is off in Geniro. */
   onTurnOnEverywhere: () => void;
   row: Omit<McpRegistryRowProps, 'server'>;
-  /** Off on a page whose groups say where each server comes from: no tag, and a phone reads the row's reason. */
+  /** Off on a page whose groups say where each server comes from: no tag, and a phone reads why each server waits. */
   tagged?: boolean;
 }): React.JSX.Element {
   const offEverywhere = isOffEverywhere(server);
@@ -259,15 +259,7 @@ export function ProjectServerRow({
       tag={tagged ? (shared ? 'Global' : 'This project') : null}
       quiet={replacedBy || offHere}
       phoneReason={!tagged}
-      phoneLine={
-        tagged
-          ? null
-          : replacedBy
-            ? line
-            : offHere
-              ? 'Off for this project'
-              : null
-      }
+      phoneLine={replacedBy ? line : offHere ? 'Off for this project' : null}
       line={line}
       dim={offHere}
       struck={replacedBy}
@@ -281,7 +273,7 @@ export function ProjectServerRow({
                 ? OFF_EVERYWHERE_HINT
                 : undefined
           }
-          checked={checked && (tagged || !replacedBy)}
+          checked={checked && !replacedBy}
           disabled={replacedBy}
           onCheckedChange={(next) =>
             next && offEverywhere && shared

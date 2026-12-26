@@ -154,6 +154,51 @@ describe('ProjectMcpServers', () => {
     });
   });
 
+  it('says on a phone too why a global server does nothing here, and shows its switch off', async () => {
+    await renderPanel({
+      listMcpRegistryServers: vi.fn().mockResolvedValue({
+        servers: [
+          aRegistryServer({
+            id: 'project/p1/linear',
+            scope: 'project',
+            projectId: 'p1',
+            name: 'linear',
+          }),
+          aRegistryServer({
+            id: 'global/linear',
+            name: 'linear',
+            signIn: 'oauth',
+            status: 'needs_sign_in',
+          }),
+          aRegistryServer({ id: 'global/github', name: 'github' }),
+          aRegistryServer({ id: 'global/notion', name: 'notion' }),
+        ],
+        projectDisabled: ['github'],
+        redirectUri: null,
+      }),
+    });
+    const read = (id: string) => {
+      const row = document.querySelector(`[data-server-id="${id}"]`);
+      return {
+        reason:
+          row?.querySelector('[data-slot="mcp-server-phone-line"]')
+            ?.textContent ?? null,
+        on: row?.querySelector('[role="switch"]')?.getAttribute('aria-checked'),
+      };
+    };
+
+    expect(read('global/linear')).toEqual({
+      reason: 'Replaced here by this project’s own linear',
+      on: 'false',
+    });
+    expect(read('global/github')).toEqual({
+      reason: 'Off for this project',
+      on: 'false',
+    });
+    expect(read('global/notion')).toEqual({ reason: null, on: 'true' });
+    expect(read('project/p1/linear')).toEqual({ reason: null, on: 'true' });
+  });
+
   it('puts the switches back to the daemon’s last answer when a write is refused', async () => {
     const api = {
       listMcpRegistryServers: vi

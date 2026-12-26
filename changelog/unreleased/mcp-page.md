@@ -11,5 +11,6 @@
 
 ### Fixed
 
+- **MCP servers:** a project's Tools page says on a phone why a global server does nothing there, and a server replaced by the project's own shows its switch off
 - **MCP servers:** Re-check no longer reports an error for a server that is switched off
 - **MCP servers:** a server whose sign-in was just renewed is no longer shown as needing a new one

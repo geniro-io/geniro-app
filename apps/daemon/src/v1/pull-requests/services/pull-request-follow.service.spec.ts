@@ -36,6 +36,7 @@ import {
   reading,
   START,
 } from '../__tests__/readings';
+import type { MergeAskService } from './merge-ask.service';
 import { PullRequestFollowService } from './pull-request-follow.service';
 
 const urlOf = (number: number): string =>
@@ -140,6 +141,7 @@ describe('PullRequestFollowService', () => {
       } as unknown as TeamExecutorService,
       { inCallOf: async () => null } as unknown as ItemCallIndexService,
       new ItemSeqAllocator(em, new ItemDao(em)),
+      { settle: async () => [] } as unknown as MergeAskService,
     );
     service.onModuleInit();
   }

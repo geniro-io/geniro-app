@@ -953,14 +953,24 @@ describe('a Dismiss of the card the board serves', () => {
     seq: 5,
     at,
     needsYou: 'Merge it',
+    action: null,
     mainPage: null,
     divergesFromGoals: false,
   };
 
   it.each([
-    ['a flag', { flag: { message: 'Look', seq: 3, at, memberId: null } }, []],
+    [
+      'a flag',
+      { flag: { message: 'Look', seq: 3, at, memberId: null, action: null } },
+      [],
+    ],
     ['a recorded outcome', { outcome: recorded }, []],
     ['an outcome a later reply closed', { outcome: recorded }, [9]],
+    [
+      'an outcome whose merge happened',
+      { outcome: { ...recorded, mergedAt: at } },
+      [],
+    ],
     [
       'an outcome the goals derived',
       {
@@ -1040,6 +1050,9 @@ describe('a Dismiss of the card the board serves', () => {
       {} as never,
     );
     const [card] = (await board.board(['thread'])).cards;
+    expect(card!.outcomeOutdated).toBe(
+      replies.length > 0 || _what === 'an outcome whose merge happened',
+    );
 
     await notices.dismissDone('thread', null, card!.finishKey!);
 

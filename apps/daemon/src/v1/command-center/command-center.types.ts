@@ -114,7 +114,7 @@ export const CommandCenterCardSchema = z
     outcomeOutdated: z
       .boolean()
       .describe(
-        "Whether something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since — so the outcome's needsYou is no longer open and its summary may be out of date",
+        "Whether the outcome's needsYou is no longer open: something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since, so its summary may be out of date — or it asked to merge and every pull request of the thread is merged",
       ),
     finishKey: z
       .string()

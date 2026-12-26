@@ -17,7 +17,7 @@ export const UNATTENDED_AFTER_MS = 7 * DAY_MS;
 
 const READ_SOON_MS = MINUTE_MS;
 const READ_CALM_MS = 5 * MINUTE_MS;
-const READ_RARELY_MS = 30 * MINUTE_MS;
+export const READ_RARELY_MS = 30 * MINUTE_MS;
 const YOUNG_COMMIT_MS = 10 * MINUTE_MS;
 
 /** What a followed pull request's record says before a reading. */

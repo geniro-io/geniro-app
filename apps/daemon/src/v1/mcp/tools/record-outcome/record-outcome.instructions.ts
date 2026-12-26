@@ -27,10 +27,10 @@ export function recordOutcomeInstructions(): string {
     'turn — their message closes the decision you asked for, and until you record again the thread shows ' +
     'only your newest reply. A later turn of yours that ends without a new record closes it too, so when ' +
     'something still waits on the user after such a turn, record the outcome again with it. With it, send `needs_you`: one plain sentence saying what the ' +
-    'user must decide or do next ("Decide whether to merge PR #412."), or an empty string when ' +
+    'user must decide or do next, or an empty string when ' +
     'nothing is needed from them — the user reads it first, so keep hashes and internal names out ' +
-    'of it; and leave `main_page` out unless you published a page they should open first, ' +
-    "when it is that page's artifact_id. Without a recorded outcome, geniro derives the outcome from how the goals " +
+    'of it; add `action` "check" for a look or a try, "merge" for a merge, neither for a plain ' +
+    'decision; and leave `main_page` out unless you published a page they should open first. Without a recorded outcome, geniro derives the outcome from how the goals ' +
     'closed (see goals), so record it when the goals do not tell the whole story. ' +
     'While a monitor runs the thread does not show `needs_you`, so raise that request with `notify_user` ' +
     'too, where it is offered. ' +

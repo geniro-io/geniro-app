@@ -3320,6 +3320,12 @@ export interface HostArtifactRow {
  */
 export const HOST_NOTIFY_TOOL = 'notify_user';
 
+/** What a request for the user asks of them beyond a decision: look or try, or merge the pull request. */
+export const AskActionSchema = z
+  .enum(['check', 'merge'])
+  .meta({ id: 'AskAction' });
+export type AskAction = z.infer<typeof AskActionSchema>;
+
 /** The longest notification message kept — a banner shows two or three lines. */
 export const MAX_NOTIFY_MESSAGE_LENGTH = 500;
 
@@ -3348,6 +3354,9 @@ export const UserFlagSchema = z
       .string()
       .nullable()
       .describe('The team member that raised it; null for a chat'),
+    action: AskActionSchema.nullable().describe(
+      'What the message asks for; null for a plain decision',
+    ),
   })
   .meta({ id: 'UserFlag' });
 export type UserFlag = z.infer<typeof UserFlagSchema>;
@@ -8220,6 +8229,15 @@ export const StoredThreadOutcomeSchema = z.object({
     .describe(
       'What the user must decide or do next, as the agent wrote it; empty when nothing is needed, absent when it did not say',
     ),
+  action: AskActionSchema.optional().describe(
+    'What needsYou asks for; absent for a plain decision',
+  ),
+  mergedAt: z
+    .string()
+    .optional()
+    .describe(
+      'When every pull request of the thread was seen merged, which ends a needsYou asking to merge; absent until then',
+    ),
   mainPage: z
     .string()
     .optional()
@@ -8252,6 +8270,9 @@ export const ThreadOutcomeSchema = StoredThreadOutcomeSchema.extend({
     .describe(
       'What the user must decide or do next; empty when the agent said nothing is needed, null when it did not say or the outcome was derived from the goals',
     ),
+  action: AskActionSchema.nullable().describe(
+    'What needsYou asks for; null for a plain decision or when there is none',
+  ),
   mainPage: z
     .string()
     .nullable()
@@ -8267,6 +8288,7 @@ export interface ThreadOutcomeInput {
   summary: string;
   /** Empty when nothing is needed from the user; null when the call did not say. */
   needsYou: string | null;
+  action?: AskAction;
   mainPage: string | null;
 }
 

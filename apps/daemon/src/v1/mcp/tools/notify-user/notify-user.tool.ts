@@ -8,7 +8,11 @@ import type {
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
 import { notifyUserInstructions } from './notify-user.instructions';
-import { hostNotifyResultText, readHostNotify } from './notify-user.reader';
+import {
+  hostNotifyResultText,
+  readHostNotify,
+  readHostNotifyAction,
+} from './notify-user.reader';
 import { notifyUserSchema } from './notify-user.schema';
 
 /** `notify_user` — the agent raises a flag for something the user must decide, check, try or do. */
@@ -61,6 +65,7 @@ export class NotifyUserTool extends BaseMcpTool {
       caller,
       message,
       rowOriginOf(context),
+      readHostNotifyAction(args),
     );
     // An unavailable channel is an answer, not a failure — the agent can
     // still say it in its reply.

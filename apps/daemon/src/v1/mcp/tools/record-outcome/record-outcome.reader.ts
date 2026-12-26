@@ -4,6 +4,7 @@ import {
   type AnswerMarkOutcome,
   type AnswerMessage,
   AnswerMessageSchema,
+  AskActionSchema,
   COMPACTION_RECORDS_NOTHING,
   RunOutcomeAcceptanceSchema,
   type RunOutcomeInput,
@@ -112,6 +113,7 @@ const ThreadOutcomeArgsSchema = z
         'needs_you holds a control or format character',
       )
       .optional(),
+    action: AskActionSchema.optional().catch(undefined),
     main_page: z.preprocess(
       (page) =>
         typeof page === 'string' && page.trim() === '' ? undefined : page,
@@ -170,6 +172,7 @@ const THREAD_OUTCOME_KEYS: ReadonlySet<string> = new Set([
   'outcome',
   'summary',
   'needs_you',
+  'action',
   'main_page',
 ]);
 
@@ -185,13 +188,14 @@ export function readThreadOutcomeCall(
       ([key, value]) => value !== null && !THREAD_OUTCOME_KEYS.has(key),
     );
     return {
-      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you" and "main_page"${hasOtherKeys ? `; ${PULL_REQUEST_FIELDS_HINT}` : ''}`,
+      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you", "action" and "main_page"${hasOtherKeys ? `; ${PULL_REQUEST_FIELDS_HINT}` : ''}`,
     };
   }
   return {
     kind: read.query.outcome,
     summary: read.query.summary,
     needsYou: read.query.needs_you ?? null,
+    ...(read.query.action === undefined ? {} : { action: read.query.action }),
     mainPage: read.query.main_page ?? null,
   };
 }

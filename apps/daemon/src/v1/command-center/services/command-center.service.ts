@@ -25,7 +25,7 @@ import {
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
-import { readAfterOutcome } from '../utils/after-outcome';
+import { outcomeOutdatedBy, readAfterOutcome } from '../utils/after-outcome';
 import { boardColumnOf, finishStands } from '../utils/board-column';
 import { boardFinishKey } from '../utils/finish-key';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
@@ -178,7 +178,7 @@ export class CommandCenterService {
         run,
         column,
         reply: after?.reply ?? null,
-        outcomeOutdated: after !== null,
+        outcomeOutdated: outcomeOutdatedBy(run, after),
         finishKey: boardFinishKey(run, column, after),
       };
     });
@@ -305,7 +305,7 @@ export class CommandCenterService {
                 at: reply.at,
                 text: cardText(reply.text, THREAD_LINE_MAX_CHARS) ?? '',
               },
-        outcomeOutdated: after !== null,
+        outcomeOutdated: outcomeOutdatedBy(run, after),
         finishKey: boardFinishKey(run, column, after),
       };
     });

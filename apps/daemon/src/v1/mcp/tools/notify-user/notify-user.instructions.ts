@@ -15,6 +15,7 @@ export function notifyUserInstructions(): string {
     'while you are pausing to wait for your own background work such as a test run or a build (you are not ' +
     'done). A question goes through `ask_user_question` instead. ' +
     'Call it ONCE, at the very end of the turn, with one sentence naming what the user must do — e.g. ' +
-    '"Open http://localhost:3000 and try the new page." or "Merge PR #412." The result is a short receipt.'
+    '"Open http://localhost:3000 and try the new page." or "Merge PR #412." Send `action` "check" for a look or a try, ' +
+    '"merge" for a merge; with neither it reads as a plain decision. The result is a short receipt.'
   );
 }

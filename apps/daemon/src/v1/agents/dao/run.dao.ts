@@ -1046,6 +1046,32 @@ export class RunDao extends BaseDao<Run> {
     return rows;
   }
 
+  /** Of these runs, those on the desk whose flag or outcome names a merge. */
+  async askingToMergeOf(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Run[]> {
+    const em = txEm ?? this.em.fork();
+    const rows: Run[] = [];
+    const names = '%"action":"merge"%';
+    for (const batch of idBatches([...new Set(runIds)])) {
+      rows.push(
+        ...(await this.getRepo(em).find(
+          {
+            id: { $in: batch },
+            archivedAt: null,
+            $or: [
+              { userFlag: { $like: names } },
+              { threadOutcome: { $like: names } },
+            ],
+          },
+          { disableIdentityMap: true },
+        )),
+      );
+    }
+    return rows;
+  }
+
   /** The runs not archived whose folder is `root` or below it, by path alone. */
   async placedUnder(
     root: string,

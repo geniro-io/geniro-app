@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_NOTIFY_MESSAGE_LENGTH } from '../../../agents/chat.types';
-import { hostNotifyResultText, readHostNotify } from './notify-user.reader';
+import {
+  hostNotifyResultText,
+  readHostNotify,
+  readHostNotifyAction,
+} from './notify-user.reader';
 
 describe('readHostNotify', () => {
   it('reads the message, trimmed', () => {
@@ -23,6 +27,14 @@ describe('readHostNotify', () => {
     ['an array', ['Ready']],
   ])('refuses %s', (_label, args) => {
     expect(readHostNotify(args)).toBeNull();
+  });
+});
+
+describe('readHostNotifyAction', () => {
+  it('reads what the request asks for, and drops a word that names neither', () => {
+    expect(readHostNotifyAction({ action: 'check' })).toBe('check');
+    expect(readHostNotifyAction({ action: 'deploy' })).toBeNull();
+    expect(readHostNotifyAction({})).toBeNull();
   });
 });
 

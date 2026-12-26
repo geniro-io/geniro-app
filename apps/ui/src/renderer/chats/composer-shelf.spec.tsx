@@ -1062,13 +1062,16 @@ describe('WaitingMessagesChip', () => {
 
 describe('ComposerShelf — words while they fit, glyphs when they do not', () => {
   let shelfWidth = 400;
-  /** Each chip's width with its words and folded to its glyph, by test item or slot. */
-  let widths: Record<string, [number, number]> = {};
+  /** Each chip's width with its words, folded to its glyph and without its status word, by test item or slot. */
+  let widths: Record<string, [number, number, number?]> = {};
   const widthOf = (chip: Element): number => {
     const key =
       chip.getAttribute('data-item') ?? chip.getAttribute('data-slot') ?? '';
-    const [wide, folded] = widths[key] ?? [0, 0];
-    return chip.closest('[data-shelf-compact]') === null ? wide : folded;
+    const [wide, folded, brief = wide] = widths[key] ?? [0, 0];
+    if (chip.closest('[data-shelf-compact]') !== null) {
+      return folded;
+    }
+    return chip.closest('[data-shelf-brief]') === null ? wide : brief;
   };
   beforeEach(() => {
     shelfWidth = 400;
@@ -1206,6 +1209,23 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
       expect(chip.hasAttribute('aria-hidden')).toBe(false);
     }
     expect(el.textContent).not.toMatch(/more|Show less/);
+  });
+
+  it('keeps a neighbour’s button in place when only the pull request’s status word does not fit', () => {
+    widths['pull-request-chip'] = [170, 38, 60];
+    const el = mount(
+      <ComposerShelf status={item('goals', 90, 38)}>
+        {item('changes', 150, 40)}
+        <ThreadPullRequestChips results={[pullRequest('open')]} />
+      </ComposerShelf>,
+    );
+    const word = trigger(el, 'pull-request-chip').querySelector(
+      '.in-data-shelf-brief\\:sr-only',
+    )!;
+
+    expect(folded(el)).toBe(false);
+    expect(word.textContent).toBe('open');
+    expect(word.closest('[data-shelf-brief]')).not.toBeNull();
   });
 
   it('unfolds again once the row has room', async () => {

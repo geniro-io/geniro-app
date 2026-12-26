@@ -42,6 +42,7 @@ import {
 } from './run-outcome';
 import {
   SHELF_COMPACT_ONLY_CLASS,
+  SHELF_FIRST_TO_GO_CLASS,
   SHELF_LABEL_CLASS,
   SHELF_WIDE_ONLY_CLASS,
 } from './shelf-chip';
@@ -709,7 +710,7 @@ export function PullRequestChipFace({
         <span
           className={cn(
             'shrink-0 whitespace-nowrap text-muted-foreground',
-            SHELF_LABEL_CLASS,
+            SHELF_FIRST_TO_GO_CLASS,
           )}>
           {word ?? lookOf(pullRequest).word}
         </span>

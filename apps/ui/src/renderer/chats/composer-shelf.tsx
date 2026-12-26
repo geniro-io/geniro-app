@@ -131,8 +131,9 @@ const SHELF_SCROLLER_CLASS =
  * KIND of thing is one short chip — one pull request shows itself, several are
  * one chip with the list behind it.
  *
- * When the chips do not fit with their words, every one folds to its glyph and
- * figure (`useShelfFit`), and a chip that then says too little to act on opens
+ * When the chips do not fit with their words, the pull request drops its status
+ * word first; if that is not enough, every one folds to its glyph and figure
+ * (`useShelfFit`), and a chip that then says too little to act on opens
  * its data first (`ShelfFoldable`). Glyphs that still do not fit scroll
  * sideways, with an arrow on each side that has more; a phone swipes instead.
  *

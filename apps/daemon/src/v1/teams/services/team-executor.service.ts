@@ -475,7 +475,6 @@ import {
   RESTART_TRANSCRIPT_LEAD,
 } from '../utils/agent-pool';
 import { CALLEE_TURN_SILENCE_MS, openToolLabel } from '../utils/call-activity';
-import { joinedCalleesLine } from '../utils/callee-text';
 import { probeCallEndpoint } from '../utils/call-endpoint-self-check';
 import { callFolderPath, callTurnFolder } from '../utils/call-folder';
 import {
@@ -483,6 +482,7 @@ import {
   geniroSideFailure,
   readCalleeFailure,
 } from '../utils/callee-failure';
+import { joinedCalleesLine } from '../utils/callee-text';
 import {
   callerConversationOf,
   callerKey,
@@ -1540,7 +1540,8 @@ export class TeamExecutorService
           `run ${runId}: could not add a prompt-cache warm-up to ${memberId}'s spend: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
-    this.bus.publishPromptCacheWarmup({
+    this.bus.publishSideSpend({
+      purpose: 'cache_warmup',
       runId,
       memberId,
       agentKind: parked.adapter.getConfig().kind,
@@ -1852,6 +1853,23 @@ export class TeamExecutorService
    */
   private readonly workingRoots = new Map<string, Set<string>>();
 
+  /** Per run, the leads that have replied and now only wait for their background sub-agents. */
+  private readonly heldRoots = new Map<string, Set<string>>();
+
+  private setRootHeld(runId: string, memberId: string, held: boolean): void {
+    const roots = this.heldRoots.get(runId) ?? new Set<string>();
+    if (held) {
+      this.heldRoots.set(runId, roots.add(memberId));
+    } else if (roots.delete(memberId) && roots.size === 0) {
+      this.heldRoots.delete(runId);
+    }
+  }
+
+  /** Whether a lead's turn is held open for its background sub-agents. */
+  isLeadHeld(runId: string): boolean {
+    return this.heldRoots.has(runId);
+  }
+
   private setRootWorking(
     runId: string,
     memberId: string,
@@ -1947,6 +1965,7 @@ export class TeamExecutorService
     this.bus.allDeleted().subscribe((runId) => {
       this.forgetCompactions(runId);
       this.workingRoots.delete(runId);
+      this.heldRoots.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
       this.callScopes.delete(runId);
@@ -9886,8 +9905,10 @@ export class TeamExecutorService
           }
           if (leadIds.has(node.id)) {
             if (event.type === 'turn_held') {
+              this.setRootHeld(runId, node.id, event.open > 0);
               markRootWorking(node.id, event.open === 0);
             } else if (ended) {
+              this.setRootHeld(runId, node.id, false);
               markRootWorking(node.id, true);
             }
           }

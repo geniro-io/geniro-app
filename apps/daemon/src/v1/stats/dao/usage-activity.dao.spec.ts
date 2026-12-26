@@ -619,6 +619,7 @@ describe('UsageActivityDao (in-memory sqlite)', () => {
     const created = at('2026-10-01T10:00:00.000Z');
     const version = {
       slug: 'dev-team',
+      child: null,
       version: 'abcdef0123456789',
       inferred: false,
     };
@@ -632,6 +633,7 @@ describe('UsageActivityDao (in-memory sqlite)', () => {
           runId: 'run-1',
           occurredAt: created,
           slug: 'dev-team',
+          child: null,
           version: 'abcdef0123456789',
           inferred: false,
           metrics: false,

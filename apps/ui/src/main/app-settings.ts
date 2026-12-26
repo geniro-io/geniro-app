@@ -48,6 +48,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'resourceAlerts',
   'semanticSearch',
   'sharing',
+  'suggestedReplies',
   'toolCallLogRetentionDays',
   'updateChannel',
   'voiceInput',

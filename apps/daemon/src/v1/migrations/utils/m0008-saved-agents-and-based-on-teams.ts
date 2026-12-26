@@ -662,7 +662,7 @@ async function writeRows(
       .where('run_id', 'is not', null)
       .where('deleted_at', 'is', null)
       .execute();
-    for (const ids of slices(cards.flatMap(({ run_id }) => run_id ?? []))) {
+    for (const ids of slices(cards.flatMap((card) => card.run_id ?? []))) {
       await db
         .updateTable('runs')
         .set({ agent_id: id })

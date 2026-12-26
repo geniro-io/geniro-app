@@ -62,9 +62,10 @@ function harness(
   options: {
     version?: string | null;
     projects?: Record<string, Team>;
+    livesIn?: string | null;
   } = {},
 ): Harness {
-  const { version = '1.0.0', projects = {} } = options;
+  const { version = '1.0.0', projects = {}, livesIn = null } = options;
   const listMcpServers = vi.fn(() =>
     Promise.resolve({
       ok: true as const,
@@ -122,11 +123,15 @@ function harness(
   );
   const vocabularies = freshVocabularyStore();
   const overlays = {
+    asWritten: () => Promise.resolve({ team, projectId: livesIn }),
     effectiveBySlug: (_slug: string, projectId: string | null) =>
-      Promise.resolve({
-        team: (projectId === null ? undefined : projects[projectId]) ?? team,
-        overlay: null,
-      }),
+      projectId === null && livesIn !== null
+        ? Promise.reject(new Error('TEAM_NOT_HERE'))
+        : Promise.resolve({
+            team:
+              (projectId === null ? undefined : projects[projectId]) ?? team,
+            overlay: null,
+          }),
   } as unknown as TeamOverlayService;
   const service = new TeamHealthService(
     overlays,
@@ -189,6 +194,22 @@ describe('TeamHealthService', () => {
     expect(
       (await h.service.memberHealth('team', 'dev', false, 'p1')).problems,
     ).toMatchObject([{ kind: 'profile_missing' }]);
+  });
+
+  it('checks a team of one project without the project named, and says when it has no lead', async () => {
+    const h = harness(
+      { ...teamOf([member('dev')]), triggers: [] },
+      { livesIn: 'p1' },
+    );
+
+    const health = await h.service.health('team', false);
+
+    expect(health.blocking).toBe(true);
+    expect(health.team).toMatchObject([{ kind: 'no_trigger' }]);
+    expect(health.members).toMatchObject([{ memberId: 'dev', problems: [] }]);
+    expect(
+      (await h.service.memberHealth('team', 'dev', false)).problems,
+    ).toEqual([]);
   });
 
   it('marks needs_auth amber and does not block', async () => {

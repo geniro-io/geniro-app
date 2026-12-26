@@ -1901,6 +1901,21 @@ describe('MemoryService', () => {
   });
 
   describe('team memory', () => {
+    it('copies a team’s entries to another once, however often asked', async () => {
+      created(
+        await db.service.save(
+          USER,
+          { title: 'Deploy on Friday', body: 'Never.', scope: 'team' },
+          { projectId: null, teamSlug: 'a' },
+        ),
+      );
+
+      await db.service.copyTeam('a', 'b');
+      await db.service.copyTeam('a', 'b');
+
+      expect(await db.orm.em.fork().count(Memory, { teamSlug: 'b' })).toBe(1);
+    });
+
     const TEAM_A: RunPlace = { projectId: null, teamSlug: 'a' };
     const TEAM_B: RunPlace = { projectId: null, teamSlug: 'b' };
     const RUN_IN_A: RunPlace = { projectId: 'p1', teamSlug: 'a' };
@@ -1954,7 +1969,9 @@ describe('MemoryService', () => {
 
     it('refuses filing the user’s entry under a team the library does not hold, but edits one kept under a deleted team', async () => {
       const library = new Set(['a']);
-      db.service.useTeamLookup(async (slug) => library.has(slug));
+      db.service.useTeamPlace(async (slug) =>
+        library.has(slug) ? slug : null,
+      );
       const entry = savedOf(
         await db.service.create({
           title: 'Kept note',

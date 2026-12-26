@@ -250,6 +250,7 @@ export function StageCard({
   nextLabels,
   hasWarning = false,
   hasError = false,
+  based = false,
   onOpen,
 }: {
   placed: PlacedStage;
@@ -260,6 +261,8 @@ export function StageCard({
   hasWarning?: boolean;
   /** The stage holds something a save would refuse. */
   hasError?: boolean;
+  /** The stage is the base team's: one naming only agents this team left out says so. */
+  based?: boolean;
   onOpen: () => void;
 }): React.JSX.Element {
   const { stage } = placed;
@@ -299,7 +302,11 @@ export function StageCard({
           </span>
         ) : null}
         {owners.length === 0 ? (
-          <span className="shrink-0 text-[12.5px] text-hint">Nobody</span>
+          <span className="shrink-0 text-[12.5px] text-hint">
+            {based && stage.responsible !== undefined
+              ? 'No one here gets it'
+              : 'Nobody'}
+          </span>
         ) : (
           <AvatarStack
             size={24}
@@ -519,6 +526,7 @@ export function StageJourney({
               nextLabels={nextLabelsOf(entry.stage)}
               hasWarning={warningStageIds?.has(entry.stage.id) ?? false}
               hasError={errorStageIds?.has(entry.stage.id) ?? false}
+              based={onAddStage === undefined}
               onOpen={() => onOpenStage(entry.stage.id)}
             />
           </li>

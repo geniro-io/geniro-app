@@ -74,8 +74,8 @@ async function flush(): Promise<void> {
 }
 
 const noProject: TaskFieldsContext['project'] = {
+  projectId: null,
   target: null,
-  runConfig: null,
   folder: null,
   createWorktree: true,
 };
@@ -160,11 +160,19 @@ function click(node: HTMLElement): void {
 }
 
 function options(): HTMLElement[] {
-  return [...el().querySelectorAll<HTMLElement>('[role="option"]')];
+  return [
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[data-slot="composer-panel-row"]',
+    ),
+  ];
 }
 
+/** A row of the picker by its name, whatever it says beside it. */
 function optionNamed(text: string): HTMLElement {
-  const found = options().find((o) => o.textContent?.trim() === text);
+  const found = options().find(
+    (o) =>
+      o.querySelector('[data-slot="row-text"]')?.textContent?.trim() === text,
+  );
   if (!found) {
     throw new Error(
       `no "${text}" option — found: ${options()
@@ -213,12 +221,13 @@ describe('TaskRunConfigRows', () => {
     });
     await flush();
 
-    click(button('Agent or team for this task'));
+    click(button('Who works on this task'));
     click(optionNamed('cursor-agent'));
 
     expect(onChange).toHaveBeenCalledWith({
       agentKind: 'cursor-agent',
       teamSlug: null,
+      agentId: null,
       model: null,
       effort: null,
       modelParameters: {},
@@ -262,12 +271,13 @@ describe('TaskRunConfigRows', () => {
       },
     });
 
-    click(button('Agent or team for this task'));
+    click(button('Who works on this task'));
     click(optionNamed('Review team'));
 
     expect(onChange).toHaveBeenCalledWith({
       agentKind: null,
       teamSlug: 'review-team',
+      agentId: null,
       model: null,
       effort: null,
       modelParameters: {},
@@ -277,23 +287,10 @@ describe('TaskRunConfigRows', () => {
   });
 
   describe('the settings a model offers beyond its effort', () => {
-    const project = (
-      modelParameters: Record<string, string>,
-    ): TaskFieldsContext['project'] => ({
-      target: 'codex',
-      runConfig: {
-        model: 'gpt-6.1-sol',
-        effort: null,
-        modelParameters,
-        approval: null,
-      },
-      folder: null,
-      createWorktree: true,
-    });
     const onCard = (over: Partial<TaskDto> = {}) => ({
-      value: aTask(over),
+      value: aTask({ agentKind: 'codex', model: 'gpt-6.1-sol', ...over }),
       context: {
-        project: project({}),
+        project: noProject,
         agentsApi: agentsApi([], [], [FAST_MODE]),
         capabilitiesApi: capabilitiesApi(),
       },
@@ -312,26 +309,9 @@ describe('TaskRunConfigRows', () => {
       });
     });
 
-    it('shows the project’s parameter value on its row while the card inherits its model', async () => {
-      renderRunConfig({
-        ...onCard(),
-        context: {
-          ...onCard().context,
-          project: project({ service_tier: 'priority' }),
-        },
-      });
-      await flush();
-
-      openModelChip();
-
-      expect(settingRow('Fast mode').textContent).toContain('On');
-    });
-
     it('a model change keeps the card’s effort and clears the parameters it owned', async () => {
       const { onChange } = renderRunConfig({
         ...onCard({
-          agentKind: 'codex',
-          model: 'gpt-6.1-sol',
           effort: 'high',
           modelParameters: { service_tier: 'priority' },
         }),
@@ -351,89 +331,55 @@ describe('TaskRunConfigRows', () => {
     });
   });
 
-  describe('a card that inherits the project’s run settings', () => {
-    const inheriting = (over: Partial<TaskDto> = {}) => ({
+  describe('a card in a project with someone of its own', () => {
+    const inProject = (over: Partial<TaskDto> = {}) => ({
       value: aTask(over),
       context: {
         project: {
-          target: 'codex',
-          runConfig: {
-            model: 'gpt-6.1-sol',
-            effort: 'low',
-            modelParameters: {},
-            approval: null,
-          },
-          folder: null,
-          createWorktree: true,
-        },
-        agentsApi: agentsApi(GPT_MODELS, [
-          { id: 'low', label: 'low' },
-          { id: 'high', label: 'high' },
-        ]),
-        capabilitiesApi: capabilitiesApi(),
-      },
-    });
-
-    it('hands the effort back to the project when “project default” is picked', async () => {
-      const { onChange } = renderRunConfig(inheriting({ effort: 'high' }));
-      await flush();
-
-      openModelChip();
-      press(settingRow('Effort'));
-      press(valueRow('project default'));
-
-      expect(onChange).toHaveBeenCalledWith({ effort: null });
-    });
-  });
-
-  describe('the project tag on a card that sets part of its run settings', () => {
-    const onClaudeProject = (over: Partial<TaskDto> = {}) => ({
-      value: aTask(over),
-      context: {
-        project: {
-          target: 'claude',
-          runConfig: {
-            model: 'opus',
-            effort: 'high',
-            modelParameters: {},
-            approval: 'acceptEdits' as const,
-          },
+          ...noProject,
+          target: 'team:review-team',
           folder: '/work/project',
-          createWorktree: true,
         },
+        teams: [{ slug: 'review-team', name: 'Review team' }],
         agentsApi: agentsApi(),
         capabilitiesApi: capabilitiesApi(),
       },
     });
 
-    it('gives a long team name’s row a second line on a phone, the name giving up width first', async () => {
-      renderRunConfig(onClaudeProject({ agentKind: 'codex' }));
+    it('gives the row a second line on a phone for “Use the project’s”, the name giving up width first', async () => {
+      renderRunConfig(inProject({ agentKind: 'codex' }));
       await flush();
 
-      const row = button('Use project agent').parentElement!;
+      const row = button('Use the project’s').parentElement!;
       expect(row.className.split(' ')).toContain('max-sm:flex-wrap');
-      const picker = button('Agent or team for this task');
+      const picker = button('Who works on this task');
       expect(picker.className.split(' ')).toContain('min-w-0');
     });
 
-    function taggedRows(): string[] {
-      return [...el().querySelectorAll('[data-slot="inherited-tag"]')].map(
-        (tag) => tag.parentElement?.previousElementSibling?.textContent ?? '',
-      );
-    }
-
-    it('tags every row the card takes from the project', async () => {
-      renderRunConfig(onClaudeProject({ approval: 'auto' }));
+    it('hands the card back to the project', async () => {
+      const { onChange } = renderRunConfig(inProject({ agentKind: 'codex' }));
       await flush();
 
-      expect(taggedRows()).toEqual(['Agent', 'Model', 'Folder', 'Worktree']);
+      click(button('Use the project’s'));
+
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentKind: null,
+          teamSlug: null,
+          agentId: null,
+        }),
+      );
     });
 
-    it('leaves the Model row untagged once the card names its own model', async () => {
-      renderRunConfig(onClaudeProject({ model: 'sonnet' }));
+    it('tags the folder and worktree the card takes from the project, not a CLI’s own settings', async () => {
+      renderRunConfig(inProject({ agentKind: 'codex' }));
       await flush();
 
-      expect(taggedRows()).toEqual(['Agent', 'Approval', 'Folder', 'Worktree']);
+      expect(
+        [...el().querySelectorAll('[data-slot="inherited-tag"]')].map(
+          (tag) => tag.parentElement?.previousElementSibling?.textContent,
+        ),
+      ).toEqual(['Folder', 'Worktree']);
     });
   });
 

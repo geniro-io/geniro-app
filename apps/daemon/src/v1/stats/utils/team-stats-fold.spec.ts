@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChatTotalsWire } from '../../agents/chat.types';
-import { POLLED_SPEND_SEQ, PROMPT_CACHE_WARMUP_SEQ } from '../stats.types';
+import { POLLED_SPEND_SEQ, SIDE_SPEND_SEQ } from '../stats.types';
 import {
   foldTeamPopulation,
   foldTeamStats,
@@ -49,6 +49,7 @@ describe('foldTeamStats', () => {
           runId: 'run-1',
           occurredAt: new Date('2026-10-01T08:00:00Z'),
           slug: 'dev-team',
+          child: null,
           version: null,
           inferred: null,
         },
@@ -94,6 +95,7 @@ describe('foldTeamStats', () => {
           runId: 'run-1',
           occurredAt: new Date('2026-10-01T08:00:00Z'),
           slug: 'dev-team',
+          child: null,
           version: null,
           inferred: null,
         },
@@ -101,7 +103,7 @@ describe('foldTeamStats', () => {
       usage: [
         row({ seq: 1, memberId: 'lead', agentKind: 'claude', costUsd: 0.5 }),
         row({
-          seq: PROMPT_CACHE_WARMUP_SEQ,
+          seq: SIDE_SPEND_SEQ,
           memberId: 'lead',
           agentKind: 'claude',
           occurredAt: new Date('2026-10-01T08:30:00Z'),

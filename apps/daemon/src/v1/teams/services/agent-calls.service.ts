@@ -829,25 +829,17 @@ export class AgentCallsService {
     const { agents } = await this.library.list();
     const known = new Set(agents.map(({ id }) => id));
     const gone = waiting.filter(({ agentId }) => !known.has(agentId));
-    const taken =
-      run.teamId === null
-        ? new Set<string>()
-        : new Set(
-            (
-              await this.itemDao.rowsOfKindsBetween(
-                run.id,
-                ['call_started'],
-                0,
-                Number.MAX_SAFE_INTEGER,
-                this.em.fork(),
-              )
-            ).map(({ payload }) =>
-              String((JSON.parse(payload) as { title?: unknown }).title),
-            ),
-          );
-    const left = waiting.filter(
-      (call) => known.has(call.agentId) && !taken.has(call.title),
-    );
+    const taken = await this.takenCalls(run);
+    const left = waiting.filter((call) => {
+      const at = taken.findIndex(
+        (made) => made.agentId === call.agentId && made.title === call.title,
+      );
+      if (at !== -1) {
+        taken.splice(at, 1);
+        return false;
+      }
+      return known.has(call.agentId);
+    });
     if (left.length < waiting.length) {
       await this.keepPending(run.id, left);
     }
@@ -859,6 +851,38 @@ export class AgentCallsService {
       );
     }
     return left;
+  }
+
+  /** What the passes of a chat its agent leads were already given: each stands for one waiting call. */
+  private async takenCalls(
+    run: Run,
+  ): Promise<{ agentId: string; title: string }[]> {
+    if (run.teamId === null) {
+      return [];
+    }
+    const agentIds = new Map(
+      readJoinedAgents(run.teamJoined).map(({ memberId, agentId }) => [
+        memberId,
+        agentId,
+      ]),
+    );
+    const rows = await this.itemDao.rowsOfKindsBetween(
+      run.id,
+      ['call_started'],
+      0,
+      Number.MAX_SAFE_INTEGER,
+      this.em.fork(),
+    );
+    return rows.map(({ payload }) => {
+      const { calleeNodeId, title } = JSON.parse(payload) as {
+        calleeNodeId?: unknown;
+        title?: unknown;
+      };
+      return {
+        agentId: agentIds.get(String(calleeNodeId)) ?? String(calleeNodeId),
+        title: String(title),
+      };
+    });
   }
 
   private async tellChat(

@@ -1375,7 +1375,7 @@ describe('KnowledgeService — moving a document in place', () => {
 
       it('refuses a move into a team deleted meanwhile, writing nothing', async () => {
         const made = await create('late-mover', 'global');
-        during(async () => knowledge.useTeamLookup(async () => false));
+        during(async () => knowledge.useTeamPlace(async () => null));
 
         expect(
           await knowledge.manage({

@@ -370,6 +370,18 @@ describe('ModelsService — an account change (`forgetAgent`)', () => {
 });
 
 describe('ModelsService — a listing the CLI could not answer', () => {
+  it('tells an unread list from an answered one without asking', async () => {
+    const { models, cursor } = service();
+    const ask = vi
+      .spyOn(cursor, 'listModels')
+      .mockResolvedValueOnce([])
+      .mockResolvedValue(structuredClone(LISTED));
+    expect(models.answeredModels('cursor-agent', null)).toBeNull();
+    await models.list('cursor-agent');
+    expect(models.answeredModels('cursor-agent', null)).toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it('asks again well inside the TTL after an empty listing', async () => {
     let clock = 0;
     const { models, cursor } = service({

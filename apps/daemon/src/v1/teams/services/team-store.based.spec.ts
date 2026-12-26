@@ -169,7 +169,7 @@ describe('a team based on another', () => {
         { id: 'researcher', uses: iris.id },
       ],
     });
-    const { team } = await store.get('dev-web');
+    const { team, changes } = await store.get('dev-web');
     expect(team.members.map((entry) => entry.id)).toEqual([
       'ada',
       'linus',
@@ -177,14 +177,54 @@ describe('a team based on another', () => {
       'researcher',
     ]);
     expect(team.members[3]?.model).toBe('haiku');
+    expect(changes).toMatchObject({
+      add: [],
+      members: { researcher: { settings: { model: 'haiku' } } },
+    });
   });
 
-  it('refuses to run with nobody to take the first message, and takes its own lead', async () => {
+  it('is saved only with somebody to take the first message, and takes its own lead', async () => {
     await change({ lead: 'grace', without: ['ada'] });
     expect((await store.get('dev-web')).team.triggers[0]?.member).toBe('grace');
     await expect(change({ without: ['ada'] })).rejects.toMatchObject({
       errorCode: 'TEAM_LEAD_MISSING',
     });
+  });
+
+  it('still opens once its base makes an agent it left out the lead, so its page can pick another', async () => {
+    await change({ without: ['grace'] });
+    const base = await store.get('dev-team');
+    await store.save('dev-team', {
+      ...base.team,
+      triggers: [{ kind: 'first-message', member: 'grace' }],
+    });
+    const left = await store.get('dev-web');
+    expect(left.team.triggers).toEqual([]);
+    expect(await store.listUnreadable()).toEqual([]);
+    await store.saveChanges(
+      'dev-web',
+      { ...left.changes, lead: 'linus' },
+      left.hash,
+    );
+    expect((await store.get('dev-web')).team.triggers[0]?.member).toBe('linus');
+  });
+
+  it('goes back to the CLI’s own account and effort over a base that sets them', async () => {
+    await change({
+      members: { linus: { settings: { effort: null, configDir: null } } },
+    });
+    const base = await store.get('dev-team');
+    await store.save('dev-team', {
+      ...base.team,
+      members: base.team.members.map((entry) => ({
+        ...entry,
+        configDir: '/work',
+      })),
+    });
+    const { team } = await store.get('dev-web');
+    expect(team.members[0]?.configDir).toBe('/work');
+    expect(team.members[1]).not.toHaveProperty('configDir');
+    expect(team.members[1]).not.toHaveProperty('effort');
   });
 
   it('refuses a base that is itself based, a shared team on a project’s, and deleting a base', async () => {
@@ -292,6 +332,48 @@ describe('a team based on another', () => {
         ),
       }),
     ).rejects.toMatchObject({ errorCode: 'TEAM_NOT_SPLIT' });
+  });
+
+  it('stays based when what it takes along from its base cannot be copied', async () => {
+    const copied: string[] = [];
+
+    await expect(
+      store.makeIndependent('dev-web', (basedOn) => {
+        copied.push(basedOn);
+        return Promise.reject(new Error('disk full'));
+      }),
+    ).rejects.toThrow('disk full');
+
+    expect(copied).toEqual(['dev-team']);
+    expect((await store.get('dev-web')).basedOn).toBe('dev-team');
+  });
+
+  it('takes the next free name when the one asked for is taken', async () => {
+    const made = await store.createBased(
+      { name: 'Another', basedOn: 'dev-team', projectId: null },
+      'dev-web',
+    );
+
+    expect(made.slug).not.toBe('dev-web');
+    expect((await store.get('dev-web')).team.name).toBe('Dev Team · web');
+  });
+
+  it('never deletes a base while a team is being based on it', async () => {
+    await store.create(DEV, 'free-base');
+
+    const outcomes = await Promise.allSettled([
+      store.createBased({
+        name: 'Racing',
+        basedOn: 'free-base',
+        projectId: null,
+      }),
+      store.delete('free-base'),
+    ]);
+
+    expect(
+      outcomes.filter(({ status }) => status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(await store.listUnreadable()).toEqual([]);
   });
 
   it('refuses only its own runs when its base cannot be read', async () => {

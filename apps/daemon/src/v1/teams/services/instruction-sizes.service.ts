@@ -18,7 +18,6 @@ import type {
   ProjectInstructionSizesWire,
   Team,
   TeamMember,
-  TeamOverlay,
 } from '../teams.types';
 import {
   instructionBlocksByMember,

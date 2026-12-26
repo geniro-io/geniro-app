@@ -5,6 +5,7 @@ import {
   type PendingTexts,
   useCommittedText,
 } from '../components/committed-text';
+import { ConfirmActionButton } from '../components/confirm-action-button';
 import {
   InstructionBlockCard,
   InstructionBlockList,
@@ -257,15 +258,18 @@ export function InstructionsCard({
               actions: (
                 <>
                   {state === 'text' ? (
-                    <Button
-                      type="button"
+                    <ConfirmActionButton
                       variant="ghost"
-                      size="sm"
                       className="max-sm:h-touch"
-                      onClick={() => onRemove(block.id)}>
+                      question={`Go back to ${baseName}’s text?`}
+                      description="The text written for this team is deleted."
+                      confirmLabel="Go back"
+                      busyLabel="Going back…"
+                      subject={block.id}
+                      onConfirm={() => onRemove(block.id)}>
                       <RotateCcw aria-hidden="true" />
                       Back to {baseName}’s
-                    </Button>
+                    </ConfirmActionButton>
                   ) : null}
                   <Button
                     type="button"

@@ -57,6 +57,7 @@ export interface AttentionCounts {
   questions: number;
   /** Finished threads whose agent said what the user must decide or do. */
   decisions: number;
+  /** Finished threads nobody opened; those with no mark are in `later` alone. */
   finished: number;
   /** Tool approvals. */
   approvals: number;
@@ -310,7 +311,7 @@ export function attentionCountsOf(
         counts.decisions += 1;
         break;
       case 'finished':
-        counts.finished += 1;
+        counts.finished += isUnmarkedFinish(card) ? 0 : 1;
         break;
       case 'approval':
         counts.approvals += 1;
@@ -375,11 +376,30 @@ export function attentionSplitParts(
   });
 }
 
-/** The split in words: "2 questions · 1 failed · 3 other", only the kinds that wait. */
+const LATER_GROUPS: ReadonlySet<AttentionGroup> = new Set(['reviews', 'other']);
+
+/**
+ * The split in words, only the kinds that wait: what adds up to `needsYou`,
+ * then what can wait under its own count ("2 questions · 1 failed · 3 later:
+ * 1 finished, 2 reviews").
+ */
 export function attentionSplitText(counts: AttentionCounts): string {
-  return attentionSplitParts(counts)
-    .map((part) => part.text)
-    .join(' · ');
+  const parts = attentionSplitParts(counts);
+  const textsOf = (later: boolean): string[] =>
+    parts
+      .filter(({ group }) => LATER_GROUPS.has(group) === later)
+      .map(({ text }) => text);
+  const unmarked = counts.later - counts.reviews - counts.other;
+  const later = [
+    ...(unmarked > 0 ? [`${unmarked} finished`] : []),
+    ...textsOf(true),
+  ];
+  return [
+    ...textsOf(false),
+    ...(later.length === 0
+      ? []
+      : [`${counts.later} later: ${later.join(', ')}`]),
+  ].join(' · ');
 }
 
 /** Whether every source of the cards has answered once, so an empty list means nothing waits. */

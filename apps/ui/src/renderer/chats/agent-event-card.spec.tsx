@@ -38,6 +38,7 @@ const CLAUDE: AgentIdentityCapability = {
   icon: 'terminal',
   callerEscalatesQuestions: false,
   lightModel: null,
+  answersOneOff: false,
 };
 
 const stepLines = (count: number): string =>

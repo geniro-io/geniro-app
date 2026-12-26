@@ -86,8 +86,10 @@ export function removalBlocks(plan: RemovalPlan): RemovalBlockView[] {
     if (plan.configs.length > 0) {
       parts.push(some(plan.configs.length, 'saved setup', 'saved setups'));
     }
-    if (plan.overlays.length > 0) {
-      parts.push(some(plan.overlays.length, 'team rule', 'team rules'));
+    if (plan.projectTeams.length > 0) {
+      parts.push(
+        some(plan.projectTeams.length, 'team of its own', 'teams of its own'),
+      );
     }
     blocks.push({
       id: 'project',
@@ -112,10 +114,10 @@ export function removalBlocks(plan: RemovalPlan): RemovalBlockView[] {
           label: `Saved setup “${config.name}”`,
           note: null,
         })),
-        ...plan.overlays.map((overlay) => ({
-          key: `overlay-${overlay.slug}`,
+        ...plan.projectTeams.map((team) => ({
+          key: `team-${team.slug}`,
           icon: Users,
-          label: `Rule for “${overlay.teamName}” in this project`,
+          label: `Team “${team.name}” made for this project`,
           note: null,
         })),
       ],

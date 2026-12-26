@@ -3004,7 +3004,7 @@ describe('TeamExecutorService', () => {
         cacheKeepAlive,
       });
       const spent: unknown[] = [];
-      bus.allPromptCacheWarmups().subscribe((event) => spent.push(event));
+      bus.allSideSpends().subscribe((event) => spent.push(event));
       const run = await service.startRun({
         slug: 'c',
         team: callTeam,
@@ -13108,8 +13108,10 @@ describe('TeamExecutorService — agent calls', () => {
 
     await service.sendMessage(run.id, 'are the tests green?');
     await drain();
+    expect(service.isLeadHeld(run.id)).toBe(false);
     claude.starts[2]!.emit({ type: 'turn_held', open: 1 });
     await drain();
+    expect(service.isLeadHeld(run.id)).toBe(true);
     expect(idles.at(-1)).toEqual({
       runId: run.id,
       status: null,
@@ -33810,6 +33812,53 @@ describe('TeamExecutorService — chat teams', () => {
     expect(resumed.input.prompt).toContain('You lead.');
     expect(resumed.input.prompt).toContain(resumed.input.callSurfacePrompt!);
     expect(resumed.input.prompt.endsWith('\n\ngo on')).toBe(true);
+  });
+
+  it('tells a member who joined in its next message, without moving its session key', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a'), member('b')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    await service.changeRunTeam(
+      run.id,
+      teamOf([member('a'), member('b'), member('c', { name: 'Checker' })], {
+        name: 'one',
+      }),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      [],
+      [
+        {
+          memberId: 'c',
+          agentId: 'c',
+          callable: true,
+          joinedAt: '2026-10-01T10:00:00.000Z',
+          by: 'user',
+        },
+      ],
+    );
+    await service.sendMessage(run.id, 'go on');
+    await drain();
+
+    const [first, next] = [
+      claude.starts[0]!.input,
+      claude.starts.at(-1)!.input,
+    ];
+    const keyOf = (input: AgentTurnInput): string =>
+      (
+        new ClaudeAdapter() as unknown as {
+          sessionKey(turn: AgentTurnInput): string;
+        }
+      ).sessionKey(input);
+    expect(next.prompt).toContain('Checker');
+    expect(keyOf(next)).toBe(keyOf(first));
   });
 
   it('owes the note from what the run row recorded, so a change made before a restart still reaches the resumed conversation', async () => {

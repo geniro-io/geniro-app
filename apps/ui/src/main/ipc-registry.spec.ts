@@ -110,6 +110,7 @@ const mocks = vi.hoisted(() => {
       reflector: null,
       checker: null,
     },
+    suggestedReplies: { enabled: null, writer: null, chosen: null },
     knowledge: { enabled: true, agentWrites: 'review' },
     voiceInput: {
       mode: 'offer',

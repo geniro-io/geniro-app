@@ -42,6 +42,13 @@ describe('AgentLibraryStore', () => {
     expect(second.callable).toBe(true);
   });
 
+  it('never gives an agent the id a chat’s own agent answers to', async () => {
+    const made = await store.create({ agent: { ...ROSA, name: 'Agent' } });
+
+    expect(made.id).not.toBe('agent');
+    await expect(store.get(made.id)).resolves.toBeDefined();
+  });
+
   it("follows its base's next edit and keeps its own account and added text", async () => {
     await store.create({ agent: ROSA, callable: true });
     const own = await store.create({

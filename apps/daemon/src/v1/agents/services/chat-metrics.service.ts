@@ -1285,6 +1285,32 @@ export class ChatMetricsService implements OnModuleInit {
   }
 
   /**
+   * How much of its allowance this account has used, in percent of the fullest
+   * plan window that covers `model`, by the newest reading any chat took; null
+   * when nobody has read it. Asks no CLI.
+   */
+  knownPlanUse(
+    agentKind: AgentKind,
+    configDir: string | null,
+    model: string,
+  ): number | null {
+    const known = this.planLedger.settle(
+      this.accountIn(agentKind, configDir, null)?.key ?? null,
+      null,
+      Date.now(),
+    );
+    const adapter = this.adapters.for(agentKind);
+    const used = (known?.plan.windows ?? [])
+      .filter(
+        (window) =>
+          adapter.planWindowCovers(window, model) &&
+          !(Date.parse(window.resetsAt ?? '') <= Date.now()),
+      )
+      .map((window) => window.percent);
+    return used.length === 0 ? null : Math.max(...used);
+  }
+
+  /**
    * The ACCOUNT a run's agent is on: the config directory its FOLDER pins when
    * one does, else the one the run names.
    *

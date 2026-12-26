@@ -35,6 +35,7 @@ import { TEAM_SUFFIX } from '../../teams/utils/team-library-paths';
 import { applyTeamOverlay, withForAgent } from '../../teams/utils/team-overlay';
 import { parseTeamOverlayYaml } from '../../teams/utils/team-overlay-yaml';
 import {
+  ledTeam,
   resolveBasedTeam,
   type ResolvedTeam,
   resolveOwnTeam,
@@ -361,14 +362,15 @@ export function convertLibrary(before: LibraryBefore): LibraryAfter {
         () =>
           applyTeamOverlay(base.before, changes, `project:${project.id}`).team,
       );
-      const next = attempt(
-        () =>
+      const next = attempt(() =>
+        ledTeam(
           resolveBasedTeam(
             { slug, name, projectId: project.id },
             base.after,
             back.definition.changes,
             agentOf,
           ).team,
+        ),
       );
       if ('refusal' in now) {
         report.notApplied.push({ what, reason: now.refusal });

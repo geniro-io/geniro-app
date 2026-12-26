@@ -128,14 +128,14 @@ export function splitMember(
     (settings[field] !== undefined || settings.agent !== undefined);
   if (cliMoved && settings !== undefined && !own('agent')) {
     // The team's own model was written for the CLI the member leaves.
-    nextChange.settings = settingsOf(next);
+    nextChange.settings = settingsOver(nextAgent, next);
   } else {
     for (const field of SETTING_FIELDS) {
       if (sameJson(before[field], next[field])) {
         continue;
       }
       if (own(field)) {
-        put(settings!, field, next[field]);
+        put(settings!, field, next[field] ?? null);
       } else {
         put(nextAgent, field, next[field]);
       }
@@ -174,11 +174,17 @@ export function splitMember(
   return { agent: nextAgent, change: landed };
 }
 
-function settingsOf(member: TeamMember): TeamOverlayMemberSettings {
+/** Every setting of `member`, as differences over `below`. */
+export function settingsOver(
+  below: Pick<TeamMember, 'agent' | (typeof OVERLAY_MODEL_FIELDS)[number]>,
+  member: TeamMember,
+): TeamOverlayMemberSettings {
   const out: TeamOverlayMemberSettings = {};
   for (const field of SETTING_FIELDS) {
     if (member[field] !== undefined) {
       put(out, field, member[field]);
+    } else if (below.agent === member.agent && below[field] !== undefined) {
+      put(out, field, null);
     }
   }
   return out;
@@ -314,12 +320,12 @@ export function differenceOf(
       .trim();
   }
   if (base.agent !== next.agent) {
-    out.settings = settingsOf(next);
+    out.settings = settingsOver(base, next);
   } else {
     const settings: TeamOverlayMemberSettings = {};
     for (const field of OVERLAY_MODEL_FIELDS) {
-      if (!sameJson(base[field], next[field]) && next[field] !== undefined) {
-        put(settings, field, next[field]);
+      if (!sameJson(base[field], next[field])) {
+        put(settings, field, next[field] ?? null);
       }
     }
     if (Object.keys(settings).length > 0) {

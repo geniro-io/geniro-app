@@ -140,6 +140,10 @@ import {
 } from './speech-config-push';
 import speechModelManifest from './speech-model/speech-model.manifest.json';
 import { SpeechModelService } from './speech-model/speech-model.service';
+import {
+  suggestedRepliesConfigOf,
+  SuggestedRepliesConfigPush,
+} from './suggested-replies-config-push';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
@@ -344,6 +348,11 @@ const lessonsConfigPush = new LessonsConfigPush((message) => {
     source: 'lessons-config',
   });
 });
+const suggestedRepliesConfigPush = new SuggestedRepliesConfigPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'suggested-replies-config',
+  });
+});
 const knowledgeConfigPush = new KnowledgeConfigPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'knowledge-config',
@@ -392,6 +401,11 @@ const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
     memoryConfigPush.pushIfChanged(handle, memoryConfigOf(settings)),
   (settings, handle) =>
     lessonsConfigPush.pushIfChanged(handle, settings.lessons),
+  (settings, handle) =>
+    suggestedRepliesConfigPush.pushIfChanged(
+      handle,
+      suggestedRepliesConfigOf(settings.suggestedReplies),
+    ),
   (settings, handle) =>
     knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
   (settings, handle) =>
@@ -1187,6 +1201,10 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void searchConfigPush.push(handle, searchConfigNow());
   void speechConfigPush.push(handle, speechConfigNow());
   void lessonsConfigPush.push(handle, settings.lessons);
+  void suggestedRepliesConfigPush.push(
+    handle,
+    suggestedRepliesConfigOf(settings.suggestedReplies),
+  );
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
   const pullRequestFixes = pullRequestFixConfigOf(settings);

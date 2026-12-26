@@ -88,7 +88,7 @@ export function serializeYaml(value: object, existing?: string | null): string {
   if (existing) {
     const doc = parseDocument(existing);
     if (doc.errors.length === 0 && isMap(doc.contents)) {
-      mergeMap(doc, doc.contents as YAMLMap, plain);
+      mergeMap(doc, doc.contents, plain);
       return doc.toString();
     }
   }

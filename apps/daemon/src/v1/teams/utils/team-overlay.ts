@@ -60,11 +60,11 @@ function forModel<T extends { model?: string }>(
   target: T,
   layers: readonly (TeamOverlayAgentDefaults | undefined)[],
 ): T {
-  const model = layers.reduce<string | undefined>(
-    (picked, layer) => layer?.model ?? picked,
+  const model = layers.reduce<string | null | undefined>(
+    (picked, layer) => (layer?.model === undefined ? picked : layer.model),
     undefined,
   );
-  if (model === undefined || model === target.model) {
+  if (model === undefined || model === (target.model ?? null)) {
     return target;
   }
   const out = { ...target };
@@ -83,7 +83,9 @@ function withDefaults<T extends object>(
   }
   const out = { ...target } as Record<string, unknown>;
   for (const field of OVERLAY_MODEL_FIELDS) {
-    if (values[field] !== undefined) {
+    if (values[field] === null) {
+      delete out[field];
+    } else if (values[field] !== undefined) {
       out[field] = values[field];
     }
   }

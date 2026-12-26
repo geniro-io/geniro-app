@@ -9,6 +9,7 @@ import type {
   SaveSavedAgent,
 } from '../../agent-library/agent-library.types';
 import { SavedAgentsService } from '../../agent-library/services/saved-agents.service';
+import { basedAgent } from '../../agent-library/utils/saved-agent-resolve';
 import {
   HOST_SAVE_AGENT_TOOL,
   type HostResourceOutcome,
@@ -134,7 +135,7 @@ export class SaveAgentCard
     const projectId = args.project ?? null;
     if (args.basedOn !== undefined) {
       const base = await this.agents.get(args.basedOn);
-      const changes = this.changesFrom(args, {});
+      const changes = this.changesFrom(args, {}, base.agent.agent);
       if (args.instructions !== undefined) {
         return refused(
           'INVALID_ARGUMENTS',
@@ -295,7 +296,9 @@ export class SaveAgentCard
         ? {}
         : { callable: args.callable }),
       ...(based
-        ? { changes: this.changesFrom(args, held.changes!) }
+        ? {
+            changes: this.changesFrom(args, held.changes!, held.agent.agent),
+          }
         : { agent: this.agentFrom(args, held.agent) }),
     };
     const { places } = await this.agents.placesOf(id);
@@ -395,17 +398,19 @@ export class SaveAgentCard
     return next;
   }
 
+  /** The differences with what was asked laid over; a CLI other than `runsOn` starts the model settings over. */
   private changesFrom(
     args: SaveAgentArgs,
     held: SavedAgentChanges,
+    runsOn: SavedAgent['agent'],
   ): SavedAgentChanges {
     const { settings: was, ...rest } = held;
-    const settings: NonNullable<SavedAgentChanges['settings']> =
-      args.agent === undefined || args.agent === was?.agent
-        ? { ...was }
-        : was?.approval === undefined
-          ? {}
-          : { approval: was.approval };
+    const moved = args.agent !== undefined && args.agent !== runsOn;
+    const settings: NonNullable<SavedAgentChanges['settings']> = !moved
+      ? { ...was }
+      : was?.approval === undefined
+        ? {}
+        : { approval: was.approval };
     for (const key of ['model', 'effort'] as const) {
       const asked = args[key];
       if (asked === null) {
@@ -414,7 +419,7 @@ export class SaveAgentCard
         settings[key] = asked as never;
       }
     }
-    if (args.agent !== undefined) {
+    if (moved) {
       settings.agent = args.agent;
     }
     if (args.approval !== undefined) {
@@ -465,7 +470,13 @@ export class SaveAgentCard
     args: SaveAgentArgs,
   ): Promise<Facts> {
     const next =
-      held.changes === null ? this.agentFrom(args, held.agent) : null;
+      held.changes === null
+        ? this.agentFrom(args, held.agent)
+        : basedAgent(
+            (await this.agents.get(held.basedOn!)).agent,
+            held.agent.name,
+            this.changesFrom(args, held.changes, held.agent.agent),
+          ).agent;
     const text = args.instructions ?? args.extraInstructions;
     return {
       name: args.name ?? before.name,
@@ -473,18 +484,8 @@ export class SaveAgentCard
       character: args.character ?? before.character,
       instructions: text === undefined ? before.instructions : text || null,
       agent: args.agent ?? before.agent,
-      model:
-        next !== null
-          ? (next.model ?? null)
-          : args.model === undefined
-            ? before.model
-            : args.model,
-      effort:
-        next !== null
-          ? (next.effort ?? null)
-          : args.effort === undefined
-            ? before.effort
-            : args.effort,
+      model: next.model ?? null,
+      effort: next.effort ?? null,
       approval: args.approval ?? before.approval,
       place:
         args.project === undefined

@@ -151,14 +151,14 @@ export function swapOverlayConfigDirs(
   };
 }
 
-function swapped<T extends { configDir?: string }>(
+function swapped<T extends { configDir?: string | null }>(
   holder: T,
   agent: AgentKind | null,
   swap: ConfigDirSwap,
 ): T {
-  return holder.configDir === undefined
-    ? holder
-    : { ...holder, configDir: swap(agent, holder.configDir) };
+  return typeof holder.configDir === 'string'
+    ? { ...holder, configDir: swap(agent, holder.configDir) }
+    : holder;
 }
 
 /** An overlay's diff with the folder on each `configDir:` line replaced by what `nameOf` calls it. */

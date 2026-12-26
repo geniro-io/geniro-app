@@ -10,7 +10,7 @@ import {
 } from '../teams.types';
 import { OVERLAY_MODEL_FIELDS, overlayBlockId } from './team-overlay';
 import { triggerMemberId } from './team-roster';
-import { sameJson } from './team-split';
+import { sameJson, settingsOver } from './team-split';
 
 const LIST_FIELDS = [
   'pool',
@@ -144,11 +144,7 @@ function placeMembers(
     const change = { ...own, settings: { ...own?.settings } };
     const cliMoved = member.agent !== next.agent;
     if (cliMoved && own?.settings !== undefined) {
-      change.settings = Object.fromEntries(
-        SETTING_FIELDS.flatMap((field) =>
-          next[field] === undefined ? [] : [[field, next[field]]],
-        ),
-      );
+      change.settings = settingsOver(target ?? next, next);
       delete change.forAgent;
     } else {
       for (const field of SETTING_FIELDS) {
@@ -160,7 +156,7 @@ function placeMembers(
           own?.settings?.[field] !== undefined ||
           own?.settings?.agent !== undefined
         ) {
-          put(change.settings, field, next[field]);
+          put(change.settings, field, next[field] ?? null);
         } else {
           put(target, field, next[field]);
         }

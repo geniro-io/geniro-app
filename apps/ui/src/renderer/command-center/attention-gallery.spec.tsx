@@ -412,7 +412,7 @@ describe('AttentionGallery', () => {
 
     expect(counter()).toBe('1 of 4 · 1 later');
     expect(pager.title).toBe(
-      '1 question · 1 approval · 1 failed · 1 finished · 1 review',
+      '1 question · 1 approval · 1 failed · 1 finished · 1 later: 1 review',
     );
     for (let step = 0; step < 4; step += 1) {
       press('attention-gallery-next');

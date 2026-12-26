@@ -39,6 +39,7 @@ export interface UnsentMessage {
 export interface GoneFromPlace {
   project: boolean;
   team: boolean;
+  agent?: boolean;
 }
 
 /** `Dev team in Shop · main`, or null for a place with no folder yet. */
@@ -75,11 +76,12 @@ export function unsentWords(
     reason === null
       ? `${name} is set aside.`
       : reason.lost
-        ? `${name} may not have been sent: Geniro didn't answer.${gone.project || gone.team ? '' : " Sending it again won't send it twice."}`
+        ? `${name} may not have been sent: Geniro didn't answer.${gone.project || gone.team || gone.agent ? '' : " Sending it again won't send it twice."}`
         : `${name} was not sent: ${sentence(reason.said)}`;
   const missing = [
     gone.project ? 'project' : null,
     gone.team ? 'team' : null,
+    gone.agent ? 'agent' : null,
   ].filter((part) => part !== null);
   return missing.length === 0
     ? said

@@ -139,7 +139,7 @@ export class TaskBoardVocabularyService {
       savedAgents: saved.agents.map(({ id, agent, projectId }) => ({
         id,
         name: agent.name,
-        role: agent.role,
+        role: agent.role ?? null,
         project:
           projectId === null ? null : (nameOf.get(projectId) ?? projectId),
       })),

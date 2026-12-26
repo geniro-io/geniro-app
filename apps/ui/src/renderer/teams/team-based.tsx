@@ -11,7 +11,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
-import { projectColorsOf } from '../projects/use-projects';
+import { projectColorsOf } from '../command-center/project-colors';
 import type { ProjectTargetRef } from '../projects/use-projects';
 import { ProjectDot } from './project-mark';
 import { differenceWords } from './team-file';

@@ -388,15 +388,19 @@ export class TeamStoreService {
     const broken: LibraryEntry[] = [];
     await Promise.all(
       (await this.slugs()).map(async (slug) => {
-        const source = await readFile(
-          join(this.dir, `${slug}${TEAM_SUFFIX}`),
-          'utf8',
-        ).catch((error: unknown) => {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            unreadable.set(slug, messageOf(error));
-          }
-          return null;
-        });
+        const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
+        const source = await readFile(path, 'utf8').catch(
+          async (error: unknown) => {
+            // A link to a file that is gone still holds its name.
+            if (
+              (error as NodeJS.ErrnoException).code !== 'ENOENT' ||
+              (await this.exists(path))
+            ) {
+              unreadable.set(slug, messageOf(error));
+            }
+            return null;
+          },
+        );
         if (source === null) {
           return;
         }

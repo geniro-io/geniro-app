@@ -249,7 +249,14 @@ function fromWhole(team: Team): ExchangeFile {
     for (let at = 2; agents.has(key); at += 1) {
       key = `${slugOf(agent.name, 'agent')}-${at}`;
     }
-    agents.set(key, { id: key, ...sharedAgent(agent) });
+    agents.set(
+      key,
+      parsed(
+        ExchangedOwnAgentSchema,
+        { id: key, ...sharedAgent(agent) },
+        agent.name,
+      ),
+    );
     members.push({ id, uses: key });
   }
   const { members: _members, triggers: _triggers, ...shell } = team;

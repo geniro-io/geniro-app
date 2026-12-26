@@ -379,7 +379,11 @@ export class AgentCallsService {
   /** The saved agents in the run, by agent id, and those taken out of it. */
   private async membersHere(
     run: Run,
-  ): Promise<{ team: Team | null; members: Map<string, string>; gone: Set<string> }> {
+  ): Promise<{
+    team: Team | null;
+    members: Map<string, string>;
+    gone: Set<string>;
+  }> {
     if (run.teamId === null) {
       return { team: null, members: new Map(), gone: new Set() };
     }

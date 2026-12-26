@@ -41,11 +41,17 @@ export function usePluginReveal(
         ? 0
         : place.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     };
+    let left = panel.scrollTop;
     const align = (): void => {
       panel.scrollTop += offset();
+      left = panel.scrollTop;
     };
     const release = (): void => setHeld(null);
     const scrolled = (): void => {
+      // The scroll `align` made itself is told late, when the blocks may have grown again.
+      if (Math.abs(panel.scrollTop - left) <= 1) {
+        return;
+      }
       const away = offset();
       const atEnd =
         panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1;

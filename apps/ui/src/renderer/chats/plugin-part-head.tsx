@@ -55,7 +55,7 @@ export function PluginPartHead({
           <RowText className="text-muted-foreground" title={folder}>
             {problem === 'unread'
               ? `Its plugins ${PLUGIN_PART_PROBLEMS.unread}`
-              : `${PLUGIN_PART_PROBLEMS['no-folder']}: ${shortenPath(folder)}`}
+              : `Folder not found: ${shortenPath(folder)}`}
           </RowText>
           {problem === 'unread' ? (
             <Button

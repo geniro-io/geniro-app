@@ -484,6 +484,10 @@ describe('ThreadInspector Plugins tab', () => {
       above = to;
       act(() => grown.forEach((tell) => tell([])));
     };
+    above = 700;
+    act(() => {
+      panel.dispatchEvent(new Event('scroll'));
+    });
     grow(700);
     expect(panel.scrollTop).toBe(700);
 

@@ -56,6 +56,7 @@ vi.mock('./chats/Chats', async () => {
       onOpenAgentTerminal?: unknown;
       inbox?: InboxStore | null;
       managerOpen?: boolean;
+      onOpenManagerMessage?: (message: { runId: string; seq: number }) => void;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
       // reports it open, and clears the request.
@@ -122,6 +123,13 @@ vi.mock('./chats/Chats', async () => {
           <button type="button" onClick={() => props.onJumpToWaiting?.()}>
             jump to waiting
           </button>
+          <button
+            type="button"
+            onClick={() =>
+              props.onOpenManagerMessage?.({ runId: 'mgr', seq: 12 })
+            }>
+            open the manager’s hit
+          </button>
           <textarea aria-label="mock field" />
           <button
             type="button"
@@ -133,6 +141,24 @@ vi.mock('./chats/Chats', async () => {
     },
   };
 });
+vi.mock('./command-center/manager-pane', () => ({
+  ManagerPane: ({
+    open,
+    managerMessage,
+    onManagerMessageTaken,
+  }: ManagerPaneProps) => (
+    <div data-slot="stub-manager-pane" data-open={open}>
+      <output>
+        {managerMessage
+          ? `${managerMessage.runId}:${managerMessage.seq}`
+          : 'none'}
+      </output>
+      <button type="button" onClick={onManagerMessageTaken}>
+        the message was brought on show
+      </button>
+    </div>
+  ),
+}));
 const daemonClients = vi.hoisted(() => ({
   live: new Set<object>(),
   reconnectsNow: 0,
@@ -319,6 +345,7 @@ import { onPullRequestMerged } from './chats/pull-request-merges';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import type { InboxStore } from './command-center/inbox-store';
+import type { ManagerPaneProps } from './command-center/manager-pane';
 import {
   CONNECTION_STARTING,
   CoveredAlertStrip,
@@ -2691,6 +2718,28 @@ describe('App — what needs the user', () => {
     expect(
       container.querySelector('[data-slot="titlebar"]')?.textContent,
     ).toContain('2 need you');
+  });
+
+  it('takes a search hit in the manager’s chat to that message there, once', async () => {
+    await boot('#/chats');
+    const pane = (): HTMLElement | null =>
+      container.querySelector('[data-slot="stub-manager-pane"]');
+    await act(() => vi.waitFor(() => expect(pane()).not.toBeNull()));
+    const message = (): string | null | undefined =>
+      pane()?.querySelector('output')?.textContent;
+    expect(message()).toBe('none');
+
+    await act(async () => buttonNamed('open the manager’s hit')!.click());
+    await flush();
+
+    expect(managerShown()).toBe('true');
+    expect(pane()?.dataset.open).toBe('true');
+    expect(message()).toBe('mgr:12');
+
+    await act(async () =>
+      buttonNamed('the message was brought on show')!.click(),
+    );
+    expect(message()).toBe('none');
   });
 
   it('opens the manager on the Chats page for its own address, and closes it for a thread’s', async () => {

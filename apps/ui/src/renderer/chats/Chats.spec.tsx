@@ -283,6 +283,8 @@ const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
 const handoffApi = vi.hoisted(() => ({ resolveHandoff: vi.fn() }));
 const projectsApi = vi.hoisted(() => ({
   startProjectChat: vi.fn(),
+  listProjectChats: vi.fn(),
+  reopenProjectChat: vi.fn(),
   readProject: vi.fn(),
   listProjects: vi.fn((): Promise<ProjectDto[]> => Promise.resolve([])),
   resolveProjectForFolder: vi.fn((): Promise<{ project: ProjectDto | null }> =>
@@ -30523,11 +30525,12 @@ describe('Chats — a queue in a thread you are not watching', () => {
     await act(async () => {
       fireReconnect();
     });
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
     await act(async () => {
       fireDisconnect();
       fireReconnect();
     });
-
     expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
   });
 
@@ -30816,6 +30819,88 @@ describe('Chats — a queue in a thread you are not watching', () => {
     await finish(h);
 
     expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
+  describe('in a thread the list page does not hold', () => {
+    const MINE = 'pmid-1';
+    const setUp = async (
+      row: ChatRun,
+    ): Promise<ReturnType<typeof makeClient>> => {
+      let stored = row;
+      api.listChats.mockImplementation(async (request?: { runId?: string }) =>
+        request?.runId === MINE ? [stored] : [run2],
+      );
+      const h = makeClient();
+      const container = await mount(h.client, undefined, { openRunId: MINE });
+      await typeAndSend(container, QUEUED);
+      expect(queueText(container)).toContain(QUEUED);
+      await clickRun(container, 'Second chat');
+      return {
+        ...h,
+        fireReconnect: (error) => {
+          stored = { ...row, status: 'completed' };
+          h.fireReconnect(error);
+        },
+      };
+    };
+    const BURIED: ChatRun = {
+      ...run1,
+      id: MINE,
+      title: 'Buried chat',
+      status: 'running',
+    };
+    const end = async (h: ReturnType<typeof makeClient>): Promise<void> => {
+      await act(async () => {
+        h.emitRunStatus({ runId: MINE, status: 'completed', activity: null });
+      });
+    };
+
+    it('sends it once at the turn’s end', async () => {
+      api.sendChatMessage.mockResolvedValue({
+        ...msg(10, 'user', QUEUED),
+        runId: MINE,
+      });
+      const h = await setUp(BURIED);
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+      await end(h);
+
+      expect(api.sendChatMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ runId: MINE }),
+      );
+    });
+
+    it('sends it once after a reconnect when the turn ended while the connection was down', async () => {
+      api.sendChatMessage.mockResolvedValue({
+        ...msg(10, 'user', QUEUED),
+        runId: MINE,
+      });
+      const h = await setUp(BURIED);
+      await act(async () => {
+        h.fireDisconnect();
+      });
+
+      await reconnect(h);
+
+      expect(api.sendChatMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ runId: MINE }),
+      );
+    });
+
+    it('sends a team thread’s through the team route', async () => {
+      teamApi.sendTeamRunMessage.mockResolvedValue({
+        ...msg(10, 'user', QUEUED),
+        runId: MINE,
+      });
+      const h = await setUp({ ...BURIED, teamId: 'team-1', rootsWorking: 1 });
+
+      await end(h);
+
+      expect(teamApi.sendTeamRunMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ runId: MINE }),
+      );
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+    });
   });
 
   it('sends the queue once when the Chats page is left for another before the turn ends', async () => {
@@ -32828,6 +32913,55 @@ describe('Chats — system chats', () => {
       'Thread analysis',
     );
     expect(kindOf(container, 'Second chat')).toBeNull();
+  });
+
+  it('lists the projects in a project chat’s header: another one opens its own chat, All projects the manager', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'Atlas' }),
+      aProject({ id: 'p2', name: 'Web' }),
+    ]);
+    const web: ChatRun = {
+      ...PROJECT,
+      id: 'project-2',
+      title: 'Project: Web',
+      editsProjectId: 'p2',
+    };
+    projectsApi.listProjectChats.mockResolvedValue({
+      chats: [{ runId: web.id, archivedAt: null }],
+    });
+    projectsApi.reopenProjectChat.mockResolvedValue(web);
+    api.listChats.mockResolvedValue([LOOSE, PROJECT, web]);
+    const onManagerOpenChange = vi.fn();
+    const container = await mount(makeClient().client, undefined, {
+      inbox: inboxStoreOf(),
+      onManagerOpenChange,
+    });
+    const picker = (): HTMLButtonElement | null =>
+      container.querySelector('[data-slot="manager-projects"]');
+    const pick = async (name: string): Promise<void> => {
+      await clickEl(picker()!);
+      await clickEl(
+        [...document.querySelectorAll('[role="option"]')].find((option) =>
+          option.textContent?.startsWith(name),
+        )!,
+      );
+    };
+    await clickRun(container, 'Second chat');
+    expect(picker()).toBeNull();
+    await openSystemSection(container);
+    await clickRun(container, 'Project change');
+    expect(picker()?.textContent).toBe('Atlas');
+
+    await pick('Web');
+    expect(projectsApi.listProjectChats).toHaveBeenCalledWith({
+      projectId: 'p2',
+    });
+    expect(headerTitle(container)).toBe('Project: Web');
+    expect(picker()?.textContent).toBe('Web');
+
+    onManagerOpenChange.mockClear();
+    await pick('All projects');
+    expect(onManagerOpenChange).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it('offers a system chat no Analyze thread and no Reflect, where an ordinary chat offers both', async () => {
@@ -35451,6 +35585,66 @@ describe('Chats — one hosted conversation', () => {
     expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
   });
 
+  it('sends a message refused as busy while its surface is hidden by itself, once the turn ends', async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.removeItem('geniro.queuedMessages:team-chat:dev-team');
+      const busy = (): Error =>
+        new Error(
+          'daemon POST /v1/chats/h1/messages failed (409): ' +
+            '{"statusCode":409,"code":"RUN_BUSY","message":"busy"}',
+        );
+      let refuse: () => void = () => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () => reject(busy());
+          }),
+      );
+      api.sendChatMessage.mockRejectedValue(busy());
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const hosted = hostedThread();
+      const container = await mount(client, undefined, { hosted });
+      const show = async (active: boolean): Promise<void> => {
+        await act(async () => {
+          roots
+            .at(-1)!
+            .render(
+              <Chats
+                client={client}
+                handle={handle}
+                hosted={hosted}
+                active={active}
+              />,
+            );
+        });
+      };
+      await typeAndSend(container, 'and the reviewer too');
+      await show(false);
+      await act(async () => {
+        refuse();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(QUEUED_BUSY_RECHECK_FOR_MS + 20_000);
+      });
+      const refused = api.sendChatMessage.mock.calls.length;
+      api.sendChatMessage.mockResolvedValue(
+        hostedRow(msg(4, 'user', 'and the reviewer too')),
+      );
+
+      await act(async () => {
+        emitItem(hostedRow(terminal(5)));
+        emitRunStatus({ runId: 'h1', status: 'completed', activity: null });
+      });
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(refused + 1);
+      await show(true);
+      expect(queueText(container)).not.toContain('and the reviewer too');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps its queue under its own key, and sends it once the surface is back', async () => {
     localStorage.removeItem('geniro.queuedMessages:team-chat:dev-team');
     const first = makeClient();
@@ -36875,9 +37069,11 @@ describe('Chats — a hosted thread that closes and reopens', () => {
         refuse();
       });
       expect(localStorage.getItem(CARD_STORE)).toContain('ship it');
-      await reopen(h);
+      expect(sentTexts()).toEqual(['ship it']);
+      const again = await reopen(h);
 
       expect(sentTexts()).toEqual(['ship it', 'ship it']);
+      expect(rows(again)).toBe(0);
       expect(new Set(sentIds()).size).toBe(1);
     });
 

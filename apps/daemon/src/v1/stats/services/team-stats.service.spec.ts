@@ -23,6 +23,7 @@ import { Item } from '../../runs/entity/item.entity';
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamChangeLogService } from '../../teams/services/team-change-log.service';
+import type { TeamStoreService } from '../../teams/services/team-store.service';
 import type { TeamChangeLogRecord } from '../../teams/teams.types';
 import {
   canonicalGraphJson,
@@ -128,6 +129,10 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         entriesOf: () => Promise.resolve(changeLog),
       } as unknown as TeamChangeLogService,
       new MemberCommitDao(em),
+      {
+        baseSlugOf: (slug: string) =>
+          Promise.resolve(slug === 'dev-team-p1' ? 'dev-team' : null),
+      } as unknown as TeamStoreService,
     );
     changeLog = [];
     liveChats = new Set();
@@ -150,6 +155,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
   ): Promise<void> {
     await activityDao.stampThreadVersion(runId, at, {
       slug,
+      child: null,
       version: 'v1',
       inferred: false,
     });
@@ -1061,6 +1067,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       await turn('r1', { memberId: 'reviewer' });
       await activityDao.stampThreadVersion('r2', started, {
         slug: 'dev-team',
+        child: null,
         version: 'v2',
         inferred: false,
       });
@@ -1194,6 +1201,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       const at = new Date(2026, 9, 1, 10, minute);
       await activityDao.stampThreadVersion(runId, at, {
         slug: 'dev-team',
+        child: null,
         version,
         inferred: false,
       });
@@ -1226,6 +1234,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         {
           slug: 'dev-team',
           projectId: null,
+          teamChild: null,
           changedAt: new Date(2026, 9, 1, 10, 2, 30),
           source: 'builder',
           fromVersion: 'v1',

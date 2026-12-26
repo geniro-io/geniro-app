@@ -554,6 +554,7 @@ describe('StandScenariosSeeder', () => {
       versionDao,
       changeLog,
       new MemberCommitDao(em),
+      new TeamStoreService({ teamsDir: libraryDir }),
     );
   }
 

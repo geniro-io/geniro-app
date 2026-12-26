@@ -49,6 +49,7 @@ function thread(runId: string, occurredAt: Date = NOW): ThreadLedgerRow {
     runId,
     occurredAt,
     slug: 'dev-team',
+    child: null,
     version: null,
     inferred: null,
   };

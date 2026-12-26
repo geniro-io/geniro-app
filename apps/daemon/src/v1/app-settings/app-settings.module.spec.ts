@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CommitAttributionService } from '../agents/services/commit-attribution.service';
 import { ResourceCardService } from '../agents/services/resource-card.service';
+import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import type { KnowledgeService } from '../knowledge/services/knowledge.service';
 import { AppSettingsModule } from './app-settings.module';
 import type { AppSettingsValues } from './app-settings.types';
@@ -73,6 +74,7 @@ describe('AppSettingsModule', () => {
       snapshots,
       commits,
       knowledgeHolder().service,
+      new LibraryPlacesService(),
     ).onModuleInit();
 
     expect(JSON.parse(await commits.snapshot(null, undefined))).toMatchObject({
@@ -101,6 +103,7 @@ describe('AppSettingsModule', () => {
       snapshots,
       commitAttribution(),
       knowledgeHolder().service,
+      new LibraryPlacesService(),
     ).onModuleInit();
 
     expect(resources.profileName('/profiles/home')).toBe('home');
@@ -120,6 +123,7 @@ describe('AppSettingsModule', () => {
       snapshots,
       commitAttribution(),
       knowledge.service,
+      new LibraryPlacesService(),
     ).onModuleInit();
 
     expect(knowledge.read()).toBeNull();

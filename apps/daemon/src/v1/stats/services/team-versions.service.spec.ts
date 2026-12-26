@@ -28,6 +28,7 @@ import { TeamChangeLogEntry } from '../../teams/entity/team-change-log-entry.ent
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { LegacyTeamGraph, Team } from '../../teams/teams.types';
+import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import {
   canonicalGraphJson,
   canonicalGraphOf,
@@ -107,6 +108,7 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
   ): Promise<void> {
     await activityDao.stampThreadVersion(runId, at, {
       slug: 'dev-team',
+      child: null,
       version,
       inferred: false,
     });
@@ -284,9 +286,8 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       await rm(dir, { recursive: true, force: true });
     });
 
-    it('writes the version’s team, keeping the name and description, and backs the old file up', async () => {
-      const before = await readFile(join(dir, 'dev-team.team.yaml'), 'utf8');
-      const { hash } = await store.get('dev-team');
+    it('writes the version’s team, keeping the name and description, and backs the whole old team up', async () => {
+      const { team: before, hash } = await store.get('dev-team');
 
       const restored = await restoring.restore('dev-team', OLDER, hash);
 
@@ -303,7 +304,9 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       expect(team.maxActiveTurns).toBeUndefined();
       expect(restored.hash).toBe((await store.get('dev-team')).hash);
       expect(restored.backup).toMatch(/^\.backups\/dev-team\..+\.yaml$/);
-      expect(await readFile(join(dir, restored.backup), 'utf8')).toBe(before);
+      expect(
+        parseTeamYaml(await readFile(join(dir, restored.backup), 'utf8')),
+      ).toEqual(before);
     });
 
     it('keeps every member’s current face when restoring, whatever the version recorded', async () => {

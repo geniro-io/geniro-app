@@ -206,6 +206,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
   ): Promise<void> {
     await activityDao.stampThreadVersion(runId, new Date(at), {
       slug: 'dev-team',
+      child: null,
       version,
       inferred: false,
     });
@@ -617,6 +618,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
   it('lists a project overlay’s logged changes beside the team’s, never as a version of the team', async () => {
     await changeLog.recordOverlay({
       slug: 'dev-team',
+      child: 'dev-team-p1',
       projectId: 'p1',
       source: 'analysis',
       fromHash: null,
@@ -824,6 +826,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
     });
     await activityDao.stampThreadVersion('run-gone', longAgo, {
       slug: 'dev-team',
+      child: null,
       version: V1,
       inferred: false,
     });
@@ -832,6 +835,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
     );
     await activityDao.stampThreadVersion('run-other-team', longAgo, {
       slug: 'other-team',
+      child: null,
       version: V1,
       inferred: false,
     });
@@ -871,6 +875,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
     const at = new Date('2026-10-01T10:00:00.000Z');
     await activityDao.stampThreadVersion('run-loose', at, {
       slug: 'dev-team',
+      child: null,
       version: V1,
       inferred: false,
     });

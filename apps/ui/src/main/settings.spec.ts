@@ -1167,6 +1167,8 @@ describe('voice input settings', () => {
         microphoneId: 'mic-1',
         microphoneName: 7,
         words: ['Geniro', 3, 'x'.repeat(51), 'pnpm'],
+        projectWords: 'yes',
+        sendAfterPause: 1,
       },
       onboardingComplete: true,
     });
@@ -1177,6 +1179,28 @@ describe('voice input settings', () => {
       microphoneId: 'mic-1',
       microphoneName: null,
       words: ['Geniro', 'pnpm'],
+      projectWords: true,
+      sendAfterPause: false,
+    });
+  });
+
+  it('a file saved before the names of the project and the send after a pause gives the names and never sends', () => {
+    writeRaw({
+      voiceInput: {
+        mode: 'on',
+        language: 'ru',
+        microphoneId: null,
+        microphoneName: null,
+        words: ['Geniro'],
+      },
+      onboardingComplete: true,
+    });
+
+    expect(readSettings().voiceInput).toMatchObject({
+      mode: 'on',
+      words: ['Geniro'],
+      projectWords: true,
+      sendAfterPause: false,
     });
   });
 

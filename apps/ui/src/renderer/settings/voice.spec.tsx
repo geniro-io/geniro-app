@@ -119,6 +119,32 @@ describe('the page', () => {
     expect(input.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('keeps the two switches of dictation: names from the project on, sending after a pause off', async () => {
+    const updateSettings = vi.fn((patch: Partial<Settings>) =>
+      Promise.resolve({ ...settingsWith({ mode: 'on' }), ...patch }),
+    );
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      updateSettings,
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    const input = (name: string): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(`#settings-voice-${name}`)!;
+    expect(input('projectWords').getAttribute('aria-checked')).toBe('true');
+    expect(input('sendAfterPause').getAttribute('aria-checked')).toBe('false');
+    expect(container.textContent).toContain(
+      'Sends without letting you check the recognised text.',
+    );
+    await act(async () => input('sendAfterPause').click());
+    expect(updateSettings).toHaveBeenLastCalledWith({
+      voiceInput: expect.objectContaining({
+        projectWords: true,
+        sendAfterPause: true,
+      }),
+    });
+  });
+
   it('offers the new model in a row of its own, and shows its download there', async () => {
     const ready: SpeechModelState = {
       phase: 'ready',

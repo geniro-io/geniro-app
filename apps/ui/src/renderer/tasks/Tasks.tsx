@@ -36,6 +36,10 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, type DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import {
+  type NamesAround,
+  NamesAroundContext,
+} from '../dictation/names-around';
+import {
   PROJECT_MEANING,
   PROJECT_MEANING_MORE,
 } from '../projects/project-meaning';
@@ -653,6 +657,18 @@ export function Tasks({
     .filter((part): part is string => part !== null)
     .join(' · ');
 
+  const namesAroundTask = useLatestCallback(
+    (): NamesAround => ({
+      project: openTaskProject?.name,
+      branch: openTask?.branch,
+    }),
+    [],
+  );
+  const namesAroundNewTask = useLatestCallback(
+    (): NamesAround => ({ project: newTaskProject?.name }),
+    [],
+  );
+
   if (!handle) {
     return <LoadingState>Connecting to the daemon…</LoadingState>;
   }
@@ -999,88 +1015,90 @@ export function Tasks({
       </div>
 
       {openTask !== null ? (
-        <TaskDetail
-          // Keyed so a task switch REMOUNTS: the panel seeds its title and
-          // description drafts from props at mount only, so a reused instance
-          // carries the previous card's text and blur writes it onto this one.
-          key={openTask.id}
-          task={openTask}
-          working={activeByTask.has(openTask.id)}
-          projectTaskKey={openTaskProject?.taskKey ?? null}
-          projectFolder={openTaskProject?.folder ?? null}
-          projectCreatesWorktree={openTaskProject?.createWorktree ?? true}
-          cannotStart={cannotStartOf(openTask)}
-          projectTarget={
-            openTaskProject === null ? null : targetOf(openTaskProject)
-          }
-          projectRunConfig={
-            openTaskProject === null
-              ? null
-              : {
-                  model: openTaskProject.model,
-                  effort: openTaskProject.effort,
-                  modelParameters: openTaskProject.modelParameters,
-                  approval: openTaskProject.approval,
-                }
-          }
-          knownLabels={openTaskLabels}
-          blockerCandidates={openTaskBlockerCandidates}
-          teams={teams}
-          cliDetections={cliDetections}
-          recentConfigDirs={recentConfigDirs}
-          configProfiles={configProfiles}
-          agentsApi={apis?.agents ?? null}
-          capabilitiesApi={apis?.capabilities ?? null}
-          tasksApi={apis?.tasks ?? null}
-          chatsApi={apis?.chats ?? null}
-          teamsApi={apis?.teams ?? null}
-          pullRequestsApi={apis?.pullRequests ?? null}
-          runClient={client}
-          onClose={closeCard}
-          onSave={async (patch) => {
-            const answer = await board.updateTask(openTask.id, patch);
-            return answer === null
-              ? 'refused'
-              : answer === 'changed'
-                ? 'changed'
-                : 'saved';
-          }}
-          onLetGo={() => {
-            if (board.errorTaskId === openTask.id) {
-              board.dismissError();
+        <NamesAroundContext value={namesAroundTask}>
+          <TaskDetail
+            // Keyed so a task switch REMOUNTS: the panel seeds its title and
+            // description drafts from props at mount only, so a reused instance
+            // carries the previous card's text and blur writes it onto this one.
+            key={openTask.id}
+            task={openTask}
+            working={activeByTask.has(openTask.id)}
+            projectTaskKey={openTaskProject?.taskKey ?? null}
+            projectFolder={openTaskProject?.folder ?? null}
+            projectCreatesWorktree={openTaskProject?.createWorktree ?? true}
+            cannotStart={cannotStartOf(openTask)}
+            projectTarget={
+              openTaskProject === null ? null : targetOf(openTaskProject)
             }
-          }}
-          onMove={(to) => {
-            void board.moveTask(openTask.id, to);
-          }}
-          starting={board.startingTaskIds.has(openTask.id)}
-          banner={
-            errorOnCard && board.error !== null && !board.errorIsConflict ? (
-              <ErrorBanner
-                message={board.error}
-                detail={board.errorDetail}
-                onDismiss={board.dismissError}
-              />
-            ) : undefined
-          }
-          onRun={() => {
-            setRunTaskId(openTask.id);
-          }}
-          {...(onOpenThread === undefined ? {} : { onOpenThread })}
-          onAttachFiles={(paths) => board.attachFiles(openTask.id, paths)}
-          // Returned, so the Files row can list what is still going up.
-          onUploadFiles={(files) => board.uploadFiles(openTask.id, files)}
-          onDetachFile={(attachmentId) => {
-            void board.detachFile(openTask.id, attachmentId);
-          }}
-          onDelete={async (options) => {
-            const outcome = await board.deleteTask(openTask.id, options);
-            if (outcome === 'deleted') {
-              closeCard();
+            projectRunConfig={
+              openTaskProject === null
+                ? null
+                : {
+                    model: openTaskProject.model,
+                    effort: openTaskProject.effort,
+                    modelParameters: openTaskProject.modelParameters,
+                    approval: openTaskProject.approval,
+                  }
             }
-            return outcome;
-          }}
-        />
+            knownLabels={openTaskLabels}
+            blockerCandidates={openTaskBlockerCandidates}
+            teams={teams}
+            cliDetections={cliDetections}
+            recentConfigDirs={recentConfigDirs}
+            configProfiles={configProfiles}
+            agentsApi={apis?.agents ?? null}
+            capabilitiesApi={apis?.capabilities ?? null}
+            tasksApi={apis?.tasks ?? null}
+            chatsApi={apis?.chats ?? null}
+            teamsApi={apis?.teams ?? null}
+            pullRequestsApi={apis?.pullRequests ?? null}
+            runClient={client}
+            onClose={closeCard}
+            onSave={async (patch) => {
+              const answer = await board.updateTask(openTask.id, patch);
+              return answer === null
+                ? 'refused'
+                : answer === 'changed'
+                  ? 'changed'
+                  : 'saved';
+            }}
+            onLetGo={() => {
+              if (board.errorTaskId === openTask.id) {
+                board.dismissError();
+              }
+            }}
+            onMove={(to) => {
+              void board.moveTask(openTask.id, to);
+            }}
+            starting={board.startingTaskIds.has(openTask.id)}
+            banner={
+              errorOnCard && board.error !== null && !board.errorIsConflict ? (
+                <ErrorBanner
+                  message={board.error}
+                  detail={board.errorDetail}
+                  onDismiss={board.dismissError}
+                />
+              ) : undefined
+            }
+            onRun={() => {
+              setRunTaskId(openTask.id);
+            }}
+            {...(onOpenThread === undefined ? {} : { onOpenThread })}
+            onAttachFiles={(paths) => board.attachFiles(openTask.id, paths)}
+            // Returned, so the Files row can list what is still going up.
+            onUploadFiles={(files) => board.uploadFiles(openTask.id, files)}
+            onDetachFile={(attachmentId) => {
+              void board.detachFile(openTask.id, attachmentId);
+            }}
+            onDelete={async (options) => {
+              const outcome = await board.deleteTask(openTask.id, options);
+              if (outcome === 'deleted') {
+                closeCard();
+              }
+              return outcome;
+            }}
+          />
+        </NamesAroundContext>
       ) : null}
 
       <RunTaskDialog
@@ -1151,59 +1169,61 @@ export function Tasks({
         }}
       />
       {newTaskProject === null ? null : (
-        <NewTaskDialog
-          open={newTaskOpen}
-          // The pressed column when there was one; otherwise the dialog's own
-          // default, which is the `backlog` the daemon would have defaulted to
-          // — a Status row on screen has to state the answer it is creating.
-          {...(newTaskStatus === null ? {} : { status: newTaskStatus })}
-          projectName={newTaskProject.name}
-          goneProject={newTaskProjectGone.gone}
-          knownLabels={newTaskLabels}
-          {...(openProject === null
-            ? {
-                projectChoice: {
-                  projects: board.projects,
-                  projectId: newTaskProject.id,
-                  onChange: (next: string) => {
-                    newTaskProjectGone.settle();
-                    setNewTaskProjectId(next);
+        <NamesAroundContext value={namesAroundNewTask}>
+          <NewTaskDialog
+            open={newTaskOpen}
+            // The pressed column when there was one; otherwise the dialog's own
+            // default, which is the `backlog` the daemon would have defaulted to
+            // — a Status row on screen has to state the answer it is creating.
+            {...(newTaskStatus === null ? {} : { status: newTaskStatus })}
+            projectName={newTaskProject.name}
+            goneProject={newTaskProjectGone.gone}
+            knownLabels={newTaskLabels}
+            {...(openProject === null
+              ? {
+                  projectChoice: {
+                    projects: board.projects,
+                    projectId: newTaskProject.id,
+                    onChange: (next: string) => {
+                      newTaskProjectGone.settle();
+                      setNewTaskProjectId(next);
+                    },
                   },
+                }
+              : {})}
+            context={{
+              project: {
+                target: targetOf(newTaskProject),
+                runConfig: {
+                  model: newTaskProject.model,
+                  effort: newTaskProject.effort,
+                  modelParameters: newTaskProject.modelParameters,
+                  approval: newTaskProject.approval,
                 },
-              }
-            : {})}
-          context={{
-            project: {
-              target: targetOf(newTaskProject),
-              runConfig: {
-                model: newTaskProject.model,
-                effort: newTaskProject.effort,
-                modelParameters: newTaskProject.modelParameters,
-                approval: newTaskProject.approval,
+                folder: newTaskProject.folder,
+                createWorktree: newTaskProject.createWorktree,
               },
-              folder: newTaskProject.folder,
-              createWorktree: newTaskProject.createWorktree,
-            },
-            teams,
-            cliDetections,
-            agentsApi: apis?.agents ?? null,
-            capabilitiesApi: apis?.capabilities ?? null,
-            recentConfigDirs,
-            configProfiles,
-          }}
-          onClose={() => {
-            setNewTaskOpen(false);
-          }}
-          onCreate={(input, staged) =>
-            board.createTask(
-              { projectId: newTaskProject.id, ...input },
-              staged,
-              () => {
-                setNewTaskOpen(false);
-              },
-            )
-          }
-        />
+              teams,
+              cliDetections,
+              agentsApi: apis?.agents ?? null,
+              capabilitiesApi: apis?.capabilities ?? null,
+              recentConfigDirs,
+              configProfiles,
+            }}
+            onClose={() => {
+              setNewTaskOpen(false);
+            }}
+            onCreate={(input, staged) =>
+              board.createTask(
+                { projectId: newTaskProject.id, ...input },
+                staged,
+                () => {
+                  setNewTaskOpen(false);
+                },
+              )
+            }
+          />
+        </NamesAroundContext>
       )}
     </div>
   );

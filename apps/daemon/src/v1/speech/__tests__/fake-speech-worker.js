@@ -60,7 +60,7 @@ process.on('message', ({ id, op, ...request }) => {
     return;
   }
   if (op === 'partial') {
-    reply(id, { settled: request.words.join(' '), settledSamples: 8, tail: '', missed: true });
+    reply(id, { settled: request.words.join(' '), settledSamples: 8, spokenSamples: 16000, tail: '', missed: true });
     return;
   }
   const answer = {

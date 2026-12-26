@@ -518,6 +518,10 @@ export interface VoiceInputSettings {
   microphoneName: string | null;
   /** Names and terms to spell this way. */
   words: string[];
+  /** The names around the field are given to the model too, after `words`. */
+  projectWords: boolean;
+  /** A message dictated with a short press goes out after a pause. */
+  sendAfterPause: boolean;
 }
 
 export const DEFAULT_VOICE_INPUT: VoiceInputSettings = {
@@ -526,6 +530,8 @@ export const DEFAULT_VOICE_INPUT: VoiceInputSettings = {
   microphoneId: null,
   microphoneName: null,
   words: [],
+  projectWords: true,
+  sendAfterPause: false,
 };
 
 /** Whether a thread is reflected on when it is archived: never, or automatically. */

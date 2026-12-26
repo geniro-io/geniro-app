@@ -459,6 +459,22 @@ function DesktopVoice(): React.JSX.Element {
               }}
             />
           </SettingsPanelRow>
+          {(['projectWords', 'sendAfterPause'] as const).map((field) => (
+            <SettingsPanelRow
+              key={field}
+              {...settingRow(VOICE_SETTINGS[field])}
+              htmlFor={`settings-voice-${field}`}
+              description={VOICE_SETTINGS[field].description}>
+              <Switch
+                id={`settings-voice-${field}`}
+                checked={settings[field]}
+                disabled={!on}
+                onCheckedChange={(next) =>
+                  void write({ [field]: next }).catch(() => undefined)
+                }
+              />
+            </SettingsPanelRow>
+          ))}
         </SettingsPanel>
         {actionError === null ? null : <ErrorText>{actionError}</ErrorText>}
       </SettingsGroup>

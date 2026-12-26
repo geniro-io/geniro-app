@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 
 import type {
   CliDetection,
@@ -38,8 +38,17 @@ import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { TimeField } from '../components/ui/time-field';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import {
+  DICTATING_TITLE,
+  useDictatingInto,
+} from '../dictation/field-dictation';
+import {
+  type NamesAround,
+  NamesAroundContext,
+} from '../dictation/names-around';
 import { targetOf, targetPatch } from '../tasks/task-target';
 import { useSharedCapabilities } from '../use-capabilities';
 import {
@@ -163,6 +172,14 @@ export function ScheduleEditor({
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const promptDraft = useId();
+  const dictating = useDictatingInto([promptDraft]);
+  const namesAround = useLatestCallback(
+    (): NamesAround => ({
+      project: projects.find(({ id }) => id === draft.get().projectId)?.name,
+    }),
+    [],
+  );
   const { capabilities, loading: capabilitiesLoading } = useSharedCapabilities(
     settings.apis?.capabilities ?? null,
   );
@@ -221,7 +238,13 @@ export function ScheduleEditor({
           projects={projects}
           approvalModesOf={approvalModesOf}
         />
-        <SchedulePrompt draft={draft} attempted={attempted} />
+        <NamesAroundContext value={namesAround}>
+          <SchedulePrompt
+            draft={draft}
+            attempted={attempted}
+            dictationId={promptDraft}
+          />
+        </NamesAroundContext>
         <ScheduleRunsAs
           draft={draft}
           teams={teams}
@@ -257,7 +280,11 @@ export function ScheduleEditor({
             disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" busy={saving}>
+          <Button
+            type="submit"
+            busy={saving}
+            disabled={dictating}
+            title={dictating ? DICTATING_TITLE : undefined}>
             Save
           </Button>
         </div>
@@ -361,9 +388,11 @@ function ScheduleProject({
 function SchedulePrompt({
   draft,
   attempted,
+  dictationId,
 }: {
   draft: LiveValue<ScheduleDraft>;
   attempted: boolean;
+  dictationId: string;
 }): React.JSX.Element {
   const prompt = useMemo(() => liveField(draft, 'prompt'), [draft]);
   const invalid = useLiveValueFact(
@@ -381,6 +410,7 @@ function SchedulePrompt({
         maxRows={12}
         placeholder="What should the agent do each time?"
         invalid={invalid}
+        dictation={{ id: dictationId, look: 'row' }}
       />
       <DraftError draft={draft} attempted={attempted} field="prompt" />
     </Field>

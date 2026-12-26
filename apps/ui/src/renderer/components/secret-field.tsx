@@ -33,6 +33,7 @@ export function SecretField({
         <Input
           {...inputProps}
           type={secret && !revealed ? 'password' : 'text'}
+          data-secret={secret ? '' : undefined}
           autoComplete="off"
           spellCheck={false}
           className={cn(secret && 'pr-[40px]')}

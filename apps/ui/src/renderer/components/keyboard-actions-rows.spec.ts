@@ -29,7 +29,7 @@ const FORMS: readonly (readonly [file: string, button: string])[] = [
 ];
 
 /** How far after the mark the row's button may stand in the source. */
-const ROW_SPAN = 1200;
+const ROW_SPAN = 1400;
 
 describe('the actions rows that dock above the on-screen keyboard', () => {
   it.each(FORMS)('marks the row of %s holding %s', (file, button) => {

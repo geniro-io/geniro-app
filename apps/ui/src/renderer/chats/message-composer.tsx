@@ -176,9 +176,7 @@ export function MessageComposer({
   );
   const presses = (
     <>
-      {voice === null ? null : (
-        <DictationAnnouncer phase={phase} textAtEnd={voice.textAtEnd} />
-      )}
+      {voice === null ? null : <DictationAnnouncer view={voice} />}
       {phase === null ? (
         <>
           {voice === null ? null : (
@@ -293,7 +291,9 @@ export function MessageComposer({
             {voice?.textAtEnd ? (
               <DictationAtEndNote className="basis-full px-[6px]" />
             ) : null}
-            {phase === null ? null : <DictationRow phase={phase} />}
+            {phase === null ? null : (
+              <DictationRow phase={phase} sends={voice?.sends} />
+            )}
             <div
               className={cn(
                 'flex min-w-0 shrink-0 items-center gap-[2px] max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:[&>*]:min-w-0',
@@ -331,7 +331,11 @@ export function MessageComposer({
             ) : null}
             <div className="mt-[4px] flex items-center gap-[2px] max-sm:mt-[5px]">
               {phase === null ? null : (
-                <DictationRow phase={phase} className="-ml-[8px]" />
+                <DictationRow
+                  phase={phase}
+                  sends={voice?.sends}
+                  className="-ml-[8px]"
+                />
               )}
               <div
                 className={cn(

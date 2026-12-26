@@ -30,6 +30,7 @@ import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
+import { ThreadNamesAround } from './thread-names-around';
 import {
   dismissUnsentReply,
   failUnsentReply,
@@ -558,54 +559,56 @@ export function ThreadReplyComposer({
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
     <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">
-      <MessageComposer
-        look="thread"
-        attachments={attachments.attachments}
-        onRemoveAttachment={attachments.remove}
-        onAttachFiles={fileAttach.attach}
-        onPasteImages={attachments.addFromClipboard}
-        text={text}
-        dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
-        textareaProps={{
-          rows: 2,
-          autoFocus: true,
-          'aria-label': `Reply to ${title}`,
-          placeholder: 'Write to this thread…',
-          onFocus: (event) => {
-            const field = event.currentTarget;
-            requestAnimationFrame(() =>
-              field.scrollIntoView?.({ block: 'nearest' }),
-            );
-          },
-          onKeyDown: (event) => {
-            if (isComposerSendKey(event)) {
-              event.preventDefault();
-              void submit();
-            }
-          },
-        }}
-        actions={
-          <>
-            {onClose === undefined ? null : (
-              <ReplyCloseButton slot={slot} title={title} onClose={onClose} />
-            )}
-            <SendButton
-              label={`Send to ${title}`}
-              title={
-                busy
-                  ? 'Waiting for the attachments to finish'
-                  : sending
-                    ? 'Sending — waits while the thread finishes its turn'
-                    : 'Send (Enter)'
+      <ThreadNamesAround runId={runId}>
+        <MessageComposer
+          look="thread"
+          attachments={attachments.attachments}
+          onRemoveAttachment={attachments.remove}
+          onAttachFiles={fileAttach.attach}
+          onPasteImages={attachments.addFromClipboard}
+          text={text}
+          dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
+          textareaProps={{
+            rows: 2,
+            autoFocus: true,
+            'aria-label': `Reply to ${title}`,
+            placeholder: 'Write to this thread…',
+            onFocus: (event) => {
+              const field = event.currentTarget;
+              requestAnimationFrame(() =>
+                field.scrollIntoView?.({ block: 'nearest' }),
+              );
+            },
+            onKeyDown: (event) => {
+              if (isComposerSendKey(event)) {
+                event.preventDefault();
+                void submit();
               }
-              disabled={!hasContent || sending}
-              busy={sending || busy}
-              onClick={() => void submit()}
-            />
-          </>
-        }>
-        {null}
-      </MessageComposer>
+            },
+          }}
+          actions={
+            <>
+              {onClose === undefined ? null : (
+                <ReplyCloseButton slot={slot} title={title} onClose={onClose} />
+              )}
+              <SendButton
+                label={`Send to ${title}`}
+                title={
+                  busy
+                    ? 'Waiting for the attachments to finish'
+                    : sending
+                      ? 'Sending — waits while the thread finishes its turn'
+                      : 'Send (Enter)'
+                }
+                disabled={!hasContent || sending}
+                busy={sending || busy}
+                onClick={() => void submit()}
+              />
+            </>
+          }>
+          {null}
+        </MessageComposer>
+      </ThreadNamesAround>
       {notKept === null ? null : (
         <ErrorText
           data-slot={`${slot}-reply-${notKept.slot}`}

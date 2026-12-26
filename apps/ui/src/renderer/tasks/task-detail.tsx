@@ -57,6 +57,11 @@ import {
 import { usePersistedFlag } from '../components/use-persisted-flag';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import {
+  DictatedActions,
+  FieldDictationNotice,
+  useFieldDictation,
+} from '../dictation/field-dictation';
 import { formatDuration } from '../stats/stats-format';
 import {
   attachedThreadLabel,
@@ -323,6 +328,14 @@ export function TaskDetail({
   const bodyOverLimit = useLiveValueFact(body, descriptionOverLimit);
   const bodyFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const descriptionDraft = `task:${task.id}`;
+  const voice = useFieldDictation({
+    id: descriptionDraft,
+    root: editorRef,
+    empty: useLiveValueFact(body, (text) => text === ''),
+    rewrite: body.set,
+    open: editingBody,
+  });
   /** Where the caret lands once the user opens the editor; null while no press asked for the focus. */
   const caretRef = useRef<number | 'end' | null>(null);
   /**
@@ -641,7 +654,8 @@ export function TaskDetail({
     bodyEditor.start();
   };
   const leaveEditor = useLatestCallback((): void => {
-    if (!paste.uploading) {
+    // The words still to come need the editor open; its Save is one press away.
+    if (!paste.uploading && (voice === null || voice.phase === null)) {
       bodyEditor.leave();
     }
   }, []);
@@ -689,6 +703,7 @@ export function TaskDetail({
       ref={editorRef}
       onBlur={onEditorFocusOut}
       className="flex flex-col gap-[8px]">
+      <FieldDictationNotice view={voice} />
       {/* ExpandableTextarea opens the same markdown editor in a wide dialog. */}
       <LiveExpandableTextarea
         id="task-description"
@@ -699,6 +714,7 @@ export function TaskDetail({
         maxRows={18}
         placeholder="What should the agent do? Paste a screenshot or a file."
         onPaste={paste.onPaste}
+        dictation={{ id: descriptionDraft }}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -716,48 +732,56 @@ export function TaskDetail({
       {paste.error === null ? null : (
         <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
       )}
-      <div
+      <DictatedActions
+        view={voice}
         data-keyboard-actions=""
-        className="flex flex-wrap items-center justify-end gap-[8px] max-sm:pb-[6px]">
-        {bodyTrouble === null && bodyOverLimit === 0 ? null : (
-          <span className="mr-auto flex min-w-0">
-            <SaveState
-              state={
-                bodyTrouble === 'changed' && bodyOverLimit === 0
-                  ? 'changed-elsewhere'
-                  : 'error'
-              }
-              elsewhereLabel={phone ? 'Changed' : undefined}
-              errorReason={
-                bodyOverLimit > 0
-                  ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
-                  : undefined
-              }
-              onReload={bodyEditor.takeSaved}
-            />
-          </span>
+        className="flex-wrap justify-end gap-[8px] max-sm:pb-[6px]">
+        {(microphone) => (
+          <>
+            {bodyTrouble === null && bodyOverLimit === 0 ? null : (
+              <span className="mr-auto flex min-w-0">
+                <SaveState
+                  state={
+                    bodyTrouble === 'changed' && bodyOverLimit === 0
+                      ? 'changed-elsewhere'
+                      : 'error'
+                  }
+                  elsewhereLabel={phone ? 'Changed' : undefined}
+                  errorReason={
+                    bodyOverLimit > 0
+                      ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
+                      : undefined
+                  }
+                  onReload={bodyEditor.takeSaved}
+                />
+              </span>
+            )}
+            <span className="flex shrink-0 items-center gap-[8px]">
+              {microphone}
+              <Button
+                variant="ghost"
+                size="sm"
+                onMouseDown={keepFieldFocus}
+                onClick={bodyEditor.cancel}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                data-sends=""
+                aria-disabled={voice?.landed || undefined}
+                disabled={bodyOverLimit > 0}
+                onMouseDown={keepFieldFocus}
+                onClick={bodyEditor.save}>
+                {bodyTrouble === 'changed'
+                  ? 'Save anyway'
+                  : bodyTrouble === 'refused'
+                    ? 'Retry'
+                    : 'Save'}
+              </Button>
+            </span>
+          </>
         )}
-        <span className="flex shrink-0 gap-[8px]">
-          <Button
-            variant="ghost"
-            size="sm"
-            onMouseDown={keepFieldFocus}
-            onClick={bodyEditor.cancel}>
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            disabled={bodyOverLimit > 0}
-            onMouseDown={keepFieldFocus}
-            onClick={bodyEditor.save}>
-            {bodyTrouble === 'changed'
-              ? 'Save anyway'
-              : bodyTrouble === 'refused'
-                ? 'Retry'
-                : 'Save'}
-          </Button>
-        </span>
-      </div>
+      </DictatedActions>
     </div>
   ) : task.description ? (
     // NOT a button: what it holds that can be pressed keeps its own press. A

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { press, settingRow, valueRow } from '../__tests__/model-chip';
@@ -30,6 +30,10 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
+
+beforeEach(() => {
+  window.geniro = createPreloadStub();
+});
 
 afterEach(() => {
   runtime.remote = false;

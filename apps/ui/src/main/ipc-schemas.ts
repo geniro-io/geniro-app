@@ -402,6 +402,8 @@ export const voiceInputSchema = z.strictObject({
   words: z
     .array(z.string().trim().min(1).max(DICTATION_WORD_MAX_CHARS))
     .max(DICTATION_WORDS_MAX),
+  projectWords: z.boolean(),
+  sendAfterPause: z.boolean(),
 });
 
 /** The one boolean `setVoiceInputEnabled` takes. */

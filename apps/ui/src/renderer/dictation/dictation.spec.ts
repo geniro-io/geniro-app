@@ -18,7 +18,9 @@ import {
   HEAR_TOO_SLOW_MS,
   HOLD_MS,
 } from './dictation';
+import type { ReadNamesAround } from './names-around';
 import {
+  DICTATION_SAMPLE_RATE,
   type Recorder,
   type RecorderEvents,
   RecorderStartError,
@@ -64,10 +66,16 @@ function deferred<T>(): {
 
 type Heard = Awaited<ReturnType<DictationDeps['hear']>>;
 
-const heard = (settled: string, tail: string, settledSamples = 0): Heard => ({
+const heard = (
+  settled: string,
+  tail: string,
+  settledSamples = 0,
+  spokenSamples: number | null = null,
+): Heard => ({
   settled,
   tail,
   settledSamples,
+  spokenSamples,
   missed: false,
 });
 
@@ -313,7 +321,7 @@ describe('what goes wrong', () => {
     await settle();
     expect(deps.transcribe).toHaveBeenLastCalledWith(
       microphone.pcm,
-      DEFAULT_VOICE_INPUT,
+      { language: 'auto', words: [] },
       expect.any(AbortSignal),
       expect.any(Function),
     );
@@ -827,5 +835,332 @@ describe('while the recording goes on', () => {
     dictation.composing = false;
     await says(heard('two', ''));
     expect(field.area.value).toBe('one two');
+  });
+});
+
+describe('the words a recording is heard with', () => {
+  const named = (names: ReadNamesAround): DictationField => {
+    const field = fieldFor('a');
+    return { ...field, place: { ...field.place, names } };
+  };
+  const around: ReadNamesAround = () => ({
+    project: 'Geniro',
+    files: ['src/transcriber.ts'],
+  });
+  const given = async (field: DictationField): Promise<string[][]> => {
+    dictation.register(field);
+    await dictation.start(field.place);
+    await settle();
+    microphone.events!.onLevel(0.5, 2);
+    await settle();
+    dictation.finish();
+    await settle();
+    return [deps.hear, deps.transcribe].map((hearing) =>
+      hearing.mock.calls[0]![1].words.slice(),
+    );
+  };
+
+  it('are the user’s own and the names around the field, while it goes on and at the end', async () => {
+    deps.settings.mockReturnValue({ ...DEFAULT_VOICE_INPUT, words: ['pnpm'] });
+    const words = ['pnpm', 'Geniro', 'transcriber.ts'];
+    expect(await given(named(around))).toEqual([words, words]);
+  });
+
+  it('are the user’s own alone once the names are switched off', async () => {
+    deps.settings.mockReturnValue({
+      ...DEFAULT_VOICE_INPUT,
+      words: ['pnpm'],
+      projectWords: false,
+    });
+    expect(await given(named(around))).toEqual([['pnpm'], ['pnpm']]);
+  });
+
+  it('are there when the names cannot be read', async () => {
+    deps.settings.mockReturnValue({ ...DEFAULT_VOICE_INPUT, words: ['pnpm'] });
+    const field = named(() => Promise.reject(new Error('no git')));
+    expect(await given(field)).toEqual([['pnpm'], ['pnpm']]);
+  });
+});
+
+describe('sending after a pause', () => {
+  const RATE = DICTATION_SAMPLE_RATE;
+  let now = 0;
+  let field: ReturnType<typeof fieldFor>;
+  let send: Mock<() => void>;
+  /** What the field held as it was sent. */
+  let sent: string[];
+
+  beforeEach(() => {
+    now = 0;
+    sent = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    microphone.start.mockImplementation(async (_microphoneId, events) => {
+      microphone.events = events;
+      return {
+        heardSince: (sample) => new Int16Array(seconds * RATE - sample),
+        finish: async () => new Int16Array(seconds * RATE),
+        discard: () => undefined,
+      };
+    });
+    deps.settings.mockReturnValue({
+      ...DEFAULT_VOICE_INPUT,
+      sendAfterPause: true,
+    });
+    deps.transcribe.mockResolvedValue(said(''));
+    send = vi.fn(() => {
+      sent.push(field.area.value);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  let seconds = 0;
+  const record = async (sends = true, typedIn?: HTMLElement): Promise<void> => {
+    seconds = 0;
+    field = fieldFor('a');
+    dictation.register(sends ? { ...field, send } : field);
+    (typedIn ?? field.area).focus();
+    dictation.press(field.place, 0);
+    await settle();
+    dictation.release(HOLD_MS - 1);
+  };
+  /** The recording is this long by now, and heard. */
+  const at = async (length: number, answer: Heard): Promise<void> => {
+    seconds = length;
+    now += 20_000;
+    deps.hear.mockResolvedValueOnce(answer);
+    microphone.events!.onLevel(0.5, length);
+    await settle();
+  };
+  /** Two seconds of speech, settled; the silence after it is heard from the first second on. */
+  const speaks = (): Promise<void> =>
+    at(3, heard('сделай commit', '', 1 * RATE, 2 * RATE));
+  /** The next hearing begins a second in, so its sound is a second shorter than the recording. */
+  const silentUntil = (length: number): Promise<void> =>
+    at(length, heard('', ''));
+
+  it('sends the recognised message once, three seconds after the last word and no sooner', async () => {
+    await record();
+    expect(dictation.state.get().active?.sends).toBe(true);
+    await speaks();
+    await silentUntil(4.9);
+    expect(phase()).toBe('recording');
+    expect(sent).toEqual([]);
+    await silentUntil(5);
+    expect(sent).toEqual(['сделай commit']);
+    expect(phase()).toBeNull();
+    expect(dictation.state.get().notices).toEqual({});
+  });
+
+  const pauses = async (): Promise<void> => {
+    await silentUntil(6);
+    await silentUntil(20);
+  };
+
+  it.each<[why: string, story: () => Promise<void>]>([
+    [
+      'the setting is off',
+      async () => {
+        deps.settings.mockReturnValue(DEFAULT_VOICE_INPUT);
+        await record();
+        await speaks();
+        await pauses();
+      },
+    ],
+    [
+      'the field is not a message',
+      async () => {
+        await record(false);
+        await speaks();
+        await pauses();
+      },
+    ],
+    [
+      'nobody has spoken',
+      async () => {
+        await record();
+        await pauses();
+      },
+    ],
+    [
+      'the detector heard a sound that gave no words',
+      async () => {
+        await record();
+        await at(3, heard('', '', RATE, 2 * RATE));
+        await pauses();
+      },
+    ],
+    [
+      'the key is held',
+      async () => {
+        await record();
+        dictation.cancel();
+        dictation.press(field.place, 0);
+        await settle();
+        await speaks();
+        await pauses();
+      },
+    ],
+    [
+      'some speech got no words',
+      async () => {
+        await record();
+        await at(3, {
+          ...heard('сделай commit', '', RATE, 2 * RATE),
+          missed: true,
+        });
+        await pauses();
+      },
+    ],
+    [
+      'the user typed while speaking',
+      async () => {
+        await record();
+        await speaks();
+        field.area.setRangeText('!', 13, 13, 'end');
+        await pauses();
+      },
+    ],
+    [
+      'the user went on to another field',
+      async () => {
+        await record();
+        const other = fieldFor('b');
+        dictation.register({ ...other, send });
+        other.area.focus();
+        await speaks();
+        await pauses();
+      },
+    ],
+    [
+      'the user was typing in another field when it began, and left it since',
+      async () => {
+        const comment = document.createElement('textarea');
+        document.body.append(comment);
+        await record(true, comment);
+        comment.remove();
+        field.area.focus();
+        await speaks();
+        await pauses();
+      },
+    ],
+    [
+      'hearing while it goes on has failed',
+      async () => {
+        await record();
+        await speaks();
+        now += 20_000;
+        deps.hear.mockRejectedValueOnce(new Error('busy'));
+        microphone.events!.onLevel(0.5, 4);
+        await settle();
+        await pauses();
+      },
+    ],
+  ])('goes on recording and sends nothing when %s', async (_why, story) => {
+    await story();
+    expect(phase()).toBe('recording');
+    expect(dictation.state.get().active?.sends ?? false).toBe(
+      _why === 'nobody has spoken' || _why.startsWith('the detector'),
+    );
+    dictation.finish();
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each<[why: string, end: () => void]>([
+    ['the check mark or Enter was pressed', () => dictation.finish()],
+    ['the microphone went away', () => microphone.events!.onLost()],
+    ['the time limit was reached', () => microphone.events!.onFull()],
+  ])('writes the words and sends nothing when %s', async (_why, end) => {
+    await record();
+    await speaks();
+    end();
+    await settle();
+    expect(field.area.value).toBe('сделай commit');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  /** The pause has ended the recording and its last text is on the way. */
+  const ending = async (): Promise<
+    ReturnType<typeof deferred<ReturnType<typeof said>>>
+  > => {
+    const last = deferred<ReturnType<typeof said>>();
+    deps.transcribe.mockReturnValue(last.promise);
+    await record();
+    await speaks();
+    await silentUntil(6);
+    expect(phase()).toBe('transcribing');
+    return last;
+  };
+
+  it.each<[why: string, meanwhile: () => void, written: string]>([
+    ['cancelled', () => dictation.cancel(), ''],
+    ['finished by a press', () => dictation.finish(), 'сделай commit'],
+    [
+      'typed into',
+      () => field.area.setRangeText('Now ', 0, 0, 'end'),
+      'Now сделай commit',
+    ],
+    [
+      'left for another field',
+      () => {
+        const other = fieldFor('b');
+        dictation.register({ ...other, send });
+        other.area.focus();
+      },
+      'сделай commit',
+    ],
+  ])(
+    'sends nothing when it is %s while the last text is on its way',
+    async (_why, meanwhile, written) => {
+      const last = await ending();
+      meanwhile();
+      last.resolve(said(''));
+      await settle();
+      expect(field.area.value).toBe(written);
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it('writes words that came after the pause and sends nothing', async () => {
+    const last = await ending();
+    last.resolve(said('и push'));
+    await settle();
+    expect(field.area.value).toBe('сделай commit и push');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the last text fails, nor by its Retry', async () => {
+    const last = await ending();
+    last.reject(new Error('daemon gone'));
+    await settle();
+    expect(dictation.state.get().notices).toEqual({ a: 'failed' });
+    deps.transcribe.mockResolvedValue(said(''));
+    dictation.retry('a');
+    await settle();
+    expect(field.area.value).toBe('сделай commit');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('writes into the draft of a field that left the screen, and sends nothing', async () => {
+    seconds = 0;
+    field = fieldFor('a');
+    const leave = dictation.register({ ...field, send });
+    field.area.focus();
+    dictation.press(field.place, 0);
+    await settle();
+    dictation.release(1);
+    const last = deferred<ReturnType<typeof said>>();
+    deps.transcribe.mockReturnValue(last.promise);
+    await speaks();
+    await silentUntil(6);
+    field.draft.text = field.area.value;
+    leave();
+    last.resolve(said(''));
+    await settle();
+    expect(field.draft.text).toBe('сделай commit');
+    expect(send).not.toHaveBeenCalled();
   });
 });

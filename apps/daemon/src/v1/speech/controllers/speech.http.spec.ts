@@ -209,6 +209,7 @@ describe('/v1/speech', () => {
     expect((await partial('one')).json()).toEqual({
       settled: 'one',
       settledSamples: 8,
+      spokenSamples: 16_000,
       tail: '',
       missed: true,
     });
@@ -334,7 +335,7 @@ describe('/v1/speech', () => {
     }
 
     const log = written.join('\n');
-    expect(log).toContain('1.0 s, 32000 bytes');
+    expect(log).toContain('1.0 s, 32000 bytes, 1 words given');
     expect(log).not.toContain(secret);
     expect(log).not.toContain('xxxx');
     expect(log).not.toContain(ONE_SECOND.toString('base64').slice(0, 40));

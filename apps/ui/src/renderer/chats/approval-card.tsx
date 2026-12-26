@@ -42,6 +42,12 @@ import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
+import {
+  DICTATING_TITLE,
+  FIELD_KINDS,
+  useDictatingInto,
+} from '../dictation/field-dictation';
 import { AnswerRefusalNote } from './answer-refusal';
 import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
@@ -109,6 +115,7 @@ import {
 import { TeamProposalCard } from './team-proposal-card';
 import { readProposalOutcome, readTeamProposal } from './team-proposal-payload';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
+import { ThreadNamesAround } from './thread-names-around';
 import {
   DockedRelayContext,
   readThreadQuestionRelay,
@@ -988,6 +995,19 @@ function QuestionCard({
     },
   });
   const frozen = responded || answerPress.held;
+  // One answer on every surface that draws this card, so its words come back to it.
+  const answerIds = questions.map(
+    (_, index) => `answer:${runId ?? cardId}:${requestId ?? cardId}:${index}`,
+  );
+  const dictating = useDictatingInto(answerIds);
+  const answerIsKept = useLatestCallback(
+    (): boolean =>
+      runId !== null &&
+      requestId !== null &&
+      pending &&
+      !questions.some((question) => question.secret),
+    [],
+  );
   const pickOption = (index: number, label: string): void => {
     if (!staged) {
       answerPress.press(label);
@@ -1263,7 +1283,7 @@ function QuestionCard({
                         details={active.details}
                         selected={chosen}
                         arity={optionArity}
-                        disabled={frozen || (!staged && tooLong)}
+                        disabled={frozen || (!staged && (tooLong || dictating))}
                         label={
                           questions.length > 1
                             ? `Options: ${tabLabel(active, activeIndex)}`
@@ -1337,6 +1357,12 @@ function QuestionCard({
                           : 'Type your answer…'
                       }
                       onKeyDown={onAnswerKey}
+                      dictation={{
+                        id: answerIds[activeIndex]!,
+                        look: 'line',
+                        kind: FIELD_KINDS.answer,
+                        isKept: answerIsKept,
+                      }}
                     />
                   )}
                   {/* Under the field, not in its placeholder, which is gone on the
@@ -1410,12 +1436,14 @@ function QuestionCard({
                     ) : (
                       <Button
                         type="button"
-                        disabled={!canSubmit}
+                        disabled={!canSubmit || dictating}
                         busy={answerPress.held}
                         title={
                           answerPress.held
                             ? 'Sends once the pasted picture is read'
-                            : undefined
+                            : dictating
+                              ? DICTATING_TITLE
+                              : undefined
                         }
                         className={gallery ? GALLERY_ACTION_CLASS : undefined}
                         onClick={() => answerPress.press(null)}>
@@ -2587,25 +2615,27 @@ function RelayedRequestCard({
           note={note}
         />
       )}>
-      <ApprovalCard
-        toolName={relay.toolName}
-        input={relay.input}
-        questions={card}
-        options={relay.options}
-        requestId={requestId}
-        threadRequestId={relay.threadRequestId ?? null}
-        verdict={verdict}
-        verdictOption={verdictOption}
-        answer={answer}
-        fold={fold}
-        // Folded, the relay is the thread's card alone, so its pages are drawn
-        // inside it; otherwise the relay draws them above the thread's messages.
-        // A docked card never folds, whatever the transcript's fold remembers.
-        attached={fold.collapsed && !docked ? relay.attached : undefined}
-        runId={relay.threadRunId}
-        composerPictures={composerPictures}
-        onRespond={onRespond}
-      />
+      <ThreadNamesAround runId={relay.threadRunId}>
+        <ApprovalCard
+          toolName={relay.toolName}
+          input={relay.input}
+          questions={card}
+          options={relay.options}
+          requestId={requestId}
+          threadRequestId={relay.threadRequestId ?? null}
+          verdict={verdict}
+          verdictOption={verdictOption}
+          answer={answer}
+          fold={fold}
+          // Folded, the relay is the thread's card alone, so its pages are drawn
+          // inside it; otherwise the relay draws them above the thread's messages.
+          // A docked card never folds, whatever the transcript's fold remembers.
+          attached={fold.collapsed && !docked ? relay.attached : undefined}
+          runId={relay.threadRunId}
+          composerPictures={composerPictures}
+          onRespond={onRespond}
+        />
+      </ThreadNamesAround>
     </ThreadQuestionCard>
   );
 }

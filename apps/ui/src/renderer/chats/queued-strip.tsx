@@ -2,9 +2,15 @@ import { Clock, GripVertical, Pause, Pencil, Play, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { LiveTextarea } from '../components/live-text-fields';
-import { useOwnLiveValue } from '../components/live-value';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import {
+  DictatedActions,
+  FIELD_KINDS,
+  FieldDictationNotice,
+  useFieldDictation,
+} from '../dictation/field-dictation';
 import { goesByItself } from './queued-message-store';
 import {
   SHELF_ACTION_CLASS,
@@ -176,6 +182,17 @@ export function QueuedStrip({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [explainedId, setExplainedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  /** The whole text is selected because the editor opened so, not by the user. */
+  const openingSelection = useRef(false);
+  const voice = useFieldDictation({
+    id: editingId === null ? null : `queue:${editingId}`,
+    root: editorRef,
+    empty: useLiveValueFact(draft, (text) => text === ''),
+    rewrite: draft.set,
+    appends: () => openingSelection.current,
+    kind: FIELD_KINDS.edit,
+  });
   // The daemon's reason is about the MID-TURN channel, so it can only block a
   // press that would use one. With no turn running, Send-now is an ordinary
   // turn start.
@@ -197,6 +214,7 @@ export function QueuedStrip({
     if (editingId !== null) {
       inputRef.current?.focus();
       inputRef.current?.select();
+      openingSelection.current = true;
     }
   }, [editingId]);
 
@@ -368,64 +386,95 @@ export function QueuedStrip({
                       ? 'it goes out after you answer the question'
                       : 'it goes out when this turn ends'}
                 </span>
-                <LiveTextarea
-                  ref={inputRef}
-                  text={draft}
-                  rows={3}
-                  aria-label={`Edit queued message ${position}`}
-                  // Sized like the composer it is a draft for, not like the row
-                  // it replaced: real leading, real padding, three lines to
-                  // start and a ceiling past which it scrolls rather than
-                  // pushing the transcript off the screen. `resize-y` because
-                  // the one thing a fixed block cannot know is how long THIS
-                  // message is.
-                  className="max-h-48 min-h-24 resize-y text-sm leading-relaxed"
-                  onKeyDown={(event) => {
-                    // One keystroke commits, so an Enter confirming an IME
-                    // composition must not fire on a half-composed word.
-                    if (event.nativeEvent.isComposing) {
-                      return;
-                    }
-                    // Enter inserts a newline here — the whole point of the
-                    // field — so committing moves to the modifier the composer
-                    // itself uses.
-                    if (
-                      event.key === 'Enter' &&
-                      (event.metaKey || event.ctrlKey)
-                    ) {
-                      event.preventDefault();
-                      commit(message.id);
-                    } else if (event.key === 'Escape') {
-                      event.preventDefault();
-                      setEditingId(null);
-                    }
-                  }}
-                />
-                {/* Committing on BLUR is gone with the one-line field, and the
+                <div ref={editorRef} className="flex flex-col gap-2">
+                  <FieldDictationNotice view={voice} />
+                  <LiveTextarea
+                    ref={inputRef}
+                    text={draft}
+                    rows={3}
+                    aria-label={`Edit queued message ${position}`}
+                    // Sized like the composer it is a draft for, not like the row
+                    // it replaced: real leading, real padding, three lines to
+                    // start and a ceiling past which it scrolls rather than
+                    // pushing the transcript off the screen. `resize-y` because
+                    // the one thing a fixed block cannot know is how long THIS
+                    // message is.
+                    className="max-h-48 min-h-24 resize-y text-sm leading-relaxed"
+                    onPointerDown={({ button }) => {
+                      if (button === 0) {
+                        openingSelection.current = false;
+                      }
+                    }}
+                    onSelect={({ currentTarget: field }) => {
+                      if (
+                        field.selectionStart > 0 ||
+                        field.selectionEnd < field.value.length
+                      ) {
+                        openingSelection.current = false;
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key.toLowerCase() === 'a' &&
+                        (event.metaKey || event.ctrlKey)
+                      ) {
+                        openingSelection.current = false;
+                      }
+                      // One keystroke commits, so an Enter confirming an IME
+                      // composition must not fire on a half-composed word.
+                      if (event.nativeEvent.isComposing) {
+                        return;
+                      }
+                      // Enter inserts a newline here — the whole point of the
+                      // field — so committing moves to the modifier the composer
+                      // itself uses.
+                      if (
+                        event.key === 'Enter' &&
+                        (event.metaKey || event.ctrlKey)
+                      ) {
+                        event.preventDefault();
+                        commit(message.id);
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault();
+                        setEditingId(null);
+                      }
+                    }}
+                  />
+                  {/* Committing on BLUR is gone with the one-line field, and the
                     two changes belong together: a block this size is something
                     a user clicks out of to read the transcript behind it, and
                     silently saving on the way out is only tolerable while the
                     edit is one line nobody can lose track of. With the buttons
                     visible, blur has to mean nothing at all — Cancel would
                     otherwise fire it and save the very draft it is discarding. */}
-                <span className="flex items-center gap-1.5">
-                  <span className="mr-auto">⌘↵ to save · Esc to cancel</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground"
-                    onClick={() => setEditingId(null)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => commit(message.id)}>
-                    Save
-                  </Button>
-                </span>
+                  <DictatedActions view={voice} className="gap-1.5">
+                    {(microphone) => (
+                      <>
+                        <span className="mr-auto">
+                          ⌘↵ to save · Esc to cancel
+                        </span>
+                        {microphone}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground"
+                          onClick={() => setEditingId(null)}>
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-sends=""
+                          aria-disabled={voice?.landed || undefined}
+                          onClick={() => commit(message.id)}>
+                          Save
+                        </Button>
+                      </>
+                    )}
+                  </DictatedActions>
+                </div>
               </>
             ) : (
               <>

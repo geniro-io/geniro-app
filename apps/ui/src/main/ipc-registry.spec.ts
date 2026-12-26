@@ -103,6 +103,8 @@ const mocks = vi.hoisted(() => {
       microphoneId: null,
       microphoneName: null,
       words: [],
+      projectWords: true,
+      sendAfterPause: false,
     },
     semanticSearch: {
       enabled: false,

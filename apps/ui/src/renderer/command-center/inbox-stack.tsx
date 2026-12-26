@@ -78,7 +78,7 @@ export function InboxCardsToggle({
         <CountBadge
           count={count}
           size="rail"
-          className="pointer-events-none absolute -top-[4px] left-1/2"
+          className="pointer-events-none absolute top-[calc(50%-20px)] right-[calc(50%-20px)]"
         />
       ) : null}
     </span>

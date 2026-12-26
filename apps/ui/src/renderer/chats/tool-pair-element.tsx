@@ -58,11 +58,8 @@ export function toolPairElementOf(pair: ToolPair): ToolPairElement | null {
   if (lifted !== null) {
     return lifted;
   }
-  const { payload, runId } = pair.call;
-  if (
-    geniroToolOf(payloadString(payload, 'name') ?? '', runId) ===
-    ANSWER_QUESTION
-  ) {
+  const name = payloadString(pair.call.payload, 'name') ?? '';
+  if (geniroToolOf(name, pair.call.runId) === ANSWER_QUESTION) {
     return { kind: 'thread-answer' };
   }
   const browser = browserToolEntryOf(pair);

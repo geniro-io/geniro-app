@@ -3393,6 +3393,7 @@ describe('App — phone pages and the tab bar', () => {
     const signal = (): string | null | undefined =>
       container.querySelector('[data-slot="agents-home-signal"]')?.textContent;
     await pressTab('Agents');
+    await waitUntil(() => signal() !== undefined);
     expect(signal()).toBe('0');
 
     await pressTab('Agents');

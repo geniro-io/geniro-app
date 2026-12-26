@@ -133,6 +133,10 @@ function hueOfClass(className: string): string {
   return hue === null ? 'muted' : hue[1]!;
 }
 
+function groundOfClass(className: string): string | null {
+  return /(?:^| )(bg-[a-z-]+)/.exec(className)?.[1] ?? null;
+}
+
 function chatsSurface(card: CommandCenterCard) {
   return threadStateOf({
     status: runRowStatus(card.run),
@@ -170,6 +174,10 @@ describe('a thread’s state on Chats, its header, the command center and Thread
       expect(
         hueOfClass(threadStatusChipVariants({ attention: view.attention })),
       ).toBe(hue);
+      expect([
+        null,
+        groundOfClass(threadStatusChipVariants({ attention: view.attention })),
+      ]).toContain(header.ground);
 
       expect(view.attention).toBe(band);
       expect(chatsSurface(card).working).toBe(working);

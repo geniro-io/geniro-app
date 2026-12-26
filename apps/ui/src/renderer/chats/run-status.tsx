@@ -860,9 +860,9 @@ export const STATUS_GROUND: Partial<Record<RunStatusKind, string>> = {
   'needs-input': 'bg-attention-soft',
   stalled: 'bg-attention-soft',
   failed: 'bg-destructive-soft',
-  running: 'bg-accent',
-  held: 'bg-accent',
-  monitoring: 'bg-accent',
+  running: 'bg-info-soft',
+  held: 'bg-info-soft',
+  monitoring: 'bg-info-soft',
 };
 
 /** The status glyph alone — spinning only while running. */

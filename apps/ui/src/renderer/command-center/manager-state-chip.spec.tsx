@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { threadStatusChipVariants } from '../components/thread-labels';
 import {
   type ManagerRunReading,
   ManagerStateChip,
@@ -89,6 +90,17 @@ describe('managerStatusOf', () => {
 });
 
 describe('ManagerStateChip', () => {
+  it.each([
+    ['works', run({ status: 'running' })],
+    ['waits on a monitor', run({ monitorsOpen: 1 })],
+    ['waits on a command', run({ shellsOpen: 1 })],
+  ])('stands on the ground a thread’s card does while it %s', (_name, row) => {
+    const ground = threadStatusChipVariants({ attention: 'working' })
+      .split(' ')
+      .find((name) => name.startsWith('bg-'))!;
+    expect(draw(managerStatusOf(row)).className.split(' ')).toContain(ground);
+  });
+
   it('reads Working in sky with the stepped spinner while the manager works', () => {
     const chip = draw(managerStatusOf(run({ status: 'running' })));
 

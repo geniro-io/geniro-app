@@ -294,6 +294,48 @@ describe('a team based on another', () => {
     ).rejects.toMatchObject({ errorCode: 'TEAM_NOT_SPLIT' });
   });
 
+  it('stays based when what it takes along from its base cannot be copied', async () => {
+    const copied: string[] = [];
+
+    await expect(
+      store.makeIndependent('dev-web', (basedOn) => {
+        copied.push(basedOn);
+        return Promise.reject(new Error('disk full'));
+      }),
+    ).rejects.toThrow('disk full');
+
+    expect(copied).toEqual(['dev-team']);
+    expect((await store.get('dev-web')).basedOn).toBe('dev-team');
+  });
+
+  it('takes the next free name when the one asked for is taken', async () => {
+    const made = await store.createBased(
+      { name: 'Another', basedOn: 'dev-team', projectId: null },
+      'dev-web',
+    );
+
+    expect(made.slug).not.toBe('dev-web');
+    expect((await store.get('dev-web')).team.name).toBe('Dev Team · web');
+  });
+
+  it('never deletes a base while a team is being based on it', async () => {
+    await store.create(DEV, 'free-base');
+
+    const outcomes = await Promise.allSettled([
+      store.createBased({
+        name: 'Racing',
+        basedOn: 'free-base',
+        projectId: null,
+      }),
+      store.delete('free-base'),
+    ]);
+
+    expect(
+      outcomes.filter(({ status }) => status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(await store.listUnreadable()).toEqual([]);
+  });
+
   it('refuses only its own runs when its base cannot be read', async () => {
     await store.create({ ...DEV, name: 'Other' }, 'other');
     await writeFile(join(dir, 'dev-team.team.yaml'), 'name: [');

@@ -1,4 +1,11 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -287,6 +294,56 @@ describe('TeamOverlayService', () => {
     expect(ran).toBe('refused');
   });
 
+  const unopenable = async (path: string): Promise<void> => {
+    await rm(path);
+    await mkdir(path);
+  };
+
+  it('refuses the base’s name while the project’s own team file cannot be opened', async () => {
+    await based('dev-web', 'p1', note('Ours.'), 'Dev web');
+    projects.get('p1')!.teamSlug = 'dev-web';
+    await unopenable(store.locate('dev-web').path);
+
+    await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject({
+      errorCode: 'TEAM_OVERLAY_UNREADABLE',
+    });
+  });
+
+  it('notes a team’s settings against the CLI its base will run once the write lands', async () => {
+    const { team } = await store.get('dev');
+    const next: Team = {
+      ...team,
+      members: team.members.map((one) =>
+        one.id === 'lead' ? { ...one, agent: 'codex' } : one,
+      ),
+    };
+    const model = (name: string): TeamChanges => ({
+      members: { lead: { settings: { model: name } } },
+    });
+    const writtenFor = async (child: string) =>
+      (await store.get(child)).changes!.members!.lead!.forAgent;
+    const nothing = () => Promise.resolve();
+
+    const made = await service.writeWithTeam(
+      'dev',
+      'p1',
+      model('gpt-6'),
+      null,
+      next,
+      nothing,
+    );
+    expect(await writtenFor(made.overlay.child)).toBe('codex');
+    await service.writeWithTeam(
+      'dev',
+      'p1',
+      model('gpt-6-mini'),
+      made.overlay.hash,
+      next,
+      nothing,
+    );
+    expect(await writtenFor(made.overlay.child)).toBe('codex');
+  });
+
   it('refuses a based team whose old differences were never read', async () => {
     await based('dev-web', 'p1');
     await writeFile(
@@ -526,6 +583,21 @@ describe('TeamOverlayService', () => {
         { kind: 'first-message', member: 'rosa-web' },
       ]);
       expect(elsewhere.agentId).toBe('rosa');
+    });
+
+    it('refuses the base’s name while the project’s own agent file cannot be opened', async () => {
+      const own = await store.agents.create({
+        basedOn: 'rosa',
+        name: 'Rosa web',
+        projectId: 'p1',
+      });
+      projects.get('p1')!.agentId = own.id;
+      await rm(store.agents.pathOf(own.id));
+      await mkdir(store.agents.pathOf(own.id));
+
+      await expect(service.agentAlone('rosa', 'p1')).rejects.toMatchObject({
+        errorCode: 'AGENT_UNREADABLE',
+      });
     });
 
     it('refuses the base’s name while the project’s own agent file does not load', async () => {

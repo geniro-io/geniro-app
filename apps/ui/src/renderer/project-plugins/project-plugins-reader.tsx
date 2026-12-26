@@ -49,10 +49,11 @@ const readProject = (
   api.listPluginBlocksForProject({ projectId, summaryOnly: 'true' });
 
 /**
- * One project's plugins, read while the page is on show: on each opening, on
+ * One project's plugins, read while the screen is on show: on each opening, on
  * every plugin or project write, and after a reconnect, which may have missed
- * one. It draws nothing and hands what it knows to the page, which shares it
- * between the project's card and the plugin opened from it.
+ * one. It draws nothing and hands what it knows to the screen. `active` is what
+ * the reader sees, never whether the screen is mounted: a hidden one runs
+ * nothing.
  */
 export function ProjectPluginsReader({
   projectId,

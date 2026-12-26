@@ -398,7 +398,7 @@ export function PluginBody({
               keptAs={block.slug}
               fill={large}
               inert={held}
-              className={cn(large && 'h-full', waiting && 'invisible')}
+              className={cn(large && '-mx-[4px]', waiting && 'invisible')}
               onPress={onPagePress}
               clippedAction={
                 onOpenLarge === undefined ? null : (

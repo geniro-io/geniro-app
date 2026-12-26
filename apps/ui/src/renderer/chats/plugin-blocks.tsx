@@ -76,6 +76,7 @@ export function PluginBlockSection({
           onStale={onStale}
           onOpenSettings={onOpenSettings}
           onOpenLarge={large}
+          offline={offline}
         />
       }>
       {open ? (

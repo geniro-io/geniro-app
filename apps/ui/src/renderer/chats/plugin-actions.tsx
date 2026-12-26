@@ -9,6 +9,7 @@ import {
 import { useNotice } from '../components/action-notice';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuItem } from '../components/ui/menu';
+import { PHONE_TOUCH_CLUSTER_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import type { OpenPluginFile } from './plugin-dialogs';
@@ -95,7 +96,11 @@ export function PluginActions({
   ];
 
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div
+      className={cn(
+        'flex shrink-0 items-center gap-0.5',
+        buttonClassName === undefined && PHONE_TOUCH_CLUSTER_CLASS,
+      )}>
       {onOpenLarge === undefined ? null : (
         <Button
           type="button"

@@ -5,11 +5,14 @@ import {
   type ArgSynonyms,
 } from '../../../../utils/tool-arg-synonyms';
 import {
+  checkFieldsRefusal,
+  GOAL_CHECK_FOLDER_MAX,
   GOAL_EVIDENCE_MAX,
   GOAL_HIDDEN_TEXT,
   GOAL_TEXT_MAX,
   GoalCheckCommandSchema,
   GoalCheckFolderSchema,
+  GoalCheckKindSchema,
   GoalCheckTimeoutSchema,
   GoalClosingStatusSchema,
   type GoalDraft,
@@ -23,6 +26,8 @@ import {
   type CompleteOutcome,
   GOAL_CHECK_AGENT_TAIL,
 } from '../../../agents/services/goal-check.service';
+import type { GoalAttachments } from '../../../agents/services/goal-evidence.service';
+import { userDecides } from '../../../agents/utils/goal-check-rules';
 import { hasHiddenText } from '../../../agents/utils/hidden-text';
 import { readToolArgs } from '../tool-args';
 
@@ -80,11 +85,21 @@ const GoalTextSchema = z
 
 export const GoalCheckArgSchema = z
   .object({
-    command: GoalCheckCommandSchema,
+    kind: GoalCheckKindSchema.optional(),
+    command: GoalCheckCommandSchema.optional(),
     folder: GoalCheckFolderSchema.optional(),
     timeout_minutes: GoalCheckTimeoutSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((check, ctx) => {
+    const message = checkFieldsRefusal({
+      ...check,
+      timeoutMinutes: check.timeout_minutes,
+    });
+    if (message !== null) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+  });
 
 export const GoalsArgsSchema = z
   .object({
@@ -118,6 +133,8 @@ export const GoalsArgsSchema = z
         'evidence holds a control or format character',
       )
       .optional(),
+    picture: z.string().trim().min(1).max(GOAL_CHECK_FOLDER_MAX).optional(),
+    page: z.string().trim().min(1).max(GOAL_TEXT_MAX).optional(),
   })
   .strict();
 
@@ -146,6 +163,7 @@ export type GoalsCall =
       id: string;
       status: z.infer<typeof GoalClosingStatusSchema>;
       evidence: string;
+      attachments?: GoalAttachments;
     };
 
 /** The call's synonyms, each goal's included, read as the names they stand for. Never throws. */
@@ -201,13 +219,28 @@ export function readGoals(
   }
   const read = readToolArgs(GoalsArgsSchema, renamed.args, {
     example: goalsExampleFor,
+    // Beside a new text it may only be a field left unset, which takes nothing off.
+    nullIsValue:
+      renamed.args.action === 'update' && (renamed.args.text ?? null) === null
+        ? ['check']
+        : [],
   });
   if (!read.ok) {
     return { error: read.error };
   }
-  const { action, goals, id, text, check, status, evidence } = read.query;
+  const { action, goals, id, text, check, status, evidence, picture, page } =
+    read.query;
   const reason =
     evidence === undefined || evidence === '' ? {} : { reason: evidence };
+  if (
+    (picture !== undefined || page !== undefined) &&
+    (action !== 'complete' || status !== 'achieved')
+  ) {
+    return {
+      error:
+        '"picture" and "page" go with complete and status achieved: they are what the user confirms the goal by',
+    };
+  }
   switch (action) {
     case 'list':
       return { action };
@@ -247,7 +280,20 @@ export function readGoals(
             'complete needs "evidence" for every status: what shows the goal was met, missed or why it was dropped — a test run, a command and its result, a link, a file',
         };
       }
-      return { action, id, status, evidence };
+      return {
+        action,
+        id,
+        status,
+        evidence,
+        ...(picture === undefined && page === undefined
+          ? {}
+          : {
+              attachments: {
+                ...(picture === undefined ? {} : { picture }),
+                ...(page === undefined ? {} : { page }),
+              },
+            }),
+      };
   }
 }
 
@@ -275,6 +321,13 @@ export function goalsListText(
 function checkText({ check, status }: RunGoal): string {
   if (check === undefined) {
     return '';
+  }
+  if (userDecides(check)) {
+    const by =
+      check.kind === 'person'
+        ? 'the user confirms it'
+        : `the user confirms it by a ${check.kind}`;
+    return ` — ${by}${status !== 'open' ? '' : check.shown === undefined ? `: they have seen nothing yet. Once it is met, send complete as achieved${check.kind === 'person' ? '' : ` with the ${check.kind}`}: only that puts it before them` : ': shown, waits for the user'}`;
   }
   const state =
     check.activity === 'waiting_approval' || !check.approved
@@ -340,6 +393,14 @@ function waitingLine(
       ({ id, reason }) => `\nThe new check of ${id} was not taken: ${reason}.`,
     ),
   ].join('');
+}
+
+/** What came of `complete achieved` on a goal only the user confirms. */
+export function shownResultText(goal: RunGoal): string {
+  return jsonAnswer(
+    { goal: goal.id, waiting_for_user: true },
+    `The user now sees ${goal.id} with what you sent, and only they can confirm it. No message comes when they do: do not wait, poll or complete it again. Close your other goals and end your turn. If nothing else is left to do, record no outcome of the thread, \`partial\` and \`needs_you\` included: they would still stand after the user confirms, while the goals say success by themselves.`,
+  );
 }
 
 /** What came of `complete achieved` on a goal Geniro checks with a command. */

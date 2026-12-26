@@ -21,6 +21,7 @@ import {
   type GoalCheckApprover,
   type GoalCheckCardInput,
   type GoalCheckDraft,
+  type GoalCheckKind,
   type GoalCheckProof,
   type GoalCheckSpec,
   type GoalClosedBy,
@@ -30,6 +31,8 @@ import {
   type GoalPatch,
   type GoalRefusalCode,
   GOALS_PER_RUN,
+  type GoalSeen,
+  type GoalShown,
   type GoalsWriteOutcome,
   HOST_GOAL_CHANGE_CARD,
   HOST_GOAL_CHECK_CARD,
@@ -44,15 +47,18 @@ import {
   asksBeforeChange,
   checkApprovalKey,
   checkHolds,
+  checkKind,
   isAllowedByUser,
   isApproved,
   isChecking,
   isProven,
   readAsker,
   readGoalChange,
+  readShown,
   readStamp,
   sameCommand,
   type StoredGoalChange,
+  userDecides,
 } from '../utils/goal-check-rules';
 import {
   changeCardInput,
@@ -127,6 +133,12 @@ export type CheckOutcome =
   | { kind: 'could_not_start'; output: string }
   | { kind: 'stopped' }
   | { kind: 'interrupted' };
+
+/** What the code was, or why it could not be read. */
+export interface CodeRead {
+  stamp: CodeStamp | null;
+  note: CodeStampNote | null;
+}
 
 /** What came of an agent's `complete achieved` on a goal with a check. */
 export type CheckAsk =
@@ -309,7 +321,7 @@ export class GoalsService implements OnModuleInit {
       const achieved = goals.filter((goal) => goal.status === 'achieved');
       const stays = (goal: Goal): boolean =>
         keptForUser(goal) ||
-        asksBeforeChange(goal) ||
+        asksBeforeChange(goal, checkOf(goal)) ||
         isChecking(checkOf(goal));
       const sameGoal = (draft: GoalDraft): Goal | undefined =>
         open.find(
@@ -443,7 +455,9 @@ export class GoalsService implements OnModuleInit {
 
   /**
    * Close a goal on the word of who closes it. An agent's `achieved` of a goal
-   * with a check never comes here: {@link askForCheck} runs the check instead.
+   * with a check never comes here: {@link askForCheck} runs the check instead,
+   * or {@link show} puts it before the user. The user's `achieved` of a goal only
+   * they confirm is for what they have `seen`, and for nothing else.
    */
   close(
     runId: string,
@@ -451,6 +465,7 @@ export class GoalsService implements OnModuleInit {
     id: string,
     status: GoalClosingStatus,
     evidence: string,
+    seen: GoalSeen | null = null,
   ): Promise<GoalsWriteOutcome> {
     return this.write(runId, async (write) => {
       const goal = find(write.goals, id);
@@ -461,15 +476,28 @@ export class GoalsService implements OnModuleInit {
         return closedAlready(goal, status);
       }
       const check = write.checkOf(goal);
+      if (
+        actor.kind === 'user' &&
+        status === 'achieved' &&
+        (seen !== null || userDecides(check)) &&
+        !isAsSeen(goal, check, seen)
+      ) {
+        return refuse(
+          'GOAL_SHOWN_CHANGED',
+          'This goal has changed since. Look at it again, then confirm it.',
+        );
+      }
       if (actor.kind === 'agent') {
         if (isChecking(check)) {
           return stillChecking(id);
         }
         if (status === 'achieved' && check !== undefined) {
-          return refuse(
-            'GOAL_CHECKING',
-            `${id} is closed by its check, not by your word`,
-          );
+          return userDecides(check)
+            ? onlyTheUser(id)
+            : refuse(
+                'GOAL_CHECKING',
+                `${id} is closed by its check, not by your word`,
+              );
         }
         if (status === 'dropped') {
           const held = this.holdAgentChange(write, actor, goal, {
@@ -509,11 +537,82 @@ export class GoalsService implements OnModuleInit {
       }
       noteChange(write, actor, 'goal_reopened', [goal], 'reopened');
       openGoal(goal);
-      if (check !== undefined) {
+      if (
+        check !== undefined &&
+        (actor.kind === 'agent' || !userDecides(check))
+      ) {
         forgetResult(check);
       }
       goal.memberId = memberOf(actor);
       return [goal];
+    });
+  }
+
+  /**
+   * An agent puts a goal only the user confirms before them. The goal stays
+   * open: `shown` is what a confirming press must name. The same again is no
+   * news.
+   */
+  show(
+    runId: string,
+    id: string,
+    kind: GoalCheckKind,
+    shown: GoalShown,
+    code: CodeRead | null,
+  ): Promise<GoalsWriteOutcome> {
+    return this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
+      if (goal === null) {
+        return notFound(id);
+      }
+      const check = write.checkOf(goal);
+      if (check === undefined || checkKind(check) !== kind) {
+        return refuse(
+          'GOAL_CHECK_CHANGED',
+          `${id} is proven another way now — read goals list, then complete it again`,
+        );
+      }
+      if (goal.status !== 'open') {
+        return closedAlready(goal, 'achieved');
+      }
+      if (readShown(check.shown)?.id === shown.id) {
+        return {
+          unchanged: `${id} already waits for the user with exactly this`,
+        };
+      }
+      check.shown = JSON.stringify(shown);
+      stampDecision(check, code);
+      write.notes.push({
+        kind: 'confirm_asked',
+        goalIds: [goalIdOf(goal.number)],
+        title: 'Needs your confirmation',
+        detail: goal.text,
+      });
+      return [goal];
+    });
+  }
+
+  /** The code as the user confirmed a goal nobody had shown them anything for. */
+  async stampConfirmed(
+    runId: string,
+    id: string,
+    code: CodeRead,
+  ): Promise<void> {
+    await this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
+      const check = goal === null ? undefined : write.checkOf(goal);
+      if (
+        goal?.closedBy !== 'user' ||
+        goal.status !== 'achieved' ||
+        check === undefined ||
+        !userDecides(check) ||
+        check.shown !== null ||
+        check.stamp !== null
+      ) {
+        return { unchanged: '' };
+      }
+      stampDecision(check, code);
+      return [];
     });
   }
 
@@ -536,6 +635,13 @@ export class GoalsService implements OnModuleInit {
         return notFound(id);
       }
       const check = write.checkOf(goal);
+      if (
+        userDecides(check) &&
+        goal.closedBy !== 'user' &&
+        (goal.status === 'open' || goal.status === 'achieved')
+      ) {
+        return onlyTheUser(id);
+      }
       if (
         check === undefined ||
         goal.closedBy === 'user' ||
@@ -592,7 +698,7 @@ export class GoalsService implements OnModuleInit {
         return notFound(id);
       }
       const check = write.checkOf(goal);
-      if (check === undefined) {
+      if (check === undefined || userDecides(check)) {
         return noCheck(id);
       }
       if (!sameCommand(check, shown)) {
@@ -911,10 +1017,7 @@ export class GoalsService implements OnModuleInit {
    */
   async compareChecks(
     runId: string,
-    read: ReadonlyMap<
-      string,
-      { stamp: CodeStamp | null; note: CodeStampNote | null }
-    >,
+    read: ReadonlyMap<string, CodeRead>,
     /** When each goal's check had finished as the code was read: a later run is not judged by it. */
     finishedAt: ReadonlyMap<string, number | null>,
     turnEnd: boolean,
@@ -932,7 +1035,7 @@ export class GoalsService implements OnModuleInit {
         if (
           now !== undefined &&
           before !== null &&
-          check.result === 'passed' &&
+          (check.result === 'passed' || userDecides(check)) &&
           finishedAt.get(goal.id) === (check.finishedAt?.getTime() ?? null)
         ) {
           const proof: GoalCheckProof =
@@ -960,7 +1063,9 @@ export class GoalsService implements OnModuleInit {
         }
       }
       const shown = stale.filter(
-        (goal) => write.checkOf(goal)?.neverStale !== true,
+        (goal) =>
+          write.checkOf(goal)?.neverStale !== true &&
+          !userDecides(write.checkOf(goal)),
       );
       if (shown.length > 0) {
         write.notes.push({
@@ -1115,7 +1220,7 @@ export class GoalsService implements OnModuleInit {
     if (isChecking(check)) {
       return stillChecking(id);
     }
-    if (!asksBeforeChange(goal)) {
+    if (!asksBeforeChange(goal, check)) {
       return null;
     }
     if (goal.pendingChange !== null) {
@@ -1198,6 +1303,9 @@ export class GoalsService implements OnModuleInit {
     }
     if (check !== undefined && sameCommand(check, draft)) {
       check.timeoutMinutes = draft.timeoutMinutes;
+      if (userDecides(check)) {
+        return;
+      }
       if (draft.neverStale !== undefined) {
         check.neverStale = draft.neverStale;
       }
@@ -1489,6 +1597,21 @@ function settle(
   }
 }
 
+/** Whether a goal and its check are still what the user's screen showed. */
+function isAsSeen(
+  goal: Goal,
+  check: GoalCheck | undefined,
+  seen: GoalSeen | null,
+): boolean {
+  return (
+    check !== undefined &&
+    seen !== null &&
+    seen.text === goal.text &&
+    seen.kind === checkKind(check) &&
+    seen.shown === (readShown(check.shown)?.id ?? null)
+  );
+}
+
 /** End a check that is out: whatever its command answers is no result of this goal. */
 function letRunGo(
   goal: Goal,
@@ -1521,18 +1644,22 @@ function freshCheck(
   write: GoalsWrite,
 ): Partial<GoalCheck> {
   const key = checkApprovalKey(draft);
-  const approvedBy: GoalCheckApprover | null =
-    actor.kind === 'user' ||
-    draft.allowedByUser === true ||
-    write.allowedKeys.has(key)
+  const noCommand = userDecides(draft);
+  const approvedBy: GoalCheckApprover | null = noCommand
+    ? null
+    : actor.kind === 'user' ||
+        draft.allowedByUser === true ||
+        write.allowedKeys.has(key)
       ? 'user'
       : draft.approved
         ? 'rules'
         : null;
   const approved = approvedBy !== null;
+  const waits = !approved && !noCommand;
   return {
     goalId: goal.id,
     runId: goal.runId,
+    kind: checkKind(draft),
     command: draft.command,
     folder: draft.folder,
     timeoutMinutes: draft.timeoutMinutes,
@@ -1540,9 +1667,9 @@ function freshCheck(
     setByMember: memberOf(actor),
     approvedKey: approved ? key : null,
     approvedBy,
-    activity: approved ? 'none' : 'waiting_approval',
+    activity: waits ? 'waiting_approval' : 'none',
     attempt: null,
-    cardRequestId: approved ? null : write.permissionCard(),
+    cardRequestId: waits ? write.permissionCard() : null,
     pendingEvidence: null,
     askedBy:
       actor.kind === 'agent' && actor.asker !== undefined
@@ -1557,8 +1684,10 @@ function freshCheck(
     output: null,
     stamp: null,
     stampNote: null,
+    shown: null,
     proof: 'none',
-    neverStale: actor.kind === 'user' && draft.neverStale === true,
+    neverStale:
+      actor.kind === 'user' && !noCommand && draft.neverStale === true,
   };
 }
 
@@ -1598,7 +1727,17 @@ function forgetResult(check: GoalCheck): void {
   check.output = null;
   check.stamp = null;
   check.stampNote = null;
+  check.shown = null;
   check.proof = 'none';
+}
+
+/** What the code was as the user was shown a goal, or confirmed one unasked. */
+function stampDecision(check: GoalCheck, code: CodeRead | null): void {
+  check.finishedAt = new Date();
+  check.stamp =
+    (code?.stamp ?? null) === null ? null : JSON.stringify(code!.stamp);
+  check.stampNote = code?.note ?? null;
+  check.proof = check.stamp === null ? 'unidentified' : 'current';
 }
 
 function closeGoal(
@@ -1634,6 +1773,7 @@ function basisOf(
   return {
     text: goal.text,
     status: goal.status,
+    kind: check === undefined ? null : checkKind(check),
     command: check?.command ?? null,
     folder: check?.folder ?? null,
     timeoutMinutes: check?.timeoutMinutes ?? null,
@@ -1649,13 +1789,16 @@ function basisHolds(
   return (
     now.text === change.basis.text &&
     now.status === change.basis.status &&
+    now.kind ===
+      (change.basis.kind ??
+        (change.basis.command === null ? null : 'command')) &&
     now.command === change.basis.command &&
     now.folder === change.basis.folder &&
     now.timeoutMinutes === change.basis.timeoutMinutes
   );
 }
 
-function sameSpec(check: GoalCheckSpec, draft: GoalCheckSpec): boolean {
+function sameSpec(check: GoalCheck, draft: GoalCheckSpec): boolean {
   return (
     sameCommand(check, draft) && check.timeoutMinutes === draft.timeoutMinutes
   );
@@ -1770,6 +1913,13 @@ function notFound(id: string): Refusal {
 
 function noCheck(id: string): Refusal {
   return { code: 'GOAL_NO_CHECK', reason: `${id} has no check to run` };
+}
+
+function onlyTheUser(id: string): Refusal {
+  return {
+    code: 'GOAL_NEEDS_USER',
+    reason: `only the user can confirm ${id}: show it to them with complete, and it closes when they do`,
+  };
 }
 
 function stillChecking(id: string): Refusal {

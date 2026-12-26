@@ -130,6 +130,7 @@ import { GeniroToolsModeService } from './services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalCardsService } from './services/goal-cards.service';
 import { GoalCheckService } from './services/goal-check.service';
+import { GoalEvidenceService } from './services/goal-evidence.service';
 import { GoalProofService } from './services/goal-proof.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
@@ -415,6 +416,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     GoalCheckDao,
     CodeStampService,
     GoalProofService,
+    GoalEvidenceService,
     GoalCheckService,
     GoalCardsService,
     ReviewCommentsService,
@@ -915,6 +917,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     GoalCheckDao,
     CodeStampService,
     GoalProofService,
+    GoalEvidenceService,
     GoalCheckService,
     GoalCardsService,
     ReviewCommentsService,

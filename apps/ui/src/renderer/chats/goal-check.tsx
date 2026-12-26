@@ -34,6 +34,8 @@ export interface StandingCheckCard {
 
 /** What the goal list knows about the chat beside its goals. */
 export interface GoalChecksContext {
+  /** The chat's run, whose pictures and pages its goals show; null outside a chat. */
+  runId: string | null;
   /** The chat's own folder, which shortens a check's folder. */
   folder: string | null;
   /** A single chat's agent, named where a check has no member. */
@@ -60,7 +62,7 @@ export function cardAsksOnlyFor(
   );
 }
 
-const LINE =
+export const GOAL_LINE_CLASS =
   'flex min-h-[32px] w-full min-w-0 items-center gap-2 px-3 text-left text-[12px] text-muted-foreground max-sm:min-h-touch';
 
 /** The command under a goal; a press opens what it checked and printed. */
@@ -85,7 +87,7 @@ export function GoalCheckLine({
       aria-controls={open ? detailsId : undefined}
       title={open ? 'Hide the check' : 'Show the check'}
       onClick={onToggle}
-      className={`${LINE} cursor-pointer border-t border-border transition-colors duration-fast focus-outline-inset is-hover:bg-accent`}>
+      className={`${GOAL_LINE_CLASS} cursor-pointer border-t border-border transition-colors duration-fast focus-outline-inset is-hover:bg-accent`}>
       <Terminal aria-hidden="true" className="size-[13px] shrink-0" />
       <span className="min-w-0 flex-1 truncate font-mono text-foreground">
         {check.command}
@@ -129,7 +131,7 @@ export function GoalCheckApproval({
     return (
       <div
         data-slot="goal-check-approval"
-        className={`${LINE} flex-wrap border-t border-border py-1.5`}>
+        className={`${GOAL_LINE_CLASS} flex-wrap border-t border-border py-1.5`}>
         <Terminal aria-hidden="true" className="size-[13px] shrink-0" />
         <span
           title={check.command}
@@ -184,9 +186,11 @@ const STAMP_NOTE_WORDS: Record<CodeStampNote, string> = {
 };
 
 export function checkedWords(check: RunGoalCheck): string {
-  if (check.result === GoalCheckResult.None) {
-    return 'Not yet';
-  }
+  return check.result === GoalCheckResult.None ? 'Not yet' : codeWords(check);
+}
+
+/** The code a check ran on, or what was shown is of, and whether it is still that. */
+export function codeWords(check: RunGoalCheck): string {
   const note =
     check.stampNote === null ? null : STAMP_NOTE_WORDS[check.stampNote];
   if (check.stamp === null) {
@@ -334,7 +338,7 @@ function GoalCheckOutput({
   );
 }
 
-function Fact({
+export function Fact({
   name,
   children,
   mono = false,

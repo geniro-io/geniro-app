@@ -25,13 +25,15 @@ import {
   RunGoalsDto,
 } from '../dto/chat.dto';
 import { GoalCheckService } from '../services/goal-check.service';
+import { GoalEvidenceService } from '../services/goal-evidence.service';
 import { GoalProofService } from '../services/goal-proof.service';
 import { GoalsService } from '../services/goals.service';
 
 /**
  * The user's own hand on a run's goals: list, add, edit, close and reopen, and
- * the check that proves one: set, run, stop, read what it printed. Open to
- * paired devices, like the rest of a chat. Every write is the user's.
+ * the check that proves one: set, run, stop, read what it printed, or confirm
+ * what was shown. Open to paired devices, like the rest of a chat. Every write
+ * is the user's.
  */
 @Controller('v1/chats/:runId/goals')
 @ApiTags('chats')
@@ -41,6 +43,7 @@ export class GoalsController {
     private readonly goals: GoalsService,
     private readonly checks: GoalCheckService,
     private readonly proofs: GoalProofService,
+    private readonly evidence: GoalEvidenceService,
   ) {}
 
   @Get()
@@ -163,7 +166,22 @@ export class GoalsController {
     asked: RunGoalCheckInput,
     standing: RunGoalCheck | undefined,
   ): Promise<GoalCheckDraft> {
-    const same = standing?.command === asked.command ? standing : undefined;
+    const { kind = 'command', command = '' } = asked;
+    if (kind !== 'command') {
+      const drafted = await this.checks.userCheck(
+        runId,
+        kind,
+        asked.folder ??
+          (standing?.kind === kind && standing.folder !== ''
+            ? standing.folder
+            : undefined),
+      );
+      if ('reason' in drafted) {
+        throw new BadRequestException('GOAL_CHECK_FOLDER', drafted.reason);
+      }
+      return drafted;
+    }
+    const same = standing?.command === command ? standing : undefined;
     const resolved =
       asked.folder === undefined && same !== undefined
         ? { folder: same.folder }
@@ -172,7 +190,7 @@ export class GoalsController {
       throw new BadRequestException('GOAL_CHECK_FOLDER', resolved.reason);
     }
     return {
-      command: asked.command,
+      command,
       folder: resolved.folder,
       timeoutMinutes:
         asked.timeoutMinutes ??
@@ -193,15 +211,23 @@ export class GoalsController {
     @Param('goalId') goalId: string,
     @Body() body: CloseRunGoalDto,
   ): Promise<RunGoalsWire> {
-    return goalsOrThrow(
+    const outcome = goalsOrThrow(
       await this.goals.close(
         runId,
         { kind: 'user' },
         goalId,
         body.status,
         body.evidence,
+        body.seen ?? null,
       ),
     );
+    if (body.status === 'achieved') {
+      void this.evidence.confirmed(
+        runId,
+        outcome.goals.find((goal) => goal.id === goalId),
+      );
+    }
+    return outcome;
   }
 
   @Post(':goalId/reopen')
@@ -232,6 +258,7 @@ function goalsOrThrow(outcome: GoalsWriteOutcome): RunGoalsWire {
     case 'GOAL_CLOSED':
     case 'GOAL_OPEN':
     case 'GOAL_CHECK_CHANGED':
+    case 'GOAL_SHOWN_CHANGED':
       throw new ConflictException(outcome.code, outcome.reason);
     default:
       throw new BadRequestException(outcome.code, outcome.reason);

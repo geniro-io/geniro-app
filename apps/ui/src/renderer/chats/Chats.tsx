@@ -54,6 +54,7 @@ import type {
   ChatApprovalMode,
   ChatSearchThread,
   CloseRunGoalDtoGoalClosingStatus,
+  CloseRunGoalDtoGoalSeen,
   CreateRunGoalDtoRunGoalCheckInput,
   EditRunGoalDto,
   GlobalChatSearchHit,
@@ -12402,11 +12403,16 @@ export function Chats({
       goalId: string,
       status: CloseRunGoalDtoGoalClosingStatus,
       evidence: string,
+      seen?: CloseRunGoalDtoGoalSeen,
     ) =>
       chatApi.closeRunGoal({
         runId: goalRun(),
         goalId,
-        closeRunGoalDto: { status, evidence },
+        closeRunGoalDto: {
+          status,
+          evidence,
+          ...(seen === undefined ? {} : { seen }),
+        },
       }),
     [chatApi, goalRunId],
   );
@@ -17197,6 +17203,7 @@ export function Chats({
                               ...runGoals,
                               runId: activeRun.id,
                               checks: {
+                                runId: activeRun.id,
                                 folder: activeRun.cwd ?? null,
                                 agentName: chatAgentName,
                                 cards: goalCheckCards(),

@@ -12,13 +12,15 @@ import type {
   GoalCheckActivity,
   GoalCheckApprover,
   GoalCheckAttempt,
+  GoalCheckKind,
   GoalCheckProof,
   GoalCheckResult,
 } from '../../agents/chat.types';
 
 /**
- * The command that proves one goal, its last result and the code it ran on.
- * Apart from `run_goals` because it holds output: it goes with the run.
+ * What proves one goal: a command with its last result and the code it ran on,
+ * or what the user was shown to decide it by. Apart from `run_goals` because it
+ * holds output: it goes with the run.
  */
 @Entity({ tableName: 'goal_checks' })
 @Index({ properties: ['runId'] })
@@ -30,6 +32,11 @@ export class GoalCheck extends TimestampsEntity {
   @Property({ type: 'string' })
   runId!: string;
 
+  /** Null on a row older than the kinds, which is a command. */
+  @Property({ type: 'string', nullable: true })
+  kind: GoalCheckKind | null = null;
+
+  /** Empty on a check the user decides. */
   @Property({ type: 'text' })
   command!: string;
 
@@ -101,6 +108,10 @@ export class GoalCheck extends TimestampsEntity {
 
   @Property({ type: 'string', nullable: true })
   stampNote: CodeStampNote | null = null;
+
+  /** `GoalShown`, as JSON: what the agent put before the user, and `stamp` the code it was of. */
+  @Property({ type: 'text', nullable: true })
+  shown: string | null = null;
 
   @Property({ type: 'string' })
   proof!: GoalCheckProof;

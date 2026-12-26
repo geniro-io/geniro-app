@@ -49,6 +49,7 @@ export function aTask(over: Partial<TaskDto> = {}): TaskDto {
     // every fixture that does not say otherwise.
     pullRequests: [],
     stage: null,
+    proof: null,
     number: null,
     attachments: [],
     position: 0,

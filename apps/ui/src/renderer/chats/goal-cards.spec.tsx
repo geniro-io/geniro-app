@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApprovalCard } from './approval-card';
+import { goalChangeCardOf } from './goal-cards';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -104,6 +105,37 @@ describe('the goal cards', () => {
     draw('goal_change', CHANGE, accept);
     press('Accept the change');
     expect(accept).toHaveBeenCalledWith(true);
+  });
+
+  it('says what the user would no longer confirm, and reads no kind it does not know', () => {
+    const confirms = {
+      ...CHANGE,
+      why: 'confirms',
+      before: {
+        text: 'The page looks right',
+        check: {
+          kind: 'picture',
+          command: '',
+          folder: '/repo',
+          timeoutMinutes: 10,
+        },
+      },
+      after: { text: 'The page looks right', check: null },
+    };
+    draw('goal_change', confirms, vi.fn());
+    expect(container.textContent).toContain(
+      'asks to change a goal only you confirm',
+    );
+    expect(container.textContent).toContain('You confirm it by a picture.');
+    expect(container.textContent).toContain('it closes on the agent’s word');
+
+    const { check } = confirms.before;
+    expect(
+      goalChangeCardOf({
+        ...confirms,
+        before: { ...confirms.before, check: { ...check, kind: 'smell' } },
+      }),
+    ).toBeNull();
   });
 
   it('leaves a card it cannot read whole to the permission card, still answerable', () => {

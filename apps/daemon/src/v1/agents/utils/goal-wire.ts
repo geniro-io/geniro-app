@@ -2,19 +2,23 @@ import type { Goal } from '../../runs/entity/goal.entity';
 import type { GoalCheck } from '../../runs/entity/goal-check.entity';
 import type {
   GoalChangeCardInput,
+  GoalCheckKind,
   GoalCheckSpec,
   RunGoal,
   RunGoalCheck,
 } from '../chat.types';
 import {
+  checkKind,
   isApproved,
   isProven,
   protectionOf,
   readGoalChange,
+  readShown,
   readStamp,
   readTouched,
   sameCommand,
   type StoredGoalChange,
+  userDecides,
 } from './goal-check-rules';
 
 export function goalIdOf(number: number): string {
@@ -55,13 +59,16 @@ export function goalToWire(goal: Goal, check?: GoalCheck): RunGoal {
 
 function checkToWire(goal: Goal, check: GoalCheck): RunGoalCheck {
   const stamp = readStamp(check.stamp);
+  const shown = readShown(check.shown);
   return {
+    ...kindField(check),
+    ...(shown === null ? {} : { shown }),
     command: check.command,
     folder: check.folder,
     timeoutMinutes: check.timeoutMinutes,
     setBy: check.setBy,
     setByMember: check.setByMember,
-    approved: isApproved(check),
+    approved: userDecides(check) || isApproved(check),
     activity: check.activity,
     approvalRequestId: check.cardRequestId,
     result: check.result,
@@ -100,7 +107,7 @@ export function changeCardInput(
   return {
     goalId: goalIdOf(goal.number),
     kind: change.kind,
-    why: protectionOf(goal) ?? 'requested',
+    why: protectionOf(goal, check) ?? 'requested',
     failedAt:
       (failing ? check.finishedAt : goal.checkFailedAt)?.toISOString() ?? null,
     failedExitCode: failing ? check.exitCode : null,
@@ -122,10 +129,18 @@ export function changeCardInput(
   };
 }
 
-export function specOf({
-  command,
-  folder,
-  timeoutMinutes,
-}: GoalCheckSpec): GoalCheckSpec {
-  return { command, folder, timeoutMinutes };
+export function specOf(
+  check: Pick<GoalCheckSpec, 'command' | 'folder' | 'timeoutMinutes'> & {
+    kind?: GoalCheckKind | null;
+  },
+): GoalCheckSpec {
+  const { command, folder, timeoutMinutes } = check;
+  return { ...kindField(check), command, folder, timeoutMinutes };
+}
+
+/** Said only where it is not a command, so a command reads as it always did. */
+function kindField(check: { kind?: GoalCheckKind | null }): {
+  kind?: GoalCheckKind;
+} {
+  return userDecides(check) ? { kind: checkKind(check) } : {};
 }

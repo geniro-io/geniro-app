@@ -9,6 +9,7 @@ import {
   HOST_GOALS_TOOL,
 } from '../../../agents/chat.types';
 import type { GoalCheckService } from '../../../agents/services/goal-check.service';
+import type { GoalEvidenceService } from '../../../agents/services/goal-evidence.service';
 import type { GoalWritersBroker } from '../../../agents/services/goal-writers.broker';
 import type { GoalsService } from '../../../agents/services/goals.service';
 import { ALWAYS_LOADED_TOOL_META } from '../../../teams/teams.types';
@@ -30,6 +31,7 @@ import {
   goalsListText,
   goalsResultText,
   readGoals,
+  shownResultText,
 } from './goals.reader';
 import { goalsIndexHint, goalsSchema } from './goals.schema';
 
@@ -60,6 +62,7 @@ export class GoalsTool extends BaseMcpTool {
     /** Absent in the specs of goals with no check. */
     private readonly checks?: GoalCheckService,
     private readonly commands?: GoalCommandPolicy,
+    private readonly evidence?: GoalEvidenceService,
   ) {
     super();
   }
@@ -113,6 +116,24 @@ export class GoalsTool extends BaseMcpTool {
       }
       if (!(await this.mayWrite(context))) {
         return this.text(goalsLeadOnlyText(), true);
+      }
+      if (call.action === 'complete' && call.status === 'achieved') {
+        const shown = await this.evidence?.show(
+          runId,
+          call.id,
+          call.evidence,
+          call.attachments ?? {},
+        );
+        if (shown?.status === 'waiting_for_user') {
+          return this.noteThenJson(shownResultText(shown.goal));
+        }
+        if (shown?.status === 'refused') {
+          return this.text(`Not changed: ${shown.reason}.`, true);
+        }
+        if (shown?.status === 'closed') {
+          const { text, isError } = goalsResultText('complete', shown.outcome);
+          return this.answerTo(shown.outcome, text, isError);
+        }
       }
       if (
         call.action === 'complete' &&
@@ -237,6 +258,18 @@ export class GoalsTool extends BaseMcpTool {
     if (this.checks === undefined || this.commands === undefined) {
       throw new CheckRefused('goals take no check here');
     }
+    const { kind = 'command', command = '' } = asked;
+    if (kind !== 'command') {
+      const drafted = await this.checks.userCheck(
+        context.runId,
+        kind,
+        asked.folder,
+      );
+      if ('reason' in drafted) {
+        throw new CheckRefused(drafted.reason);
+      }
+      return drafted;
+    }
     const resolved = await this.checks.resolveFolder(
       context.runId,
       asked.folder,
@@ -246,16 +279,12 @@ export class GoalsTool extends BaseMcpTool {
     }
     const { folder } = resolved;
     const draft = {
-      command: asked.command,
+      command,
       folder,
       timeoutMinutes:
         asked.timeout_minutes ?? GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES,
     };
-    const verdict = await this.commands.judgeSet(
-      context,
-      asked.command,
-      folder,
-    );
+    const verdict = await this.commands.judgeSet(context, command, folder);
     if (verdict.kind === 'deny') {
       throw new CheckRefused(
         `the check command was refused: ${verdict.reason}`,

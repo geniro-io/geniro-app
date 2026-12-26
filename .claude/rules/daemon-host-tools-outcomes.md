@@ -56,11 +56,18 @@ These tools write or read only the run's own records and run nothing by themselv
 - **Never goes out of date** is the user's mark alone (their routes only; the tool's schema refuses it). An agent's change of the words, command or folder takes it off.
 - A result later than the call's own wait (`GOAL_CHECK_WAIT_MS`, or what a script has left) reaches the agent as ONE host wake once the queue is empty, and its goal closes as that turn starts. Stop, archive and delete end the run's checks, wake nobody, and leave the user's own command buttons to their own rules. A check cut off by a restart reads `interrupted`, and its agent hears so at its next turn.
 - Output is masked, cut to its end, read on request only, and never written into `run_goals`, `runs.goals` or `run_status`.
-- A goal counts as proven when its check holds, when the user closed it, or when it has no check and is achieved (user decision). "N of M proven" shows only where some goal not dropped has a check.
+- A goal counts as proven when its check holds, when the user closed it, or when it has no check and is achieved (user decision). "N of M proven" shows only where some goal not dropped has a check; the board reads it from `proofCountOf`, TWIN of the renderer's `proofCount`.
+
+### Checks the user decides
+
+- `GoalCheck.kind` is `command` (null on a row older than the column), `picture`, `page` or `person`. For the last three no command runs and an agent's `complete` only asks (`GoalsService.show`): the user's own close proves the goal, and nothing else does (user decision «Только после моего нажатия»), a command result left beside it by an older build included (`isProven`). It is asked on the goal itself and wakes nobody once given, so an agent is told not to wait for it.
+- What is shown is fixed as it is read (`GoalEvidenceService`): a picture's bytes are copied into the run's attachments, a page is pinned at its version, so the source may change or go. `shown.id` is made of that content and the words. The user's close carries the goal's text, the check's kind and that id as their screen had them (`GoalSeen`, null for nothing shown): `409` when any is another now, a check since taken off or turned into a command included.
+- A picture is read from the folders the file viewer reads without a question (`LocalFileService.rootsOfRun`), links judged on their real path, and is what its bytes are, never what its name says. That is stricter than a picture in the agent's own message (`LocalImageService.read`, any folder), since here the user is asked to vouch for it. The client offers Confirm only once the whole picture is drawn, or the page is there to open.
+- The code is read as the goal is shown. A later change only marks it (`proof: 'stale'`, "code changed since"): the user's word stays, the goal counts as proven, and no line says it is out of date.
 
 ### Protected goals
 
-- `asksBeforeChange` (`utils/goal-check-rules.ts`), the one rule (user decision): a goal the user typed or reworded in the app, one whose check failed once (`checkFailedAt`, never cleared), or one recorded from the user's words that has, or had, a check. An agent's new words, command, folder, limit, removal or drop of it goes on a card, in `auto` too, and nothing changes until the answer; `not_achieved` and `reopen` do not ask. A card about a goal that moved on is retired, never applied.
+- `asksBeforeChange` (`utils/goal-check-rules.ts`), the one rule (user decision): a goal the user typed or reworded in the app, one whose check failed once (`checkFailedAt`, never cleared), one recorded from the user's words that has, or had, a check, or one the user decides, from the moment it is set. An agent's new words, command, folder, limit, removal or drop of it goes on a card, in `auto` too, and nothing changes until the answer; `not_achieved` and `reopen` do not ask. A card about a goal that moved on is retired, never applied.
 - An unasked change of a requested goal, or of one with a check, leaves one line in the thread: a `system` row with `goalEvent` beside its whole `message`, never a new item kind, which an older build could not read.
 
 ## Team notes

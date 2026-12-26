@@ -12,6 +12,7 @@ import type {
   ChatListScope,
   ChatTextDatabase,
   ContextLevel,
+  GoalProofCount,
   PromptCacheTtlReason,
   RunFacts,
   RunListPage,
@@ -24,6 +25,7 @@ import type {
 } from '../chat.types';
 import { agentFlagRunKindOf } from '../utils/agent-flags';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { proofCountOf } from '../utils/goal-check-rules';
 import { idBatches } from '../utils/id-batches';
 import { positive } from '../utils/positive-figure';
 import { readRunPullRequests } from '../utils/pull-request-capture';
@@ -36,6 +38,7 @@ import {
   runIdsByActivity,
   windowBounds,
 } from '../utils/run-activity';
+import { readRunGoals } from '../utils/run-goals';
 import { workplaceOf } from '../utils/run-workplace';
 import { readRunStageProgress, stageLineOf } from '../utils/stage-progress';
 import {
@@ -1549,15 +1552,17 @@ export class RunDao extends BaseDao<Run> {
   ): Promise<{
     pullRequests: Map<string, RunPullRequest[]>;
     stages: Map<string, TaskStageLine>;
+    proofs: Map<string, GoalProofCount>;
     archived: Set<string>;
     workplaces: Map<string, TaskRunPlace>;
   }> {
     const stages = new Map<string, TaskStageLine>();
+    const proofs = new Map<string, GoalProofCount>();
     const archived = new Set<string>();
     const workplaces = new Map<string, TaskRunPlace>();
     const ids = [...new Set(runIds)];
     if (ids.length === 0) {
-      return { pullRequests: new Map(), stages, archived, workplaces };
+      return { pullRequests: new Map(), stages, proofs, archived, workplaces };
     }
     const rows = await this.getRepo(txEm).find(
       { id: { $in: ids } },
@@ -1566,6 +1571,7 @@ export class RunDao extends BaseDao<Run> {
           'id',
           'pullRequests',
           'stageProgress',
+          'goals',
           'archivedAt',
           'taskId',
           'cwd',
@@ -1582,6 +1588,10 @@ export class RunDao extends BaseDao<Run> {
       if (progress !== null) {
         stages.set(row.id, stageLineOf(progress));
       }
+      const proof = proofCountOf(readRunGoals(row.goals));
+      if (proof !== null) {
+        proofs.set(row.id, proof);
+      }
       const workplace = workplaceOf(row);
       if (workplace !== null) {
         workplaces.set(row.id, workplace);
@@ -1590,6 +1600,7 @@ export class RunDao extends BaseDao<Run> {
     return {
       pullRequests: pullRequestsByRun(rows),
       stages,
+      proofs,
       archived,
       workplaces,
     };

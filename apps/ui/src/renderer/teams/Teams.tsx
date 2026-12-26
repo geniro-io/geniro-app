@@ -51,6 +51,7 @@ import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
+import { projectColorsOf } from '../command-center/project-colors';
 import { useNotice } from '../components/action-notice';
 import {
   CommitMarkingRow,
@@ -102,7 +103,6 @@ import {
   type ProjectTargetRef,
   useProjectRefs,
 } from '../projects/use-projects';
-import { projectColorsOf } from '../command-center/project-colors';
 import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
 import { useUnsavedEdits } from '../unsaved-edits';
@@ -148,12 +148,6 @@ import { stageTitle, validateStageFields } from './stage-validate';
 import { StagesDialog } from './stages-dialog';
 import { TeamAnalysisChooser } from './team-analysis-chooser';
 import {
-  TeamDeleteDialog,
-  TeamDeleteMenu,
-  type TeamDeleteQuestion,
-  useTeamDelete,
-} from './team-delete';
-import {
   blockReach,
   MakeIndependentDialog,
   NewBasedDialog,
@@ -161,6 +155,12 @@ import {
   useBasedTeams,
   WorksByDefaultIn,
 } from './team-based';
+import {
+  TeamDeleteDialog,
+  TeamDeleteMenu,
+  type TeamDeleteQuestion,
+  useTeamDelete,
+} from './team-delete';
 import {
   defaultMemberAgent,
   nextBlockId,
@@ -206,13 +206,6 @@ import {
 } from './team-knowledge';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
-import { TeamOpening, TeamPage, type TeamSection } from './team-page';
-import {
-  AddAgentCard,
-  LivesInRow,
-  ruleWords,
-  TeamAsideRow,
-} from './team-page-rows';
 import {
   cliDefaultsOf,
   setsAnything,
@@ -221,6 +214,13 @@ import {
   withMemberPatch,
   withTeamSettings,
 } from './team-overlay-doc';
+import { TeamOpening, TeamPage, type TeamSection } from './team-page';
+import {
+  AddAgentCard,
+  LivesInRow,
+  ruleWords,
+  TeamAsideRow,
+} from './team-page-rows';
 import { repeatedBlockIssues, validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
 import { announceTeamsChanged, teamLibraryWrites } from './team-write-signals';
@@ -248,9 +248,9 @@ import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
 import { useTeamPlaces } from './use-team-places';
-import { writeAsNewTeam, writeTeam } from './write-team';
 import { useTeamFigures, useTeamStats } from './use-team-stats';
 import { useTeamVersions } from './use-team-versions';
+import { writeAsNewTeam, writeTeam } from './write-team';
 
 /** A picture belongs to the agent, on its own page. */
 const NO_UPLOAD = (): Promise<string> =>

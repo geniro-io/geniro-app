@@ -228,7 +228,7 @@ export function SuggestedRepliesSettingsGroup({
           <div className="flex min-w-0 flex-col items-end gap-2 max-sm:items-start">
             <Select
               aria-label="Written by"
-              className="w-[250px] max-w-full sm:ml-auto"
+              className="w-[272px] max-w-full max-sm:w-[292px] sm:ml-auto"
               placeholder="Choose a model…"
               groups={[{ items: WRITER_CHOICES }]}
               value={writer}

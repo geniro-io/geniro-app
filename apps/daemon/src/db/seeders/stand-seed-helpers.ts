@@ -49,6 +49,9 @@ export interface BoardCard {
   labels?: string[];
   /** `YYYY-MM-DD`, as the card stores it. */
   dueDate?: string;
+  /** Who works on it; neither = the project's. */
+  agentId?: string;
+  teamSlug?: string;
 }
 
 export interface BoardProject {
@@ -182,7 +185,8 @@ export function writeBoardCard(
     modelParameters: null,
     approval: null,
     configDir: null,
-    teamSlug: null,
+    agentId: card.agentId ?? null,
+    teamSlug: card.teamSlug ?? null,
     createWorktree: null,
     branch: null,
     worktreePath: null,

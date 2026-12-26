@@ -211,7 +211,7 @@ export class SystemAnalysisApplyService {
     }
     if (
       input.action === 'implement' &&
-      project.agentKind === null &&
+      project.agentId === null &&
       project.teamSlug === null
     ) {
       throw new ConflictException(

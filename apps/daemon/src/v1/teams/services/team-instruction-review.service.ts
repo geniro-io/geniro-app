@@ -30,7 +30,6 @@ import {
   unknownOverlayKeys,
   unknownOverlayKeysRefusal,
 } from '../utils/overlay-change-keys';
-import { readTeamSource } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
 import { applyTeamEdits, type TeamEdit } from '../utils/team-edits';
 import { parseTeamSnapshot } from '../utils/team-snapshot';
@@ -39,7 +38,6 @@ import {
   repeatsIn,
   teamTextFields,
 } from '../utils/team-text-fields';
-import { parseTeamYaml } from '../utils/team-yaml';
 import { InstructionSizesService } from './instruction-sizes.service';
 import { instructionSettingsOf } from './team-change.service';
 import { TeamStoreService } from './team-store.service';
@@ -331,12 +329,8 @@ export class TeamInstructionReviewService {
   }
 
   private async library(slug: string): Promise<LibraryTeam | null> {
-    const file = await readTeamSource(this.store.locate(slug).path).catch(
-      () => null,
-    );
-    return file === null
-      ? null
-      : { team: parseTeamYaml(file.source), hash: file.hash };
+    const file = await this.store.whole(slug).catch(() => null);
+    return file === null ? null : { team: file.team, hash: file.hash };
   }
 }
 

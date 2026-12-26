@@ -12,11 +12,7 @@ import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
-import {
-  backUpTeam,
-  readTeamSource,
-  sameBackupOf,
-} from '../../teams/utils/team-backup';
+import { backUpTeam, sameBackupOf } from '../../teams/utils/team-backup';
 import { diffTeams } from '../../teams/utils/team-diff';
 import {
   canonicalGraphJson,
@@ -26,7 +22,6 @@ import {
   teamVersionOf,
   withVersionedPartOf,
 } from '../../teams/utils/team-version';
-import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import { TeamVersionDao } from '../dao/team-version.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao } from '../dao/usage-event.dao';
@@ -140,8 +135,8 @@ export class TeamVersionsService {
         `Version ${version} of '${slug}' no longer reads as a team`,
       );
     }
-    const { path, directory } = this.store.locate(slug);
-    const current = await readTeamSource(path);
+    const { directory } = this.store.locate(slug);
+    const current = await this.store.whole(slug);
     if (current === null) {
       throw new NotFoundException(
         'TEAM_NOT_FOUND',
@@ -157,7 +152,7 @@ export class TeamVersionsService {
     const backup =
       (await sameBackupOf(directory, slug, current.source)) ??
       (await backUpTeam(directory, slug, current.source));
-    const replaced = parseTeamYaml(current.source);
+    const replaced = current.team;
     const replacedVersion = teamVersionOf(replaced);
     const em = this.em.fork();
     if (

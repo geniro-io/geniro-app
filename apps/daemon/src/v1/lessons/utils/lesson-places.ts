@@ -8,7 +8,7 @@ import type { LessonPlaces } from '../lessons.types';
 /** What a thread has a place for: its project, and its team run's members. */
 export function placesOfRun(
   place: { projectId: string | null; teamSlug: string | null },
-  source: Pick<Run, 'teamSnapshot' | 'teamBaseSnapshot'> | null,
+  source: Pick<Run, 'teamSnapshot' | 'teamBaseSnapshot' | 'teamChild'> | null,
   defaultTeam?: string | null,
 ): LessonPlaces {
   const reading =
@@ -23,7 +23,9 @@ export function placesOfRun(
       ? {}
       : {
           teamSlug: place.teamSlug,
-          ...(place.projectId !== null && place.teamSlug === defaultTeam
+          ...(place.projectId !== null &&
+          defaultTeam &&
+          [place.teamSlug, source?.teamChild].includes(defaultTeam)
             ? { overlay: true }
             : {}),
         }),

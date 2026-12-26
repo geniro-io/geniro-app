@@ -384,7 +384,7 @@ export class TeamChangeService {
     if (diffText === '') {
       return { saved: false, diffText, message: 'nothing to change' };
     }
-    let written: { hash: string; backup: string | null };
+    let written: { child: string; hash: string; backup: string | null };
     try {
       written = await this.overlays.writeOverlay(
         change.slug,
@@ -407,6 +407,7 @@ export class TeamChangeService {
     await this.changeLog.recordOverlay({
       slug: change.slug,
       projectId: change.projectId,
+      child: written.child,
       source: 'analysis',
       fromHash: change.baseHash,
       toHash: written.hash,
@@ -773,6 +774,7 @@ export class TeamChangeService {
     await this.changeLog.recordOverlay({
       slug,
       projectId,
+      child: written.child,
       source: 'lesson',
       fromHash,
       toHash: written.hash,

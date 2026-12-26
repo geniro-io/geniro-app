@@ -25,6 +25,7 @@ export const POLLED_SPEND_RUN_FIELDS = [
   'model',
   'cwd',
   'teamId',
+  'teamBaseSnapshot',
   'teamSnapshot',
   'analysisPurpose',
   'polledSpendBuckets',

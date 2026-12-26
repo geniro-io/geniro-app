@@ -41,6 +41,7 @@ import {
   TeamChangesSchema,
   TeamChatsDiscardedSchema,
   TeamHealthSchema,
+  TeamLoggedChangesSchema,
   TeamSchema,
   TeamSummarySchema,
   TeamWireSchema,
@@ -112,6 +113,11 @@ export class PlaceTeamDto extends createZodDto(
 
 export class TeamPlacesDto extends createZodDto(LibraryPlacesSchema) {}
 
+/** What geniro wrote into a team's own file, newest first. */
+export class TeamLoggedChangesDto extends createZodDto(
+  TeamLoggedChangesSchema,
+) {}
+
 export const saveTeamSchema = z.object({
   team: TeamSchema,
   baseHash: z
@@ -134,14 +140,6 @@ export const measureInstructionSizesSchema = z.object({
   team: TeamSchema,
   customInstructions: CustomInstructionsSchema.optional(),
   replyLanguage: ReplyLanguageSchema.optional(),
-  projectId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('With `overlay`: measure the team as this project runs it'),
-  overlay: TeamChangesSchema.optional().describe(
-    "The project's overlay as the editor holds it, applied to `team` before measuring",
-  ),
 });
 export class MeasureInstructionSizesDto extends createZodDto(
   measureInstructionSizesSchema,

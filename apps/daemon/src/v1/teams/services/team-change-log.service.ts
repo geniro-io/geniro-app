@@ -27,6 +27,8 @@ interface TeamChangeNote {
 interface TeamOverlayChangeNote {
   slug: string;
   projectId: string;
+  /** The team whose differences were written. */
+  child: string;
   source: TeamChangeSource;
   fromHash: string | null;
   /** Null when the write removed the overlay. */
@@ -71,6 +73,7 @@ export class TeamChangeLogService {
       await this.dao.append({
         slug: note.slug,
         projectId: null,
+        teamChild: null,
         changedAt: new Date(),
         source: note.source,
         fromVersion: note.before === null ? null : teamVersionOf(note.before),
@@ -103,6 +106,7 @@ export class TeamChangeLogService {
       await this.dao.append({
         slug,
         projectId: null,
+        teamChild: null,
         changedAt: new Date(),
         source: 'migration',
         fromVersion,
@@ -131,6 +135,7 @@ export class TeamChangeLogService {
       await this.dao.append({
         slug: note.slug,
         projectId: note.projectId,
+        teamChild: note.child,
         changedAt: new Date(),
         source: note.source,
         fromVersion: note.fromHash,

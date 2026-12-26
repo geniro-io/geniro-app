@@ -3,7 +3,7 @@ import {
   ruleKey,
 } from '../../agents/utils/instruction-policy';
 import { parseJsonColumn } from '../../agents/utils/json-util';
-import { isChatTeamId } from '../../agents/utils/run-kind';
+import { librarySlugOf } from '../../agents/utils/run-kind';
 import type { LessonProposal } from '../../lessons/entity/lesson-proposal.entity';
 import {
   LessonDedupSchema,
@@ -56,7 +56,7 @@ export class InstructionSample {
     if (
       run.analysisPurpose !== null ||
       !run.createdAt ||
-      isChatTeamId(run.teamId)
+      (run.teamId !== null && librarySlugOf(run.teamId) === null)
     ) {
       return;
     }

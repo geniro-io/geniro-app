@@ -882,8 +882,8 @@ interface RunContext {
   nativeMemoryOff: boolean;
   /** How the run's members mark their commits (`Run.commitIdentity`). */
   commitIdentity: string | null;
-  /** The library slug the run started from, the team part of a generated commit address. */
-  teamSlug: string;
+  /** The team its commits name (`CommitAttributionService.teamOf`). */
+  commitTeam: { name: string; slug: string } | null;
   /** The card's instructions for a task run; every member composes them too. */
   taskInstructions: string | null;
   /** The run's snapshotted per-CLI switches; each member reads its CLI's slice. */
@@ -3144,7 +3144,7 @@ export class TeamExecutorService
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
         commitIdentity: run.commitIdentity,
-        teamSlug: run.teamId ?? '',
+        commitTeam: this.commitAttribution?.teamOf(run) ?? null,
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions: new Map(),
@@ -4736,7 +4736,7 @@ export class TeamExecutorService
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
         commitIdentity: run.commitIdentity,
-        teamSlug: run.teamId ?? '',
+        commitTeam: this.commitAttribution?.teamOf(run) ?? null,
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions,
@@ -7190,7 +7190,7 @@ export class TeamExecutorService
       knowledgeIndex,
       nativeMemoryOff,
       commitIdentity,
-      teamSlug,
+      commitTeam,
       taskInstructions,
       agentOptions,
     } = run;
@@ -9755,11 +9755,10 @@ export class TeamExecutorService
         nativeMemoryOff,
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
-        env: this.commitAttribution?.envFor(
-          commitIdentity,
-          { name: team.name, slug: teamSlug },
-          node,
-        ),
+        env:
+          commitTeam === null
+            ? undefined
+            : this.commitAttribution?.envFor(commitIdentity, commitTeam, node),
         geniroTools,
         codeModeBridges: this.geniroToolsMode?.bridges,
         // This member's own CLI's slice, the user's current switches first (the

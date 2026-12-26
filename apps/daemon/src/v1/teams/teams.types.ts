@@ -1468,6 +1468,8 @@ export type TeamChangeSource = (typeof TEAM_CHANGE_SOURCES)[number];
 export interface TeamChangeLogRecord {
   slug: string;
   projectId: string | null;
+  /** The team based on `slug` whose own differences were written; null for a write to the team itself. */
+  teamChild: string | null;
   changedAt: Date;
   source: TeamChangeSource;
   fromVersion: string | null;
@@ -1480,6 +1482,19 @@ export interface TeamChangeLogRecord {
   cardSeq: number | null;
   backup: string | null;
 }
+
+/** One logged change of a team, as its page lists it. */
+export const TeamLoggedChangesSchema = z.object({
+  changes: z.array(
+    z.object({
+      changedAt: z.string(),
+      source: z.enum(TEAM_CHANGE_SOURCES),
+      summary: z.string().nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export type TeamLoggedChanges = z.infer<typeof TeamLoggedChangesSchema>;
 
 /** Where one team's file sits on disk (`TeamStoreService.locate`). */
 export interface TeamLocation {

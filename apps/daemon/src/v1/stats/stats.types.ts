@@ -308,6 +308,8 @@ export interface LineSnapshotRow {
 /** What the team ledger writes on a run's thread row when the run is created. */
 export interface ThreadVersionStamp {
   slug: string;
+  /** The team based on it the run worked as; null for the team itself. */
+  child: string | null;
   /** Null when the run kept no team copy it can read. */
   version: string | null;
   inferred: boolean | null;
@@ -318,6 +320,8 @@ export interface ThreadLedgerRow {
   runId: string;
   occurredAt: Date;
   slug: string | null;
+  /** The team based on it the run worked as; the one mark of a based team's share that outlives the run. */
+  child: string | null;
   version: string | null;
   inferred: boolean | null;
   /** Whether the metric ledgers watched the run from its creation. */

@@ -10254,12 +10254,13 @@ export interface RunCreatedEvent {
 export interface RunFacts {
   id: string;
   teamId: string | null;
+  teamChild: string | null;
   agentKind: AgentKind | null;
   createdAt: Date;
 }
 
 /** {@link RunFacts} plus what the usage counters key a run by. */
-export interface RunUsageFacts extends RunFacts {
+export interface RunUsageFacts extends Omit<RunFacts, 'teamChild'> {
   projectId: string | null;
   kind: AgentFlagRunKind;
 }

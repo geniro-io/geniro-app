@@ -863,12 +863,13 @@ export class RunDao extends BaseDao<Run> {
     const read = async (where: FilterQuery<Run>): Promise<RunFacts[]> =>
       (
         await this.getRepo(txEm).find(where, {
-          fields: ['id', 'teamId', 'agentKind', 'createdAt'],
+          fields: ['id', 'teamId', 'teamChild', 'agentKind', 'createdAt'],
           disableIdentityMap: true,
         })
       ).map((run) => ({
         id: run.id,
         teamId: run.teamId,
+        teamChild: run.teamChild,
         agentKind: run.agentKind,
         createdAt: run.createdAt,
       }));

@@ -1567,12 +1567,13 @@ export class TeamProposalService {
   private async logApprovedOverlay(
     proposal: LibraryTeamProposal,
     overlay: TeamProposalOverlay,
-    written: { hash: string; backup: string | null },
+    written: { child: string; hash: string; backup: string | null },
     by: { runId: string; note: string | null } | null,
   ): Promise<void> {
     await this.changeLog.recordOverlay({
       slug: proposal.slug,
       projectId: overlay.projectId,
+      child: written.child,
       source: await this.overlaySourceOf(proposal.slug, by),
       fromHash: overlay.baseHash,
       toHash: written.hash,

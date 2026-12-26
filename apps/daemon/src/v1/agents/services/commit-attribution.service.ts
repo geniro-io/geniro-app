@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
 import { ProjectDao } from '../../projects/dao/project.dao';
+import type { Run } from '../../runs/entity/run.entity';
 import { RunDao } from '../dao/run.dao';
 import {
   type CommitAttributionMode,
@@ -12,6 +13,7 @@ import {
   readCommitAttributionSnapshot,
   resolveCommitAttributionMode,
 } from '../utils/commit-identity';
+import { isAgentChatRun } from '../utils/run-kind';
 
 /** Until Electron has pushed the user's settings, the app level marks nothing: a commit is never rewritten, so a guess must not mark one. */
 const APP_SETTINGS_UNKNOWN: CommitAttributionSettings = {
@@ -104,6 +106,23 @@ export class CommitAttributionService {
     } satisfies CommitAttributionSettings);
   }
 
+  /** The team a run's commits name: the one its team is based on, so a based team's commits keep the name and address the base's have. */
+  teamOf(
+    run: Pick<
+      Run,
+      'teamId' | 'teamOrigin' | 'teamSnapshot' | 'teamBaseSnapshot'
+    >,
+  ): { name: string; slug: string } {
+    if (isAgentChatRun(run)) {
+      return { name: '', slug: 'chat' };
+    }
+    const slug = run.teamId ?? '';
+    return {
+      name: teamCopyOf(run.teamBaseSnapshot ?? run.teamSnapshot)?.name ?? slug,
+      slug,
+    };
+  }
+
   /** The env one member's turn spawns with; empty for a run that marks nothing. */
   envFor(
     snapshot: string | null,
@@ -142,10 +161,6 @@ export class CommitAttributionService {
     if (team === null || member === undefined) {
       return {};
     }
-    return this.envFor(
-      run.commitIdentity,
-      { name: team.name, slug: run.teamId },
-      member,
-    );
+    return this.envFor(run.commitIdentity, this.teamOf(run), member);
   }
 }

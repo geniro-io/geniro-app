@@ -99,6 +99,7 @@ import {
   TeamFileDto,
   TeamHealthDto,
   TeamHealthQueryDto,
+  TeamLoggedChangesDto,
   TeamPlacesDto,
   TeamRemovedDto,
   TeamSummaryDto,
@@ -136,6 +137,7 @@ import type {
   SetRunMemberSettingsResult,
   StageMoveResultWire,
   TeamHealth,
+  TeamLoggedChanges,
   TeamSummary,
   TeamWire,
   UnreadableTeam,
@@ -546,7 +548,7 @@ export class TeamsController {
   measureInstructionSizes(
     @Body() dto: MeasureInstructionSizesDto,
   ): InstructionSizesWire {
-    return this.instructionSizes.measureFor(dto);
+    return this.instructionSizes.measure(dto);
   }
 
   @Post('avatars')
@@ -683,6 +685,22 @@ export class TeamsController {
   @ZodResponse({ status: 200, type: TeamPlacesDto })
   places(@Param('slug') slug: string): Promise<{ places: LibraryPlace[] }> {
     return this.library.placesOf(slug);
+  }
+
+  @Get(':slug/logged-changes')
+  @ApiOperation({ operationId: 'listTeamLoggedChanges' })
+  @ZodResponse({ status: 200, type: TeamLoggedChangesDto })
+  async loggedChanges(@Param('slug') slug: string): Promise<TeamLoggedChanges> {
+    return {
+      changes: (await this.library.changesOf(slug)).map(
+        ({ changedAt, source, summary, reason }) => ({
+          changedAt: changedAt.toISOString(),
+          source,
+          summary,
+          reason,
+        }),
+      ),
+    };
   }
 
   /** Give a based team everything it runs with now, a copy of the base's documents and memory included, so it follows it no more. */

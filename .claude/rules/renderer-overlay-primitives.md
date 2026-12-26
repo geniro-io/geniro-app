@@ -45,6 +45,7 @@ paths:
 - A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) takes the first Back itself; a Back or ‹ that leaves that thread withdraws it, unless its request is already on its way.
 - A pick that closes a sheet leaves its entry in place (`passWhenClosed`): popping it would race whatever the pick opens. The command center's Answer popup holds an entry on a phone the same way.
 - A way back never waits on the browser alone: a tab iOS restored takes `navigation.traverseTo` and does nothing, so a close that has not landed in `LANDING_MS` closes the page anyway.
+- A reload and a tab press leave entries behind (a window's outlives the window). A page or layer takes over its own leftover only when every entry above it is a leftover at the address on screen; else it pushes. A Back that closed an open layer stops where that layer was opened from. `use-phone-back-entry.histories.spec.tsx` runs a matrix of such histories.
 - Check a change here with a browser-initiated Back (`chrome.tabs.goBack`), never `history.back()` alone.
 - With no press at all a Back leaves the app, and no history entry can prevent it.
 

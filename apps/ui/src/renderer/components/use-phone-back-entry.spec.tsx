@@ -976,8 +976,10 @@ describe('usePhoneBackEntry — a page reloaded with a window open that does not
     expect(closed()).toEqual([1, 0, 0]);
     await drawScreen(false);
 
+    const steps = vi.spyOn(history, 'back');
     await backAndSettle();
     expect(closed()).toEqual([1, 1, 0]);
+    expect(steps).toHaveBeenCalledTimes(2);
   });
 
   it('takes one Back to close the outer page once the page over it closed itself after a list', async () => {

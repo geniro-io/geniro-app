@@ -8,6 +8,7 @@ const PAGE = 'geniroPhonePage';
 const UNDER = 'geniroPhoneUnder';
 /** The page tokens of the entries a stack of pages pushed, bottom first. */
 const STACK = 'geniroPhoneStack';
+const UNDER_ADDRESSES = 'geniroPhoneUnderAddresses';
 
 /** The kinds a tab press closes as overlays rather than as pages. */
 export const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
@@ -23,6 +24,25 @@ function stackOf(state: EntryState): string[] {
   }
   const page = state?.[PAGE];
   return typeof page === 'string' ? [page] : [];
+}
+
+function underAddressesOf(state: EntryState): unknown[] {
+  const addresses = state?.[UNDER_ADDRESSES];
+  return Array.isArray(addresses) ? (addresses as unknown[]) : [];
+}
+
+function stateAbove(current: EntryState, token: string): EntryState {
+  const addresses = underAddressesOf(current);
+  const stack = stackOf(current);
+  return {
+    ...current,
+    [PAGE]: token,
+    [STACK]: [...stack, token],
+    [UNDER_ADDRESSES]: [
+      ...stack.map((_, i) => addresses[i] ?? null),
+      location.hash,
+    ],
+  };
 }
 
 type EntryState = Record<string, unknown> | null;
@@ -59,6 +79,31 @@ const held = new Set<string>();
  * oldest entries, these among them; a close over a frame writes them back.
  */
 const written: { token: string; under: EntryState; page: EntryState }[] = [];
+
+function leftoverOf(
+  current: EntryState,
+  owner: string,
+  stacked: string,
+  own: string | null,
+): string | undefined {
+  const addresses = underAddressesOf(current);
+  const stack = stackOf(current);
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const token = stack[i]!;
+    const address = addresses[i];
+    const elsewhere = typeof address === 'string' && address !== location.hash;
+    if (token.startsWith(`${owner}:`)) {
+      const taken = held.has(token) && token !== own;
+      return taken || (elsewhere && OVERLAY_OWNERS.includes(owner))
+        ? undefined
+        : token;
+    }
+    if (elsewhere || (held.has(token) && !isStacked(stacked, token))) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
 
 function forget(token: string): void {
   const index = written.findIndex((entry) => entry.token === token);
@@ -456,11 +501,7 @@ export function pushViewOverPage(): void {
     return;
   }
   const view = `${VIEW_OWNER}:${randomId()}`;
-  const entry: Record<string, unknown> = {
-    ...current,
-    [PAGE]: view,
-    [STACK]: [...stack, view],
-  };
+  const entry: Record<string, unknown> = { ...stateAbove(current, view) };
   Reflect.deleteProperty(entry, UNDER);
   history.pushState(entry, '');
 }
@@ -591,8 +632,7 @@ export function usePhoneBackEntry(
   );
   /** A stacked page's entry this page reopened under, while it stays on top. */
   const aboveRef = useRef<string | null>(null);
-  /** An open page above took the Back under way: it ends on this page's entry and closes nothing more. */
-  const takenAboveRef = useRef(false);
+  const aheadRef = useRef(false);
   const onBackRef = useRef(onBack);
   useEffect(() => {
     onBackRef.current = onBack;
@@ -657,7 +697,7 @@ export function usePhoneBackEntry(
       stepsRef.current = null;
       clearTimeout(landingRef.current);
       settled(tokenRef.current);
-      letGo();
+      leave();
     },
     [],
   );
@@ -683,38 +723,46 @@ export function usePhoneBackEntry(
       return;
     }
     setTimeout(() => {
-      if (!pushedRef.current || tokenRef.current !== token) {
-        held.delete(token);
-        forget(token);
+      if (pushedRef.current && tokenRef.current === token) {
+        return;
+      }
+      held.delete(token);
+      forget(token);
+      if (tokenRef.current === token) {
+        tokenRef.current = null;
       }
     }, 0);
+  };
+
+  const leave = (): void => {
+    const token = tokenRef.current;
+    if (
+      passWhenClosedRef.current &&
+      pushedRef.current &&
+      !poppingRef.current &&
+      token !== null &&
+      entryState()?.[PAGE] === token
+    ) {
+      const href = hrefRef.current;
+      setTimeout(() => {
+        if (
+          !pushedRef.current &&
+          stackOf(entryState()).includes(token) &&
+          location.href === href
+        ) {
+          passing.set(token, href);
+        }
+      }, 0);
+    }
+    letGo();
+    aboveRef.current = null;
+    aheadRef.current = false;
   };
 
   useEffect(() => {
     openRef.current = open;
     if (!open) {
-      const token = tokenRef.current;
-      if (
-        passWhenClosedRef.current &&
-        pushedRef.current &&
-        !poppingRef.current &&
-        token !== null &&
-        entryState()?.[PAGE] === token
-      ) {
-        const href = hrefRef.current;
-        setTimeout(() => {
-          if (
-            !pushedRef.current &&
-            stackOf(entryState()).includes(token) &&
-            location.href === href
-          ) {
-            passing.set(token, href);
-          }
-        }, 0);
-      }
-      letGo();
-      aboveRef.current = null;
-      takenAboveRef.current = false;
+      leave();
       return;
     }
     queueMicrotask(() => {
@@ -724,37 +772,20 @@ export function usePhoneBackEntry(
         return;
       }
       const current = withoutHoldMarks(entryState());
-      const adopted = current?.[PAGE];
+      const top = current?.[PAGE];
       const stack = stackOf(current);
-      const under =
-        typeof adopted === 'string' && isStacked(stacked, adopted)
-          ? stack.findLast((token) => token.startsWith(`${owner}:`))
-          : undefined;
-      const left =
-        typeof adopted === 'string' && !held.has(adopted)
-          ? stack.findLast(
-              (token) => token.startsWith(`${owner}:`) && !held.has(token),
-            )
-          : undefined;
-      if (
-        typeof adopted === 'string' &&
-        adopted.startsWith(`${owner}:`) &&
-        (!held.has(adopted) || tokenRef.current === adopted)
-      ) {
-        hold(adopted);
-      } else if (under !== undefined && typeof adopted === 'string') {
-        aboveRef.current = adopted;
-        hold(under);
-      } else if (left !== undefined && typeof adopted === 'string') {
-        for (const token of stack.slice(stack.lastIndexOf(left) + 1)) {
+      const leftover = leftoverOf(current, owner, stacked, tokenRef.current);
+      if (leftover !== undefined) {
+        for (const token of stack.slice(stack.lastIndexOf(leftover) + 1)) {
           passing.delete(token);
         }
-        aboveRef.current = adopted;
-        hold(left);
+        aboveRef.current =
+          typeof top === 'string' && top !== leftover ? top : null;
+        hold(leftover);
       } else {
         const token = `${owner}:${randomId()}`;
         const under = { ...current, [UNDER]: token };
-        const page = { ...current, [PAGE]: token, [STACK]: [...stack, token] };
+        const page = stateAbove(current, token);
         history.replaceState(under, '');
         history.pushState(page, '');
         forget(token);
@@ -803,39 +834,41 @@ export function usePhoneBackEntry(
           (typeof marked === 'string' && isStacked(stackedRef.current, marked)
             ? marked
             : null);
-        const takenAbove = takenAboveRef.current || poppedOpenPage;
         aboveRef.current = null;
-        takenAboveRef.current = false;
+        aheadRef.current = false;
         // A stacked page popped, and this page's own entry is current again.
         // When no open page held the entry popped, the back was meant for
         // this page: pop its own entry too.
-        if (!takenAbove && above !== null && !held.has(above)) {
+        if (!poppedOpenPage && above !== null && !held.has(above)) {
           pushedRef.current = false;
           poppingRef.current = true;
           goBack(1);
         }
         return;
       }
-      if (
-        tokenRef.current !== null &&
-        stackOf(entryState()).includes(tokenRef.current)
-      ) {
+      const stack = stackOf(entryState());
+      if (tokenRef.current !== null && stack.includes(tokenRef.current)) {
         const page = entryState()?.[PAGE];
         const above = aboveRef.current;
         if (above === null || typeof page !== 'string') {
           return;
         }
-        if (held.has(page)) {
-          takenAboveRef.current = false;
-          if (!stackOf(entryState()).includes(above)) {
-            aboveRef.current = page;
+        const onTop = stack.findLast((token) => held.has(token));
+        if (onTop !== undefined && onTop !== tokenRef.current) {
+          if (!stack.includes(above)) {
+            aboveRef.current = onTop;
           }
           return;
         }
+        const returned = page === above && aheadRef.current;
+        aheadRef.current =
+          !poppedOpenPage && page !== above && stack.includes(above);
         if (poppedOpenPage) {
-          takenAboveRef.current = true;
+          aboveRef.current = page;
         }
-        goBack(1);
+        if (!poppedOpenPage && !returned && !aheadRef.current) {
+          goBack(1);
+        }
         return;
       }
       letGo();

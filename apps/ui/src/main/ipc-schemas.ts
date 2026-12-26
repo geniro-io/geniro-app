@@ -442,13 +442,17 @@ export const lessonsSchema = z.strictObject({
 /**
  * TWIN PARSER: `SuggestedRepliesConfigSchema` in
  * `apps/daemon/src/v1/suggested-replies/suggested-replies.types.ts`, which
- * `suggested-replies-config-push.ts` pushes this to; there `enabled` is settled.
+ * `suggested-replies-config-push.ts` pushes this to; there `enabled` is settled
+ * and `modelName` is left out.
  */
 export const suggestedRepliesSchema = z.strictObject({
   enabled: z.boolean().nullable(),
   writer: z.enum(['chosen', 'thread', 'light']).nullable(),
   chosen: lessonChoiceSchema
     .pick({ agent: true, model: true, configDir: true })
+    .extend({
+      modelName: z.string().min(1).max(200).nullable().default(null),
+    })
     .nullable(),
 });
 

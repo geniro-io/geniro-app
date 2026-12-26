@@ -8781,6 +8781,17 @@ export interface ReviewCommentsChange {
   runId: string;
 }
 
+/**
+ * The `suggested_reply_closed` broadcast: this reply was taken or hidden on one
+ * device, so every other takes it down.
+ *
+ * TWIN PARSER: `parseSuggestedReplyClosed` in
+ * `apps/ui/src/renderer/daemon-client.ts` reads it.
+ */
+export interface SuggestedReplyClosed {
+  id: string;
+}
+
 /** One message's ends and reply credit, as the command center reads its contacts. */
 export interface ThreadContact {
   id: string;

@@ -98,7 +98,7 @@ describe('suggested replies (in-memory sqlite)', () => {
   let spends: SideSpend[];
   let asked: ({ agent: AgentKind } & AgentPlainAskInput)[];
   let reply: () => Promise<AgentPlainAnswer>;
-  let models: { id: string; label: string }[] | null;
+  let models: { id: string; label: string; resolvedModel?: string }[] | null;
   let planUse: number | null;
   let awaiting: RunAwaiting | null;
   let team: { rootsWorking: number; held: boolean };
@@ -369,6 +369,20 @@ describe('suggested replies (in-memory sqlite)', () => {
     await expect(reason()).resolves.toBe('off');
   });
 
+  it.each(['used', 'dismissed'] as const)(
+    'tells every device that a reply was %s, and nothing of one only shown',
+    async (outcome) => {
+      const closed: string[] = [];
+      bus.allSuggestedRepliesClosed().subscribe(({ id }) => closed.push(id));
+      const { id } = await replies.suggest('run-1');
+      await replies.report('run-1', id!, 'shown');
+      expect(closed).toEqual([]);
+      await replies.report('run-1', id!, outcome);
+      await replies.report('run-1', id!, outcome);
+      expect(closed).toEqual([id]);
+    },
+  );
+
   it('takes back a dismissed or used reply on every device, and counts each outcome once', async () => {
     const { id } = await replies.suggest('run-1');
     const tell = (outcome: 'shown' | 'used' | 'sent_as_is') =>
@@ -456,6 +470,24 @@ describe('suggested replies (in-memory sqlite)', () => {
       needsUser: false,
     });
     expect(changes).toHaveBeenCalledTimes(2);
+  });
+
+  it('names the model that refuses as the list does when a thread ran on its full id', () => {
+    models = [
+      { id: 'default', label: 'Default', resolvedModel: 'claude-opus-5-6' },
+      { id: 'opus', label: 'Opus 5.6', resolvedModel: 'claude-opus-5-6' },
+    ];
+    config.set({ enabled: true, writer: 'thread', chosen: null });
+    for (let miss = 1; miss <= 3; miss += 1) {
+      writers.noteAnswer(
+        { agent: AgentKind.Claude, model: 'claude-opus-5-6', configDir: null },
+        'refused',
+      );
+    }
+    expect(writers.status()).toMatchObject({
+      state: 'not_answering',
+      modelName: 'Opus 5.6',
+    });
   });
 
   it.each(['limited', 'unreachable'] as const)(

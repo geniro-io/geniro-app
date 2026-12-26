@@ -4,18 +4,33 @@ import {
 } from '../shared/contracts';
 import { DaemonConfigPush } from './daemon-config-push';
 
-export type SuggestedRepliesConfig = Omit<
+export type SuggestedRepliesConfig = Pick<
   SuggestedRepliesSettings,
-  'enabled'
-> & { enabled: boolean };
+  'writer'
+> & {
+  enabled: boolean;
+  chosen: Omit<
+    NonNullable<SuggestedRepliesSettings['chosen']>,
+    'modelName'
+  > | null;
+};
 
-/** The settings with "as Geniro decides" decided. */
+/** The settings with "as Geniro decides" decided, and without the name the screen keeps for the model. */
 export function suggestedRepliesConfigOf(
   settings: SuggestedRepliesSettings,
 ): SuggestedRepliesConfig {
+  const { enabled, writer, chosen } = settings;
   return {
-    ...settings,
-    enabled: settings.enabled ?? SUGGESTED_REPLIES_ON_BY_DEFAULT,
+    enabled: enabled ?? SUGGESTED_REPLIES_ON_BY_DEFAULT,
+    writer,
+    chosen:
+      chosen === null
+        ? null
+        : {
+            agent: chosen.agent,
+            model: chosen.model,
+            configDir: chosen.configDir,
+          },
   };
 }
 

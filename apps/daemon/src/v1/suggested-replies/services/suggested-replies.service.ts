@@ -139,6 +139,9 @@ export class SuggestedRepliesService implements OnModuleInit {
       return { counted: false };
     }
     held.reported.add(outcome);
+    if (outcome === 'used' || outcome === 'dismissed') {
+      this.bus.publishSuggestedReplyClosed({ id });
+    }
     const unused = await this.unusedInARow();
     if (outcome === 'shown') {
       this.unused = (this.unused ?? unused) + 1;

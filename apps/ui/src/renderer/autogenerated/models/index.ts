@@ -901,6 +901,12 @@ export interface AgentIdentityCapability {
      * @memberof AgentIdentityCapability
      */
     lightModel: string | null;
+    /**
+     * Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks
+     * @type {boolean}
+     * @memberof AgentIdentityCapability
+     */
+    answersOneOff: boolean;
 }
 
 

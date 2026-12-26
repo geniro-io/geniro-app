@@ -1763,6 +1763,27 @@ export function parseReviewCommentsChanged(
   return typeof runId === 'string' ? { runId } : null;
 }
 
+/** A suggested reply was taken or hidden on one device: every other takes it down. */
+export interface SuggestedReplyClosedEvent {
+  id: string;
+}
+
+/**
+ * Read a `suggested_reply_closed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `SuggestedReplyClosed`
+ * (`apps/daemon/src/v1/agents/chat.types.ts`). Change one and change the other.
+ */
+export function parseSuggestedReplyClosed(
+  data: unknown,
+): SuggestedReplyClosedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { id } = data as Record<string, unknown>;
+  return typeof id === 'string' ? { id } : null;
+}
+
 /** A thread's waiting messages changed: its chip re-reads them. */
 export interface ThreadMessagesChangedEvent {
   runId: string;
@@ -1910,6 +1931,7 @@ export class DaemonClient {
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
+  private readonly suggestedRepliesChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
@@ -1947,6 +1969,9 @@ export class DaemonClient {
   >();
   private readonly reviewCommentsChangedListeners = new Set<
     (event: ReviewCommentsChangedEvent) => void
+  >();
+  private readonly suggestedReplyClosedListeners = new Set<
+    (event: SuggestedReplyClosedEvent) => void
   >();
   private readonly commandCenterChangedListeners = new Set<
     (event: CommandCenterChangedEvent) => void
@@ -2167,6 +2192,13 @@ export class DaemonClient {
           listener();
         }
       }
+      if (event === 'suggested_replies_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s
+        // `suggested_replies_changed` emit: no payload.
+        for (const listener of this.suggestedRepliesChangedListeners) {
+          listener();
+        }
+      }
       if (event === 'pull_request_standings_changed') {
         // TWIN PARSER of `notifications.gateway.ts`'s emit: no payload — the
         // listener re-reads what it draws from them.
@@ -2296,6 +2328,14 @@ export class DaemonClient {
         if (change) {
           for (const listener of this.reviewCommentsChangedListeners) {
             listener(change);
+          }
+        }
+      }
+      if (event === 'suggested_reply_closed') {
+        const closed = parseSuggestedReplyClosed(data);
+        if (closed) {
+          for (const listener of this.suggestedReplyClosedListeners) {
+            listener(closed);
           }
         }
       }
@@ -2452,6 +2492,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every change of whether replies can be suggested, read over HTTP. */
+  onSuggestedRepliesChanged(listener: () => void): () => void {
+    this.suggestedRepliesChangedListeners.add(listener);
+    return () => {
+      this.suggestedRepliesChangedListeners.delete(listener);
     };
   }
 
@@ -2635,6 +2683,15 @@ export class DaemonClient {
     this.reviewCommentsChangedListeners.add(listener);
     return () => {
       this.reviewCommentsChangedListeners.delete(listener);
+    };
+  }
+
+  onSuggestedReplyClosed(
+    listener: (event: SuggestedReplyClosedEvent) => void,
+  ): () => void {
+    this.suggestedReplyClosedListeners.add(listener);
+    return () => {
+      this.suggestedReplyClosedListeners.delete(listener);
     };
   }
 

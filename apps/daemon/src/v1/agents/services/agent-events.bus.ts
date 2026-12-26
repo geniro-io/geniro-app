@@ -11,6 +11,7 @@ import type {
   RunStatusEvent,
   RunWire,
   SideSpend,
+  SuggestedReplyClosed,
   ThreadMessagesChange,
   ThreadMessageSent,
   UsageSignal,
@@ -54,6 +55,7 @@ export class AgentEventBus {
   private readonly reviewCommentChanges = new Subject<ReviewCommentsChange>();
   private readonly threadMessagesSent = new Subject<ThreadMessageSent>();
   private readonly replyCreditsSpent = new Subject<ReplyCreditSpent>();
+  private readonly suggestedRepliesClosed = new Subject<SuggestedReplyClosed>();
   private readonly sideSpends = new Subject<SideSpend>();
   private readonly changed = new Subject<RunWire[]>();
   private readonly groupsChanged = new Subject<void>();
@@ -269,6 +271,15 @@ export class AgentEventBus {
 
   allReplyCreditsSpent(): Observable<ReplyCreditSpent> {
     return this.replyCreditsSpent.asObservable();
+  }
+
+  /** A suggested reply was taken or hidden on one device. Names the reply, never its text. */
+  publishSuggestedReplyClosed(closed: SuggestedReplyClosed): void {
+    this.suggestedRepliesClosed.next(closed);
+  }
+
+  allSuggestedRepliesClosed(): Observable<SuggestedReplyClosed> {
+    return this.suggestedRepliesClosed.asObservable();
   }
 
   publishSideSpend(spend: SideSpend): void {

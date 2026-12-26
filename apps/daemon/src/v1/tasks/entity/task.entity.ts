@@ -157,6 +157,10 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
 
+  /** A saved agent (`agents/<id>.agent.yaml`) instead of a team or a bare CLI. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
+
   /** Whether this card gets a worktree of its own; null inherits `Project.createWorktree`. */
   @Property({ type: 'boolean', nullable: true })
   createWorktree: boolean | null = null;

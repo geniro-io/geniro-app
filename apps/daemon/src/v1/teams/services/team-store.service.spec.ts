@@ -817,20 +817,17 @@ describe('TeamStoreService', () => {
     }
   });
 
-  it('imports an external file verbatim under a unique slug', async () => {
+  it('makes agents of an imported team’s members and keeps the file it came from as it was', async () => {
     const external = join(dir, '..', `external-${Date.now()}.team.yaml`);
-    await writeFile(
-      external,
-      `# imported with comments\n${SOLO_YAML('ext')}`,
-      'utf8',
-    );
+    const source = `# imported with comments\n${SOLO_YAML('ext')}`;
+    await writeFile(external, source, 'utf8');
     try {
       const imported = await store.importFrom(external);
       expect(imported.team.name).toBe('ext');
-      const path = join(dir, `${imported.slug}.team.yaml`);
-      expect(await readFile(path, 'utf8')).toContain(
-        '# imported with comments',
+      expect(Object.values(imported.uses)).toEqual(
+        (await store.agents.list()).agents.map((agent) => agent.id),
       );
+      expect(await readFile(external, 'utf8')).toBe(source);
     } finally {
       await rm(external, { force: true });
     }

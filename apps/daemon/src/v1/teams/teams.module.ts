@@ -1,6 +1,8 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
+import { AgentLibraryModule } from '../agent-library/agent-library.module';
+import { AgentLibraryStore } from '../agent-library/services/agent-library-store.service';
 import { AgentsModule } from '../agents/agents.module';
 import { RunDao } from '../agents/dao/run.dao';
 import { AccountSignIns } from '../agents/services/account-sign-ins.service';
@@ -78,7 +80,13 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
  * `AgentAdapterRegistry` that {@link AgentsModule} exports.
  */
 @Module({
-  imports: [AgentsModule, MemoryModule, KnowledgeModule, ProjectsModule],
+  imports: [
+    AgentLibraryModule,
+    AgentsModule,
+    MemoryModule,
+    KnowledgeModule,
+    ProjectsModule,
+  ],
   controllers: [
     TeamsController,
     CapabilitiesController,
@@ -102,9 +110,12 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamLibraryEventBus,
     {
       provide: TeamStoreService,
-      useFactory: (avatars: AvatarStoreService, events: TeamLibraryEventBus) =>
-        new TeamStoreService({}, avatars, events),
-      inject: [AvatarStoreService, TeamLibraryEventBus],
+      useFactory: (
+        avatars: AvatarStoreService,
+        events: TeamLibraryEventBus,
+        agents: AgentLibraryStore,
+      ) => new TeamStoreService({}, avatars, events, agents),
+      inject: [AvatarStoreService, TeamLibraryEventBus, AgentLibraryStore],
     },
     {
       provide: TeamLibraryWatcher,

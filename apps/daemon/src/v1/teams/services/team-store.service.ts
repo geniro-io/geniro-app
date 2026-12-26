@@ -1,4 +1,11 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
@@ -11,15 +18,41 @@ import {
 import { parseDocument } from 'yaml';
 
 import { environment } from '../../../environments';
-import { atomicCreate, atomicWrite } from '../../../utils/atomic-file';
+import { atomicWrite } from '../../../utils/atomic-file';
+import type { FileWrite } from '../../../utils/write-files-together';
+import {
+  type AgentDefinition,
+  isBasedAgent,
+  type SavedAgent,
+} from '../../agent-library/agent-library.types';
+import {
+  type AgentFiles,
+  AgentLibraryStore,
+} from '../../agent-library/services/agent-library-store.service';
+import { libraryLock } from '../../agent-library/utils/library-lock';
+import {
+  basedOnIt,
+  baseRefusal,
+  type LibraryEntry,
+  type LibraryLookup,
+  type LibraryRefusal,
+  lookUp,
+  namesOf,
+  placeRefusal,
+} from '../../agent-library/utils/library-scope';
+import { agentPartOf } from '../../agent-library/utils/saved-agent-resolve';
+import { serializeAgentYaml } from '../../agent-library/utils/saved-agent-yaml';
 import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
 import type { AgentKind } from '../../runs/runs.types';
 import {
+  type BasedTeamDefinition,
+  type OwnTeamDefinition,
   SLUG_RE,
   type Team,
   TEAM_AGENT_KINDS,
   TEAM_PORTRAIT_SIZE,
   TEAM_SLUG_MAX_LENGTH,
+  type TeamChanges,
   type TeamLocation,
   type TeamSummary,
   type TeamWire,
@@ -27,19 +60,30 @@ import {
   type UnreadableTeam,
 } from '../teams.types';
 import { moveTeamToBackups } from '../utils/team-backup';
+import {
+  parseTeamDefinition,
+  serializeBasedTeam,
+  serializeOwnTeam,
+  type TeamDocument,
+} from '../utils/team-definition';
 import { teamFileHash } from '../utils/team-hash';
 import {
   TEAM_SCHEMA_FILE_NAME,
   teamJsonSchema,
 } from '../utils/team-json-schema';
 import { TEAM_SUFFIX, TEAMS_DIR_NAME } from '../utils/team-library-paths';
-import { isReservedTeamSlug, slugifyTeamName } from '../utils/team-slug';
-import { assertValidTeam } from '../utils/team-validate';
+import { settingsAsleep, withForAgent } from '../utils/team-overlay';
 import {
-  parseTeamYaml,
-  parseTeamYamlDocument,
-  serializeTeamYaml,
-} from '../utils/team-yaml';
+  type AgentReader,
+  resolveBasedTeam,
+  type ResolvedTeam,
+  resolveOwnTeam,
+} from '../utils/team-resolve';
+import { triggerMemberId } from '../utils/team-roster';
+import { isReservedTeamSlug, slugifyTeamName } from '../utils/team-slug';
+import { differenceOf, refOf, sameJson, splitTeam } from '../utils/team-split';
+import { assertValidTeam } from '../utils/team-validate';
+import { parseTeamYamlDocument, serializeTeamYaml } from '../utils/team-yaml';
 import { avatarIdsIn, AvatarStoreService } from './avatar-store.service';
 import type { TeamLibraryEventBus } from './team-library-events.bus';
 
@@ -81,34 +125,56 @@ export interface TeamStoreOptions {
   teamsDir?: string;
 }
 
+/** Both libraries as read at one moment. */
+export interface TeamFiles {
+  teams: Map<string, { document: TeamDocument; source: string }>;
+  unreadable: Map<string, string>;
+  agents: AgentFiles;
+}
+
+/** A team as it runs, with the file text a backup or a diff keeps of it: every member whole. */
+export interface WholeTeam {
+  team: Team;
+  source: string;
+  hash: string;
+}
+
+export interface NewTeamPlace {
+  projectId?: string | null;
+}
+
 /**
- * The central team library: `*.team.yaml` files under the userData dir.
- * YAML is the source of truth (never SQLite); saves go through the
- * comment-preserving serializer and are validated (zod shape + the team
- * rules) before touching disk. Writes are atomic
- * (tmp + rename) so a crash never leaves a half-written team.
+ * The central team library: `*.team.yaml` files under the userData dir, the
+ * source of truth (never SQLite). A file names saved agents and what differs
+ * about them; a team based on another keeps only its differences. Every read
+ * answers the whole `Team` put together from them, and a save takes one apart
+ * again, checking that it reads back exactly as sent before anything is
+ * written. Team and agent files of one change land together or not at all.
  */
 @Injectable()
 export class TeamStoreService {
   private readonly logger = new Logger(TeamStoreService.name);
   private readonly dir: string;
+  readonly agents: AgentLibraryStore;
 
   /** Each library file as last seen here, by slug: what tells an outside edit from our own write. */
   private seen = new Map<string, string>();
-
-  /** The save in flight per slug — see {@link save}. */
-  private readonly saving = new Map<
-    string,
-    Promise<{ wire: TeamWire; dropped: Set<string> }>
-  >();
 
   constructor(
     options: TeamStoreOptions = {},
     private readonly avatars?: AvatarStoreService,
     private readonly events?: TeamLibraryEventBus,
+    agents?: AgentLibraryStore,
   ) {
     this.dir =
       options.teamsDir ?? join(environment.userDataDir, TEAMS_DIR_NAME);
+    this.agents =
+      agents ??
+      new AgentLibraryStore(
+        options.teamsDir === undefined
+          ? {}
+          : { agentsDir: `${options.teamsDir}-agents` },
+      );
   }
 
   private async fileSignature(slug: string): Promise<string | null> {
@@ -241,53 +307,208 @@ export class TeamStoreService {
     unreadable: UnreadableTeam[];
   }> {
     await mkdir(this.dir, { recursive: true });
+    const files = await this.files();
     const teams: TeamSummary[] = [];
     const unreadable: UnreadableTeam[] = [];
-    // Read + stat every file concurrently — a large library listed
-    // sequentially pays one disk round-trip pair per team.
+    for (const slug of await this.slugs()) {
+      const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
+      let updatedAt: string;
+      try {
+        updatedAt = (await stat(path)).mtime.toISOString();
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw error;
+        }
+        continue;
+      }
+      const nameUsable =
+        SLUG_RE.test(slug) && slug.length <= TEAM_SLUG_MAX_LENGTH;
+      try {
+        if (!nameUsable) {
+          throw new Error(
+            `Rename “${slug}${TEAM_SUFFIX}” to use this team: its file name may hold only letters, digits, - and _, ${TEAM_SLUG_MAX_LENGTH} at most.`,
+          );
+        }
+        const { team, projectId, basedOn, insteadOf } = this.wireOf(
+          files,
+          slug,
+        );
+        teams.push({
+          slug,
+          name: team.name,
+          description: team.description ?? null,
+          memberCount: team.members.length,
+          stageCount: team.stages?.length ?? 0,
+          agentCounts: agentCountsOf(team),
+          portrait: portraitOf(team),
+          updatedAt,
+          projectId,
+          basedOn,
+          insteadOf,
+        });
+      } catch (error) {
+        const source = await readFile(path, 'utf8').catch(() => null);
+        if (source === null) {
+          continue;
+        }
+        unreadable.push({
+          slug,
+          name: statedNameOf(source) ?? slug,
+          path,
+          nameUsable,
+          reason: messageOf(error),
+          updatedAt,
+        });
+      }
+    }
+    return { teams, unreadable };
+  }
+
+  /** Every team and agent file, read together. */
+  async files(): Promise<TeamFiles> {
+    const agents = await this.agents.files();
+    const teams: TeamFiles['teams'] = new Map();
+    const unreadable = new Map<string, string>();
     await Promise.all(
-      (await this.slugs()).map(async (slug): Promise<void> => {
-        const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
-        let source: string | null = null;
-        let updatedAt = new Date(0).toISOString();
-        const nameUsable =
-          SLUG_RE.test(slug) && slug.length <= TEAM_SLUG_MAX_LENGTH;
+      (await this.slugs()).map(async (slug) => {
+        const source = await readFile(
+          join(this.dir, `${slug}${TEAM_SUFFIX}`),
+          'utf8',
+        ).catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            unreadable.set(slug, messageOf(error));
+          }
+          return null;
+        });
+        if (source === null) {
+          return;
+        }
         try {
-          updatedAt = (await stat(path)).mtime.toISOString();
-          source = await readFile(path, 'utf8');
-          if (!nameUsable) {
-            throw new Error(
-              `Rename “${slug}${TEAM_SUFFIX}” to use this team: its file name may hold only letters, digits, - and _, ${TEAM_SLUG_MAX_LENGTH} at most.`,
-            );
-          }
-          const team = parseTeamYaml(source);
-          teams.push({
-            slug,
-            name: team.name,
-            description: team.description ?? null,
-            memberCount: team.members.length,
-            stageCount: team.stages?.length ?? 0,
-            agentCounts: agentCountsOf(team),
-            portrait: portraitOf(team),
-            updatedAt,
-          });
-        } catch (err) {
-          // Deleted between the listing and the read: gone, not broken.
-          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-            return;
-          }
-          unreadable.push({
-            slug,
-            name: (source === null ? null : statedNameOf(source)) ?? slug,
-            path,
-            nameUsable,
-            reason: err instanceof Error ? err.message : String(err),
-            updatedAt,
-          });
+          teams.set(slug, { document: parseTeamDefinition(source), source });
+        } catch (error) {
+          unreadable.set(slug, messageOf(error));
         }
       }),
     );
-    return { teams, unreadable };
+    return { teams, unreadable, agents };
+  }
+
+  entriesOf(files: TeamFiles): LibraryEntry[] {
+    return [...files.teams]
+      .map(([slug, { document }]) => entryOfTeam(slug, document))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  private agentReader(files: TeamFiles): AgentReader {
+    return (id) => this.agents.wireOf(files.agents, id).agent;
+  }
+
+  private ownTeamOf(
+    files: TeamFiles,
+    slug: string,
+  ): ResolvedTeam & { sources: string[] } {
+    const held = files.teams.get(slug);
+    if (held === undefined || held.document.kind === 'based') {
+      throw new BadRequestException(
+        'TEAM_BASE_UNREADABLE',
+        held === undefined && files.unreadable.has(slug)
+          ? `the file of its base team '${slug}' cannot be read: ${files.unreadable.get(slug)}`
+          : `its base team '${slug}' ${held === undefined ? 'is gone' : 'is itself based on another'}`,
+      );
+    }
+    if (held.document.kind === 'inline') {
+      return { team: held.document.team, uses: {}, sources: [held.source] };
+    }
+    const { definition } = held.document;
+    return {
+      ...resolveOwnTeam(definition, this.agentReader(files)),
+      sources: [
+        held.source,
+        ...definition.members.map((ref) => this.agentHash(files, ref.uses)),
+      ],
+    };
+  }
+
+  private agentHash(files: TeamFiles, id: string): string {
+    return this.agents.wireOf(files.agents, id).hash;
+  }
+
+  /**
+   * One team put together from its files. Refuses `TEAM_NOT_FOUND`,
+   * `TEAM_YAML_INVALID`, `TEAM_BASE_UNREADABLE`, `TEAM_LEAD_MISSING`, an
+   * agent it names that cannot be read, and `TEAM_CHANGES_UNREAD`.
+   */
+  wireOf(files: TeamFiles, slug: string): TeamWire {
+    const held = files.teams.get(slug);
+    if (held === undefined) {
+      const reason = files.unreadable.get(slug);
+      if (reason !== undefined) {
+        throw new BadRequestException('TEAM_YAML_INVALID', reason);
+      }
+      throw this.notFound(slug);
+    }
+    const { document } = held;
+    const { projectId, basedOn, insteadOf } = entryOfTeam(slug, document);
+    const place = { projectId, basedOn, insteadOf };
+    if (document.kind !== 'based') {
+      const own = this.ownTeamOf(files, slug);
+      return {
+        slug,
+        team: own.team,
+        hash: hashOf(own.sources),
+        ...place,
+        uses: own.uses,
+        memberChanges:
+          document.kind === 'own'
+            ? Object.fromEntries(
+                document.definition.members.flatMap((ref) =>
+                  ref.changes === undefined ? [] : [[ref.id, ref.changes]],
+                ),
+              )
+            : {},
+        changes: null,
+        orphans: [],
+        asleep: asleepIn(files, document, this.agentReader(files)),
+      };
+    }
+    const { definition } = document;
+    if (definition.unread !== undefined) {
+      throw new BadRequestException(
+        'TEAM_CHANGES_UNREAD',
+        `what ${definition.name} changes could not be read when it was made: ${definition.unread}`,
+      );
+    }
+    const base = this.ownTeamOf(files, definition.basedOn);
+    const resolved = resolveBasedTeam(
+      { slug, name: definition.name, projectId },
+      base,
+      definition.changes,
+      this.agentReader(files),
+    );
+    return {
+      slug,
+      team: resolved.team,
+      hash: hashOf([
+        held.source,
+        ...base.sources,
+        ...(definition.changes.add ?? []).map((ref) =>
+          this.agentHash(files, ref.uses),
+        ),
+      ]),
+      ...place,
+      uses: resolved.uses,
+      memberChanges: {},
+      changes: definition.changes,
+      orphans: resolved.orphans,
+      asleep: Object.entries(definition.changes.members ?? {}).flatMap(
+        ([id, change]) => {
+          const under = base.team.members.find((member) => member.id === id);
+          return under !== undefined && settingsAsleep(change, under.agent)
+            ? [id]
+            : [];
+        },
+      ),
+    };
   }
 
   /**
@@ -300,126 +521,599 @@ export class TeamStoreService {
   }
 
   async get(slug: string): Promise<TeamWire> {
-    const path = this.fileFor(slug);
-    // One read serves both the 404 mapping and the parse — a second read
-    // could race a concurrent delete into a raw ENOENT instead of the 404.
-    const source = await this.readSource(path, slug);
-    return {
+    this.fileFor(slug);
+    return this.wireOf(await this.files(), slug);
+  }
+
+  /** The team with the text a diff, a backup or a review reads it as, or null when its file is gone. */
+  async whole(slug: string): Promise<WholeTeam | null> {
+    if (!(await this.exists(this.fileFor(slug)))) {
+      return null;
+    }
+    const { team, hash } = await this.get(slug);
+    return { team, hash, source: serializeTeamYaml(team) };
+  }
+
+  /** What the name `slug` means in `projectId`; `preferred` is the project's own team. */
+  async lookUp(
+    slug: string,
+    projectId: string | null,
+    preferred: string | null,
+  ): Promise<LibraryLookup> {
+    return lookUp(
+      this.entriesOf(await this.files()),
       slug,
-      team: parseTeamYaml(source),
-      hash: teamFileHash(source),
-    };
+      projectId,
+      preferred,
+    );
+  }
+
+  /** The teams based on `slug`. */
+  async basedOn(slug: string): Promise<LibraryEntry[]> {
+    return basedOnIt(this.entriesOf(await this.files()), slug);
   }
 
   /**
-   * Create a new team; slug derived from the name when not supplied.
-   * The file lands via an exclusive atomic commit ({@link atomicCreate}), so
-   * concurrent creates can never share or clobber one file and a crash never
-   * leaves a half-written library entry: an explicit-slug collision surfaces
-   * as TEAM_EXISTS, a derived-slug collision retries the next suffix.
+   * Create a new team; slug derived from the name when not supplied. Members
+   * become saved agents of the team's own project, or the same agent the
+   * library already holds. An explicit slug that is taken is refused
+   * TEAM_EXISTS, a derived one takes the next suffix.
    */
-  async create(team: Team, slug?: string): Promise<TeamWire> {
+  async create(
+    team: Team,
+    slug?: string,
+    place: NewTeamPlace = {},
+  ): Promise<TeamWire> {
     assertValidTeam(team);
     checkRepeatedBlocks(team.instructionBlocks);
-    await mkdir(this.dir, { recursive: true });
-    const content = serializeTeamYaml(team);
-    if (slug) {
-      // Refused rather than suffixed: the caller NAMED this slug, so quietly
-      // landing the file under another one would hand back an address it did
-      // not ask for.
-      if (isReservedTeamSlug(slug)) {
-        throw new BadRequestException(
-          'TEAM_SLUG_RESERVED',
-          `'${slug}' is a route of the teams API and cannot be a team slug`,
+    if (slug !== undefined && isReservedTeamSlug(slug)) {
+      throw new BadRequestException(
+        'TEAM_SLUG_RESERVED',
+        `'${slug}' is a route of the teams API and cannot be a team slug`,
+      );
+    }
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const landed = slug ?? (await this.freeDerivedSlug(team.name));
+      if (await this.exists(this.fileFor(landed))) {
+        throw new ConflictException(
+          'TEAM_EXISTS',
+          `Team '${landed}' already exists`,
         );
       }
-      try {
-        await atomicCreate(this.fileFor(slug), content);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-          throw new ConflictException(
-            'TEAM_EXISTS',
-            `Team '${slug}' already exists`,
-          );
-        }
-        throw err;
-      }
-      await this.announce(slug);
-      return { slug, team, hash: teamFileHash(content) };
-    }
-    const landed = await this.createDerivedSlug(
-      slugifyTeamName(team.name),
-      content,
-    );
-    await this.announce(landed);
-    return { slug: landed, team, hash: teamFileHash(content) };
+      const projectId = place.projectId ?? null;
+      const writes = this.writesOf(files, landed, team, {
+        before: null,
+        source: null,
+        projectId,
+      });
+      return this.land(landed, writes);
+    });
+  }
+
+  /** Put a team together with the agents the library already holds, as the page's New team does. */
+  async createOf(
+    definition: OwnTeamDefinition,
+    slug?: string,
+  ): Promise<TeamWire> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const landed = slug ?? (await this.freeDerivedSlug(definition.name));
+      this.checkDefinition(files, definition);
+      return this.land(landed, [
+        { path: this.fileFor(landed), content: serializeOwnTeam(definition) },
+      ]);
+    });
+  }
+
+  /** A team based on another, with nothing of its own yet unless `changes` says. */
+  async createBased(
+    input: Pick<BasedTeamDefinition, 'name' | 'basedOn'> & {
+      projectId: string | null;
+      changes?: TeamChanges;
+    },
+    slug?: string,
+  ): Promise<TeamWire> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      this.refuse(
+        baseRefusal(this.entriesOf(files), {
+          id: null,
+          basedOn: input.basedOn,
+          projectId: input.projectId,
+        }),
+      );
+      const landed = slug ?? (await this.freeDerivedSlug(input.name));
+      const definition: BasedTeamDefinition = {
+        name: input.name,
+        ...(input.projectId === null ? {} : { project: input.projectId }),
+        basedOn: input.basedOn,
+        changes: input.changes ?? {},
+      };
+      return this.landBased(files, landed, definition, null);
+    });
   }
 
   /**
-   * Save (upsert) a team, preserving hand-written YAML comments.
+   * Save a whole team, preserving the comments of its file. Who a member is
+   * goes to its agent; each setting goes back where its value came from.
    *
-   * With `baseHash`, a file that has changed since that version is refused
-   * (`TEAM_CHANGED`) rather than overwritten: the builder's autosave and
-   * an analysis's applied change both write this file, and a save from a
-   * stale copy would silently undo the other's.
+   * With `baseHash`, a team any of whose files changed since that version is
+   * refused (`TEAM_CHANGED`). A team based on another is refused
+   * `TEAM_IS_BASED`: it is saved by its differences ({@link saveChanges}).
    */
   async save(slug: string, team: Team, baseHash?: string): Promise<TeamWire> {
-    // One save per slug at a time: the hash check and the write must not
-    // interleave with another save's, or both could pass against the same
-    // version and the later rename would silently win.
-    const previous = this.saving.get(slug) ?? Promise.resolve();
-    const next = previous
-      .catch(() => undefined)
-      .then(() => this.saveNow(slug, team, baseHash));
-    this.saving.set(slug, next);
+    assertValidTeam(team);
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const held = files.teams.get(slug);
+      this.assertBase(files, slug, baseHash);
+      if (held?.document.kind === 'based') {
+        throw new BadRequestException(
+          'TEAM_IS_BASED',
+          `${held.document.definition.name} is based on '${held.document.definition.basedOn}': change that team, or what this one keeps of its own`,
+        );
+      }
+      checkRepeatedBlocks(team.instructionBlocks, () =>
+        held === undefined
+          ? []
+          : this.ownTeamOf(files, slug).team.instructionBlocks,
+      );
+      const document = held?.document;
+      return this.land(
+        slug,
+        this.writesOf(files, slug, team, {
+          before: document?.kind === 'own' ? document.definition : null,
+          source: document?.kind === 'own' ? (held?.source ?? null) : null,
+          projectId:
+            document === undefined
+              ? null
+              : entryOfTeam(slug, document).projectId,
+        }),
+      );
+    });
+  }
+
+  /** Save which agents a team has, how each differs here and the rest of its own file. */
+  async saveDefinition(
+    slug: string,
+    definition: OwnTeamDefinition,
+    baseHash?: string,
+  ): Promise<TeamWire> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      this.assertBase(files, slug, baseHash);
+      const held = files.teams.get(slug);
+      if (held === undefined) {
+        throw this.notFound(slug);
+      }
+      if (held.document.kind !== 'own') {
+        throw new BadRequestException(
+          'TEAM_IS_BASED',
+          'Only a team of its own is saved this way',
+        );
+      }
+      const before = held.document.definition;
+      const refs = new Map(before.members.map((ref) => [ref.id, ref]));
+      const next: OwnTeamDefinition = {
+        ...definition,
+        ...(before.project === undefined ? {} : { project: before.project }),
+        ...(before.insteadOf === undefined
+          ? {}
+          : { insteadOf: before.insteadOf }),
+        members: definition.members.map((ref) =>
+          ref.changes === undefined
+            ? ref
+            : {
+                ...ref,
+                changes: withForAgent(
+                  ref.changes,
+                  refs.get(ref.id)?.changes,
+                  this.agentReader(files)(ref.uses).agent,
+                ),
+              },
+        ),
+      };
+      this.checkDefinition(files, next);
+      return this.land(slug, [
+        {
+          path: this.fileFor(slug),
+          content: serializeOwnTeam(next, held.source),
+        },
+      ]);
+    });
+  }
+
+  /** Save everything a based team keeps of its own. */
+  async saveChanges(
+    slug: string,
+    changes: TeamChanges,
+    baseHash?: string,
+  ): Promise<TeamWire> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      this.assertBase(files, slug, baseHash);
+      const held = this.basedOf(files, slug);
+      return this.landBased(
+        files,
+        slug,
+        { ...held.definition, changes },
+        held.source,
+      );
+    });
+  }
+
+  /** What `slug` would run with `changes` in place of its own; throws as a save would. */
+  previewChanges(files: TeamFiles, slug: string, changes: TeamChanges): Team {
+    const held = this.basedOf(files, slug);
+    return this.checkBased(files, slug, { ...held.definition, changes });
+  }
+
+  /** Rename a team, or move it to one project or to every project. */
+  async place(
+    slug: string,
+    next: { name?: string; projectId?: string | null },
+    baseHash?: string,
+  ): Promise<TeamWire> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      this.assertBase(files, slug, baseHash);
+      const held = files.teams.get(slug);
+      if (held === undefined) {
+        throw this.notFound(slug);
+      }
+      const entries = this.entriesOf(files);
+      const entry = entryOfTeam(slug, held.document);
+      const projectId =
+        next.projectId === undefined ? entry.projectId : next.projectId;
+      if (projectId !== entry.projectId) {
+        this.refuse(placeRefusal(entries, slug, projectId));
+        if (entry.basedOn !== null) {
+          this.refuse(
+            baseRefusal(entries, {
+              id: slug,
+              basedOn: entry.basedOn,
+              projectId,
+            }),
+          );
+        }
+      }
+      if (held.document.kind === 'inline') {
+        const team = {
+          ...held.document.team,
+          ...(next.name === undefined ? {} : { name: next.name }),
+        };
+        return this.land(
+          slug,
+          this.writesOf(files, slug, team, {
+            before: null,
+            source: null,
+            projectId,
+          }),
+        );
+      }
+      const { project: _, ...rest } = held.document.definition;
+      const moved = {
+        ...rest,
+        ...(next.name === undefined ? {} : { name: next.name }),
+        ...(projectId === null ? {} : { project: projectId }),
+      };
+      if ('basedOn' in moved) {
+        return this.landBased(files, slug, moved, held.source);
+      }
+      if (projectId === null) {
+        delete moved.insteadOf;
+      }
+      this.checkDefinition(files, moved);
+      return this.land(slug, [
+        {
+          path: this.fileFor(slug),
+          content: serializeOwnTeam(moved, held.source),
+        },
+      ]);
+    });
+  }
+
+  /**
+   * Give a based team everything it runs with now, so it follows its base no
+   * more. In its own project it goes on standing in the base's place.
+   */
+  async makeIndependent(slug: string): Promise<TeamWire> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const wire = this.wireOf(files, slug);
+      if (wire.basedOn === null) {
+        return wire;
+      }
+      const agentOf = this.agentReader(files);
+      const { members, triggers: _t, ...rest } = wire.team;
+      const definition: OwnTeamDefinition = {
+        ...rest,
+        ...(wire.projectId === null
+          ? {}
+          : { project: wire.projectId, insteadOf: wire.basedOn }),
+        lead: triggerMemberId(wire.team)!,
+        members: members.map((member) => {
+          const uses = wire.uses[member.id]!;
+          const change = differenceOf(
+            { id: member.id, ...agentOf(uses) },
+            member,
+          );
+          if (change === null) {
+            throw new BadRequestException(
+              'TEAM_NOT_SPLIT',
+              `${member.name} runs here without a setting its agent has, which only a team based on another can say. Set it on the agent, or here, first.`,
+            );
+          }
+          return refOf(member.id, uses, change);
+        }),
+      };
+      const landed = resolveOwnTeam(definition, agentOf).team;
+      if (!sameJson(landed, wire.team)) {
+        throw new InternalException(
+          'TEAM_NOT_SPLIT',
+          `${wire.team.name} would not run the same on its own`,
+        );
+      }
+      this.checkDefinition(files, definition);
+      return this.land(slug, [
+        { path: this.fileFor(slug), content: serializeOwnTeam(definition) },
+      ]);
+    });
+  }
+
+  private basedOf(
+    files: TeamFiles,
+    slug: string,
+  ): { definition: BasedTeamDefinition; source: string } {
+    const held = files.teams.get(slug);
+    if (held === undefined) {
+      throw this.notFound(slug);
+    }
+    if (held.document.kind !== 'based') {
+      throw new BadRequestException(
+        'TEAM_NOT_BASED',
+        `Team '${slug}' is not based on another`,
+      );
+    }
+    return { definition: held.document.definition, source: held.source };
+  }
+
+  private refuse(refusal: LibraryRefusal | null): void {
+    if (refusal !== null) {
+      throw new BadRequestException(
+        refusal.code,
+        `${refusal.message.charAt(0).toUpperCase()}${refusal.message.slice(1)}`,
+      );
+    }
+  }
+
+  private assertBase(
+    files: TeamFiles,
+    slug: string,
+    baseHash: string | undefined,
+  ): void {
+    this.fileFor(slug);
+    if (baseHash === undefined) {
+      return;
+    }
+    if (!files.teams.has(slug) && !files.unreadable.has(slug)) {
+      throw new ConflictException(
+        'TEAM_CHANGED',
+        `Team '${slug}' was deleted since this copy was read`,
+      );
+    }
+    let hash: string | null = null;
     try {
-      const { wire, dropped } = await next;
-      await this.announce(slug);
-      void this.avatars?.sweep(dropped);
-      return wire;
-    } finally {
-      if (this.saving.get(slug) === next) {
-        this.saving.delete(slug);
+      hash = this.wireOf(files, slug).hash;
+    } catch {
+      hash = null;
+    }
+    if (hash !== baseHash) {
+      throw new ConflictException(
+        'TEAM_CHANGED',
+        `Team '${slug}' changed since this copy was read — reload it before saving`,
+      );
+    }
+  }
+
+  /** The agents a team may take: shared ones, and its own project's. */
+  private checkUses(
+    files: TeamFiles,
+    projectId: string | null,
+    uses: readonly string[],
+  ): void {
+    const twice = uses.find((id, at) => uses.indexOf(id) !== at);
+    if (twice !== undefined) {
+      throw new BadRequestException(
+        'TEAM_AGENT_TWICE',
+        `${this.agents.wireOf(files.agents, twice).agent.name} is in the team twice`,
+      );
+    }
+    for (const id of uses) {
+      const agent = this.agents.wireOf(files.agents, id);
+      if (agent.projectId !== null && agent.projectId !== projectId) {
+        throw new BadRequestException(
+          'TEAM_AGENT_ELSEWHERE',
+          `${agent.agent.name} lives in one project, so only a team of that project can have it`,
+        );
       }
     }
   }
 
-  private async saveNow(
+  private checkDefinition(
+    files: TeamFiles,
+    definition: OwnTeamDefinition,
+  ): void {
+    this.checkUses(
+      files,
+      definition.project ?? null,
+      definition.members.map((ref) => ref.uses),
+    );
+    assertValidTeam(resolveOwnTeam(definition, this.agentReader(files)).team);
+  }
+
+  private checkBased(
+    files: TeamFiles,
+    slug: string,
+    definition: BasedTeamDefinition,
+  ): Team {
+    const base = this.ownTeamOf(files, definition.basedOn);
+    this.checkUses(files, definition.project ?? null, [
+      ...new Set((definition.changes.add ?? []).map((ref) => ref.uses)),
+    ]);
+    return resolveBasedTeam(
+      { slug, name: definition.name, projectId: definition.project ?? null },
+      base,
+      definition.changes,
+      this.agentReader(files),
+    ).team;
+  }
+
+  private landBased(
+    files: TeamFiles,
+    slug: string,
+    definition: BasedTeamDefinition,
+    source: string | null,
+  ): Promise<TeamWire> {
+    const held = files.teams.get(slug)?.document;
+    const before = held?.kind === 'based' ? held.definition.changes : {};
+    checkRepeatedBlocks(
+      definition.changes.instructionBlocks ?? [],
+      () => before.instructionBlocks ?? [],
+    );
+    const base = this.ownTeamOf(files, definition.basedOn);
+    const cliOf = new Map(
+      base.team.members.map((member) => [member.id, member.agent]),
+    );
+    for (const ref of definition.changes.add ?? []) {
+      if (!cliOf.has(ref.id)) {
+        cliOf.set(ref.id, this.agentReader(files)(ref.uses).agent);
+      }
+    }
+    const next: BasedTeamDefinition = {
+      ...definition,
+      changes: {
+        ...definition.changes,
+        members: Object.fromEntries(
+          Object.entries(definition.changes.members ?? {}).map(
+            ([id, change]) => {
+              const cli = cliOf.get(id);
+              return [
+                id,
+                cli === undefined
+                  ? change
+                  : withForAgent(change, before.members?.[id], cli),
+              ];
+            },
+          ),
+        ),
+      },
+    };
+    this.checkBased(files, slug, next);
+    return this.land(slug, [
+      { path: this.fileFor(slug), content: serializeBasedTeam(next, source) },
+    ]);
+  }
+
+  /** A whole team taken apart into its file and its agents', refused unless it reads back exactly as sent. */
+  private writesOf(
+    files: TeamFiles,
     slug: string,
     team: Team,
-    baseHash: string | undefined,
-  ): Promise<{ wire: TeamWire; dropped: Set<string> }> {
-    assertValidTeam(team);
-    await mkdir(this.dir, { recursive: true });
-    const path = this.fileFor(slug);
-    const existing = (await this.exists(path))
-      ? await readFile(path, 'utf8')
-      : null;
-    if (
-      baseHash !== undefined &&
-      (existing === null || teamFileHash(existing) !== baseHash)
-    ) {
-      // A file deleted since the copy was read is a change too: writing it
-      // back would resurrect a team the user removed.
-      throw new ConflictException(
-        'TEAM_CHANGED',
-        existing === null
-          ? `Team '${slug}' was deleted since this copy was read`
-          : `Team '${slug}' changed since this copy was read — reload it before saving`,
+    held: {
+      before: OwnTeamDefinition | null;
+      source: string | null;
+      projectId: string | null;
+    },
+  ): FileWrite[] {
+    const split = splitTeam(held.before, this.agentReader(files), team);
+    const taken = new Set(split.members.flatMap(({ uses }) => uses ?? []));
+    const writes: FileWrite[] = [];
+    const nextAgents = new Map(files.agents.agents);
+    const newIds = new Map<string, string>();
+    const place = held.projectId === null ? {} : { project: held.projectId };
+    for (const { id, memberId, agent } of split.agents) {
+      if (id !== null) {
+        const stored = files.agents.agents.get(id)!;
+        const definition = agentAfter(
+          stored.definition,
+          agent,
+          (base) => this.agents.wireOf(files.agents, base).agent,
+        );
+        const content = serializeAgentYaml(definition, stored.source);
+        nextAgents.set(id, { id, definition, source: content });
+        writes.push({ path: this.agents.pathOf(id), content });
+        continue;
+      }
+      const same = [...files.agents.agents.values()].find(
+        (stored) =>
+          !taken.has(stored.id) &&
+          !isBasedAgent(stored.definition) &&
+          [null, held.projectId].includes(stored.definition.project ?? null) &&
+          sameJson(agentPartOf(stored.definition), agent),
       );
+      const newId =
+        same?.id ?? this.agents.freeId(files.agents, agent.name, taken);
+      taken.add(newId);
+      newIds.set(memberId, newId);
+      if (same === undefined) {
+        const definition = { ...agent, ...place };
+        const content = serializeAgentYaml(definition);
+        nextAgents.set(newId, { id: newId, definition, source: content });
+        writes.push({ path: this.agents.pathOf(newId), content });
+      }
     }
-    checkRepeatedBlocks(team.instructionBlocks, () =>
-      existing === null ? [] : parseTeamYaml(existing).instructionBlocks,
-    );
-    const content = serializeTeamYaml(team, existing);
-    await atomicWrite(path, content);
-    const kept = avatarIdsIn(content);
-    return {
-      wire: { slug, team, hash: teamFileHash(content) },
-      dropped: new Set(
-        [...avatarIdsIn(existing)].filter((id) => !kept.has(id)),
+    const definition: OwnTeamDefinition = {
+      ...split.shell,
+      ...place,
+      members: split.members.map(({ id, uses, changes }) =>
+        refOf(id, uses ?? newIds.get(id)!, changes),
       ),
     };
+    const after: TeamFiles = {
+      ...files,
+      agents: { ...files.agents, agents: nextAgents },
+    };
+    this.checkDefinition(after, definition);
+    const back = resolveOwnTeam(definition, this.agentReader(after)).team;
+    if (!sameJson(back, team)) {
+      throw new InternalException(
+        'TEAM_NOT_SPLIT',
+        `Team '${slug}' would not read back as it was sent, so nothing was written`,
+      );
+    }
+    return [
+      {
+        path: this.fileFor(slug),
+        content: serializeOwnTeam(definition, held.source),
+      },
+      ...writes,
+    ];
+  }
+
+  private async land(
+    slug: string,
+    writes: readonly FileWrite[],
+  ): Promise<TeamWire> {
+    const before = await Promise.all(
+      writes.map(({ path }) => readFile(path, 'utf8').catch(() => null)),
+    );
+    await this.agents.commit(writes);
+    await this.announce(slug);
+    const kept = new Set(
+      writes.flatMap(({ content }) => [...avatarIdsIn(content)]),
+    );
+    if (before[0] !== null) {
+      void this.avatars?.sweep(
+        new Set(
+          before
+            .flatMap((source) => [...avatarIdsIn(source)])
+            .filter((id) => !kept.has(id)),
+        ),
+      );
+    }
+    return this.get(slug);
   }
 
   /**
@@ -430,6 +1124,13 @@ export class TeamStoreService {
   async delete(slug: string): Promise<void> {
     if (!(await this.slugs()).includes(slug)) {
       throw this.notFound(slug);
+    }
+    const based = await this.basedOn(slug);
+    if (based.length > 0) {
+      throw new ConflictException(
+        'TEAM_HAS_BASED',
+        `${namesOf(based)} ${based.length === 1 ? 'is' : 'are'} based on it`,
+      );
     }
     try {
       await moveTeamToBackups(
@@ -462,22 +1163,13 @@ export class TeamStoreService {
    * is converted and written in the team shape.
    */
   async importFrom(sourcePath: string): Promise<TeamWire> {
-    const { team, content } = await this.readImport(sourcePath);
-    await mkdir(this.dir, { recursive: true });
+    const { team } = await this.readImport(sourcePath);
     const fileName = basename(sourcePath);
     const suffix = [TEAM_SUFFIX, LEGACY_TEAM_SUFFIX].find((s) =>
       fileName.endsWith(s),
     );
     const importedName = suffix ? fileName.slice(0, -suffix.length) : team.name;
-    // A team file lands verbatim — the user's comments come along. The slug
-    // commits through the same exclusive loop as create(): a stat-then-write
-    // here was a TOCTOU that let a racing writer on the same slug be clobbered.
-    const slug = await this.createDerivedSlug(
-      slugifyTeamName(importedName),
-      content,
-    );
-    await this.announce(slug);
-    return { slug, team, hash: teamFileHash(content) };
+    return this.create(team, await this.freeDerivedSlug(importedName));
   }
 
   /** What {@link importFrom} would write for `sourcePath`, read and checked, with nothing written. */
@@ -570,7 +1262,7 @@ export class TeamStoreService {
 
   private async exists(path: string): Promise<boolean> {
     try {
-      await stat(path);
+      await lstat(path);
       return true;
     } catch {
       return false;
@@ -595,36 +1287,6 @@ export class TeamStoreService {
       'derived slug candidates never run out',
     );
   }
-
-  /**
-   * Land `content` at the first free suffixed candidate of `base` through the
-   * exclusive {@link atomicCreate} commit — the one slug-allocation path shared
-   * by create() and importFrom(), so no sibling reintroduces the
-   * check-then-rename TOCTOU a stat loop + rename-over had.
-   *
-   * A base a ROUTE owns (`runs`, `import`) starts at `-1` rather than being
-   * tried as-is: the file would land, list and then never open, because the
-   * static route answers its address (see `RESERVED_TEAM_SLUGS`).
-   */
-  private async createDerivedSlug(
-    base: string,
-    content: string,
-  ): Promise<string> {
-    for (const candidate of derivedSlugCandidates(base)) {
-      try {
-        await atomicCreate(this.fileFor(candidate), content);
-        return candidate;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
-          throw err;
-        }
-      }
-    }
-    throw new InternalException(
-      'TEAM_SLUG_EXHAUSTED',
-      'derived slug candidates never run out',
-    );
-  }
 }
 
 /**
@@ -637,4 +1299,115 @@ function* derivedSlugCandidates(base: string): Generator<string> {
   for (let attempt = 2; ; attempt++) {
     yield `${base}-${attempt}`;
   }
+}
+
+export function entryOfTeam(
+  slug: string,
+  document: TeamDocument,
+): LibraryEntry {
+  if (document.kind === 'inline') {
+    return {
+      id: slug,
+      name: document.team.name,
+      projectId: document.place.project ?? null,
+      basedOn: null,
+      insteadOf: document.place.insteadOf ?? null,
+    };
+  }
+  const { definition } = document;
+  return {
+    id: slug,
+    name: definition.name,
+    projectId: definition.project ?? null,
+    basedOn: 'basedOn' in definition ? definition.basedOn : null,
+    insteadOf: 'basedOn' in definition ? null : (definition.insteadOf ?? null),
+  };
+}
+
+function asleepIn(
+  _files: TeamFiles,
+  document: TeamDocument,
+  agentOf: AgentReader,
+): string[] {
+  return document.kind !== 'own'
+    ? []
+    : document.definition.members
+        .filter((ref) => settingsAsleep(ref.changes, agentOf(ref.uses).agent))
+        .map((ref) => ref.id);
+}
+
+function hashOf(sources: readonly string[]): string {
+  return teamFileHash(sources.join('\0'));
+}
+
+/** The definition an agent's file takes when a team's change rewrote it: one based on another keeps the change as its own. */
+function agentAfter(
+  before: AgentDefinition,
+  agent: SavedAgent,
+  baseOf: (id: string) => SavedAgent,
+): AgentDefinition {
+  if (!isBasedAgent(before)) {
+    const { name: _n, ...place } = placeOfAgent(before);
+    return { ...agent, ...place };
+  }
+  const base = baseOf(before.basedOn);
+  const change = differenceOf(
+    { id: 'agent', ...base, name: agent.name },
+    {
+      id: 'agent',
+      ...agent,
+      role: base.role,
+      character: base.character,
+      avatar: base.avatar,
+      commitEmail: base.commitEmail,
+    },
+  );
+  if (change === null) {
+    throw new BadRequestException(
+      'TEAM_NOT_SPLIT',
+      `${before.name} is based on ${base.name}, whose own instructions and settings it cannot replace here. Change ${base.name}, or make ${before.name} independent.`,
+    );
+  }
+  const own = <K extends 'role' | 'character' | 'avatar' | 'commitEmail'>(
+    key: K,
+  ): Partial<Pick<SavedAgent, K>> =>
+    sameJson(agent[key], base[key]) || agent[key] === undefined
+      ? {}
+      : ({ [key]: agent[key] } as Partial<Pick<SavedAgent, K>>);
+  return {
+    ...before,
+    name: agent.name,
+    changes: {
+      ...change,
+      ...own('role'),
+      ...own('character'),
+      ...own('avatar'),
+      ...own('commitEmail'),
+      ...(before.changes.callable === undefined
+        ? {}
+        : { callable: before.changes.callable }),
+    },
+  };
+}
+
+function placeOfAgent(before: AgentDefinition): {
+  name: string;
+  project?: string;
+  insteadOf?: string;
+  callable?: boolean;
+} {
+  if (isBasedAgent(before)) {
+    return { name: before.name };
+  }
+  const { name, project, insteadOf, callable } = before;
+  return {
+    name,
+    ...(project === undefined ? {} : { project }),
+    ...(insteadOf === undefined ? {} : { insteadOf }),
+    ...(callable === undefined ? {} : { callable }),
+  };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

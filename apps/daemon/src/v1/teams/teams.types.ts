@@ -737,6 +737,9 @@ export const MAX_OVERLAY_EXTRA_INSTRUCTIONS_LENGTH = 20_000;
 
 export const TeamOverlayMemberSchema = z
   .object({
+    forAgent: AgentKindSchema.optional().describe(
+      'The CLI the settings were written for when they name none: once the member runs another, they do not apply',
+    ),
     settings: TeamOverlayMemberSettingsSchema.optional(),
     extraInstructions: z
       .string()
@@ -790,11 +793,94 @@ export const TeamOverlaySchema = z
   .meta({ id: 'TeamOverlay' });
 export type TeamOverlay = z.infer<typeof TeamOverlaySchema>;
 
-/** `Run.teamOverlaySnapshot`: the overlay a run started with, when its project's default team was its team. */
+const TeamAgentIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-_]*$/i);
+
+/** One agent's place in a team: which saved agent it is and what differs about it here. */
+export const TeamMemberRefSchema = z
+  .object({
+    id: TeamMemberSchema.shape.id,
+    uses: TeamAgentIdSchema.describe('Id of the saved agent it is'),
+    changes: TeamOverlayMemberSchema.optional().describe(
+      'What differs about it in this team; omitted = the agent as it is',
+    ),
+  })
+  .meta({ id: 'TeamMemberRef' });
+export type TeamMemberRef = z.infer<typeof TeamMemberRefSchema>;
+
+/** Everything a team based on another keeps of its own; whatever is not named here is the base team's. */
+export const TeamChangesSchema = TeamOverlaySchema.extend({
+  lead: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Member that takes the first message; omitted = the base team's"),
+  without: z
+    .array(z.string().min(1))
+    .optional()
+    .describe("Ids of the base team's members this team does not have"),
+  add: z
+    .array(TeamMemberRefSchema.omit({ changes: true }))
+    .optional()
+    .describe('Agents only this team has; their differences go in members'),
+  blockTexts: z
+    .record(z.string().min(1), InstructionBlockSchema.omit({ id: true }))
+    .optional()
+    .describe("This team's own version of a base block, keyed by its id"),
+  blocksOff: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Ids of the base blocks this team does not have'),
+}).meta({ id: 'TeamChanges' });
+export type TeamChanges = z.infer<typeof TeamChangesSchema>;
+
+const teamPlaceShape = {
+  project: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('The one project it lives in; omitted = every project'),
+  insteadOf: TeamAgentIdSchema.optional().describe(
+    'The team it was based on before it was made independent: in its project it still stands instead of it',
+  ),
+};
+
+/** A team file: which agents, how they differ here, and the rules they share. */
+export const OwnTeamDefinitionSchema = TeamSchema.omit({
+  members: true,
+  triggers: true,
+})
+  .extend({
+    ...teamPlaceShape,
+    lead: z.string().min(1).describe('Member that takes the first message'),
+    members: z.array(TeamMemberRefSchema),
+  })
+  .meta({ id: 'OwnTeamDefinition' });
+export type OwnTeamDefinition = z.infer<typeof OwnTeamDefinitionSchema>;
+
+/** The file of a team based on another. */
+export const BasedTeamDefinitionSchema = z
+  .object({
+    name: TeamSchema.shape.name,
+    project: teamPlaceShape.project,
+    basedOn: TeamAgentIdSchema,
+    changes: TeamChangesSchema,
+    unread: z
+      .string()
+      .optional()
+      .describe(
+        'Why its earlier differences could not be read; while set, it refuses to run',
+      ),
+  })
+  .meta({ id: 'BasedTeamDefinition' });
+export type BasedTeamDefinition = z.infer<typeof BasedTeamDefinitionSchema>;
+
+/** `Run.teamOverlaySnapshot`: what the team a run started from changes over its base; `projectId` '' = a shared team. */
 export const TeamOverlaySnapshotSchema = z.object({
   projectId: z.string(),
   hash: z.string(),
-  overlay: TeamOverlaySchema,
+  overlay: TeamChangesSchema,
+  child: z.string().optional().describe('Slug of the team based on the base'),
+  name: z.string().optional(),
 });
 export type TeamOverlaySnapshot = z.infer<typeof TeamOverlaySnapshotSchema>;
 
@@ -1006,6 +1092,12 @@ export const TeamSummarySchema = z.object({
     )
     .describe('The first members in team order, drawn on the library card'),
   updatedAt: z.string(),
+  projectId: z
+    .string()
+    .nullable()
+    .describe('The one project it lives in; null = every project'),
+  basedOn: z.string().nullable().describe('Slug of the team it is based on'),
+  insteadOf: z.string().nullable(),
 });
 export type TeamSummary = z.infer<typeof TeamSummarySchema>;
 
@@ -1056,7 +1148,32 @@ export const TeamWireSchema = z.object({
   hash: z
     .string()
     .describe(
-      "The file's version as stored — send it back as a save's `baseHash` so a save over a newer file is refused",
+      "The team's version over every file it is put together from — send it back as a save's `baseHash` so a save over a newer one is refused",
+    ),
+  projectId: z
+    .string()
+    .nullable()
+    .describe('The one project it lives in; null = every project'),
+  basedOn: z.string().nullable().describe('Slug of the team it is based on'),
+  insteadOf: z.string().nullable(),
+  uses: z
+    .record(z.string(), z.string())
+    .describe('Saved agent behind each member, by member id'),
+  memberChanges: z
+    .record(z.string(), TeamOverlayMemberSchema)
+    .describe('What differs about a member in this team, by member id'),
+  changes: TeamChangesSchema.nullable().describe(
+    'Everything a team based on another keeps of its own; null for a team of its own',
+  ),
+  orphans: z
+    .array(z.string())
+    .describe(
+      'Differences naming a member the base team no longer has, e.g. `members.reviewer`',
+    ),
+  asleep: z
+    .array(z.string())
+    .describe(
+      'Members whose own model settings were written for another CLI than they would run now, so they do not apply',
     ),
 });
 export type TeamWire = z.infer<typeof TeamWireSchema>;

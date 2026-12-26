@@ -129,6 +129,10 @@ export class UsageActivity extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
 
+  /** The team based on {@link teamSlug} the run worked as; null when it ran the base team itself. */
+  @Property({ type: 'string', nullable: true })
+  teamChild: string | null = null;
+
   /** The `run_outcome` item an outcome row was copied from; a copy only moves forward. */
   @Property({ type: 'integer', nullable: true })
   sourceSeq: number | null = null;

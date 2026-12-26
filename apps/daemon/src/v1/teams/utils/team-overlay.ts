@@ -9,6 +9,7 @@ import {
   type TeamMember,
   type TeamOverlay,
   type TeamOverlayAgentDefaults,
+  type TeamOverlayMember,
   TeamSchema,
 } from '../teams.types';
 import { serializeTeamOverlayYaml } from './team-overlay-yaml';
@@ -36,9 +37,9 @@ export interface AppliedTeamOverlay {
   orphans: string[];
 }
 
-/** The id an overlay block runs under, so it never collides with a team block. */
-export function overlayBlockId(projectId: string, blockId: string): string {
-  return `project:${projectId}:${blockId}`;
+/** The id a based team's own block runs under, so it never collides with a base block. */
+export function overlayBlockId(scope: string, blockId: string): string {
+  return `${scope}:${blockId}`;
 }
 
 function invalid(message: string): never {
@@ -92,9 +93,61 @@ function appended(base: string | undefined, extra: string): string {
   return text === '' ? extra : `${text}\n\n${extra}`;
 }
 
+/** The settings of a change that apply over a member running `agent`: another CLI than they were written for leaves only the approval mode. */
+function awakeSettings(
+  change: TeamOverlayMember | undefined,
+  agent: TeamMember['agent'],
+): TeamOverlayMember['settings'] {
+  if (!settingsAsleep(change, agent)) {
+    return change?.settings;
+  }
+  const { approval } = change?.settings ?? {};
+  return approval === undefined ? undefined : { approval };
+}
+
+export function settingsAsleep(
+  change: TeamOverlayMember | undefined,
+  agent: TeamMember['agent'],
+): boolean {
+  return (
+    change?.settings !== undefined &&
+    change.settings.agent === undefined &&
+    change.forAgent !== undefined &&
+    change.forAgent !== agent &&
+    Object.keys(change.settings).some((field) => field !== 'approval')
+  );
+}
+
+/**
+ * `next` saying which CLI its settings were written for: the one the member
+ * runs now, unless the settings are the ones already stored.
+ */
+export function withForAgent<T extends TeamOverlayMember>(
+  next: T,
+  before: TeamOverlayMember | undefined,
+  agent: TeamMember['agent'],
+): T {
+  const { forAgent: _, ...change } = next;
+  if (next.settings === undefined || next.settings.agent !== undefined) {
+    return change as T;
+  }
+  const kept =
+    before?.forAgent !== undefined &&
+    JSON.stringify(before.settings) === JSON.stringify(next.settings);
+  return { ...change, forAgent: kept ? before.forAgent : agent } as T;
+}
+
+/** `member` with one set of differences laid over it. */
+export function changedMember(
+  member: TeamMember,
+  change: TeamOverlayMember,
+): TeamMember {
+  return effectiveMember(member, { members: { [member.id]: change } });
+}
+
 function effectiveMember(member: TeamMember, overlay: TeamOverlay): TeamMember {
   const own = overlay.members?.[member.id];
-  const settings = own?.settings;
+  const settings = awakeSettings(own, member.agent);
   const agent = settings?.agent ?? member.agent;
   let out: TeamMember = { ...member, agent };
   if (agent !== member.agent) {

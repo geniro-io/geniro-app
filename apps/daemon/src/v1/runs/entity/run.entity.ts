@@ -1078,6 +1078,25 @@ export class Run extends TimestampsEntity {
   teamOverlaySnapshot: string | null = null;
 
   /**
+   * Slug of the team based on {@link teamId}'s that this run works as; null
+   * when it runs the base team itself. Memory, versions and figures stay
+   * filed under the base; this names the thread and its share of them.
+   */
+  @Property({ type: 'string', nullable: true })
+  teamChild: string | null = null;
+
+  /** The saved agent this chat works as, or that a card named, when it runs one. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
+
+  /**
+   * JSON `PendingAgentCall[]`: calls this plain chat's agent made and geniro
+   * accepted, which start once its turn ends and it leads their agents.
+   */
+  @Property({ type: 'text', nullable: true })
+  pendingAgentCalls: string | null = null;
+
+  /**
    * `'chat'` for a chat promoted in place into a team run it leads (a chat
    * team, `teamId` `chat:<runId>`): its team lives only in this run and is
    * never a library team. Null for every other run.

@@ -280,6 +280,8 @@ export type HostQuestionOutcome =
   | { status: 'already_answered'; earlier: { said: string; at: string } }
   | { status: 'declined' }
   | { status: 'posted' }
+  /** A callee's question its caller was given and left without an answer. */
+  | { status: 'unanswered' }
   | { status: 'unavailable'; reason: string };
 
 /**
@@ -8571,7 +8573,7 @@ export interface ToldWorkingRow
 }
 
 /**
- * A question no turn of the caller was left to answer.
+ * A question its caller never answered, with nothing left to start it again.
  *
  * TWIN PARSER: read by `readAgentCallEvents` in
  * `apps/ui/src/renderer/chats/agent-event-payload.ts`.

@@ -35,6 +35,7 @@ import { CALL_SILENCE_MS } from '../utils/call-activity';
 import {
   PUBLISHED_ACTIONS_NOTE,
   PUBLISHED_PAGES_NOTE,
+  UNANSWERED_BY_CALLER,
 } from '../utils/callee-text';
 import { callerKey } from '../utils/caller-key';
 import { WAKE_RESULTS_MAX_CHARS } from '../utils/wake-results';
@@ -1570,7 +1571,7 @@ describe('CallBroker — parked questions (M4)', () => {
   it('a question handed to a later wait gets its full window from that delivery', async () => {
     vi.useFakeTimers();
     try {
-      const { broker } = harness({ launch: 'defer' });
+      const { broker, deferred } = harness({ launch: 'defer' });
       for (const agent of ['helper', 'writer']) {
         await broker.callAgent('run-1', 'orch', {
           title: 'why',
@@ -1588,8 +1589,13 @@ describe('CallBroker — parked questions (M4)', () => {
       // the question's OWN call, not on the call that was awaited…
       await vi.advanceTimersByTimeAsync(30);
       expect(failed.count).toBe(0);
-      // …and it is a real window, which does run out.
-      await vi.advanceTimersByTimeAsync(40);
+      // …and it is a real window, which does run out once call-2 is collected:
+      // until then its end would start the caller again.
+      deferred[1]!.resolve(settledWith());
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-2' });
+      await vi.advanceTimersByTimeAsync(59);
+      expect(failed.count).toBe(0);
+      await vi.advanceTimersByTimeAsync(2);
       expect(failed.count).toBe(1);
     } finally {
       vi.useRealTimers();
@@ -9261,7 +9267,7 @@ describe('CallBroker — a callee question asked through a tool call that alread
     });
     await flush();
     expect((release() as { prompt: string }).prompt).toContain(
-      'was never answered',
+      UNANSWERED_BY_CALLER,
     );
     expect(
       h.items.find((item) => item.kind === 'call_answer')?.payload,
@@ -9398,6 +9404,296 @@ describe('CallBroker — a callee question whose asker keeps its turn', () => {
     expect(
       await h.broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
     ).toMatchObject({ status: 'ok', result: { text: 'went with main' } });
+  });
+});
+
+describe('CallBroker — a question its caller was told about and left open', () => {
+  const RESEARCHER = member('res', { name: 'Researcher' });
+  const ENGINEER = callerKey('helper', 'call-1');
+  const flush = () =>
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+  function ask(
+    broker: CallBroker,
+    callId: string,
+    question: string,
+    ttlMs?: number,
+  ) {
+    const heard: string[] = [];
+    broker.parkQuestion('run-1', callId, {
+      question,
+      options: [],
+      payload: {},
+      keepsTurn: true,
+      ...(ttlMs === undefined ? {} : { ttlMs }),
+      deliver: (answer) => {
+        heard.push(answer);
+        return true;
+      },
+      fail: () => {
+        heard.push('released');
+      },
+    });
+    return heard;
+  }
+
+  /** A lead with no turn open, whose call-1 to Helper asked whether it may pay. */
+  async function askedLead(options: Parameters<typeof harness>[0] = {}) {
+    const lead = { live: true };
+    const wakes: string[] = [];
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: () => lead.live,
+      wakeNode: (_caller, prompt) => {
+        wakes.push(prompt);
+        lead.live = true;
+        return true;
+      },
+      ...options,
+    });
+    const call = (agent: string) =>
+      h.broker.callAgent('run-1', 'orch', {
+        title: agent,
+        agent,
+        message: 'm',
+        mode: 'async',
+      });
+    const endTurn = () => {
+      lead.live = false;
+      h.broker.drainCaller('run-1', 'orch');
+    };
+    const settle = async (
+      index: number,
+      outcome: CalleeTurnOutcome = settledWith(),
+    ) => {
+      h.broker.noteCalleeSettling('run-1', h.launches[index]!.callId, outcome);
+      h.deferred[index]!.resolve(outcome);
+      await flush();
+    };
+    await call('helper');
+    endTurn();
+    const heard = ask(h.broker, 'call-1', 'May I pay?');
+    expect(wakes).toHaveLength(1);
+    return { ...h, wakes, heard, call, endTurn, settle };
+  }
+
+  it('waits while a review the caller started runs, and the wake with its verdict asks again', async () => {
+    const h = await askedLead();
+    await h.call('writer');
+    h.endTurn();
+    expect(h.heard).toEqual([]);
+
+    await h.settle(1);
+    expect(h.wakes).toHaveLength(2);
+    expect(h.wakes[1]).toContain('has finished call-2');
+    expect(h.wakes[1]).toContain('"May I pay?"');
+    expect(h.wakes[1]).toContain('answer_agent(call_id: "call-1"');
+    expect(h.wakes[1]).not.toContain('Still running');
+
+    expect(
+      h.broker.answerAgent('run-1', 'orch', {
+        call_id: 'call-1',
+        answer: 'Review passed',
+      }).status,
+    ).toBe('ok');
+    expect(h.heard).toEqual(['Review passed']);
+  });
+
+  it('is released once the caller ends again with nothing left to start it', async () => {
+    const h = await askedLead();
+    await h.call('writer');
+    h.endTurn();
+    await h.settle(1);
+    h.endTurn();
+    expect(h.heard).toEqual(['released']);
+    expect(h.wakes).toHaveLength(2);
+  });
+
+  it('waits while a monitor of the caller runs', async () => {
+    const monitors = [{ description: 'CI', startedAt: '' }];
+    const h = await askedLead({ monitorsOf: () => monitors });
+    h.endTurn();
+    expect(h.heard).toEqual([]);
+    expect(h.broker.withOpenQuestions('run-1', 'orch', 'CI is red')).toMatch(
+      /^CI is red\n[^]*"May I pay\?"/,
+    );
+
+    monitors.pop();
+    h.endTurn();
+    expect(h.heard).toEqual(['released']);
+  });
+
+  it('waits while a call of the caller waits for its usage limit to reset', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 9, 11, 17) });
+    try {
+      const h = await askedLead();
+      await h.call('writer');
+      await h.settle(
+        1,
+        settledWith({
+          status: 'failed',
+          finalText: null,
+          error: "You've hit your session limit · resets 6:10pm (UTC)",
+          failureClass: 'rate_limited',
+          resetsAt: '6:10pm (UTC)',
+          sessionId: 'sess-r',
+        }),
+      );
+      h.endTurn();
+      h.broker.notePromptRead('run-1', 'orch');
+      h.endTurn();
+      expect(h.heard).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases both questions of two calls that wait for the same caller', async () => {
+    const h = await askedLead();
+    await h.call('writer');
+    const second = ask(h.broker, 'call-2', 'Which key?');
+    h.endTurn();
+    expect(h.heard).toEqual([]);
+    expect(h.wakes).toHaveLength(2);
+
+    h.endTurn();
+    expect(h.heard).toEqual(['released']);
+    expect(second).toEqual(['released']);
+  });
+
+  it('does not run out of time while the caller will be started again, and has its whole window after that', async () => {
+    vi.useFakeTimers();
+    try {
+      const lead = { live: true };
+      const h = harness({
+        launch: 'defer',
+        isNodeLive: () => lead.live,
+        wakeNode: () => {
+          lead.live = true;
+          return true;
+        },
+      });
+      for (const agent of ['helper', 'writer']) {
+        await h.broker.callAgent('run-1', 'orch', {
+          title: agent,
+          agent,
+          message: 'm',
+          mode: 'async',
+        });
+      }
+      const heard = ask(h.broker, 'call-1', 'May I pay?', 1_000);
+      lead.live = false;
+      h.broker.drainCaller('run-1', 'orch');
+      h.broker.notePromptRead('run-1', 'orch');
+      lead.live = false;
+      h.broker.drainCaller('run-1', 'orch');
+      await vi.advanceTimersByTimeAsync(5_500);
+      expect(heard).toEqual([]);
+
+      h.broker.noteCalleeSettling('run-1', 'call-2', settledWith());
+      h.deferred[1]!.resolve(settledWith());
+      await vi.advanceTimersByTimeAsync(0);
+      // As the executor does once the woken turn takes a prompt with results.
+      await h.broker.awaitAgent('run-1', 'orch', { call_id: 'call-2' });
+      h.broker.notePromptRead('run-1', 'orch');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(heard).toEqual([]);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(heard).toEqual(['released']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** call-1 to the Engineer, held, its call-2 asking and told to it, its call-3 at work. */
+  async function askedEngineer(options: Parameters<typeof harness>[0] = {}) {
+    const h = harness({
+      launch: 'defer',
+      isNodeLive: (caller) => caller === 'orch',
+      calleesOf: new Map([
+        ['orch', [HELPER]],
+        ['helper', [RESEARCHER]],
+      ]),
+      ...options,
+    });
+    const releases: CallHoldRelease[] = [];
+    const endTurn = async () => {
+      void h.broker
+        .holdCall('run-1', 'call-1')
+        ?.then((release) => releases.push(release));
+      await flush();
+    };
+    const call = (caller: string, agent: string) =>
+      h.broker.callAgent('run-1', caller, {
+        title: agent,
+        agent,
+        message: 'm',
+        mode: 'async',
+      });
+    await call('orch', 'helper');
+    await call(ENGINEER, 'res');
+    const heard = ask(h.broker, 'call-2', 'May I pay?');
+    await endTurn();
+    expect(releases).toHaveLength(1);
+    return { ...h, releases, endTurn, call, heard };
+  }
+
+  it('waits inside a held call while another call of the callee runs, and its result still wakes the callee', async () => {
+    const h = await askedEngineer();
+    await h.call(ENGINEER, 'res');
+    await h.endTurn();
+    expect(h.heard).toEqual([]);
+
+    h.broker.noteCalleeSettling('run-1', 'call-3', settledWith());
+    h.deferred[2]!.resolve(settledWith());
+    await flush();
+    const wake = h.releases[1] as { kind: string; prompt: string };
+    expect(wake.kind).toBe('wake');
+    expect(wake.prompt).toContain('has finished call-3');
+    expect(wake.prompt).toContain('"May I pay?"');
+    expect(wake.prompt).not.toContain('still running');
+
+    h.broker.notePromptRead('run-1', ENGINEER);
+    await h.endTurn();
+    expect(h.heard).toEqual(['released']);
+  });
+
+  it('is released, and the held call goes on waiting for its asker, once the last monitor ends in silence', async () => {
+    const monitors = [{ description: 'CI', startedAt: '' }];
+    const h = await askedEngineer({
+      monitorsOf: (caller) => (caller === ENGINEER ? monitors : []),
+    });
+    await h.endTurn();
+    expect(h.heard).toEqual([]);
+
+    monitors.pop();
+    h.broker.reviewHeldCallee('run-1', ENGINEER);
+    await flush();
+    expect(h.heard).toEqual(['released']);
+    expect(h.releases).toHaveLength(1);
+
+    h.broker.noteCalleeSettling('run-1', 'call-2', settledWith());
+    h.deferred[1]!.resolve(settledWith());
+    await flush();
+    expect(h.releases[1]).toMatchObject({ kind: 'wake' });
+  });
+
+  it('waits while the callee’s own question to its caller is open', async () => {
+    const h = await askedEngineer();
+    h.broker.parkQuestion('run-1', 'call-1', {
+      question: 'The Researcher wants to pay. May it?',
+      options: [],
+      payload: {},
+      deferred: true,
+    });
+    await h.endTurn();
+    expect(h.heard).toEqual([]);
+
+    h.broker.answerAgent('run-1', 'orch', { call_id: 'call-1', answer: 'No' });
+    await flush();
+    expect(h.releases[1]).toMatchObject({ kind: 'wake' });
   });
 });
 

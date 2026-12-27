@@ -9441,8 +9441,7 @@ export class TeamExecutorService
                 fail: () => {
                   if (parkedCard !== null) {
                     standingQuestions.deliver(key, parkedCard, {
-                      status: 'unavailable',
-                      reason: 'the agent that called you never answered it',
+                      status: 'unanswered',
                     });
                   }
                 },
@@ -12604,6 +12603,9 @@ export class TeamExecutorService
           const recordSwept = releaseNodeTurn(node.id)
             ? sweepApprovals(node.id)
             : retireCards();
+          // Ahead of the drain, which keeps a question open for a caller this
+          // promise will start again.
+          promiseResetAfterLimit(node, settledTurn);
           // What this conversation's callees left it is drained to it now:
           // woken for, or orphaned when it was already told.
           endConversationTurn(node.id);
@@ -12628,7 +12630,6 @@ export class TeamExecutorService
               });
             }
             settled.set(node.id, outcome);
-            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);
@@ -13774,6 +13775,7 @@ export class TeamExecutorService
             ? sweepApprovals(node.id)
             : retireCards();
           results?.returned();
+          promiseResetAfterLimit(node, settledTurn);
           endConversationTurn(node.id);
           await recordSwept();
           continuationHandles.delete(node.id);
@@ -13798,7 +13800,6 @@ export class TeamExecutorService
               nodeId: node.id,
               status: outcome,
             });
-            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);
@@ -14476,7 +14477,12 @@ export class TeamExecutorService
               endStart(memberId);
               throw err;
             }
-            void continueNode(node, prompt, [], monitorProgress);
+            void continueNode(
+              node,
+              this.callBroker.withOpenQuestions(runId, caller, prompt),
+              [],
+              monitorProgress,
+            );
           },
         });
         return 'woken';

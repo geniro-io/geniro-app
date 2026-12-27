@@ -101,6 +101,12 @@ describe('hostQuestionResultText', () => {
     expect(unavailable).toContain('the turn ended');
   });
 
+  it('tells a callee its caller left unanswered that this is no permission, never to go on without the answer', () => {
+    const unanswered = hostQuestionResultText({ status: 'unanswered' });
+    expect(unanswered).toMatch(/not permission/i);
+    expect(unanswered).not.toMatch(/without the answer/i);
+  });
+
   it('keeps a repeated question’s old answer out of the text that stands for an answer', () => {
     const outcome = {
       status: 'already_answered',

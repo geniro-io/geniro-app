@@ -84,6 +84,7 @@ import {
 import {
   PUBLISHED_ACTIONS_NOTE,
   PUBLISHED_PAGES_NOTE,
+  UNANSWERED_BY_CALLER,
 } from '../utils/callee-text';
 import {
   callerConversationOf,
@@ -901,7 +902,7 @@ function wakePrompt(
     lines.push(
       '',
       `- ${item.callee} is blocked on a question in ${item.callId}: "${item.question}"${options}`,
-      `  Answer it with answer_agent(call_id: "${item.callId}", answer: ...) — or, if it is the user's decision rather than yours, ask the user first — then go on, or end your turn: its result comes to you when it finishes.`,
+      `  Answer it with answer_agent(call_id: "${item.callId}", answer: ...) — or, if it is the user's decision rather than yours, ask the user first — then go on, or end your turn: its result comes to you when it finishes. If you need something else first, a review or a check, start it and end your turn: the question waits while a call or a monitor of yours will still start you again. Once nothing will, ending your turn without an answer tells ${item.callee} that nobody answered.`,
     );
     if (item.pages.length > 0) {
       lines.push(
@@ -924,6 +925,15 @@ function wakePrompt(
     lines.push('', unreadLine);
   }
   return lines.join('\n');
+}
+
+/** A question the caller was already told about, as each later wake repeats it. */
+function openQuestionLine({
+  callId,
+  callee,
+  question,
+}: Pick<WakeQuestion, 'callId' | 'callee' | 'question'>): string {
+  return `[geniro] Still waiting for your answer: ${callee}, in ${callId}, asked "${question}". Answer it with answer_agent(call_id: "${callId}", answer: ...) as soon as you can. If you end your turn without answering and nothing else of yours will start you again, ${callee} is told that nobody answered.`;
 }
 
 interface StillOpenCall {
@@ -1022,7 +1032,7 @@ const HELD_QUESTION_NOTE =
 /** What a callee whose question was deferred is continued with. */
 function deferredQuestionPrompt(answer: string | null): string {
   if (answer === null) {
-    return '(Your question was never answered: the agent that called you timed out or ended first. Continue without its answer.)';
+    return `(${UNANSWERED_BY_CALLER})`;
   }
   const said = answer.trim();
   return said.length === 0
@@ -2900,6 +2910,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         } satisfies AwaitCollectedPayload,
       );
     }
+    this.restartQuestionWindows(state, caller);
   }
 
   /**
@@ -3449,11 +3460,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       heldWake(
         [],
         [],
-        openSubCalls(state, calleeKeyOf(call)).length,
+        workingSubCalls(state, calleeKeyOf(call)),
         [...fromCaller, ...(userMessage !== null ? [userMessage] : [])].join(
           '\n\n',
         ),
-        this.unreadLine(state, calleeKeyOf(call)),
+        this.wakeFootnotes(state, calleeKeyOf(call)),
       ),
     );
   }
@@ -3679,6 +3690,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       state.namedFailures.delete(caller);
     }
     state?.unreadWakes.delete(caller);
+    if (state !== undefined) {
+      this.restartQuestionWindows(state, caller);
+    }
   }
 
   /**
@@ -4193,7 +4207,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           [asked],
           [],
           true,
-          this.unreadLine(state, owner),
+          this.wakeFootnotes(state, owner, [callId]),
           this.stillOpenOf(state, owner, [callId]),
         ),
       )
@@ -4236,8 +4250,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * It used to fail the questions outright as QUESTION_ORPHANED, on the
    * reasoning that a settled caller can never answer_agent. It can now: a wake
    * is another turn of that caller's own conversation. A question it was
-   * ALREADY woken for, and ended again without answering, is orphaned as
-   * before — with a row that says so — which bounds this to one wake apiece.
+   * ALREADY woken for stays open while something else will still wake it
+   * ({@link willWake}), and each of those wakes repeats it. Once nothing will,
+   * it is orphaned with a row that says so, which bounds this to one wake
+   * apiece.
    */
   drainCaller(
     runId: string,
@@ -4307,26 +4323,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state: RunCallState,
     caller: string,
   ): boolean {
+    // A question the caller was told about waits for its own card's verdict.
     const standing = this.standsOnCard(state, caller);
-    const questions: string[] = [];
-    for (const [callId, call] of state.activeCalls) {
-      if (call.owner !== caller || !call.parked) {
-        continue;
-      }
-      if (call.parked.ownerTold) {
-        // A question the caller was told about waits for its own card's verdict.
-        if (standing) {
-          continue;
-        }
-        this.orphan(
-          state,
-          callId,
-          call,
-          'QUESTION_ORPHANED: the calling agent ended before answering',
-        );
-        continue;
-      }
-      questions.push(callId);
+    const questions = untoldQuestions(state, caller);
+    if (!standing && questions.length === 0 && !this.willWake(state, caller)) {
+      this.orphanQuestions(state, toldQuestions(state, caller));
     }
     // A result is WAITING once its call has settled — one still running is
     // reported by `noteCalleeSettling` when it lands instead.
@@ -4338,7 +4339,39 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (this.wakeOwner(runId, state, caller, questions, results)) {
       return true;
     }
-    for (const callId of questions) {
+    this.orphanQuestions(state, [
+      ...questions,
+      ...(standing ? [] : toldQuestions(state, caller)),
+    ]);
+    return false;
+  }
+
+  /**
+   * Whether `owner` will be started again by something other than its
+   * callees' questions: a call of its own at work, a result it has not been
+   * told of, a usage-limit continue, its monitors, work its process goes on
+   * with by itself, or its own caller's answer. A call waiting on `owner`'s
+   * answer does not count, or each would wait for the other.
+   */
+  private willWake(state: RunCallState, owner: string): boolean {
+    const answering = callInConversation(state, owner);
+    return (
+      workingSubCalls(state, owner) > 0 ||
+      untoldResults(state, owner).length > 0 ||
+      hasPendingResetWake(state, owner) ||
+      state.capability.monitorsOwed?.(owner) === true ||
+      (answering !== undefined &&
+        (answering.parked !== null ||
+          answering.answerOwed !== null ||
+          waitsForStretch(state, answering)))
+    );
+  }
+
+  private orphanQuestions(
+    state: RunCallState,
+    callIds: readonly string[],
+  ): void {
+    for (const callId of callIds) {
       const call = state.activeCalls.get(callId);
       if (call) {
         this.orphan(
@@ -4349,7 +4382,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         );
       }
     }
-    return false;
   }
 
   /**
@@ -4521,7 +4553,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           [],
           [finished],
           true,
-          this.unreadLine(state, owner),
+          this.wakeFootnotes(state, owner),
           this.stillOpenOf(state, owner, [callId]),
         ),
       )
@@ -4973,7 +5005,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     // Every branch below sends this one text, so the unread line rides all.
-    const unread = this.unreadLine(state, owner);
+    const unread = this.wakeFootnotes(state, owner);
     const news = resetWakePrompt(resetsAt, calls, ownTurn);
     const prompt = unread === null ? news : `${news}\n\n${unread}`;
     const reached = this.reachOwner(runId, state, owner, prompt, () =>
@@ -5033,7 +5065,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       this.releaseHold(
         state,
         held[1],
-        heldWake([], [], openSubCalls(state, owner).length, prompt),
+        heldWake([], [], workingSubCalls(state, owner), prompt),
       );
       return { outcome: 'told', heldCallId: held[0] };
     }
@@ -5116,7 +5148,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         asked,
         finished,
         false,
-        this.unreadLine(state, owner),
+        this.wakeFootnotes(state, owner, questions),
         this.stillOpenOf(state, owner, [...questions, ...results]),
       ),
       this.wakeResults(state, owner, asked, finished),
@@ -5230,7 +5262,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   ): StillOpen {
     return {
       calls: openSubCalls(state, owner)
-        .filter(([callId]) => !told.includes(callId))
+        .filter(([callId, call]) => !told.includes(callId) && !call.parked)
         .map(([callId, call]) => ({
           callId,
           callee: this.calleeName(state, owner, call.calleeId),
@@ -5341,17 +5373,12 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       call.wakingResults = null;
       state.unreadWakes.delete(key);
     }
-    // A question it was already woken for, and ended again without answering,
-    // is orphaned — `drainWhenFree`'s rule, which bounds a wake to one apiece.
-    for (const [subId, sub] of state.activeCalls) {
-      if (sub.owner === key && sub.parked?.ownerTold) {
-        this.orphan(
-          state,
-          subId,
-          sub,
-          'QUESTION_ORPHANED: the calling agent ended before answering',
-        );
-      }
+    // `drainOwed`'s rule for a question it was already woken for.
+    if (
+      untoldQuestions(state, key).length === 0 &&
+      !this.willWake(state, key)
+    ) {
+      this.orphanQuestions(state, toldQuestions(state, key));
     }
     if (!owesHold(state, call)) {
       return null;
@@ -5422,10 +5449,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     const key = calleeKeyOf(call);
     const open = openSubCalls(state, key);
-    const questions = open
-      .filter(([, sub]) => sub.parked !== null && !sub.parked.ownerTold)
-      .map(([subId]) => subId);
-    if (questions.length === 0 && open.length > 0) {
+    const questions = untoldQuestions(state, key);
+    const working = open.filter(([, sub]) => sub.parked === null).length;
+    if (questions.length === 0 && working > 0) {
       if (open.length !== call.reportedWaitingOn) {
         call.reportedWaitingOn = open.length;
         // TWIN PARSER: `apps/ui/src/renderer/chats/transcript-groups.ts` — a
@@ -5455,7 +5481,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         !waitsForStretch(state, call) &&
         call.parked?.deferred !== true
       ) {
-        this.releaseHold(state, call, { kind: 'settle' });
+        // Its last word on a question it was told about: nothing is left to
+        // start it again, so the callee goes on and this hold waits for it.
+        const told = toldQuestions(state, key);
+        if (told.length > 0) {
+          this.orphanQuestions(state, told);
+        } else {
+          this.releaseHold(state, call, { kind: 'settle' });
+        }
       } else {
         this.armSilenceWatch(runId, callId, call);
       }
@@ -5470,9 +5503,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       heldWake(
         asked,
         finished,
-        open.length - asked.length,
+        working,
         null,
-        this.unreadLine(state, key),
+        this.wakeFootnotes(state, key, questions),
         results,
       ),
     );
@@ -5507,7 +5540,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     });
     this.releaseHold(state, call, {
       kind: 'wake',
-      prompt,
+      prompt: this.withOpenQuestions(runId, caller, prompt),
       note: HELD_MONITOR_NOTE,
       monitor: true,
     });
@@ -5871,8 +5904,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       severity: 'info',
       ...inAnsweredCall(state, call.owner),
       message: continues
-        ? `${callee} asked a question in ${callId} and no turn of this agent was left to answer it, so it goes on without an answer.`
-        : `${callee} was stopped: it asked a question in ${callId} and no turn of this agent was left to answer it.`,
+        ? `${callee} asked a question in ${callId} and this agent never answered it, so it goes on without an answer.`
+        : `${callee} was stopped: it asked a question in ${callId} and this agent never answered it.`,
       orphanQuestion: {
         callId,
         callee,
@@ -6407,11 +6440,44 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return this.runs.get(runId)?.capability.currentStage?.() ?? null;
   }
 
-  private unreadLine(state: RunCallState, caller: string): string | null {
+  /** A wake's `prompt` with the questions `caller` was told about and has not answered. */
+  withOpenQuestions(runId: string, caller: string, prompt: string): string {
+    const state = this.runs.get(runId);
+    return [
+      prompt,
+      ...(state === undefined ? [] : this.openQuestionLines(state, caller, [])),
+    ].join('\n\n');
+  }
+
+  private openQuestionLines(
+    state: RunCallState,
+    owner: string,
+    told: readonly string[],
+  ): string[] {
+    return openSubCalls(state, owner).flatMap(([callId, call]) =>
+      call.parked === null || told.includes(callId)
+        ? []
+        : [
+            openQuestionLine({
+              callId,
+              callee: this.calleeName(state, owner, call.calleeId),
+              question: call.parked.question,
+            }),
+          ],
+    );
+  }
+
+  /** What every wake of `caller` says last; `asked` are the questions the wake itself puts. */
+  private wakeFootnotes(
+    state: RunCallState,
+    caller: string,
+    asked: readonly string[] = [],
+  ): string | null {
     const stage = state.capability.currentStage?.() ?? null;
     const lines = [
       stage === null ? null : `[geniro] Current stage: ${stage}.`,
       unreadTeamNotesLine(state.capability.unreadTeamNotes?.(caller) ?? 0),
+      ...this.openQuestionLines(state, caller, asked),
     ].filter((line): line is string => line !== null);
     return lines.length === 0 ? null : lines.join('\n');
   }
@@ -6819,11 +6885,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (wasBlocked) {
       return;
     }
-    for (const [callId, call] of state.activeCalls) {
-      if (call.owner === owner && call.parked) {
-        this.rearmQuestionTtl(state.runId, callId);
-      }
-    }
+    this.restartQuestionWindows(state, owner);
   }
 
   /** Remove one blocker; the last one gives its callees' questions full windows. */
@@ -6839,6 +6901,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state.blockedOwners.delete(owner);
     this.reportBlocked(state, owner);
     this.announceCallsWaiting(state);
+    this.restartQuestionWindows(state, owner);
+  }
+
+  /** Give every question `owner`'s callees have parked its full window again. */
+  private restartQuestionWindows(state: RunCallState, owner: string): void {
     for (const [callId, call] of state.activeCalls) {
       if (call.owner === owner && call.parked) {
         this.rearmQuestionTtl(state.runId, callId);
@@ -6990,7 +7057,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       call.stallShown = true;
       return;
     }
-    const unread = this.unreadLine(state, call.owner);
+    const unread = this.wakeFootnotes(state, call.owner);
     call.stallTold =
       this.reachOwner(
         runId,
@@ -7296,6 +7363,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (this.standsOnCard(state, call.owner)) {
       return;
     }
+    // Its caller will be started again and reminded: the window starts over.
+    if (this.willWake(state, call.owner)) {
+      this.rearmQuestionTtl(runId, callId);
+      return;
+    }
     this.failParked(
       state,
       callId,
@@ -7541,6 +7613,26 @@ function openSubCalls(
   return [...state.activeCalls].filter(
     ([, call]) => call.owner === owner && call.mode !== 'fire_and_forget',
   );
+}
+
+/** How many of `owner`'s calls are at work rather than waiting for its answer. */
+function workingSubCalls(state: RunCallState, owner: string): number {
+  return openSubCalls(state, owner).filter(([, call]) => call.parked === null)
+    .length;
+}
+
+/** The calls whose question `owner` was woken with and has not answered. */
+function toldQuestions(state: RunCallState, owner: string): string[] {
+  return openSubCalls(state, owner)
+    .filter(([, call]) => call.parked?.ownerTold === true)
+    .map(([callId]) => callId);
+}
+
+/** The calls whose question `owner` was not woken with yet. */
+function untoldQuestions(state: RunCallState, owner: string): string[] {
+  return openSubCalls(state, owner)
+    .filter(([, call]) => call.parked?.ownerTold === false)
+    .map(([callId]) => callId);
 }
 
 function ownCancelledEnvelope(

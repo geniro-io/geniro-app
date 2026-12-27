@@ -183,7 +183,7 @@ export const NoAnswer: Story = {
     kind: 'no-answer',
     text: 'Which fixture set should the seed use?',
     outcome: {
-      text: 'No turn of its caller was left to answer, so it went on without an answer.',
+      text: 'Its caller never answered, so it went on without an answer.',
       tone: 'destructive',
     },
   },

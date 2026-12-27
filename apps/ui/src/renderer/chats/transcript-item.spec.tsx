@@ -696,7 +696,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       ),
     ).toEqual(['no-answer']);
     expect(slot('outcome')?.textContent).toBe(
-      'No turn of its caller was left to answer, so it went on without an answer.',
+      'Its caller never answered, so it went on without an answer.',
     );
     expect(container.textContent).not.toContain('Orphaned');
   });
@@ -2810,7 +2810,7 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
     expect(slot('card')?.getAttribute('data-kind')).toBe('no-answer');
     expect(slot('text')?.textContent).toContain('Which color?');
     expect(slot('outcome')?.textContent).toBe(
-      'No turn of its caller was left to answer, so it went on without an answer.',
+      'Its caller never answered, so it went on without an answer.',
     );
 
     render(

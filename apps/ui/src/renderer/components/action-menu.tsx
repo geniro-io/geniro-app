@@ -1,13 +1,35 @@
 import { Check } from 'lucide-react';
+import { useRef } from 'react';
 
 import { BottomSheet } from './ui/bottom-sheet';
 import { Menu, type MenuGroup } from './ui/menu';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
+/** Moves focus to the next item that can be picked, as `Menu`'s arrows move its highlight. */
+function moveThroughItems(
+  menu: HTMLElement | null,
+  event: React.KeyboardEvent<HTMLElement>,
+): void {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const items = [
+    ...(menu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ??
+      []),
+  ];
+  const at = items.findIndex((item) => item === document.activeElement);
+  const next =
+    event.key === 'ArrowDown' ? at + 1 : (at === -1 ? items.length : at) - 1;
+  items[(next + items.length) % items.length]?.focus();
+}
+
 /**
  * The ⋯ actions of one thing: a menu at its trigger, and on a phone a sheet
- * from the bottom edge with the same rows, each at least 46px.
+ * from the bottom edge with the same rows, each at least 46px. The arrows move
+ * through the items in both.
  */
 export function ActionMenu({
   open,
@@ -28,6 +50,7 @@ export function ActionMenu({
   onClose: () => void;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
+  const menuRef = useRef<HTMLDivElement | null>(null);
   if (!phone) {
     return (
       <Menu
@@ -44,8 +67,16 @@ export function ActionMenu({
     );
   }
   return (
-    <BottomSheet open={open} onClose={onClose} title={title}>
-      <div role="menu" aria-label={title} className="flex flex-col">
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title={title}
+      onKeyDown={(event) => moveThroughItems(menuRef.current, event)}>
+      <div
+        ref={menuRef}
+        role="menu"
+        aria-label={title}
+        className="flex flex-col">
         {groups.map((group, index) => (
           <div
             key={index}
@@ -75,7 +106,7 @@ export function ActionMenu({
                   }
                 }}
                 className={cn(
-                  'flex min-h-[46px] w-full items-center gap-[12px] rounded-card px-[12px] py-[8px] text-left text-[15px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent disabled:cursor-not-allowed',
+                  'flex min-h-[46px] w-full items-center gap-[12px] rounded-card px-[12px] py-[8px] text-left text-[15px] transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent disabled:cursor-not-allowed',
                   item.tone === 'destructive'
                     ? 'text-destructive'
                     : 'text-foreground',

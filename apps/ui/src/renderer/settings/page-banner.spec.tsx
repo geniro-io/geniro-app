@@ -31,7 +31,7 @@ describe('PageBanner', () => {
     over.remove();
   });
 
-  it('lays what it says over the page’s top edge, so nothing on the page moves', () => {
+  it('says it in the page’s own place for it, not among the rows', () => {
     const over = slot();
     const page = render(
       <PageBannerSlotContext.Provider value={over}>

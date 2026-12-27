@@ -296,7 +296,7 @@ describe('LessonsBlock — Move up', () => {
       status: 'proposed,check_failed',
       sourceRunId: 'run-1',
     });
-    expect(primaryButton(el).textContent).toBe('Put it in every new chat');
+    expect(primaryButton(el).textContent).toBe('Put it in new chats’ memory');
 
     await press(primaryButton(el));
 
@@ -314,13 +314,13 @@ describe('LessonsBlock — Move up', () => {
     });
     const el = await render(api, BROKEN_AGAIN_ENTRY);
 
-    expect(primaryButton(el).textContent).not.toContain('every new chat');
+    expect(primaryButton(el).textContent).not.toContain('new chats’ memory');
     await press(
       el.querySelector<HTMLElement>('[aria-label="Choose where it goes"]')!,
     );
     const labels = menuOptionLabels();
     expect(labels.length).toBeGreaterThan(0);
-    expect(labels.some((label) => label.includes('every new chat'))).toBe(
+    expect(labels.some((label) => label.includes('new chats’ memory'))).toBe(
       false,
     );
 

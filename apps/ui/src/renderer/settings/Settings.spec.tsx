@@ -3773,6 +3773,8 @@ describe('Settings — every catalog row is drawn on its screen', () => {
         'drawn only once the daemon measures the data folder; storage.spec.tsx draws it',
       ]),
     ),
+    'usage.usage':
+      'the Usage page itself, a screen of its own; its search result is opened below',
     'general.practice':
       'drawn only once the app hands Settings its practice controller; practice-settings-row.spec.tsx draws it',
   };
@@ -4023,6 +4025,8 @@ describe('Settings — addresses, paired devices and search by name', () => {
     ['Program location', 'agents.programLocation'],
     ['Git and commits', 'git-commits.mode'],
     ['General', 'general.theme'],
+    ['Usage', 'usage.usage'],
+    ['Stats', 'usage.usage'],
   ])('finds %s by search', async (query, id) => {
     await mountShell();
 
@@ -4057,6 +4061,23 @@ describe('Settings — addresses, paired devices and search by name', () => {
     await pickResult('agents.connections');
 
     expect(window.location.hash).toBe('#/mcp');
+  });
+
+  it('opens Usage from its search result', async () => {
+    await mountShell();
+    await search('Usage');
+    expect(
+      container.querySelector('[data-setting-result="usage.usage"]')!
+        .textContent,
+    ).toBe('UsageSettings');
+    await pickResult('usage.usage');
+    await search('');
+
+    expect(
+      container
+        .querySelector('button[data-section="usage"]')
+        ?.getAttribute('aria-current'),
+    ).toBe('page');
   });
 
   it('opens an agent app and its More options at Program location from its search result', async () => {

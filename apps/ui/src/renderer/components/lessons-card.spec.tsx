@@ -600,7 +600,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       await press(primary);
     }
     expect(shownText(el)).not.toContain('Update m12');
-    expect(shownText(el)).not.toContain('every new chat');
+    expect(shownText(el)).not.toContain('new chats’ memory');
     for (const trigger of el.querySelectorAll<HTMLButtonElement>(
       '[aria-label="Choose where it goes"]',
     )) {
@@ -655,7 +655,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'checking' },
       onMoveUp,
     });
-    expect(shownText(container!)).not.toContain('every new chat');
+    expect(shownText(container!)).not.toContain('new chats’ memory');
     await rerender({
       lessons,
       moveUps,
@@ -664,7 +664,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     });
 
     expect(primaryButton(container!).textContent).toBe(
-      'Put it in every new chat',
+      'Put it in new chats’ memory',
     );
   });
 
@@ -784,7 +784,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       onMoveUp,
     });
 
-    await press(buttonNamed(el, 'Put it in every new chat'));
+    await press(buttonNamed(el, 'Put it in new chats’ memory'));
 
     expect(onMoveUp).toHaveBeenCalledWith(LESSON_BROKEN_AGAIN.id);
   });
@@ -798,7 +798,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       onSave,
     });
 
-    expect(primaryButton(el).textContent).toBe('Put it in every new chat');
+    expect(primaryButton(el).textContent).toBe('Put it in new chats’ memory');
 
     await press(targetTrigger(el));
     await press(optionNamed('Project instructions'));

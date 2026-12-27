@@ -14,6 +14,7 @@ import { SEARCH_SETTINGS } from './search';
 import { SHARING_SETTINGS } from './sharing';
 import { STORAGE_SETTINGS } from './storage';
 import { SYSTEM_ANALYSIS_SETTINGS } from './system-analysis';
+import { USAGE_SETTINGS } from './usage';
 import { VOICE_SETTINGS } from './voice';
 
 /** What was once a section of Settings and is a page of its own now. */
@@ -29,6 +30,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   GENERAL_SETTINGS,
   NOTIFICATIONS_SETTINGS,
   VOICE_SETTINGS,
+  USAGE_SETTINGS,
   STORAGE_SETTINGS,
   SYSTEM_ANALYSIS_SETTINGS,
   CHANGELOG_SETTINGS,

@@ -115,6 +115,41 @@ describe('ActionMenu on a phone', () => {
     expect(row('Import notes…').getAttribute('role')).toBe('menuitem');
   });
 
+  it('moves through its items with the arrows, round the ends and past a disabled one', () => {
+    stubPhoneViewport();
+    open();
+    const arrow = (key: string): string | null => {
+      act(() => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      return document.activeElement!.textContent;
+    };
+
+    expect(arrow('ArrowDown')).toBe('Import notes…');
+    expect(arrow('ArrowDown')).toBe('Follow this');
+    expect(arrow('ArrowUp')).toBe('Import notes…');
+    expect(arrow('ArrowUp')).toBe('Forget all notes…');
+    expect(arrow('ArrowDown')).toBe('Import notes…');
+  });
+
+  it('starts at the last item when the first arrow goes up', () => {
+    stubPhoneViewport();
+    open();
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+      );
+    });
+
+    expect(document.activeElement).toBe(row('Forget all notes…'));
+  });
+
   it('tones a destructive item apart from the others', () => {
     stubPhoneViewport();
     open();

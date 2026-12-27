@@ -24,7 +24,6 @@ import {
   useOwnLiveValue,
 } from '../components/live-value';
 import { ReleaseNote } from '../components/release-note';
-import { SearchField } from '../components/search-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Select, type SelectGroup } from '../components/ui/select';
@@ -32,6 +31,7 @@ import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { CHANGELOG_SETTINGS } from './catalog/changelog';
+import { ChangelogSearch, namesReleaseDate } from './changelog-search';
 
 /** How many versions show at first, and how many more each "Show older" adds. */
 export const CHANGELOG_PAGE = 10;
@@ -56,6 +56,7 @@ const KIND_OPTIONS: SelectGroup[] = [
 /**
  * The releases holding a change of `kind` (or any, for null) whose text,
  * description or version contains `query`; each keeps only its matching entries.
+ * A month or a date finds what came out then, a whole version number that release alone.
  */
 export function filterReleases(
   releases: readonly ChangelogRelease[],
@@ -63,10 +64,12 @@ export function filterReleases(
   kind: ChangelogKind | null,
 ): ChangelogRelease[] {
   const needle = query.trim().toLowerCase();
-  return releases.flatMap((release) => {
+  const named = releases.filter((release) => release.version === needle);
+  return (named.length > 0 ? named : releases).flatMap((release) => {
     const versionMatches =
       needle !== '' &&
       ((release.version ?? '').includes(needle) ||
+        namesReleaseDate(release.date, needle) ||
         (release.notes ?? '').toLowerCase().includes(needle));
     const sections = release.sections
       .filter((section) => kind === null || section.kind === kind)
@@ -209,6 +212,11 @@ export function ChangelogPage({
     [releases, current],
   );
 
+  const offered = useMemo(
+    () => filterReleases(parts.releases, '', kind),
+    [parts.releases, kind],
+  );
+
   if (releases.length === 0) {
     return (
       <EmptyState icon={<History />}>
@@ -223,13 +231,7 @@ export function ChangelogPage({
         data-slot="changelog-filters"
         data-setting-id={CHANGELOG_SETTINGS.versions.id}
         className="flex items-center gap-2 rounded-lg data-[highlight=true]:bg-info-soft">
-        <SearchField
-          className="min-w-0 flex-1"
-          inputClassName="max-sm:h-touch"
-          query={query}
-          label="Search the changelog"
-          placeholder="Search changes"
-        />
+        <ChangelogSearch releases={offered} query={query} />
         <div
           data-slot="changelog-selects"
           className="w-[112px] shrink-0 max-sm:w-[104px]">

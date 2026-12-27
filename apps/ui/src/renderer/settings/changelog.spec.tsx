@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangelogRelease } from '../../shared/changelog';
 import {
@@ -98,8 +98,26 @@ describe('filterReleases', () => {
     ]);
   });
 
-  it('keeps a whole release when the query names its version', () => {
-    expect(filterReleases(RELEASES, '1.2.0', null)).toEqual([RELEASES[0]]);
+  it.each(['february', 'February 2026', 'Feb 1', '2026-02'])(
+    'finds the releases of a month or a date by %s',
+    (text) => {
+      expect(filterReleases(RELEASES, text, null)).toEqual([RELEASES[1]]);
+    },
+  );
+
+  it('keeps a word that only begins a month’s name a word', () => {
+    expect(filterReleases(RELEASES, 'mar', null)).toEqual([]);
+  });
+
+  it('keeps a whole release alone when the query names its version', () => {
+    const mentions: ChangelogRelease = {
+      version: '11.2.0',
+      date: null,
+      sections: [{ kind: 'fixed', entries: [{ text: 'Broken since 1.2.0' }] }],
+    };
+    expect(filterReleases([mentions, ...RELEASES], '1.2.0', null)).toEqual([
+      RELEASES[0],
+    ]);
   });
 });
 
@@ -107,7 +125,10 @@ describe('ChangelogPage', () => {
   let container: HTMLDivElement;
   let root: Root;
 
+  const scrollIntoViewBefore = Element.prototype.scrollIntoView;
+
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -116,6 +137,7 @@ describe('ChangelogPage', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    Element.prototype.scrollIntoView = scrollIntoViewBefore;
   });
 
   const versions = (): (string | null)[] =>
@@ -222,6 +244,114 @@ describe('ChangelogPage', () => {
     type('1.3.0');
 
     expect(versions()).toContain('Version 1.3.0');
+  });
+
+  const field = (): HTMLInputElement =>
+    container.querySelector('input[aria-label="Search the changelog"]')!;
+
+  const suggested = (): (string | null)[] =>
+    [
+      ...container.querySelectorAll(
+        '[data-slot="changelog-versions"] [role="option"]',
+      ),
+    ].map((option) => option.textContent);
+
+  function key(name: string): void {
+    act(() => {
+      field().dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: name,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  it('offers the versions by month with their dates, and shows alone the one pressed', () => {
+    draw(
+      [
+        ...RELEASES,
+        ...manyReleases(CHANGELOG_PAGE * 2).filter(
+          ({ version }) => version !== '1.1.0' && version !== '1.2.0',
+        ),
+      ],
+      null,
+    );
+    expect(suggested()).toEqual([]);
+
+    act(() => field().click());
+    const list = container.querySelector('[data-slot="changelog-versions"]')!;
+    expect(
+      [...list.querySelectorAll('[role="group"]')].map((group) =>
+        group.getAttribute('aria-label'),
+      ),
+    ).toEqual(['March 2026', 'February 2026', 'January 2026']);
+    expect(suggested()[0]).toBe('1.2.0Mar 2, 2026');
+
+    const far = [...list.querySelectorAll<HTMLElement>('[role="option"]')].at(
+      -1,
+    )!;
+    act(() => far.click());
+
+    expect(field().value).toBe('1.3.0');
+    expect(versions()).toEqual(['Version 1.3.0']);
+    expect(suggested()).toEqual([]);
+  });
+
+  it('narrows the versions by number, month or date, and offers none for other words', () => {
+    draw(RELEASES, null);
+    act(() => field().click());
+
+    for (const text of ['1.1', 'feb', 'february', 'feb 1', '2026-02']) {
+      type(text);
+      expect(suggested(), text).toEqual(['1.1.0Feb 1, 2026']);
+    }
+    type('dialog');
+    expect(suggested()).toEqual([]);
+    expect(field().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('picks a version with the arrows and Enter, and Escape closes only the list', () => {
+    draw(RELEASES, null);
+    act(() => field().click());
+    key('ArrowDown');
+    key('ArrowDown');
+    expect(
+      container
+        .querySelector('[role="option"][aria-selected="true"]')
+        ?.getAttribute('id'),
+    ).toBe(field().getAttribute('aria-activedescendant'));
+    key('Enter');
+    expect(versions()).toEqual(['Version 1.1.0']);
+
+    type('');
+    expect(suggested()).toHaveLength(2);
+    const above = vi.fn();
+    document.addEventListener('keydown', above);
+    key('Escape');
+    document.removeEventListener('keydown', above);
+    expect(above).not.toHaveBeenCalled();
+    expect(suggested()).toEqual([]);
+    expect(versions()).toEqual(['Version 1.2.0', 'Version 1.1.0']);
+  });
+
+  it('keeps the words typed when Enter comes before any arrow', () => {
+    draw(RELEASES, null);
+    act(() => field().click());
+    type('1.');
+    key('Enter');
+
+    expect(field().value).toBe('1.');
+    expect(suggested()).toEqual([]);
+  });
+
+  it('offers only the versions that hold the chosen kind of change', async () => {
+    draw(RELEASES, null);
+    await choose('Kind of change', 'New');
+    act(() => field().click());
+
+    expect(suggested()).toEqual(['1.2.0Mar 2, 2026']);
   });
 
   it('cuts a long version to its first lines, and opens every change on the press', () => {

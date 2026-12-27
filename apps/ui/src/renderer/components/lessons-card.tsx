@@ -518,8 +518,8 @@ function pickerGroups(choices: readonly TargetChoice[]): MenuGroup[] {
 }
 
 /**
- * Where "Move up" puts a rule broken again: its entry into every chat's memory
- * index, the least-reaching step; the project's instructions stay a target in
+ * Where "Move up" puts a rule broken again: its entry into the memory index of the chats
+ * that read it, the least-reaching step; the project's instructions stay a target in
  * the menu. Twin of the daemon's `moveUpOf`.
  */
 export function namesMemoryEntry(lesson: LessonView): boolean {
@@ -921,7 +921,7 @@ export function DecidedRow({
             ownEntry
               ? 'Forget the note this lesson made.'
               : lesson.dedup.verdict === 'broken_again'
-                ? 'Take the note back out of every new chat.'
+                ? 'Take the note back out of new chats’ memory.'
                 : 'Put back the note’s text from before this lesson.'
           }
           busy={request === 'undo'}
@@ -1145,7 +1145,7 @@ function savedStatusText(
       ) {
         const byItself = changedNoteBy(outcome, lesson) ? ' by itself' : '';
         return lesson.dedup.verdict === 'broken_again'
-          ? `${outcome.memoryHandle} now in every new chat${byItself}`
+          ? `${outcome.memoryHandle} now in new chats’ memory${byItself}`
           : `Updated ${outcome.memoryHandle}${byItself}`;
       }
       return outcome.by === 'auto' && !edited
@@ -1247,7 +1247,7 @@ function LessonWhy({
 const UPDATE_CHOICE = 'update';
 const MOVE_UP_CHOICE = 'move-up';
 
-const MOVE_UP_LABEL = 'Put it in every new chat';
+const MOVE_UP_LABEL = 'Put it in new chats’ memory';
 
 /**
  * What the primary button can do for a lesson: update the entry it refines or
@@ -1265,12 +1265,13 @@ function actionGroups(
   const first =
     updateLabel === null
       ? {
-          label: 'Put in every chat',
+          label: 'Put in new chats',
           items: [
             {
               value: MOVE_UP_CHOICE,
               label: MOVE_UP_LABEL,
-              subLabel: 'Every new chat starts with its title.',
+              subLabel:
+                'New chats that can read it start with its title, as long as it fits.',
             },
           ],
         }
@@ -1687,8 +1688,8 @@ export function LessonRow({
         data-layout="row"
         className="relative flex min-w-0 flex-col gap-1 px-[14px] py-[10px]">
         <AttentionBar />
-        <div className="flex min-w-0 items-start gap-2">
-          <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-start gap-2 max-sm:flex-wrap max-sm:gap-y-3 max-sm:pb-2">
+          <div className="min-w-0 flex-1 max-sm:basis-full">
             {editing ? (
               <div className="flex min-w-0 flex-col gap-2">
                 <LessonTitleInput
@@ -1730,7 +1731,7 @@ export function LessonRow({
                   {
                     save: 'Save',
                     update: 'Update',
-                    moveUp: 'Put in every chat',
+                    moveUp: 'Put in new chats',
                   }[action]
                 }
               </Button>

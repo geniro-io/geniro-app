@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
 
+import { ConflictException } from '@packages/common';
 import { z } from 'zod';
 
 export interface FileWrite {
@@ -57,6 +58,25 @@ async function put(path: string, content: string | null): Promise<void> {
   }
 }
 
+/** Write a file that was not there when the change began, refusing one that has appeared since. */
+async function putNew(path: string, content: string): Promise<void> {
+  const staged = `${path}.${process.pid}.${sequence++}.together.tmp`;
+  try {
+    await writeFile(staged, content);
+    await link(staged, path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new ConflictException(
+        'FILE_APPEARED',
+        `${basename(path)} was written by something else meanwhile, so nothing was changed — try again`,
+      );
+    }
+    throw error;
+  } finally {
+    await rm(staged, { force: true });
+  }
+}
+
 /** Put back every file that still holds what the change wrote; a file somebody wrote since is theirs. */
 async function takeBack(
   files: readonly JournaledFile[],
@@ -101,15 +121,20 @@ export async function writeFilesTogether(
     await mkdir(dirname(journal), { recursive: true });
     await put(journal, JSON.stringify({ note: note ?? null, files }));
   }
+  const written: JournaledFile[] = [];
   let undoFirst: (() => Promise<void>) | undefined;
   try {
     undoFirst = await first?.();
-    for (const { path, wrote } of files) {
+    for (const file of files) {
+      const { path, before, wrote } = file;
       await mkdir(dirname(path), { recursive: true });
-      await put(path, wrote);
+      await (before === null && wrote !== null
+        ? putNew(path, wrote)
+        : put(path, wrote));
+      written.push(file);
     }
   } catch (error) {
-    const { failed } = await takeBack(files);
+    const { failed } = await takeBack(written);
     await undoFirst?.();
     if (journal !== undefined && failed.length === 0) {
       await rm(journal, { force: true });

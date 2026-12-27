@@ -41,6 +41,7 @@ function mac(dir: string, real?: KnowledgeService) {
     agents,
   );
   let refuse = false;
+  let rejectionsRefused = 0;
   let listsLeft = Infinity;
   let stopped: Promise<void> | null = null;
   const knowledge = {
@@ -84,6 +85,10 @@ function mac(dir: string, real?: KnowledgeService) {
       Promise.resolve([...wanted]),
     revisions: (id: string) => Promise.resolve({ revisions: [{ id }] }),
     reject: (id: string) => {
+      if (rejectionsRefused > 0) {
+        rejectionsRefused -= 1;
+        return Promise.reject(new Error('the database is busy'));
+      }
       documents.splice(
         documents.findIndex((entry) => entry.id === id),
         1,
@@ -107,6 +112,9 @@ function mac(dir: string, real?: KnowledgeService) {
     documents,
     refuseDocuments: () => {
       refuse = true;
+    },
+    refuseRejections: (times: number) => {
+      rejectionsRefused = times;
     },
     /** The documents can be listed `times` times more before a stop. */
     stopAfterLists: (times: number) => {
@@ -473,6 +481,46 @@ describe('LibraryExchangeService', () => {
     expect(there.documents).toEqual([]);
     expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
     expect(filesIn(teams)).toEqual([]);
+  });
+
+  it('leaves a file that appeared while its documents were filed, and nothing of its own', async () => {
+    await exportDocsDesk();
+    const letGo = there.stopAfterDocuments();
+    const importing = there.exchange.importFrom({ path: file, use: [] });
+    await vi.waitFor(() => expect(there.documents).toHaveLength(1));
+    const theirs = join(there.dir, 'teams', 'docs-desk.team.yaml');
+    mkdirSync(join(there.dir, 'teams'), { recursive: true });
+    writeFileSync(theirs, 'name: Mine\n');
+
+    letGo();
+    await expect(importing).rejects.toMatchObject({
+      errorCode: 'FILE_APPEARED',
+    });
+    await there.restarted().onApplicationBootstrap();
+
+    expect(readFileSync(theirs, 'utf8')).toBe('name: Mine\n');
+    expect(readdirSync(join(there.dir, 'teams'))).toEqual([
+      'docs-desk.team.yaml',
+    ]);
+    expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
+    expect(there.documents).toEqual([]);
+  });
+
+  it('takes back on the next launch a document it could not on this one', async () => {
+    await exportDocsDesk();
+    const letGo = there.stopAfterDocuments();
+    const cut = there.exchange.importFrom({ path: file, use: [] });
+    await vi.waitFor(() => expect(there.documents).toHaveLength(1));
+
+    there.refuseRejections(1);
+    await there.restarted().onApplicationBootstrap();
+    const afterOne = there.documents.length;
+    await there.restarted().onApplicationBootstrap();
+    const afterTwo = there.documents.length;
+
+    letGo();
+    await cut;
+    expect([afterOne, afterTwo]).toEqual([1, 0]);
   });
 
   it('takes back every document of an interrupted import, over a second stop while it does', async () => {

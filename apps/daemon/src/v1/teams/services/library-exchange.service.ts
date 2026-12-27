@@ -68,8 +68,11 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
     await this.store.agents
       .settleInterrupted(async (note) => {
         const cut = InterruptedImportSchema.safeParse(JSON.parse(note));
-        if (cut.success) {
-          await this.takeBack(await this.importedSince(cut.data));
+        if (
+          cut.success &&
+          !(await this.takeBack(await this.importedSince(cut.data)))
+        ) {
+          throw new Error('not every document could be taken back');
         }
       })
       .catch((error: unknown) => {
@@ -228,7 +231,9 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
             file,
             this.documentsPlaceOf(plan!),
           );
-          return () => this.takeBack(made);
+          return async () => {
+            await this.takeBack(made);
+          };
         },
       },
     );
@@ -277,7 +282,9 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
     }
   }
 
-  private async takeBack(documentIds: readonly string[]): Promise<void> {
+  /** Whether every one of them is gone. */
+  private async takeBack(documentIds: readonly string[]): Promise<boolean> {
+    let gone = true;
     for (const id of documentIds) {
       try {
         const [waiting] = (await this.knowledge.revisions(id)).revisions;
@@ -289,11 +296,13 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
           throw new Error(`document ${id} is not a proposal any more`);
         }
       } catch (error) {
+        gone = false;
         this.logger.warn(
           `a document of a refused import stays: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
+    return gone;
   }
 
   private async read(

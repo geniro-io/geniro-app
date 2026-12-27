@@ -1,5 +1,5 @@
 import { primaryKeys } from '../../shared/shortcuts';
-import { hasEscapeLayer } from '../components/ui/escape-layers';
+import { hasEscapeLayerAbove } from '../components/ui/escape-layers';
 import { swallowHeldKey } from '../components/ui/held-key';
 import { Kbd } from '../components/ui/kbd';
 import { cn } from '../components/ui/utils';
@@ -40,7 +40,7 @@ export function takeSuggestionKey(
     swallowHeldKey();
     return true;
   }
-  if (isComposerStopKey(event) && !hasEscapeLayer()) {
+  if (isComposerStopKey(event) && !hasEscapeLayerAbove(event.currentTarget)) {
     event.preventDefault();
     if (!event.repeat) {
       swallowHeldKey();

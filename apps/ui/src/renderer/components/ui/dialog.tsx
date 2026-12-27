@@ -272,6 +272,7 @@ export function Dialog({
           close();
         }
       },
+      surface: () => cardRef.current,
     });
   }, [open, close]);
 

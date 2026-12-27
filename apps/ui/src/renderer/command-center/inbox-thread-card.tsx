@@ -72,6 +72,12 @@ function identityOf(
       };
 }
 
+function leadIsFree(run: CommandCenterCard['run']): boolean {
+  return (
+    run.teamId !== null && run.status === 'running' && run.rootsWorking === 0
+  );
+}
+
 function nonEmpty(text: string | null | undefined): string | null {
   const trimmed = text?.trim() ?? '';
   return trimmed === '' ? null : trimmed;
@@ -131,6 +137,10 @@ export function InboxThreadCard({
     slot: 'inbox-card',
     form: actions.primary === 'reply' ? 'block' : 'stacked',
     closable: actions.primary === 'reply',
+    suggests:
+      (kind === 'finished' || kind === 'decision') &&
+      (card.run.status === 'completed' || leadIsFree(card.run)) &&
+      !archived,
   });
   const [retrying, setRetrying] = useState(false);
   const at = card.run.lastActivityAt ?? null;

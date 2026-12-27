@@ -10,7 +10,13 @@
  * a side sheet, which registers during layout and so ranks under a dialog or
  * popover that opens inside it in the same commit.
  */
-const layers: { close: () => void }[] = [];
+interface EscapeLayer {
+  close: () => void;
+  /** The overlay's own surface, for a field inside it to know nothing lies over it. */
+  surface?: () => Node | null;
+}
+
+const layers: EscapeLayer[] = [];
 
 function closeTopLayer(event: KeyboardEvent): void {
   // A control that owns Escape says so with `preventDefault` — a label field
@@ -42,8 +48,14 @@ export function hasEscapeLayer(): boolean {
   return layers.length > 0;
 }
 
+/** Whether an overlay is open over the element: one that does not contain it. */
+export function hasEscapeLayerAbove(element: Node): boolean {
+  const top = layers[layers.length - 1];
+  return top !== undefined && top.surface?.()?.contains(element) !== true;
+}
+
 /** Put an overlay on top of the Escape stack; answers the call that takes it off. */
-export function pushEscapeLayer(layer: { close: () => void }): () => void {
+export function pushEscapeLayer(layer: EscapeLayer): () => void {
   if (layers.length === 0) {
     document.addEventListener('keydown', closeTopLayer);
   }

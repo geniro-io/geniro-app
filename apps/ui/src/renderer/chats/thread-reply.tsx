@@ -15,7 +15,11 @@ import {
   writeRunRecords,
 } from '../command-center/run-records';
 import { ErrorText } from '../components/error-text';
-import { createLiveValue, type LiveValue } from '../components/live-value';
+import {
+  createLiveValue,
+  type LiveValue,
+  useLiveValueFact,
+} from '../components/live-value';
 import {
   ThreadActionButton,
   type ThreadActionForm,
@@ -24,6 +28,7 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { readableDaemonError } from '../daemon-api';
+import { dictation } from '../dictation/window-dictation';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
@@ -49,6 +54,11 @@ import {
 } from './unsent-replies';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
+import {
+  type SuggestedReplySource,
+  useSuggestedReply,
+} from './use-suggested-reply';
+import { useWindowWatched } from './use-unseen-runs';
 
 /**
  * How a card's Reply reaches its thread: `send` delivers one message through
@@ -58,6 +68,8 @@ import { appendPaths, useFileAttach } from './use-file-attach';
 export interface ThreadReplySender {
   send: (runId: string, message: SendMessageDto) => Promise<void>;
   upload: (file: File) => Promise<string>;
+  /** Where a Reply's suggested answer comes from; absent, no box offers one. */
+  suggestions?: SuggestedReplySource;
 }
 
 /** Provided where a card may write to its thread; absent, no card offers Reply. */
@@ -308,6 +320,7 @@ export function useThreadReplyParts({
   emphasis,
   form,
   closable = false,
+  suggests = false,
 }: {
   runId: string;
   title: string;
@@ -315,6 +328,8 @@ export function useThreadReplyParts({
   emphasis?: 'primary' | 'secondary' | 'quiet';
   form?: ThreadActionForm;
   closable?: boolean;
+  /** The thread waits for the user's next message, so the box may suggest it. */
+  suggests?: boolean;
 }): { button: React.ReactNode; box: React.ReactNode; open: boolean } {
   const { available, open, setOpen } = useThreadReply(runId);
   const [sent, setSent] = useState(false);
@@ -344,6 +359,7 @@ export function useThreadReplyParts({
         setSent(true);
       }}
       onClose={closable ? () => setOpen(false) : undefined}
+      suggests={suggests}
     />
   ) : sent ? (
     <p
@@ -441,6 +457,7 @@ export function ThreadReplyComposer({
   slot,
   onSent,
   onClose,
+  suggests = false,
 }: {
   runId: string;
   title: string;
@@ -448,6 +465,7 @@ export function ThreadReplyComposer({
   onSent: () => void;
   /** Close the box from inside it, for a card that hides its Reply button while the box is open; the draft stays. */
   onClose?: () => void;
+  suggests?: boolean;
 }): React.JSX.Element | null {
   const sender = useContext(ThreadReplyContext);
   const [text] = useState(() => createComposerText(readReplyDraft(runId)));
@@ -499,6 +517,25 @@ export function ThreadReplyComposer({
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const busy = attachments.reading || fileAttach.uploading;
   const hasContent = hasText || attachments.attachments.length > 0;
+  const [focused, setFocused] = useState(false);
+  const windowWatched = useWindowWatched();
+  const fieldEmpty = useComposerTextFact(text, (now) => now === '');
+  const dictating = useLiveValueFact(
+    dictation.state,
+    (state) => state.active !== null,
+  );
+  const insert = useLatestCallback((value: string) => text.set(value), [text]);
+  const suggestions = sender?.suggestions ?? null;
+  const suggestedReply = useSuggestedReply({
+    api: suggestions?.api ?? null,
+    client: suggestions?.client ?? null,
+    runId: suggests && suggestions !== null ? runId : null,
+    answered: !sending && reply === null,
+    watched: windowWatched && focused,
+    empty:
+      fieldEmpty && attachments.attachments.length === 0 && !busy && !dictating,
+    insert,
+  });
   const submit = useLatestCallback(async (): Promise<void> => {
     if (sender === null || pendingSends.has(runId) || busy || !hasContent) {
       return;
@@ -507,6 +544,7 @@ export function ThreadReplyComposer({
     const images = attachments.toWire();
     const keys = attachments.attachments.map((staged) => staged.key);
     const pictures = attachments.attachments;
+    const countSent = suggestedReply.sending(sent);
     setPendingSend(runId, true);
     // What the box holds becomes the reply, and is the draft no longer.
     draftPictures.delete(runId);
@@ -524,6 +562,7 @@ export function ThreadReplyComposer({
         clientMessageId,
         ...(images.length === 0 ? {} : { images }),
       });
+      countSent();
       // What was typed or attached while it was on its way stays, as the draft. Read from its record, not this box: the send can outlive the card.
       const landed = ownUnsentReplyOf(runId);
       if (landed?.clientMessageId === clientMessageId) {
@@ -567,13 +606,16 @@ export function ThreadReplyComposer({
           onAttachFiles={fileAttach.attach}
           onPasteImages={attachments.addFromClipboard}
           text={text}
+          suggestion={suggestedReply.suggestion}
           dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
           textareaProps={{
             rows: 2,
             autoFocus: true,
             'aria-label': `Reply to ${title}`,
             placeholder: 'Write to this thread…',
+            onBlur: () => setFocused(false),
             onFocus: (event) => {
+              setFocused(true);
               const field = event.currentTarget;
               requestAnimationFrame(() =>
                 field.scrollIntoView?.({ block: 'nearest' }),

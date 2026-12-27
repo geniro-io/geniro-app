@@ -15120,7 +15120,7 @@ export function Chats({
   const suggestedReply = useSuggestedReply({
     api: apis.suggestedReplies,
     client,
-    runId: isHosted ? null : activeRunId,
+    runId: isHosted && !managerChat ? null : activeRunId,
     answered:
       activeRun !== null &&
       !activeRunArchived &&

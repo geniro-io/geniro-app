@@ -259,7 +259,10 @@ const onManagerMessageTaken = vi.fn();
 const CLIENT = {
   onRunStatus: () => () => undefined,
   onReconnect: () => () => undefined,
+  onDisconnect: () => () => undefined,
   onUserItemsChanged: () => () => undefined,
+  onSuggestedRepliesChanged: () => () => undefined,
+  onSuggestedReplyClosed: () => () => undefined,
 } as unknown as DaemonClient;
 
 beforeEach(() => {

@@ -9,6 +9,20 @@ import type { SuggestedReply } from './suggested-reply';
 /** A glance at a thread on the way to another one asks nothing. */
 export const ASK_AFTER_MS = 400;
 
+export interface SuggestedReplySource {
+  api: Pick<
+    DaemonApis['suggestedReplies'],
+    'suggestReply' | 'reportSuggestedReply'
+  >;
+  client: Pick<
+    DaemonClient,
+    | 'onReconnect'
+    | 'onDisconnect'
+    | 'onSuggestedRepliesChanged'
+    | 'onSuggestedReplyClosed'
+  >;
+}
+
 interface HeldReply {
   runId: string;
   id: string;
@@ -38,17 +52,9 @@ export function useSuggestedReply({
   empty,
   insert,
 }: {
-  api: Pick<
-    DaemonApis['suggestedReplies'],
-    'suggestReply' | 'reportSuggestedReply'
-  >;
-  client: Pick<
-    DaemonClient,
-    | 'onReconnect'
-    | 'onDisconnect'
-    | 'onSuggestedRepliesChanged'
-    | 'onSuggestedReplyClosed'
-  >;
+  /** Null, with `client`, where the surface has no way to ask. */
+  api: SuggestedReplySource['api'] | null;
+  client: SuggestedReplySource['client'] | null;
   /** Null on a surface that suggests nothing. */
   runId: string | null;
   /** The agent has answered and what comes next is the user's own message. */
@@ -71,9 +77,12 @@ export function useSuggestedReply({
   const open = runId !== null && answered;
 
   const report = useLatestCallback(
-    (reply: HeldReply, outcome: ReportSuggestedReplyDtoOutcomeEnum): void => {
-      void api
-        .reportSuggestedReply({
+    async (
+      reply: HeldReply,
+      outcome: ReportSuggestedReplyDtoOutcomeEnum,
+    ): Promise<void> => {
+      await api
+        ?.reportSuggestedReply({
           runId: reply.runId,
           id: reply.id,
           reportSuggestedReplyDto: { outcome },
@@ -103,6 +112,9 @@ export function useSuggestedReply({
   }, [watched]);
 
   useEffect(() => {
+    if (client === null) {
+      return;
+    }
     const again = (): void => setVisit((count) => count + 1);
     const offLost = client.onDisconnect(() => setConnected(false));
     const offBack = client.onReconnect(() => {
@@ -124,7 +136,12 @@ export function useSuggestedReply({
 
   const wanted = open && watched && empty && connected;
   useEffect(() => {
-    if (!wanted || runId === null || askedAt.current === visit) {
+    if (
+      !wanted ||
+      api === null ||
+      runId === null ||
+      askedAt.current === visit
+    ) {
       return;
     }
     const timer = setTimeout(() => {
@@ -154,7 +171,13 @@ export function useSuggestedReply({
     (reply: HeldReply, outcome: 'used' | 'dismissed'): void => {
       closed.current.add(reply.id);
       setHeld(null);
-      report(reply, outcome);
+      if (outcome === 'used' && !shown.current.has(reply.id)) {
+        shown.current.add(reply.id);
+        // In this order: `shown` adds to the unused streak that `used` ends.
+        void report(reply, 'shown').then(() => report(reply, 'used'));
+        return;
+      }
+      void report(reply, outcome);
     },
     [report],
   );
@@ -176,7 +199,7 @@ export function useSuggestedReply({
               ? () => {
                   if (!shown.current.has(drawn.id)) {
                     shown.current.add(drawn.id);
-                    report(drawn, 'shown');
+                    void report(drawn, 'shown');
                   }
                 }
               : null,
@@ -192,7 +215,7 @@ export function useSuggestedReply({
       return () => {
         if (taken !== undefined && used.current.get(taken.runId) === taken) {
           used.current.delete(taken.runId);
-          report(
+          void report(
             taken,
             text.trim() === taken.text ? 'sent_as_is' : 'sent_edited',
           );

@@ -126,6 +126,7 @@ import {
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import { SHELLS_LINGER_MS } from './use-steady-shells';
+import { ASK_AFTER_MS } from './use-suggested-reply';
 import type { WaitReading } from './waiting';
 import { forgetPresses } from './waiting-presses';
 import type { WorkingThread } from './working-threads-card';
@@ -34799,6 +34800,55 @@ describe('Chats — one hosted conversation', () => {
       ...overrides,
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
+
+  it.each([
+    [
+      'the manager chat',
+      { commandCenterManager: true, compact: true },
+      true,
+      1,
+    ],
+    ['a hidden manager chat', { commandCenterManager: true }, false, 0],
+    ['a chat docked under a page', {}, true, 0],
+  ])('asks as it should in %s', async (_, overrides, active, asks) => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(1, 'user', 'what changed?')),
+      hostedRow(msg(2, 'assistant', 'two threads finished')),
+    ]);
+    suggestedRepliesApi.suggestReply.mockResolvedValue({
+      status: 'ready',
+      id: 'sr_1',
+      text: 'Merge the first one',
+      reason: null,
+      afterSeq: 2,
+    });
+    const { client } = makeClient();
+    const quiet = (): (() => void) => () => undefined;
+    for (const name of [
+      'onMemoryChanged',
+      'onLessonsChanged',
+      'onKnowledgeChanged',
+      'onSharesChanged',
+      'onCommandCenterChanged',
+    ] as const) {
+      Object.assign(client, { [name]: client[name] ?? quiet });
+    }
+    const container = await mount(client, undefined, {
+      hosted: hostedThread(overrides),
+      active,
+    });
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ASK_AFTER_MS + 100);
+        }),
+    );
+
+    expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(asks);
+    expect(
+      container.querySelector('[data-slot="suggested-reply"]') === null,
+    ).toBe(asks === 0);
+  });
 
   it('jumps to the message its surface asks for once its conversation is read', async () => {
     api.listRunItems.mockResolvedValue([

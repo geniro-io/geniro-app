@@ -48,22 +48,33 @@ interface FreshStart {
   run: FreshSessionRun;
 }
 
-export function storedLaterRequestAsFirst(reading: MemberTurnReading): boolean {
-  return (
-    reading.firstRequestContextTokens !== null &&
-    !reading.firstRequestFromStream &&
-    (reading.numTurns ?? 0) > 1
-  );
+function madeSeveralRequests(reading: MemberTurnReading): boolean {
+  return (reading.numTurns ?? 0) > 1;
+}
+
+function measuredTokens(tokens: number | null): number | null {
+  return tokens !== null && Number.isFinite(tokens) && tokens > 0
+    ? tokens
+    : null;
+}
+
+/** Null too for an older row, which stored a later request as the first. */
+export function firstRequestTokensOf(
+  reading: MemberTurnReading,
+): number | null {
+  return reading.firstRequestFromStream || !madeSeveralRequests(reading)
+    ? measuredTokens(reading.firstRequestContextTokens)
+    : null;
 }
 
 /**
  * Each member's fresh-session base per group: the median context of the newest
  * {@link FRESH_STARTS_PER_MEMBER} turns that opened a CLI session. A session is
  * opened by its first turn in a run, however that turn ended; a completed one's
- * figure is its first request's context, else its last request's. A session
- * whose first turn did not complete, reported no context or stored a later
- * request as its first is left out whole, since its later turns carry the
- * conversation on top of the base.
+ * figure is its first request's context, else its last request's unless the
+ * turn is known to have made several. A session whose first turn did not
+ * complete or gave no such figure is left out whole, since its later turns
+ * carry the conversation on top of the base.
  */
 export function foldFreshStarts(
   runs: readonly FreshSessionRun[],
@@ -86,20 +97,19 @@ export function foldFreshStarts(
     }
     opened.add(session);
     const run = runById.get(reading.runId);
-    const contextTokens = reading.contextTokens;
+    const first = firstRequestTokensOf(reading);
+    const contextTokens =
+      first ??
+      (madeSeveralRequests(reading)
+        ? null
+        : measuredTokens(reading.contextTokens));
     if (
       reading.kind !== 'turn_complete' ||
       run === undefined ||
-      contextTokens === null ||
-      !Number.isFinite(contextTokens) ||
-      contextTokens <= 0 ||
-      storedLaterRequestAsFirst(reading)
+      contextTokens === null
     ) {
       continue;
     }
-    const first = reading.firstRequestContextTokens;
-    const usedFirstRequest =
-      first !== null && Number.isFinite(first) && first > 0;
     const key = [
       run.group.projectId ?? `folder:${run.group.name}`,
       reading.memberId,
@@ -109,8 +119,8 @@ export function foldFreshStarts(
       ...(groups.get(key) ?? []),
       {
         reading,
-        contextTokens: usedFirstRequest ? first : contextTokens,
-        usedFirstRequest,
+        contextTokens,
+        usedFirstRequest: first !== null,
         run,
       },
     ]);

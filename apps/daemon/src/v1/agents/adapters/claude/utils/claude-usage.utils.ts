@@ -151,19 +151,32 @@ export class ClaudeSessionCostLedger {
     return true;
   }
 
-  private readonly firstRequests = new Map<string, number>();
+  private readonly firstRequests = new Map<
+    string,
+    { messageId: string | null; contextTokens: number | null }
+  >();
 
-  noteRequestContext(sessionId: string | null, contextTokens: number): void {
+  noteRequestContext(
+    sessionId: string | null,
+    messageId: string | null,
+    contextTokens: number | null,
+  ): void {
     const session = sessionId ?? '';
-    if (contextTokens > 0 && !this.firstRequests.has(session)) {
-      this.firstRequests.set(session, contextTokens);
+    const measured =
+      contextTokens !== null && contextTokens > 0 ? contextTokens : null;
+    const first = this.firstRequests.get(session);
+    if (first === undefined) {
+      this.firstRequests.set(session, { messageId, contextTokens: measured });
       trimOldest(this.firstRequests, MAX_TRACKED_SESSIONS);
+    } else if (messageId !== null && messageId === first.messageId) {
+      first.contextTokens ??= measured;
     }
   }
 
   takeFirstRequestContext(sessionId: string | null): number | null {
     const session = sessionId ?? '';
-    const contextTokens = this.firstRequests.get(session) ?? null;
+    const contextTokens =
+      this.firstRequests.get(session)?.contextTokens ?? null;
     this.firstRequests.delete(session);
     return contextTokens;
   }

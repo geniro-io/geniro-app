@@ -28,13 +28,13 @@ import {
   type Team,
 } from '../teams.types';
 import {
+  firstRequestTokensOf,
   foldFreshStarts,
   FRESH_SESSION_RUNS_READ,
   freshSessionContextReading,
   type FreshSessionGroup,
   type FreshSessionRun,
   type FreshStartFold,
-  storedLaterRequestAsFirst,
 } from '../utils/fresh-session-base';
 import {
   type InstructionSizesInput,
@@ -126,9 +126,40 @@ export class FreshSessionBaseService {
         ),
       );
     }
-    const started = new Set(folds.map((fold) => fold.memberId));
+    const placedStarts = new Set(folds.map(startKeyOf));
+    for (const row of stored) {
+      const group = groupOfRun.get(row.runId);
+      if (group === undefined) {
+        continue;
+      }
+      const start = {
+        memberId: row.memberId,
+        poolMember: row.poolMember,
+        group,
+      };
+      const key = startKeyOf(start);
+      const contextReading = placedStarts.has(key)
+        ? null
+        : contextReadingOf(start, stored, groupOfRun, turnReadings);
+      if (contextReading !== null) {
+        placedStarts.add(key);
+        members.push({
+          ...unstartedEntry(
+            row.memberId,
+            row.agent,
+            blockTokens.get(row.memberId) ?? null,
+          ),
+          poolMember: row.poolMember,
+          model: row.model,
+          project: group,
+          contextReading,
+          notMeasured: notMeasured(true),
+        });
+      }
+    }
+    const placedMembers = new Set(members.map((entry) => entry.memberId));
     for (const member of input.team.members) {
-      if (!started.has(member.id)) {
+      if (!placedMembers.has(member.id)) {
         members.push(
           unstartedEntry(
             member.id,
@@ -250,20 +281,28 @@ export class FreshSessionBaseService {
   }
 }
 
+type StartPlace = Pick<FreshStartFold, 'memberId' | 'poolMember' | 'group'>;
+
+function startKeyOf({ memberId, poolMember, group }: StartPlace): string {
+  return [groupKeyOf(group), memberId, poolMember ?? 1].join('\u0000');
+}
+
 function contextReadingOf(
-  fold: FreshStartFold,
+  start: StartPlace,
   stored: readonly SessionContextReading[],
   groupOfRun: ReadonlyMap<string, FreshSessionGroup>,
   turnReadings: readonly MemberTurnReading[],
 ): FreshSessionContextReading | null {
-  const groupKey = groupKeyOf(fold.group);
+  const key = startKeyOf(start);
   for (const row of stored) {
     const group = groupOfRun.get(row.runId);
     if (
-      row.memberId !== fold.memberId ||
-      (row.poolMember ?? 1) !== (fold.poolMember ?? 1) ||
       group === undefined ||
-      groupKeyOf(group) !== groupKey
+      startKeyOf({
+        memberId: row.memberId,
+        poolMember: row.poolMember,
+        group,
+      }) !== key
     ) {
       continue;
     }
@@ -313,13 +352,7 @@ function openingFirstRequest(
       opening = reading;
     }
   }
-  const tokens =
-    opening === null || storedLaterRequestAsFirst(opening)
-      ? null
-      : opening.firstRequestContextTokens;
-  return tokens !== null && Number.isFinite(tokens) && tokens > 0
-    ? tokens
-    : null;
+  return opening === null ? null : firstRequestTokensOf(opening);
 }
 
 function repoFilesOf(

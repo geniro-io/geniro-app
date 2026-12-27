@@ -46,7 +46,11 @@ describe('foldFreshStarts', () => {
     const [manager] = foldFreshStarts(
       [run('r1')],
       [
-        reading('r1', 11, { contextTokens: 144_982, numTurns: 3 }),
+        reading('r1', 11, {
+          contextTokens: 150_000,
+          firstRequestContextTokens: 144_982,
+          numTurns: 3,
+        }),
         reading('r1', 40, { contextTokens: 190_000 }),
         reading('r1', 80, { contextTokens: 230_000 }),
       ],
@@ -213,6 +217,46 @@ describe('foldFreshStarts', () => {
       maxTokens: 68_000,
       baseSource: 'firstRequest',
     });
+  });
+
+  it('counts a measured first request whose turn reported no current context', () => {
+    const [manager] = foldFreshStarts(
+      [run('r1')],
+      [
+        reading('r1', 1, {
+          contextTokens: null,
+          firstRequestContextTokens: 16_420,
+          numTurns: 4,
+        }),
+      ],
+    );
+
+    expect(manager).toMatchObject({
+      starts: 1,
+      baseTokens: 16_420,
+      baseSource: 'firstRequest',
+    });
+  });
+
+  it('never takes the last of several requests for a first one nobody measured', () => {
+    const lastOnly = {
+      contextTokens: 16_943,
+      firstRequestContextTokens: null,
+      firstRequestFromStream: false,
+    };
+
+    expect(
+      foldFreshStarts(
+        [run('r1')],
+        [reading('r1', 1, { ...lastOnly, numTurns: 4 })],
+      ),
+    ).toEqual([]);
+    expect(
+      foldFreshStarts(
+        [run('r1')],
+        [reading('r1', 1, { ...lastOnly, numTurns: null })],
+      ),
+    ).toMatchObject([{ baseTokens: 16_943, baseSource: 'lastRequest' }]);
   });
 
   it('counts every session a member opened in one run — its own and each call', () => {

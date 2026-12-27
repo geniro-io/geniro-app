@@ -1195,6 +1195,40 @@ describe('readClaudeUsage — the first request of a turn', () => {
     ).toBe(FIRST_REQUEST_CONTEXT);
   });
 
+  const withoutUsage = (
+    line: Record<string, unknown>,
+  ): Record<string, unknown> => ({
+    ...line,
+    message: { ...(line.message as object), usage: undefined },
+  });
+
+  it('reports none, never the second request, when the first one carried no usage', () => {
+    const usage = turnUsage(new ClaudeSessionCostLedger(), [
+      withoutUsage(severalRequestsLines[0]!),
+      ...severalRequestsLines.slice(1),
+      severalRequestsResult,
+    ]);
+
+    expect(usage).toMatchObject({
+      firstRequestContextTokens: null,
+      contextTokens: LAST_REQUEST_CONTEXT,
+    });
+    expect(usage).not.toHaveProperty('firstRequestFromStream');
+  });
+
+  it('takes the first request’s usage from a later line of the same response', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        withoutUsage(severalRequestsLines[0]!),
+        ...severalRequestsLines,
+        severalRequestsResult,
+      ]),
+    ).toMatchObject({
+      firstRequestContextTokens: FIRST_REQUEST_CONTEXT,
+      firstRequestFromStream: true,
+    });
+  });
+
   it('starts over on the next turn of the session', () => {
     const ledger = new ClaudeSessionCostLedger();
     turnUsage(ledger, [...severalRequestsLines, severalRequestsResult]);

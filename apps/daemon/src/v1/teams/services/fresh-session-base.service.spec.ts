@@ -138,7 +138,7 @@ describe('FreshSessionBaseService', () => {
       contextTokens: 144_982,
       firstRequestContextTokens: null,
       firstRequestFromStream: true,
-      numTurns: 3,
+      numTurns: 1,
       agent: 'claude',
       model: 'sonnet',
       poolMember: null,
@@ -185,7 +185,7 @@ describe('FreshSessionBaseService', () => {
       project: { projectId: 'p1', name: 'Geniro' },
       starts: 1,
       baseTokens: 144_982,
-      medianRequests: 3,
+      medianRequests: 1,
       teamBlockTokens: 36_000,
       teamBlockShare: 0.248,
       repoFiles: {
@@ -374,6 +374,7 @@ describe('FreshSessionBaseService', () => {
           sessionId: 'r-geniro-manager-stale',
           firstRequestContextTokens: 144_982,
           firstRequestFromStream: false,
+          numTurns: 3,
         }),
       ],
       undefined,
@@ -391,6 +392,35 @@ describe('FreshSessionBaseService', () => {
         firstRequestLessCliTotalTokens: null,
       },
     });
+  });
+
+  it('keeps the CLI’s breakdown of a member with no measured start in that project', async () => {
+    const answer = await serviceOver(
+      [
+        start('r-geniro', {
+          firstRequestContextTokens: 144_982,
+          firstRequestFromStream: false,
+          numTurns: 3,
+        }),
+        start('r-loose', {}),
+      ],
+      undefined,
+      [storedReading({}), storedReading({ sessionId: 'older' })],
+    ).measure({ slug: 'dev-team', team: TEAM, settings: {} });
+
+    expect(
+      answer.members.filter((entry) => entry.memberId === 'manager'),
+    ).toMatchObject([
+      { project: { name: 'scratch-folder' }, starts: 1, contextReading: null },
+      {
+        project: { projectId: 'p1', name: 'Geniro' },
+        model: 'sonnet',
+        starts: 0,
+        baseTokens: null,
+        contextReading: { cliTotalTokens: 125_000, firstRequestTokens: null },
+        notMeasured: [{ part: 'plugins' }],
+      },
+    ]);
   });
 
   it('keeps a first request below the CLI’s total as a negative difference, never clamped', async () => {

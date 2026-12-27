@@ -184,18 +184,27 @@ describe('PluginProposalCard', () => {
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
-  it('shows the verdict "Not saved" with the answer when the save did not land', () => {
+  it('says Not saved and the whole reason, folded and open, never that it was approved', () => {
+    const reason =
+      'Its files changed after the card was raised. Ask the agent to propose this plugin again';
     const el = renderCard(CARD, {
       verdict: true,
       outcome: 'not-saved',
-      answer: 'the folder is gone',
+      answer: reason,
     });
+    const said = (): string | null | undefined =>
+      el.querySelector('[data-slot="plugin-not-saved"]')?.textContent;
+
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toBe('Not saved');
+    expect(said()).toBe(reason);
 
     openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('no');
-    expect(verdictOf(el).textContent).toContain(
-      'Not saved — the folder is gone',
-    );
+    expect(verdictOf(el).textContent).toContain('Not saved');
+    expect(said()).toBe(reason);
+    expect(el.textContent).not.toContain('You approved');
   });
 });
 

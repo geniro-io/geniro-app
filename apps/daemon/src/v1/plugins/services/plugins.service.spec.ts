@@ -149,17 +149,22 @@ describe('PluginsService', () => {
     const gone = await proposal();
     await copies.remove(gone.id);
 
-    for (const card of [
-      shown,
-      gone,
-      pluginProposal({
-        slug: 'deploys',
-        id: null,
-        filesHash: null,
-        text: TEXT,
-      }),
-    ]) {
-      expect(await broker.write(card)).toMatchObject({ status: 'stale' });
+    const before = pluginProposal({
+      slug: 'deploys',
+      id: null,
+      filesHash: null,
+      text: TEXT,
+    });
+
+    for (const [card, why] of [
+      [shown, 'Its files changed after the card was raised.'],
+      [gone, 'Its files are gone.'],
+      [before, 'Its files are gone.'],
+    ] as const) {
+      expect(await broker.write(card)).toEqual({
+        status: 'stale',
+        reason: `${why} Ask the agent to propose this plugin again`,
+      });
     }
     expect(await store.list()).toEqual([]);
   });

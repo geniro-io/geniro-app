@@ -39,6 +39,8 @@ import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { PluginRunnerService } from './plugin-runner.service';
 import { PluginStoreService } from './plugin-store.service';
 
+const PROPOSE_AGAIN = 'Ask the agent to propose this plugin again';
+
 /** What the plugin routes do: the store's reads and the user's writes, and the runner's runs. */
 @Injectable()
 export class PluginsService implements OnModuleInit {
@@ -58,15 +60,16 @@ export class PluginsService implements OnModuleInit {
   async saveApproved(proposal: HostPluginProposal): Promise<HostPluginOutcome> {
     const { id, slug } = proposal;
     const copy = id === null ? null : await this.copies.read(id);
-    if (
-      id === null ||
-      copy === null ||
-      copy.folder.error !== null ||
-      copy.folder.hash !== proposal.filesHash
-    ) {
+    if (id === null || copy === null) {
       return {
         status: 'stale',
-        reason: 'Ask the agent to propose this plugin again',
+        reason: `Its files are gone. ${PROPOSE_AGAIN}`,
+      };
+    }
+    if (copy.folder.error !== null || copy.folder.hash !== proposal.filesHash) {
+      return {
+        status: 'stale',
+        reason: `Its files changed after the card was raised. ${PROPOSE_AGAIN}`,
       };
     }
     try {

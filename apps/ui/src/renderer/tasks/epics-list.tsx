@@ -159,7 +159,7 @@ function EpicRow({
         </span>
       </span>
       <span className="flex justify-end">
-        <TaskWho task={epic} team={facts.teamOf(epic)} />
+        <TaskWho worker={facts.workerOf(epic)} />
       </span>
       {total === 0 ? <span /> : <EpicProgressBar epic={epic} />}
       <span className="flex justify-end">

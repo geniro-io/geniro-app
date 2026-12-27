@@ -16,7 +16,7 @@ export const TaskCard = memo(function TaskCard({
   task,
   taskKey,
   state,
-  team,
+  worker,
   showEpic = true,
   selected = false,
   dragging = false,
@@ -25,13 +25,11 @@ export const TaskCard = memo(function TaskCard({
   onDragEnd,
   onKeyDown,
 }: TaskRowProps): React.JSX.Element {
-  const hasWho =
-    task.agentKind !== null || (task.teamSlug !== null && team !== null);
   const hasFoot =
     task.priority !== TaskPriority.None ||
     task.dueDate !== null ||
     (showEpic && task.parent !== null) ||
-    hasWho;
+    worker !== null;
   return (
     <button
       type="button"
@@ -79,7 +77,7 @@ export const TaskCard = memo(function TaskCard({
             <EpicName epic={task.parent} />
           ) : null}
           <span className="ml-auto flex shrink-0">
-            <TaskWho task={task} team={team} ringClassName="ring-card" />
+            <TaskWho worker={worker} ringClassName="ring-card" />
           </span>
         </span>
       ) : null}

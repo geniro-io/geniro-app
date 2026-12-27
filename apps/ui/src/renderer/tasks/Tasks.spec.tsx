@@ -204,6 +204,8 @@ const plan: NonNullable<EpicDto['proposal']> = {
       labels: [],
       waitsFor: [],
       teamSlug: null,
+      agentId: null,
+      agentKind: null,
       changed: false,
     },
   ],
@@ -924,8 +926,11 @@ describe('a new task', () => {
     });
   });
 
-  it('runs on the profile of the user’s own that was picked for it', async () => {
-    mocks.listProjects.mockResolvedValue([aProject({ agentKind: 'claude' })]);
+  it('runs on its epic’s CLI, on the profile of the user’s own that was picked for it', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      epicCard(EpicPhase.Working, { agentKind: 'claude' }),
+      card({ parent: { id: 'e1', number: null, title: 'Guest payments' } }),
+    ]);
     mocks.capabilities = {
       getCapabilities: vi.fn(async () => ({
         configDirs: [{ agent: 'claude', unavailableReason: null }],
@@ -952,6 +957,8 @@ describe('a new task', () => {
     });
     const el = await board();
     await pressButton('New task', el);
+    await pressButton('Epic');
+    await pickRow('Guest payments');
     await pressButton('Runs as');
     openModelChip();
     pressNow(settingRow('Profile'));

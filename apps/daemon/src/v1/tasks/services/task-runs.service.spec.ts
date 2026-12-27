@@ -808,13 +808,21 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       };
 
       it('that names nobody is worked by the epic’s CLI and its settings, not the project’s team', async () => {
-        const task = await ofEpic({ agentKind: 'codex', model: 'gpt-lab' });
+        const task = await ofEpic({
+          agentKind: 'codex',
+          model: 'gpt-lab',
+          contextWindow: '1m',
+        });
 
         await service.start(task.id, start());
 
         expect(startTeamRun).not.toHaveBeenCalled();
         expect(createChat).toHaveBeenCalledWith(
-          expect.objectContaining({ agentKind: 'codex', model: 'gpt-lab' }),
+          expect.objectContaining({
+            agentKind: 'codex',
+            model: 'gpt-lab',
+            contextWindow: '1m',
+          }),
         );
       });
 

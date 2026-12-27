@@ -7,7 +7,7 @@ import { type RowState, RowStateMark, rowStateWords } from './board-state';
 import { PriorityGlyph } from './priority-glyph';
 import { taskIdentifier } from './task-identifier';
 import {
-  type CardTeam,
+  type CardWorker,
   DueMark,
   EpicName,
   LabelPills,
@@ -22,7 +22,7 @@ export interface TaskRowProps {
   task: TaskDto;
   taskKey: string | null;
   state: RowState | null;
-  team: CardTeam | null;
+  worker: CardWorker | null;
   /** Off where every row belongs to the same epic. */
   showEpic?: boolean;
   selected?: boolean;
@@ -60,7 +60,7 @@ export const TaskRow = memo(function TaskRow({
   task,
   taskKey,
   state,
-  team,
+  worker,
   showEpic = true,
   selected = false,
   dragging = false,
@@ -90,7 +90,7 @@ export const TaskRow = memo(function TaskRow({
           <TaskTypeIcon type={task.type} className="mt-[2px] size-[16px]" />
           <span
             className={cn(
-              'line-clamp-2 min-w-0 flex-1 text-[15px] leading-[20px] wrap-anywhere',
+              'line-clamp-2 min-w-0 flex-1 text-[14.5px] leading-[20px] wrap-anywhere',
               quiet && 'text-muted-foreground',
             )}>
             {task.title}
@@ -112,7 +112,7 @@ export const TaskRow = memo(function TaskRow({
             <EpicName epic={task.parent} />
           ) : null}
           <span className="ml-auto flex shrink-0">
-            <TaskWho task={task} team={team} />
+            <TaskWho worker={worker} />
           </span>
         </span>
       </button>
@@ -165,7 +165,7 @@ export const TaskRow = memo(function TaskRow({
         <span />
       )}
       <span className="flex justify-end">
-        <TaskWho task={task} team={team} />
+        <TaskWho worker={worker} />
       </span>
       <span className="flex min-w-0 justify-end">
         <RowStateMark state={state} taskKey={taskKey} />

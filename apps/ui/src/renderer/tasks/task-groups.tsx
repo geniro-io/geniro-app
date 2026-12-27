@@ -262,7 +262,7 @@ export function TaskList({
                       task={task}
                       taskKey={facts.taskKey}
                       state={facts.stateOf(task)}
-                      team={facts.teamOf(task)}
+                      worker={facts.workerOf(task)}
                       showEpic={showEpic}
                       dragging={drag.dragging === task.id}
                       onOpen={onOpenTask}
@@ -355,7 +355,7 @@ export function TaskColumns({
                   task={task}
                   taskKey={facts.taskKey}
                   state={facts.stateOf(task)}
-                  team={facts.teamOf(task)}
+                  worker={facts.workerOf(task)}
                   showEpic={showEpic}
                   dragging={drag.dragging === task.id}
                   onOpen={onOpenTask}

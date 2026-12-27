@@ -45,6 +45,7 @@ import {
   type TaskFieldsContext,
   type TaskFieldsValue,
   TaskRunConfigRows,
+  type TaskWorkerValue,
 } from './task-fields';
 import { TaskEpicPicker, TaskTypePicker } from './task-pickers';
 import {
@@ -53,10 +54,11 @@ import {
   TaskPropertyChips,
 } from './task-property-chips';
 import {
-  RUN_CONFIG_SOURCE_HINT,
+  runConfigHint,
   runConfigSource,
   targetLabel,
   targetOf,
+  workerAbove,
 } from './task-target';
 import {
   descriptionOverLimit,
@@ -156,6 +158,8 @@ function stagedUpload(file: File, index: number): TaskFile {
 
 const UPLOAD_ID_PREFIX = 'upload:';
 
+const nobody = (): null => null;
+
 /**
  * The name of the project deleted under the open dialog, until the user picks
  * the one the card goes to instead (`settle`).
@@ -198,6 +202,7 @@ export function NewTaskDialog({
   type = TaskType.Task,
   parent = null,
   epics = [],
+  epicWorker = nobody,
   blockerCandidates = [],
   taskKey = null,
   intakeStatus = null,
@@ -225,6 +230,8 @@ export function NewTaskDialog({
   parent?: TaskParent | null;
   /** The project's open epics. */
   epics?: readonly TaskParent[];
+  /** An epic's own worker, which a task put in it takes while it names none. */
+  epicWorker?: (epicId: string) => TaskWorkerValue | null;
   /** The cards a new one may wait for. */
   blockerCandidates?: readonly TaskBlocker[];
   taskKey?: string | null;
@@ -389,8 +396,10 @@ export function NewTaskDialog({
   const phone = useNarrowViewport();
   const identities = useContext(AgentIdentityContext);
   const own = targetOf(draft);
+  const epic = draft.parent === null ? null : epicWorker(draft.parent.id);
+  const above = workerAbove(epic, context.project.target);
   const target = targetInProject(
-    own ?? context.project.target,
+    own ?? above.target,
     context.project.projectId,
     { agents: context.agents ?? [], teams: context.teams ?? [] },
     context.project.target,
@@ -648,14 +657,13 @@ export function NewTaskDialog({
             who={who}
             face={whoFace(who, savedAgent)}
             where={where}
-            hint={
-              RUN_CONFIG_SOURCE_HINT[
-                runConfigSource(draft, context.project.target)
-              ]
-            }
+            hint={runConfigHint(
+              runConfigSource(draft, above.target),
+              above.from,
+            )}
             value={draft}
             onChange={patch}
-            context={context}
+            context={{ ...context, epic }}
           />
         ) : (
           <p

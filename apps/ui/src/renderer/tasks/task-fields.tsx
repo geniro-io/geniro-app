@@ -49,6 +49,7 @@ import {
   targetOf,
   targetPatch,
   TEAM_APPROVAL_TEXT,
+  workerAbove,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 import { getsWorktree } from './workplace';
@@ -193,6 +194,20 @@ export type TaskFieldsValue = Pick<
   | 'createWorktree'
 >;
 
+/** Who works a card and with what settings: what a task and an epic both hold. */
+export type TaskWorkerValue = Pick<
+  TaskFieldsValue,
+  | 'agentKind'
+  | 'teamSlug'
+  | 'agentId'
+  | 'model'
+  | 'effort'
+  | 'contextWindow'
+  | 'modelParameters'
+  | 'approval'
+  | 'configDir'
+>;
+
 /**
  * What one of these rows changes.
  *
@@ -254,6 +269,8 @@ function worktreeChoice(value: boolean | null): keyof typeof WORKTREE_WORDS {
 /** What both row groups need the daemon and the app to have answered. */
 export interface TaskFieldsContext {
   project: ProjectDefaults;
+  /** The card's epic: who works a task that names nobody, before the project. */
+  epic?: TaskWorkerValue | null;
   /** Whether the card's folder can hold worktrees; unset for a card not filed yet. */
   cutsWorktrees?: boolean;
   /** The team library, for the picker. Empty until it is read. */
@@ -516,18 +533,34 @@ export function TaskBasicRows({
  * нас при начале нового разговора" — and the dialog could not name even the
  * agent, so a card made there could only ever be a project-default card.
  */
-export function TaskRunConfigRows({
-  value,
-  onChange,
-  context,
-}: {
+export function TaskRunConfigRows(props: {
   value: TaskFieldsValue;
   onChange: (patch: TaskFieldsPatch) => void;
   context: TaskFieldsContext;
 }): React.JSX.Element {
+  return (
+    <>
+      <TaskWorkerRows {...props} />
+      <TaskPlaceRows {...props} />
+    </>
+  );
+}
+
+/** Who works the card and how: a task's own rows, and an epic's for all of its tasks. */
+export function TaskWorkerRows({
+  value,
+  onChange,
+  context,
+  who = 'Who works on this task',
+}: {
+  value: TaskWorkerValue;
+  onChange: (patch: TaskFieldsPatch) => void;
+  context: TaskFieldsContext;
+  who?: string;
+}): React.JSX.Element {
   const {
     project,
-    cutsWorktrees = true,
+    epic = null,
     teams = [],
     agents = [],
     cliDetections = null,
@@ -537,15 +570,11 @@ export function TaskRunConfigRows({
     recentConfigDirs = {},
     configProfiles = [],
   } = context;
-  const remote = isRemoteRuntime();
-  // What this card runs as: its own answer, else the project's. Null from both
-  // is the state that makes every start fail, and the row says so.
+  // Null from every level is the state that makes every start fail, and the
+  // row says so.
   const ownTarget = targetOf(value);
-  const effectiveTarget = runTargetOf(value, project.target);
-  // A folder or worktree row is tagged only where the group's hint is not "from the project".
-  const tagInherited = runConfigSource(value, project.target) !== 'project';
-  const projectTag = (rowInherits: boolean): React.JSX.Element | null =>
-    tagInherited && rowInherits ? <InheritedTag /> : null;
+  const above = workerAbove(epic, project.target);
+  const effectiveTarget = runTargetOf(value, above.target);
   // Only a bare CLI takes a model, effort and approval of its own: an agent's
   // and a team's are theirs.
   const agentKind: CliKind | null =
@@ -556,8 +585,9 @@ export function TaskRunConfigRows({
     useRunConfigVocabulary({ capabilitiesApi, agentKind });
   const { capabilities, loading: capabilitiesLoading } =
     useSharedCapabilities(capabilitiesApi);
-  // Where this card's runs are cut from: its own folder, else the project's.
-  const folder = value.folder ?? project.folder;
+  /** The epic's settings of the CLI this card runs on; another CLI's say nothing here. */
+  const epicCli =
+    agentKind !== null && epic?.agentKind === agentKind ? epic : null;
   const choice =
     agentKind === null
       ? null
@@ -567,7 +597,7 @@ export function TaskRunConfigRows({
           effort: value.effort,
           contextWindow: value.contextWindow,
           modelParameters: value.modelParameters,
-          configDir: value.configDir,
+          configDir: value.configDir ?? epicCli?.configDir ?? null,
         };
   // Every CLI-bound field of a card goes when who works it changes: a model,
   // an effort, an approval and a config directory belong to the CLI that
@@ -599,16 +629,16 @@ export function TaskRunConfigRows({
           teams={teams}
           projectId={project.projectId}
           projectDefault={{
-            target: project.target,
-            label: 'As the project does',
+            target: above.target,
+            label: `As the ${above.from} does`,
             value: '',
           }}
           agentsApi={agentsApi}
           loadTeam={loadTeam}
           cliDetections={cliDetections}
-          aria-label="Who works on this task"
-          {...(ownTarget === null && project.target !== null
-            ? { suffix: 'as the project does' }
+          aria-label={who}
+          {...(ownTarget === null && above.target !== null
+            ? { suffix: `as the ${above.from} does` }
             : {})}
           {...(effectiveTarget === null
             ? { triggerLabel: 'Choose who works…' }
@@ -621,20 +651,18 @@ export function TaskRunConfigRows({
             size="sm"
             className="shrink-0 px-1.5 text-[11px]"
             onClick={() => retarget(null)}>
-            Use the project’s
+            Use the {above.from}’s
           </Button>
-        ) : project.target !== null ? (
+        ) : above.target !== null ? (
           <span className="w-full px-2 text-[12px] text-muted-foreground sm:hidden">
-            As the project does
+            As the {above.from} does
           </span>
         ) : null}
       </PropertyRow>
 
       {approvalText !== null ? (
         <PropertyRow name="Approval">
-          <span
-            className="min-w-0 truncate px-2"
-            title={approvalText}>
+          <span className="min-w-0 truncate px-2" title={approvalText}>
             {approvalText}
           </span>
         </PropertyRow>
@@ -652,6 +680,17 @@ export function TaskRunConfigRows({
               capabilitiesLoading={capabilitiesLoading}
               recentConfigDirs={recentConfigDirs}
               configProfiles={configProfiles}
+              {...(epicCli === null
+                ? {}
+                : {
+                    inherited: {
+                      label: 'As the epic does',
+                      model: epicCli.model,
+                      effort: epicCli.effort,
+                      contextWindow: epicCli.contextWindow,
+                      parameterValues: epicCli.modelParameters,
+                    },
+                  })}
             />
           </PropertyRow>
 
@@ -665,8 +704,8 @@ export function TaskRunConfigRows({
                 capability={approvalCapability}
                 value={value.approval}
                 inherited={{
-                  label: 'cli default',
-                  mode: null,
+                  label: epicCli?.approval ? 'As the epic does' : 'cli default',
+                  mode: epicCli?.approval ?? null,
                   onReset: () => {
                     onChange({ approval: null });
                   },
@@ -684,7 +723,31 @@ export function TaskRunConfigRows({
           )}
         </>
       )}
+    </>
+  );
+}
 
+function TaskPlaceRows({
+  value,
+  onChange,
+  context,
+}: {
+  value: TaskFieldsValue;
+  onChange: (patch: TaskFieldsPatch) => void;
+  context: TaskFieldsContext;
+}): React.JSX.Element {
+  const { project, epic = null, cutsWorktrees = true } = context;
+  const remote = isRemoteRuntime();
+  // Where this card's runs are cut from: its own folder, else the project's.
+  const folder = value.folder ?? project.folder;
+  const above = workerAbove(epic, project.target);
+  // Tagged only where the group's hint does not say it already.
+  const tagInherited =
+    above.from === 'epic' || runConfigSource(value, above.target) !== 'project';
+  const projectTag = (rowInherits: boolean): React.JSX.Element | null =>
+    tagInherited && rowInherits ? <InheritedTag /> : null;
+  return (
+    <>
       {/* WHERE this card is worked, which is the card's own answer and only
           DEFAULTS to the project's. A run is cut from it as a git
           worktree, so changing it here changes the next run and never the

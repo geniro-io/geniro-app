@@ -27,7 +27,7 @@ function card(
         task={aTask({ title: 'Wire the board' })}
         taskKey="GEN"
         state={state}
-        team={null}
+        worker={null}
         onOpen={handlers.onOpen ?? vi.fn()}
         onDragStart={handlers.onDragStart}
       />,

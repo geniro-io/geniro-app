@@ -52,6 +52,11 @@ import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import {
+  FLOATING_STATUS_SCROLLER,
+  FloatingStatus,
+  FloatingStatusCard,
+} from '../components/floating-status';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
 import { SaveState } from '../components/save-state';
@@ -68,7 +73,6 @@ import { pushEscapeLayer } from '../components/ui/escape-layers';
 import type { MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Spinner } from '../components/ui/spinner';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -97,6 +101,7 @@ import {
   TaskBasicRows,
   TaskRunConfigRows,
   TaskStatusPicker,
+  type TaskWorkerValue,
   VALUE_INSET,
 } from './task-fields';
 import { taskIdentifier } from './task-identifier';
@@ -105,10 +110,11 @@ import { PanelSection, TaskPullRequests, TaskReport } from './task-report';
 import { isClosed } from './task-status';
 import {
   ATTACHED_RUN_HINT,
-  RUN_CONFIG_SOURCE_HINT,
+  runConfigHint,
   runConfigSource,
   targetLabel,
   targetOf,
+  workerAbove,
 } from './task-target';
 import { TaskTypeIcon } from './task-type-icon';
 import type { CardDeletion } from './use-board';
@@ -211,6 +217,7 @@ export function TaskDetail({
   projectCreatesWorktree = true,
   cannotStart = null,
   projectTarget = null,
+  epic = null,
   knownLabels = [],
   blockerCandidates = [],
   teams = [],
@@ -280,6 +287,8 @@ export function TaskDetail({
   cannotStart?: string | null;
   /** The project's own agent-or-team, what this card runs as while it names none. */
   projectTarget?: string | null;
+  /** The task's epic, whose worker it takes while it names none. */
+  epic?: TaskWorkerValue | null;
   /** Every label already in use on this board, offered while adding one. */
   knownLabels?: readonly string[];
   /** The other cards of this card's project, offered as cards it can wait on. */
@@ -471,6 +480,7 @@ export function TaskDetail({
       folder: projectFolder,
       createWorktree: projectCreatesWorktree,
     },
+    epic,
     cutsWorktrees,
     agents,
     teams,
@@ -495,7 +505,8 @@ export function TaskDetail({
             : `${cannotStart.charAt(0).toUpperCase()}${cannotStart.slice(1)}.`;
   const workplace =
     attached || task.workplace === null ? null : WORKPLACE_META[task.workplace];
-  const runSource = runConfigSource(task, projectTarget);
+  const above = workerAbove(epic, projectTarget);
+  const runSource = runConfigSource(task, above.target);
   const pullRequestCount = task.pullRequests.length;
   const workedMs = totals.workedMs;
   const spentUsd = totals.costUsd;
@@ -506,7 +517,7 @@ export function TaskDetail({
       ? attachedThreadLabel(archive.run, teams, identities)
       : targetLabel(
           targetInProject(
-            targetOf(task),
+            targetOf(task) ?? (above.from === 'epic' ? above.target : null),
             task.projectId,
             { agents, teams },
             projectTarget,
@@ -526,7 +537,7 @@ export function TaskDetail({
       <button
         type="button"
         aria-label="Edit title"
-        className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[20px] leading-[27px] font-semibold whitespace-normal wrap-anywhere max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
+        className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[20px] leading-[27px] font-semibold whitespace-normal wrap-anywhere max-sm:min-h-touch max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
         onClick={titleEditor.start}>
         {task.title}
       </button>
@@ -586,7 +597,7 @@ export function TaskDetail({
         }}
         className={cn(
           'flex max-w-[220px] min-w-0 cursor-pointer items-center gap-[6px] rounded-md text-[12.5px] font-normal text-muted-foreground focus-outline-label is-hover:text-foreground',
-          PHONE_TOUCH_REACH_TALL_CLASS,
+          'max-sm:h-touch',
         )}>
         <TaskTypeIcon type="epic" named className="size-[13px]" />
         <span className="min-w-0 truncate">{task.parent.title}</span>
@@ -1004,7 +1015,9 @@ export function TaskDetail({
   const runsAs = (
     <PropertyGroup
       name="Runs as"
-      hint={attached ? ATTACHED_RUN_HINT : RUN_CONFIG_SOURCE_HINT[runSource]}>
+      hint={
+        attached ? ATTACHED_RUN_HINT : runConfigHint(runSource, above.from)
+      }>
       {attached ? (
         <AttachedThreadRows
           run={archive.run}
@@ -1362,7 +1375,11 @@ export function TaskDetail({
           open
           onClose={onClose}
           title={
-            <span className="flex min-w-0 flex-col items-start gap-[4px]">
+            <span
+              className={cn(
+                'flex min-w-0 flex-col items-start',
+                epicCrumb !== null && '-mt-[14px]',
+              )}>
               {epicCrumb}
               {titleNode}
             </span>
@@ -1371,7 +1388,7 @@ export function TaskDetail({
           sub={factsNode}
           topBar={topBar}
           actions={actions}
-          banner={banner}
+          status={banner ?? null}
           tabs={tabs}
           footer={footer ?? undefined}
           placement="over"
@@ -1389,6 +1406,7 @@ export function TaskDetail({
   return (
     <MenuAnchorContext.Provider value="viewport">
       <TaskPage
+        banner={banner}
         active={active}
         onClose={onClose}
         label={`Task: ${task.title}`}
@@ -1457,7 +1475,6 @@ export function TaskDetail({
         }>
         <LocalImageLoaderContext.Provider value={loadImage}>
           <LocalFileReaderContext.Provider value={readFile}>
-            {banner}
             <div className="flex min-w-0 flex-col gap-[4px] text-[20px]">
               {titleNode}
               {titleEditor.field === 'unsaved' ? (
@@ -1484,6 +1501,7 @@ export function TaskDetail({
 
 /** A card over the whole content of the board: what it is at the left, its properties beside it. */
 function TaskPage({
+  banner,
   header,
   side,
   label,
@@ -1491,6 +1509,7 @@ function TaskPage({
   onClose,
   children,
 }: {
+  banner: React.ReactNode;
   active: boolean;
   header: React.ReactNode;
   side: React.ReactNode;
@@ -1511,12 +1530,19 @@ function TaskPage({
       <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[16px]">
         {header}
       </header>
-      <div className="@container/task min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[48px] @max-[760px]/task:grid-cols-[minmax(0,1fr)] @max-[760px]/task:gap-[20px] @max-[760px]/task:px-[20px]">
+      <div
+        className={cn(
+          '@container/task min-h-0 flex-1 overflow-y-auto',
+          FLOATING_STATUS_SCROLLER,
+        )}>
+        <div className="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/task:grid-cols-[minmax(0,1fr)] @max-[760px]/task:gap-[20px] @max-[760px]/task:px-[20px]">
           <div className="flex min-w-0 flex-col gap-[22px]">{children}</div>
           <div className="flex min-w-0 flex-col gap-[16px]">{side}</div>
         </div>
       </div>
+      <FloatingStatus>
+        <FloatingStatusCard>{banner}</FloatingStatusCard>
+      </FloatingStatus>
     </section>
   );
 }

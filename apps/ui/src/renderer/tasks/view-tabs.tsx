@@ -134,35 +134,44 @@ export function ViewTabs(props: ViewTabsProps): React.JSX.Element {
   const { views, viewId, onSelect, onRename, onDelete } = props;
   const boxRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
-  const [fits, setFits] = useState(true);
+  const [room, setRoom] = useState(Infinity);
+  /** How wide the tabs of `of` are: measured once, since they are not drawn where they do not fit. */
+  const [needed, setNeeded] = useState({ of: '', width: 0 });
+  const of = JSON.stringify([viewId, views.map((view) => view.name)]);
+  const fits = needed.of !== of || needed.width <= room;
   useLayoutEffect(() => {
     const box = boxRef.current;
-    const row = rowRef.current;
-    if (box === null || row === null) {
+    if (box === null) {
       return;
     }
-    const measure = (): void => setFits(row.scrollWidth <= box.clientWidth);
+    const measure = (): void => setRoom(box.clientWidth);
     measure();
     if (typeof ResizeObserver === 'undefined') {
       return;
     }
     const observer = new ResizeObserver(measure);
     observer.observe(box);
-    observer.observe(row);
     return () => observer.disconnect();
-  }, [views, viewId]);
+  }, []);
+  useLayoutEffect(() => {
+    if (rowRef.current !== null) {
+      setNeeded({ of, width: rowRef.current.scrollWidth });
+    }
+  }, [of]);
+  if (!fits) {
+    return (
+      <div ref={boxRef} className="flex h-control min-w-0 flex-1">
+        <ViewPicker {...props} />
+      </div>
+    );
+  }
   return (
-    <div ref={boxRef} className="relative flex h-control min-w-0 flex-1">
-      {fits ? null : <ViewPicker {...props} />}
+    <div ref={boxRef} className="flex h-control min-w-0 flex-1">
       <div
         ref={rowRef}
         role="tablist"
         aria-label="Views"
-        inert={!fits}
-        className={cn(
-          'flex w-max shrink-0 items-center gap-[4px]',
-          !fits && 'invisible absolute top-0 left-0',
-        )}>
+        className="flex w-max shrink-0 items-center gap-[4px]">
         {tabsOf(views).map((tab, index) => {
           const current = tab.id === viewId;
           return (

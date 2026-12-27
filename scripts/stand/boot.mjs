@@ -30,6 +30,15 @@ import {
 } from './launch.mjs';
 
 import {
+  claimSlot,
+  claimWorktree,
+  foreignHolder,
+  handOverClaim,
+  portHolder,
+  releaseClaim,
+} from './slot-claim.mjs';
+
+import {
   LIVE_SCENARIO,
   STAND_BACKGROUND_SUBAGENT_PROMPT,
   STAND_AGENTS_OFF_DIR,
@@ -79,7 +88,7 @@ import {
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [options]
-  --slot k          port slot 0-9 (default: the lowest free one)
+  --slot k          port slot 0-9 (default: the lowest free one no other boot has claimed)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
   --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, epics, chat-cards, command-center, rich-thread, relay-thread, unsent-answers, crowded-threads, pool-big-figures, saved-agents, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
@@ -214,9 +223,10 @@ export function prepareProfile(worktree, slot, values) {
   return profile;
 }
 
-async function waitFor(label, deadline, probe, parentPid, log) {
+async function waitFor(label, deadline, probe, parentPid, log, guard) {
   while (Date.now() < deadline) {
     interrupted.signal.throwIfAborted();
+    guard?.();
     const value = await probe();
     if (value) {
       return value;
@@ -648,6 +658,10 @@ async function startTeamThread(
   return { runId: run.id, stopFile: join(dir, 'release') };
 }
 
+/** What the command of a process of this stand holds: its worktree or the app bundle it runs. */
+const launchMarks = (worktree, bundle) =>
+  [worktree, bundle].filter(Boolean).map((path) => `${path}/`);
+
 const LEFTOVER_SWEEP_MS = 20_000;
 const LEFTOVER_QUIET_ROUNDS = 5;
 
@@ -679,7 +693,7 @@ export async function stopWhatWeStarted({
       ),
       holders: fileHolderPids(join(profile, 'geniro.db')),
       since,
-      marks: [worktree, bundle].filter(Boolean).map((path) => `${path}/`),
+      marks: launchMarks(worktree, bundle),
     });
     const { kill } = buildKillList(table, roots, {
       uid: process.getuid(),
@@ -731,19 +745,53 @@ async function main() {
   }
 
   const requested = parseSlot(values.slot);
-  const slot = requested ?? pickSlot(hasListener);
-  if (slot === null) {
-    fail('every port slot 0-9 is taken');
-  }
-  const ports = slotPorts(slot);
-  if (
-    requested !== undefined &&
-    (hasListener(ports.daemon) || hasListener(ports.cdp))
-  ) {
+  const claimant = {
+    pid: process.pid,
+    started: readProcessTable().get(process.pid)?.started,
+    worktree,
+  };
+  let claim = null;
+  let treeClaim = null;
+  let stands = false;
+  process.once('exit', () => {
+    if (!stands) {
+      releaseClaim(claim);
+      releaseClaim(treeClaim);
+    }
+  });
+  const tree = claimWorktree(worktree, claimant);
+  if (tree.holder) {
     fail(
-      `slot ${slot} is taken: port ${ports.daemon} or ${ports.cdp} has a listener`,
+      `another boot of this worktree (pid ${tree.holder.pid}) is starting or running it; wait for it, or stop it first: node scripts/stand/stop.mjs ${JSON.stringify(worktree)}`,
     );
   }
+  treeClaim = tree.path;
+  const claimFree = (candidate) => {
+    const { path } = claimSlot(candidate, claimant);
+    claim = path ?? claim;
+    return path !== undefined;
+  };
+  let slot;
+  if (requested === undefined) {
+    slot = pickSlot(hasListener, claimFree);
+    if (slot === null) {
+      fail('every port slot 0-9 is taken or claimed');
+    }
+  } else {
+    slot = requested;
+    const busy = portHolder(slotPorts(slot));
+    if (busy) {
+      fail(`slot ${slot} is taken: ${busy}`);
+    }
+    const { path, holder } = claimSlot(slot, claimant);
+    if (holder) {
+      fail(
+        `slot ${slot} is claimed by pid ${holder.pid}, booting ${holder.worktree}`,
+      );
+    }
+    claim = path;
+  }
+  let ports = slotPorts(slot);
 
   const { electronVite } = checkInstall(worktree);
   const standMode = !values['no-stand-mode'];
@@ -809,6 +857,22 @@ async function main() {
     assertWorkingAgentRunnable(profile, values['working-agent']);
   }
 
+  const taken = portHolder(ports);
+  if (taken) {
+    const what = `slot ${slot} was taken while the stand was built: ${taken}`;
+    if (requested !== undefined) {
+      fail(what);
+    }
+    releaseClaim(claim);
+    const next = pickSlot(hasListener, claimFree);
+    if (next === null) {
+      fail(`${what}; every other slot is taken or claimed`);
+    }
+    slot = next;
+    ports = slotPorts(slot);
+    console.error(`${what}; using slot ${slot}`);
+  }
+
   const launchId = newLaunchId('stand');
   const createdAt = new Date().toISOString();
   const launchRecord = writeLaunchRecord({
@@ -863,6 +927,23 @@ async function main() {
   const parentPid = child.pid;
 
   try {
+    const started = readProcessTable().get(parentPid)?.started;
+    if (started) {
+      const app = { pid: parentPid, started, worktree };
+      handOverClaim(claim, app);
+      handOverClaim(treeClaim, app);
+    }
+    const ownPorts = () => {
+      const foreign = foreignHolder({
+        ports,
+        parentPid,
+        since: createdAt,
+        marks: launchMarks(worktree, bundle),
+      });
+      if (foreign) {
+        fail(foreign, { log });
+      }
+    };
     const deadline = Date.now() + timeoutMs;
     const daemonUrl = `http://127.0.0.1:${ports.daemon}`;
     await waitFor(
@@ -871,6 +952,7 @@ async function main() {
       () => fetchOk(`${daemonUrl}/health/check`),
       parentPid,
       log,
+      ownPorts,
     );
     const pidfile = join(profile, 'daemon.json');
     const daemon = await waitFor(
@@ -886,6 +968,7 @@ async function main() {
       },
       parentPid,
       log,
+      ownPorts,
     );
     const viteUrl =
       mode !== 'dev'
@@ -899,6 +982,7 @@ async function main() {
             },
             parentPid,
             log,
+            ownPorts,
           );
     const electronPid = await waitFor(
       'the CDP port',
@@ -912,6 +996,7 @@ async function main() {
       },
       parentPid,
       log,
+      ownPorts,
     );
     await waitFor(
       'the renderer',
@@ -1045,6 +1130,7 @@ async function main() {
       standStatePath(worktree),
       `${JSON.stringify(stand, null, 2)}\n`,
     );
+    stands = true;
     console.log(JSON.stringify(stand));
   } catch (error) {
     try {

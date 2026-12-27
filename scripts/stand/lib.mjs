@@ -24,10 +24,15 @@ export function slotPorts(slot) {
   return { daemon: 47625 + 10 * slot, cdp: 9333 + 10 * slot };
 }
 
-export function pickSlot(hasListener) {
+/** The lowest slot whose ports are free and that `claim` could take (`slot-claim.mjs`). */
+export function pickSlot(hasListener, claim = () => true) {
   for (let slot = 0; slot < SLOT_COUNT; slot++) {
     const ports = slotPorts(slot);
-    if (!hasListener(ports.daemon) && !hasListener(ports.cdp)) {
+    if (
+      !hasListener(ports.daemon) &&
+      !hasListener(ports.cdp) &&
+      claim(slot)
+    ) {
       return slot;
     }
   }

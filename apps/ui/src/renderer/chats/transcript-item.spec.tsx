@@ -102,7 +102,7 @@ describe('TranscriptItem — message text', () => {
     const prose = [...container.querySelectorAll('p')].find(
       (el) => el.textContent === 'Ship it.',
     )?.parentElement;
-    expect(prose?.className.split(' ')).toContain('max-sm:text-[16px]');
+    expect(prose?.className.split(' ')).toContain('max-sm:text-[17px]');
   });
 });
 

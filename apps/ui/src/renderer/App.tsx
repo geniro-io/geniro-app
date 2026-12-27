@@ -1913,6 +1913,10 @@ export function App(): React.JSX.Element {
                                       setTeamRequest(slug);
                                       setView('teams');
                                     }}
+                                    onOpenAgent={(agentId) => {
+                                      setAgentRequest(agentId);
+                                      setView('agents');
+                                    }}
                                     onOpenProject={(projectId) => {
                                       setProjectRequest({ projectId });
                                       setView('projects');

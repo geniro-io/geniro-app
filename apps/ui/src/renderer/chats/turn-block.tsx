@@ -91,7 +91,6 @@ export const TurnBlock = memo(function TurnBlock({
   soloAgent?: boolean;
 }): React.JSX.Element {
   const nested = useContext(NestedThreadContext);
-  const approvalRequestBody = useContext(ApprovalRequestBodyContext);
   const folded = useWorkFold({
     memoryKey: `turn-block:${block.id}`,
     collapsible: true,
@@ -336,7 +335,7 @@ export const TurnBlock = memo(function TurnBlock({
       );
     }
     if (item.kind === 'approval_request') {
-      return approvalRequestBody?.(item) ?? null;
+      return <ApprovalRequestBody item={item} />;
     }
     return <TranscriptItem key={item.id} item={item} nodes={nodes} />;
   };
@@ -459,6 +458,16 @@ export const TurnBlock = memo(function TurnBlock({
 });
 
 /** A message inside a turn, its live text as the newest delta has it. */
+/** A member's own question, drawn by the screen that answers it; alone in reading how, since that changes with every row. */
+function ApprovalRequestBody({
+  item,
+}: {
+  item: ChatItem;
+}): React.JSX.Element | null {
+  const draw = useContext(ApprovalRequestBodyContext);
+  return <>{draw?.(item)}</>;
+}
+
 function TurnMessage({ row }: { row: ChatItem }): React.JSX.Element {
   const item = useFreshLiveItem(row);
   return (

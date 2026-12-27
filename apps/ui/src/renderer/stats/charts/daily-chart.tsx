@@ -15,6 +15,7 @@ import { Button } from '../../components/ui/button';
 import { SegmentedControl } from '../../components/ui/segmented-control';
 import { PHONE_TOUCH_REACH_CLASS } from '../../components/ui/touch-reach';
 import { cn } from '../../components/ui/utils';
+import { useNarrowViewport } from '../../components/use-narrow-viewport';
 import type { DayPoint } from '../chart-data';
 import {
   type DailyMetricId,
@@ -30,18 +31,24 @@ import { SERIES, SINGLE_SERIES } from './chart-theme';
 const PLOT_HEIGHT = 'h-[190px] max-sm:h-[150px]';
 const TABLE_ROWS = 4;
 const X_LABELS = 5;
+const PHONE_X_LABELS = 3;
 
 type Mode = 'day' | 'total';
 
-/** The days' x labels: up to five, the first and last always among them. */
-function labelIndexes(count: number): number[] {
-  if (count <= X_LABELS) {
+/** The days' x labels: up to `most`, the first and last always among them. */
+function labelIndexes(count: number, most: number): number[] {
+  if (count <= most) {
     return Array.from({ length: count }, (_, index) => index);
   }
-  const indexes = Array.from({ length: X_LABELS }, (_, step) =>
-    Math.round((step * (count - 1)) / (X_LABELS - 1)),
+  const indexes = Array.from({ length: most }, (_, step) =>
+    Math.round((step * (count - 1)) / (most - 1)),
   );
   return [...new Set(indexes)];
+}
+
+/** The gaps between a long period's days would alone be wider than the plot and push every column out of it. */
+function columnGap(count: number): string {
+  return count <= 45 ? 'gap-[2px]' : count <= 120 ? 'gap-px' : 'gap-0';
 }
 
 /** The largest value a series reaches, or null when no day measured it. */
@@ -184,6 +191,10 @@ function Plot({
   const low = ticks[0] ?? 0;
   const high = ticks[ticks.length - 1] ?? 1;
   const at = (value: number): number => ((value - low) / (high - low)) * 100;
+  const phone = useNarrowViewport();
+  const labelled = new Set(
+    labelIndexes(days.length, phone ? PHONE_X_LABELS : X_LABELS),
+  );
   const labelOf = (tick: number): string =>
     !mirror || tick === 0
       ? format(tick)
@@ -226,9 +237,30 @@ function Plot({
         {children}
       </div>
       <span />
-      <div className="flex justify-between pt-[5px] text-[12px] text-hint tabular-nums max-sm:text-[13px]">
-        {labelIndexes(days.length).map((index) => (
-          <span key={index}>{days[index]?.label}</span>
+      <div
+        data-slot="day-labels"
+        className={cn(
+          'flex justify-between pt-[5px] text-[12px] text-hint tabular-nums max-sm:text-[13px]',
+          columnGap(days.length),
+        )}>
+        {days.map((day, index) => (
+          <span
+            key={day.date}
+            className="relative h-[1lh] max-w-[24px] min-w-0 flex-1">
+            {labelled.has(index) ? (
+              <span
+                className={cn(
+                  'absolute top-0 whitespace-nowrap',
+                  index === 0
+                    ? 'left-0'
+                    : index === days.length - 1
+                      ? 'right-0'
+                      : 'left-1/2 -translate-x-1/2',
+                )}>
+                {day.label}
+              </span>
+            ) : null}
+          </span>
         ))}
       </div>
     </div>
@@ -240,7 +272,7 @@ function mirroredTicks(max: number): number[] {
   return [-top, 0, top];
 }
 
-const COLUMNS = 'absolute inset-0 flex items-end justify-between gap-[2px]';
+const COLUMNS = 'absolute inset-0 flex items-end justify-between';
 
 function RunningTotal({
   days,
@@ -491,7 +523,8 @@ export function DailyChartCard({
           {total ? (
             <RunningTotal days={days} ticks={ticks} color={SINGLE_SERIES.bar} />
           ) : mirror ? (
-            <div className={cn(COLUMNS, 'items-stretch')}>
+            <div
+              className={cn(COLUMNS, columnGap(days.length), 'items-stretch')}>
               {days.map((day, index) => {
                 const top = ticks[2] ?? 1;
                 const added = ((day.linesAdded ?? 0) / top) * 50;
@@ -529,7 +562,7 @@ export function DailyChartCard({
               })}
             </div>
           ) : (
-            <div className={COLUMNS}>
+            <div className={cn(COLUMNS, columnGap(days.length))}>
               {days.map((day, index) => {
                 const value = spec.valueOf(day);
                 const top = ticks[ticks.length - 1] ?? 1;
@@ -630,7 +663,7 @@ export function TokensChartCard({
           days={days}
           ticks={ticks}
           format={formatTokens}>
-          <div className={COLUMNS}>
+          <div className={cn(COLUMNS, columnGap(days.length))}>
             {days.map((day, index) => {
               const input = ((day.inputTokens ?? 0) / top) * 100;
               const output = ((day.outputTokens ?? 0) / top) * 100;

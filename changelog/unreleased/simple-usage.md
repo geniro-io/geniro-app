@@ -6,3 +6,4 @@
 ### Fixed
 
 - Usage, and a team’s statistics, opened while the connection was down fill in by themselves once it is back
+- **Settings → Usage:** “All” over several months no longer draws an empty chart, and each day under a chart stands under its own column

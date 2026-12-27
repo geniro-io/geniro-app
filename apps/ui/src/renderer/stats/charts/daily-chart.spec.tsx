@@ -125,6 +125,26 @@ describe('DailyChartCard', () => {
     expect(floored).toEqual([true, false, true]);
   });
 
+  it('keeps a year of days inside the plot, so All time does not read as empty', () => {
+    const [first] = days([{ cost: 2 }]);
+    const el = render(
+      <DailyChartCard
+        days={Array.from({ length: 370 }, (_, index) => ({
+          ...first!,
+          date: new Date(Date.UTC(2026, 0, 1 + index))
+            .toISOString()
+            .slice(0, 10),
+        }))}
+        metric="cost"
+        onMetric={() => undefined}
+        linesMeasured
+      />,
+    );
+
+    const columns = el.querySelector('[data-slot="daily-column"]')!;
+    expect(columns.parentElement!.classList.contains('gap-0')).toBe(true);
+  });
+
   it('leaves a day nobody measured without a column bar, not a zero one', () => {
     const rows = days([{ cost: 2 }, { cost: 2 }, { cost: 2 }]);
     rows[1] = { ...rows[1]!, costUsd: null };

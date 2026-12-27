@@ -94,6 +94,20 @@ export function autopilotWords(project: ProjectDto): string {
     : `Autopilot waits until ${resumesAt}`;
 }
 
+/** The list whose tasks the autopilot starts without a press, and when it does while it waits for the usage limit; null where nothing starts by itself. */
+export function autopilotTakes(
+  project: ProjectDto,
+): { status: string; after: string | null } | null {
+  return !project.autopilotEnabled ||
+    autopilotIntakeClosed(project) ||
+    project.autopilotFailureStreak >= FAILURE_BREAKER_THRESHOLD
+    ? null
+    : {
+        status: project.autopilotIntakeStatus,
+        after: autopilotResumesAt(project, 'short'),
+      };
+}
+
 /** Whether a project's tasks start by themselves now, and what a paused one waits for. */
 export type AutopilotState =
   | { state: 'off' }

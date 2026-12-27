@@ -543,7 +543,8 @@ export function TaskDetail({
     task.status === 'in_review' &&
     onMove !== undefined &&
     !running &&
-    (!asks || word === 'Merge');
+    !asks &&
+    word !== 'Merge';
   const chatLeads = asks || (running && !retries);
   const size = phone ? 'touch' : 'default';
   const openChat = threadOpen ? (
@@ -561,10 +562,7 @@ export function TaskDetail({
       Try again
     </Button>
   ) : finishes ? (
-    <Button
-      size={size}
-      variant={asks ? 'secondary' : 'default'}
-      onClick={() => onMove('done')}>
+    <Button size={size} onClick={() => onMove('done')}>
       Mark as done
     </Button>
   ) : threadOpen ? null : (
@@ -917,7 +915,7 @@ export function TaskDetail({
             value={task}
             onChange={saveFields}
             context={fieldsContext}
-            branch={task.branch}
+            lastRun={{ place: task.workplace, branch: task.branch }}
           />
         </>
       )}

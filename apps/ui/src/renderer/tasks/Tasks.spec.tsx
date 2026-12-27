@@ -988,7 +988,83 @@ describe('saved views', () => {
   });
 });
 
+describe('a filter saved before the one button', () => {
+  it('still shows the open tasks it was saved for, Later ones too, and nothing else', async () => {
+    mocks.listTaskViews.mockResolvedValue([
+      {
+        id: 'v1',
+        projectId: 'p1',
+        name: 'Web bugs',
+        filter: { types: ['bug'], labels: ['web'], waiting: false },
+        position: 0,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 'open', type: TaskType.Bug, labels: ['web', 'auto'] }),
+      card({
+        id: 'later',
+        type: TaskType.Bug,
+        labels: ['web'],
+        status: TaskStatus.Backlog,
+      }),
+      card({
+        id: 'done',
+        type: TaskType.Bug,
+        labels: ['web'],
+        status: TaskStatus.Done,
+      }),
+      card({ id: 'other-label', type: TaskType.Bug, labels: ['api'] }),
+      card({ id: 'feature', type: TaskType.Feature, labels: ['web'] }),
+    ]);
+    const el = await board();
+
+    await openShow(el);
+    await pickRow('Web bugs');
+
+    expect(shown(el)).toBe('Show: Web bugs');
+    expect(
+      [...el.querySelectorAll<HTMLElement>('[data-task-id]')].map(
+        (node) => node.dataset['taskId'],
+      ),
+    ).toEqual(['open', 'later']);
+  });
+});
+
 describe('a new task', () => {
+  const inAnHour = new Date(Date.now() + 3_600_000).toISOString();
+  it.each<[string, Partial<ProjectDto>, RegExp | null]>([
+    ['on', {}, /^Autopilot starts it by itself\.$/],
+    [
+      'waiting for the usage limit',
+      { autopilotLimitUntil: inAnHour },
+      /^Autopilot starts it after .*\d.*\.$/,
+    ],
+    ['off', { autopilotEnabled: false }, null],
+    [
+      'stopped, with a limit still ahead',
+      { autopilotFailureStreak: 3, autopilotLimitUntil: inAnHour },
+      null,
+    ],
+  ])(
+    'says beforehand what Autopilot does with it while %s',
+    async (_, over, words) => {
+      mocks.listProjects.mockResolvedValue([
+        aProject({ autopilotEnabled: true, ...over }),
+      ]);
+      const el = await board();
+      await pressButton('New task in To do', el);
+
+      const note = document.querySelector('[data-slot="new-task-note"]');
+      if (words === null) {
+        expect(note).toBeNull();
+      } else {
+        expect(note?.textContent).toMatch(words);
+      }
+    },
+  );
+
   it('goes to the open project’s backlog, where nothing starts it', async () => {
     const el = await board();
     await pressButton('New task', el);

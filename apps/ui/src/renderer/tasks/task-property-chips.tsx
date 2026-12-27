@@ -40,6 +40,8 @@ import { PriorityGlyph } from './priority-glyph';
 import { blockerName, TaskBlockersEditor } from './task-blockers';
 import {
   AgentField,
+  AgentModelPicker,
+  AgentPicker,
   type TaskFieldsContext,
   type TaskFieldsValue,
   useTaskWorker,
@@ -55,6 +57,9 @@ import { TaskTypeIcon } from './task-type-icon';
 /** A property as a chip in the composer's row, whatever control stands inside. */
 export const PROPERTY_CHIP_CLASS =
   'rounded-[14px] text-foreground shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px] max-sm:px-[14px] max-sm:text-[14.5px]';
+
+/** The chips a phone always shows share its width: closer padding and no arrow, so the agent's name fits beside them. */
+const PHONE_BASE_CHIP_CLASS = 'max-sm:px-[10px] [&>svg:last-child]:hidden';
 
 export type TaskDraft = TaskFieldsValue &
   Pick<TaskDto, 'type' | 'parent' | 'blockedBy'>;
@@ -329,69 +334,89 @@ export function TaskPropertyChips({
     },
   ];
 
-  const add = <AddPanel fields={fields} iconOnly={phone} />;
+  const chipClass = cn(PROPERTY_CHIP_CLASS, phone && PHONE_BASE_CHIP_CLASS);
+  const typePicker = (
+    <TaskTypePicker
+      className={chipClass}
+      withEpic
+      value={draft.type}
+      onChange={(type: TaskType) => onChange({ type })}
+    />
+  );
+  const statusPicker = isEpic ? null : (
+    <Select
+      aria-label="Status"
+      variant="ghost"
+      value={draft.status}
+      triggerLabel={
+        <span className="flex items-center gap-[6px]">
+          <status.icon
+            className={cn('size-[14px]', status.className)}
+            aria-hidden
+          />
+          {status.label}
+        </span>
+      }
+      className={chipClass}
+      groups={[
+        {
+          items: Object.values(TaskStatus).map((item) => {
+            const meta = TASK_STATUS_META[item];
+            return {
+              value: item,
+              label: meta.label,
+              icon: <meta.icon className={cn('size-4', meta.className)} />,
+            };
+          }),
+        },
+      ]}
+      onValueChange={(next) => onChange({ status: next as TaskStatus })}
+    />
+  );
+  const worker = { value: draft, onChange, context };
+  const added = fields.flatMap((field) =>
+    field.chip === null
+      ? []
+      : [<FieldChip key={field.id} field={field} words={field.chip} />],
+  );
+  if (!phone) {
+    return (
+      <div
+        data-slot="task-property-chips"
+        className="flex flex-wrap items-center gap-[6px]">
+        {leading}
+        {typePicker}
+        {statusPicker}
+        <AgentField {...worker} chipClassName={chipClass} />
+        <AddPanel fields={fields} iconOnly={false} />
+        {added}
+      </div>
+    );
+  }
   return (
     <div
       data-slot="task-property-chips"
-      className={cn(
-        'flex items-center gap-[6px]',
-        phone
-          ? cn(
-              'overflow-x-auto px-[12px] [scrollbar-width:none] *:shrink-0',
-              PHONE_TOUCH_REACH_ROW_CLASS,
-            )
-          : 'flex-wrap',
-      )}>
-      {phone ? add : null}
-      {leading}
-      <TaskTypePicker
-        className={PROPERTY_CHIP_CLASS}
-        withEpic
-        value={draft.type}
-        onChange={(type: TaskType) => onChange({ type })}
-      />
-      {isEpic ? null : (
-        <Select
-          aria-label="Status"
-          variant="ghost"
-          value={draft.status}
-          triggerLabel={
-            <span className="flex items-center gap-[6px]">
-              <status.icon
-                className={cn('size-[14px]', status.className)}
-                aria-hidden
-              />
-              {status.label}
-            </span>
-          }
-          className={PROPERTY_CHIP_CLASS}
-          groups={[
-            {
-              items: Object.values(TaskStatus).map((item) => {
-                const meta = TASK_STATUS_META[item];
-                return {
-                  value: item,
-                  label: meta.label,
-                  icon: <meta.icon className={cn('size-4', meta.className)} />,
-                };
-              }),
-            },
-          ]}
-          onValueChange={(next) => onChange({ status: next as TaskStatus })}
-        />
+      className="flex min-w-0 flex-col gap-[10px]">
+      {leading === null && agentKind === null && added.length === 0 ? null : (
+        <div
+          data-slot="task-property-chips-added"
+          className={cn(
+            'flex items-center gap-[6px] overflow-x-auto px-[12px] [scrollbar-width:none] *:shrink-0',
+            PHONE_TOUCH_REACH_ROW_CLASS,
+          )}>
+          {leading}
+          <AgentModelPicker {...worker} chipClassName={PROPERTY_CHIP_CLASS} />
+          {added}
+        </div>
       )}
-      <AgentField
-        value={draft}
-        onChange={onChange}
-        context={context}
-        chipClassName={PROPERTY_CHIP_CLASS}
-      />
-      {phone ? null : add}
-      {fields.map((field) =>
-        field.chip === null ? null : (
-          <FieldChip key={field.id} field={field} words={field.chip} />
-        ),
-      )}
+      <div
+        data-slot="task-property-chips-base"
+        className="flex min-w-0 items-center gap-[6px] px-[12px]">
+        <AddPanel fields={fields} iconOnly />
+        {typePicker}
+        {statusPicker}
+        <AgentPicker {...worker} chipClassName={chipClass} narrow />
+      </div>
     </div>
   );
 }

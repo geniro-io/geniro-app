@@ -3333,6 +3333,67 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(opened.textContent).toContain('Проверь интент, код и стенд.');
   });
 
+  it('reads the rest of a brief it holds only the start of when Show more is pressed, and offers it again when that fails', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(182);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(50);
+    const loadBrief = vi
+      .fn<() => Promise<string | null>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue('The start of it, and the rest.');
+    const el = panel({
+      ...engineer,
+      threads: [
+        call('call-8', 'x', 'completed', {
+          brief: 'The start of it',
+          loadBrief,
+        }),
+      ],
+    });
+    openAllInstances(el);
+    const press = async (words: string): Promise<void> => {
+      const button = [
+        ...block(el, 'call-8')!.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="agent-instance-brief"] button',
+        ),
+      ].find((each) => each.textContent === words);
+      await act(async () => button!.click());
+    };
+    const text = (): Element =>
+      block(el, 'call-8')!.querySelector(
+        '[data-slot="agent-instance-brief-text"]',
+      )!;
+
+    await press('Show more');
+    expect(text().textContent).toBe('The start of it');
+    expect(text().className).toContain('line-clamp-3');
+
+    await press("Couldn't load the rest. Try again");
+    expect(text().textContent).toBe('The start of it, and the rest.');
+    expect(text().className).not.toContain('line-clamp');
+  });
+
+  it.each([
+    ['fits its three lines', 'A short introduction'],
+    ['is nothing but a link', 'https://example.com/a/very/long/specification'],
+  ])('offers the rest of a brief whose start %s', async (_name, brief) => {
+    const loadBrief = vi.fn().mockResolvedValue('All of it.');
+    const el = panel({
+      ...engineer,
+      threads: [call('call-8', 'x', 'completed', { brief, loadBrief })],
+    });
+    openAllInstances(el);
+    const body = (): Element =>
+      block(el, 'call-8')!.querySelector('[data-slot="agent-instance-brief"]')!;
+    const more = [...body().querySelectorAll('button')].find(
+      (button) => button.textContent === 'Show more',
+    );
+
+    await act(async () => more!.click());
+
+    expect(loadBrief).toHaveBeenCalledOnce();
+    expect(body().textContent).toContain('All of it.');
+  });
+
   it('folds a finished instance to its heading — terminal kept — and opens it on a press', () => {
     const el = panel();
     const done = block(el, 'call-0')!;

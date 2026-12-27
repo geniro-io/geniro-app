@@ -2980,7 +2980,7 @@ export class DaemonClient {
     }
     this.lastResyncAt = now;
     if (!socket.connected) {
-      socket.connect();
+      this.reconnectNow();
       return;
     }
     for (const listener of this.reconnectListeners) {

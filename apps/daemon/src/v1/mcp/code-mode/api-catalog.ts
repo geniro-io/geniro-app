@@ -69,16 +69,28 @@ function entryShape(property: unknown): string | null {
   return `[{${shown.join(', ')}}]`;
 }
 
+/** A schema's allowed values as an index line prints them: `"a"|"b"`. */
+export function enumChoices(values: readonly unknown[]): string {
+  return values.map((value) => JSON.stringify(value)).join('|');
+}
+
 /**
  * How a function's index line names its input: the keys it cannot do
  * without, and the entry keys of each list of objects it takes — or `input`.
  */
-function indexInput(inputSchema: Record<string, unknown>): string {
+function indexInput(
+  inputSchema: Record<string, unknown>,
+  inlineEnums: readonly string[],
+): string {
   const properties = (inputSchema.properties ?? {}) as Record<string, unknown>;
   const required = requiredKeys(inputSchema);
   const parts = Object.entries(properties).flatMap(([key, property]) => {
     const shape = entryShape(property);
     if (required.includes(key)) {
+      const values = (property as { enum?: unknown }).enum;
+      if (inlineEnums.includes(key) && Array.isArray(values)) {
+        return [`${key}: ${enumChoices(values)}`];
+      }
       return [shape === null ? key : `${key}: ${shape}`];
     }
     return shape === null ? [] : [`${key}?: ${shape}`];
@@ -96,7 +108,8 @@ export function apiIndex(functions: ReadonlyMap<string, ApiFunction>): string {
   return [...functions.entries()]
     .map(([name, { tool, listing }]) => {
       const hint = tool.indexHint?.(name) ?? null;
-      const input = hint?.input ?? indexInput(listing.inputSchema);
+      const input =
+        hint?.input ?? indexInput(listing.inputSchema, hint?.inlineEnums ?? []);
       return `${name}(${input})${hint?.note === undefined ? '' : ` — ${hint.note}`}`;
     })
     .join('\n');

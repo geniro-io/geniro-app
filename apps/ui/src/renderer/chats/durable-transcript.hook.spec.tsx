@@ -63,6 +63,37 @@ function stateOf(
   };
 }
 
+const callRow = (
+  seq: number,
+  kind: ChatItem['kind'],
+  callId: string,
+  payload: Record<string, unknown> = {},
+): ChatItem => ({
+  ...launch,
+  id: `row-${seq}`,
+  seq,
+  kind,
+  memberId: 'eng',
+  payload: { callId, ...payload },
+  inCall: callId,
+});
+const started: ChatItem[] = [
+  {
+    ...launch,
+    id: 'said',
+    seq: 0,
+    kind: 'message',
+    role: 'assistant',
+    memberId: 'lead',
+    payload: { text: 'splitting the work' },
+  },
+  ...['call-1', 'call-2'].map((callId, index) => ({
+    ...callRow(index + 1, 'call_started', callId, { calleeNodeId: 'eng' }),
+    memberId: 'lead',
+    inCall: null,
+  })),
+];
+
 describe('useDurableTranscript', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -70,13 +101,15 @@ describe('useDurableTranscript', () => {
 
   function Probe({
     state,
+    callRows = anchors,
   }: {
     state: Pick<RunStateDto, 'throughSeq' | 'delegates'>;
+    callRows?: ChatItem[];
   }): null {
     seen.push(
       useDurableTranscript({
-        items,
-        anchors,
+        items: callRows === anchors ? items : started,
+        anchors: callRows,
         runId: 'run-1',
         taskList: undefined,
         collapseToolSteps: true,
@@ -103,6 +136,31 @@ describe('useDurableTranscript', () => {
 
     act(() => root.render(<Probe state={stateOf(6, 'completed')} />));
     expect(seen.at(-1)).not.toBe(seen[0]);
+  });
+
+  it('makes a new object only of the card whose callee wrote a row', () => {
+    const state = { throughSeq: 0, delegates: [] };
+    const rows = [
+      callRow(3, 'status', 'call-1', { status: 'running' }),
+      callRow(4, 'status', 'call-2', { status: 'running' }),
+    ];
+    const isCallTwo = (entry: TranscriptEntry): boolean =>
+      entry.type === 'call-block' && entry.callId === 'call-2';
+    act(() => root.render(<Probe state={state} callRows={rows} />));
+    const before = seen.at(-1)!;
+    expect(before.map((entry) => entry.type)).toEqual([
+      'turn-block',
+      'call-block',
+      'call-block',
+    ]);
+
+    const more = callRow(5, 'message', 'call-2', { text: 'on it' });
+    act(() => root.render(<Probe state={state} callRows={[...rows, more]} />));
+
+    const after = seen.at(-1)!;
+    expect(before.map((entry, index) => entry === after[index])).toEqual(
+      before.map((entry) => !isCallTwo(entry)),
+    );
   });
 
   it('folds again when only a delegate’s own cost changes in the read', () => {

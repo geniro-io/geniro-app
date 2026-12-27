@@ -973,6 +973,13 @@ function mapClaudeLine(
       // null.
       const contextTokens =
         parentToolUseId === null ? readClaudeAssistantContext(message) : null;
+      if (parentToolUseId === null) {
+        costLedger.noteRequestContext(
+          asString(root.session_id),
+          asString(message.id),
+          contextTokens,
+        );
+      }
       if (contextTokens !== null) {
         events.push({ type: 'context_progress', contextTokens });
       }

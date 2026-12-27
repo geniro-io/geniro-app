@@ -577,6 +577,12 @@ export const historyQuerySchema = z
      */
     probe: z.enum(['true', 'false']).optional(),
     /**
+     * What a client catching up from `afterSeq` asks: every row past it, or,
+     * when more than `limit` came, the `newest` page of the run's own flow in
+     * their place (`ChatHistoryWire.newest`) — one read, whichever it is.
+     */
+    overflow: z.enum(['newest']).optional(),
+    /**
      * Only the run's OWN flow — its agents' turns, every call's start and the
      * cards a person answers, never a callee's rows. Absent reads the whole run,
      * which is what the reconnect replay wants; a chat, whose agent calls no one,
@@ -605,6 +611,12 @@ export const historyQuerySchema = z
       message:
         'conversation, call and delegate each name a different conversation',
     },
+  )
+  .refine(
+    (query) =>
+      query.overflow === undefined ||
+      (query.afterSeq !== undefined && query.limit !== undefined),
+    { message: 'overflow needs afterSeq and limit' },
   );
 export class HistoryQueryDto extends createZodDto(historyQuerySchema) {}
 

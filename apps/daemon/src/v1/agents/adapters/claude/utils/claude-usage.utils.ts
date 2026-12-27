@@ -151,6 +151,36 @@ export class ClaudeSessionCostLedger {
     return true;
   }
 
+  private readonly firstRequests = new Map<
+    string,
+    { messageId: string | null; contextTokens: number | null }
+  >();
+
+  noteRequestContext(
+    sessionId: string | null,
+    messageId: string | null,
+    contextTokens: number | null,
+  ): void {
+    const session = sessionId ?? '';
+    const measured =
+      contextTokens !== null && contextTokens > 0 ? contextTokens : null;
+    const first = this.firstRequests.get(session);
+    if (first === undefined) {
+      this.firstRequests.set(session, { messageId, contextTokens: measured });
+      trimOldest(this.firstRequests, MAX_TRACKED_SESSIONS);
+    } else if (messageId !== null && messageId === first.messageId) {
+      first.contextTokens ??= measured;
+    }
+  }
+
+  takeFirstRequestContext(sessionId: string | null): number | null {
+    const session = sessionId ?? '';
+    const contextTokens =
+      this.firstRequests.get(session)?.contextTokens ?? null;
+    this.firstRequests.delete(session);
+    return contextTokens;
+  }
+
   /**
    * Which delegates have already had their MODEL announced, and as what.
    *
@@ -486,6 +516,8 @@ export class ClaudeSessionCostLedger {
     sessionId: string,
     readRestored: () => SessionTotals | null | undefined,
   ): void {
+    // Not at `init`: the CLI prints it again mid-turn on a permission change.
+    this.firstRequests.delete(sessionId);
     this.pendingResumes.delete(sessionId);
     this.pendingResumes.set(sessionId, readRestored);
     trimOldest(this.pendingResumes, MAX_TRACKED_SESSIONS);
@@ -798,8 +830,10 @@ export function readClaudeUsage(
   const usage = asRecord(root.usage);
   const iterations = usage ? asArray(usage.iterations) : [];
   const lastRequest = asRecord(iterations[iterations.length - 1]);
-  const firstRequest = asRecord(iterations[0]);
   const context = readContextWindow(root);
+  const firstRequest = ledger.takeFirstRequestContext(
+    asString(root.session_id),
+  );
   const cacheTtlMs = readPromptCacheTtl(lastRequest, usage);
   // The two SESSION-scoped fields, turned back into this turn's own. Required
   // rather than optional: an overload that silently reported the running total
@@ -845,7 +879,8 @@ export function readClaudeUsage(
       : null,
     thinkingTokens: readThinkingTokens(usage),
     contextTokens: promptSideTokens(lastRequest),
-    firstRequestContextTokens: promptSideTokens(firstRequest),
+    firstRequestContextTokens: firstRequest,
+    ...(firstRequest === null ? {} : { firstRequestFromStream: true }),
     contextWindowTokens: context.window,
     contextModel: context.model,
     // THIS TURN's spend, not the session's running total — see

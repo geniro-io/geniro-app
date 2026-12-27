@@ -92,7 +92,19 @@ describe('foldRunCalls', () => {
     ]);
     expect(call!.callerMemberId).toBe('lead');
     expect(call!.brief).toHaveLength(RUN_CALL_BRIEF_MAX);
+    expect(call!.briefCut).toBe(true);
     expect(call!.thread).toBe('call-0');
+  });
+
+  it('never calls a brief that fits the cap cut', () => {
+    const [call] = foldRunCalls([
+      row(1, 'call_started', {
+        callId: 'call-1',
+        message: 'x'.repeat(RUN_CALL_BRIEF_MAX),
+      }),
+    ]);
+    expect(call!.brief).toHaveLength(RUN_CALL_BRIEF_MAX);
+    expect(call!.briefCut).toBeUndefined();
   });
 
   it('titles a call stored with its message’s first line by what the call does, and keeps a title its caller wrote', () => {

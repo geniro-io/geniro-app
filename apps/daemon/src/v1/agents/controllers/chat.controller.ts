@@ -401,6 +401,7 @@ export class ChatController {
             beforeSeq: query.beforeSeq,
             take: query.take,
             probe: query.probe === 'true',
+            overflow: query.overflow,
           },
       historyConversationOf(query),
     );

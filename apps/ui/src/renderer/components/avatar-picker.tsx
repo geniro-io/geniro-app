@@ -198,7 +198,7 @@ export function AvatarPicker({
     <div
       role="radiogroup"
       aria-label="Colour"
-      className="flex flex-wrap items-center gap-1.5 max-sm:gap-0">
+      className="flex flex-wrap items-center gap-1.5 max-sm:grid max-sm:grid-cols-4 max-sm:justify-items-center max-sm:gap-0">
       {AVATAR_TONES.map((option: AvatarTone) => (
         <button
           key={option}
@@ -229,7 +229,7 @@ export function AvatarPicker({
   );
 
   return (
-    <div data-slot="avatar-picker" className="flex w-72 flex-col gap-4">
+    <div data-slot="avatar-picker" className="flex w-72 flex-col gap-4 max-sm:w-full max-sm:min-w-72">
       <div className="flex items-center gap-3">
         <MemberAvatar
           name={name}
@@ -273,7 +273,7 @@ export function AvatarPicker({
           <div
             role="listbox"
             aria-label="Emoji"
-            className="grid grid-cols-8 gap-1 max-sm:grid-cols-6">
+            className="grid grid-cols-8 gap-1 max-sm:grid-cols-6 max-sm:justify-items-center">
             {EMOJI.map((emoji) => (
               <button
                 key={emoji}

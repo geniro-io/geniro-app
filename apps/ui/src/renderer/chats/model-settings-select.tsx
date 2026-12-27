@@ -87,6 +87,7 @@ const PARAMETER = 'parameter';
 const APPROVAL = 'approval';
 const PROFILE = 'profile';
 const AGENT = 'agent';
+const ACCOUNT_ROW = 'axis:profile:';
 
 /**
  * The profile submenu's two ACTION rows — a path is never one of these, since
@@ -272,10 +273,11 @@ export interface ModelSettingsSelectProps {
   onAgentChange?: (agent: CliKind) => void;
   /**
    * `chip` names the model; `row` is a whole settings row, "Model" at the left
-   * and "Claude · Opus · High" at the right, with the account after it when it
-   * is not the default one.
+   * and "Claude · Opus · High" at the right.
    */
   look?: 'chip' | 'row';
+  /** Which of the `row` look's two rows this is: the model with its settings, or the account it runs under. */
+  part?: 'model' | 'account';
   /** The `row` look states a value of its own over the one it would have otherwise, in bold; `below` stands struck through before it. */
   own?: { below?: React.ReactNode } | null;
   /** See `Select`'s `flexible`: the chip truncates its model name before it pushes a row's neighbour out. */
@@ -468,7 +470,7 @@ export function modelSettingsRows(
         : recentConfigDirs
     ).filter((path) => !configProfiles.some((profile) => profile.dir === path));
     return {
-      value: 'axis:profile:',
+      value: ACCOUNT_ROW,
       icon: <IdCard />,
       label: 'Profile',
       // The LEAF, like the chip it replaced: a full path is a paragraph in a
@@ -939,6 +941,7 @@ export function ModelSettingsSelect(
   const {
     className,
     look = 'chip',
+    part = 'model',
     own = null,
     onAgentChange,
     flexible = false,
@@ -1045,7 +1048,13 @@ export function ModelSettingsSelect(
   // Every row here opens a second level, and a phone's select sheet lists only
   // rows that commit a value, so a phone drills through the composer's panel.
   const phone = useNarrowViewport();
-  const groups = modelSettingsMenuGroups(rows);
+  const account = rows.find((row) => row.value === ACCOUNT_ROW);
+  const groups =
+    look === 'chip'
+      ? modelSettingsMenuGroups(rows)
+      : part === 'account'
+        ? (account?.submenu ?? [])
+        : modelSettingsMenuGroups(rows.filter((row) => row !== account));
   const [sheetOpen, setSheetOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [listed, setListed] = useState(models.length > 0);
@@ -1055,12 +1064,16 @@ export function ModelSettingsSelect(
     }
   }, [models.length]);
 
+  if (look === 'row' && part === 'account' && account === undefined) {
+    return <></>;
+  }
+
   // While the list is still being fetched there is nothing to open, so the chip
   // is a READOUT rather than a picker — kept from the model chip this control
   // replaced, where a pressable-but-empty picker was the thing being avoided.
   // Only before the first list: a later fetch (a profile picked in the open
   // menu) keeps the picker, so the menu the user is in stays open.
-  if (loading && models.length === 0 && !listed) {
+  if (part === 'model' && loading && models.length === 0 && !listed) {
     if (look === 'row') {
       return (
         <div data-slot="value-row" aria-busy="true" className={VALUE_ROW_CLASS}>
@@ -1103,14 +1116,19 @@ export function ModelSettingsSelect(
         }
       : null;
   const chipProfile = configDir === null ? null : namedProfile;
-  const wholeText = [
-    agentShortName(identities, agentKind),
-    modelText,
-    effort === null ? null : effortWords(optionLabel(efforts, effort)),
-    configDir === null ? null : configDirName(configDir, configProfiles),
-  ]
-    .filter((word) => word !== null)
-    .join(' · ');
+  const label = part === 'account' ? 'Account' : 'Model';
+  const wholeText =
+    part === 'account'
+      ? configDir === null
+        ? 'Default'
+        : configDirName(configDir, configProfiles)
+      : [
+          agentShortName(identities, agentKind),
+          modelText,
+          effort === null ? null : effortWords(optionLabel(efforts, effort)),
+        ]
+          .filter((word) => word !== null)
+          .join(' · ');
   const triggerLabel =
     look === 'row' ? (
       <OwnValue own={own !== null} below={own?.below}>
@@ -1146,7 +1164,8 @@ export function ModelSettingsSelect(
         </span>
       </span>
     );
-  const name = 'Model and its settings';
+  const name =
+    look === 'row' && part === 'account' ? 'Account' : 'Model and its settings';
   const title = `${
     nextTurnOnly ? `${name} — apply to your next message` : name
   }${look === 'row' || namedProfile === null ? '' : ` · Profile: ${namedProfile.name}`}`;
@@ -1181,7 +1200,7 @@ export function ModelSettingsSelect(
           }
           onClick={() => setSheetOpen((current) => !current)}>
           {look === 'row' ? (
-            <ValueRowBody label="Model" value={triggerLabel} opens="menu" />
+            <ValueRowBody label={label} value={triggerLabel} opens="menu" />
           ) : (
             <>
               <Sparkles />
@@ -1204,7 +1223,7 @@ export function ModelSettingsSelect(
   return (
     <Select
       variant={look === 'chip' ? 'ghost' : look}
-      {...(look === 'row' ? { rowLabel: 'Model' } : {})}
+      {...(look === 'row' ? { rowLabel: label } : {})}
       aria-label={name}
       title={title}
       className={cn('max-w-full', className)}
@@ -1219,7 +1238,7 @@ export function ModelSettingsSelect(
       value={null}
       groups={groups}
       onValueChange={pick}
-      stayOpenOnPick
+      stayOpenOnPick={part === 'model'}
     />
   );
 }

@@ -77,7 +77,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onBrowseConfigDir,
   showProfile = false,
   look,
-  own = null,
+  own,
   onAgentChange,
 }: {
   value: T;
@@ -105,10 +105,10 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onBrowseConfigDir?: () => void;
   /** Name a non-default profile on the chip itself, as a team member's chip does. */
   showProfile?: boolean;
-  /** `row` draws one settings row; see `ModelSettingsSelect`. */
+  /** `row` draws the model and the account as two settings rows; see `ModelSettingsSelect`. */
   look?: 'chip' | 'row';
   /** What is set here over the values below it, for the `row` look; see `ModelSettingsSelect`'s `own`. */
-  own?: { below?: React.ReactNode } | null;
+  own?: { model?: { below: React.ReactNode } | null; account?: boolean };
   /** Offers the CLI itself in the same menu, for a surface with no `TargetSelect` beside it. */
   onAgentChange?: (agent: CliKind) => void;
 }): React.JSX.Element {
@@ -174,9 +174,10 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       modelParameters: {},
     });
 
-  const control = (
+  const control = (part: 'model' | 'account'): React.JSX.Element => (
     <ModelSettingsSelect
-      own={own}
+      part={part}
+      own={part === 'model' ? (own?.model ?? null) : own?.account ? {} : null}
       flexible={look !== 'row'}
       {...(look === undefined ? {} : { look })}
       {...(onAgentChange === undefined ? {} : { onAgentChange })}
@@ -241,28 +242,38 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       }
     />
   );
+  const account =
+    look === 'row' ? (
+      <div className="border-t border-border empty:hidden">
+        {control('account')}
+      </div>
+    ) : null;
   if (!allowCustom) {
-    return control;
+    return (
+      <>
+        {control('model')}
+        {account}
+      </>
+    );
   }
-  // A row states the id itself, so its field is there only once "Custom…" asks for it.
-  const typing = customMode && (look !== 'row' || customPicked);
   return (
     <>
-      {control}
+      {control('model')}
       <div
         className={
-          look === 'row' && typing
-            ? 'px-[14px] pb-[9px] max-sm:pb-[15px]'
+          look === 'row' && customMode
+            ? 'px-[14px] py-[9px] max-sm:pb-[15px]'
             : 'contents'
         }>
         <CustomModelField
           value={model}
-          hidden={!typing}
+          hidden={!customMode}
           focusOnShow={customPicked}
           pending={pending}
           onChange={changeModel}
         />
       </div>
+      {account}
     </>
   );
 }

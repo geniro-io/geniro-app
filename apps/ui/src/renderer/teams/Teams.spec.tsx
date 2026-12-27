@@ -762,11 +762,18 @@ async function press(label: string): Promise<void> {
   });
 }
 
-/** Opens the accounts in the selected member's Model row. */
-async function openAccounts(): Promise<void> {
-  await vi.waitFor(() => modelChip());
-  openModelChip();
-  pressChipRow(settingRow('Profile'));
+/** Opens the selected member's Account row. */
+async function openAccountRow(): Promise<void> {
+  const row = await vi.waitFor(() => {
+    const found = document.body.querySelector<HTMLButtonElement>(
+      '[data-slot="member-model"] [aria-label="Account"]',
+    );
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  await act(async () => {
+    row.click();
+  });
 }
 
 /** One edit to the open team: a saved agent added to it. */
@@ -2662,7 +2669,7 @@ describe('Teams — a member’s profile', () => {
     });
     await openBuilder();
     await selectMember('Lead');
-    await openAccounts();
+    await openAccountRow();
     await pickOption('Choose config directory');
     await selectMember('QA');
     await act(async () => {

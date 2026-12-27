@@ -463,7 +463,11 @@ export function MemberSheet({
       />
       {base === null ? null : (
         <ValueRow
-          label={<OwnLabel own>Extra instructions</OwnLabel>}
+          label={
+            <OwnLabel own={base.extraInstructions.trim() !== ''}>
+              Extra instructions
+            </OwnLabel>
+          }
           data-view="extra"
           value={textValue(base.extraInstructions, 'None')}
           onClick={() => openRow({ name: 'extra' })}
@@ -581,17 +585,21 @@ export function MemberSheet({
   const fromBase = (
     label: string,
     text: string | undefined,
+    own?: React.ReactNode,
   ): React.ReactNode =>
     base === null ? null : (
       <>
         <BaseText label={label} text={text} />
-        <Button
-          type="button"
-          variant="secondary"
-          className="self-start rounded-control max-sm:h-touch"
-          onClick={base.onOpen}>
-          Change it in {base.name}
-        </Button>
+        <div className="flex min-w-0 flex-wrap items-center gap-[8px]">
+          <Button
+            type="button"
+            variant="secondary"
+            className="max-w-full rounded-control max-sm:h-touch"
+            onClick={base.onOpen}>
+            <span className="truncate">Change it in {base.name}</span>
+          </Button>
+          {own}
+        </div>
       </>
     );
 
@@ -616,16 +624,17 @@ export function MemberSheet({
         </Button>
       </>
     ) : (
-      <>
-        {fromBase(`From ${base.name}`, base.member[field])}
+      fromBase(
+        `From ${base.name}`,
+        base.member[field],
         <Button
           type="button"
           variant="ghost"
-          className="self-start rounded-control text-muted-foreground max-sm:h-touch"
+          className="rounded-control text-muted-foreground max-sm:h-touch"
           onClick={() => base.onOwnText(field, base.member[field] ?? '')}>
           Write its own
-        </Button>
-      </>
+        </Button>,
+      )
     );
 
   const viewOf = (
@@ -789,7 +798,7 @@ export function MemberSheet({
           title: 'Email on commits',
           sub: `Signs ${person.name}’s commits`,
           body: (
-            <>
+            <div className="flex flex-col gap-[4px]">
               <MemberInputField
                 pending={pendingTexts}
                 id="member-commit-email"
@@ -808,7 +817,7 @@ export function MemberSheet({
               <p className="m-0 type-description text-muted-foreground">
                 {COMMIT_ADDRESS_HINT}
               </p>
-            </>
+            </div>
           ),
         };
     }

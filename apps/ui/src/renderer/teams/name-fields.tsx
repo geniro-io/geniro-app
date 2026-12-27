@@ -83,6 +83,7 @@ export function NameFields({
           id="member-job"
           value={fields.job}
           placeholder={jobPlaceholder}
+          className="text-ellipsis"
           autoComplete="off"
           aria-invalid={invalid('job') || undefined}
           onCommit={(job) => fields.write({ job })}

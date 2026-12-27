@@ -43,8 +43,8 @@ Inside Geniro, a member's commits show its own face: the picture or emoji you ga
 
 Outside Geniro, an avatar comes from the commit's address:
 
-- **GitHub** links an address only to an account that verified it, or to a GitHub App's bot address. To give a member a face on GitHub, create a GitHub App for it and set the member's **Commit address** (the member's sheet on the team page) to the App's bot address, `<bot id>+<app name>[bot]@users.noreply.github.com`; its commits then show the App's logo.
-- **Gravatar** (GitLab, many git clients) shows the picture registered for an address, and registering one needs a mailbox. Set the member's **Commit address** to an address on your own domain that receives mail, and register it at Gravatar.
+- **GitHub** links an address only to an account that verified it, or to a GitHub App's bot address. To give a member a face on GitHub, create a GitHub App for it and set **Email on commits** on the agent's own page to the App's bot address, `<bot id>+<app name>[bot]@users.noreply.github.com`; its commits then show the App's logo.
+- **Gravatar** (GitLab, many git clients) shows the picture registered for an address, and registering one needs a mailbox. Set the agent's **Email on commits** to an address on your own domain that receives mail, and register it at Gravatar.
 - **GitKraken** shows the GitHub avatar when its GitHub integration is on, else the Gravatar, else a generated pattern; Preferences → UI → "Display author initials" shows initials instead.
 
 ## What is not marked

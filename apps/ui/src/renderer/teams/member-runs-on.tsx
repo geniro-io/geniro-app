@@ -45,8 +45,8 @@ export function agentSwitchPatch(agent: AgentKind): MemberPatch {
 }
 
 /**
- * What a member runs on, as one block of its panel: its model with the app,
- * the thinking and the account behind one menu, its backups, its permissions
+ * What a member runs on, as one block of its panel: its model with the app
+ * and the thinking behind one menu, its account, its backups, its permissions
  * and its connections. With `below`, what differs from it is bold, a model after the one
  * it replaced.
  */
@@ -89,21 +89,21 @@ export function MemberRunsOn({
         <ChoiceModelSettings
           key={member.id}
           look="row"
-          own={
-            below !== null && own.has('model')
-              ? {
-                  below: (
-                    <MemberModelName
-                      agentsApi={agentsApi}
-                      runsOn={below}
-                      withAgent={below.agent !== member.agent}
-                    />
-                  ),
-                }
-              : own.has('account')
-                ? {}
-                : null
-          }
+          own={{
+            model:
+              below !== null && own.has('model')
+                ? {
+                    below: (
+                      <MemberModelName
+                        agentsApi={agentsApi}
+                        runsOn={below}
+                        withAgent={below.agent !== member.agent}
+                      />
+                    ),
+                  }
+                : null,
+            account: own.has('account'),
+          }}
           value={choice}
           onChange={(next) => {
             onPatch(memberChoicePatch(changedChoice(choice, next)));

@@ -5,7 +5,7 @@ import { NavListItem } from './nav-list-item';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
-/** People as cards: two to a row, three from 1500px, by the window alone so that a panel opening beside them moves none; one block of rows on a phone. */
+/** People as cards: two to a row, three from 1500px, by the window alone, and each with room for two lines of what they do, so that a panel opening beside them moves none; one block of rows on a phone. */
 export function PersonGrid({
   label,
   children,
@@ -70,7 +70,7 @@ export function PersonCard({
         ...data,
       }}
       className={cn(
-        'min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
+        'min-h-[112px] min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
         selected && 'bg-accent is-hover:bg-accent',
       )}
       contentClassName="flex h-full flex-row gap-[12px] max-sm:h-auto max-sm:items-center">
@@ -146,7 +146,7 @@ export function AddPersonCard({
               'aria-expanded': menuOpen,
             })}
         data-slot="add-person"
-        className="flex min-h-[103px] w-full cursor-pointer items-center justify-center gap-[6px] rounded-card border border-dashed border-field-border text-[13px] font-medium text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent/50 is-hover:text-foreground focus-outline max-sm:min-h-[52px] max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:px-[14px] max-sm:text-[15px] max-sm:focus-visible:outline-offset-[-2px]"
+        className="flex min-h-[112px] w-full cursor-pointer items-center justify-center gap-[6px] rounded-card border border-dashed border-field-border text-[13px] font-medium text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent/50 is-hover:text-foreground focus-outline max-sm:min-h-[52px] max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:px-[14px] max-sm:text-[15px] max-sm:focus-visible:outline-offset-[-2px]"
         onClick={onAdd}>
         <Plus aria-hidden="true" className="size-[14px] shrink-0" />
         {label}

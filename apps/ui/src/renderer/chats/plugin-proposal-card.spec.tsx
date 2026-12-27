@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { openFold, verdictOf } from '../__tests__/receipt';
 import type { DaemonApis } from '../daemon-api';
+import { setThemePreference } from '../theme/apply-theme';
 import { SAVE_PLUGIN } from './geniro-tool';
 import {
   type PluginPageUrl,
@@ -312,6 +313,39 @@ describe('PluginProposalCard for a plugin with a page', () => {
 
     drawCard({ ...structuredClone(card), proposalId: 'p-2' }, { api });
     expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+  });
+
+  it('draws the picture again in the theme the device goes over to, the old one on show meanwhile', async () => {
+    const api = folderApi(null);
+    const el = renderCard(FOLDER_CARD, { api });
+    await settle();
+    const shown = (): string | undefined =>
+      el.querySelector<HTMLImageElement>('[data-slot="plugin-preview"] img')
+        ?.src;
+    let draw: (picture: { png: string; height: number }) => void = () => {};
+    api.picturePluginPreview.mockReturnValueOnce(
+      new Promise((resolve) => {
+        draw = resolve;
+      }),
+    );
+
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    act(() => setThemePreference('dark'));
+    await settle();
+    expect(api.picturePluginPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        pluginPictureRequestDto: expect.objectContaining({
+          theme: 'dark',
+        }) as unknown,
+      }),
+    );
+    expect(shown()).toBe('data:image/png;base64,AAAA');
+
+    draw({ png: 'BBBB', height: 200 });
+    await settle();
+    expect(shown()).toBe('data:image/png;base64,BBBB');
+    act(() => setThemePreference('light'));
+    vi.unstubAllGlobals();
   });
 
   it('shows a paired device a picture and never frames the page', async () => {

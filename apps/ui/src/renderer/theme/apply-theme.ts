@@ -105,12 +105,8 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/**
- * The theme being painted. Not exported: nothing outside this module needs the
- * theme's ID, only the coarser appearance below — a component that needs the id
- * itself can export this then.
- */
-function useResolvedTheme(): ThemeId {
+/** The theme being painted. */
+export function useResolvedTheme(): ThemeId {
   return useSyncExternalStore(
     subscribe,
     () => current,

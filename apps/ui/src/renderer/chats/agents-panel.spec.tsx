@@ -3767,7 +3767,7 @@ describe('RunPopups — the run readouts open in popups', () => {
   };
 
   it.each([
-    ['waterfall', 'reading the run…'],
+    ['waterfall', 'Reading what happened in this chat…'],
     ['processes', 'reading processes…'],
   ] as const)(
     'opens the %s popup it is asked for, and reports its close',

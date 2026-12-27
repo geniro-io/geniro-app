@@ -195,7 +195,7 @@ function FigureHelp({
       align="start"
       triggerClassName={cn(
         children !== undefined &&
-          'relative rounded-[4px] text-left whitespace-nowrap after:absolute after:-inset-x-[4px] after:-top-[14px] after:-bottom-[14px]',
+          'relative rounded-[4px] text-left text-[13px] whitespace-nowrap after:absolute after:-inset-x-[4px] after:-top-[14px] after:-bottom-[14px]',
       )}
       panelClassName="w-80 p-3"
       trigger={
@@ -375,7 +375,9 @@ function TimeAndCost({
     } else {
       pickAbove(sameMark(selected, insight.target) ? null : insight.target);
     }
-    chartRef.current?.scrollIntoView?.({ block: 'nearest' });
+    chartRef.current?.scrollIntoView?.({
+      block: narrow ? 'start' : 'nearest',
+    });
   };
   const jump =
     onJump === undefined
@@ -695,7 +697,7 @@ function Figure({
     <div
       data-slot="waterfall-figure"
       title={value === NOT_MEASURED ? NOT_MEASURED_TITLE : hint}
-      className="flex min-w-0 flex-col gap-[2px] rounded-card bg-card px-[16px] py-[12px] max-sm:px-[12px]">
+      className="flex min-w-0 flex-col gap-[2px] rounded-card bg-card px-[16px] py-[12px] shadow-panel-sm max-sm:px-[10px]">
       <span className="flex min-w-0 items-center gap-[6px] text-[12px] max-sm:text-[13px] text-muted-foreground">
         {narrow ? (
           <FigureHelp label={label}>{label}</FigureHelp>
@@ -794,7 +796,7 @@ function OtherFigures({
         footnote={
           data.waits.length === 0
             ? undefined
-            : `${data.waits.length} ${data.waits.length === 1 ? 'question' : 'questions'}`
+            : `${data.waits.length} ${data.waits.length === 1 ? 'request' : 'requests'}`
         }
       />
       <Figure label="Replies" value={formatCount(replies)} />
@@ -856,11 +858,7 @@ function ShareBar({
   );
 }
 
-/**
- * What stands out, as notes a reader can press — each lands on the mark that
- * shows it. A gantt shows everything at once and so says nothing first; these
- * say the few things a person opened the view to find.
- */
+/** What stands out, a sentence a line; a press shows it on the chart. */
 function Insights({
   insights,
   selected,
@@ -876,31 +874,35 @@ function Insights({
     <ul
       aria-label="What stands out"
       data-slot="waterfall-insights"
-      className="m-0 grid list-none gap-[8px] p-0 sm:grid-cols-2">
+      className="-mx-[8px] my-0 flex list-none flex-col p-0">
       {insights.map((insight) => {
         const active =
           insight.target === null
             ? critical
             : sameMark(selected, insight.target);
         return (
-          <li key={insight.id} className="min-w-0">
+          <li key={insight.id}>
             <button
               type="button"
               aria-pressed={active}
               onClick={() => onPick(insight)}
               className={cn(
-                'flex h-full w-full cursor-pointer flex-col gap-[2px] rounded-[9px] px-[12px] py-[8px] text-left transition-colors duration-fast focus-outline',
-                insight.tone === 'danger' &&
-                  'bg-destructive-soft hover:bg-[color-mix(in_srgb,var(--destructive)_20%,transparent)]',
-                insight.tone !== 'danger' &&
-                  'bg-attention-soft hover:bg-[color-mix(in_srgb,var(--attention)_20%,transparent)]',
-                active && 'ring-1 ring-inset ring-border',
+                'flex min-h-[28px] w-full cursor-pointer items-baseline gap-[10px] rounded-control px-[8px] py-[4px] text-left text-[13px] leading-[1.45] transition-colors duration-fast focus-outline is-hover:bg-accent max-sm:min-h-touch max-sm:py-[10px] max-sm:text-[15px]',
+                active && 'bg-accent',
               )}>
-              <span className="text-[12.5px] max-sm:text-[13px] font-medium text-foreground">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-[6px] shrink-0 -translate-y-[2px] rounded-full',
+                  INSIGHT_DOT[insight.tone],
+                )}
+              />
+              <span className="min-w-0 text-foreground">
                 {insight.title}
-              </span>
-              <span className="text-[12px] max-sm:text-[13px] leading-snug text-muted-foreground">
-                {insight.detail}
+                <span className="text-muted-foreground">
+                  {' '}
+                  · {insight.detail}
+                </span>
               </span>
             </button>
           </li>
@@ -909,6 +911,12 @@ function Insights({
     </ul>
   );
 }
+
+const INSIGHT_DOT: Record<Insight['tone'], string> = {
+  danger: 'bg-destructive',
+  warning: 'bg-attention',
+  neutral: 'bg-muted-foreground',
+};
 
 function Legend(): React.JSX.Element {
   return (
@@ -1159,7 +1167,7 @@ function FoldTable({
                       <button
                         type="button"
                         aria-pressed={focus === memberId}
-                        className="cursor-pointer truncate text-left text-foreground hover:underline"
+                        className="cursor-pointer truncate text-left text-[13px] text-foreground hover:underline"
                         onClick={(event) => {
                           event.stopPropagation();
                           onFocus(focus === memberId ? undefined : memberId);
@@ -1541,7 +1549,7 @@ function TopTurns({
                     <button
                       type="button"
                       aria-pressed={sameMark(selected, mark)}
-                      className="cursor-pointer truncate text-left text-xs max-sm:text-[13px] text-foreground hover:underline"
+                      className="cursor-pointer truncate text-left text-[13px] text-foreground hover:underline"
                       onClick={(event) => {
                         event.stopPropagation();
                         onSelect(sameMark(selected, mark) ? null : mark);

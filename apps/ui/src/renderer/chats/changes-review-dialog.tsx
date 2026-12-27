@@ -18,6 +18,7 @@ import type {
 import {
   pullRequestKey,
   pullRequestLabel,
+  pullRequestRefOf,
 } from '../../shared/pull-request-ref';
 import { useCopiedNote } from '../components/copied-note';
 import { DiffFigures } from '../components/diff-figures';
@@ -333,19 +334,29 @@ function pullRequestsLine(
   );
   const read = hostsOf(groups.filter((group) => !failedGroup(group)));
   const failed = hostsOf(groups.filter(failedGroup));
-  const parts = [`Grouped by the chat’s ${noun}s.`];
-  if (local) {
+  const [first] = groups;
+  const lone =
+    groups.length === 1 && first?.root.kind === 'pull-request' ? first : null;
+  const parts =
+    lone === null
+      ? [`Grouped by the chat’s ${noun}s.`]
+      : failedGroup(lone)
+        ? []
+        : [
+            `${groupSource(lone, true)}${local ? ', what is not pushed yet included' : ''}. Comments stay in Geniro and go to ${reviewRecipient(threadName)}.`,
+          ];
+  if (lone === null && local) {
     parts.push(
       `One checked out in a folder on this Mac is read from that folder, so what is not pushed yet is included.`,
     );
   }
-  if (read !== '') {
+  if (lone === null && read !== '') {
     parts.push(
       `${local ? 'The others are' : 'They are'} read from ${read}. Comments stay in Geniro and go to ${reviewRecipient(threadName)}.`,
     );
   }
   if (failed !== '') {
-    parts.push(`${failed} could not be read; each says why below.`);
+    parts.push(`${failed} could not be read; the reason is below.`);
   }
   if (plan.omitted > 0) {
     parts.push(
@@ -370,6 +381,7 @@ function titleScope(
     return [
       pullRequestLabel(ref),
       pullRequest === null ? null : pullRequestStateWord(pullRequest),
+      pullRequest?.title ?? null,
     ]
       .filter((part) => part !== null)
       .join(' · ');
@@ -1100,7 +1112,14 @@ function ReviewScreen({
   const scope = titleScope(plan, movedOffStart, upstreamBase);
   const scopeText =
     scope === null ? null : (
-      <span data-slot="review-scope" title={scope} className="min-w-0 truncate">
+      <span
+        data-slot="review-scope"
+        title={
+          lonePullRequest === null
+            ? scope
+            : `${pullRequestRefOf(lonePullRequest).path}${scope}`
+        }
+        className="min-w-0 truncate">
         {narrow && figures !== null ? `· ${scope}` : scope}
       </span>
     );

@@ -68,7 +68,13 @@ export function DialogPageTitle({
           <div
             data-slot="dialog-page-detail"
             className="flex min-w-0 flex-1 items-center gap-[6px] text-[12.5px] font-normal whitespace-nowrap text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
-            {detail}
+            {typeof detail === 'string' ? (
+              <span className="min-w-0 truncate" title={detail}>
+                {detail}
+              </span>
+            ) : (
+              detail
+            )}
           </div>
         )}
       </div>

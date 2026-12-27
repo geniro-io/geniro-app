@@ -6804,6 +6804,17 @@ describe('Chats — what geniro does about a thread’s pull requests', () => {
 });
 
 describe('Chats — the changes chip', () => {
+  async function openComparison(): Promise<void> {
+    await clickEl(
+      document.querySelector('[aria-label="More about these changes"]')!,
+    );
+    await clickEl(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (row) => row.textContent === 'How this is compared',
+      )!,
+    );
+  }
+
   it('reads with the thread’s open pull request, and says when the read was cut short', async () => {
     const startSha = 'e'.repeat(40);
     const url = 'https://github.com/acme/platform/pull/87';
@@ -6992,12 +7003,16 @@ describe('Chats — the changes chip', () => {
         { owner: 'acme', repo: 'platform', number: 87, url: mergedUrl },
       ]);
       const screen = document.querySelector('[role="dialog"]');
-      expect(screen?.textContent).toContain('acme/platform#87');
+      expect(
+        screen
+          ?.querySelector('[data-slot="review-scope"]')
+          ?.getAttribute('title'),
+      ).toContain('acme/platform#87');
       expect(screen?.textContent).toContain('Gone worktree');
-      expect(screen?.textContent).toContain('src/from-the-host.ts');
+      expect(screen?.textContent).toContain('from-the-host.ts');
       expect(screen?.textContent).toContain('const a = 2;');
-      expect(screen?.textContent).toContain('GitHub');
-      expect(screen?.querySelector(`a[href="${mergedUrl}"]`)).not.toBeNull();
+      await openComparison();
+      expect(screen?.textContent).toContain('From GitHub');
       expect(
         screen?.querySelector('[aria-label="Comment on src/from-the-host.ts"]'),
       ).not.toBeNull();
@@ -7039,7 +7054,11 @@ describe('Chats — the changes chip', () => {
 
     const screen = document.querySelector('[role="dialog"]');
     expect(screen?.textContent).toContain('Not signed in to GitHub in gh.');
-    expect(screen?.textContent).toContain('acme/platform#87');
+    expect(
+      screen
+        ?.querySelector('[data-slot="review-scope"]')
+        ?.getAttribute('title'),
+    ).toContain('acme/platform#87');
   });
 
   it('reads from the host only the pull request no folder holds, and adds the folder’s own changes beside it', async () => {
@@ -7144,7 +7163,12 @@ describe('Chats — the changes chip', () => {
     });
     expect(getPullRequestChanges).not.toHaveBeenCalled();
     const screen = document.querySelector('[role="dialog"]');
-    expect(screen?.textContent).toContain('acme/platform#87');
+    expect(
+      screen
+        ?.querySelector('[data-slot="review-scope"]')
+        ?.getAttribute('title'),
+    ).toContain('acme/platform#87');
+    await openComparison();
     expect(screen?.textContent).toContain('From this Mac');
     expect(screen?.textContent).toContain('unpushed.ts');
   });
@@ -32463,7 +32487,9 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(changes).toBeDefined();
     await clickEl(changes!);
 
-    expect(document.body.textContent).toContain('Review changes');
+    expect(
+      document.querySelector('[data-slot="dialog-title"]')?.textContent,
+    ).toContain('Changes');
   });
 
   it('closes the review screen when another screen is chosen, so it never stands over that screen', async () => {
@@ -32478,7 +32504,9 @@ describe('Chats — the phone layout (narrow viewport)', () => {
         (button) => button.textContent?.startsWith('Changes'),
       )!,
     );
-    expect(document.body.textContent).toContain('Review changes');
+    expect(
+      document.querySelector('[data-slot="dialog-title"]')?.textContent,
+    ).toContain('Changes');
 
     await act(async () => {
       roots
@@ -32486,7 +32514,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
         .render(<Chats client={client} handle={handle} active={false} />);
     });
 
-    expect(document.body.textContent).not.toContain('Review changes');
+    expect(document.querySelector('[data-slot="dialog-title"]')).toBeNull();
   });
 
   it('opens a tapped thread as its own page, and back CLOSES it to the list', async () => {

@@ -465,8 +465,8 @@ function RunSummary({ data }: { data: RunWaterfallDto }): React.JSX.Element {
           Nothing picked
         </h4>
         <p className="text-xs max-sm:text-[13px] leading-relaxed text-muted-foreground">
-          Press a bar or a line above to read about it here and open it in the
-          chat.
+          Press a bar or a line on the chart to read about it here and open it
+          in the chat.
         </p>
       </div>
       {data.criticalPath.length === 0 ? null : (
@@ -483,14 +483,14 @@ function RunSummary({ data }: { data: RunWaterfallDto }): React.JSX.Element {
               waited === 0
                 ? null
                 : {
-                    label: 'waiting for you',
+                    label: 'Waiting for you',
                     value: `${formatDuration(waited)} · ${share(waited)}`,
                     tone: 'warning' as const,
                   },
               idle === 0
                 ? null
                 : {
-                    label: 'nobody working',
+                    label: 'Nobody working',
                     value: `${formatDuration(idle)} · ${share(idle)}`,
                   },
             ]}

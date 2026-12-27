@@ -1659,7 +1659,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
     );
     expect(
       document.querySelector('[data-slot="review-scope"]')?.textContent,
-    ).toBe('#2 · merged');
+    ).toBe('#2 · merged · Tree work');
 
     await pick('Open #2 on GitHub');
     expect(opened.mock.calls[0]?.[0]).toBe(REF.url);

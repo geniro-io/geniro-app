@@ -161,7 +161,7 @@ export function waterfallInsights(
       id: `failed-call-${index}`,
       tone: 'danger',
       title: `A call to ${laneName(call.calleeMemberId)} failed`,
-      detail: `${laneName(call.callerMemberId)} asked, and it came back ${call.status ?? 'without a status'}`,
+      detail: `${laneName(call.callerMemberId)} asked, and it ended with ${call.status ?? 'no status'}`,
       target: { kind: 'call', index },
     });
   });

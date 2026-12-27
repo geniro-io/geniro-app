@@ -353,6 +353,8 @@ interface AgentThreadFields {
    * the two apart.
    */
   brief?: string | null;
+  /** Reads the whole of {@link brief} when it holds only the start of one; null when the call's start row is gone. */
+  loadBrief?: () => Promise<string | null>;
   /** For a CALL thread: its title as the daemon serves it, null when it has none. */
   title?: string | null;
   /**

@@ -570,6 +570,30 @@ describe('StagesDialog', () => {
     ).not.toBeNull();
   });
 
+  it('shows the selected row’s options without a hover, and only that row’s', () => {
+    render(LINE);
+    const options = (): boolean[] =>
+      rows().map((row) =>
+        row
+          .querySelector('[data-menu-trigger]')!
+          .classList.contains('sm:opacity-0'),
+      );
+    const shown = (): boolean[] =>
+      rows().map((row) =>
+        row
+          .querySelector('[data-menu-trigger]')!
+          .classList.contains('sm:opacity-100'),
+      );
+
+    expect(options()).toEqual([false, true]);
+    expect(shown()).toEqual([true, false]);
+
+    click(rows()[1]!.querySelector('button[type="button"]'));
+
+    expect(options()).toEqual([true, false]);
+    expect(shown()).toEqual([false, true]);
+  });
+
   it('reorders by dragging a row’s handle, live under the pointer', () => {
     render([
       LINE[0]!,

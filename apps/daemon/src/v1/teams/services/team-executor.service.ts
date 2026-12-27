@@ -462,7 +462,6 @@ import {
   type TeamOverlayMemberSettings,
   type WakeResults,
 } from '../teams.types';
-import { CALL_START_BRIEF_MAX } from '../teams.types';
 import {
   callBriefsOf,
   callPoolHandOffPrompt,
@@ -6311,16 +6310,11 @@ export class TeamExecutorService
       if (callId === null || calleeMemberId === null || starts.has(callId)) {
         continue;
       }
-      const message = text('message');
       starts.set(callId, {
         memberId: calleeMemberId,
         start: {
           callerMemberId: text('callerNodeId'),
           title: callStartedTitle(payload),
-          message:
-            message === null || message.length <= CALL_START_BRIEF_MAX
-              ? message
-              : `${message.slice(0, CALL_START_BRIEF_MAX)}…`,
           mode: text('mode'),
           thread: text('thread'),
           startedAt: Number.isFinite(row.createdAt?.getTime())

@@ -226,7 +226,7 @@ describe('ClaudeAdapter', () => {
           cacheCreationTokens: null,
           thinkingTokens: null,
           contextTokens: 1,
-          firstRequestContextTokens: 1,
+          firstRequestContextTokens: null,
           contextWindowTokens: null,
           contextModel: null,
           costUsd: 0.01,

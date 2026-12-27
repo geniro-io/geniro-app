@@ -978,7 +978,10 @@ function StageRow({
         first={first}
         last={last}
         onMove={onMove}
-        className="text-muted-foreground sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-visible:opacity-100 sm:group-has-[[aria-current]]/row:opacity-100"
+        className={cn(
+          'text-muted-foreground sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-visible:opacity-100',
+          selected && 'sm:opacity-100',
+        )}
       />
     </li>
   );

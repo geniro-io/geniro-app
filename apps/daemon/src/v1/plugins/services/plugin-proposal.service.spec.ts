@@ -27,7 +27,6 @@ import { removePluginFolder } from '../utils/plugin-folder';
 import {
   type PluginProposalRead,
   PluginProposalService,
-  slugOfName,
 } from './plugin-proposal.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { PluginStoreService } from './plugin-store.service';
@@ -217,12 +216,15 @@ view:
 
   it.each([
     ['Календарь релизов', 'kalendar-relizov'],
-    ['Помилки у продакшені', 'pomilki-u-prodaksheni'],
-    ['Щит й ёлка', 'shchit-y-elka'],
-    ['Übersicht Café', 'ubersicht-cafe'],
-    ['发布', 'plugin'],
-  ])('derives a readable slug from the name %s', (name, slug) => {
-    expect(slugOfName(name)).toBe(slug);
+    ['Стан збірок', 'stan-zbirok'],
+    ['Өң', 'on'],
+    ['Өңдеу', 'ondeu'],
+    ['Ән', 'an'],
+    ['Људи', 'ljudi'],
+  ])('proposes a readable slug for a plugin named %s', async (name, slug) => {
+    expect(
+      await proposalsIn(chatFolder).prepare('run-1', { ...SAVE, name }),
+    ).toMatchObject({ ok: true, proposal: { name, slug } });
   });
 
   it('takes the next free slug when the one the name derives is taken', async () => {

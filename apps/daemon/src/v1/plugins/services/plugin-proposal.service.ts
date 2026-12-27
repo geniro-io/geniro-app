@@ -39,6 +39,7 @@ import {
   describePluginFiles,
   describePluginSites,
 } from '../utils/plugin-review';
+import { slugOfName } from '../utils/plugin-slug';
 import { readPluginSummary } from '../utils/plugin-summary';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { pluginMatchesFolder } from './plugin-runner.service';
@@ -94,62 +95,6 @@ const FIELDS = [
   'places',
   'buttons',
 ] as const satisfies readonly (keyof SavePluginInput)[];
-
-const LATIN_OF: Record<string, string> = {
-  а: 'a',
-  б: 'b',
-  в: 'v',
-  г: 'g',
-  ґ: 'g',
-  д: 'd',
-  е: 'e',
-  ё: 'e',
-  є: 'ye',
-  ж: 'zh',
-  з: 'z',
-  и: 'i',
-  і: 'i',
-  ї: 'yi',
-  й: 'y',
-  к: 'k',
-  л: 'l',
-  м: 'm',
-  н: 'n',
-  о: 'o',
-  п: 'p',
-  р: 'r',
-  с: 's',
-  т: 't',
-  у: 'u',
-  ў: 'u',
-  ф: 'f',
-  х: 'kh',
-  ц: 'ts',
-  ч: 'ch',
-  ш: 'sh',
-  щ: 'shch',
-  ъ: '',
-  ы: 'y',
-  ь: '',
-  э: 'e',
-  ю: 'yu',
-  я: 'ya',
-};
-
-/** A name made into a free slug: lowercase Latin letters, dashes, `-2`, `-3`… when taken. */
-export function slugOfName(name: string): string {
-  const base =
-    name
-      .toLowerCase()
-      .normalize('NFC')
-      .replace(/\p{Script=Cyrillic}/gu, (letter) => LATIN_OF[letter] ?? letter)
-      .normalize('NFKD')
-      .replace(/\p{M}+/gu, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 56) || 'plugin';
-  return /^[a-z0-9]/.test(base) ? base : `p-${base}`;
-}
 
 /**
  * Turns a `save_plugin` call into the card it raises: Geniro's own copy of the

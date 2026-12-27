@@ -1,13 +1,29 @@
 import type * as timersPromisesModule from 'node:timers/promises';
 
-import type { EntityManager } from '@mikro-orm/sqlite';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  defineConfig,
+  type EntityManager,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { spyOnLogger } from '../../../__tests__/spy-on-logger';
+import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { ShellRunResult } from '../../mcp/code-mode/shell/shell.capability';
-import type { Item } from '../../runs/entity/item.entity';
-import type { Run } from '../../runs/entity/run.entity';
-import { AgentKind } from '../../runs/runs.types';
+import { Item } from '../../runs/entity/item.entity';
+import { NodeState } from '../../runs/entity/node-state.entity';
+import { Run } from '../../runs/entity/run.entity';
+import { AgentKind, type ItemKind } from '../../runs/runs.types';
 import type {
   SessionPullRequest,
   SessionPullRequestsInput,
@@ -16,15 +32,16 @@ import type {
   PullRequestsCapturedEvent,
   SessionTranscriptTarget,
 } from '../chat.types';
-import type { ItemDao } from '../dao/item.dao';
-import type { RunDao } from '../dao/run.dao';
+import { ItemDao } from '../dao/item.dao';
+import { RunDao } from '../dao/run.dao';
+import { persistItemAndEmit } from '../utils/persist-item';
 import {
   PULL_REQUEST_SCAN_VERSION,
   readRunPullRequests,
 } from '../utils/pull-request-capture';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
-import type { AgentEventBus } from './agent-events.bus';
-import type { ItemSeqAllocator } from './item-seq.allocator';
+import { AgentEventBus } from './agent-events.bus';
+import { ItemSeqAllocator } from './item-seq.allocator';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 import type { SessionTranscriptsService } from './session-transcripts.service';
 
@@ -342,6 +359,7 @@ function sessionRecords(
 /** A seq allocator with nothing reserved and unwritten. */
 const allWritten = {
   writtenThrough: (_runId: string, maxSeq: number) => maxSeq,
+  reservedThrough: () => -1,
 } as unknown as ItemSeqAllocator;
 
 /** `acme/platform#<number>` as a conversation's record names it. */
@@ -1856,6 +1874,7 @@ describe('PullRequestCaptureService', () => {
     const seqs = {
       writtenThrough: (_runId: string, maxSeq: number) =>
         reservedAt2 ? Math.min(maxSeq, 1) : maxSeq,
+      reservedThrough: () => -1,
     } as unknown as ItemSeqAllocator;
     const [sessionTranscripts, adapters] = sessionRecords([]).deps;
     const service = new PullRequestCaptureService(
@@ -2642,5 +2661,121 @@ describe('PullRequestCaptureService — capturing when a TURN ends', () => {
 
     expect(deps.published).toEqual([]);
     expect(counts.max).toBe(0);
+  });
+});
+
+describe('PullRequestCaptureService — rows written while a list is being synced', () => {
+  let orm: MikroORM;
+
+  beforeAll(async () => {
+    orm = await MikroORM.init(
+      defineConfig({
+        ...GENIRO_ORM_RUNTIME,
+        dbName: ':memory:',
+        entities: [Run, Item, NodeState],
+        ignoreUndefinedInQuery: true,
+        allowGlobalContext: true,
+        namingStrategy: UnderscoreNamingStrategy,
+        discovery: { checkDuplicateFieldNames: false },
+      }),
+    );
+    await orm.schema.create();
+  });
+
+  afterAll(async () => {
+    await orm.close(true);
+  });
+
+  it('captures a pull request a thread writes after the newest seqs were read', async () => {
+    const itemDao = new ItemDao(orm.em.fork());
+    const runDao = new RunDao(orm.em.fork());
+    const bus = new AgentEventBus();
+    const seqs = new ItemSeqAllocator(orm.em, itemDao);
+    const write = async (runId: string, kind: ItemKind, payload: unknown) =>
+      persistItemAndEmit(
+        { itemDao, bus, seqs, calls: { inCallOf: async () => '' } },
+        orm.em.fork(),
+        {
+          runId,
+          memberId: null,
+          seq: await seqs.reserve(runId),
+          kind,
+          role: null,
+          payload,
+        },
+      );
+    for (const id of ['run-a', 'run-b']) {
+      await runDao.create({
+        id,
+        status: 'running',
+        teamId: null,
+        pullRequestsScannedSeq: 0,
+        pullRequestsScanVersion: PULL_REQUEST_SCAN_VERSION,
+      });
+      await write(id, 'message', { text: 'read' });
+    }
+    await write('run-a', 'message', { text: 'new' });
+
+    let reached = (): void => undefined;
+    let release = (): void => undefined;
+    const paused = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const sessionTranscripts = {
+      collect: async (run: Run) => {
+        if (run.id === 'run-a') {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+            reached();
+          });
+        }
+        return [];
+      },
+    } as unknown as SessionTranscriptsService;
+    const captured: PullRequestsCapturedEvent[] = [];
+    bus.allPullRequestsCaptured().subscribe((event) => captured.push(event));
+    const announced: unknown[] = [];
+    bus.allStatuses().subscribe((status) => {
+      if (status.pullRequests !== undefined) {
+        announced.push(status.runId);
+      }
+    });
+    const service = new PullRequestCaptureService(
+      itemDao,
+      runDao,
+      orm.em,
+      bus,
+      sessionTranscripts,
+      {} as AgentAdapterRegistry,
+      seqs,
+    );
+    const em = orm.em.fork();
+    const a = (await runDao.getById('run-a', em))!;
+    const b = (await runDao.getById('run-b', em))!;
+
+    const listing = service.sync([a, b], em);
+    await paused;
+    await write('run-b', 'tool_call', {
+      id: 'toolu_1',
+      name: 'Bash',
+      input: { command: 'gh pr create --fill' },
+    });
+    await write('run-b', 'tool_result', {
+      id: 'toolu_1',
+      name: null,
+      result: CREATED,
+    });
+    release();
+    await listing;
+
+    const stored = await orm.em.fork().findOneOrFail(Run, { id: 'run-b' });
+    for (const row of [b, stored]) {
+      expect(
+        readRunPullRequests(row.pullRequests).map((pr) => pr.number),
+      ).toEqual([87]);
+      expect(row.pullRequestsScannedSeq).toBe(2);
+    }
+    expect(captured.map((event) => event.runId)).toEqual(['run-b']);
+    expect(announced).toEqual(['run-b']);
   });
 });

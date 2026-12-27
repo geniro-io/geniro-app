@@ -310,7 +310,10 @@ export class PullRequestCaptureService implements OnModuleInit {
     this.restoreWritten(run);
     return (
       run.pullRequestsScannedSeq !== null &&
-      this.seqs.writtenThrough(run.id, newestSeq) <= run.pullRequestsScannedSeq
+      this.seqs.writtenThrough(
+        run.id,
+        Math.max(newestSeq, this.seqs.reservedThrough(run.id)),
+      ) <= run.pullRequestsScannedSeq
     );
   }
 

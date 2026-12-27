@@ -79,7 +79,11 @@ export function MemberCardFoot({
   return (
     <>
       {unsure === null ? null : <UnsureMark note={unsure} />}
-      <span className="min-w-0 truncate">
+      <span
+        className={cn(
+          'min-w-0 truncate',
+          marks.length > 0 && !own.has('account') && 'max-sm:hidden',
+        )}>
         <span
           className={cn(
             own.has('model') && ownClass,
@@ -92,11 +96,7 @@ export function MemberCardFoot({
             <span className={cn(marks.length > 0 && 'max-sm:hidden')}>
               {' · '}
             </span>
-            <span
-              className={cn(
-                own.has('account') && ownClass,
-                marks.length > 0 && !own.has('account') && 'max-sm:hidden',
-              )}>
+            <span className={cn(own.has('account') && ownClass)}>
               {member.configDir === undefined
                 ? 'Default account'
                 : configDirName(member.configDir, configProfiles)}

@@ -10,7 +10,7 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 function render(
-  look: 'line' | 'thread',
+  look: 'line' | 'thread' | 'dock',
   actions: React.ReactNode = <button type="button">Send</button>,
   queued?: React.ReactNode,
 ): HTMLElement {
@@ -84,6 +84,17 @@ describe('MessageComposer one-line look', () => {
 
     expect(field.className).toContain('max-sm:basis-full');
     expect(field.className).toContain('max-sm:order-first');
+  });
+});
+
+describe('MessageComposer docked look', () => {
+  it('stands the field between the paperclip and Send in one row, as many lines as it takes', () => {
+    const card = render('dock');
+    const field = card.querySelector('textarea')!;
+
+    expect(card.classList.contains('items-end')).toBe(true);
+    expect(field.classList.contains('flex-1')).toBe(true);
+    expect(field.className).not.toContain('basis-full');
   });
 });
 

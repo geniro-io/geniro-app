@@ -841,6 +841,54 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     expect(onSheet).not.toHaveBeenCalled();
   });
 
+  it('closes the page on the first Back after a pick in a sheet whose own menu was opened and picked from', async () => {
+    const onPage = vi.fn();
+    function Sheets({ open }: { open: readonly string[] }): null {
+      usePhoneBackEntry('page', true, onPage);
+      const passing = { passWhenClosed: true };
+      usePhoneBackEntry(
+        'bottom-sheet',
+        open.includes('menu'),
+        vi.fn(),
+        passing,
+      );
+      usePhoneBackEntry(
+        'bottom-sheet',
+        open.includes('range'),
+        vi.fn(),
+        passing,
+      );
+      usePhoneBackEntry(
+        'bottom-sheet',
+        open.includes('calendar'),
+        vi.fn(),
+        passing,
+      );
+      return null;
+    }
+    for (const open of [
+      [],
+      ['menu'],
+      ['range'],
+      ['range', 'calendar'],
+      ['range'],
+      ['range', 'calendar'],
+      ['range'],
+      [],
+    ]) {
+      await act(async () => {
+        root.render(<Sheets open={open} />);
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 5);
+        });
+      });
+    }
+
+    await backAndSettle();
+
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
   it('closes the place picked in sheets, then the page, one per Back, where the address names the place', async () => {
     const onPage = vi.fn();
     const onPlace = vi.fn();

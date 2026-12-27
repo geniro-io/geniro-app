@@ -75,6 +75,16 @@ export function movedBy(
   return next;
 }
 
+/** The places a shown band's pins hold between them, handed out in `ids` order: the pins the list does not show keep theirs. */
+export function pinPlacesOf(
+  band: readonly { id: string; pinnedPosition: number | null }[],
+  ids: readonly string[],
+): Map<string, number> {
+  return new Map(
+    ids.map((id, index) => [id, band[index]?.pinnedPosition ?? index]),
+  );
+}
+
 /** One rendered section of the chat list. */
 export interface RunGroupSection<TRun> {
   /** The group, or null for the loose runs and for the System section. */

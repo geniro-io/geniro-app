@@ -68,7 +68,7 @@ paths:
 
 ## Run configurations (`Settings.runConfigs`)
 
-- On screen in Chats: Saved setups. Under the new chat's box stand at most three and a way to all (`saved-setups.tsx`); a phone has them in the list's button.
+- On screen in Chats: Saved setups. Under the new chat's box stand at most three and a way to all (`saved-setups.tsx`); a phone lists them over its docked box, each with its model or who works, and has all of them in the list's button too. The place and who works stand there as two pills over the box; the branch is in the place's sheet.
 - An edit rewrites the list as settings.json holds it at that moment (`rewriteSetting`), never a screen's copy: that erases what another device saved.
 - Named new-chat setups: applying one seeds the new-chat screen, switches the branch and, when it carries a default prompt, puts it into an empty message box; it sends nothing. Never fold them together with fast actions: doing so once deleted users' saved configurations.
 - A box holding the person's own text keeps it and offers `Use the prompt of <name>`. A prompt put in and left untouched is replaced by another configuration's and cleared by New chat, across a reload (`inserted` in `composer-draft-store.ts`).

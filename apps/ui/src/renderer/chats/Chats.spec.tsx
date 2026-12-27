@@ -15983,6 +15983,27 @@ describe('Chats — where a new chat starts, and with what', () => {
     expect(api.createChat).toHaveBeenCalledTimes(1);
   });
 
+  it('says the branch was refused beside the prompt it offers', async () => {
+    stored.runConfigs = [setup({ branch: 'dev', prompt: 'Triage it' })];
+    window.geniro.switchBranch = vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        branch: 'main',
+        error: 'Uncommitted changes in this folder — the branch stays put',
+        dirty: true,
+        worktree: null,
+      }),
+    );
+    const container = await mount(aClient());
+    await typeTask(container, 'my own words');
+
+    await applySetup(container, 'Setup A');
+    await settle();
+
+    expect(noticeText(container)).toContain('Uncommitted changes');
+    expect(noticeText(container)).toContain('Use the prompt of Setup A');
+  });
+
   it('reads the branch again for a new chat and on coming back to the window', async () => {
     let branch = 'main';
     window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn(branch)));

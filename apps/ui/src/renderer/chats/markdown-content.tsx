@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -13,6 +13,7 @@ import { isPrefixedFileLink } from './file-link';
 import { MarkdownImage } from './markdown-image';
 import { type HastNode, markdownImageBlocks } from './markdown-image-blocks';
 import { pictureBarePaths, wrapSpacedPaths } from './markdown-paths';
+import { createBoundedCache } from './run-cache';
 import { TranscriptLink } from './transcript-link';
 
 /**
@@ -357,6 +358,50 @@ export type MarkdownImageRenderer = (props: {
   alt?: string;
 }) => React.JSX.Element;
 
+/** Source characters of the parsed rows kept after they close; a row of tables, the heaviest, holds about 80 bytes per character. */
+export const MARKDOWN_CACHE_CHARS = 600_000;
+
+/** A floor per row, so thousands of tiny rows are bounded too. */
+const MARKDOWN_ROW_CHARS = 200;
+
+const PLUGINS = {
+  remarkPlugins: [remarkGfm],
+  rehypePlugins: [markdownImageBlocks],
+};
+
+const closedRows = createBoundedCache<React.ReactElement>(
+  MARKDOWN_CACHE_CHARS,
+  (source) => source.length + MARKDOWN_ROW_CHARS,
+);
+
+/**
+ * A plain row's elements, a pure function of its source. They are kept when the
+ * row closes, not as it renders, so a text being typed cannot push the rest out.
+ */
+function PlainMarkdown({ source }: { source: string }): React.ReactElement {
+  const elements = useMemo(
+    () =>
+      closedRows.peek(source) ??
+      // Called rather than rendered: it takes no hooks, so it is a parse function.
+      ReactMarkdown({
+        ...PLUGINS,
+        components: COMPONENTS,
+        urlTransform,
+        children: source,
+      }),
+    [source],
+  );
+  const shown = useRef({ source, elements });
+  useEffect(() => {
+    shown.current = { source, elements };
+  }, [source, elements]);
+  useEffect(
+    () => () => closedRows.save(shown.current.source, shown.current.elements),
+    [],
+  );
+  return elements;
+}
+
 /** Markdown-rendered message text (geniro web's MarkdownContent). */
 export const MarkdownContent = memo(function MarkdownContent({
   content,
@@ -401,6 +446,9 @@ export const MarkdownContent = memo(function MarkdownContent({
           },
     [image],
   );
+  const source = wrapSpacedPaths(
+    barePictures ? pictureBarePaths(content) : content,
+  );
   return (
     // `break-words` HERE and not on each renderer below, because
     // `overflow-wrap` is an INHERITED property: one declaration on the root
@@ -420,13 +468,16 @@ export const MarkdownContent = memo(function MarkdownContent({
         'min-w-0 text-[14px] leading-[1.6] break-words',
         className,
       )}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[markdownImageBlocks]}
-        components={components}
-        urlTransform={transform}>
-        {wrapSpacedPaths(barePictures ? pictureBarePaths(content) : content)}
-      </ReactMarkdown>
+      {image === undefined && trusted === undefined ? (
+        <PlainMarkdown source={source} />
+      ) : (
+        <ReactMarkdown
+          {...PLUGINS}
+          components={components}
+          urlTransform={transform}>
+          {source}
+        </ReactMarkdown>
+      )}
     </div>
   );
 });

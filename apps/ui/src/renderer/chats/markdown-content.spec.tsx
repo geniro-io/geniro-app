@@ -4,15 +4,34 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { GeniroApi } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
-import { mountIntoDocument } from '../__tests__/mount-into-document';
+import {
+  mountIntoDocument,
+  mountRoots,
+} from '../__tests__/mount-into-document';
 import { BrowserPaneContext } from './browser/browser-pane-context';
-import { alignClass, MarkdownContent } from './markdown-content';
+import {
+  alignClass,
+  MARKDOWN_CACHE_CHARS,
+  MarkdownContent,
+} from './markdown-content';
+import type * as MarkdownImageBlocksModule from './markdown-image-blocks';
+import { markdownImageBlocks } from './markdown-image-blocks';
+
+/** One call for every parse: the pipeline attaches its plugins anew each time. */
+vi.mock('./markdown-image-blocks', async (importOriginal) => {
+  const actual = await importOriginal<typeof MarkdownImageBlocksModule>();
+  return {
+    ...actual,
+    markdownImageBlocks: vi.fn(actual.markdownImageBlocks),
+  };
+});
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const render = mountIntoDocument();
+const openRoot = mountRoots();
 
 /** A real GFM table, parsed by the real remark-gfm the component uses. */
 const ALIGNED_TABLE = [
@@ -379,5 +398,116 @@ describe('MarkdownContent — a link to a local path shows it in Finder', () => 
     expect(link?.textContent).toBe('it');
     expect(link?.title).toBe('Show in Finder');
     expect(calls).toEqual([[path]]);
+  });
+});
+
+describe('MarkdownContent — a row opened again', () => {
+  const parses = (): number => vi.mocked(markdownImageBlocks).mock.calls.length;
+
+  /** One place a row is drawn and taken away in, as a transcript does. */
+  function row(): {
+    show: (content: React.ReactNode) => HTMLElement;
+    close: () => void;
+  } {
+    const { root, container } = openRoot();
+    const draw = (node: React.ReactNode): void => {
+      act(() => {
+        root.render(node);
+      });
+    };
+    return {
+      show: (node) => {
+        draw(node);
+        return container;
+      },
+      close: () => draw(null),
+    };
+  }
+
+  it('is not parsed again, and looks the same', () => {
+    const view = row();
+    const text = '**Kept** row with a [link](https://geniro.io) and `code`.';
+    const first = view.show(<MarkdownContent content={text} />).innerHTML;
+    view.close();
+    const before = parses();
+
+    const second = view.show(<MarkdownContent content={text} />).innerHTML;
+
+    expect(parses()).toBe(before);
+    expect(second).toBe(first);
+  });
+
+  it('keeps the text a row closed on, never the ones it passed through', () => {
+    const view = row();
+    view.show(<MarkdownContent content="typed: a" />);
+    view.show(<MarkdownContent content="typed: ab" />);
+    expect(
+      view.show(<MarkdownContent content="typed: abc" />).textContent,
+    ).toBe('typed: abc');
+    view.close();
+    const before = parses();
+
+    expect(
+      view.show(<MarkdownContent content="typed: abc" />).textContent,
+    ).toBe('typed: abc');
+    expect(parses()).toBe(before);
+    view.close();
+
+    expect(view.show(<MarkdownContent content="typed: a" />).textContent).toBe(
+      'typed: a',
+    );
+    expect(parses()).toBe(before + 1);
+  });
+
+  it('keeps a bare picture path drawn as text apart from one drawn as a picture', () => {
+    const view = row();
+    const text = 'Look: /tmp/kept/shot.png';
+    const picture = '[data-slot^="markdown-image-"]';
+    expect(
+      view.show(<MarkdownContent content={text} />).querySelector(picture),
+    ).toBeNull();
+    view.close();
+
+    const drawn = view.show(<MarkdownContent content={text} barePictures />);
+
+    expect(drawn.querySelector(picture)).not.toBeNull();
+  });
+
+  it('never hands a plain row what a caller with its own pictures drew, or the reverse', () => {
+    const view = row();
+    const source = 'file:///Applications/Geniro.app/asset.png';
+    const text = `![kept](${source})`;
+    const trusted = new Set([source]);
+    expect(
+      view
+        .show(<MarkdownContent content={text} trusted={trusted} />)
+        .innerHTML.includes(source),
+    ).toBe(true);
+    view.close();
+
+    expect(
+      view.show(<MarkdownContent content={text} />).innerHTML,
+    ).not.toContain(source);
+    view.close();
+
+    const image = vi.fn(() => <span>own picture</span>);
+    expect(
+      view.show(<MarkdownContent content={text} image={image} />).textContent,
+    ).toBe('own picture');
+  });
+
+  it('forgets the oldest rows once the kept source passes its cap', () => {
+    const view = row();
+    view.show(<MarkdownContent content="the oldest kept row" />);
+    view.close();
+    view.show(
+      <MarkdownContent content={'x'.repeat(MARKDOWN_CACHE_CHARS - 300)} />,
+    );
+    view.close();
+    const before = parses();
+
+    view.show(<MarkdownContent content="the oldest kept row" />);
+
+    expect(parses()).toBe(before + 1);
   });
 });

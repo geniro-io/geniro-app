@@ -14,26 +14,50 @@ export interface RunCache<T> {
  * and leaves both the value and its place alone.
  */
 export function createRunCache<T>(cap: number = RUN_CACHE_CAP): RunCache<T> {
+  return createBoundedCache<T>(cap);
+}
+
+/**
+ * The same LRU over any key, holding at most `cap` of the weight `weigh` gives
+ * each key; an entry heavier than the cap is not kept at all.
+ */
+export function createBoundedCache<T>(
+  cap: number,
+  weigh: (key: string) => number = () => 1,
+): RunCache<T> {
   const values = new Map<string, T>();
+  let held = 0;
+  const drop = (key: string): void => {
+    if (values.delete(key)) {
+      held -= weigh(key);
+    }
+  };
   return {
-    save(runId, value) {
-      values.delete(runId);
-      values.set(runId, value);
-      const oldest = values.keys().next();
-      if (values.size > cap && !oldest.done) {
-        values.delete(oldest.value);
+    save(key, value) {
+      drop(key);
+      if (weigh(key) > cap) {
+        return;
+      }
+      values.set(key, value);
+      held += weigh(key);
+      for (const oldest of values.keys()) {
+        if (held <= cap) {
+          break;
+        }
+        drop(oldest);
       }
     },
-    take(runId) {
-      const value = values.get(runId);
-      values.delete(runId);
+    take(key) {
+      const value = values.get(key);
+      drop(key);
       return value;
     },
-    peek(runId) {
-      return values.get(runId);
+    peek(key) {
+      return values.get(key);
     },
     clear() {
       values.clear();
+      held = 0;
     },
   };
 }

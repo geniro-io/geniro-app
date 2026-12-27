@@ -116,6 +116,11 @@ interface RenderProps {
 
 function renderCard(card: PluginCard, props: RenderProps = {}): HTMLDivElement {
   ({ root, container } = openRoot());
+  drawCard(card, props);
+  return container;
+}
+
+function drawCard(card: PluginCard, props: RenderProps = {}): void {
   act(() => {
     root?.render(
       <PluginsApiContext.Provider
@@ -138,7 +143,6 @@ function renderCard(card: PluginCard, props: RenderProps = {}): HTMLDivElement {
       </PluginsApiContext.Provider>,
     );
   });
-  return container;
 }
 
 const openRoot = mountRoots();
@@ -292,6 +296,22 @@ describe('PluginProposalCard for a plugin with a page', () => {
     click(el.querySelector<HTMLElement>('[role="switch"]')!);
     click(buttonNamed(el, 'Approve'));
     expect(onRespond).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps the tick while the same card is read again, and takes it back for another copy', () => {
+    const api = folderApi('k');
+    const card = {
+      ...FOLDER_CARD,
+      files: [{ ...FOLDER_CARD.files[0]!, hidden: ['U+202E'] }],
+    };
+    const el = renderCard(card, { api });
+    click(el.querySelector<HTMLElement>('[role="switch"]')!);
+
+    drawCard(structuredClone(card), { api });
+    expect(buttonNamed(el, 'Approve').disabled).toBe(false);
+
+    drawCard({ ...structuredClone(card), proposalId: 'p-2' }, { api });
+    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
   });
 
   it('shows a paired device a picture and never frames the page', async () => {

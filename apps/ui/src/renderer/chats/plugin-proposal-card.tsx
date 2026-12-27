@@ -200,7 +200,8 @@ export function PluginProposalCard({
     /[\n\t\r]/g,
     ' ',
   );
-  const hidden = useMemo(() => hiddenInFiles(card.files), [card.files]);
+  const filesShown = JSON.stringify([card.proposalId, card.files]);
+  const hidden = useMemo(() => hiddenInFiles(card.files), [filesShown]);
   const gate = useHazardGate(scan, hidden);
   const api = useContext(PluginsApiContext);
   const [shownFile, setShownFile] = useState<string | null>(null);

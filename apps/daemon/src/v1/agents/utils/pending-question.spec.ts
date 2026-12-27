@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { pluginProposal } from '../__tests__/plugin-proposal';
 import {
-  pendingCardRequestId,
+  pendingCardRequestIds,
+  readPendingCards,
   readPendingQuestion,
+  serializePendingCards,
   serializePendingQuestion,
 } from './pending-question';
 
@@ -61,13 +63,34 @@ describe('pending question snapshots', () => {
     [
       'a card no reader accepts',
       '{"kind":"patch","requestId":"old-patch"}',
-      'old-patch',
+      ['old-patch'],
     ],
-    ['a row with no id', '{"kind":"patch"}', null],
-    ['text that is not JSON', '{not json', null],
-    ['an empty column', null, null],
-  ])('reads the card id of %s', (_name, stored, id) => {
-    expect(pendingCardRequestId(stored)).toBe(id);
+    [
+      'a list with one no reader accepts',
+      '[{"requestId":"a"},null,{"requestId":"b"}]',
+      ['a', 'b'],
+    ],
+    ['a row with no id', '{"kind":"patch"}', []],
+    ['text that is not JSON', '{not json', []],
+    ['an empty column', null, []],
+  ])('reads the card ids of %s', (_name, stored, ids) => {
+    expect(pendingCardRequestIds(stored)).toEqual(ids);
+  });
+
+  it('round-trips the cards of a run: none, one as a build before lists stored it, and several', () => {
+    const second = { ...SNAPSHOT, requestId: 'req-2' };
+
+    expect(serializePendingCards([])).toBeNull();
+    expect(readPendingCards(null)).toEqual([]);
+    expect(serializePendingCards([SNAPSHOT])).toBe(
+      serializePendingQuestion(SNAPSHOT),
+    );
+    expect(readPendingCards(serializePendingCards([SNAPSHOT]))).toEqual([
+      SNAPSHOT,
+    ]);
+    expect(readPendingCards(serializePendingCards([SNAPSHOT, second]))).toEqual(
+      [SNAPSHOT, second],
+    );
   });
 
   it('round-trips a plan', () => {

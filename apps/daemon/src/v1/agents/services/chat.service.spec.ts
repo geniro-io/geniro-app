@@ -133,6 +133,7 @@ import { hostResourceResultText } from '../utils/host-resource-card';
 import { lateResultNotice } from '../utils/late-script-result';
 import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
+  readPendingCards,
   readPendingQuestion,
   serializePendingQuestion,
 } from '../utils/pending-question';
@@ -349,12 +350,16 @@ class FakeRunDao {
     }
   }
   /** The real one is a conditional UPDATE; so is this. */
-  async clearPendingQuestionIf(id: string, expected: string): Promise<boolean> {
+  async replacePendingQuestionIf(
+    id: string,
+    expected: string | null,
+    value: string | null,
+  ): Promise<boolean> {
     const run = this.runs.get(id);
-    if (run?.pendingQuestion !== expected) {
+    if (run === undefined || (run.pendingQuestion ?? null) !== expected) {
       return false;
     }
-    run.pendingQuestion = null;
+    run.pendingQuestion = value;
     return true;
   }
   async setPendingTeamProposal(
@@ -4825,43 +4830,145 @@ describe('ChatService', () => {
       expect(payloadOf(carried[0])).not.toHaveProperty('answersCard');
     });
 
-    it('closes an unanswered card when the turn completes while another card already stands', async () => {
-      const { service, cursor, userQuestions, approvals, itemDao, runDao } =
-        setup();
-      holdsCallsOpen(cursor);
-      const run = await service.createChat({
-        agentKind: 'cursor-agent',
-        cwd: dir,
-      });
-      await service.sendMessage(run.id, 'hello');
-      const asked = userQuestions.ask(
-        run.id,
-        SINGLE_AGENT_NODE,
-        [{ question: 'Which?', options: [{ label: 'A' }] }],
-        null,
-      );
-      await drain();
-      const requestId = approvals.listByRun(run.id)[0]!.requestId;
-      const other = serializePendingQuestion({
-        kind: 'question',
-        requestId: 'card-x',
-        title: null,
-        questions: [{ question: 'Other?', options: [{ label: 'B' }] }],
-      });
-      runDao.runs.get(run.id)!.pendingQuestion = other;
+    describe('two questions a completed turn left unanswered', () => {
+      const PLUGINS = [
+        {
+          question: 'Refuse an import in a plugin page?',
+          options: [{ label: 'Refuse', description: 'With a reason.' }],
+        },
+      ];
+      const SCHEDULES = [
+        {
+          question: 'Delete schedules from a chat?',
+          options: [{ label: 'Yes', description: 'A card with a button.' }],
+        },
+      ];
 
-      await settle(cursor);
+      async function twoLeftStanding() {
+        const harness = setup();
+        const { service, cursor, userQuestions, approvals } = harness;
+        holdsCallsOpen(cursor);
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, 'hello');
+        const asked = [PLUGINS, SCHEDULES].map((questions) =>
+          userQuestions.ask(run.id, SINGLE_AGENT_NODE, questions, null),
+        );
+        await drain();
+        const ids = approvals.listByRun(run.id).map((card) => card.requestId);
+        await settle(cursor);
+        return { ...harness, run, asked, ids };
+      }
 
-      expect(await asked).toEqual({
-        status: 'unavailable',
-        reason: 'the turn ended before the question was answered',
+      it('keeps both standing, and tells neither call that its question is lost', async () => {
+        const { asked, ids, itemDao, approvals, run, runDao } =
+          await twoLeftStanding();
+
+        expect(await Promise.all(asked)).toEqual([
+          { status: 'posted' },
+          { status: 'posted' },
+        ]);
+        expect(ids).toHaveLength(2);
+        expect(
+          approvals.listByRun(run.id).map((card) => card.requestId),
+        ).toEqual(ids);
+        expect(
+          readPendingCards(runDao.runs.get(run.id)!.pendingQuestion).map(
+            (card) => card.requestId,
+          ),
+        ).toEqual(ids);
+        expect(
+          itemDao.items.filter((item) => item.kind === 'unanswerable'),
+        ).toEqual([]);
       });
-      expect(runDao.runs.get(run.id)?.pendingQuestion).toBe(other);
-      expect(
-        itemDao.items
-          .filter((item) => item.kind === 'unanswerable')
-          .map((item) => (JSON.parse(item.payload) as { id: string }).id),
-      ).toEqual([requestId]);
+
+      it('keeps the second open while the agent works on the answer to the first, and raises no other card for it', async () => {
+        const { cursor, userQuestions, approvals, itemDao, run, ids, runDao } =
+          await twoLeftStanding();
+        const turnsBefore = cursor.start.mock.calls.length;
+
+        approvals.resolve(run.id, ids[0]!, true, 'Refuse');
+        await drain();
+        await drain();
+        await drain();
+        expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1);
+        expect(
+          approvals.listByRun(run.id).map((card) => card.requestId),
+        ).toEqual([ids[1]]);
+
+        expect(
+          await userQuestions.ask(
+            run.id,
+            SINGLE_AGENT_NODE,
+            [
+              {
+                ...SCHEDULES[0]!,
+                options: [{ label: 'Yes', description: 'On a card.' }],
+              },
+            ],
+            null,
+          ),
+        ).toEqual({ status: 'posted' });
+        expect(
+          itemDao.items.filter((item) => item.kind === 'approval_request'),
+        ).toHaveLength(2);
+
+        await settle(cursor);
+        approvals.resolve(run.id, ids[1]!, true, 'Yes');
+        await drain();
+        await drain();
+        await drain();
+        expect(
+          (cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput).prompt,
+        ).toContain('Yes');
+        expect(runDao.runs.get(run.id)?.pendingQuestion).toBeNull();
+        expect(
+          itemDao.items.filter((item) => item.kind === 'unanswerable'),
+        ).toEqual([]);
+        await settle(cursor);
+      });
+
+      it('brings neither back at boot once both were answered at the same moment', async () => {
+        const { approvals, run, ids, runDao, cursor } = await twoLeftStanding();
+
+        approvals.resolve(run.id, ids[0]!, true, 'Refuse');
+        approvals.resolve(run.id, ids[1]!, true, 'Yes');
+        await drain();
+        await drain();
+        await drain();
+
+        expect(runDao.runs.get(run.id)?.pendingQuestion).toBeNull();
+        await settle(cursor);
+      });
+
+      it('closes both when the user writes instead of answering', async () => {
+        const { service, cursor, approvals, run, ids, itemDao } =
+          await twoLeftStanding();
+
+        await service.sendMessage(run.id, 'never mind both');
+
+        expect(approvals.listByRun(run.id)).toEqual([]);
+        expect(
+          itemDao.items
+            .filter((item) => item.kind === 'unanswerable')
+            .map((item) => (JSON.parse(item.payload) as { id: string }).id),
+        ).toEqual(ids);
+        await settle(cursor);
+      });
+
+      it('puts both back in the registry at boot', async () => {
+        const { run, runDao, ids } = await twoLeftStanding();
+        const booted = setup();
+        booted.runDao.runs.set(run.id, runDao.runs.get(run.id)!);
+
+        await booted.service.rehydrateDeferredQuestions();
+
+        expect(
+          booted.approvals.listByRun(run.id).map((card) => card.requestId),
+        ).toEqual(ids);
+      });
     });
 
     it('closes an unanswered card when the turn fails', async () => {

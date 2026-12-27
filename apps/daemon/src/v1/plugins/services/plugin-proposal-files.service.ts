@@ -12,7 +12,7 @@ import { filter, merge, type Subscription } from 'rxjs';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import { readPendingQuestion } from '../../agents/utils/pending-question';
+import { readPendingCards } from '../../agents/utils/pending-question';
 import { readTeamProjectCard } from '../../agents/utils/team-project-card';
 import {
   copyPluginFiles,
@@ -168,7 +168,7 @@ export class PluginProposalFilesService
     const cards = [
       ...(await this.runs.listRunsWithPendingQuestion())
         .filter((run) => !run.archivedAt)
-        .map((run) => readPendingQuestion(run.pendingQuestion)),
+        .flatMap((run) => readPendingCards(run.pendingQuestion)),
       ...(await this.runs.listRunsWithPendingTeamProjectCard())
         .filter((run) => !run.archivedAt)
         .map((run) => readTeamProjectCard(run.pendingTeamProjectCard)),

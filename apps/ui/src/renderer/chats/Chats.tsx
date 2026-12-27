@@ -8385,12 +8385,16 @@ export function Chats({
         requestId !== null && unsent === undefined
           ? (verdicts.get(requestId) ?? null)
           : null;
+      const closedUnseen =
+        settled === null && unsent === undefined && closedOnDaemon.has(item.id);
       const card = (
         <ExpiryCauseContext.Provider
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
             (requestId !== null &&
-            (toldClosed || deadRequestKeys.has(`${item.runId}:${requestId}`))
+            (toldClosed ||
+              closedUnseen ||
+              deadRequestKeys.has(`${item.runId}:${requestId}`))
               ? 'closed'
               : 'turn-ended')
           }>
@@ -8428,6 +8432,7 @@ export function Chats({
             expired={
               requestId !== null &&
               (toldClosed ||
+                closedUnseen ||
                 (unsent === undefined &&
                   (unanswerableIds.has(requestId) ||
                     // A DIFFERENT plane, deliberately kept: the live verdict_ack
@@ -8456,6 +8461,7 @@ export function Chats({
       verdicts,
       unanswerableIds,
       deadRequestKeys,
+      closedOnDaemon,
       unsentAnswerOf,
       questionAnswers.closed,
       closedAnswerSenderOf,

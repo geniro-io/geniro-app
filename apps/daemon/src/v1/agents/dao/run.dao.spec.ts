@@ -1384,23 +1384,26 @@ describe('RunDao (in-memory sqlite)', () => {
     });
   });
 
-  describe('clearPendingQuestionIf', () => {
-    it('clears the column only while it still holds the expected card', async () => {
-      // The compare-and-swap a deferred verdict clears its own card with: a
-      // different card that went up meanwhile must survive the clear.
+  describe('replacePendingQuestionIf', () => {
+    it('rewrites the column only while it still holds what was read', async () => {
+      const empty = await dao.create({});
       const mine = await dao.create({ pendingQuestion: 'MINE' });
       const other = await dao.create({ pendingQuestion: 'OTHER' });
 
-      await expect(dao.clearPendingQuestionIf(mine.id, 'MINE')).resolves.toBe(
-        true,
-      );
-      await expect(dao.clearPendingQuestionIf(other.id, 'MINE')).resolves.toBe(
-        false,
-      );
+      await expect(
+        dao.replacePendingQuestionIf(mine.id, 'MINE', null),
+      ).resolves.toBe(true);
+      await expect(
+        dao.replacePendingQuestionIf(other.id, 'MINE', null),
+      ).resolves.toBe(false);
+      await expect(
+        dao.replacePendingQuestionIf(empty.id, null, 'FIRST'),
+      ).resolves.toBe(true);
 
       const reader = new RunDao(orm.em.fork());
       expect((await reader.getById(mine.id))?.pendingQuestion).toBeNull();
       expect((await reader.getById(other.id))?.pendingQuestion).toBe('OTHER');
+      expect((await reader.getById(empty.id))?.pendingQuestion).toBe('FIRST');
     });
   });
 

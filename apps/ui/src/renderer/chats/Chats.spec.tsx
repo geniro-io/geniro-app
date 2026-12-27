@@ -26743,6 +26743,12 @@ describe('Chats — what the status badge says the run is doing', () => {
 
     expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
     expect(headerStatus(container)).not.toContain('Needs your approval');
+    expect(container.textContent).toContain('no longer waiting for an answer');
+    expect(
+      [...container.querySelectorAll('button')].filter((button) =>
+        ['Approve', 'Deny'].includes(button.textContent ?? ''),
+      ),
+    ).toEqual([]);
   });
 
   it('keeps a card the window drew after the state read, which that read could not cover', async () => {

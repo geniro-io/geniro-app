@@ -229,7 +229,9 @@ export function AvatarPicker({
   );
 
   return (
-    <div data-slot="avatar-picker" className="flex w-72 flex-col gap-4 max-sm:w-full max-sm:min-w-72">
+    <div
+      data-slot="avatar-picker"
+      className="flex w-72 flex-col gap-4 max-sm:w-full max-sm:min-w-72">
       <div className="flex items-center gap-3">
         <MemberAvatar
           name={name}

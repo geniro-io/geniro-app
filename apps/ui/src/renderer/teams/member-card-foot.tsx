@@ -106,7 +106,7 @@ export function MemberCardFoot({
       </span>
       {marks.length === 0 ? null : (
         // The tag gives way before the model does; on a phone the model gives way whole.
-        <span className="ml-auto flex min-w-0 shrink-[100] max-sm:max-w-full max-sm:shrink-0">
+        <span className="ml-auto flex min-w-[64px] justify-end shrink-[100] max-sm:max-w-full max-sm:shrink-0">
           <Tag className="min-w-0 shrink" title={marks.join(', ')}>
             <span className="truncate">{marks.join(', ')}</span>
           </Tag>

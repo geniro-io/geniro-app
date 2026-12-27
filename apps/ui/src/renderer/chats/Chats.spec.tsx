@@ -16895,6 +16895,20 @@ describe('Chats queued messages', () => {
       conversation: 'root',
     });
 
+    // A switch of threads clamps the shared scroller with no reader input.
+    for (const clamped of [100, 9_000]) {
+      scroller.scrollTop = clamped;
+      await act(async () => {
+        scroller.dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+    }
+    expect(api.listRunItems).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      limit: SMALL_PAGE,
+      conversation: 'root',
+    });
+
     scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -8_900 }));
     scroller.scrollTop = 100;
     await act(async () => {

@@ -2142,9 +2142,7 @@ export function Chats({
    * followed (see `createTouchScrollGuard`). Created once: its state is two
    * numbers read from listeners, and nothing re-renders on it.
    */
-  const touchGuardRef = useRef(
-    createTouchScrollGuard('onscrollend' in window),
-  );
+  const touchGuardRef = useRef(createTouchScrollGuard('onscrollend' in window));
   const upwardIntentRef = useRef(createUpwardScrollIntent());
   /**
    * `loadOlder`, or null when this thread has nothing older to load.
@@ -5105,6 +5103,7 @@ export function Chats({
       // page lands above the reader and `holdReadingPlace` would have to move
       // them mid-gesture, which mobile WebKit fights.
       if (
+        readerScrollingUp &&
         loadOlderRef.current !== null &&
         shouldLoadOlder(scroller, previousScrollTop)
       ) {

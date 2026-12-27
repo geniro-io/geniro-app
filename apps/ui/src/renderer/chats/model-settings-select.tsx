@@ -61,7 +61,6 @@ import {
 import { folderName, shortenPath } from './directory-select';
 import { effortWords } from './effort-words';
 import {
-  listedModel,
   LOADING_MODELS_TEXT,
   modelDescription,
   modelDisplayName,
@@ -349,9 +348,6 @@ export function modelSettingsRows(
     fallback: string,
   ): string =>
     id === null || id === undefined ? fallback : optionLabel(options, id);
-  // A stored resolved id is the row of the alias that runs it, never a second row.
-  const pickedModel =
-    model === null ? null : (listedModel(models, model)?.id ?? model);
   /**
    * One AXIS as a first-level row: its name, where it stands, and its values
    * behind it. Null when the model offers nothing to choose in it.
@@ -592,7 +588,7 @@ export function modelSettingsRows(
     };
   })();
 
-  const listed = customModel ? models : withSelectedModel(models, pickedModel);
+  const listed = customModel ? models : withSelectedModel(models, model);
   const modelRow: MenuItem = {
     value: 'axis:model:',
     icon: <Sparkles />,
@@ -622,8 +618,12 @@ export function modelSettingsRows(
               label: modelLabel(entry),
               hint: modelHint(entry),
               title: modelTitle(entry),
-              subLabel: modelDescription(entry),
-              checked: entry.id === pickedModel && !customModel,
+              subLabel:
+                modelDescription(entry) ??
+                (models.includes(entry) || entry.label === entry.id
+                  ? undefined
+                  : entry.id),
+              checked: entry.id === model && !customModel,
             })),
           ...(namedModelOnly
             ? []
@@ -659,7 +659,7 @@ export function modelSettingsRows(
                 .map((entry) => ({
                   value: encode(MODEL, entry.id),
                   label: modelLabel(entry),
-                  checked: entry.id === pickedModel,
+                  checked: entry.id === model,
                   disabled: Boolean(entry.unavailableReason),
                   title: entry.unavailableReason,
                   subLabel: modelDescription(entry),
@@ -844,14 +844,12 @@ export function modelSettingsPick(
       return;
     }
     const chosen = tail === DEFAULT ? null : tail;
-    const current =
-      model === null ? null : (listedModel(p.models, model)?.id ?? model);
     // The CHECKED row is still a pressable row, and pressing it is not a
     // change. A model change CLEARS the context window and the model's
     // parameters — they belong to the model that offered them, in the
     // composer's remembered picks and on a run's own PATCH alike — so
     // re-picking the model already in force wiped both for nothing.
-    if (chosen !== current) {
+    if (chosen !== model) {
       onModelChange(chosen);
     }
     return;

@@ -207,8 +207,8 @@ const ALT_PROFILE: ConfigProfile = {
   color: 'blue',
 };
 
-/** The Account submenu's rows: each one's two lines and whether it is marked. */
-function profileRows(
+/** The open submenu's rows: each one's two lines and whether it is marked. */
+function submenuListRows(
   el: HTMLElement,
 ): { label?: string | null; subLabel: string | null; checked: boolean }[] {
   return submenuRows(el).map((r) => ({
@@ -425,7 +425,7 @@ describe('ModelSettingsSelect', () => {
       submenuGroups(el)[0]?.querySelector('[data-slot="menu-group-heading"]')
         ?.textContent,
     ).toBe('Accounts');
-    expect(profileRows(el)).toEqual([
+    expect(submenuListRows(el)).toEqual([
       { label: 'Alt account', subLabel: ALT, checked: false },
       { label: 'Default account', subLabel: null, checked: true },
       { label: 'Choose settings folder…', subLabel: null, checked: false },
@@ -660,6 +660,43 @@ describe('ModelSettingsSelect', () => {
     expect(axisRow(el, 'Code mode')?.getAttribute('title')).toBe(
       'needs 2.1.330',
     );
+  });
+});
+
+describe('ModelSettingsSelect — an exact version beside the alias that runs it', () => {
+  const VERSION = 'claude-opus-5-5';
+  const LISTED: AgentModel[] = [
+    {
+      id: 'opus',
+      label: 'Opus 5.5',
+      resolvedModel: VERSION,
+      source: AgentModelSourceEnum.Cli,
+    },
+    { id: 'sonnet', label: 'Sonnet 5.5', source: AgentModelSourceEnum.Cli },
+  ];
+
+  it('saves the alias pressed while the version it runs as is stored', () => {
+    const { el, picked } = render({ models: LISTED, model: VERSION });
+    open(el);
+    openAxis(el, 'Model');
+    act(() => submenuRow(el, 'Opus 5.5')!.click());
+
+    expect(picked).toEqual([['model', 'opus']]);
+  });
+
+  it('ticks the stored version in a row of its own, by its name with the id under it', () => {
+    const { el, picked } = render({ models: LISTED, model: VERSION });
+    expect(trigger(el).textContent).toContain('Opus 5.5');
+    open(el);
+    openAxis(el, 'Model');
+
+    expect(submenuListRows(el).slice(0, 3)).toEqual([
+      { label: 'Opus 5.5', subLabel: `opus → ${VERSION}`, checked: false },
+      { label: 'Opus 5.5', subLabel: VERSION, checked: true },
+      { label: 'Sonnet 5.5', subLabel: null, checked: false },
+    ]);
+    act(() => submenuRows(el)[1]!.click());
+    expect(picked).toEqual([]);
   });
 });
 

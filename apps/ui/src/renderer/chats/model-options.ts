@@ -68,12 +68,20 @@ export function modelDescription(model: AgentModel): string | undefined {
   );
 }
 
+/** The list with the stored model in it: an exact version stands under the alias that runs it, by its name. */
 export function withSelectedModel(
   models: AgentModel[],
   selected: string | null,
 ): AgentModel[] {
   if (selected === null || models.some((entry) => entry.id === selected)) {
     return models;
+  }
+  const alias = listedModel(models, selected);
+  if (alias !== null) {
+    const version = { ...alias, id: selected, resolvedModel: selected };
+    return models.flatMap((entry) =>
+      entry === alias ? [entry, version] : [entry],
+    );
   }
   const local = selected.startsWith('ollama/');
   return [

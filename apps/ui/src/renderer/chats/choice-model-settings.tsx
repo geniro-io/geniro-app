@@ -183,7 +183,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       }
       namedModelOnly={modelOnly}
       modelName={modelName}
-      model={customMode ? model : (listedAs?.id ?? model)}
+      model={model}
       onModelChange={(next) => {
         setCustom(false);
         setCustomPicked(false);

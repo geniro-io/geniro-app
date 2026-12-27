@@ -108,6 +108,7 @@ export function settledSummary(
 export function SettledCardHeader({
   fold,
   summary,
+  summaryWhole = false,
   outcome,
   icon,
   title,
@@ -120,6 +121,8 @@ export function SettledCardHeader({
   wrapTitleOnPhone?: boolean;
   /** What the card was about and what came of it: "You approved · Dev team · Saved". */
   summary: string;
+  /** A summary of a word or two: the title gives way, never it. */
+  summaryWhole?: boolean;
   /** Whether it went through: the summary's colour. */
   outcome: boolean;
   icon?: React.ReactNode;
@@ -164,6 +167,7 @@ export function SettledCardHeader({
             <span
               data-slot="settled-card-summary"
               data-outcome={outcome ? 'yes' : 'no'}
+              data-whole={summaryWhole || undefined}
               title={summary}
               className={cn(
                 'min-w-0 truncate text-[12px]',

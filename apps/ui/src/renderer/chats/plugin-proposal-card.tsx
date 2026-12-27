@@ -259,6 +259,7 @@ export function PluginProposalCard({
         fold={settledFold}
         outcome={verdict === true && !notSaved}
         summary={settledSummary(verb, detail, notSaved ? null : card.name)}
+        summaryWhole={notSaved}
         icon={<Puzzle aria-hidden />}
         title={
           card.oldText === null

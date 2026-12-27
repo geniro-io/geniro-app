@@ -93,16 +93,46 @@ const APP_FILE_GROUPS: Partial<Record<StorageGroupIdEnum, CatalogEntry>> = {
   [StorageGroupIdEnum.AppState]: STORAGE_SETTINGS.appState,
 };
 
-const APP_FILES_ENTRIES: readonly CatalogEntry[] = [
-  STORAGE_SETTINGS.teams,
-  STORAGE_SETTINGS.plugins,
-  STORAGE_SETTINGS.connections,
-  STORAGE_SETTINGS.agentCaches,
-  STORAGE_SETTINGS.appState,
-  STORAGE_SETTINGS.debugLog,
+const STORAGE_ENTRIES: readonly CatalogEntry[] =
+  Object.values(STORAGE_SETTINGS);
+
+const FREEABLE_ENTRIES: readonly CatalogEntry[] = [
+  STORAGE_SETTINGS.archivedChats,
+  STORAGE_SETTINGS.finishedCopies,
+  STORAGE_SETTINGS.oldLogs,
+  STORAGE_SETTINGS.unusedChatFiles,
+  STORAGE_SETTINGS.unusedTaskFiles,
+  STORAGE_SETTINGS.teamBackups,
+  STORAGE_SETTINGS.oldFiles,
+  STORAGE_SETTINGS.oldSettingsCopies,
+];
+
+/** What main measures: with no answer from it, nobody knows whether they are there. */
+const MEASURED_BY_APP: readonly CatalogEntry[] = [
+  STORAGE_SETTINGS.finishedCopies,
+  STORAGE_SETTINGS.otherCopies,
+  STORAGE_SETTINGS.speechModel,
+  STORAGE_SETTINGS.searchModel,
   STORAGE_SETTINGS.windowData,
   STORAGE_SETTINGS.windowCache,
 ];
+
+/** The line of a row search opened while this Mac holds nothing of it. */
+function absentText(entry: CatalogEntry, appMeasured: boolean): string {
+  if (!appMeasured && MEASURED_BY_APP.includes(entry)) {
+    return 'Geniro could not measure it.';
+  }
+  switch (entry) {
+    case STORAGE_SETTINGS.speechModel:
+      return 'Not downloaded. You get it in Settings → Voice.';
+    case STORAGE_SETTINGS.searchModel:
+      return 'Not downloaded. You get it in Settings → Knowledge and search.';
+    default:
+      return FREEABLE_ENTRIES.includes(entry)
+        ? 'Nothing to delete right now.'
+        : 'Nothing here yet.';
+  }
+}
 
 const ALL_ARCHIVED = 'all';
 const DEFAULT_ARCHIVED_PERIOD = '30';
@@ -270,7 +300,7 @@ const RUNNING_TEXT: Record<StorageCleanTarget, string> = {
   [StorageCleanTarget.CompactDatabase]: 'Freeing up space…',
   [StorageCleanTarget.OrphanChatFiles]: 'Deleting unused chat files…',
   [StorageCleanTarget.OrphanTaskFiles]: 'Deleting unused task files…',
-  [StorageCleanTarget.TeamBackups]: 'Deleting the old team copies…',
+  [StorageCleanTarget.TeamBackups]: 'Deleting the team backups…',
   [StorageCleanTarget.Logs]: 'Deleting old logs…',
   [StorageCleanTarget.Leftovers]: 'Deleting old files…',
   [StorageCleanTarget.SettingsCopies]: 'Deleting the old settings copies…',
@@ -357,7 +387,9 @@ export function Storage({
   const [restarting, setRestarting] = useState(() => compactionAwaited);
   const [appFilesOpen, setAppFilesOpen] = useState(false);
   const generation = useRef(0);
-  useFoundSetting(APP_FILES_ENTRIES, () => setAppFilesOpen(true));
+  /** The part search opened: it keeps a row even while there is nothing of it. */
+  const [asked, setAsked] = useState<CatalogEntry | null>(null);
+  useFoundSetting(STORAGE_ENTRIES, setAsked);
   const measure = useLatestCallback(
     async (joinUnderWay = false): Promise<void> => {
       if (api === null) {
@@ -756,7 +788,7 @@ export function Storage({
   const canBeFreed = [
     daemon.chats.archived === 0 ? null : (
       <ArchivedChatsRow
-        key="archived"
+        key={STORAGE_SETTINGS.archivedChats.id}
         total={daemon.chats.archived}
         periods={daemon.chats.archivedPeriods}
         disabled={busy}
@@ -767,7 +799,7 @@ export function Storage({
     ),
     finishedCopies.length === 0 ? null : (
       <CopiesRow
-        key="finished"
+        key={STORAGE_SETTINGS.finishedCopies.id}
         entry={STORAGE_SETTINGS.finishedCopies}
         description={
           finishedCopies.length === 1
@@ -787,7 +819,7 @@ export function Storage({
       STORAGE_SETTINGS.unusedTaskFiles,
       StorageCleanTarget.OrphanTaskFiles,
     ),
-    freeableRow(STORAGE_SETTINGS.oldTeamCopies, StorageCleanTarget.TeamBackups),
+    freeableRow(STORAGE_SETTINGS.teamBackups, StorageCleanTarget.TeamBackups),
     freeableRow(
       STORAGE_SETTINGS.oldFiles,
       StorageCleanTarget.Leftovers,
@@ -825,7 +857,7 @@ export function Storage({
     [
       StorageGroupIdEnum.TeamBackups,
       StorageCleanTarget.TeamBackups,
-      STORAGE_SETTINGS.oldTeamCopies,
+      STORAGE_SETTINGS.teamBackups,
       ABOUT.teamBackups,
     ],
     [
@@ -884,6 +916,7 @@ export function Storage({
     });
   }
   appFiles.sort((a, b) => b.bytes - a.bytes);
+  const askedInAppFiles = appFiles.some((file) => file.entry === asked);
 
   const compaction = cleanOf(StorageCleanTarget.CompactDatabase);
   const everythingElse = [
@@ -917,7 +950,7 @@ export function Storage({
     }),
     otherCopies.length === 0 ? null : (
       <CopiesRow
-        key="other"
+        key={STORAGE_SETTINGS.otherCopies.id}
         entry={STORAGE_SETTINGS.otherCopies}
         description={STORAGE_SETTINGS.otherCopies.description}
         copies={otherCopies}
@@ -967,14 +1000,19 @@ export function Storage({
     }),
     appFiles.length === 0 ? null : (
       <StorageRow
-        key="appFiles"
+        key={STORAGE_SETTINGS.appFiles.id}
         name={STORAGE_SETTINGS.appFiles.label}
         description={STORAGE_SETTINGS.appFiles.description}
         settingId={STORAGE_SETTINGS.appFiles.id}
         size={formatBytes(sum(appFiles)) ?? '0 B'}
         bytes={sum(appFiles)}
-        open={appFilesOpen}
-        onOpenChange={setAppFilesOpen}
+        open={appFilesOpen || askedInAppFiles}
+        onOpenChange={(open) => {
+          setAppFilesOpen(open);
+          if (askedInAppFiles) {
+            setAsked(null);
+          }
+        }}
         details={
           <div className="-mx-[14px] flex flex-col divide-y divide-border border-t border-border text-foreground">
             {appFiles.map((file) => (
@@ -996,6 +1034,28 @@ export function Storage({
       />
     ),
   ].filter((row) => row !== null);
+
+  const listed = new Set([
+    STORAGE_SETTINGS.total.id,
+    STORAGE_SETTINGS.canBeFreed.id,
+    STORAGE_SETTINGS.everythingElse.id,
+    ...[...canBeFreed, ...everythingElse].map((row) => row.key),
+  ]);
+  if (asked !== null && !askedInAppFiles && !listed.has(asked.id)) {
+    (FREEABLE_ENTRIES.includes(asked) ? canBeFreed : everythingElse).push(
+      <StorageRow
+        key={asked.id}
+        name={asked.label}
+        description={absentText(asked, app !== null)}
+        settingId={asked.id}
+      />,
+    );
+  }
+  if (canBeFreed.length === 0 && asked === STORAGE_SETTINGS.canBeFreed) {
+    canBeFreed.push(
+      <StorageRow key="nothing" name="Nothing to free right now" />,
+    );
+  }
 
   return (
     <SettingsGroups>

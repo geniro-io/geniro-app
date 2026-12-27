@@ -42,9 +42,9 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
     words: 'orphaned task files board card pictures delete',
     desktopOnly: true,
   },
-  oldTeamCopies: {
-    label: 'Old team copies',
-    words: 'team backups delete',
+  teamBackups: {
+    label: 'Team backups',
+    words: 'old team copies delete',
     desktopOnly: true,
   },
   oldFiles: {

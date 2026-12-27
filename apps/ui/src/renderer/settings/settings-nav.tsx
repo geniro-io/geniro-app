@@ -48,6 +48,9 @@ export interface SettingsNavProps {
 
 export function settingPath(entry: CatalogEntry): string {
   const section = SECTION_LABEL[entry.section];
+  if (entry.label === section) {
+    return 'Settings';
+  }
   return entry.within === undefined ? section : `${section} · ${entry.within}`;
 }
 

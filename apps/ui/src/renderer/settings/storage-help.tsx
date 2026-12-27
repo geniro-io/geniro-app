@@ -97,7 +97,7 @@ export function cleanConfirm(option: StorageCleanOption): CleanConfirm {
       );
     case StorageCleanTarget.TeamBackups:
       return deleting(
-        `Delete ${counted(option.count, 'old team copy', 'old team copies')}${sized(option)}?`,
+        `Delete ${counted(option.count, 'team backup', 'team backups')}${sized(option)}?`,
         'The copies Geniro saved before a team was replaced, changed by an analysis, restored or deleted. Your teams and their version history stay, but you can no longer roll a team back or bring a deleted one back from these copies.',
       );
     case StorageCleanTarget.Logs:

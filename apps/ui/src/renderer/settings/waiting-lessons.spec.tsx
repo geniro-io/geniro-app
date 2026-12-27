@@ -401,10 +401,10 @@ describe('LessonProposalRow row layout', () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row', { moveUp: 'memory_index' });
 
-    expect(buttonNamed(row, 'Put in every chat').title).toBe(
-      'Put it in every new chat',
+    expect(buttonNamed(row, 'Put in new chats').title).toBe(
+      'Put it in new chats’ memory',
     );
-    await press(buttonNamed(row, 'Put in every chat'));
+    await press(buttonNamed(row, 'Put in new chats'));
 
     expect(api.moveLessonUp).toHaveBeenCalledWith(
       expect.objectContaining({ proposalId: 'p-1' }),

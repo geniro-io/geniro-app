@@ -24,7 +24,7 @@ After an update to a stable release, Geniro opens **What's new** in the middle o
 **Settings → What's new** holds the whole history, offline, with search and a kind filter. Each version is one short card; **Read more** opens its full note:
 
 - On a beta, a **Beta** block on top lists every change since the last stable release.
-- The newest versions come first and open at once; **Show older** adds the next ones, and a search looks through all of them.
+- The newest versions come first and open at once; **Show older** adds the next ones, and a search looks through all of them. Press the search field and it lists the versions by month with their dates: pick one to see that version alone, or type a month.
 - A version's card names what is new, improved and fixed; the full note opens over the page.
 
 The text of each GitHub release is the same text the app shows.

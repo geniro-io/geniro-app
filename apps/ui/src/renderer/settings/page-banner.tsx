@@ -1,10 +1,10 @@
 import { Children, createContext, useContext } from 'react';
 import { createPortal } from 'react-dom';
 
-/** Where a page of Settings lays what it has to say over its top edge; null where no page is around. */
+/** Where a page of Settings says what it has to say, above its rows; null where no page is around. */
 export const PageBannerSlotContext = createContext<HTMLElement | null>(null);
 
-/** A failure said over the top of the page, so nothing on it moves. */
+/** What a page has to say, above its rows: it covers none of them, and stays in sight while they scroll. */
 export function PageBanner({
   children,
 }: {

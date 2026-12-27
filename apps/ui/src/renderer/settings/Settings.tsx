@@ -120,6 +120,7 @@ import { GENERAL_SETTINGS } from './catalog/general';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
+import { USAGE_SETTINGS } from './catalog/usage';
 import { ChangelogPage } from './changelog';
 import {
   type ConfigProfileEdit,
@@ -597,7 +598,7 @@ export function Settings({
       onSectionChange?.(entry.section);
       onSectionOpenChange?.(true);
       setLessonsOpen(LESSONS_PAGE_SETTINGS.includes(entry));
-      setFound(entry);
+      setFound(entry === USAGE_SETTINGS.usage ? null : entry);
     },
     [onSectionChange, onSectionOpenChange],
   );
@@ -1773,19 +1774,17 @@ export function Settings({
                 }
                 trailing={headerSaveState}
               />
-              <div className="relative z-10 h-0">
-                <div
-                  ref={setBannerSlot}
-                  className={cn(
-                    SETTINGS_COLUMN,
-                    'pointer-events-none absolute inset-x-0 top-[8px] flex flex-col gap-[8px]',
-                  )}
-                />
-              </div>
               <div
                 ref={scrollRef}
                 data-slot="settings-pane"
                 className={PAGE_BODY_SCROLL}>
+                <div
+                  ref={setBannerSlot}
+                  className={cn(
+                    SETTINGS_COLUMN,
+                    'pointer-events-none sticky top-0 z-10 flex flex-col gap-[8px] bg-background pt-[8px] empty:pt-0',
+                  )}
+                />
                 <div
                   className={cn(
                     SETTINGS_COLUMN,

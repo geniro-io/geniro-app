@@ -124,7 +124,8 @@ export function MemoryRow({
             : {
                 value: 'index',
                 label: 'Load into every chat',
-                subLabel: 'Every new chat starts with its title.',
+                subLabel:
+                  'New chats that can read it start with its title, as long as it fits.',
                 run: () => onIndexed(true),
               },
         ]

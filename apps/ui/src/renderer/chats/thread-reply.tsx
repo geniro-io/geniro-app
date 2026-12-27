@@ -58,6 +58,7 @@ import {
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
 import {
+  type HeldReply,
   type SuggestedReplySource,
   useSuggestedReply,
 } from './use-suggested-reply';
@@ -127,6 +128,9 @@ function tellReplyBoxes(
 
 /** Keep a box's words and tell every Reply box of that thread, so two boxes never hold two versions. */
 export function writeReplyDraft(runId: string, text: string): void {
+  if (text === '') {
+    takenReplies.delete(runId);
+  }
   if (unsentAttemptOf(runId) === null) {
     storeDraft(runId, text);
   } else {
@@ -150,6 +154,8 @@ function onReplyDraft(
   };
 }
 
+/** What each thread's Reply took from a suggestion and has not sent yet. */
+const takenReplies = new Map<string, HeldReply>();
 /** Threads whose Reply is on its way — held across a card closing and opening again, so the same text is not sent twice. */
 const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
@@ -206,6 +212,7 @@ export function storedReplyRunIds(): string[] {
 /** The thread is gone: keep nothing of its Reply. */
 export function forgetThreadReply(runId: string): void {
   draftPictures.delete(runId);
+  takenReplies.delete(runId);
   storeDraft(runId, '');
   forgetThreadUnsentReplies(runId);
   stagedReplies.delete(runId);
@@ -538,6 +545,7 @@ export function ThreadReplyComposer({
     runId: suggests && !queued && suggestions !== null ? runId : null,
     answered: !sending && reply === null,
     watched: windowWatched && focused,
+    kept: { runId, taken: takenReplies },
     empty:
       fieldEmpty && attachments.attachments.length === 0 && !busy && !dictating,
     insert,

@@ -23,7 +23,7 @@ export interface SuggestedReplySource {
   >;
 }
 
-interface HeldReply {
+export interface HeldReply {
   runId: string;
   id: string;
   text: string;
@@ -51,6 +51,7 @@ export function useSuggestedReply({
   watched,
   empty,
   insert,
+  kept,
 }: {
   /** Null, with `client`, where the surface has no way to ask. */
   api: SuggestedReplySource['api'] | null;
@@ -64,16 +65,22 @@ export function useSuggestedReply({
   /** The message field holds nothing, and nothing is on its way into it. */
   empty: boolean;
   insert: (text: string) => void;
+  /** For a box that can close before it sends: its thread, and where what was taken waits. */
+  kept?: { runId: string; taken: Map<string, HeldReply> };
 }): SuggestedReplyController {
   const [held, setHeld] = useState<HeldReply | null>(null);
   const [visit, setVisit] = useState(0);
   const [connected, setConnected] = useState(true);
+  const [settings, setSettings] = useState(0);
   const askedAt = useRef<number | null>(null);
   /** The answer a request belongs to; another one once the thread moved on. */
   const answer = useRef<object | null>(null);
   const shown = useRef(new Set<string>());
   const closed = useRef(new Set<string>());
-  const used = useRef(new Map<string, HeldReply>());
+  const counted = useRef(new Set<string>());
+  const own = useRef(new Map<string, HeldReply>());
+  const used = kept?.taken ?? own.current;
+  const sendsTo = kept?.runId ?? runId;
   const open = runId !== null && answered;
 
   const report = useLatestCallback(
@@ -121,7 +128,10 @@ export function useSuggestedReply({
       setConnected(true);
       again();
     });
-    const offChanged = client.onSuggestedRepliesChanged(again);
+    const offChanged = client.onSuggestedRepliesChanged(() => {
+      setSettings((count) => count + 1);
+      again();
+    });
     const offClosed = client.onSuggestedReplyClosed(({ id }) => {
       closed.current.add(id);
       setHeld((before) => (before?.id === id ? null : before));
@@ -133,6 +143,14 @@ export function useSuggestedReply({
       offClosed();
     };
   }, [client]);
+
+  // A reply read before the settings changed, or before a lost connection came back, may no longer be on offer.
+  useEffect(() => {
+    if (connected) {
+      answer.current &&= {};
+      setHeld(null);
+    }
+  }, [connected, settings]);
 
   const wanted = open && watched && empty && connected;
   useEffect(() => {
@@ -190,7 +208,7 @@ export function useSuggestedReply({
         : {
             text: drawn.text,
             take: () => {
-              used.current.set(drawn.runId, drawn);
+              used.set(drawn.runId, drawn);
               insert(drawn.text);
               close(drawn, 'used');
             },
@@ -204,17 +222,20 @@ export function useSuggestedReply({
                 }
               : null,
           },
-    [drawn, watched, insert, close, report],
+    [drawn, watched, insert, close, report, used],
   );
 
   const sending = useLatestCallback(
     (text: string): (() => void) => {
       setHeld(null);
       askedAt.current = visit;
-      const taken = runId === null ? undefined : used.current.get(runId);
+      const taken = sendsTo === null ? undefined : used.get(sendsTo);
       return () => {
-        if (taken !== undefined && used.current.get(taken.runId) === taken) {
-          used.current.delete(taken.runId);
+        if (taken !== undefined && !counted.current.has(taken.id)) {
+          counted.current.add(taken.id);
+          if (used.get(taken.runId) === taken) {
+            used.delete(taken.runId);
+          }
           void report(
             taken,
             text.trim() === taken.text ? 'sent_as_is' : 'sent_edited',
@@ -222,7 +243,7 @@ export function useSuggestedReply({
         }
       };
     },
-    [runId, visit, report],
+    [sendsTo, used, visit, report],
   );
 
   return { suggestion, sending };

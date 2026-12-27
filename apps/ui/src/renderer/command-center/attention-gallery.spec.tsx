@@ -621,7 +621,9 @@ describe('Escape over a suggested reply in a card’s Reply', () => {
     sender: ThreadReplySender;
     outcomes: () => string[];
     asked: ReturnType<typeof vi.fn>;
+    heard: { changed: () => void };
   } {
+    const heard = { changed: (): void => undefined };
     const quiet = (): (() => void) => () => undefined;
     const suggestReply = vi.fn(answer);
     const reportSuggestedReply = vi.fn(
@@ -639,7 +641,10 @@ describe('Escape over a suggested reply in a card’s Reply', () => {
           client: {
             onReconnect: quiet,
             onDisconnect: quiet,
-            onSuggestedRepliesChanged: quiet,
+            onSuggestedRepliesChanged: (listener) => {
+              heard.changed = listener;
+              return () => undefined;
+            },
             onSuggestedReplyClosed: quiet,
           },
         },
@@ -649,6 +654,7 @@ describe('Escape over a suggested reply in a card’s Reply', () => {
           ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
         ),
       asked: suggestReply,
+      heard,
     };
   }
 
@@ -791,6 +797,20 @@ describe('Escape over a suggested reply in a card’s Reply', () => {
     expect(found('[data-slot="suggested-reply"]')).not.toBeNull();
     expect(outcomes()).not.toContain('dismissed');
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for a card no longer in view when who writes the replies changes, and stops offering what it showed', async () => {
+    const { sender, asked, heard } = suggesting();
+    await paintReply(sender);
+    await wait();
+    expect(asked).toHaveBeenCalledTimes(1);
+    press('attention-gallery-next');
+    expect(found('[data-slot="suggested-reply"]')).not.toBeNull();
+
+    act(() => heard.changed());
+    await wait();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(found('[data-slot="suggested-reply"]')).toBeNull();
   });
 
   it('closes the Inbox on Escape when the reply shown is on a card no longer in view', async () => {

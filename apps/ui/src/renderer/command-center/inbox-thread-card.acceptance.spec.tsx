@@ -450,6 +450,7 @@ describe("a suggested reply in an Inbox card's Reply", () => {
   const quiet = (): (() => void) => () => undefined;
 
   function suggestingSender() {
+    const heard = { changed: () => {}, lost: () => {} };
     const api = {
       suggestReply: vi.fn().mockResolvedValue({
         status: 'ready',
@@ -465,12 +466,19 @@ describe("a suggested reply in an Inbox card's Reply", () => {
     return {
       send: vi.fn(() => Promise.resolve()),
       upload: vi.fn(() => Promise.resolve('')),
+      heard,
       suggestions: {
         api,
         client: {
           onReconnect: quiet,
-          onDisconnect: quiet,
-          onSuggestedRepliesChanged: quiet,
+          onDisconnect: (listener: () => void) => {
+            heard.lost = listener;
+            return () => {};
+          },
+          onSuggestedRepliesChanged: (listener: () => void) => {
+            heard.changed = listener;
+            return () => {};
+          },
           onSuggestedReplyClosed: quiet,
         },
       },
@@ -621,5 +629,171 @@ describe("a suggested reply in an Inbox card's Reply", () => {
     await act(async () => field.focus());
     await pause();
     expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  async function shownThenLeft(runId: string) {
+    const opened = await openReply(finishedCard(runId), runId);
+    await pause();
+    await act(async () => opened.field.blur());
+    expect(slot(opened.el, 'suggested-reply').textContent).toContain(
+      'Merge it',
+    );
+    return opened;
+  }
+
+  it('takes a shown reply away when suggestions are switched off while focus is off the field', async () => {
+    const { el, sender } = await shownThenLeft('r-off');
+    sender.suggestions.api.suggestReply.mockResolvedValue({
+      status: 'none',
+      id: null,
+      text: null,
+      reason: 'off',
+      afterSeq: 3,
+    });
+    await act(async () => sender.heard.changed());
+    await pause();
+
+    expect(el.querySelector('[data-slot="suggested-reply"]')).toBeNull();
+  });
+
+  it('keeps a ready reply while the daemon is out of reach', async () => {
+    const { el, sender } = await shownThenLeft('r-away');
+    await act(async () => {
+      sender.heard.lost();
+      sender.heard.changed();
+    });
+    await pause();
+
+    expect(slot(el, 'suggested-reply').textContent).toContain('Merge it');
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  const outcomesOf = (sender: ReturnType<typeof suggestingSender>): string[] =>
+    sender.suggestions.api.reportSuggestedReply.mock.calls.map(
+      ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
+    );
+
+  const type = (field: HTMLTextAreaElement, value: string): Promise<void> =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+  const closeInbox = (): void => {
+    const { root, container } = mounted.pop()!;
+    act(() => root.unmount());
+    container.remove();
+  };
+
+  async function reopen(
+    card: AttentionCard,
+    runId: string,
+    sender: ReturnType<typeof suggestingSender>,
+  ): Promise<HTMLTextAreaElement> {
+    const el = await draw(card, runId, { reply: sender });
+    return slot(el, 'inbox-card-reply-box').querySelector('textarea')!;
+  }
+
+  async function takeAndClose(
+    runId: string,
+  ): Promise<ReturnType<typeof suggestingSender>> {
+    const { sender, field } = await openReply(finishedCard(runId), runId);
+    await pause();
+    await press(field, 'Tab');
+    closeInbox();
+    return sender;
+  }
+
+  it.each([
+    ['as it was', null, 'sent_as_is'],
+    ['rewritten', 'Merge it tomorrow', 'sent_edited'],
+  ])(
+    'counts a reply taken before the Inbox closed and sent %s after',
+    async (_how, rewritten, outcome) => {
+      const runId = `r-${outcome}`;
+      const sender = await takeAndClose(runId);
+      const field = await reopen(finishedCard(runId), runId, sender);
+      expect(sender.send).not.toHaveBeenCalled();
+      if (rewritten !== null) {
+        await type(field, rewritten);
+      }
+      await press(field, 'Enter');
+
+      expect(sender.send).toHaveBeenCalledTimes(1);
+      expect(outcomesOf(sender)).toEqual(['shown', 'used', outcome]);
+    },
+  );
+
+  it('counts nothing as sent when the reply taken was erased and the Reply opened again on other words', async () => {
+    const { sender, field } = await openReply(
+      finishedCard('r-erased'),
+      'r-erased',
+    );
+    await pause();
+    await press(field, 'Tab');
+    await type(field, '');
+    closeInbox();
+
+    const el = await draw(finishedCard('r-erased'), 'r-erased', {
+      reply: sender,
+    });
+    await act(async () => slot(el, 'inbox-card-reply').click());
+    const again = slot(el, 'inbox-card-reply-box').querySelector('textarea')!;
+    await type(again, 'Hold it until Monday');
+    await press(again, 'Enter');
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used']);
+  });
+
+  it('counts a reply on its way as sent, though the field was erased for the next words meanwhile', async () => {
+    const { sender, field } = await openReply(finishedCard('r-out'), 'r-out');
+    await pause();
+    await press(field, 'Tab');
+    let land!: () => void;
+    sender.send.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        land = resolve;
+      }),
+    );
+    await press(field, 'Enter');
+    await type(field, '');
+    await type(field, 'And tell me when it is out');
+    await act(async () => land());
+
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
+    await press(field, 'Enter');
+    expect(sender.send).toHaveBeenCalledTimes(2);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
+  });
+
+  it('counts it once when the send is refused and retried from the Not sent card', async () => {
+    const sender = await takeAndClose('r-refused');
+    sender.send.mockRejectedValueOnce(new Error('the thread refused it'));
+    await press(
+      await reopen(finishedCard('r-refused'), 'r-refused', sender),
+      'Enter',
+    );
+    expect(outcomesOf(sender)).toEqual(['shown', 'used']);
+    closeInbox();
+
+    const finished = finishedCard('r-refused');
+    if (finished.kind !== 'finished') {
+      throw new Error('expected a finished card');
+    }
+    const notSent: AttentionCard = {
+      key: 'unsent-reply:r-refused',
+      at: null,
+      kind: 'unsent-reply',
+      card: finished.card,
+    };
+    await press(await reopen(notSent, 'r-refused', sender), 'Enter');
+
+    expect(sender.send).toHaveBeenCalledTimes(2);
+    expect(sender.send.mock.calls[1]).toEqual(sender.send.mock.calls[0]);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
   });
 });

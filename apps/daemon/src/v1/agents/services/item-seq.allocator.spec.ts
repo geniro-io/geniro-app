@@ -122,6 +122,20 @@ describe('ItemSeqAllocator', () => {
   });
 });
 
+describe('ItemSeqAllocator.reservedThrough', () => {
+  it('is the newest seq given out for a run, and -1 for a run given none', async () => {
+    const { allocator } = setup(() => 10);
+    expect(allocator.reservedThrough('run-1')).toBe(-1);
+
+    const first = await allocator.reserve('run-1', 3);
+
+    expect(allocator.reservedThrough('run-1')).toBe(first + 2);
+    expect(allocator.reservedThrough('run-2')).toBe(-1);
+    allocator.forget('run-1');
+    expect(allocator.reservedThrough('run-1')).toBe(-1);
+  });
+});
+
 describe('ItemSeqAllocator.writtenThrough', () => {
   it('never reaches past a seq reserved and not yet written', async () => {
     const { allocator } = setup(() => 10);

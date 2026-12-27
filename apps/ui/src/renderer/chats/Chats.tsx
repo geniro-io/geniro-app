@@ -475,7 +475,7 @@ import type {
 } from './recommendations-apply-context';
 import { RecommendationsBlock } from './recommendations-block';
 import { formatClockTime } from './relative-time';
-import { triedRows } from './retry-context';
+import { triedRows, unsendableRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
@@ -648,6 +648,7 @@ import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { forgetThreadReply, storedReplyRunIds } from './thread-reply';
 import {
+  canRetryRun,
   isTeamThread,
   runLabel,
   takesLeadApproval,
@@ -14032,6 +14033,10 @@ export function Chats({
     />
   );
 
+  // A saved team's run has no single conversation to reopen, and the daemon
+  // refuses it.
+  const retries = activeRun !== null && canRetryRun(activeRun);
+  const led = Boolean(activeRun?.teamId);
   /**
    * Reopen the ACTIVE run's conversation after a failed turn — the transcript's
    * Retry, bound the way its sign-in neighbour is.
@@ -14044,17 +14049,9 @@ export function Chats({
    */
   const retryActiveRun = useMemo(() => {
     const runId = activeRun?.id;
-    // A saved team's run has no single conversation to reopen, and the daemon
-    // refuses it.
-    if (
-      runId === undefined ||
-      !chatApi ||
-      !teamApi ||
-      (activeRun !== null && isTeamThread(activeRun))
-    ) {
+    if (runId === undefined || !chatApi || !teamApi || !retries) {
       return null;
     }
-    const led = Boolean(activeRun?.teamId);
     return (seq: number) => {
       void (async () => {
         const raised = await startHostedTurn(runId);
@@ -14070,10 +14067,22 @@ export function Chats({
         }
       })();
     };
-  }, [activeRun?.id, chatApi, teamApi, startHostedTurn, refuseHostedTurn]);
+  }, [
+    activeRun?.id,
+    retries,
+    led,
+    chatApi,
+    teamApi,
+    startHostedTurn,
+    refuseHostedTurn,
+  ]);
   const triedKey = useMemo(
-    () => JSON.stringify(triedRows(transcriptRows)),
-    [transcriptRows],
+    () =>
+      JSON.stringify([
+        ...triedRows(transcriptRows),
+        ...(runLead === null ? [] : unsendableRows(transcriptRows, runLead)),
+      ]),
+    [transcriptRows, runLead],
   );
   const retryOffer = useMemo(
     () =>

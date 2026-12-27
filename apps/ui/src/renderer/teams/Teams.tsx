@@ -1300,6 +1300,16 @@ export function Teams({
     [apis, activeSlug, flushTeam, openTeam, reloadVersions, refreshList],
   );
 
+  const readRestoreReach = useLatestCallback(
+    async (version: string) => {
+      if (!apis || activeSlug === null) {
+        throw new Error('No team is open.');
+      }
+      return apis.stats.readTeamVersionReach({ slug: activeSlug, version });
+    },
+    [apis, activeSlug],
+  );
+
   /**
    * Leaving writes first, and leaves only if that write worked; otherwise the
    * builder stays with its error and a dialog offers to leave anyway.
@@ -3531,6 +3541,7 @@ export function Teams({
         error={versions.error}
         onRetry={versions.reload}
         onRestore={restoreVersion}
+        readReach={readRestoreReach}
         restoreBlockedReason={writeHeldReason}
       />
 

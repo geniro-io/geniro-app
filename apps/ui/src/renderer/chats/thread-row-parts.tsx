@@ -22,6 +22,13 @@ export function takesLeadApproval(
   return run?.teamOrigin === 'agent' || run?.teamOrigin === 'chat';
 }
 
+/** Whether a failed turn of this run can be run again: a plain chat's, or one of a chat an agent leads; never a saved team's. */
+export function canRetryRun(
+  run: Pick<RunDto, 'teamId' | 'teamOrigin'>,
+): boolean {
+  return !run.teamId || takesLeadApproval(run);
+}
+
 /**
  * Who runs a thread, by name: the based team or saved agent the daemon names,
  * else the saved team (its slug once that team is deleted). Null for a chat,

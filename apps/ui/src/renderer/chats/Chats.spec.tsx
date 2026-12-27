@@ -278,6 +278,7 @@ const teamApi = vi.hoisted(() => ({
   stopStalledTeamCall: vi.fn(),
   trustTeamRunFolder: vi.fn(),
   trustTeamCallFolder: vi.fn(),
+  retryAgentChat: vi.fn(),
 }));
 const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
 // There is no terminal panel to stub any more: the daemon resolves an
@@ -8184,6 +8185,71 @@ describe('Chats — the daemon closes a dead approval card', () => {
         (b) => b.textContent === 'Approve',
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe('Chats — Retry on a chat that becomes a team', () => {
+  const failed: ChatItem = {
+    ...msg(1, 'assistant', ''),
+    kind: 'error',
+    role: null,
+    payload: { message: 'boom' },
+  };
+
+  it('offers Retry on a failed turn before and after the chat becomes a team, runs it again through the team, and offers none on a saved team', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, status: 'failed' }]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), failed]);
+    api.retryChat.mockReset().mockResolvedValue(undefined);
+    teamApi.retryAgentChat.mockReset().mockResolvedValue(undefined);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Chat team',
+        members: [
+          { id: 'agent', name: 'This chat', agent: 'claude', approval: 'ask' },
+          { id: 'dev', name: 'Dev', agent: 'claude', approval: 'ask' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'agent' }],
+        instructionBlocks: [],
+      },
+      profileNames: {},
+    });
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const retry = (): HTMLButtonElement | undefined =>
+      [...container.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Retry',
+      );
+
+    await act(async () => retry()!.click());
+    expect(api.retryChat).toHaveBeenCalledExactlyOnceWith({
+      runId: 'r1',
+      retryChatDto: { seq: 1 },
+    });
+
+    await act(async () =>
+      emitRunsChanged([
+        {
+          ...run1,
+          status: 'failed',
+          agentKind: null,
+          teamId: 'chat:r1',
+          teamOrigin: 'chat',
+        },
+      ]),
+    );
+    await act(async () => retry()!.click());
+    expect(teamApi.retryAgentChat).toHaveBeenCalledExactlyOnceWith({
+      runId: 'r1',
+      retryChatDto: { seq: 1 },
+    });
+
+    await act(async () =>
+      emitRunsChanged([
+        { ...run1, status: 'failed', agentKind: null, teamId: 'dev-team' },
+      ]),
+    );
+    expect(retry()).toBeUndefined();
   });
 });
 

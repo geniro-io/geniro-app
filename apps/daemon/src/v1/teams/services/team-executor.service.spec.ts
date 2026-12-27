@@ -7254,6 +7254,63 @@ describe('TeamExecutorService — Retry in a chat an agent leads', () => {
     expect(claude.starts).toHaveLength(2);
   });
 
+  it('never sends a message from before the chat became a team, when the failed turn answered a called agent', async () => {
+    const { service, claude, runDao, nodeDao, itemDao, callBroker } = setup();
+    const chat = await runDao.create({
+      teamId: null,
+      status: 'completed',
+      agentKind: 'claude',
+      cwd: dir,
+    });
+    await nodeDao.createPending(chat.id, 'agent');
+    await nodeDao.saveSessionId(chat.id, 'agent', 'sess-chat');
+    for (const [seq, kind, role, payload] of [
+      [0, 'message', 'user', { text: 'deploy to staging' }],
+      [1, 'turn_complete', null, { stopReason: 'end_turn' }],
+    ] as const) {
+      await itemDao.create({
+        runId: chat.id,
+        seq,
+        kind,
+        role,
+        memberId: null,
+        payload: JSON.stringify(payload),
+      });
+    }
+    await service.promoteChat(
+      chat.id,
+      teamOf([member('agent'), member('dev', { name: 'Dev' })]),
+    );
+    await service.openCallPass(
+      chat.id,
+      { severity: 'info', message: 'Dev starts' },
+      () =>
+        void callBroker.callAgent(chat.id, 'agent', {
+          title: 'ask',
+          agent: 'dev',
+          message: 'check it',
+          mode: 'async',
+        }),
+    );
+    await drain();
+    completeTurn(claude.starts[0]!, 'checked');
+    await drain();
+    // The lead is woken with the answer, fails, is woken for it once more and fails again.
+    for (const at of [1, 2]) {
+      claude.starts[at]!.emit({ type: 'error', message: 'boom' });
+      claude.starts[at]!.finish();
+      await drain();
+    }
+    const failed = itemDao.items.findLast(
+      (item) => item.runId === chat.id && item.kind === 'error',
+    )!.seq;
+
+    await expect(service.retryLead(chat.id, failed)).rejects.toMatchObject({
+      errorCode: 'RUN_NOT_RESUMABLE',
+    });
+    expect(claude.starts).toHaveLength(3);
+  });
+
   it('refuses a saved team, whose lead is told what to do next instead', async () => {
     const { service, run, runDao, fail, errors } = await chatOf();
     await fail(0);

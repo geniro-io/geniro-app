@@ -32,7 +32,7 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 
 - Every library write runs under `libraryLock`, whole or not at all over every file it touches (`writeFilesTogether`), and is checked by assembling the result before anything lands. The hash covers the file, its agents and its base; a write quoting an older one is refused.
 - A whole team sent by a card, an analysis or a restored version is taken apart (`team-split.ts`): who a member is goes to its agent, each setting goes back to the layer its value came from, a new member becomes a saved agent (or the one that reads the same). A split that would not read back as it was sent writes nothing (`TEAM_NOT_SPLIT`).
-- A change says before it is approved which teams it reaches.
+- A change says before it is approved which teams it reaches. A version's restore reads it from the split it will write (`reachOfSave`).
 - Restoring a version never touches the "can be called" tick.
 
 ## Calls from a chat
@@ -43,6 +43,7 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - A called agent is never freer than the chat that calls it (`heldTo`), and one with no account of its own runs on the lead's when the CLI is the same.
 - A run where nobody can answer refuses an agent that asks (`NEEDS_PERSON`), never waits. Nobody can answer where the autopilot or a schedule had the last word (`Run.attended`, null follows how the run was started).
 - A chat its agent leads is run again through its own route (`POST /v1/teams/runs/:runId/retry`): the failed message again, as the lead's turn, with `retryOf`. A saved team's run has none (`NOT_A_CHAT_RUN`).
+- Only a turn a message of the user's opened is run again. A turn Geniro opened, a called agent's answer among them, is refused, never replaced by an earlier message (the plain chat's answered turns bound it), and the transcript and the Inbox offer no Retry for it (`unsendableRows`, `retryRefused`).
 - The approval of such a chat is changed for its lead alone (`PUT …/members/:memberId/approval`), from its next turn; everyone it called is held to a stricter one and never made freer.
 - The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it.
 - `CALLS_PER_MESSAGE` calls without a word from the user pause a chat: a card with the user there, `CALLS_SPENT` under the autopilot. A saved team's run has no such pause.
@@ -50,7 +51,7 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 ## Files to share
 
 - An exported file carries the agents, the differences, the ticked documents and, for a based team, its base. Never an account folder, a commit address, a project id or a comment (`library-exchange.ts`).
-- Import writes nothing until Approve, never changes what the library holds, starts every imported agent in `ask` with the tick off, and puts its documents up for review.
+- Import writes nothing until Approve, never changes what the library holds, starts every imported agent in `ask` with the tick off, and puts its documents up for review. A document keeps its handle unless the place it lands in has it; the preview names the one it gets then.
 
 ## Migration 0008
 

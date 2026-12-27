@@ -127,6 +127,7 @@ import {
   freeHandle,
   GLOBAL_PLACE_KEY,
   handleFromTitle,
+  importedHandles,
   knowledgeIndexText,
   knowledgePlaceWords,
   levelOfKey,
@@ -829,7 +830,9 @@ export class KnowledgeService implements OnModuleInit {
         }
       }
       const taken = await this.documents.handlesIn(input.place, em);
-      const handle = input.handle?.trim();
+      const asked = input.handle?.trim();
+      // An import's handle is a wish: a taken one gets the next free one.
+      const handle = origin === 'import' ? undefined : asked;
       if (handle !== undefined) {
         const bad = refuseBadHandle(handle, taken);
         if (bad) {
@@ -840,11 +843,23 @@ export class KnowledgeService implements OnModuleInit {
         origin === 'import' ? { kind: 'import' } : USER,
         input,
         input.place,
-        handle ?? freeHandle(handleFromTitle(input.title), taken),
+        handle ?? importedHandles([asked ?? input.title], taken)[0]!,
         null,
         em,
       );
     });
+  }
+
+  /** The handles an import into `place` gives these, as {@link create} will. */
+  async importHandles(
+    place: string,
+    wanted: readonly string[],
+  ): Promise<string[]> {
+    const key = await this.baseKeyOf(place);
+    return importedHandles(
+      wanted,
+      await this.documents.handlesIn(key, this.em.fork()),
+    );
   }
 
   /**

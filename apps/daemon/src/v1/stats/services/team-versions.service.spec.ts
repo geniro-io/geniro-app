@@ -604,6 +604,37 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       expect(read.versions[0]!.changes!.diff).toContain('+  - id: qa');
     });
 
+    it('names before a restore the other teams it changes, through a shared agent or as their base, and none when only this team does', async () => {
+      const ONLY_HERE = { teams: [], agents: [], unchecked: false };
+      await expect(restoring.reach('dev-team', OLDER)).resolves.toEqual(
+        ONLY_HERE,
+      );
+
+      const { uses } = await store.get('dev-team');
+      await store.createOf({
+        name: 'Docs Desk',
+        lead: 'lead',
+        members: [{ id: 'lead', uses: uses.lead! }],
+        instructionBlocks: [],
+      });
+      await store.createBased({
+        name: 'Dev Team · web',
+        basedOn: 'dev-team',
+        projectId: null,
+        changes: {},
+      });
+
+      await expect(restoring.reach('dev-team', OLDER)).resolves.toEqual({
+        teams: ['Dev Team · web', 'Docs Desk'],
+        agents: ['lead'],
+        unchecked: false,
+      });
+      expect((await store.get('dev-team')).team).toMatchObject({
+        description: 'Ships things',
+        maxActiveTurns: 2,
+      });
+    });
+
     it('refuses a copy read before the file changed, writing nothing', async () => {
       const { hash } = await store.get('dev-team');
       await store.save('dev-team', { ...newer, description: 'Edited since' });

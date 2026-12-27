@@ -5267,6 +5267,12 @@ export interface CommandCenterCard {
      */
     failure: string | null;
     /**
+     * True for a failed chat an agent leads whose failed turn holds no message of the user's to send again, so Retry is refused
+     * @type {boolean}
+     * @memberof CommandCenterCard
+     */
+    retryRefused?: boolean;
+    /**
      * 
      * @type {CommandCenterCardContact}
      * @memberof CommandCenterCard
@@ -13248,6 +13254,18 @@ export interface LibraryImportPreviewDtoDocumentsInner {
      * @memberof LibraryImportPreviewDtoDocumentsInner
      */
     whenToRead: string;
+    /**
+     * Its handle in the file
+     * @type {string}
+     * @memberof LibraryImportPreviewDtoDocumentsInner
+     */
+    handle: string;
+    /**
+     * The handle it gets here: its own unless that one is taken
+     * @type {string}
+     * @memberof LibraryImportPreviewDtoDocumentsInner
+     */
+    as: string;
 }
 /**
  * 
@@ -31190,6 +31208,31 @@ export const TeamTriggerKindEnum = {
 } as const;
 export type TeamTriggerKindEnum = typeof TeamTriggerKindEnum[keyof typeof TeamTriggerKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface TeamVersionReachDto
+ */
+export interface TeamVersionReachDto {
+    /**
+     * the other teams that would read differently, by name
+     * @type {Array<string>}
+     * @memberof TeamVersionReachDto
+     */
+    teams: Array<string>;
+    /**
+     * the agents it changes that are not this team's alone, by name
+     * @type {Array<string>}
+     * @memberof TeamVersionReachDto
+     */
+    agents: Array<string>;
+    /**
+     * a team that could be reached cannot be read, so more may change
+     * @type {boolean}
+     * @memberof TeamVersionReachDto
+     */
+    unchecked: boolean;
+}
 /**
  * 
  * @export

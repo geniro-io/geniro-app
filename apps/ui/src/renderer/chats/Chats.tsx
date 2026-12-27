@@ -16425,7 +16425,7 @@ export function Chats({
                                           : targetAgentGone &&
                                               savedAgentId !== null
                                             ? listedAgentName(savedAgentId)
-                                            : brokenRecipient?.name
+                                            : (brokenRecipient ?? undefined)
                                       }
                                       target={target}
                                       teams={teams}

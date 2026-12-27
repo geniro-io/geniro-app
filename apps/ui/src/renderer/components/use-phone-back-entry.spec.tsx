@@ -351,6 +351,86 @@ describe('usePhoneBackEntry', () => {
     expect(onBack).toHaveBeenCalledTimes(2);
   });
 
+  describe('the address a Back lands on once the app moved over the open page', () => {
+    const read = async (go: () => Promise<void>): Promise<unknown[]> => {
+      const kept: boolean[] = [];
+      const route = (): void => {
+        kept.push(keepsHeldAddress('#/chats/new'));
+      };
+      window.addEventListener('hashchange', route);
+      await go();
+      window.removeEventListener('hashchange', route);
+      return [...kept, location.hash];
+    };
+
+    beforeEach(() => {
+      history.replaceState(null, '', '#/chats/old');
+    });
+
+    it.each(['full-screen-dialog', 'bottom-sheet'])(
+      'is the one on show when the Back closed a layer: %s',
+      async (owner) => {
+        await draw(true, vi.fn(), { owner });
+        history.replaceState(history.state, '', '#/chats/new');
+
+        expect(await read(systemBack)).toEqual([true, '#/chats/new']);
+      },
+    );
+
+    it('is the one on show under a layer the closed one was opened from, which stays open', async () => {
+      const closeOuter = vi.fn();
+      function Two({ inner }: { inner: boolean }): null {
+        usePhoneBackEntry('full-screen-dialog', true, closeOuter);
+        usePhoneBackEntry('full-screen-dialog', inner, vi.fn());
+        return null;
+      }
+      await act(async () => {
+        root.render(<Two inner={false} />);
+      });
+      await act(async () => {
+        root.render(<Two inner />);
+      });
+      history.replaceState(history.state, '', '#/chats/new');
+
+      expect(await read(systemBack)).toEqual([true, '#/chats/new']);
+      expect(closeOuter).not.toHaveBeenCalled();
+      expect(await read(systemBack)).toEqual([true, '#/chats/new']);
+      expect(closeOuter).toHaveBeenCalledTimes(1);
+    });
+
+    it('is the open thread’s own over the entry a viewer that closed itself left on another thread', async () => {
+      const owner = 'full-screen-dialog';
+      await draw(true, vi.fn(), { owner });
+      await draw(false, vi.fn(), { owner });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      history.replaceState(history.state, '', '#/chats/new');
+      window.dispatchEvent(new Event('pointerdown'));
+      await draw(true, vi.fn(), { owner });
+
+      expect(await read(systemBack)).toEqual(['#/chats/new']);
+    });
+
+    it('is the entry’s own when the Back closed a page, or left one a layer closed on earlier', async () => {
+      await draw(true, vi.fn());
+      history.replaceState(history.state, '', '#/chats/new');
+      expect(await read(systemBack)).toEqual([false, '#/chats/old']);
+
+      await draw(true, vi.fn(), { owner: 'full-screen-dialog' });
+      await draw(false, vi.fn(), { owner: 'full-screen-dialog' });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      history.replaceState(history.state, '', '#/chats/new');
+      expect(await read(systemBack)).toEqual([false, '#/chats/old']);
+    });
+  });
+
   it('works where `crypto.randomUUID` does not exist — the phone’s plain-http LAN page', async () => {
     vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
       throw new TypeError('crypto.randomUUID is not a function');
@@ -605,6 +685,36 @@ describe('usePhoneBackHold', () => {
     await flushTimers();
     await flushTimers();
 
+    expect(location.hash).toBe('#/answered');
+  });
+
+  it('stays there too as the layer that asked closes onto one of the spares it left', async () => {
+    const onBack = vi.fn();
+    function Asking({ hold }: { hold: boolean }): null {
+      back = usePhoneBackEntry('full-screen-dialog', true, onBack);
+      usePhoneBackHold(hold);
+      return null;
+    }
+    history.replaceState(null, '', '#/asked');
+    await act(async () => {
+      root.render(<Asking hold={false} />);
+    });
+    await act(async () => {
+      root.render(<Asking hold />);
+    });
+    history.replaceState(history.state, '', '#/answered');
+    await act(async () => {
+      root.render(<Asking hold={false} />);
+    });
+    await flushTimers();
+    const route = vi.fn(() => keepsHeldAddress('#/answered'));
+    window.addEventListener('hashchange', route);
+
+    await afterPopstate(() => back(), 'the close');
+    window.removeEventListener('hashchange', route);
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(route).toHaveReturnedWith(true);
     expect(location.hash).toBe('#/answered');
   });
 

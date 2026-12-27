@@ -20,8 +20,8 @@ import {
 const chatsMock = vi.hoisted(() => ({
   waits: [] as readonly WaitReading[],
   opened: [] as string[],
-  /** The thread the stand-in's "open by hand" button opens, as a sidebar click would. */
-  byHand: '',
+  /** The thread the stand-in's "open by hand" button opens, as a sidebar click would; null leaves the open one. */
+  byHand: '' as string | null,
   reconnects: null as unknown,
 }));
 const changelogOverride = vi.hoisted(() => ({
@@ -56,6 +56,7 @@ vi.mock('./chats/Chats', async () => {
       onOpenAgentTerminal?: unknown;
       inbox?: InboxStore | null;
       managerOpen?: boolean;
+      onManagerOpenChange?: (open: boolean) => void;
       onOpenManagerMessage?: (message: { runId: string; seq: number }) => void;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
@@ -134,7 +135,10 @@ vi.mock('./chats/Chats', async () => {
           <textarea aria-label="mock field" />
           <button
             type="button"
-            onClick={() => props.onActiveRunChange?.(chatsMock.byHand)}>
+            onClick={() => {
+              props.onManagerOpenChange?.(false);
+              props.onActiveRunChange?.(chatsMock.byHand);
+            }}>
             open by hand
           </button>
         </>
@@ -142,24 +146,41 @@ vi.mock('./chats/Chats', async () => {
     },
   };
 });
-vi.mock('./command-center/manager-pane', () => ({
-  ManagerPane: ({
-    open,
-    managerMessage,
-    onManagerMessageTaken,
-  }: ManagerPaneProps) => (
-    <div data-slot="stub-manager-pane" data-open={open}>
-      <output>
-        {managerMessage
-          ? `${managerMessage.runId}:${managerMessage.seq}`
-          : 'none'}
-      </output>
-      <button type="button" onClick={onManagerMessageTaken}>
-        the message was brought on show
-      </button>
-    </div>
-  ),
-}));
+vi.mock('./command-center/manager-pane', async () => {
+  const { useState } = await import('react');
+  const { Dialog } = await import('./components/ui/dialog');
+  return {
+    ManagerPane: ({
+      open,
+      managerMessage,
+      onManagerMessageTaken,
+    }: ManagerPaneProps) => {
+      const [page, setPage] = useState(false);
+      return (
+        <div data-slot="stub-manager-pane" data-open={open}>
+          <output>
+            {managerMessage
+              ? `${managerMessage.runId}:${managerMessage.seq}`
+              : 'none'}
+          </output>
+          <button type="button" onClick={onManagerMessageTaken}>
+            the message was brought on show
+          </button>
+          <button type="button" onClick={() => setPage(true)}>
+            open a page full screen
+          </button>
+          <Dialog
+            open={page}
+            onClose={() => setPage(false)}
+            title="A page"
+            fullScreen>
+            <p>its text</p>
+          </Dialog>
+        </div>
+      );
+    },
+  };
+});
 const daemonClients = vi.hoisted(() => ({
   live: new Set<object>(),
   reconnectsNow: 0,
@@ -3820,6 +3841,66 @@ describe('App — ⇧⌘J to what waits on the user', () => {
 
     await leaves(() => activate({ kind: 'run', runId: 'finished' }));
     expect(location.hash).toBe('#/chats');
+  });
+
+  describe('a window closing after the page under it changed', () => {
+    const pressEscape = async (): Promise<void> => {
+      await afterPopstate(
+        () =>
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'Escape',
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        'Escape',
+      );
+      await flush();
+    };
+    const moveTo = async (runId: string | null): Promise<void> => {
+      chatsMock.byHand = runId;
+      await act(async () => {
+        buttonNamed('open by hand')!.click();
+      });
+      await flush();
+    };
+    const windows = (): number =>
+      document.querySelectorAll('[role="dialog"]').length;
+
+    it('leaves a thread archived from the Inbox closed when the Inbox closes', async () => {
+      history.replaceState(null, '', '#/chats/archived');
+      await boot();
+      await report([]);
+      await pressCount();
+      await moveTo(null);
+      expect(location.hash).toBe('#/chats');
+
+      await pressEscape();
+
+      expect(windows()).toBe(0);
+      expect(location.hash).toBe('#/chats');
+      expect(chatsMock.opened).toEqual(['archived']);
+    });
+
+    it('stays on the thread a notification opened when the manager’s page closes', async () => {
+      history.replaceState(null, '', '#/command-center');
+      await boot();
+      await act(async () => {
+        buttonNamed('open a page full screen')!.click();
+      });
+      await flush();
+      await moveTo('finished');
+      expect(location.hash).toBe('#/chats/finished');
+
+      await pressEscape();
+
+      expect(windows()).toBe(0);
+      expect(location.hash).toBe('#/chats/finished');
+      expect(
+        container.querySelector('[data-slot="manager-open"]')?.textContent,
+      ).toBe('false');
+    });
   });
 
   it('carries on down the queue past a thread the jump opened and the user then dealt with', async () => {

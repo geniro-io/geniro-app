@@ -14,6 +14,11 @@ const UNDER_ADDRESSES = 'geniroPhoneUnderAddresses';
 export const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
 export const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 const OVERLAY_OWNERS = [BOTTOM_SHEET_BACK_OWNER, FULL_SCREEN_BACK_OWNER];
+
+function isLayer(token: string): boolean {
+  return OVERLAY_OWNERS.some((kind) => token.startsWith(`${kind}:`));
+}
+
 /** The kind of the entry a tab press gives the next view: no page ever holds it. */
 const VIEW_OWNER = 'tab-view';
 
@@ -26,7 +31,14 @@ function stackOf(state: EntryState): string[] {
   return typeof page === 'string' ? [page] : [];
 }
 
+function marksOf(state: EntryState): string[] {
+  return [state?.[UNDER], state?.[PAGE]].filter(
+    (token): token is string => typeof token === 'string',
+  );
+}
+
 let arrivedAt: string | null = null;
+let landedOnLayer: string | null = null;
 let arrivalsHeard = false;
 
 function hearArrivals(): void {
@@ -36,6 +48,10 @@ function hearArrivals(): void {
   arrivalsHeard = true;
   const arrive = (): void => {
     arrivedAt = location.hash;
+    landedOnLayer =
+      marksOf(entryState()).find(
+        (token) => isLayer(token) && held.has(token),
+      ) ?? null;
   };
   const press = (): void => {
     arrivedAt = null;
@@ -326,16 +342,19 @@ function holdsMark(state: EntryState): boolean {
 }
 
 /**
- * Whether a hash change is a held dialog's own traversal, never a navigation:
- * the shell reads no route from it. On an entry of the hold, `address` (the
- * one the app is on) is written back.
+ * Whether a hash change is a held dialog's own traversal, or one onto an entry
+ * of a layer open as it landed (the one under it included), never a navigation:
+ * the shell reads no route from it. On such an entry `address` (the one the app
+ * is on) is written back: the app may have moved since the layer opened.
  */
 export function keepsHeldAddress(address: string | null): boolean {
   const state = entryState();
-  if (!holdsEntry(state)) {
+  const ofLayer =
+    landedOnLayer !== null && marksOf(state).includes(landedOnLayer);
+  if (!ofLayer && !holdsEntry(state)) {
     return false;
   }
-  if (address !== null && holdsMark(state)) {
+  if (address !== null && (ofLayer || holdsMark(state))) {
     history.replaceState(state, '', address);
   }
   return true;
@@ -533,11 +552,7 @@ export function pushViewOverPage(): void {
   }
   const current = entryState();
   const stack = stackOf(current);
-  const page = stack.some(
-    (token) =>
-      held.has(token) &&
-      !OVERLAY_OWNERS.some((kind) => token.startsWith(`${kind}:`)),
-  );
+  const page = stack.some((token) => held.has(token) && !isLayer(token));
   if (!page) {
     return;
   }

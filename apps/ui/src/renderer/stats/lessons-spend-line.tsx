@@ -65,13 +65,13 @@ const OWN_REQUESTS = [
     purpose: 'thread_title',
     slot: 'thread-titles-spend',
     name: 'Thread titles',
-    what: 'naming threads',
+    what: 'naming',
   },
   {
     purpose: 'memory_question',
     slot: 'memory-questions-spend',
     name: 'Memory',
-    what: 'questions to an agent',
+    what: 'questions',
   },
 ] as const;
 

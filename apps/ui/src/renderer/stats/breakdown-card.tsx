@@ -76,7 +76,7 @@ function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
           className="block h-full rounded-[3px]"
         />
       </div>
-      <span className="w-[34px] shrink-0 text-right text-[11.5px] text-hint tabular-nums">
+      <span className="w-[38px] shrink-0 text-right text-[11.5px] text-hint tabular-nums">
         {formatPercent(row.share * 100)}
       </span>
     </Row>

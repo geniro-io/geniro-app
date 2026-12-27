@@ -166,10 +166,10 @@ describe('BreakdownCard', () => {
     ).toBe('Suggested replies — drafts spent $0.21 in this period.');
     expect(
       el.querySelector('[data-slot="thread-titles-spend"]')!.textContent,
-    ).toBe('Thread titles — naming threads spent $0.0002 in this period.');
+    ).toBe('Thread titles — naming spent $0.0002 in this period.');
     expect(
       el.querySelector('[data-slot="memory-questions-spend"]')!.textContent,
-    ).toBe('Memory — questions to an agent spent ≈$0.04 in this period.');
+    ).toBe('Memory — questions spent ≈$0.04 in this period.');
 
     act(() => {
       root!.render(

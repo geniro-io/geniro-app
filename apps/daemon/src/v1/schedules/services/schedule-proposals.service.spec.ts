@@ -2,7 +2,15 @@ import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeferredCardResponder } from '../../agents/chat.types';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
+import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
+import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
+import type { StageWakeService } from '../../teams/services/stage-wake.service';
+import { TeamCardsService } from '../../teams/services/team-cards.service';
+import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { schedulesDb } from '../__tests__/schedules-db';
 import { buildSchedules } from '../__tests__/schedules-harness';
 import type { ScheduleRepeat } from '../schedules.types';
@@ -22,18 +30,24 @@ const daily: ScheduleRepeat = {
 
 describe('ScheduleProposalsService (in-memory sqlite)', () => {
   let db: Awaited<ReturnType<typeof schedulesDb>>;
+  let built: ReturnType<typeof buildSchedules>;
   let schedules: SchedulesService;
+  let approvals: ApprovalRegistry;
   let service: ScheduleProposalsService;
   let projectId: string;
   let respond: DeferredCardResponder | null;
   const raiseOwnedCard = vi.fn();
   const deliverOwnedCardVerdict = vi.fn();
+  const retireOwnedCard = vi.fn();
+  const isArchived = vi.fn();
+  const wakeLead = vi.fn();
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2030, 0, 15, 12));
     db = await schedulesDb();
-    schedules = buildSchedules(db).schedules;
+    built = buildSchedules(db);
+    schedules = built.schedules;
     respond = null;
     raiseOwnedCard.mockReset();
     raiseOwnedCard.mockImplementation(
@@ -48,12 +62,47 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
     );
     deliverOwnedCardVerdict.mockReset();
     deliverOwnedCardVerdict.mockResolvedValue(undefined);
+    retireOwnedCard.mockReset();
+    retireOwnedCard.mockResolvedValue(undefined);
+    isArchived.mockReset();
+    isArchived.mockResolvedValue(false);
+    wakeLead.mockReset();
+    wakeLead.mockResolvedValue(true);
+    const chats = {
+      raiseOwnedCard,
+      deliverOwnedCardVerdict,
+      retireOwnedCard,
+      isArchived,
+    } as unknown as ChatService;
+    approvals = new ApprovalRegistry();
+    let seq = 0;
+    const teamCards = new TeamCardsService(
+      db.em,
+      db.runDao,
+      db.itemDao,
+      {
+        reserve: async () => (seq += 1),
+        settle: () => undefined,
+      } as unknown as ItemSeqAllocator,
+      { inCallOf: async () => '' } as unknown as ItemCallIndexService,
+      new AgentEventBus(),
+      approvals,
+      chats,
+      {
+        currentLead: async () => 'lead',
+        announceAwaiting: () => undefined,
+      } as unknown as TeamExecutorService,
+      { wakeLead } as unknown as StageWakeService,
+      {} as unknown as ProjectInstructionsChangeService,
+    );
     service = new ScheduleProposalsService(
       db.em,
       schedules,
-      { raiseOwnedCard, deliverOwnedCardVerdict } as unknown as ChatService,
+      chats,
       db.runDao,
       db.projectDao,
+      built.fires,
+      teamCards,
     );
     projectId = (await db.seedProject({ name: 'Board' })).id;
     await db.seedRun('chat-1', { projectId, approval: 'auto' });
@@ -297,12 +346,377 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       });
     });
 
-    it('is only for a chat, never a team run', async () => {
-      await db.seedRun('team-run', { projectId, teamId: 'crew' });
-      expect(await service.propose('team-run', create())).toMatchObject({
+    it('takes the card back when the chat is archived while it is raised', async () => {
+      isArchived.mockResolvedValue(true);
+
+      expect(await service.propose('chat-1', create())).toMatchObject({
         status: 'refused',
-        code: 'NOT_A_CHAT',
+        code: 'CARD_NOT_SHOWN',
       });
+      expect(retireOwnedCard).toHaveBeenCalledWith(
+        'chat-1',
+        raiseOwnedCard.mock.calls[0]![1],
+        'propose_schedule',
+      );
+    });
+  });
+
+  describe('a delete', () => {
+    it('keeps the schedule until the press, then removes it and leaves its chats and history', async () => {
+      const row = await db.seedSchedule(projectId, { name: 'Weekly' });
+      await db.seedRun('past');
+      await db.seedFire(row.id, { runId: 'past' });
+
+      await service.propose('chat-1', { action: 'delete', scheduleId: row.id });
+
+      const card = raiseOwnedCard.mock.calls[0]![2].input;
+      expect(card).toMatchObject({
+        action: 'delete',
+        scheduleId: row.id,
+        projectName: 'Board',
+        proposed: { name: 'Weekly', prompt: 'tidy the repo' },
+      });
+      expect(card.before).toEqual(card.proposed);
+      expect(await schedules.list()).toHaveLength(1);
+
+      await press(true);
+
+      expect(await schedules.list()).toEqual([]);
+      expect(await db.firesOf(row.id)).toHaveLength(1);
+      expect(await db.runDao.getById('past')).toMatchObject({
+        archivedAt: null,
+      });
+      expect(deliverOwnedCardVerdict.mock.calls[0]![3]).toBe(
+        'The user approved your delete proposal for the schedule "Weekly": it was deleted. Its past chats and branches stay.',
+      );
+    });
+
+    it('removes nothing on Keep', async () => {
+      const row = await db.seedSchedule(projectId, { name: 'Weekly' });
+      await service.propose('chat-1', { action: 'delete', scheduleId: row.id });
+
+      await press(false);
+
+      expect(await schedules.read(row.id)).toMatchObject({ name: 'Weekly' });
+      expect(deliverOwnedCardVerdict.mock.calls[0]![3]).toBe(
+        'The user declined your delete proposal for the schedule "Weekly". Nothing changed.',
+      );
+    });
+
+    it('says a schedule deleted meanwhile was not applied', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', { action: 'delete', scheduleId: row.id });
+      await schedules.remove(row.id);
+
+      await press(true);
+
+      const [, , allow, message, , outcome] =
+        deliverOwnedCardVerdict.mock.calls[0]!;
+      expect(allow).toBe(true);
+      expect(message).toContain('could not be applied');
+      expect(outcome).toEqual({ kind: 'not-saved', cause: 'write-failed' });
+    });
+  });
+
+  describe('a run now', () => {
+    it('claims one run on the press and none before, even on a paused schedule', async () => {
+      const row = await db.seedSchedule(projectId, {
+        name: 'Weekly',
+        enabled: false,
+      });
+
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+      expect(await db.firesOf(row.id)).toEqual([]);
+      await press(true);
+
+      expect((await db.firesOf(row.id)).map((fire) => fire.state)).toEqual([
+        'claimed',
+      ]);
+      expect((await schedules.read(row.id)).enabled).toBe(false);
+      expect(deliverOwnedCardVerdict.mock.calls[0]![3]).toBe(
+        'The user approved your run_now proposal for the schedule "Weekly": a run was requested and opens as a new chat within about 20 seconds; list_schedules says how it went. Next scheduled run: none.',
+      );
+    });
+
+    it('starts nothing on Reject', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+
+      await press(false);
+
+      expect(await db.firesOf(row.id)).toEqual([]);
+    });
+
+    it('names the next scheduled run, which it does not move', async () => {
+      const next = new Date(2030, 0, 16, 9);
+      const row = await db.seedSchedule(projectId, {
+        enabled: true,
+        nextFireAt: next,
+      });
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+
+      await press(true);
+
+      expect(deliverOwnedCardVerdict.mock.calls[0]![3]).toContain(
+        `Next scheduled run: ${next.toISOString()}.`,
+      );
+      expect((await schedules.read(row.id)).nextFireAt).toBe(
+        next.toISOString(),
+      );
+    });
+
+    it.each([
+      ['starting', 'claimed', 'its run is already starting'],
+      ['working', 'started', 'its last run is still working'],
+      ['waiting', 'started', 'its last run is waiting for the user'],
+    ] as const)(
+      'is refused with no card while the schedule is %s',
+      async (busy, state, reason) => {
+        const row = await db.seedSchedule(projectId);
+        await db.seedRun('last', { status: 'running' });
+        await db.seedFire(row.id, {
+          state,
+          runId: busy === 'starting' ? null : 'last',
+        });
+        if (busy === 'waiting') {
+          built.approvalRuns.add('last');
+        }
+
+        expect(
+          await service.propose('chat-1', {
+            action: 'run_now',
+            scheduleId: row.id,
+          }),
+        ).toEqual({
+          status: 'refused',
+          code: 'SCHEDULE_RUN_ACTIVE',
+          message: reason,
+        });
+        expect(raiseOwnedCard).not.toHaveBeenCalled();
+      },
+    );
+
+    it('starts no run when the schedule turned busy before the press', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+      await db.seedRun('last', { status: 'running' });
+      await db.seedFire(row.id, { state: 'started', runId: 'last' });
+
+      await press(true);
+
+      const [, , , message, answer, outcome] =
+        deliverOwnedCardVerdict.mock.calls[0]!;
+      expect(message).toContain('but it was not started: ');
+      expect(message).not.toContain('Nothing changed');
+      expect(answer).toContain('still working');
+      expect(outcome).toEqual({ kind: 'not-saved', cause: 'write-failed' });
+      expect((await db.firesOf(row.id)).map((fire) => fire.state)).toEqual([
+        'started',
+        'skipped',
+      ]);
+    });
+
+    it('counts a run claimed before the press as the one asked for', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+      await built.fires.runNow(row.id);
+
+      await press(true);
+
+      expect(await db.firesOf(row.id)).toHaveLength(1);
+      expect(deliverOwnedCardVerdict.mock.calls[0]![3]).toContain(
+        'a run was requested',
+      );
+    });
+  });
+
+  it.each(['delete', 'run_now'] as const)(
+    'takes only the schedule id for %s',
+    async (action) => {
+      const row = await db.seedSchedule(projectId);
+
+      for (const request of [
+        { action },
+        { action, scheduleId: row.id, name: 'Other' },
+        { action, scheduleId: row.id, project: 'Board' },
+      ]) {
+        expect(await service.propose('chat-1', request)).toMatchObject({
+          status: 'refused',
+          code: 'SCHEDULE_INVALID',
+        });
+      }
+      expect(
+        await service.propose('chat-1', { action, scheduleId: 'gone' }),
+      ).toMatchObject({ status: 'refused', code: 'SCHEDULE_NOT_FOUND' });
+      expect(raiseOwnedCard).not.toHaveBeenCalled();
+      expect(await schedules.list()).toHaveLength(1);
+      expect(await db.firesOf(row.id)).toEqual([]);
+    },
+  );
+
+  describe('readOne', () => {
+    it('answers one schedule of any project with its whole prompt', async () => {
+      const other = (await db.seedProject({ name: 'Other' })).id;
+      const prompt = 'x'.repeat(20_000);
+      const row = await db.seedSchedule(other, { prompt });
+
+      expect(await service.readOne(row.id)).toMatchObject({
+        status: 'read',
+        projectName: 'Other',
+        schedule: { id: row.id, prompt },
+      });
+      expect(await service.readOne('gone')).toMatchObject({
+        status: 'refused',
+        code: 'SCHEDULE_NOT_FOUND',
+      });
+    });
+  });
+
+  describe('in a team run', () => {
+    beforeEach(async () => {
+      await db.seedRun('team-run', { projectId, teamId: 'crew' });
+    });
+
+    const cardIds = (): string[] =>
+      approvals.listByRun('team-run').map((entry) => entry.requestId);
+
+    const rows = async (kind: string): Promise<Record<string, unknown>[]> =>
+      (await db.itemDao.getByRun('team-run'))
+        .filter((item) => item.kind === kind)
+        .map((item) => JSON.parse(item.payload) as Record<string, unknown>);
+
+    const wokenWith = async (count: number): Promise<string[]> => {
+      await vi.waitFor(() => expect(wakeLead).toHaveBeenCalledTimes(count));
+      return wakeLead.mock.calls.map((call) => String(call[3]));
+    };
+
+    it('stands its card with the lead, changes only the named field on Approve and tells the lead', async () => {
+      const row = await db.seedSchedule(projectId, {
+        name: 'Daily update',
+        enabled: false,
+      });
+
+      expect(
+        await service.propose('team-run', {
+          action: 'update',
+          scheduleId: row.id,
+          prompt: 'read the knowledge document',
+        }),
+      ).toMatchObject({ status: 'shown' });
+
+      expect(raiseOwnedCard).not.toHaveBeenCalled();
+      expect(await rows('approval_request')).toMatchObject([
+        {
+          nodeId: 'lead',
+          toolName: 'propose_schedule',
+          input: {
+            before: { prompt: 'tidy the repo' },
+            proposed: { prompt: 'read the knowledge document' },
+          },
+        },
+      ]);
+      expect((await schedules.read(row.id)).prompt).toBe('tidy the repo');
+
+      approvals.resolve('team-run', cardIds()[0]!, true);
+
+      expect(await wokenWith(1)).toEqual([
+        expect.stringContaining('it was changed'),
+      ]);
+      expect(await schedules.read(row.id)).toMatchObject({
+        name: 'Daily update',
+        prompt: 'read the knowledge document',
+        enabled: false,
+      });
+      expect(await rows('approval_verdict')).toMatchObject([{ allow: true }]);
+      expect(deliverOwnedCardVerdict).not.toHaveBeenCalled();
+    });
+
+    it('changes nothing on Reject and hands the note to the lead', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('team-run', {
+        action: 'delete',
+        scheduleId: row.id,
+      });
+
+      approvals.resolve('team-run', cardIds()[0]!, false, 'keep it');
+
+      expect(await wokenWith(1)).toEqual([
+        expect.stringMatching(/declined[^]*keep it/),
+      ]);
+      expect(await schedules.list()).toHaveLength(1);
+    });
+
+    it('creates, pauses and resumes from the lead', async () => {
+      await service.propose('team-run', create());
+      approvals.resolve('team-run', cardIds()[0]!, true);
+      await wokenWith(1);
+      const { id } = (await schedules.list())[0]!;
+
+      await service.propose('team-run', { action: 'pause', scheduleId: id });
+      approvals.resolve('team-run', cardIds()[0]!, true);
+      await wokenWith(2);
+      expect((await schedules.read(id)).enabled).toBe(false);
+
+      await service.propose('team-run', { action: 'resume', scheduleId: id });
+      approvals.resolve('team-run', cardIds()[0]!, true);
+      await wokenWith(3);
+      expect((await schedules.read(id)).enabled).toBe(true);
+    });
+
+    it('stands two cards at once, answered in either order, each told once', async () => {
+      const first = await db.seedSchedule(projectId, { name: 'First' });
+      const second = await db.seedSchedule(projectId, { name: 'Second' });
+      for (const { id } of [first, second]) {
+        await service.propose('team-run', {
+          action: 'update',
+          scheduleId: id,
+          prompt: 'new text',
+        });
+      }
+      const [firstCard, secondCard] = cardIds();
+
+      expect(approvals.resolve('team-run', secondCard!, true)).toBe(true);
+      await wokenWith(1);
+      expect((await schedules.read(first.id)).prompt).toBe('tidy the repo');
+      expect((await schedules.read(second.id)).prompt).toBe('new text');
+
+      expect(approvals.resolve('team-run', firstCard!, true)).toBe(true);
+      expect(approvals.resolve('team-run', firstCard!, true)).toBe(false);
+      const told = await wokenWith(2);
+      expect(told[0]).toContain('"Second"');
+      expect(told[1]).toContain('"First"');
+    });
+
+    it('takes the card back when the run is archived while it is raised, so a press does nothing', async () => {
+      const row = await db.seedSchedule(projectId);
+      isArchived.mockResolvedValueOnce(false).mockResolvedValue(true);
+
+      expect(
+        await service.propose('team-run', {
+          action: 'delete',
+          scheduleId: row.id,
+        }),
+      ).toMatchObject({ status: 'refused', code: 'CARD_NOT_SHOWN' });
+
+      const [card] = await rows('approval_request');
+      expect(await rows('unanswerable')).toMatchObject([{ id: card!.id }]);
+      expect(approvals.resolve('team-run', String(card!.id), true)).toBe(false);
+      expect(await schedules.list()).toHaveLength(1);
     });
   });
 });

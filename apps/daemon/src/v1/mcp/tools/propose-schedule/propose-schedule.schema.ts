@@ -36,14 +36,16 @@ const RepeatArgSchema = z
 
 export const ProposeScheduleArgsSchema = z.strictObject({
   action: z
-    .enum(['create', 'update', 'pause', 'resume'])
-    .describe('What the card asks the user to approve.'),
+    .enum(['create', 'update', 'pause', 'resume', 'delete', 'run_now'])
+    .describe(
+      'What the card asks the user to approve. delete removes the schedule for good; run_now starts one run at once and leaves the repeat alone.',
+    ),
   scheduleId: z
     .string()
     .min(1)
     .optional()
     .describe(
-      `Required for update, pause and resume: the id ${HOST_LIST_SCHEDULES_TOOL} answers. Never with create.`,
+      `Required for every action but create: the id ${HOST_LIST_SCHEDULES_TOOL} answers. Never with create.`,
     ),
   project: z
     .string()
@@ -64,7 +66,7 @@ export const ProposeScheduleArgsSchema = z.strictObject({
     .max(SCHEDULE_PROMPT_MAX_CHARS)
     .optional()
     .describe(
-      'create (required) or update: the message the run starts with, written so a fresh chat with no other context can carry it out.',
+      'create (required) or update: the message the run starts with, whole, written so a fresh chat with no other context can carry it out.',
     ),
   repeat: RepeatArgSchema.optional(),
   agent: AgentKindSchema.optional().describe(

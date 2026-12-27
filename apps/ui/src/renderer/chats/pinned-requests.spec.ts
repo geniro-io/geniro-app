@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { scheduleProposalInput } from '../__fixtures__/open-requests';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
 import {
   awaitingKindOf,
@@ -169,6 +170,32 @@ describe('dockTabsOf', () => {
     ]);
     expect(tabs[0]!.title).toBe('claude asks: Which fix?');
     expect(tabs[2]!.title).toBe('claude asks to run Bash');
+  });
+
+  it('names a schedule card in words, and by its schedule in the tooltip', () => {
+    const scheduleCard = (id: string, action: 'delete' | 'run_now') => ({
+      id,
+      kind: 'request' as const,
+      payload: {
+        toolName: 'propose_schedule',
+        input: scheduleProposalInput(action),
+      },
+    });
+    expect(
+      dockTabsOf(
+        [scheduleCard('d', 'delete'), scheduleCard('r', 'run_now')],
+        () => 'Ada',
+      ),
+    ).toMatchObject([
+      {
+        label: 'Schedule',
+        title: 'Ada asks to delete the schedule Weekly project updates',
+      },
+      {
+        label: 'Schedule',
+        title: 'Ada asks to run the schedule Weekly project updates now',
+      },
+    ]);
   });
 
   it('puts who asks first only when the docked requests come from more than one asker', () => {

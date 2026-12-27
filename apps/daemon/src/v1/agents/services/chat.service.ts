@@ -74,6 +74,7 @@ import {
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
+  HOST_PROPOSE_SCHEDULE_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_QUESTION_TOOL,
   type HostArtifact,
@@ -2670,12 +2671,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         await this.runDao.setPendingMemberQuestions(runId, null, em);
       }
       for (const entry of this.approvals.listByRun(runId)) {
-        if (entry.toolName === HOST_BROWSER_HOST_CARD) {
-          await this.retireOwnedCard(
-            runId,
-            entry.requestId,
-            HOST_BROWSER_HOST_CARD,
-          );
+        if (
+          entry.toolName === HOST_BROWSER_HOST_CARD ||
+          entry.toolName === HOST_PROPOSE_SCHEDULE_TOOL
+        ) {
+          await this.retireOwnedCard(runId, entry.requestId, entry.toolName);
         }
       }
     } catch (err) {

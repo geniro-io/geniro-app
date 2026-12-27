@@ -8,8 +8,8 @@ import { isHostToolCall } from './host-tool';
  * Whether a permission request names geniro's own `list_schedules` or
  * `propose_schedule`, in every approval mode.
  *
- * A proposal only raises its card: the schedule is created, changed or
- * switched off behind that card's Approve, never by the call, so a permission
+ * A proposal only raises its card: the schedule is created, changed, deleted
+ * or run behind that card's Approve, never by the call, so a permission
  * card in front of it would ask the user to approve being asked.
  */
 export function isHostScheduleCall(

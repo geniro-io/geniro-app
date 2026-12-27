@@ -16,7 +16,12 @@ import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_ROW_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
-import { GOAL_CHANGE_CARD, GOAL_CHECK_CARD } from './geniro-tool';
+import {
+  GOAL_CHANGE_CARD,
+  GOAL_CHECK_CARD,
+  PROPOSE_SCHEDULE,
+} from './geniro-tool';
+import { scheduleAskWords } from './schedule-proposal-payload';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
 import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
@@ -234,12 +239,19 @@ function askedToolOf(item: { payload?: unknown }): string | null {
 
 function toolNameOf(item: { payload?: unknown }): string {
   const name = askedToolOf(item);
+  if (name === PROPOSE_SCHEDULE) {
+    return 'Schedule';
+  }
   return name === null ? 'Approval' : (GOAL_CARD_WORDS[name]?.tab ?? name);
 }
 
 /** What a card asking no question is after, in the tab's tooltip. */
 function toolAsksOf(item: { payload?: unknown }): string {
   const name = askedToolOf(item);
+  if (name === PROPOSE_SCHEDULE) {
+    const { input } = askedOf(item) as { input?: unknown };
+    return `asks to ${scheduleAskWords(input)}`;
+  }
   return (
     (name === null ? undefined : GOAL_CARD_WORDS[name]?.asks) ??
     `asks to run ${toolNameOf(item)}`

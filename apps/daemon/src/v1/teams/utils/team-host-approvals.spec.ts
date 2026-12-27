@@ -20,6 +20,8 @@ describe('teamApprovesHostTool', () => {
       'notify_user',
       'browser_open',
       'propose_team',
+      'list_schedules',
+      'propose_schedule',
       'save_project_instructions',
       'execute',
     ]) {

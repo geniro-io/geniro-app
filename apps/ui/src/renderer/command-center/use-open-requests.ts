@@ -11,8 +11,10 @@ import { isQuestionRow } from '../chats/approval-card';
 import {
   GOAL_CHANGE_CARD,
   GOAL_CHECK_CARD,
+  PROPOSE_SCHEDULE,
   THREAD_QUESTION_CARD,
 } from '../chats/geniro-tool';
+import { scheduleAskWords } from '../chats/schedule-proposal-payload';
 import { payloadString } from '../chats/transcript-payload';
 import {
   type AnswerRefusal,
@@ -106,6 +108,9 @@ export function askLineOf(request: OpenRequest): string {
     return 'Asks to change a goal';
   }
   const input = (request.item.payload as { input?: unknown } | null)?.input;
+  if (tool === PROPOSE_SCHEDULE) {
+    return `Wants to ${scheduleAskWords(input)}`;
+  }
   const call = readAgentCallRequest(tool, input);
   if (call !== null) {
     return `Wants to call ${call.agent}${call.title === null ? '' : `: ${call.title}`}`;

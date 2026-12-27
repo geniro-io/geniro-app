@@ -403,9 +403,9 @@ export const HOST_READ_TEAMS_TOOL = 'read_teams';
 export const HOST_PROPOSE_TEAM_TOOL = 'propose_team';
 
 /**
- * Scheduled tasks from a chat: `list_schedules` reads them, and
- * `propose_schedule` raises a card whose Approve creates, changes, pauses or
- * resumes one.
+ * Scheduled tasks from a chat or a team run's lead: `list_schedules` reads
+ * them, and `propose_schedule` raises a card whose Approve creates, changes,
+ * pauses, resumes, deletes or runs one now.
  */
 export const HOST_LIST_SCHEDULES_TOOL = 'list_schedules';
 export const HOST_PROPOSE_SCHEDULE_TOOL = 'propose_schedule';

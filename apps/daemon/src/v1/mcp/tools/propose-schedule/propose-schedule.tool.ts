@@ -16,11 +16,11 @@ import {
 import { proposeScheduleSchema } from './propose-schedule.schema';
 
 /**
- * `propose_schedule` — a schedule created, changed, paused or resumed on a
- * card the user approves. It does NOT wait for the answer: the card outlives
- * the turn and the verdict arrives as the chat's next message
- * (`ScheduleProposalsService`). Offered to the chats `TeamProposalBroker`
- * offers the team tools to; a team run's lead is refused at the call.
+ * `propose_schedule` — a schedule created, changed, paused, resumed, deleted
+ * or run now on a card the user approves. It does NOT wait for the answer: the
+ * card outlives the turn and the verdict arrives as the next message
+ * (`ScheduleProposalsService`). Offered where `TeamProposalBroker` offers the
+ * team tools: a chat, and a team run's lead in its own conversation.
  */
 export class ProposeScheduleTool extends BaseMcpTool {
   readonly name = HOST_PROPOSE_SCHEDULE_TOOL;
@@ -54,7 +54,7 @@ export class ProposeScheduleTool extends BaseMcpTool {
   ): Promise<McpToolResult> {
     if (!this.isOffered(context)) {
       return this.text(
-        'Not proposed: schedules are proposed from a chat.',
+        "Not proposed: schedules are proposed from a chat, or by a team run's lead during its own turn.",
         true,
       );
     }

@@ -7,7 +7,8 @@ import {
 } from '../scheduled/schedule-model';
 import { PROPOSE_SCHEDULE } from './geniro-tool';
 
-export type ScheduleProposalAction = 'create' | 'update' | 'pause' | 'resume';
+export type ScheduleProposalAction =
+  'create' | 'update' | 'pause' | 'resume' | 'delete' | 'run_now';
 
 export interface ScheduleSnapshot {
   name: string;
@@ -44,6 +45,8 @@ const ACTIONS: readonly ScheduleProposalAction[] = [
   'update',
   'pause',
   'resume',
+  'delete',
+  'run_now',
 ];
 
 const APPROVAL_WORDS: Record<string, string> = {
@@ -131,7 +134,8 @@ function readSnapshot(value: unknown): ScheduleSnapshot | null {
  * A `propose_schedule` card's input, or null for another tool or a shape that
  * does not read.
  *
- * TWIN PARSER: the daemon's schedule proposal input in `chat.types.ts`.
+ * TWIN PARSER: `ScheduleProposalCard` in
+ * `apps/daemon/src/v1/schedules/services/schedule-proposals.service.ts`.
  */
 export function readScheduleProposal(
   toolName: string,
@@ -224,5 +228,20 @@ export function scheduleChanges(
 }
 
 export function proposalTitle(action: ScheduleProposalAction): string {
-  return `Agent wants to ${action} a schedule`;
+  return action === 'run_now'
+    ? 'Agent wants to run a schedule now'
+    : `Agent wants to ${action} a schedule`;
+}
+
+/** What a `propose_schedule` card asks for, to follow "wants to" or "asks to". */
+export function scheduleAskWords(input: unknown): string {
+  const proposal = readScheduleProposal(PROPOSE_SCHEDULE, input);
+  if (proposal === null) {
+    return 'change a schedule';
+  }
+  const { action, before, proposed } = proposal;
+  const name = before?.name ?? proposed.name;
+  return action === 'run_now'
+    ? `run the schedule ${name} now`
+    : `${action} the schedule ${name}`;
 }

@@ -104,6 +104,7 @@ import {
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
+  HOST_PROPOSE_SCHEDULE_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
@@ -7462,6 +7463,30 @@ describe('ChatService', () => {
         ).toEqual([{ id: 'card-2', toolName: HOST_PROJECT_INSTRUCTIONS_TOOL }]);
         expect(approvals.listByRun(run.id)).toEqual([]);
         expect(runDao.runs.get(run.id)?.pendingTeamProjectCard).toBeNull();
+      });
+
+      it('closes every standing schedule card when its chat is archived, so a press changes nothing', async () => {
+        const { service, cursor, itemDao, approvals } = setup();
+        const run = await chat(service, cursor);
+        const pressed = vi.fn();
+        const card = { toolName: HOST_PROPOSE_SCHEDULE_TOOL, input: {} };
+        await service.raiseOwnedCard(run.id, 'schedule-1', card, pressed);
+        await service.raiseOwnedCard(run.id, 'schedule-2', card, pressed);
+
+        await service.archive(run.id);
+
+        expect(
+          itemDao.items
+            .filter((i) => i.kind === 'unanswerable')
+            .map(
+              (i) => JSON.parse(i.payload) as { id: string; toolName: string },
+            ),
+        ).toEqual([
+          { id: 'schedule-1', toolName: HOST_PROPOSE_SCHEDULE_TOOL },
+          { id: 'schedule-2', toolName: HOST_PROPOSE_SCHEDULE_TOOL },
+        ]);
+        expect(approvals.resolve(run.id, 'schedule-1', true)).toBe(false);
+        expect(pressed).not.toHaveBeenCalled();
       });
 
       it("closes a team member's standing question card too when the run is archived", async () => {

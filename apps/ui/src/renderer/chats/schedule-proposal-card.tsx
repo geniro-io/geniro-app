@@ -13,6 +13,7 @@ import {
   type ScheduleField,
   scheduleFields,
   type ScheduleProposal,
+  type ScheduleProposalAction,
 } from './schedule-proposal-payload';
 import {
   type CardFold,
@@ -60,11 +61,55 @@ function PromptText({
   );
 }
 
+interface ActionWords {
+  primary: string;
+  deny: string;
+  declined: string;
+  applied: string;
+}
+
+const CHANGE_WORDS: ActionWords = {
+  primary: 'Approve',
+  deny: 'Reject',
+  declined: 'You declined',
+  applied: 'Applied',
+};
+
+function wordsOf(action: ScheduleProposalAction): ActionWords {
+  switch (action) {
+    case 'delete':
+      return {
+        primary: 'Delete schedule',
+        deny: 'Keep',
+        declined: 'You kept',
+        applied: 'Deleted',
+      };
+    case 'run_now':
+      return { ...CHANGE_WORDS, primary: 'Run now', applied: 'Run requested' };
+    default:
+      return CHANGE_WORDS;
+  }
+}
+
+function consequenceOf({ action, proposed }: ScheduleProposal): string | null {
+  if (action === 'delete') {
+    return 'Its past chats and branches stay. The schedule itself cannot be restored.';
+  }
+  if (action === 'run_now') {
+    const starts = 'Starts a new chat within about 20 seconds.';
+    return proposed.enabled && proposed.repeat.kind !== 'manual'
+      ? `${starts} The next scheduled run does not move.`
+      : starts;
+  }
+  return null;
+}
+
 /**
  * The approval card of an agent's change to a schedule: the schedule as it
- * would be after Approve, or for an update only the fields that change, before
- * and after. Only Approve applies it. Edit… opens the Scheduled page and
- * leaves the card standing.
+ * would be after Approve, for an update only the fields that change, before
+ * and after, and for a delete or a run now the schedule as it is. Only the
+ * filled button carries it out. Edit… opens the Scheduled page and leaves the
+ * card standing.
  */
 export function ScheduleProposalCard({
   proposal,
@@ -76,6 +121,7 @@ export function ScheduleProposalCard({
   expired,
   foldKey,
   fold,
+  headline,
   onRespond,
   onEdit = openSchedule,
 }: {
@@ -88,6 +134,7 @@ export function ScheduleProposalCard({
   expired: boolean;
   foldKey?: string;
   fold?: CardFold;
+  headline?: React.ReactNode;
   onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
   onEdit?: (scheduleId: string | null) => void;
 }): React.JSX.Element {
@@ -107,11 +154,14 @@ export function ScheduleProposalCard({
   );
   const notApplied =
     verdict === true && readProposalOutcome(outcome)?.kind === 'not-saved';
-  const verb = verdict ? 'You approved' : 'You declined';
+  const words = wordsOf(action);
+  const actsAsItStands = action === 'delete' || action === 'run_now';
+  const consequence = verdict === null ? consequenceOf(proposal) : null;
+  const verb = verdict ? 'You approved' : words.declined;
   const detail = notApplied
     ? ['Not applied', answer].filter((part) => part !== null).join(' — ')
     : verdict
-      ? 'Applied'
+      ? words.applied
       : null;
   const settledFold = useSettledFold(foldKey, verdict, fold);
   const fields: ScheduleField[] = scheduleFields(proposed);
@@ -128,6 +178,7 @@ export function ScheduleProposalCard({
     <TranscriptCard
       data-slot="schedule-proposal-card"
       needsYou={verdict === null && !expired}>
+      {headline}
       <SettledCardHeader
         fold={settledFold}
         outcome={worked}
@@ -192,6 +243,9 @@ export function ScheduleProposalCard({
                 </Row>
               ) : null}
             </div>
+            {consequence === null ? null : (
+              <p className="m-0 text-xs text-muted-foreground">{consequence}</p>
+            )}
           </TranscriptCardBody>
           <VerdictFooter
             verdict={verdict}
@@ -199,14 +253,18 @@ export function ScheduleProposalCard({
             sending={sending}
             gate={gate}
             respond={send}
-            denyLabel="Reject"
+            primaryLabel={words.primary}
+            primaryDestructive={action === 'delete'}
+            denyLabel={words.deny}
             optionButtons={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onEdit(proposal.scheduleId)}>
-                Edit…
-              </Button>
+              actsAsItStands ? undefined : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onEdit(proposal.scheduleId)}>
+                  Edit…
+                </Button>
+              )
             }
             notes={
               <VerdictNoteField

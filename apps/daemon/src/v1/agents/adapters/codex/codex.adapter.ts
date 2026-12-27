@@ -257,6 +257,8 @@ export class CodexAdapter extends AgentAdapter {
       questionToolName: CODEX_QUESTION_TOOL_NAME,
       // A question arrives as a server request whatever the approval policy.
       questionsCostAskPosture: false,
+      // A denied `requestUserInput` is an empty `answers` object.
+      questionRefusalCarriesWords: false,
       hostQuestionToolReason:
         'Geniro switches Codex’s own question tools off in every thread (CODEX_USER_INPUT_TOOLS_KEY): request_user_input exists only in plan mode, and request_user_input_async (0.169.0) takes no answer but a later user message (measured on 0.169.0)',
       // geniro sets the tool timeout on its own server entry to a day, so a

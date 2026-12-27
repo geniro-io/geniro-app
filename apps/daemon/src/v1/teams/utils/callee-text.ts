@@ -32,6 +32,10 @@ export const ANSWERING_A_CALL =
 export const ANSWERING_WITH_CALLS_OUT =
   'Ending your turn while async or sync calls you made are still running does NOT hand back your result: that call stays open, you are started again inside it when they finish or ask, and the reply you end THAT turn with is your result — so put your full answer in the turn that has nothing left running. Fire-and-forget calls are not waited for.';
 
+/** What a callee is told once its question to its caller is released unanswered, whatever CLI asked it. */
+export const UNANSWERED_BY_CALLER =
+  'Nobody answered your question: the agent that called you ended without answering it, or ran out of time. No answer is not permission: do not do what you asked about. Go on with the rest of the work, ask again if you still need the answer, or finish and name in your reply what waits on a decision.';
+
 /**
  * What a caller is told about the pages its callees publish — said in both
  * `call_agent`'s and `await_agent`'s descriptions, since either returns the

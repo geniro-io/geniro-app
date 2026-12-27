@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ThreadActionButton, ThreadFoot } from './thread-head';
+import {
+  bareThreadIdentity,
+  ThreadActionButton,
+  ThreadFoot,
+  ThreadHead,
+} from './thread-head';
 import { CardLayoutProvider } from './transcript-card';
 
 (
@@ -22,6 +27,43 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+});
+
+describe('ThreadHead, compact', () => {
+  const lineOf = (over: Partial<Parameters<typeof ThreadHead>[0]>) => {
+    act(() =>
+      root.render(
+        <ThreadHead
+          identity={{
+            ...bareThreadIdentity('Peter Parker · Middle Engineer'),
+            status: { attention: 'blocked', text: 'no answer' },
+            agentLabel: 'Claude',
+          }}
+          slot="head"
+          compact
+          {...over}
+        />,
+      ),
+    );
+    const line = container.querySelector(
+      '[data-slot="head-title"]',
+    )!.parentElement!;
+    return line.className.split(/\s+/);
+  };
+
+  it('moves labels with no room beside the title under it instead of cutting them', () => {
+    expect(lineOf({})).toContain('flex-wrap');
+    const labels = container.querySelector('[data-slot="head-labels"]')!;
+    expect(labels.parentElement?.className.split(/\s+/)).toContain('flex-wrap');
+    expect(labels.className).not.toContain('overflow-hidden');
+  });
+
+  it('keeps a head without labels on one line, its title cut before what follows it', () => {
+    const suffix = <span data-slot="state" />;
+    expect(lineOf({ showChips: false, titleSuffix: suffix })).not.toContain(
+      'flex-wrap',
+    );
+  });
 });
 
 describe('ThreadActionButton', () => {

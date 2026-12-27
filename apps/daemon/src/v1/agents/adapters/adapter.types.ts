@@ -4984,6 +4984,16 @@ export interface AdapterConfig {
    */
   readonly questionsCostAskPosture: boolean;
   /**
+   * Whether refusing a question of {@link questionToolName} hands the model
+   * the refusal's own words (`respondApproval`'s `denyMessage`) and lets its
+   * turn go on. False where the refusal carries none: the model would go on
+   * without learning why, so a callee's question that can only be refused in
+   * silence stops its turn instead.
+   *
+   * Meaningless when `questionToolName` is null; declare it false there.
+   */
+  readonly questionRefusalCarriesWords: boolean;
+  /**
    * Why this CLI's model has no question tool of its own, or null when the
    * CLI gives it one.
    *

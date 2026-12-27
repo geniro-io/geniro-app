@@ -479,6 +479,8 @@ export class ClaudeAdapter extends AgentAdapter {
        * that must be able to ask has to be moved off the bypass.
        */
       questionsCostAskPosture: true,
+      // `{behavior: 'deny', message}` is the tool's result, and the turn goes on.
+      questionRefusalCarriesWords: true,
       /**
        * Null: this CLI hands its model AskUserQuestion itself wherever a
        * permission-prompt channel is wired, which every user-facing turn has

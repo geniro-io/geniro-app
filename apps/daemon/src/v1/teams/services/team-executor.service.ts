@@ -488,7 +488,7 @@ import {
   geniroSideFailure,
   readCalleeFailure,
 } from '../utils/callee-failure';
-import { joinedCalleesLine } from '../utils/callee-text';
+import { joinedCalleesLine, UNANSWERED_BY_CALLER } from '../utils/callee-text';
 import {
   callerConversationOf,
   callerKey,
@@ -9441,8 +9441,7 @@ export class TeamExecutorService
                 fail: () => {
                   if (parkedCard !== null) {
                     standingQuestions.deliver(key, parkedCard, {
-                      status: 'unavailable',
-                      reason: 'the agent that called you never answered it',
+                      status: 'unanswered',
                     });
                   }
                 },
@@ -10566,9 +10565,12 @@ export class TeamExecutorService
               // folds the answer back in: the executor bridges the question
               // without ever knowing which CLI's shape it is carrying.
               const question = adapter.questionFrom(event.input);
+              const refusalCarriesWords =
+                adapter.getConfig().questionRefusalCarriesWords;
               const parked =
                 question !== null &&
                 this.callBroker.parkQuestion(runId, callContext.callId, {
+                  ...(refusalCarriesWords ? { keepsTurn: true as const } : {}),
                   question: question.text,
                   options: question.options,
                   payload: event.input,
@@ -10580,7 +10582,19 @@ export class TeamExecutorService
                       answer,
                       (input) => handle.respondApproval(event.id, true, input),
                     ).delivered,
-                  fail: () => handle.cancel(),
+                  fail: () => {
+                    if (refusalCarriesWords) {
+                      handle.respondApproval(
+                        event.id,
+                        false,
+                        undefined,
+                        undefined,
+                        UNANSWERED_BY_CALLER,
+                      );
+                    } else {
+                      handle.cancel();
+                    }
+                  },
                 });
               if (!parked) {
                 // Unknown/settled call (or a second question raced the
@@ -12604,6 +12618,9 @@ export class TeamExecutorService
           const recordSwept = releaseNodeTurn(node.id)
             ? sweepApprovals(node.id)
             : retireCards();
+          // Ahead of the drain, which keeps a question open for a caller this
+          // promise will start again.
+          promiseResetAfterLimit(node, settledTurn);
           // What this conversation's callees left it is drained to it now:
           // woken for, or orphaned when it was already told.
           endConversationTurn(node.id);
@@ -12628,7 +12645,6 @@ export class TeamExecutorService
               });
             }
             settled.set(node.id, outcome);
-            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);
@@ -13774,6 +13790,7 @@ export class TeamExecutorService
             ? sweepApprovals(node.id)
             : retireCards();
           results?.returned();
+          promiseResetAfterLimit(node, settledTurn);
           endConversationTurn(node.id);
           await recordSwept();
           continuationHandles.delete(node.id);
@@ -13798,7 +13815,6 @@ export class TeamExecutorService
               nodeId: node.id,
               status: outcome,
             });
-            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);
@@ -14476,7 +14492,12 @@ export class TeamExecutorService
               endStart(memberId);
               throw err;
             }
-            void continueNode(node, prompt, [], monitorProgress);
+            void continueNode(
+              node,
+              this.callBroker.withOpenQuestions(runId, caller, prompt),
+              [],
+              monitorProgress,
+            );
           },
         });
         return 'woken';

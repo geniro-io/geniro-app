@@ -397,7 +397,9 @@ describe('WorkingThreadsCard', () => {
 
     const row = rowsOf(el)[0]!;
     const title = slot(row, 'working-thread-title')!;
-    expect(slot(row, 'working-thread-labels')!.dataset.wrap).toBe('true');
+    expect(slot(row, 'working-thread-labels')!.className).toContain(
+      'flex-wrap',
+    );
     const time = slot(row, 'working-thread-time')!;
     expect(slot(row, 'working-thread-meta')!.contains(time)).toBe(true);
     expect(title.parentElement!.contains(time)).toBe(false);

@@ -87,6 +87,24 @@ describe('AgentEventCard', () => {
   });
 });
 
+describe('AgentEventCard with a member on its label’s line', () => {
+  it('moves a member with no room there under the label instead of cutting its name to nothing', () => {
+    const el = render(
+      <AgentEventCard
+        kind="no-answer"
+        slot="probe"
+        identity={bareThreadIdentity('Probe')}
+        member="woke Nick Fury · Manager"
+      />,
+    );
+    const member = el.querySelector('[data-slot="probe-member"]');
+    expect(member?.textContent).toBe('· woke Nick Fury · Manager');
+    expect(member?.parentElement?.className.split(/\s+/)).toContain(
+      'flex-wrap',
+    );
+  });
+});
+
 describe('AgentEventCard in the manager chat', () => {
   it('keeps the chat head and its rail for the same event in the manager chat', () => {
     const el = render(
@@ -413,7 +431,7 @@ describe('MemberEventCard', () => {
     const title = el.querySelector('[data-slot="agent-event-title"]');
     const labels = el.querySelector('[data-slot="agent-event-labels"]');
     expect(labels).not.toBeNull();
-    expect(labels?.parentElement).toBe(title?.parentElement);
+    expect(title?.parentElement?.contains(labels)).toBe(true);
     expect(
       el.querySelector<HTMLElement>('[data-slot="agent-event-face"]')?.dataset
         .size,

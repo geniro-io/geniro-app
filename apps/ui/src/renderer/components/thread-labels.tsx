@@ -332,32 +332,25 @@ export interface ThreadLabelsView {
 }
 
 /**
- * A thread's labels in one row — its status, agent or team, board card and
- * project with the project's colour as a dot — the row its node on the graph
+ * A thread's labels in a row that runs onto further lines rather than cut one —
+ * its status, agent or team, board card and project with the project's colour
+ * as a dot — the row its node on the graph
  * and every card that heads a thread share. Each label's slot is `slot`
  * followed by what it is (`-status`, `-agent`, `-board-card`, `-project`).
  */
 export function ThreadLabelsRow({
   view,
   slot,
-  wrap = false,
   className,
 }: {
   view: ThreadLabelsView;
   slot: string;
-  /** Run onto further lines rather than cut the labels at the row's end. */
-  wrap?: boolean;
   className?: string;
 }): React.JSX.Element {
   return (
     <div
       data-slot={`${slot}-labels`}
-      data-wrap={wrap || undefined}
-      className={cn(
-        'flex min-w-0 items-center gap-1',
-        wrap ? 'flex-wrap' : 'overflow-hidden',
-        className,
-      )}>
+      className={cn('flex min-w-0 flex-wrap items-center gap-1', className)}>
       {view.status === null ? null : (
         <ThreadStatusChip
           attention={view.status.attention}

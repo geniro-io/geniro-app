@@ -241,9 +241,9 @@ async function readOverlays(
       join(overlaysDir, slug, `${projectId}${TEAM_OVERLAY_SUFFIX}`),
     )),
   });
-  const inUse = projects.flatMap(({ id, team_slug }) => {
-    const slug = blankToNull(team_slug);
-    return slug === null ? [] : [{ slug, projectId: id }];
+  const inUse = projects.flatMap((project) => {
+    const slug = blankToNull(project.team_slug);
+    return slug === null ? [] : [{ slug, projectId: project.id }];
   });
   const overlays: LibraryBefore['overlays'] = [];
   const slugs = await namesIn(overlaysDir).catch(() => [
@@ -904,6 +904,6 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
     if (copy.state === 'complete') {
       await putFilesBack({ userDataDir, now, log }, copy.dir, manifest);
     }
-    return (tx) => putRowsBack(tx as Kysely<Tables>, manifest);
+    return (tx) => putRowsBack(tx, manifest);
   },
 };

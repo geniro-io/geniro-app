@@ -641,6 +641,17 @@ describe('askLineOf and askKindOf', () => {
     expect(askLineOf(edit)).toBe('Wants to use Edit');
   });
 
+  it('names the agent a call is for, never the tool that makes it', () => {
+    expect(
+      askLineOf(
+        requestWith({
+          toolName: 'mcp__geniro__call_agent',
+          input: { agent: 'rosa', title: 'Check the docs', message: 'Read.' },
+        }),
+      ),
+    ).toBe('Wants to call rosa: Check the docs');
+  });
+
   it('says what a goal’s card asks, never the name of its tool', () => {
     expect(askLineOf(requestWith({ toolName: 'goal_check', input: {} }))).toBe(
       'Asks to check its goals with commands',

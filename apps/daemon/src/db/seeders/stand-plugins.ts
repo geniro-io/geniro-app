@@ -260,7 +260,6 @@ function deploysSample(): unknown {
   };
 }
 
-/** A thread whose `save_plugin` card waits: a page, and a hidden character that gates Approve. */
 function writeWaitingProposal(
   em: EntityManager,
   folder: string,

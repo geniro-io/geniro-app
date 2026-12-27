@@ -95,12 +95,56 @@ const FIELDS = [
   'buttons',
 ] as const satisfies readonly (keyof SavePluginInput)[];
 
-/** A name made into a free slug: lowercase, dashes, `-2`, `-3`… when taken. */
+const LATIN_OF: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  ґ: 'g',
+  д: 'd',
+  е: 'e',
+  ё: 'e',
+  є: 'ye',
+  ж: 'zh',
+  з: 'z',
+  и: 'i',
+  і: 'i',
+  ї: 'yi',
+  й: 'y',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ў: 'u',
+  ф: 'f',
+  х: 'kh',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'shch',
+  ъ: '',
+  ы: 'y',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+};
+
+/** A name made into a free slug: lowercase Latin letters, dashes, `-2`, `-3`… when taken. */
 export function slugOfName(name: string): string {
   const base =
     name
       .toLowerCase()
+      .normalize('NFC')
+      .replace(/\p{Script=Cyrillic}/gu, (letter) => LATIN_OF[letter] ?? letter)
       .normalize('NFKD')
+      .replace(/\p{M}+/gu, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 56) || 'plugin';

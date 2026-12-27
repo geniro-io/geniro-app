@@ -22,7 +22,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { MANAGER_TITLE } from './card-view';
-import type { InboxView, ManagerChrome } from './inbox-store';
+import type { InboxOpening, InboxView, ManagerChrome } from './inbox-store';
 import { ManagerProjects } from './manager-projects';
 import { managerStartRequest } from './manager-start-request';
 
@@ -58,6 +58,7 @@ export function ManagerDock({
   active,
   chrome,
   view,
+  inboxOpening,
   threadIdentities,
   threadReports,
   projectColors,
@@ -83,6 +84,8 @@ export function ManagerDock({
   chrome: LiveValue<ManagerChrome>;
   /** The Inbox's reading, for how many threads of each project wait. */
   view: LiveValue<InboxView>;
+  /** The Inbox's opening, which covers the chat while it is set. */
+  inboxOpening: LiveValue<InboxOpening | null>;
   /** The board's threads as the manager's transcript names them. */
   threadIdentities: ReadonlyMap<string, ThreadIdentity>;
   /** What each board thread last reported, for the Done cards in the manager's transcript. */
@@ -147,6 +150,7 @@ export function ManagerDock({
       title: MANAGER_TITLE,
       headerWhere,
       chrome,
+      inboxOpening,
       compact: true,
       shelf: true,
       shelfRoster,
@@ -174,6 +178,7 @@ export function ManagerDock({
       onDiscarded,
       headerWhere,
       chrome,
+      inboxOpening,
       shelfRoster,
       onTurnSettled,
       threadIdentities,

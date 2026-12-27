@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +9,14 @@ import {
   questionRequest,
 } from '../__fixtures__/open-requests';
 import { mountRoots } from '../__tests__/mount-into-document';
+import {
+  ThreadReplyComposer,
+  ThreadReplyContext,
+  type ThreadReplySender,
+} from '../chats/thread-reply';
+import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
 import { TranscriptCardFooter } from '../components/transcript-card';
+import { Dialog } from '../components/ui/dialog';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { ACTION_GUARD_MS, AttentionGallery } from './attention-gallery';
 import { type AttentionCard, attentionCountsOf } from './use-attention-cards';
@@ -596,5 +603,206 @@ describe('AttentionGallery as one large card', () => {
     );
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('Escape over a suggested reply in a card’s Reply', () => {
+  const READY = {
+    status: 'ready',
+    id: 'sr_1',
+    text: 'Merge it',
+    reason: null,
+    afterSeq: 3,
+  };
+
+  function suggesting(
+    answer: () => Promise<typeof READY> = () => Promise.resolve(READY),
+  ): {
+    sender: ThreadReplySender;
+    outcomes: () => string[];
+    asked: ReturnType<typeof vi.fn>;
+  } {
+    const quiet = (): (() => void) => () => undefined;
+    const suggestReply = vi.fn(answer);
+    const reportSuggestedReply = vi.fn(
+      (_report: { reportSuggestedReplyDto: { outcome: string } }) =>
+        Promise.resolve({ counted: true }),
+    );
+    return {
+      sender: {
+        send: () => Promise.resolve(),
+        upload: () => Promise.resolve(''),
+        suggestions: {
+          api: { suggestReply, reportSuggestedReply } as unknown as NonNullable<
+            ThreadReplySender['suggestions']
+          >['api'],
+          client: {
+            onReconnect: quiet,
+            onDisconnect: quiet,
+            onSuggestedRepliesChanged: quiet,
+            onSuggestedReplyClosed: quiet,
+          },
+        },
+      },
+      outcomes: () =>
+        reportSuggestedReply.mock.calls.map(
+          ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
+        ),
+      asked: suggestReply,
+    };
+  }
+
+  function ReplyCard({
+    sender,
+  }: {
+    sender: ThreadReplySender;
+  }): React.JSX.Element {
+    const [report, setReport] = useState(false);
+    return (
+      <ThreadReplyContext.Provider value={sender}>
+        <ThreadReplyComposer
+          runId="run-reply"
+          title="Otter"
+          slot="inbox-card"
+          onSent={() => undefined}
+          suggests
+        />
+        <button type="button" data-testid="other" onClick={() => undefined}>
+          Archive
+        </button>
+        <button
+          type="button"
+          data-testid="show-report"
+          onClick={() => setReport(true)}>
+          Show full report
+        </button>
+        <Dialog open={report} onClose={() => setReport(false)} label="Report">
+          <span data-testid="report">The whole report</span>
+        </Dialog>
+      </ThreadReplyContext.Provider>
+    );
+  }
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  const found = (selector: string): HTMLElement | null =>
+    document.body.querySelector<HTMLElement>(selector);
+
+  const wait = (): Promise<void> =>
+    act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ASK_AFTER_MS + 100);
+        }),
+    );
+
+  const escape = async (
+    from: Element,
+    type: 'keydown' | 'keyup' = 'keydown',
+    repeat = false,
+  ): Promise<void> => {
+    await act(async () => {
+      from.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: 'Escape',
+          code: 'Escape',
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+  };
+
+  async function paintReply(
+    sender: ThreadReplySender,
+    onClose = vi.fn(),
+  ): Promise<void> {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    paint([FINISHED, APPROVAL], onClose, false, true, (card) =>
+      card.key === FINISHED.key ? <ReplyCard sender={sender} /> : <span />,
+    );
+    await vi.waitFor(async () => {
+      await act(async () => {
+        found('textarea')!.focus();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      expect(document.activeElement).toBe(found('textarea'));
+    });
+  }
+
+  it.each([
+    ['another button of the card', () => found('[data-testid="other"]')!],
+    [
+      'a button outside the Inbox',
+      () => document.body.appendChild(document.createElement('button')),
+    ],
+  ])(
+    'takes the reply off on the first press from %s, and closes the Inbox on the next',
+    async (_, pick) => {
+      const onClose = vi.fn();
+      const { sender, outcomes } = suggesting();
+      await paintReply(sender, onClose);
+      await wait();
+      expect(found('[data-slot="suggested-reply"]')).not.toBeNull();
+      const from = pick();
+      act(() => from.focus());
+
+      await escape(from);
+      expect(found('[data-slot="suggested-reply"]')).toBeNull();
+      expect(outcomes()).toContain('dismissed');
+      await escape(from, 'keydown', true);
+      expect(onClose).not.toHaveBeenCalled();
+
+      await escape(from, 'keyup');
+      await escape(from);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      if (!found('[role="dialog"]')?.contains(from)) {
+        from.remove();
+      }
+    },
+  );
+
+  it('lets a window opened over the card before the reply arrived take Escape first', async () => {
+    const onClose = vi.fn();
+    let arrive: (value: typeof READY) => void = () => undefined;
+    const { sender, outcomes, asked } = suggesting(
+      () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+    );
+    await paintReply(sender, onClose);
+    await wait();
+    expect(asked).toHaveBeenCalledTimes(1);
+    act(() => found('[data-testid="show-report"]')!.click());
+    await act(async () => arrive(READY));
+    expect(found('[data-slot="suggested-reply"]')).not.toBeNull();
+
+    await escape(found('[data-testid="report"]')!);
+    expect(found('[data-testid="report"]')).toBeNull();
+    expect(found('[data-slot="suggested-reply"]')).not.toBeNull();
+    expect(outcomes()).not.toContain('dismissed');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes the Inbox on Escape when the reply shown is on a card no longer in view', async () => {
+    const onClose = vi.fn();
+    const { sender, outcomes } = suggesting();
+    await paintReply(sender, onClose);
+    await wait();
+    expect(found('[data-slot="suggested-reply"]')).not.toBeNull();
+    press('attention-gallery-next');
+
+    await escape(found('[data-slot="attention-gallery-next"]')!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(outcomes()).not.toContain('dismissed');
   });
 });

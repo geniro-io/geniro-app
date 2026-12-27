@@ -37,6 +37,7 @@ import {
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
+  useCardLayout,
 } from '../components/transcript-card';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { decisionTextOf, outcomeOutdatedOf } from './board-attention';
@@ -70,6 +71,12 @@ function identityOf(
         ...identity,
         pullRequest: { number: opened.number, state: null, url: opened.url },
       };
+}
+
+function leadIsFree(run: CommandCenterCard['run']): boolean {
+  return (
+    run.teamId !== null && run.status === 'running' && run.rootsWorking === 0
+  );
 }
 
 function nonEmpty(text: string | null | undefined): string | null {
@@ -112,6 +119,7 @@ export function InboxThreadCard({
   const canReply = useContext(ThreadReplyContext) !== null;
   const reports = useContext(ThreadReportsContext);
   const phone = useNarrowViewport();
+  const gallery = useCardLayout() === 'gallery';
   const actions = inboxActionsOf(
     { kind, archived },
     {
@@ -131,6 +139,11 @@ export function InboxThreadCard({
     slot: 'inbox-card',
     form: actions.primary === 'reply' ? 'block' : 'stacked',
     closable: actions.primary === 'reply',
+    suggests:
+      gallery &&
+      (kind === 'finished' || kind === 'decision') &&
+      (card.run.status === 'completed' || leadIsFree(card.run)) &&
+      !archived,
   });
   const [retrying, setRetrying] = useState(false);
   const at = card.run.lastActivityAt ?? null;

@@ -10,7 +10,21 @@
  * a side sheet, which registers during layout and so ranks under a dialog or
  * popover that opens inside it in the same commit.
  */
-const layers: { close: () => void }[] = [];
+interface EscapeLayer {
+  close: () => void;
+  /** The overlay's own surface, for a field inside it to know nothing lies over it. */
+  surface?: () => Node | null;
+}
+
+/** A field's claim on an Escape that would close the overlay holding it. */
+interface EscapeClaim {
+  /** Null while the field is out of view. */
+  field: () => Node | null;
+  take: () => void;
+}
+
+const layers: EscapeLayer[] = [];
+const claims = new Set<EscapeClaim>();
 
 function closeTopLayer(event: KeyboardEvent): void {
   // A control that owns Escape says so with `preventDefault` — a label field
@@ -33,8 +47,24 @@ export function closeTopEscapeLayer(): boolean {
   if (top === undefined) {
     return false;
   }
+  const surface = top.surface?.();
+  for (const claim of claims) {
+    const field = claim.field();
+    if (field !== null && surface?.contains(field)) {
+      claim.take();
+      return true;
+    }
+  }
   top.close();
   return true;
+}
+
+/** Stake a claim; answers the call that withdraws it. */
+export function claimEscape(claim: EscapeClaim): () => void {
+  claims.add(claim);
+  return () => {
+    claims.delete(claim);
+  };
 }
 
 /** Whether an overlay is open on the Escape stack. */
@@ -42,8 +72,14 @@ export function hasEscapeLayer(): boolean {
   return layers.length > 0;
 }
 
+/** Whether an overlay is open over the element: one that does not contain it. */
+export function hasEscapeLayerAbove(element: Node): boolean {
+  const top = layers[layers.length - 1];
+  return top !== undefined && top.surface?.()?.contains(element) !== true;
+}
+
 /** Put an overlay on top of the Escape stack; answers the call that takes it off. */
-export function pushEscapeLayer(layer: { close: () => void }): () => void {
+export function pushEscapeLayer(layer: EscapeLayer): () => void {
   if (layers.length === 0) {
     document.addEventListener('keydown', closeTopLayer);
   }

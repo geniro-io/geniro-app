@@ -3,6 +3,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { Dialog } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { MessageComposer } from './message-composer';
 
@@ -105,6 +106,100 @@ describe('a suggested reply in the message field', () => {
     press(input, 'Escape');
     close();
     expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it('takes Escape first from a dialog that holds it, and leaves the next one to the dialog', () => {
+    const onClose = vi.fn();
+    const inDialog = (shown: boolean): React.JSX.Element => (
+      <Dialog open onClose={onClose} label="Inbox" fullScreen bare>
+        <MessageComposer
+          attachments={[]}
+          onRemoveAttachment={() => undefined}
+          onAttachFiles={() => undefined}
+          onPasteImages={() => false}
+          suggestion={
+            shown
+              ? { text: 'Run the tests', take, dismiss, onShown: null }
+              : null
+          }
+          textareaProps={{ 'aria-label': 'Message' }}
+          actions={null}>
+          {null}
+        </MessageComposer>
+      </Dialog>
+    );
+    const { root } = openRoot();
+    act(() => root.render(inDialog(true)));
+    const input = document.querySelector('textarea')!;
+
+    press(input, 'Escape');
+    press(input, 'Escape', { repeat: true });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    act(() => root.render(inDialog(false)));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    press(input, 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Escape to a dialog opened over the one that holds it', () => {
+    const closeOver = vi.fn();
+    const { root } = openRoot();
+    act(() =>
+      root.render(
+        <>
+          <Dialog open onClose={screenKey} label="Inbox" fullScreen bare>
+            <MessageComposer
+              attachments={[]}
+              onRemoveAttachment={() => undefined}
+              onAttachFiles={() => undefined}
+              onPasteImages={() => false}
+              suggestion={{
+                text: 'Run the tests',
+                take,
+                dismiss,
+                onShown: null,
+              }}
+              textareaProps={{ 'aria-label': 'Message' }}
+              actions={null}>
+              {null}
+            </MessageComposer>
+          </Dialog>
+        </>,
+      ),
+    );
+    const input = document.querySelector('textarea')!;
+    act(() =>
+      root.render(
+        <>
+          <Dialog open onClose={screenKey} label="Inbox" fullScreen bare>
+            <MessageComposer
+              attachments={[]}
+              onRemoveAttachment={() => undefined}
+              onAttachFiles={() => undefined}
+              onPasteImages={() => false}
+              suggestion={{
+                text: 'Run the tests',
+                take,
+                dismiss,
+                onShown: null,
+              }}
+              textareaProps={{ 'aria-label': 'Message' }}
+              actions={null}>
+              {null}
+            </MessageComposer>
+          </Dialog>
+          <Dialog open onClose={closeOver} label="Archive?">
+            Archive this thread?
+          </Dialog>
+        </>,
+      ),
+    );
+
+    press(input, 'Escape');
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(closeOver).toHaveBeenCalledTimes(1);
   });
 
   it('is taken by Use on a touch screen without raising the keyboard', () => {

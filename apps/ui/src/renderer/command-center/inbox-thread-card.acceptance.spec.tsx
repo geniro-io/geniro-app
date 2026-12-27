@@ -8,6 +8,7 @@ import { boardCard } from '../__fixtures__/board-cards';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { writeStoredQueueState } from '../chats/queued-message-store';
 import {
   type ThreadDoneDismissals,
   ThreadDoneDismissalsContext,
@@ -25,9 +26,11 @@ import {
   ThreadIdentityContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
+import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
 import { ThreadArchiveContext } from '../components/thread-archive';
 import type { ThreadIdentity } from '../components/thread-head';
 import { CardLayoutProvider } from '../components/transcript-card';
+import type { DaemonApis } from '../daemon-api';
 import { AttentionCardBody } from './attention-card';
 import type { AttentionCard } from './use-attention-cards';
 
@@ -440,5 +443,183 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(
       slot(slot(team, 'inbox-card-apart'), 'inbox-card-dismiss').textContent,
     ).toContain('Dismiss');
+  });
+});
+
+describe("a suggested reply in an Inbox card's Reply", () => {
+  const quiet = (): (() => void) => () => undefined;
+
+  function suggestingSender() {
+    const api = {
+      suggestReply: vi.fn().mockResolvedValue({
+        status: 'ready',
+        id: 'sr_1',
+        text: 'Merge it',
+        reason: null,
+        afterSeq: 3,
+      }),
+      reportSuggestedReply: vi
+        .fn<DaemonApis['suggestedReplies']['reportSuggestedReply']>()
+        .mockResolvedValue({ counted: true }),
+    };
+    return {
+      send: vi.fn(() => Promise.resolve()),
+      upload: vi.fn(() => Promise.resolve('')),
+      suggestions: {
+        api,
+        client: {
+          onReconnect: quiet,
+          onDisconnect: quiet,
+          onSuggestedRepliesChanged: quiet,
+          onSuggestedReplyClosed: quiet,
+        },
+      },
+    };
+  }
+
+  const pause = (): Promise<void> =>
+    act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ASK_AFTER_MS + 100);
+        }),
+    );
+
+  async function openReply(
+    card: AttentionCard,
+    runId: string,
+  ): Promise<{
+    el: HTMLElement;
+    sender: ReturnType<typeof suggestingSender>;
+    field: HTMLTextAreaElement;
+  }> {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const sender = suggestingSender();
+    const el = await draw(card, runId, { reply: sender });
+    await act(async () => {
+      slot(el, 'inbox-card-reply').click();
+    });
+    return {
+      el,
+      sender,
+      field: slot(el, 'inbox-card-reply-box').querySelector('textarea')!,
+    };
+  }
+
+  const press = async (
+    field: HTMLTextAreaElement,
+    key: string,
+  ): Promise<void> => {
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key,
+          code: key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  };
+
+  it.each([
+    ['finished', () => finishedCard('r-done')],
+    ['decision', () => decisionCard('r-done', 'Say which label.', 'Shipped.')],
+  ])(
+    'asks once for a %s card, takes it on Tab and sends it on the Enter after',
+    async (_kind, make) => {
+      const { el, sender, field } = await openReply(make(), 'r-done');
+      await pause();
+
+      expect(
+        sender.suggestions.api.suggestReply,
+      ).toHaveBeenCalledExactlyOnceWith({ runId: 'r-done' });
+      expect(slot(el, 'suggested-reply').textContent).toContain('Merge it');
+      await press(field, 'Tab');
+      expect(field.value).toBe('Merge it');
+      expect(sender.send).not.toHaveBeenCalled();
+
+      await press(field, 'Enter');
+      expect(sender.send).toHaveBeenCalledExactlyOnceWith('r-done', {
+        text: 'Merge it',
+        clientMessageId: expect.any(String),
+      });
+      expect(
+        sender.suggestions.api.reportSuggestedReply.mock.calls.map(
+          ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
+        ),
+      ).toEqual(['shown', 'used', 'sent_as_is']);
+    },
+  );
+
+  function teamAtWork(runId: string, rootsWorking: number): AttentionCard {
+    const card = decisionCard(runId, 'Say which label.', 'Shipped.');
+    if (card.kind !== 'decision') {
+      throw new Error('expected a decision card');
+    }
+    return {
+      ...card,
+      card: {
+        ...card.card,
+        run: {
+          ...card.card.run,
+          teamId: 'team-1',
+          status: 'running',
+          rootsWorking,
+        },
+      },
+    };
+  }
+
+  it('asks from a team whose lead has replied while its members work', async () => {
+    const { sender } = await openReply(teamAtWork('r-team', 0), 'r-team');
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a failed team thread', () => failedCard('r-fail', 'team-1')],
+    ['a team whose lead is at work', () => teamAtWork('r-fail', 1)],
+    [
+      'a chat back at work',
+      () => finishedCard('r-fail', { status: 'running' }),
+    ],
+  ])('asks nothing from %s', async (_name, make) => {
+    const { el, sender } = await openReply(make(), 'r-fail');
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-slot="suggested-reply"]')).toBeNull();
+  });
+
+  it.each([
+    ['a paused queue', true, 0],
+    ['no queue', false, 1],
+  ])('reads a thread with %s as it opens', async (_name, queued, asks) => {
+    if (queued) {
+      writeStoredQueueState({
+        queues: {
+          'r-queued': [{ id: 'q1', text: 'also the tests', images: [] }],
+        },
+        paused: new Set(['r-queued']),
+        sending: {},
+      });
+    }
+    const { sender } = await openReply(finishedCard('r-queued'), 'r-queued');
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(asks);
+  });
+
+  it('asks nothing of a field the user left before the pause passed', async () => {
+    const { sender, field } = await openReply(finishedCard('r-left'), 'r-left');
+    await act(async () => field.blur());
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).not.toHaveBeenCalled();
+    await act(async () => field.focus());
+    await pause();
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(1);
   });
 });

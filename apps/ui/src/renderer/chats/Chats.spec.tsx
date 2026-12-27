@@ -134,6 +134,7 @@ import {
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import { SHELLS_LINGER_MS } from './use-steady-shells';
+import { ASK_AFTER_MS } from './use-suggested-reply';
 import type { WaitReading } from './waiting';
 import { forgetPresses } from './waiting-presses';
 import type { WorkingThread } from './working-threads-card';
@@ -20204,6 +20205,69 @@ describe('Chats queued messages — a team run', () => {
       ).toEqual(['shown', 'used', 'sent_as_is']);
     });
 
+    const answeredRow = (systemKind: ChatRun['systemKind']): ChatRun => ({
+      ...run1,
+      status: 'completed',
+      systemKind,
+    });
+
+    it.each<[string, ChatRun[], number]>([
+      ['a thread analysis', [answeredRow('thread_analysis')], 1],
+      ['a team analysis', [answeredRow('team_analysis')], 1],
+      ['a system analysis', [answeredRow('system_analysis')], 1],
+      ['a team builder chat', [answeredRow('builder')], 1],
+      ['a project chat', [answeredRow('project')], 1],
+      ['a hidden lessons check, which no listing returns', [], 0],
+    ])('asks as it should in %s', async (_, listed, asks) => {
+      offer();
+      api.listChats.mockResolvedValue(listed);
+      const container = await mount(makeClient().client, undefined, {
+        openRunId: run1.id,
+      });
+      await act(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, ASK_AFTER_MS + 100);
+          }),
+      );
+
+      expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(asks);
+      expect(
+        container.querySelector('[data-slot="suggested-reply"]') === null,
+      ).toBe(asks === 0);
+    });
+
+    it('asks nothing for a turn that ended under the Inbox, and once after it closes', async () => {
+      offer();
+      api.listChats.mockResolvedValue([{ ...run1, status: 'running' }]);
+      const inbox = inboxStoreOf();
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client, undefined, { inbox });
+      await clickRun(container, 'My chat');
+      const pause = (): Promise<void> =>
+        act(
+          () =>
+            new Promise<void>((resolve) => {
+              setTimeout(resolve, ASK_AFTER_MS + 100);
+            }),
+        );
+      await act(async () => {
+        inbox.opening.set({ key: null, option: null });
+      });
+      await act(async () => {
+        emitItem(terminal(4));
+        emitRunStatus({ runId: run1.id, status: 'completed' });
+      });
+      await pause();
+      expect(suggestedRepliesApi.suggestReply).not.toHaveBeenCalled();
+
+      await act(async () => {
+        inbox.opening.set(null);
+      });
+      await pause();
+      expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(1);
+    });
+
     it('hides on the first Escape and stops the team only on the next press of it', async () => {
       offer();
       freeLead();
@@ -34817,6 +34881,138 @@ describe('Chats — one hosted conversation', () => {
       ...overrides,
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
+
+  const stubManagerEvents = (client: DaemonClient): void => {
+    const quiet = (): (() => void) => () => undefined;
+    for (const name of [
+      'onMemoryChanged',
+      'onLessonsChanged',
+      'onKnowledgeChanged',
+      'onSharesChanged',
+      'onCommandCenterChanged',
+    ] as const) {
+      Object.assign(client, { [name]: client[name] ?? quiet });
+    }
+  };
+
+  it('asks nothing for a manager turn that ended under the Inbox, and once after it closes', async () => {
+    suggestedRepliesApi.suggestReply.mockResolvedValue({
+      status: 'ready',
+      id: 'sr_1',
+      text: 'Merge the first one',
+      reason: null,
+      afterSeq: 2,
+    });
+    const { opening } = inboxStoreOf();
+    const { client, emitItem, emitRunStatus } = makeClient();
+    stubManagerEvents(client);
+    await mount(client, undefined, {
+      hosted: hostedThread({
+        commandCenterManager: true,
+        inboxOpening: opening,
+        open: vi.fn(async () => ({ ...HOSTED, status: 'running' as const })),
+      }),
+    });
+    const pause = (): Promise<void> =>
+      act(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, ASK_AFTER_MS + 100);
+          }),
+      );
+    await act(async () => {
+      opening.set({ key: null, option: null });
+    });
+    await act(async () => {
+      emitItem({ ...terminal(3), runId: 'h1', id: 'h1-turn-3' });
+      emitRunStatus({ runId: 'h1', status: 'completed' });
+    });
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).not.toHaveBeenCalled();
+
+    await act(async () => {
+      opening.set(null);
+    });
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'the manager chat',
+      { commandCenterManager: true, compact: true },
+      true,
+      1,
+    ],
+    ['a hidden manager chat', { commandCenterManager: true }, false, 0],
+    ['a chat docked under a page', {}, true, 0],
+  ])('asks as it should in %s', async (_, overrides, active, asks) => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(1, 'user', 'what changed?')),
+      hostedRow(msg(2, 'assistant', 'two threads finished')),
+    ]);
+    suggestedRepliesApi.suggestReply.mockResolvedValue({
+      status: 'ready',
+      id: 'sr_1',
+      text: 'Merge the first one',
+      reason: null,
+      afterSeq: 2,
+    });
+    const { client } = makeClient();
+    stubManagerEvents(client);
+    const container = await mount(client, undefined, {
+      hosted: hostedThread(overrides),
+      active,
+    });
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ASK_AFTER_MS + 100);
+        }),
+    );
+
+    expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(asks);
+    expect(
+      container.querySelector('[data-slot="suggested-reply"]') === null,
+    ).toBe(asks === 0);
+  });
+
+  it('holds the manager chat back while a relayed question is open and asks once it is answered', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(1, 'user', 'what changed?')),
+      hostedRow(msg(2, 'assistant', 'two threads finished')),
+      approval('h1', 3, 'thread_question#1'),
+    ]);
+    const { client, emitItem } = makeClient();
+    stubManagerEvents(client);
+    await mount(client, undefined, {
+      hosted: hostedThread({ commandCenterManager: true }),
+    });
+    const pause = (): Promise<void> =>
+      act(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, ASK_AFTER_MS + 100);
+          }),
+      );
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).not.toHaveBeenCalled();
+
+    await act(async () => {
+      emitItem({
+        id: 'h1-verdict-4',
+        runId: 'h1',
+        memberId: null,
+        seq: 4,
+        kind: 'approval_verdict',
+        role: null,
+        payload: { id: 'thread_question#1', allow: false },
+        createdAt: 'now',
+      });
+    });
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(1);
+  });
 
   it('jumps to the message its surface asks for once its conversation is read', async () => {
     api.listRunItems.mockResolvedValue([

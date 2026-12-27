@@ -24,6 +24,7 @@ import {
   ThreadReplyContext,
   type ThreadReplySender,
 } from './thread-reply';
+import { ASK_AFTER_MS } from './use-suggested-reply';
 
 const remote = vi.hoisted(() => ({ value: false }));
 
@@ -174,6 +175,38 @@ describe('Reply on a finished thread card', () => {
 
     openReply();
     expect(slot('thread-event-reply-box')).toBeNull();
+  });
+
+  it('suggests nothing from a thread event card, whose thread it knows nothing about', async () => {
+    const suggestReply = vi.fn();
+    const quiet = (): (() => void) => () => undefined;
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    act(() =>
+      root.render(
+        card({
+          ...fakeSender(),
+          suggestions: {
+            api: { suggestReply, reportSuggestedReply: vi.fn() },
+            client: {
+              onReconnect: quiet,
+              onDisconnect: quiet,
+              onSuggestedRepliesChanged: quiet,
+              onSuggestedReplyClosed: quiet,
+            },
+          },
+        }),
+      ),
+    );
+    openReply();
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ASK_AFTER_MS + 100);
+        }),
+    );
+
+    expect(document.activeElement).toBe(field());
+    expect(suggestReply).not.toHaveBeenCalled();
   });
 
   it('keeps the typed text as the thread draft on this device', () => {

@@ -7,6 +7,7 @@ import type { StageService } from '../../../teams/services/stage.service';
 import type {
   McpCallContext,
   McpListContext,
+  McpToolIndexHint,
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
@@ -39,6 +40,10 @@ export class MoveStageTool extends BaseMcpTool {
 
   protected inputSchema(): Record<string, unknown> {
     return moveStageSchema();
+  }
+
+  protected catalogHint(): McpToolIndexHint {
+    return { inlineEnums: ['action'] };
   }
 
   protected async run(

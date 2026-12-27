@@ -73,7 +73,7 @@ describe('readGoals, a goal with no source', () => {
 
   it('keeps naming source on the index line, though a goal may leave it out', () => {
     expect(goalsIndexHint().input).toBe(
-      '{action, goals?: [{text, source, check?}]}',
+      '{action, goals?: [{text, source: "user"|"agent", check?}]}',
     );
   });
 });

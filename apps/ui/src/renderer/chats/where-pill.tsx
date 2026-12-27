@@ -108,6 +108,7 @@ export function WherePill({
     />
   );
 
+  const onMac = macDialogRow();
   const panes: PanelPane[] = [
     {
       width: 250,
@@ -158,9 +159,15 @@ export function WherePill({
                     key: 'branch',
                     label: 'Branch',
                     icon: <GitBranch />,
-                    hint: branch ?? undefined,
-                    disabled: branchSwitching,
-                    ...macDialogRow(),
+                    hint: phone ? (
+                      <span className="block max-w-[46vw] text-right wrap-anywhere whitespace-normal text-muted-foreground">
+                        {branch}
+                      </span>
+                    ) : (
+                      (branch ?? undefined)
+                    ),
+                    subLabel: onMac.hint,
+                    disabled: branchSwitching || onMac.disabled,
                     submenu: {
                       value: branch ?? undefined,
                       groups: branchMenuGroups(git),

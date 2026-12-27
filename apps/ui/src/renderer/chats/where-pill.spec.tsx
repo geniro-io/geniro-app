@@ -103,6 +103,30 @@ describe('WherePill on a narrow screen', () => {
 
   const classes = (el: Element): string[] => el.className.split(' ');
 
+  it('names the branch on a paired phone, where it can only be read', () => {
+    stubPhoneViewport();
+    runtime.remote = true;
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      runtime.remote = false;
+    });
+    const branch = 'feature/sign-in-redirect-loop-on-mobile';
+    const onSwitchBranch = vi.fn();
+    const el = render({ git: { ...GIT, branch }, onSwitchBranch });
+    press(pill(el));
+    const row = rowNamed(document.body, 'Branch') as HTMLButtonElement;
+    const name = row.querySelector('[data-slot="composer-panel-row-hint"]')!;
+
+    expect(name.textContent).toBe(branch);
+    expect(row.textContent).toContain('On your Mac');
+    expect(row.disabled).toBe(true);
+    press(row);
+    expect(onSwitchBranch).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-slot="composer-panel-back"]'),
+    ).toBeNull();
+  });
+
   it('can shrink with its container, so long folder and branch names truncate instead of spilling off', () => {
     const el = render({
       projects: [],

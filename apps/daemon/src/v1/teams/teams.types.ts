@@ -1907,6 +1907,23 @@ export type SetRunMemberAutoCompactResult = z.infer<
   typeof SetRunMemberAutoCompactResultSchema
 >;
 
+export const SetRunMemberApprovalRequestSchema = z.object({
+  approval: ApprovalModeSchema.describe(
+    'How the agent leading the chat asks from its next turn on',
+  ),
+});
+export type SetRunMemberApprovalRequest = z.infer<
+  typeof SetRunMemberApprovalRequestSchema
+>;
+
+export const SetRunMemberApprovalResultSchema = z.object({
+  changed: z.boolean().describe('False when it already asked that way'),
+  reaches: SetRunMemberSettingsResultSchema.shape.reaches,
+});
+export type SetRunMemberApprovalResult = z.infer<
+  typeof SetRunMemberApprovalResultSchema
+>;
+
 // ── Agent-to-agent call runtime ─────────────────────────────────────────────
 // The shared contract between the CallBroker (call semantics), the team
 // executor (callee-turn mechanics), and the MCP server (the wire surface).

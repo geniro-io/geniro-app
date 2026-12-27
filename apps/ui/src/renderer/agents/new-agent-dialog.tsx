@@ -29,6 +29,7 @@ export function NewAgentDialog({
   projects,
   defaultAgent,
   basedOn = null,
+  projectId: startsIn,
   onClose,
   onCreated,
 }: {
@@ -39,6 +40,8 @@ export function NewAgentDialog({
   defaultAgent: CliKind;
   /** The agent "New agent based on this…" was pressed on. */
   basedOn?: SavedAgentWire | null;
+  /** The project a new agent starts in; every project without one. */
+  projectId?: string;
   onClose: () => void;
   onCreated: (agent: SavedAgentWire) => void;
 }): React.JSX.Element {
@@ -46,7 +49,7 @@ export function NewAgentDialog({
     basedOn === null ? '' : `${shortName(basedOn)} 2`,
   );
   const [projectId, setProjectId] = useState(
-    basedOn?.projectId ?? EVERY_PROJECT,
+    basedOn?.projectId ?? startsIn ?? EVERY_PROJECT,
   );
   const [picked, setPicked] = useState(basedOn?.id ?? NOTHING);
   const [busy, setBusy] = useState(false);

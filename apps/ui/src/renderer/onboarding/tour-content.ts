@@ -73,7 +73,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
       'Install and sign in from the app. Keep several accounts as profiles, and give one agent a pool of setups that takes over when one hits its limit.',
     example:
       'Your work account runs out at 3 pm — the personal one picks up the same task.',
-    where: [{ view: 'settings', within: 'Agents' }],
+    where: [{ view: 'settings', within: 'CLIs' }],
     animated: true,
   },
   {

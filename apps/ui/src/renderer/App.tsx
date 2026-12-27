@@ -290,6 +290,7 @@ export function App(): React.JSX.Element {
     viewOf(initialRoute?.view ?? 'chats'),
   );
   /** An agent a link asked the Agents page to open, and the one it shows. */
+  const [newAgentRequest, setNewAgentRequest] = useState<string | null>(null);
   const [agentRequest, setAgentRequest] = useState<string | null>(() =>
     initialRoute?.view === 'agents' ? initialRoute.agentId : null,
   );
@@ -1959,6 +1960,10 @@ export function App(): React.JSX.Element {
                                       onOpenRequestHandled={() =>
                                         setAgentRequest(null)
                                       }
+                                      newAgentIn={newAgentRequest}
+                                      onNewAgentHandled={() =>
+                                        setNewAgentRequest(null)
+                                      }
                                       onAgentShown={setShownAgentId}
                                       onShowTeams={() => openView('teams')}
                                       onOpenTeam={(slug) => {
@@ -2080,6 +2085,10 @@ export function App(): React.JSX.Element {
                                       onOpenTeam={(slug) => {
                                         setTeamRequest(slug);
                                         setView('teams');
+                                      }}
+                                      onNewAgent={(projectId) => {
+                                        setNewAgentRequest(projectId);
+                                        setView('agents');
                                       }}
                                       onOpenKnowledge={(projectId) => {
                                         setKnowledgeRequest({

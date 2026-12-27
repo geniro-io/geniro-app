@@ -41,6 +41,7 @@ import {
   PressActionDto,
   PressSurfaceDto,
   RetriedDto,
+  RetryChatDto,
   ReviewSendDto,
   RunDto,
   SendMessageDto,
@@ -79,6 +80,8 @@ import {
   SaveTeamDefinitionDto,
   SaveTeamDto,
   SetPoolMemberResultDto,
+  SetRunMemberApprovalDto,
+  SetRunMemberApprovalResultDto,
   SetRunMemberAutoCompactDto,
   SetRunMemberAutoCompactResultDto,
   SetRunMemberSettingsDto,
@@ -128,6 +131,7 @@ import type {
   ResetWakesCancelled,
   RunTeamSnapshotWire,
   SetPoolMemberResult,
+  SetRunMemberApprovalResult,
   SetRunMemberAutoCompactResult,
   SetRunMemberSettingsResult,
   StageMoveResultWire,
@@ -240,6 +244,21 @@ export class TeamsController {
     @Body() dto: SetRunMemberAutoCompactDto,
   ): Promise<SetRunMemberAutoCompactResult> {
     return this.memberSettings.changeAutoCompact(runId, memberId, dto);
+  }
+
+  /**
+   * Whether the agent leading a chat asks first, for this chat only, from its
+   * next turn. Refused for a saved team, whose members keep their own.
+   */
+  @Put('runs/:runId/members/:memberId/approval')
+  @ApiOperation({ operationId: 'setTeamRunMemberApproval' })
+  @ZodResponse({ status: 200, type: SetRunMemberApprovalResultDto })
+  setMemberApproval(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: SetRunMemberApprovalDto,
+  ): Promise<SetRunMemberApprovalResult> {
+    return this.memberSettings.changeApproval(runId, memberId, dto);
   }
 
   /**
@@ -437,6 +456,21 @@ export class TeamsController {
     await this.executor.settleStalledCall(runId, memberId, callId, 'resume');
     await this.pullRequestNews.personActed(runId);
     return { callId };
+  }
+
+  /**
+   * Retry in a chat an agent leads: what its failed turn was sent goes out
+   * again. Refused like `retryChat`; a saved team's run is never retried.
+   */
+  @Post('runs/:runId/retry')
+  @ApiOperation({ operationId: 'retryAgentChat' })
+  @ZodResponse({ status: 200, type: RetriedDto })
+  async retryAgentChat(
+    @Param('runId') runId: string,
+    @Body() dto: RetryChatDto,
+  ): Promise<{ retried: boolean }> {
+    await this.executor.retryLead(runId, dto.seq ?? null);
+    return { retried: true };
   }
 
   /**

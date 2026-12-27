@@ -292,6 +292,7 @@ const drawn = (
           onProjectShown={() => undefined}
           onOpenBoard={() => undefined}
           onOpenTeam={() => undefined}
+          onNewAgent={() => undefined}
           onOpenKnowledge={() => undefined}
           {...props}
         />

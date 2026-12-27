@@ -69,4 +69,38 @@ describe('NewAgentDialog', () => {
       },
     });
   });
+
+  it('creates the agent in the project whose page asked for it', async () => {
+    const createSavedAgent = vi.fn().mockResolvedValue(ROSA);
+    mount(
+      <NewAgentDialog
+        api={{ createSavedAgent } as unknown as DaemonApis['agentLibrary']}
+        agents={[]}
+        projects={PROJECTS}
+        defaultAgent="claude"
+        projectId="p2"
+        onClose={() => {}}
+        onCreated={() => {}}
+      />,
+    );
+    act(() => {
+      const field =
+        document.querySelector<HTMLInputElement>('#new-agent-name')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'Eve');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('button[type="submit"]')!
+        .click();
+    });
+
+    expect(createSavedAgent).toHaveBeenCalledWith({
+      createSavedAgentDto: expect.objectContaining({ projectId: 'p2' }),
+    });
+  });
 });

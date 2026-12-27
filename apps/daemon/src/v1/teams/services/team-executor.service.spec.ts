@@ -292,6 +292,9 @@ class FakeRunDao {
   async getById(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
   }
+  async noteAttended(run: Run, attended: boolean): Promise<void> {
+    run.attended = attended;
+  }
   async outcomeContextOf(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
   }
@@ -735,6 +738,17 @@ class FakeItemDao {
   async rowAtSeq(runId: string, seq: number): Promise<Item | null> {
     return (
       this.items.find((row) => row.runId === runId && row.seq === seq) ?? null
+    );
+  }
+  async turnEndingsAfter(runId: string, afterSeq: number): Promise<Item[]> {
+    return this.ofKinds(runId, ['turn_complete', 'turn_cancelled', 'error'])
+      .filter((row) => row.seq > afterSeq)
+      .sort((a, b) => a.seq - b.seq);
+  }
+  async hasRetryOf(runId: string, seq: number): Promise<boolean> {
+    return this.ofKinds(runId, ['message', 'system']).some(
+      (row) =>
+        (JSON.parse(row.payload) as { retryOf?: number }).retryOf === seq,
     );
   }
   async hasOwnRowAfter(
@@ -7196,6 +7210,63 @@ function settlementOf(work: Promise<unknown>): {
   );
   return state;
 }
+
+describe('TeamExecutorService — Retry in a chat an agent leads', () => {
+  const chatOf = async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'team',
+      team: teamOf([member('a')]),
+      cwd: dir,
+      prompt: 'ship it',
+    });
+    Object.assign(ctx.runDao.runs.get(run.id)!, {
+      teamId: 'agent:a',
+      teamOrigin: 'agent',
+    });
+    await drain();
+    const fail = async (at: number, message = 'boom'): Promise<void> => {
+      ctx.claude.starts[at]!.emit({ type: 'error', message });
+      ctx.claude.starts[at]!.finish();
+      await drain();
+    };
+    const errors = (): number[] =>
+      ctx.itemDao.items
+        .filter((item) => item.runId === run.id && item.kind === 'error')
+        .map(({ seq }) => seq);
+    return { ...ctx, run, fail, errors };
+  };
+
+  it('sends what the failed turn was asked again, once', async () => {
+    const { service, run, claude, fail, errors, itemDao } = await chatOf();
+    await fail(0);
+    const [seq] = errors();
+
+    await service.retryLead(run.id, seq!);
+    await drain();
+
+    expect(claude.starts[1]!.input.prompt).toContain('ship it');
+    expect(userTexts(itemDao, run.id)).toEqual(['ship it', 'ship it']);
+    await fail(1);
+    await expect(service.retryLead(run.id, seq!)).rejects.toMatchObject({
+      errorCode: 'RETRY_STALE',
+    });
+    expect(claude.starts).toHaveLength(2);
+  });
+
+  it('refuses a saved team, whose lead is told what to do next instead', async () => {
+    const { service, run, runDao, fail, errors } = await chatOf();
+    await fail(0);
+    Object.assign(runDao.runs.get(run.id)!, {
+      teamId: 'team',
+      teamOrigin: null,
+    });
+
+    await expect(service.retryLead(run.id, errors()[0]!)).rejects.toMatchObject(
+      { errorCode: 'NOT_A_CHAT_RUN' },
+    );
+  });
+});
 
 describe('TeamExecutorService — a folder the user trusts from a failed row', () => {
   const TEAM: Team = teamOf([member('a'), member('b', { name: 'Helper' })], {

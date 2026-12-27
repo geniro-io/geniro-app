@@ -172,6 +172,7 @@ export function ProjectDetail({
   onErrorCleared,
   onOpenBoard,
   onOpenTeam,
+  onNewAgent,
   onOpenKnowledge,
   onOpenThread,
   onBack,
@@ -201,6 +202,8 @@ export function ProjectDetail({
   onErrorCleared: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
   onOpenTeam: (slug: string) => void;
+  /** Start a new agent that lives in this project. */
+  onNewAgent: (projectId: string) => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — the project's own chat. */
@@ -524,9 +527,7 @@ export function ProjectDetail({
           agentsApi={apis?.agents ?? null}
           configProfiles={configProfiles}
           onOpen={openAgent}
-          onAdd={() => {
-            window.location.hash = `#/agents?new=${encodeURIComponent(project.id)}`;
-          }}
+          onAdd={() => onNewAgent(project.id)}
         />
       </section>
       <div data-slot="project-run-configs">

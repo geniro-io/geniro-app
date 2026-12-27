@@ -80,6 +80,38 @@ function readProjectServers(
   );
 }
 
+/** The agents and teams that live in the project alone, by name; null when a read failed. */
+async function readOwnLibrary(
+  apis: DaemonApis,
+  projectId: string,
+): Promise<string[] | null> {
+  try {
+    const [{ agents }, teams] = await Promise.all([
+      apis.agentLibrary.listSavedAgents(),
+      apis.teams.listTeams(),
+    ]);
+    return [
+      ...agents
+        .filter((agent) => agent.projectId === projectId)
+        .map(({ agent }) => agent.name),
+      ...teams
+        .filter((team) => team.projectId === projectId)
+        .map(({ name }) => name),
+    ];
+  } catch {
+    return null;
+  }
+}
+
+function ownLibraryWords(names: string[] | null): string {
+  if (names === null) {
+    return 'its instructions and any agents and teams that live only in it';
+  }
+  return names.length === 0
+    ? 'and its instructions'
+    : `its instructions and the agents and teams that live only in it (${names.join(', ')})`;
+}
+
 /** The delete question of one project, with every answer it is drawn from. */
 export interface ProjectDeleteQuestion {
   project: Pick<ProjectDto, 'id' | 'name'>;
@@ -89,6 +121,8 @@ export interface ProjectDeleteQuestion {
   forgotten: string | null;
   documents: number | null;
   servers: ProjectServers | null;
+  /** The agents and teams of its own, which go with it. */
+  ownLibrary: string[] | null;
   memoryFate: ProjectMemoryFate;
   knowledgeFate: KnowledgeFate;
   serverFate: McpServerFate;
@@ -113,22 +147,25 @@ export function useProjectDelete({
       }
       const { id: projectId } = project;
       await askFor(projectId, async () => {
-        const [memories, forgotten, documents, servers] = await Promise.all([
-          countMemories(apis.memories, { scope: 'project', projectId }),
-          countMemories(apis.memories, {
-            scope: 'project',
-            projectId,
-            status: 'forgotten',
-          }),
-          countKnowledge(apis.knowledge, projectPlace(projectId)),
-          readProjectServers(apis.mcpRegistry, projectId),
-        ]);
+        const [memories, forgotten, documents, servers, ownLibrary] =
+          await Promise.all([
+            countMemories(apis.memories, { scope: 'project', projectId }),
+            countMemories(apis.memories, {
+              scope: 'project',
+              projectId,
+              status: 'forgotten',
+            }),
+            countKnowledge(apis.knowledge, projectPlace(projectId)),
+            readProjectServers(apis.mcpRegistry, projectId),
+            readOwnLibrary(apis, projectId),
+          ]);
         return {
           project,
           memories,
           forgotten,
           documents,
           servers,
+          ownLibrary,
           memoryFate: 'global',
           knowledgeFate: 'global',
           serverFate: 'delete',
@@ -295,7 +332,7 @@ export function ProjectDeleteDialog({
       {question === null ? null : (
         <div className="flex flex-col gap-2">
           <ConfirmLead error={deleteError}>
-            Its board and its tasks, its instructions and its team overrides are
+            Its board and its tasks, {ownLibraryWords(question.ownLibrary)} are
             deleted. This cannot be undone — there is no trash, and nothing in
             the app can bring them back. The folder and its chats stay.
             {linkedCount > 0

@@ -44,31 +44,122 @@ export function stagesOver(
   return read === before ? 'mine' : 'ask';
 }
 
-const quoted = (stages: readonly TeamStage[]): string =>
-  stages.map((stage) => `“${stageTitle(stage)}”`).join(', ');
+/** One thing two lists of stages say differently, and how each says it. */
+export interface StageClash {
+  what: string;
+  mine: string;
+  theirs: string;
+}
 
-/** How `now` differs from `before`, by stage title. */
-export function stagesDifference(
-  before: readonly TeamStage[],
-  now: readonly TeamStage[],
-): string {
-  const was = new Map(before.map((stage) => [stage.id, stage]));
-  const ids = new Set(now.map((stage) => stage.id));
-  const parts: [string, TeamStage[]][] = [
-    ['Added', now.filter((stage) => !was.has(stage.id))],
-    ['Removed', before.filter((stage) => !ids.has(stage.id))],
+const HERE = 'In the list';
+const ABSENT = 'Not in the list';
+const EMPTY = 'Empty';
+/** How much of two long texts stands before the place they part. */
+const LEAD_IN = 24;
+
+/** Two texts, from a little before the place they part. */
+function whereTheyPart(one: string, other: string): [string, string] {
+  let at = 0;
+  while (at < one.length && one[at] === other[at]) {
+    at += 1;
+  }
+  const from = one.lastIndexOf(' ', at - LEAD_IN) + 1;
+  return at <= LEAD_IN || from === 0
+    ? [one, other]
+    : [`…${one.slice(from)}`, `…${other.slice(from)}`];
+}
+
+/** Everything `mine` and `theirs` say differently: what a pick of one of them drops of the other. */
+export function stagesApart(
+  mine: readonly TeamStage[],
+  theirs: readonly TeamStage[],
+  nameOf: (memberId: string) => string,
+): StageClash[] {
+  const held = normalizedStages(mine);
+  const read = normalizedStages(theirs);
+  const byId = (stages: TeamStage[]): Map<string, TeamStage> =>
+    new Map(stages.map((stage) => [stage.id, stage]));
+  const heldById = byId(held);
+  const readById = byId(read);
+  const titles =
+    (stages: Map<string, TeamStage>) =>
+    (id: string): string => {
+      const stage = stages.get(id);
+      return stage === undefined ? id : stageTitle(stage);
+    };
+  const FIELDS: [
+    string,
+    (
+      stage: TeamStage,
+      titleOf: (id: string) => string,
+    ) => { raw: string; words: string },
+  ][] = [
+    ['Title', ({ title }) => ({ raw: title, words: title })],
     [
-      'Changed',
-      now.filter((stage) => {
-        const old = was.get(stage.id);
-        return old !== undefined && savedAs([old]) !== savedAs([stage]);
+      'What to do',
+      ({ howToWork = '' }) => ({ raw: howToWork, words: howToWork }),
+    ],
+    ['Goal', ({ goal }) => ({ raw: goal, words: goal })],
+    [
+      'Record goals before moving on',
+      ({ requireGoals }) => {
+        const words = requireGoals === true ? 'On' : 'Off';
+        return { raw: words, words };
+      },
+    ],
+    [
+      'Who does it',
+      ({ responsible = [] }) => ({
+        raw: responsible.join(' '),
+        words: responsible.map(nameOf).join(', '),
+      }),
+    ],
+    [
+      'Next stage',
+      ({ next = [] }, titleOf) => ({
+        raw: next.join(' '),
+        words: next.map(titleOf).join(', '),
       }),
     ],
   ];
-  const named = parts
-    .filter(([, stages]) => stages.length > 0)
-    .map(([what, stages]) => `${what}: ${quoted(stages)}.`);
-  return named.length === 0 ? 'Their order changed.' : named.join(' ');
+  const clashes: StageClash[] = [];
+  for (const stage of held) {
+    const other = readById.get(stage.id);
+    if (other === undefined) {
+      clashes.push({ what: stageTitle(stage), mine: HERE, theirs: ABSENT });
+      continue;
+    }
+    for (const [field, of] of FIELDS) {
+      const here = of(stage, titles(heldById));
+      const there = of(other, titles(readById));
+      if (here.raw !== there.raw) {
+        const [one, two] = whereTheyPart(here.words, there.words);
+        clashes.push({
+          what: `${stageTitle(stage)} · ${field}`,
+          mine: one || EMPTY,
+          theirs: two || EMPTY,
+        });
+      }
+    }
+  }
+  for (const stage of read) {
+    if (!heldById.has(stage.id)) {
+      clashes.push({ what: stageTitle(stage), mine: ABSENT, theirs: HERE });
+    }
+  }
+  const order = (stages: TeamStage[], other: Map<string, TeamStage>): string =>
+    stages
+      .filter(({ id }) => other.has(id))
+      .map(({ id }) => id)
+      .join(' ');
+  if (order(held, readById) !== order(read, heldById)) {
+    clashes.push({
+      what: 'Order',
+      mine: held.map(stageTitle).join(', '),
+      theirs: read.map(stageTitle).join(', '),
+    });
+  }
+  return clashes;
 }
 
 function patched(stage: TeamStage, patch: StagePatch): TeamStage {

@@ -1,7 +1,10 @@
 import { Check } from 'lucide-react';
+import { useEffect } from 'react';
 
+import { useLiveValue, useOwnLiveValue } from './live-value';
+import { SearchField } from './search-panel';
 import { BottomSheet } from './ui/bottom-sheet';
-import { Menu, type MenuGroup } from './ui/menu';
+import { matchingGroups, Menu, type MenuGroup } from './ui/menu';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
@@ -27,13 +30,20 @@ export function ActionMenu({
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   /** The menu's edge at its trigger; the sheet has none. */
   align?: 'start' | 'end';
-  /** A search over a long menu; the sheet scrolls instead. */
+  /** A search over a long menu. */
   searchPlaceholder?: string | undefined;
   className?: string;
   onSelect: (value: string) => void;
   onClose: () => void;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
+  const query = useOwnLiveValue('');
+  const sought = useLiveValue(query);
+  useEffect(() => {
+    if (open) {
+      query.set('');
+    }
+  }, [open, query]);
   if (!phone) {
     return (
       <Menu
@@ -50,10 +60,26 @@ export function ActionMenu({
       />
     );
   }
+  const searching = searchPlaceholder !== undefined;
+  const shown = searching ? matchingGroups(groups, sought) : groups;
   return (
-    <BottomSheet open={open} onClose={onClose} title={title}>
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title={title}
+      className={searching ? 'h-[85dvh]' : undefined}>
+      {searching ? (
+        <div className="sticky top-0 z-[1] bg-card px-[12px] pb-[8px]">
+          <SearchField
+            query={query}
+            label={searchPlaceholder}
+            placeholder={searchPlaceholder}
+            clearable
+          />
+        </div>
+      ) : null}
       <div role="menu" aria-label={title} className="flex flex-col">
-        {groups.map((group, index) => (
+        {shown.map((group, index) => (
           <div
             key={index}
             role="group"

@@ -126,6 +126,7 @@ export function TeamPage({
           }
           actions={headerActions}
           column={LIBRARY_PAGE_COLUMN}
+          wrapTitle
           onBack={
             inSubsection
               ? onCloseSubsection
@@ -204,6 +205,7 @@ export function TeamOpening({
         column={LIBRARY_PAGE_COLUMN}
         onBack={onBack}
         phoneSub=""
+        wrapTitle
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {error === null ? (

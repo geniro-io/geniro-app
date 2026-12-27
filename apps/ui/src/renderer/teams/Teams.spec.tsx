@@ -29,6 +29,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -4804,7 +4805,13 @@ describe('Teams — an open team changed on another device', () => {
         expect(file.read().team).toEqual(elsewhere);
         expect(saveStateOf()).toBe('error');
         expect(stagesNotice()).toContain('The stages changed elsewhere');
-        expect(stagesNotice()).toContain('Added: “Review”. Changed: “Plan”.');
+        expect(stagesNotice()).toContain(
+          'Plan · What to doMineAsk first.NewEmpty',
+        );
+        expect(stagesNotice()).toContain('Plan · Next stageMineEmptyNewReview');
+        expect(stagesNotice()).toContain(
+          'ReviewMineNot in the listNewIn the list',
+        );
         expect(stageField('What to do').value).toBe('Ask first.');
 
         await press('Save mine');
@@ -4839,6 +4846,37 @@ describe('Teams — an open team changed on another device', () => {
         description: 'Ships it.',
         stages: [{ ...plan, howToWork: 'Ask first.' }],
       });
+    });
+
+    it('writes the goal two sides saved alike, never the one before it, while another stage is refused', async () => {
+      const line = [{ ...plan, next: ['review'] }, review];
+      const agreed = [{ ...line[0]!, goal: 'Agreed by both' }, review];
+      const file = diskFile({ ...WITH_QA, stages: line });
+      await openBuilder();
+      await openFirstStage();
+      await type(stageField('Goal'), 'Agreed by both');
+      file.write({ ...WITH_QA, stages: agreed });
+      await wait(1700);
+      expect(saveStateOf()).toBe('saved');
+
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[data-stage-id="review"]')!
+          .click(),
+      );
+      await type(stageField('Title'), '');
+      await wait(1700);
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="entry-card"]')!
+          .click(),
+      );
+      await pickOption('QA');
+      await wait(1700);
+
+      expect(file.read().team.triggers[0]?.member).toBe('qa');
+      expect(file.read().team.stages).toEqual(agreed);
+      expect(saveStateOf()).toBe('error');
     });
 
     it('still asks about the stages when Reload drops the other edits', async () => {
@@ -5456,7 +5494,9 @@ describe('the Mac’s file dialogs on a paired phone', () => {
   async function openImportRow(): Promise<HTMLButtonElement> {
     await press('More team actions');
     return [
-      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="option"], [role="menuitem"]',
+      ),
     ].find((row) => row.textContent?.startsWith('Import'))!;
   }
 
@@ -5470,21 +5510,30 @@ describe('the Mac’s file dialogs on a paired phone', () => {
     await paint(true);
   }
 
-  it('greys Import, says it works on the Mac, and never asks for the Mac’s dialog', async () => {
-    runtime.remote = true;
-    const pickTeamImport = vi.fn(async () => null);
-    window.geniro = createPreloadStub({ pickTeamImport });
-    await openLibrary();
+  it.each([
+    ['a wide paired screen', false],
+    ['a paired phone', true],
+  ])(
+    'on %s greys Import, says it works on the Mac, and never asks for the Mac’s dialog',
+    async (_where, phone) => {
+      if (phone) {
+        stubPhoneViewport();
+      }
+      runtime.remote = true;
+      const pickTeamImport = vi.fn(async () => null);
+      window.geniro = createPreloadStub({ pickTeamImport });
+      await openLibrary();
 
-    const button = await openImportRow();
-    await act(async () => {
-      button.click();
-    });
+      const button = await openImportRow();
+      await act(async () => {
+        button.click();
+      });
 
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toContain('On your Mac');
-    expect(pickTeamImport).not.toHaveBeenCalled();
-  });
+      expect(button.disabled).toBe(true);
+      expect(button.textContent).toContain('On your Mac');
+      expect(pickTeamImport).not.toHaveBeenCalled();
+    },
+  );
 
   it('leaves Import live on the Mac, with no caption', async () => {
     const pickTeamImport = vi.fn(async () => null);

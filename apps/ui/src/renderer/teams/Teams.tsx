@@ -156,7 +156,7 @@ import {
   movedTo,
   normalizedStages,
   type StagePatch,
-  stagesDifference,
+  stagesApart,
   stagesOver,
   withoutStage,
   withStageAdded,
@@ -1282,6 +1282,7 @@ export function Teams({
         ) {
           loadedHashRef.current = hash;
           savedName.current = loaded.team.name;
+          onDisk.current = loaded;
           holdStale(false);
           const mine = openFile.current;
           if (mine !== null && !sameBelow(mine, loaded)) {
@@ -2786,9 +2787,10 @@ export function Teams({
   const stagesNotice =
     stagesConflict === null ? null : (
       <StagesChangedNotice
-        difference={stagesDifference(
-          stagesOf(onDisk.current),
+        clashes={stagesApart(
+          stagesOf(opened),
           stagesOf(stagesConflict.loaded),
+          (id) => memberLabels(members).get(id) ?? id,
         )}
         onSaveMine={() => settleStages('mine')}
         onUseTheirs={() => settleStages('theirs')}

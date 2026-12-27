@@ -234,7 +234,7 @@ export function StageList({
               data-stage-id={stage.id}
               data-error={wrong || undefined}
               aria-current={selected ? 'true' : undefined}
-              aria-label={`${place === undefined ? 'Stage' : stagePlaceLabel(place, columns.length)}: ${stageTitle(stage)}${problem === undefined ? '' : ', not saved'}`}
+              aria-label={`${place === undefined ? 'Stage' : stagePlaceLabel(place, columns)}: ${stageTitle(stage)}${problem === undefined ? '' : ', not saved'}`}
               className={cn(ROW, selected && 'bg-accent is-hover:bg-accent')}
               onClick={() => onOpenStage(stage.id)}>
               <StageNumber
@@ -248,7 +248,7 @@ export function StageList({
                 {place === undefined ? '' : shortNumber(place)}
               </StageNumber>
               <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-                <span className="truncate font-medium">
+                <span className="truncate font-medium wrap-anywhere max-sm:line-clamp-3 max-sm:whitespace-normal">
                   {stageTitle(stage)}
                 </span>
                 <span

@@ -232,12 +232,12 @@ function tile(caption: string): HTMLElement {
 }
 
 describe('TeamResults', () => {
-  it('states the chats that ended well, the goals reached, and one figure per further page', () => {
+  it('states the chats, the pull requests accepted, the goals reached, and one figure per further page', () => {
     render(MEASURED);
 
-    expect(tile('Chats').textContent).toBe('Chats236 of 9 done');
-    expect(tile('Chats').title).toBe(
-      '6 of 9 accepted, 2 with changes asked for',
+    expect(tile('Chats').textContent?.trim()).toBe('Chats23');
+    expect(row('pull-requests')).toBe(
+      'Pull requests6 of 9 accepted · 2 sent back',
     );
     expect(tile('Goals reached').textContent).toBe(
       'Goals reached67%2 of 3 goals',

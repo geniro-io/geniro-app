@@ -10,7 +10,12 @@ import { LoadFailed, LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
 import { SettingsGroup } from '../components/settings-group';
 import { ToolUsageTables } from '../components/tool-usage-tables';
-import { ValueRow, ValueRows } from '../components/ui/value-row';
+import {
+  VALUE_ROW_CLASS,
+  ValueRow,
+  ValueRowBody,
+  ValueRows,
+} from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
 import {
@@ -109,16 +114,6 @@ export function TeamResults({
           layout="hero"
           caption="Chats"
           value={stats ? formatCount(stats.runs) : null}
-          sub={
-            outcomes === undefined || outcomes.total === 0
-              ? null
-              : `${formatCount(outcomes.accepted)} of ${formatCount(outcomes.total)} done`
-          }
-          title={
-            outcomes === undefined || outcomes.total === 0
-              ? undefined
-              : `${formatCount(outcomes.accepted)} of ${formatCount(outcomes.total)} accepted, ${formatCount(outcomes.changesRequested)} with changes asked for`
-          }
         />
         <KpiTile
           layout="hero"
@@ -189,6 +184,19 @@ export function TeamResults({
         />
       )}
       <ValueRows>
+        {outcomes === undefined || outcomes.total === 0 ? null : (
+          <div data-section-row="pull-requests" className={VALUE_ROW_CLASS}>
+            <ValueRowBody
+              label="Pull requests"
+              value={[
+                `${formatCount(outcomes.accepted)} of ${formatCount(outcomes.total)} accepted`,
+                ...(outcomes.changesRequested === 0
+                  ? []
+                  : [`${formatCount(outcomes.changesRequested)} sent back`]),
+              ].join(' · ')}
+            />
+          </div>
+        )}
         <ValueRow
           data-section-row="calls"
           label="Calls between agents"

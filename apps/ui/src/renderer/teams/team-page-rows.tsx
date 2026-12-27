@@ -57,7 +57,6 @@ export function AddAgent({
               items: agents.map((wire) => ({
                 value: wire.id,
                 label: wire.agent.name,
-                action: true,
                 icon: (
                   <MemberAvatar
                     name={wire.agent.name}
@@ -261,7 +260,7 @@ export function AgentsAtOnceRow({
   ceiling: number | null;
   onChange: (limit: number | undefined) => void;
 }): React.JSX.Element {
-  const most = Math.max(ceiling ?? 0, value ?? 0);
+  const offered = ceiling ?? 0;
   return (
     <Select
       variant="row"
@@ -280,13 +279,21 @@ export function AgentsAtOnceRow({
                   ? 'As many as this Mac runs'
                   : `Up to ${ceiling}, the most this Mac runs`,
             },
-            ...Array.from({ length: most }, (_, index) => ({
+            ...Array.from({ length: offered }, (_, index) => ({
               value: String(index + 1),
               label: String(index + 1),
-              ...(ceiling !== null && index + 1 > ceiling
-                ? { subLabel: `This Mac runs ${ceiling}` }
-                : {}),
             })),
+            ...(value !== undefined && value > offered
+              ? [
+                  {
+                    value: String(value),
+                    label: String(value),
+                    ...(ceiling === null
+                      ? {}
+                      : { hint: `This Mac runs ${ceiling}` }),
+                  },
+                ]
+              : []),
           ],
         },
       ]}

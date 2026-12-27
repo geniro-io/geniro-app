@@ -85,21 +85,29 @@ export function layoutStages(stages: readonly TeamStage[]): PlacedStage[][] {
     );
 }
 
-/** "Stage 2a of 4, alternative to 2b" — what a screen reader hears. */
+/** "Stage 2 of 4", or "Stage 2a" where the stages fork: there the last number is not how many there are. */
+export function stagePlace(
+  placed: PlacedStage,
+  columns: readonly (readonly PlacedStage[])[],
+): string {
+  const number = `Stage ${shortNumber(placed)}`;
+  return columns.some((column) => column.length > 1)
+    ? number
+    : `${number} of ${columns.length}`;
+}
+
+/** "Stage 2a, alternative to 2b" — what a screen reader hears. */
 export function stagePlaceLabel(
   placed: PlacedStage,
-  columnCount: number,
+  columns: readonly (readonly PlacedStage[])[],
 ): string {
-  const number = placed.column + 1;
-  if (placed.branches < 2) {
-    return `Stage ${number} of ${columnCount}`;
-  }
-  const letter = (index: number): string =>
-    `${number}${BRANCH_LETTERS[index] ?? index}`;
-  const others = Array.from({ length: placed.branches }, (_, index) => index)
-    .filter((index) => index !== placed.branch)
-    .map(letter);
-  return `Stage ${letter(placed.branch)} of ${columnCount}, alternative to ${others.join(', ')}`;
+  const others = (columns[placed.column] ?? [])
+    .filter((other) => other.branch !== placed.branch)
+    .map(shortNumber);
+  return [
+    stagePlace(placed, columns),
+    ...(others.length === 0 ? [] : [`alternative to ${others.join(', ')}`]),
+  ].join(', ');
 }
 
 /** A stage's number as the rows draw it: "2", or "2a" among alternatives. */
@@ -254,7 +262,7 @@ function ChainNode({
 /** The stage's own row: its number, title and the faces of who answers for it; a fork says what may follow. */
 function StageCard({
   placed,
-  columnCount,
+  columns,
   members,
   nextLabels,
   hasWarning = false,
@@ -262,7 +270,7 @@ function StageCard({
   onOpen,
 }: {
   placed: PlacedStage;
-  columnCount: number;
+  columns: readonly (readonly PlacedStage[])[];
   members: readonly JourneyMember[];
   /** "N Title" of each stage this one leads to. */
   nextLabels: readonly string[];
@@ -279,7 +287,7 @@ function StageCard({
       data-slot="stage-card"
       data-stage-id={stage.id}
       data-error={hasError || undefined}
-      aria-label={`${stagePlaceLabel(placed, columnCount)}: ${stageTitle(stage)}${hasError ? ', has an error' : ''}`}
+      aria-label={`${stagePlaceLabel(placed, columns)}: ${stageTitle(stage)}${hasError ? ', has an error' : ''}`}
       className={ROW}
       onClick={onOpen}>
       <PathRail first={false} last={false} split="row" />
@@ -426,7 +434,7 @@ export function StageJourney({
           <li key={entry.stage.id} className="flex">
             <StageCard
               placed={entry}
-              columnCount={columns.length}
+              columns={columns}
               members={members}
               nextLabels={nextLabelsOf(entry.stage)}
               hasWarning={warningStageIds?.has(entry.stage.id) ?? false}
@@ -669,7 +677,7 @@ export function StagePath({
           <li
             key={stage.id}
             data-stage-id={stage.id}
-            aria-label={stagePlaceLabel(entry, columns.length)}
+            aria-label={stagePlaceLabel(entry, columns)}
             className={cn(
               'relative flex flex-col',
               flashId === stage.id && 'cc-flash',

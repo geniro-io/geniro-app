@@ -75,8 +75,9 @@ export function TeamsLibrary({
   const search = useLiveValue(query).trim();
   const hasTeams = entries === null || entries.length > 0;
   const newButton = <LibraryNewButton label="New team" onPress={onNew} />;
-  // A paired phone cannot open the Mac's file dialog, which is all this menu holds.
-  const importHere = !(narrow && isRemoteRuntime());
+  const importAction = (
+    <LibraryImportAction menuLabel="More team actions" onImport={onImport} />
+  );
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <LibraryHeader
@@ -85,13 +86,10 @@ export function TeamsLibrary({
           hasTeams ? (
             <>
               {narrow ? null : newButton}
-              {importHere ? (
-                <LibraryImportAction
-                  menuLabel="More team actions"
-                  onImport={onImport}
-                />
-              ) : null}
+              {importAction}
             </>
+          ) : isRemoteRuntime() ? (
+            importAction
           ) : null
         }
         {...(entries === null || entries.length === 0

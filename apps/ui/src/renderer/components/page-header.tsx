@@ -59,6 +59,7 @@ export function PageHeader({
   column,
   onBack,
   phoneSub,
+  wrapTitle = false,
 }: {
   title: string;
   /** The section's tabs, drawn where the title stands; the title is then for a screen reader alone. */
@@ -80,15 +81,19 @@ export function PageHeader({
   onBack?: () => void;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
+  /** With `phoneSub`, a phone shows a long title whole on lines of its own, the band growing with it. */
+  wrapTitle?: boolean;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const stacked = phoneSub !== undefined && narrow;
   const hasLead = titleLead !== undefined && titleLead !== null;
+  const wraps = stacked && wrapTitle;
   const lineHeight = stacked ? 'h-[22px]' : 'h-[28px]';
   const heading = (
     <h2
       className={cn(
-        'min-w-[24px] shrink-[9999] truncate text-foreground',
+        'min-w-[24px] shrink-[9999] text-foreground',
+        wraps ? 'line-clamp-6 wrap-anywhere' : 'truncate',
         stacked
           ? 'text-[17px] leading-[22px] font-semibold'
           : 'type-page-header max-sm:type-phone-title',
@@ -175,7 +180,8 @@ export function PageHeader({
       ) : null}
       <div
         className={cn(
-          'row-start-1 flex h-[22px] min-w-0 items-center gap-[10px]',
+          'row-start-1 flex min-w-0 items-center gap-[10px]',
+          wraps ? 'min-h-[22px]' : 'h-[22px]',
           hasLead && 'col-start-2',
         )}>
         {titleView}
@@ -206,14 +212,16 @@ export function PageHeader({
       className={cn(
         '@container/page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]',
         stacked
-          ? 'h-[60px]'
+          ? wraps
+            ? 'min-h-[60px] shrink-0'
+            : 'h-[60px]'
           : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
       )}>
       <div
         className={cn(
           'flex h-full',
           stacked
-            ? 'items-start gap-[8px] pt-[13px]'
+            ? cn('items-start gap-[8px] pt-[13px]', wraps && 'pb-[7px]')
             : 'items-center gap-[10px]',
           column,
         )}>

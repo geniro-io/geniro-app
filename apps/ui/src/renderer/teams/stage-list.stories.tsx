@@ -119,7 +119,18 @@ function Stages({
           saveTrouble={
             conflict ? (
               <StagesChangedNotice
-                difference="Added: “Ship”. Changed: “Build”."
+                clashes={[
+                  {
+                    what: 'Build · Next stage',
+                    mine: 'Review',
+                    theirs: 'Review, Ship',
+                  },
+                  {
+                    what: 'Ship',
+                    mine: 'Not in the list',
+                    theirs: 'In the list',
+                  },
+                ]}
                 onSaveMine={() => undefined}
                 onUseTheirs={() => undefined}
               />

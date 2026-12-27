@@ -31,7 +31,12 @@ import { AddChipMenu, CHIP_CLASS, ChipIconButton } from './chip-list';
 import { type MemberRef, ResponsiblePick } from './member-pick';
 import { AGENT_PANEL_WIDTH } from './member-sheet';
 import type { StagePatch } from './stage-doc';
-import { StageNumber, stageNumbersOf } from './stage-journey';
+import {
+  layoutStages,
+  StageNumber,
+  stageNumbersOf,
+  stagePlace,
+} from './stage-journey';
 import { type StageIssue, stageTitle } from './stage-validate';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
@@ -178,6 +183,8 @@ export function StageSheet({
   const others = stages.filter((other) => other.id !== stage.id);
   const next = stage.next ?? [];
   const numbers = stageNumbersOf(stages);
+  const columns = layoutStages(stages);
+  const place = columns.flat().find((other) => other.stage.id === stage.id);
   const describe = (id: string): string => {
     const other = stages.find((entry) => entry.id === id);
     return other === undefined
@@ -232,7 +239,7 @@ export function StageSheet({
           fullScreen ? (
             <span className="flex min-w-0 items-center gap-[6px]">
               <span className="shrink-0">
-                Stage {index + 1} of {stages.length}
+                {place === undefined ? 'Stage' : stagePlace(place, columns)}
               </span>
               {saveState}
             </span>
@@ -288,6 +295,7 @@ export function StageSheet({
           )
         }
         phonePage
+        wrapHead
         bodyClassName="gap-[18px] pt-[4px] pb-[24px] *:shrink-0">
         <StageField label="Title" htmlFor={`${id}-title`} {...at('title')}>
           <LiveInput
@@ -327,10 +335,10 @@ export function StageSheet({
           />
         </StageField>
         <label className="flex min-h-[32px] cursor-pointer items-center justify-between gap-[12px] text-[13px] max-sm:min-h-touch max-sm:text-[15px]">
-          Goal must be met to move on
+          Record goals before moving on
           <Switch
             checked={stage.requireGoals === true}
-            aria-label="Goal must be met to move on"
+            aria-label="Record goals before moving on"
             onCheckedChange={(on) =>
               onChange({ requireGoals: on ? true : undefined })
             }

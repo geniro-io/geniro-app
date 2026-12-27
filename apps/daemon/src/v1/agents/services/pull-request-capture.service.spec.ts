@@ -108,6 +108,7 @@ function result(
  */
 function daos(rows: Row[]) {
   const counts = {
+    newest: 0,
     max: 0,
     candidates: 0,
     placed: 0,
@@ -118,6 +119,14 @@ function daos(rows: Row[]) {
     maxSeq: async () => {
       counts.max += 1;
       return rows.reduce((top, row) => Math.max(top, row.seq), -1);
+    },
+    newestSeqPerRun: async (runIds: readonly string[]) => {
+      counts.newest += 1;
+      return new Map(
+        rows.length === 0
+          ? []
+          : runIds.map((id) => [id, Math.max(...rows.map((row) => row.seq))]),
+      );
     },
     pullRequestCandidates: async (
       _runId: string,
@@ -1326,7 +1335,7 @@ describe('PullRequestCaptureService', () => {
       ...noSessionRecords(),
     ).sync([chatRun({ pullRequestsScannedSeq: 2 })], em);
 
-    expect(counts.max).toBe(1);
+    expect([counts.newest, counts.max]).toEqual([1, 0]);
     expect(counts.candidates).toBe(0);
     expect(writes).toEqual([]);
   });
@@ -1756,6 +1765,82 @@ describe('PullRequestCaptureService', () => {
       pauses.held = false;
       pauses.release.length = 0;
     }
+  });
+
+  it('lists settled runs on one read of their newest seqs, with no read per run', async () => {
+    const { itemDao, counts } = daos([
+      call(1, 'toolu_1', 'ls'),
+      result(2, 'toolu_1', 'ok'),
+    ]);
+    const { service, writes } = announcing([], itemDao);
+
+    await service.sync(
+      [
+        chatRun({ pullRequestsScannedSeq: 2 }),
+        chatRun({ id: 'run-2', pullRequestsScannedSeq: 2 }),
+        chatRun({
+          id: 'run-3',
+          pullRequestsScannedSeq: 2,
+          pullRequestsScanVersion: PULL_REQUEST_SCAN_VERSION - 1,
+        }),
+      ],
+      em,
+    );
+
+    expect([counts.newest, counts.max, counts.candidates]).toEqual([1, 0, 0]);
+    expect(writes).toEqual([]);
+  });
+
+  it('still reads a listed run with rows past its marker, beside a settled one', async () => {
+    const { itemDao } = daos([
+      call(1, 'toolu_1', 'gh pr create --fill'),
+      result(2, 'toolu_1', CREATED),
+    ]);
+    const { service, writes } = announcing([], itemDao);
+    const settled = chatRun({ pullRequestsScannedSeq: 2 });
+    const behind = chatRun({ id: 'run-2', pullRequestsScannedSeq: 0 });
+
+    await service.sync([settled, behind], em);
+
+    expect(settled.pullRequests).toBeNull();
+    expect(
+      readRunPullRequests(behind.pullRequests).map((row) => row.number),
+    ).toEqual([87]);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('gives a settled run it skips what a past pass wrote, over a row read before that write', async () => {
+    const { service } = announcing([
+      call(1, 'toolu_1', 'gh pr create --fill'),
+      result(2, 'toolu_1', CREATED),
+    ]);
+    await service.sync([chatRun()], em);
+    const stale = chatRun({ pullRequestsScannedSeq: 2 });
+
+    await service.sync([stale], em);
+
+    expect(
+      readRunPullRequests(stale.pullRequests).map((row) => row.number),
+    ).toEqual([87]);
+  });
+
+  it('reads each run on its own, and says so, when their newest seqs cannot be read', async () => {
+    const warn = spyOnLogger(PullRequestCaptureService.name);
+    const { itemDao } = daos([
+      call(1, 'toolu_1', 'gh pr create --fill'),
+      result(2, 'toolu_1', CREATED),
+    ]);
+    const { service, writes } = announcing([], {
+      ...itemDao,
+      newestSeqPerRun: async () => {
+        throw new Error('disk went away');
+      },
+    } as unknown as ItemDao);
+
+    await service.sync([chatRun()], em);
+
+    expect(writes).toHaveLength(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('disk went away');
   });
 
   it('never moves its marker past a result whose row is reserved but not yet written', async () => {

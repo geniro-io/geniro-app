@@ -6029,11 +6029,10 @@ export class TeamExecutorService
     const em = this.em.fork();
     const runs = await this.runDao.listTeamRuns(scope, em, page);
     // The chat listing's own backfill, on the same terms: incremental and
-    // error-swallowing by construction, so this is a `max(seq)` read per run in
-    // the steady state and can never fail the listing. It is what recovers a
-    // pull request opened while no window was watching — and every one opened
-    // before a team run was captured at all, since those runs carry a null
-    // marker and are read once from the beginning.
+    // error-swallowing by construction, so it can never fail the listing. It is
+    // what recovers a pull request opened while no window was watching — and
+    // every one opened before a team run was captured at all, since those runs
+    // carry a null marker and are read once from the beginning.
     await this.pullRequests.sync(runs, em);
     return this.wiresOf(runs, em);
   }

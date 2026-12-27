@@ -120,8 +120,8 @@ function parseRow(payload: string): Record<string, unknown> | null {
  * Two properties shape everything here:
  *
  * - It is **incremental**. `Run.pullRequestsScannedSeq` is how far the last
- *   pass looked, so a settled conversation costs one indexed `max(seq)` read
- *   and nothing else, however long it is. A run that has never been scanned
+ *   pass looked, so a listing reads no rows of a settled conversation,
+ *   however long it is. A run that has never been scanned
  *   starts at -1, which is what makes the BACKFILL free rather than a migration
  *   — every pull request opened before this feature existed is recovered the
  *   first time its chat is listed. A marker reached under an older capture
@@ -265,8 +265,12 @@ export class PullRequestCaptureService implements OnModuleInit {
    * previous pass's answer.
    */
   async sync(runs: readonly Run[], em: EntityManager): Promise<void> {
+    const newest = await this.newestSeqs(runs, em);
     const slice = eventLoopSlicer();
     for (const run of runs) {
+      if (newest !== null && this.isRead(run, newest.get(run.id) ?? -1)) {
+        continue;
+      }
       await slice();
       try {
         await this.syncSerialized(run, em, false);
@@ -277,6 +281,43 @@ export class PullRequestCaptureService implements OnModuleInit {
           }`,
         );
       }
+    }
+  }
+
+  private async newestSeqs(
+    runs: readonly Run[],
+    em: EntityManager,
+  ): Promise<ReadonlyMap<string, number> | null> {
+    try {
+      return await this.itemDao.newestSeqPerRun(
+        runs.map((run) => run.id),
+        em,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `could not read which runs have new rows: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return null;
+    }
+  }
+
+  private isRead(run: Run, newestSeq: number): boolean {
+    if (this.capturing.has(run.id)) {
+      return false;
+    }
+    this.restoreWritten(run);
+    return (
+      run.pullRequestsScannedSeq !== null &&
+      this.seqs.writtenThrough(run.id, newestSeq) <= run.pullRequestsScannedSeq
+    );
+  }
+
+  private restoreWritten(run: Run): void {
+    const stored = this.written.get(run.id);
+    if (stored !== undefined) {
+      Object.assign(run, stored);
     }
   }
 
@@ -341,18 +382,12 @@ export class PullRequestCaptureService implements OnModuleInit {
     mayRescan: boolean,
   ): Promise<void> {
     if (!mayRescan && (this.capturing.get(run.id) ?? 0) > 0) {
-      const stored = this.written.get(run.id);
-      if (stored !== undefined) {
-        Object.assign(run, stored);
-      }
+      this.restoreWritten(run);
       return Promise.resolve();
     }
     this.capturing.set(run.id, (this.capturing.get(run.id) ?? 0) + 1);
     const pass = this.chain(run.id, async () => {
-      const stored = this.written.get(run.id);
-      if (stored !== undefined) {
-        Object.assign(run, stored);
-      }
+      this.restoreWritten(run);
       await this.syncOne(run, em, mayRescan);
     });
     void pass

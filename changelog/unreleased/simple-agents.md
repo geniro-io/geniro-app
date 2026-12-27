@@ -7,7 +7,7 @@
 ### Improved
 
 - **Agents:** a card shows two lines of what the agent does, with its app and model, and no card moves when you open one
-- **Agents:** the panel shows the whole role and fits every setting on a 13-inch screen
+- **Agents:** the panel shows who the agent is and fits every setting on a 13-inch screen
 - **Agents:** the search is always there and looks through names, job titles and roles
 - **Agents on a phone:** the list reads as names and roles, and pictures, colours and emoji are easy to hit
 - Plainer names on an agent: Permissions (was Approvals), Connections (Tools), Available in (Lives in), Follows (Based on) and Email on commits (Commit address)

@@ -20,10 +20,7 @@ import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { type BreakdownRow, toBreakdownRows } from './chart-data';
 import { SINGLE_SERIES } from './charts/chart-theme';
-import {
-  LessonsSpendLine,
-  SuggestedRepliesSpendLine,
-} from './lessons-spend-line';
+import { LessonsSpendLine, OwnRequestsSpendLines } from './lessons-spend-line';
 import {
   formatCount,
   formatDuration,
@@ -152,8 +149,8 @@ function columnsOf(
  * "Where it went": ONE ranked table with a dimension switch (a picker chip on a
  * phone). Every figure is the daemon's group totals; the share is a row's cost
  * over the cost of the rows listed. A row whose CLI reported no cost says so
- * where its bar would be. The Lessons and suggested replies spend lines close
- * the block.
+ * where its bar would be. The spend lines of Lessons and of Geniro's own
+ * requests close the block.
  */
 export function BreakdownCard({
   dimensions,
@@ -240,7 +237,7 @@ export function BreakdownCard({
         </>
       )}
       <LessonsSpendLine groups={purposes} />
-      <SuggestedRepliesSpendLine groups={purposes} />
+      <OwnRequestsSpendLines groups={purposes} />
     </FigureBlock>
   );
 }

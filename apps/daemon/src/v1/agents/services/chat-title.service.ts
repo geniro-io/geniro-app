@@ -16,6 +16,7 @@ import {
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
+import { publishAskSpend } from '../utils/ask-spend';
 import { titleFromText } from '../utils/derive-title';
 import { memberProfileOf, type MemberStamp } from '../utils/member-profile';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
@@ -627,13 +628,26 @@ export class ChatTitleService implements OnModuleInit {
           : ((await memberProfileOf(run, teamMember, () =>
               this.itemDao.poolHandOffRows(run.id, em),
             )) ?? { model: teamMember.model, configDir: null });
-      const title = await this.adapters.for(agentKind).generateTitle({
+      const answer = await this.adapters.for(agentKind).generateTitle({
         opening,
         reply: await this.itemDao.firstAssistantMessageText(run.id, em),
         latest,
         model,
         configDir,
       });
+      publishAskSpend(
+        this.bus,
+        {
+          purpose: 'thread_title',
+          runId: run.id,
+          memberId: teamMember?.memberId ?? null,
+          agentKind,
+          model: answer.model,
+          cwd: run.cwd,
+        },
+        answer.usage,
+      );
+      const { title } = answer;
       if (title === null) {
         // SAID OUT LOUD, because until now it was not. An adapter answering
         // null — the CLI could not be run, its reply would not parse, or the

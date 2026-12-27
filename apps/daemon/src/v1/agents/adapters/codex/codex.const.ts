@@ -44,7 +44,7 @@ export const CODEX_CHATGPT_ACCOUNT_TYPE = 'chatgpt';
  * path with a TOML value).
  */
 export const CODEX_CONFIG_FLAG = '-c';
-export const CODEX_TITLE_MODEL_FLAG = '-m';
+export const CODEX_MODEL_FLAG = '-m';
 
 /** The model codex 0.169's own list calls "fast and affordable … for easier tasks" (`codex debug models`, 2026-11-15). */
 export const CODEX_LIGHT_MODEL = 'gpt-6-luna';
@@ -673,19 +673,6 @@ export const CODEX_REASONING_EFFORT_KEY = 'model_reasoning_effort';
 /** How hard a throwaway turn thinks when nobody chose: as little as it can. */
 export const CODEX_EXEC_ONCE_EFFORT = 'low';
 
-/** The turn that names a chat. */
-export const CODEX_TITLE_ARGS = [
-  ...CODEX_EXEC_ONCE_ARGS,
-  CODEX_CONFIG_FLAG,
-  `${CODEX_REASONING_EFFORT_KEY}="${CODEX_EXEC_ONCE_EFFORT}"`,
-] as const;
-
-/** How long the naming turn may take. */
-export const CODEX_TITLE_TIMEOUT_MS = 60_000;
-
-/** How long a one-off question (`askOnce`) may take: a long prompt, a long answer. */
-export const CODEX_ASK_TIMEOUT_MS = 180_000;
-
 /** Only long-standing names: `codex exec` refuses to start on one its build does not know. */
 const CODEX_PLAIN_ASK_FEATURES_OFF = [
   'shell_tool',
@@ -716,7 +703,6 @@ export const CODEX_PLAIN_ASK_ARGS: readonly string[] = [
     'web_search="disabled"',
     'skills.include_instructions=false',
     'include_environment_context=false',
-    `${CODEX_REASONING_EFFORT_KEY}="${CODEX_EXEC_ONCE_EFFORT}"`,
   ].flatMap((setting) => [CODEX_CONFIG_FLAG, setting]),
 ];
 

@@ -136,7 +136,7 @@ describe('BreakdownCard', () => {
     expect(spent[1]!.getAttribute('title')).toBeNull();
   });
 
-  it('says what the period’s suggested replies cost, and nothing when they cost nothing', () => {
+  it('says what each of Geniro’s own requests cost in the period, and nothing when they cost nothing', () => {
     const el = render(
       <BreakdownCard
         phone={false}
@@ -145,6 +145,18 @@ describe('BreakdownCard', () => {
             key: 'suggested_reply',
             totals: totals({ turns: 0, costUsd: 0.21 }),
           },
+          {
+            key: 'thread_title',
+            totals: totals({ turns: 0, costUsd: 0.0002 }),
+          },
+          {
+            key: 'memory_question',
+            totals: totals({
+              turns: 0,
+              costUsd: 0.04,
+              estimatedCostUsd: 0.04,
+            }),
+          },
         ]}
         dimensions={dimensions([{ key: 'claude', totals: totals() }])}
       />,
@@ -152,6 +164,12 @@ describe('BreakdownCard', () => {
     expect(
       el.querySelector('[data-slot="suggested-replies-spend"]')!.textContent,
     ).toBe('Suggested replies — drafts spent $0.21 in this period.');
+    expect(
+      el.querySelector('[data-slot="thread-titles-spend"]')!.textContent,
+    ).toBe('Thread titles — naming threads spent $0.0002 in this period.');
+    expect(
+      el.querySelector('[data-slot="memory-questions-spend"]')!.textContent,
+    ).toBe('Memory — questions to an agent spent ≈$0.04 in this period.');
 
     act(() => {
       root!.render(
@@ -162,9 +180,7 @@ describe('BreakdownCard', () => {
         />,
       );
     });
-    expect(
-      el.querySelector('[data-slot="suggested-replies-spend"]'),
-    ).toBeNull();
+    expect(el.querySelector('[data-slot$="-spend"]')).toBeNull();
   });
 
   it('keeps the dimension you picked while the figures are re-read', () => {

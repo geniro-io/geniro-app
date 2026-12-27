@@ -1,36 +1,8 @@
 import { asRecord, asString } from '../../../utils/json-util';
 import type { AgentPlainAnswer, AgentPlainFailure } from '../../adapter.types';
-import { readTitleAnswer } from '../../utils/title-prompt.utils';
 import { CLAUDE_CONNECTION_FAILED } from '../claude.const';
 import type { ClaudeListPrices } from './claude-delegate-cost.utils';
 import { ClaudeSessionCostLedger, readClaudeUsage } from './claude-usage.utils';
-
-/**
- * The title this CLI wrote, read back out of its `--output-format json` reply.
- *
- * One object, not a stream: `{ …, "subtype": "success", "result": "<text>" }`,
- * with the model's answer in `result` and an `is_error` sibling on the failure
- * arm. Probed on 2.1.237.
- *
- * Every unreadable shape answers null rather than throwing — this feeds a
- * fallback that is already correct, so a CLI that changed its reply costs the
- * better title and nothing else.
- */
-export function readClaudeTitleReply(stdout: string | null): string | null {
-  const result = readClaudeResultText(stdout);
-  // What counts as an ANSWER is the shared prompt's business, not this CLI's:
-  // the two are one contract, and a model that explains itself instead of
-  // naming the chat does it on every transport.
-  return result === null ? null : readTitleAnswer(result);
-}
-
-/**
- * The model's answer in a `--output-format json` reply, or null for a failed
- * turn, an empty answer or an unreadable reply.
- */
-export function readClaudeResultText(stdout: string | null): string | null {
-  return resultTextOf(readResultRow(stdout));
-}
 
 /**
  * What an `askPlain` reply said, and what the CLI says it spent, failed or not.

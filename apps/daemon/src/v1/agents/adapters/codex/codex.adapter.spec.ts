@@ -28,6 +28,7 @@ import type {
   SubagentRecoveryRef,
   TurnDriver,
 } from '../adapter.types';
+import { titlePrompt } from '../utils/title-prompt.utils';
 import { CodexAdapter, type CodexAdapterOptions } from './codex.adapter';
 import {
   CODEX_APPS_PROJECT_TOGGLE_REASON,
@@ -1892,34 +1893,50 @@ describe('plan limits', () => {
 });
 
 describe('naming a chat', () => {
-  it('asks a throwaway `codex exec` turn and registers it for shutdown', async () => {
-    const { groupSpawnFn, calls } = oneshotSpawn('Refactor the parser\n');
+  const TITLE_REPLY =
+    '{"type":"item.completed","item":{"type":"agent_message","text":"Refactor the parser"}}\n{"type":"turn.completed","usage":{"input_tokens":900,"output_tokens":6}}\n';
+  const input = {
+    opening: 'Please refactor parser.ts',
+    reply: null,
+    latest: null,
+    configDir: '/Users/x/.codex-work',
+  };
+
+  it("asks a throwaway `codex exec` turn on the profile's own default model, and registers it for shutdown", async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn([
+      answered({
+        data: [
+          { id: 'gpt-a', supportedReasoningEfforts: [] },
+          { id: 'gpt-b', isDefault: true, supportedReasoningEfforts: [] },
+        ],
+      }),
+      TITLE_REPLY,
+    ]);
     const registered: string[] = [];
     const processes = {
       register: (key: string) => void registered.push(key),
     } as unknown as ProcessRegistry;
-    const title = await adapterWith({ groupSpawnFn, processes }).generateTitle({
-      opening: 'Please refactor parser.ts',
-      reply: null,
-      latest: null,
-      configDir: '/Users/x/.codex-work',
+    await expect(
+      adapterWith({ groupSpawnFn, processes }).generateTitle(input),
+    ).resolves.toMatchObject({
+      title: 'Refactor the parser',
+      model: 'gpt-b',
+      usage: { inputTokens: 900, outputTokens: 6 },
     });
-    expect(title).toBe('Refactor the parser');
-    expect(calls[0]?.args.slice(0, 3)).toEqual([
-      'exec',
-      '--ephemeral',
-      '--skip-git-repo-check',
-    ]);
-    // The user's own config.toml — their MCP servers, their default model —
-    // stays out of a turn that only names the chat; the login still applies.
-    expect(calls[0]?.args).toContain('--ignore-user-config');
-    expect(calls[0]?.env.CODEX_HOME).toBe('/Users/x/.codex-work');
-    // `codex exec` reads stdin to EOF even with its prompt in argv.
-    expect(calls[0]?.stdinEnded()).toBe(true);
-    // The title service hands no `onSpawn`; the adapter still registers the
-    // child, since a turn it starts on its own must be reapable.
-    expect(registered).toHaveLength(1);
-    expect(registered[0]).toMatch(/^codex-exec:/);
+    const { args, env, stdinEnded } = calls[1]!;
+    expect(args).toEqual(
+      expect.arrayContaining(['exec', '--ephemeral', '--ignore-user-config']),
+    );
+    expect(args.slice(-3)).toEqual(['-m', 'gpt-b', titlePrompt(input)]);
+    expect(env.CODEX_HOME).toBe('/Users/x/.codex-work');
+    expect(stdinEnded()).toBe(true);
+    expect(registered.at(-1)).toMatch(/^codex-exec:/);
+  });
+
+  it('falls back to the light model when codex lists none', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn(['', TITLE_REPLY]);
+    await adapterWith({ groupSpawnFn }).generateTitle(input);
+    expect(calls[1]!.args.slice(-3, -1)).toEqual(['-m', 'gpt-6-luna']);
   });
 });
 
@@ -1987,6 +2004,31 @@ describe('a plain question', () => {
     expect(cli).toMatch(/codex/);
   });
 
+  it('asks at the chosen effort, context window and speed tier, low effort when none is chosen', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn(stdout);
+    const adapter = adapterWith({ groupSpawnFn });
+    await adapter.askPlain({
+      ...ask,
+      effort: 'high',
+      contextWindow: '272k',
+      modelParameters: { service_tier: 'priority' },
+    });
+    await adapter.askPlain(ask);
+    const [chosen, unchosen] = calls.map(({ args }) => args);
+    expect(chosen).toEqual(
+      expect.arrayContaining([
+        'model_reasoning_effort="high"',
+        'model_context_window=272000',
+        'service_tier="priority"',
+      ]),
+    );
+    expect(chosen).not.toContain('model_reasoning_effort="low"');
+    expect(unchosen).toContain('model_reasoning_effort="low"');
+    expect(unchosen!.join(' ')).not.toMatch(
+      /model_context_window|service_tier/,
+    );
+  });
+
   it.each(['', '  '])('starts no CLI on a blank model (%j)', async (model) => {
     const { groupSpawnFn, calls } = oneshotSpawn(stdout);
     await expect(
@@ -2050,79 +2092,6 @@ describe('a plain question', () => {
       ).resolves.toEqual({ text: null, usage: null, failure });
     },
   );
-});
-
-describe('a one-off question', () => {
-  it('asks a throwaway `codex exec` turn and answers its whole reply', async () => {
-    const { groupSpawnFn, calls } = oneshotSpawn(
-      '[{"id":"n1"}]\nsecond line\n',
-    );
-    const answer = await adapterWith({ groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: 'gpt-5.4-mini',
-      configDir: '/Users/x/.codex-work',
-    });
-    expect(answer).toBe('[{"id":"n1"}]\nsecond line');
-    expect(calls[0]?.args).toContain('--ignore-user-config');
-    expect(calls[0]?.args.slice(-3)).toEqual([
-      '-m',
-      'gpt-5.4-mini',
-      'Sort these',
-    ]);
-    expect(calls[0]?.env.CODEX_HOME).toBe('/Users/x/.codex-work');
-    expect(calls[0]?.stdinEnded()).toBe(true);
-  });
-
-  it('asks at the chosen effort and context window, low effort when none is chosen', async () => {
-    const chosen = oneshotSpawn('[]');
-    await adapterWith({ groupSpawnFn: chosen.groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: 'gpt-5.4',
-      configDir: null,
-      effort: 'high',
-      contextWindow: '272k',
-    });
-    const args = chosen.calls[0]!.args;
-    expect(args).toContain('model_reasoning_effort="high"');
-    expect(args).not.toContain('model_reasoning_effort="low"');
-    expect(args).toContain('model_context_window=272000');
-    expect(args.some((arg) => arg.startsWith('service_tier='))).toBe(false);
-
-    const unchosen = oneshotSpawn('[]');
-    await adapterWith({ groupSpawnFn: unchosen.groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: null,
-      configDir: null,
-    });
-    expect(unchosen.calls[0]!.args).toContain('model_reasoning_effort="low"');
-    expect(
-      unchosen.calls[0]!.args.some((arg) =>
-        arg.startsWith('model_context_window='),
-      ),
-    ).toBe(false);
-  });
-
-  it('asks at the chosen speed tier', async () => {
-    const { groupSpawnFn, calls } = oneshotSpawn('[]');
-    await adapterWith({ groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: 'gpt-6.1-sol',
-      configDir: null,
-      modelParameters: { service_tier: 'priority' },
-    });
-    expect(calls[0]!.args).toContain('service_tier="priority"');
-  });
-
-  it('answers null for an empty reply', async () => {
-    const { groupSpawnFn } = oneshotSpawn('\n');
-    await expect(
-      adapterWith({ groupSpawnFn }).askOnce({
-        prompt: 'Sort these',
-        model: null,
-        configDir: null,
-      }),
-    ).resolves.toBeNull();
-  });
 });
 
 describe('questions', () => {

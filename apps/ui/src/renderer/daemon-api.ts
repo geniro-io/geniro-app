@@ -90,8 +90,8 @@ export const PLUGIN_PRESS_TIMEOUT_MS = 61 * 60_000;
 
 /**
  * The budget for one batch of the memory import's AI sort: the daemon gives
- * the CLI's one-off turn three minutes (`CLAUDE_ASK_TIMEOUT_MS`,
- * `CODEX_ASK_TIMEOUT_MS`), so the request outlives it.
+ * the CLI's one-off turn three minutes (`ONE_SHOT_TIMEOUT_MS`), so
+ * the request outlives it.
  */
 export const MEMORY_TRIAGE_TIMEOUT_MS = 4 * 60_000;
 

@@ -10,6 +10,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { HeldWorkService } from '../../agents/services/held-work.service';
 import type { UsageEventDao } from '../dao/usage-event.dao';
 import {
+  NO_RUN_ID,
   POLLED_SPEND_SEQ,
   type UsageEventInput,
   type UsageRecordedEvent,
@@ -582,6 +583,30 @@ describe('UsageRecorderService', () => {
       });
       expect(recorded).toEqual([]);
       expect(announced[0]).toMatchObject({ turn: false });
+    });
+
+    it('files a question no thread asked under no run', async () => {
+      start();
+
+      bus.publishSideSpend(
+        warmupSpend({
+          purpose: 'memory_question',
+          runId: null,
+          memberId: null,
+          cwd: null,
+        }),
+      );
+
+      await vi.waitFor(() => expect(warmups).toHaveLength(1));
+      expect(warmups[0]).toMatchObject({
+        runId: NO_RUN_ID,
+        purpose: 'memory_question',
+        cwd: null,
+        teamName: null,
+        costUsd: 0.014,
+      });
+      expect(recorded).toEqual([]);
+      expect(announced[0]).toMatchObject({ runId: NO_RUN_ID, turn: false });
     });
 
     it('writes a warm-up as money with no turn: its figures, its purpose, no timing', async () => {

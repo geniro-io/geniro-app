@@ -54,7 +54,7 @@ import { OUTCOME_TONES } from './charts/chart-theme';
 import { DailyChartCard, TokensChartCard } from './charts/daily-chart';
 import type { HERO_METRIC_IDS } from './daily-metrics';
 import { type DailyMetricId } from './daily-metrics';
-import { SuggestedRepliesSpendLine } from './lessons-spend-line';
+import { OwnRequestsSpendLines } from './lessons-spend-line';
 import {
   CACHE_HIT_RATE_TITLE,
   cacheHitRate,
@@ -412,7 +412,7 @@ function StatsBody({
             className="p-0">
             Pick a longer period, or start a chat.
           </EmptyState>
-          <SuggestedRepliesSpendLine groups={data.byPurpose} />
+          <OwnRequestsSpendLines groups={data.byPurpose} />
         </div>
         <ToolUsageTables
           framed

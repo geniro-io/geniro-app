@@ -689,7 +689,7 @@ describe('a turn end the run owns', () => {
   it('starts at the member blocks’ column when every member is framed', () => {
     renderPass(null);
     const end = container.querySelector('[data-slot="turn-end"]');
-    expect(end?.textContent).toContain('Turn done');
+    expect(end?.textContent).toContain('Done');
     const column = end?.closest<HTMLElement>('[data-slot="member-column"]');
     expect(column).not.toBeNull();
     const frame = container.querySelector<HTMLElement>(
@@ -705,7 +705,7 @@ describe('a turn end the run owns', () => {
   it('stays in the flow when the lead’s own rows sit bare', () => {
     renderPass('writer');
     const end = container.querySelector('[data-slot="turn-end"]');
-    expect(end?.textContent).toContain('Turn done');
+    expect(end?.textContent).toContain('Done');
     expect(end?.closest('[data-slot="member-column"]')).toBeNull();
   });
 });

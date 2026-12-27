@@ -517,7 +517,7 @@ describe('the latest steps of a working call', () => {
 
     expect(lines()).toEqual([
       { kind: 'tool', text: 'Bashls' },
-      { kind: 'turn-end', text: 'Turn done · 7.6s · $0.21' },
+      { kind: 'turn-end', text: 'Done · 7.6s · $0.21' },
     ]);
     expect(
       container.querySelector(
@@ -561,7 +561,7 @@ describe('the latest steps of a working call', () => {
     ]);
     await openWith(host);
 
-    expect(lines()).toEqual([{ kind: 'turn-end', text: 'Turn done · $0.21' }]);
+    expect(lines()).toEqual([{ kind: 'turn-end', text: 'Done · $0.21' }]);
   });
 
   it('takes a new step of the callee off the socket, dropping the oldest, and ignores results and a sub-agent’s rows', async () => {

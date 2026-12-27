@@ -939,7 +939,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('Turn done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a system advisory renders as a red expandable row with full details on click', () => {
@@ -1143,7 +1143,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       />,
     );
     expect(container.textContent).toContain('Failed');
-    expect(container.textContent).not.toContain('Turn done');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -1155,7 +1155,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       />,
     );
     expect(container.textContent).toContain('Stopped');
-    expect(container.textContent).not.toContain('Turn done');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -1166,7 +1166,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('Turn done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a member’s turn end reads its time off its own row when the transcript measured none, and states none for a zero', () => {
@@ -1189,7 +1189,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · 7.6s · $0.21',
+      'Done · 7.6s · $0.21',
     );
 
     render(
@@ -1198,7 +1198,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · $0.21',
+      'Done · $0.21',
     );
   });
 
@@ -1232,7 +1232,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · 7.6s · $0.21',
+      'Done · 7.6s · $0.21',
     );
 
     render(
@@ -1462,7 +1462,7 @@ describe('turn_complete — how long the turn worked', () => {
     // reads 1 either way, so that assertion passed with the fix reverted.
     const line = container.querySelector('[data-slot="turn-end"] > span');
     expect(line?.childNodes.length).toBe(1);
-    expect(line?.textContent).toBe('Turn done \u00b7 7.6s \u00b7 $0.21');
+    expect(line?.textContent).toBe('Done \u00b7 7.6s \u00b7 $0.21');
   });
 
   it('withholds the split when the CLI reports more API time than turn time', () => {
@@ -1492,7 +1492,7 @@ describe('turn_complete — how long the turn worked', () => {
     // separator or an empty duration would be a regression on every historical
     // chat, whose rows predate the field entirely.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.211 } })} />);
-    expect(container.textContent).toBe('Turn done · $0.21');
+    expect(container.textContent).toBe('Done · $0.21');
   });
 
   it('ends a turn the user stopped on the figures a done turn shows', () => {
@@ -1525,7 +1525,7 @@ describe('turn_complete — how long the turn worked', () => {
     id: 'bill-1',
   };
 
-  it('states the last bill of work stopped between turns on the Stop line, with no Turn done under it', () => {
+  it('states the last bill of work stopped between turns on the Stop line, with no Done under it', () => {
     const stop = {
       ...item('turn_cancelled', { reason: 'cancelled' }, null),
       id: 'stop-1',

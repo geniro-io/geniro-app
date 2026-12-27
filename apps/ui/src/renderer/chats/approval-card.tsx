@@ -1281,7 +1281,7 @@ function QuestionCard({
                         }}
                         onClick={() => setActiveTab(qi)}
                         className={cn(
-                          'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline',
+                          'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline max-sm:h-[30px] max-sm:min-w-touch max-sm:justify-center',
                           PHONE_TOUCH_REACH_TALL_CLASS,
                           selected
                             ? 'bg-accent text-foreground'
@@ -1395,7 +1395,7 @@ function QuestionCard({
                         maxLength={typedBudget}
                         disabled={frozen}
                         // One line draws at the single-line field's height.
-                        className="min-h-0 px-[10px] py-[6px] leading-[20px] [overflow-wrap:anywhere] max-sm:py-[5px] max-sm:leading-[24px]"
+                        className="min-h-0 px-[10px] py-[6px] leading-[20px] [overflow-wrap:anywhere] max-sm:py-[10px] max-sm:leading-[24px]"
                         onPaste={onAnswerPaste}
                         ariaLabel={answerFieldLabel}
                         placeholder={

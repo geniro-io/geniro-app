@@ -249,6 +249,17 @@ describe('WorkingRow', () => {
     },
   );
 
+  it('says the wait the daemon names in the words the header uses', () => {
+    const container = render(
+      <RunActivityContext.Provider value="waiting on 2 sub-agents">
+        <WorkingRow />
+      </RunActivityContext.Provider>,
+    );
+
+    expect(container.textContent).toContain('Waiting on 2 helpers');
+    expect(container.textContent).not.toContain('sub-agent');
+  });
+
   it('gives a named call wait and a held turn precedence over the agents', () => {
     const awaited = render(
       <WorkingRow

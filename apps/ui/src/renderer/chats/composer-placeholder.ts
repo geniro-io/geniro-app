@@ -20,7 +20,7 @@ export function followUpPlaceholder({
   }
   if (working) {
     if (narrow) {
-      return 'Working — your message will queue…';
+      return 'Your message will queue…';
     }
     return team
       ? 'The team is working — your message will queue…'

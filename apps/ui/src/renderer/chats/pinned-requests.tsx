@@ -18,6 +18,7 @@ import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { focusOnNothing } from '../components/ui/return-focus';
 import {
+  PHONE_TOUCH_REACH_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
   PHONE_TOUCH_ROW_CLASS,
 } from '../components/ui/touch-reach';
@@ -335,7 +336,7 @@ function DockSteps({
       size="icon"
       className={cn(
         'size-[24px] rounded-md text-muted-foreground max-sm:w-[36px]',
-        PHONE_TOUCH_REACH_TALL_CLASS,
+        PHONE_TOUCH_REACH_CLASS,
       )}
       disabled={to === undefined}
       aria-label={label}
@@ -571,7 +572,7 @@ export function PinnedRequests<T extends DockCard>({
         {asLine || answering || shownId === undefined ? null : (
           <div
             data-slot="pinned-request-controls"
-            className="absolute top-0 right-[6px] z-[3] flex h-[36px] items-center">
+            className="absolute top-0 right-[6px] z-[3] flex h-[36px] items-center max-sm:right-[2px]">
             {requests.length > 1 ? (
               <DockSteps names={names} shownId={shownId} onShow={show} />
             ) : null}
@@ -581,7 +582,7 @@ export function PinnedRequests<T extends DockCard>({
               size="icon"
               data-slot="pinned-request-fold"
               className={cn(
-                'size-[24px] rounded-md text-muted-foreground max-sm:w-[36px]',
+                'size-[24px] rounded-md text-muted-foreground max-sm:w-touch',
                 PHONE_TOUCH_REACH_TALL_CLASS,
               )}
               aria-label="Fold to one line"
@@ -598,7 +599,7 @@ export function PinnedRequests<T extends DockCard>({
             TRANSCRIPT_SCROLL_CLASS,
             'min-h-0 rounded-card [--dock-foot:0px]',
             requests.length > 1
-              ? '[--dock-controls:128px] max-sm:[--dock-controls:166px]'
+              ? '[--dock-controls:128px] max-sm:[--dock-controls:170px]'
               : '[--dock-controls:42px] max-sm:[--dock-controls:52px]',
           )}>
           <div data-slot="pinned-request-content">

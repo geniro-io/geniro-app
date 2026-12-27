@@ -145,7 +145,9 @@ function FoldRow({
           icon={icon}
           label={label}
           value={value}
-          chevron={<FoldChevron open={open} className="size-[14px]" />}
+          chevron={
+            <FoldChevron open={open} className="size-[14px] text-hint" />
+          }
         />
       </button>
       {open ? (

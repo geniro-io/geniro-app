@@ -497,6 +497,7 @@ export function heldActivityOf(unit: RunDto['holdingUnit']): string {
 }
 
 const WAITING_ACTIVITY_PREFIX = 'waiting on ';
+const SUBAGENT_WORD = /\bsub-agent/;
 
 /**
  * The daemon's activity phrase as a status label when it says the agent only
@@ -507,8 +508,15 @@ export function waitingStatusOf(
   activity: string | null | undefined,
 ): string | null {
   return activity?.startsWith(WAITING_ACTIVITY_PREFIX) === true
-    ? `W${activity.slice(1)}`.replace(/\bsub-agent/, 'helper')
+    ? `W${activity.slice(1)}`.replace(SUBAGENT_WORD, 'helper')
     : null;
+}
+
+/** The daemon's activity phrase in the words the screen uses. */
+export function helperWords(
+  activity: string | null | undefined,
+): string | null {
+  return activity?.replace(SUBAGENT_WORD, 'helper') ?? null;
 }
 
 /** A hold unit read off a live row's payload; anything else names none. */
@@ -738,7 +746,7 @@ export function threadRowPhrase(reading: ThreadStatusReading): string | null {
       return uncapitalised(threadStatusPhrase(reading));
     case 'running':
       return (
-        reading.activity ??
+        helperWords(reading.activity) ??
         ((reading.subagents ?? 0) > 0 || reading.waitsFor === 'sub-agents'
           ? uncapitalised(threadStatusPhrase(reading))
           : STANDING_ACTIVITY)

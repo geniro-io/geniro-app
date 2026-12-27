@@ -9,7 +9,7 @@ export function ModelSlot({
   return (
     <span
       data-slot="composer-model"
-      className="inline-flex min-w-0 max-sm:in-data-[empty]:hidden">
+      className="inline-flex min-w-0 max-sm:in-data-[empty]:hidden [&>*]:min-w-0">
       {children}
     </span>
   );

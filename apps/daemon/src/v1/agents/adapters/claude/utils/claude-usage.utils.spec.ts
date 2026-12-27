@@ -5,7 +5,15 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { catalogClaudePrices } from './__tests__/claude-list-prices';
+import {
+  FIRST_REQUEST_CONTEXT,
+  LAST_REQUEST_CONTEXT,
+  SEVERAL_REQUESTS_SESSION,
+  severalRequestsLines,
+  severalRequestsResult,
+} from './__tests__/claude-several-requests-stream';
 import { ClaudeCostTotalsFile } from './claude-cost-totals.utils';
+import { mapClaudeMessage } from './claude-message.utils';
 import {
   ClaudeSessionCostLedger,
   MAX_TRACKED_DELEGATE_MODELS,
@@ -110,7 +118,7 @@ describe('readClaudeUsage', () => {
     expect(usage.costUsd).toBe(0.213);
   });
 
-  it('takes the last iteration as context and the first as the first request', () => {
+  it('takes the last iteration as context and no first request from the list', () => {
     const usage = readClaudeUsage(
       {
         usage: {
@@ -124,7 +132,7 @@ describe('readClaudeUsage', () => {
       new ClaudeSessionCostLedger(),
     );
     expect(usage.contextTokens).toBe(9_001);
-    expect(usage.firstRequestContextTokens).toBe(5_001);
+    expect(usage.firstRequestContextTokens).toBeNull();
   });
 
   it('answers null — never the roll-up — when a build reports no iterations', () => {
@@ -1133,5 +1141,95 @@ describe('ClaudeSessionCostLedger — a step off a known base is trusted', () =>
     readClaudeUsage(line(10), ledger);
 
     expect(readClaudeUsage(line(6), ledger).costUsd).toBeCloseTo(0.0755, 6);
+  });
+});
+
+describe('readClaudeUsage — the first request of a turn', () => {
+  const turnUsage = (
+    ledger: ClaudeSessionCostLedger,
+    lines: Record<string, unknown>[],
+  ) =>
+    lines
+      .flatMap((line) => mapClaudeMessage(line, ledger))
+      .flatMap((event) =>
+        event.type === 'turn_complete' ? [event.usage] : [],
+      )[0];
+
+  const delegateLine = {
+    ...severalRequestsLines[3],
+    parent_tool_use_id: 'toolu_delegate',
+  };
+
+  it('reads it off the stream of a turn whose iterations hold the last request alone', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        ...severalRequestsLines,
+        severalRequestsResult,
+      ]),
+    ).toMatchObject({
+      firstRequestContextTokens: FIRST_REQUEST_CONTEXT,
+      firstRequestFromStream: true,
+      contextTokens: LAST_REQUEST_CONTEXT,
+    });
+  });
+
+  it('reports none when no main-thread request was seen', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        delegateLine,
+        severalRequestsResult,
+      ]),
+    ).toMatchObject({
+      firstRequestContextTokens: null,
+      contextTokens: LAST_REQUEST_CONTEXT,
+    });
+  });
+
+  it('never takes a sub-agent’s request for the turn’s own', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        delegateLine,
+        ...severalRequestsLines,
+        severalRequestsResult,
+      ])?.firstRequestContextTokens,
+    ).toBe(FIRST_REQUEST_CONTEXT);
+  });
+
+  it('starts over on the next turn of the session', () => {
+    const ledger = new ClaudeSessionCostLedger();
+    turnUsage(ledger, [...severalRequestsLines, severalRequestsResult]);
+
+    expect(
+      turnUsage(ledger, [severalRequestsLines[3]!, severalRequestsResult])
+        ?.firstRequestContextTokens,
+    ).toBe(LAST_REQUEST_CONTEXT);
+  });
+
+  it('keeps it across an init the CLI prints again in the middle of the turn', () => {
+    const init = {
+      type: 'system',
+      subtype: 'init',
+      session_id: SEVERAL_REQUESTS_SESSION,
+    };
+
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        severalRequestsLines[0]!,
+        init,
+        ...severalRequestsLines.slice(1),
+        severalRequestsResult,
+      ])?.firstRequestContextTokens,
+    ).toBe(FIRST_REQUEST_CONTEXT);
+  });
+
+  it('drops the request of a process whose result never came once the session is resumed', () => {
+    const ledger = new ClaudeSessionCostLedger();
+    turnUsage(ledger, [severalRequestsLines[0]!]);
+    ledger.expectResume(SEVERAL_REQUESTS_SESSION, () => undefined);
+
+    expect(
+      turnUsage(ledger, [severalRequestsLines[3]!, severalRequestsResult])
+        ?.firstRequestContextTokens,
+    ).toBe(LAST_REQUEST_CONTEXT);
   });
 });

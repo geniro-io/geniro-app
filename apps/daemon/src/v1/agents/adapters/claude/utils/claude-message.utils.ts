@@ -974,6 +974,7 @@ function mapClaudeLine(
       const contextTokens =
         parentToolUseId === null ? readClaudeAssistantContext(message) : null;
       if (contextTokens !== null) {
+        costLedger.noteRequestContext(asString(root.session_id), contextTokens);
         events.push({ type: 'context_progress', contextTokens });
       }
       // WHAT THAT REQUEST COST, off the same `message.usage`. Main thread only,

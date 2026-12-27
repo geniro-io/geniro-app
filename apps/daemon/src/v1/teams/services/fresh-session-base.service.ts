@@ -34,6 +34,7 @@ import {
   type FreshSessionGroup,
   type FreshSessionRun,
   type FreshStartFold,
+  storedLaterRequestAsFirst,
 } from '../utils/fresh-session-base';
 import {
   type InstructionSizesInput,
@@ -46,7 +47,8 @@ const NO_READING_REASON =
 const PLUGINS_UNATTRIBUTED_REASON =
   'not measured: the CLI ties a plugin’s skills and agents to it, but not what its hooks add, and plugin skills share one listing budget with every other skill, so a sum per plugin is not what a plugin costs';
 
-const NO_START_REASON = 'no fresh session of this member in the runs read';
+const NO_START_REASON =
+  'no fresh session of this member with a measured start in the runs read';
 
 const LEFT_TEAM_REASON =
   'the member is no longer in the team, so its instruction block cannot be composed';
@@ -311,7 +313,10 @@ function openingFirstRequest(
       opening = reading;
     }
   }
-  const tokens = opening?.firstRequestContextTokens ?? null;
+  const tokens =
+    opening === null || storedLaterRequestAsFirst(opening)
+      ? null
+      : opening.firstRequestContextTokens;
   return tokens !== null && Number.isFinite(tokens) && tokens > 0
     ? tokens
     : null;

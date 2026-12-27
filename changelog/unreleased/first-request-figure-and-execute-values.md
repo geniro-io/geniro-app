@@ -1,0 +1,3 @@
+### Fixed
+
+- **Team statistics:** the context a new agent session starts with is read from its first request; it showed a later one, several times too large, and sessions recorded that way are left out

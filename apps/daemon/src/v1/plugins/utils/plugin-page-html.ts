@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 
+import { ImportType, initSync, parse as parseModule } from 'es-module-lexer';
 import {
   defaultTreeAdapter,
   type DefaultTreeAdapterMap,
@@ -94,6 +95,12 @@ const JS_TYPES: ReadonlySet<string> = new Set([
   'application/ecmascript',
 ]);
 
+const STATIC_IMPORTS: ReadonlySet<ImportType> = new Set([
+  ImportType.Static,
+  ImportType.StaticSourcePhase,
+  ImportType.StaticDeferPhase,
+]);
+
 const isElement = (node: ChildNode): node is Element => 'tagName' in node;
 
 const attribute = (element: Element, name: string): string | undefined =>
@@ -113,6 +120,23 @@ const scriptText = (text: string): string =>
   text.replace(/<(?=\/script|!--)/gi, '\\x3C');
 const styleText = (text: string): string =>
   text.replace(/<\/(?=style)/gi, '<\\/');
+
+/** The first import in `text` that could never load, as it is written there. */
+function deadImport(text: string): string | null {
+  initSync();
+  let imports: ReturnType<typeof parseModule>[0];
+  try {
+    [imports] = parseModule(text);
+  } catch {
+    return null;
+  }
+  const dead = imports.find(
+    ({ t, n }) =>
+      STATIC_IMPORTS.has(t) ||
+      (t === ImportType.Dynamic && n !== undefined && /^\.{0,2}\/|:/.test(n)),
+  );
+  return dead === undefined ? null : text.slice(dead.ss, dead.se);
+}
 
 /** A page being put together from one plugin folder. */
 class PageAssembly {
@@ -358,7 +382,11 @@ class PageAssembly {
   private script(element: Element, drop: () => void): void {
     const { page } = this.source;
     const src = attribute(element, 'src')?.trim();
+    const type = (attribute(element, 'type') ?? '').trim().toLowerCase();
     if (src === undefined) {
+      if (JS_TYPES.has(type)) {
+        this.refuseImports(this.textOf(element), page);
+      }
       return;
     }
     const what = `<script src="${src}">`;
@@ -369,11 +397,12 @@ class PageAssembly {
         'a script must be a file of the plugin, never an address',
       );
     }
-    this.writeText(
-      element,
-      scriptText(this.text(this.local(src, page, what), page, what)),
-    );
-    const type = (attribute(element, 'type') ?? '').trim().toLowerCase();
+    const path = this.local(src, page, what);
+    const text = this.text(path, page, what);
+    if (JS_TYPES.has(type)) {
+      this.refuseImports(text, path);
+    }
+    this.writeText(element, scriptText(text));
     const defer = attribute(element, 'defer') !== undefined;
     element.attrs = element.attrs.filter(
       ({ name }) =>
@@ -382,6 +411,17 @@ class PageAssembly {
     if (defer && type !== 'module') {
       this.deferred.push(serializeOuter(element));
       drop();
+    }
+  }
+
+  private refuseImports(text: string, at: string): void {
+    const dead = deadImport(text);
+    if (dead !== null) {
+      this.problem(
+        at,
+        dead.replace(/\s+/g, ' ').slice(0, 120),
+        'a script cannot import; bundle it into one file',
+      );
     }
   }
 

@@ -43,6 +43,7 @@
     "@packages/mikroorm": "workspace:*",
     "diff": "^9.0.0",
     "dotenv": "^18.0.5",
+    "es-module-lexer": "^2.3.2",
     "fastify": "^5.12.5",
     "ignore": "^7.0.12",
     "nestjs-zod": "~5.4.0",

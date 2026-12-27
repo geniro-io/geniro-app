@@ -140,6 +140,47 @@ describe('buildPluginPage: the scripts that may run', () => {
     expect(error).toContain(reason);
   });
 
+  it.each([
+    ["import { draw } from './draw.js';", "import { draw } from './draw.js'"],
+    ["import './draw.js'", "import './draw.js'"],
+    ["export * from './draw.js'", "export * from './draw.js'"],
+    ["import { h } from 'preact'", "import { h } from 'preact'"],
+    [
+      "import x from 'https://a.example.com/x.js'",
+      "import x from 'https://a.example.com/x.js'",
+    ],
+    ["go = () => import('./draw.js')", "import('./draw.js')"],
+    [
+      "import('https://a.example.com/x.js')",
+      "import('https://a.example.com/x.js')",
+    ],
+  ])('refuses the import in %s, in a file and in the page', (script, named) => {
+    const files = { 'js/app.js': script, 'js/draw.js': 'draw()' };
+
+    for (const type of [' type="module"', '']) {
+      expect(refusal(`<script src="js/app.js"${type}></script>`, files)).toBe(
+        `js/app.js: ${named}: a script cannot import; bundle it into one file`,
+      );
+      expect(refusal(`<script${type}>${script}</script>`, files)).toBe(
+        `index.html: ${named}: a script cannot import; bundle it into one file`,
+      );
+    }
+  });
+
+  it.each([
+    "const t = \"import './no.js'\"; // import './no.js'",
+    "if (isNode) { await import('module'); }",
+    'load = (worker) => import(worker);',
+    'here = import.meta.url;',
+    'this is ( not a script',
+  ])('leaves a script that imports nothing of the page alone: %s', (script) => {
+    const { html } = built('<script type="module" src="app.js"></script>', {
+      'app.js': script,
+    });
+
+    expect(authored(html)).toEqual([script]);
+  });
+
   it('drops what would lead the page or its files elsewhere: base, a refresh, a preconnect', () => {
     const { html } = built(
       '<base href="https://evil.example"><meta http-equiv="REFRESH" content="0;url=https://evil.example"><link rel="preconnect" href="https://evil.example"><link rel="dns-prefetch" href="//evil.example"><meta charset="utf-8"><p>kept</p>',

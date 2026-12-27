@@ -59,7 +59,9 @@ const PHONE_TEMPLATE = 'minmax(0,1.3fr) 76px minmax(70px,1fr)';
 function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
   if (row.share === null) {
     return (
-      <span data-slot="cost-not-reported" className="text-[11.5px] text-muted-foreground">
+      <span
+        data-slot="cost-not-reported"
+        className="text-[11.5px] text-muted-foreground">
         cost not reported
       </span>
     );
@@ -109,7 +111,9 @@ function columnsOf(
     align: 'end',
     cell: (row) =>
       row.costUsd === null ? (
-        <span className="text-muted-foreground" title={`${row.label} reported no cost`}>
+        <span
+          className="text-muted-foreground"
+          title={`${row.label} reported no cost`}>
           {NOT_MEASURED}
         </span>
       ) : (

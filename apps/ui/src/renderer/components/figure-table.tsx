@@ -220,7 +220,10 @@ function GridFigureTable<Row>({
       <thead role="rowgroup" className="block">
         <tr
           role="row"
-          className={cn(GRID_LINE, 'min-h-[26px] text-[11.5px] text-muted-foreground')}
+          className={cn(
+            GRID_LINE,
+            'min-h-[26px] text-[11.5px] text-muted-foreground',
+          )}
           style={{ gridTemplateColumns: template }}>
           {columns.map((column) => (
             <th

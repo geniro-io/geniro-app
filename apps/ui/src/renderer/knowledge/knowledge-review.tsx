@@ -213,7 +213,7 @@ export function KnowledgeReview({
               text={revision.body}
               label="Copy proposed text"
               showLabel
-              className="h-touch text-[15px]"
+              className="h-touch text-[15px] first:-ml-[8px]"
             />
           )}
         </div>

@@ -4,6 +4,7 @@ import {
 } from '../../agents/chat.types';
 import { EPIC_NOTES_IN_BRIEF_MAX } from '../epics.types';
 import type { TaskHandoff, TaskStatus, TaskType } from '../tasks.types';
+import { EPIC_TASK_FINISH_EXAMPLE } from './task-handoff';
 import { TASK_TYPE_FACTS } from './task-types';
 
 export interface BriefedTask {
@@ -58,7 +59,7 @@ export function epicTaskBrief(input: {
       .join(' · ')}`,
     ...notes,
     'If they disagree, your own task wins, then these notes, then the goal of the epic.',
-    `When you finish, pass \`handoff\` with your report: what you changed, what the next tasks must follow, and where you left the plan. Never file a task into the epic yourself: when it needs another task or another order, propose it with \`${HOST_PLAN_EPIC_TOOL}\` and go on with yours.`,
+    `When you finish, one call sends your report, the new column and \`handoff\` together: \`${EPIC_TASK_FINISH_EXAMPLE}\`. Never file a task into the epic yourself: when it needs another task or another order, propose it with \`${HOST_PLAN_EPIC_TOOL}\` and go on with yours.`,
   ].join('\n');
 }
 
@@ -151,6 +152,17 @@ export function epicPlanBrief(input: {
   ].join('\n\n');
 }
 
+/** A whole `report_epic_check` call, as the checking agent is shown it. */
+function epicCheckExample(epic: string): string {
+  return `${HOST_REPORT_EPIC_CHECK_TOOL}(${JSON.stringify({
+    epic,
+    results: [
+      { criterion: 1, verdict: 'met', evidence: 'what you saw' },
+      { criterion: 2, verdict: 'not_met', evidence: 'what you saw' },
+    ],
+  })})`;
+}
+
 /** The first message of the fresh agent that checks the whole. */
 export function epicCheckBrief(input: {
   epic: BriefedEpic;
@@ -169,7 +181,7 @@ export function epicCheckBrief(input: {
       ? 'This folder is a worktree made for this check from the project’s local checkout, which may be behind. First bring it to the newest merged code: fetch, and move it to the branch the tasks were merged into. If you cannot, or a task is not merged, say so in your answers.'
       : 'This folder is the project’s own, with whatever the user has in it: leave its branch and files as they are, and say in your answers which code you checked.',
     'Try each condition on the real product as far as this machine allows, not only by reading the code or the reports, and change no code.',
-    `Then call \`${HOST_REPORT_EPIC_CHECK_TOOL}\` once with \`epic: "${epic.name}"\` and one answer per condition: met, not_met or not_checked, with what you saw. If one is not met, also propose the task that would meet it with \`${HOST_PLAN_EPIC_TOOL}\`. The user closes the epic; you do not.`,
+    `Then call \`${HOST_REPORT_EPIC_CHECK_TOOL}\` once with \`epic: "${epic.name}"\` and one answer per condition, in \`results\`: its number from the list above, counted from 1, \`met\`, \`not_met\` or \`not_checked\`, and what you saw. For example: \`${epicCheckExample(epic.name)}\`. If one is not met, also propose the task that would meet it with \`${HOST_PLAN_EPIC_TOOL}\`. The user closes the epic; you do not.`,
     ...(instructions === null ? [] : [instructions]),
   ].join('\n\n');
 }

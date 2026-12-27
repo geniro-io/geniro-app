@@ -94,7 +94,13 @@ export type EpicVerdict = z.infer<typeof EpicVerdictSchema>;
 
 /** The answer to one condition, by its place in the list. */
 export const EpicCheckResultSchema = z.object({
-  criterion: z.number().int().min(1),
+  criterion: z
+    .number()
+    .int()
+    .min(1)
+    .describe(
+      'The number of the condition in the list you were given: 1 for the first, 2 for the next. Never its text, never counted from 0',
+    ),
   verdict: EpicVerdictSchema,
   evidence: z.string().trim().max(EPIC_EVIDENCE_MAX),
 });

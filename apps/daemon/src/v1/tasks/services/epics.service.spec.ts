@@ -22,6 +22,7 @@ import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import type { NotifyBroker } from '../../agents/services/notify.broker';
+import { readReportEpicCheckArgs } from '../../mcp/tools/report-epic-check/report-epic-check.reader';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -36,7 +37,7 @@ import { EpicCheck } from '../entity/epic-check.entity';
 import { EpicPlan } from '../entity/epic-plan.entity';
 import { LabelInstruction } from '../entity/label-instruction.entity';
 import { Task } from '../entity/task.entity';
-import type { PlanEpicArgs } from '../epics.types';
+import type { PlanEpicArgs, ReportEpicCheckArgs } from '../epics.types';
 import type { ProjectRunStart, TaskWire } from '../tasks.types';
 import { EpicReaderService } from './epic-reader.service';
 import { EpicsService } from './epics.service';
@@ -405,6 +406,27 @@ describe('EpicsService (in-memory sqlite)', () => {
       verdict: 'not_met',
       evidence: '404',
     });
+  });
+
+  it('takes at the first try the call the checking agent is shown, naming each condition by its number', async () => {
+    const epic = await approvedEpic();
+    await closeAll(epic);
+    await settledChecks();
+    await epics.startRun(epic.id, { kind: 'check', startedBy: 'autopilot' });
+    const { prompt } = started.at(-1)!;
+    const shown = /report_epic_check\((\{.*?\})\)`/.exec(prompt)![1]!;
+    const read = readReportEpicCheckArgs(
+      JSON.parse(shown) as Record<string, unknown>,
+    );
+    expect(read.ok).toBe(true);
+    const args = (read as { query: ReportEpicCheckArgs }).query;
+
+    expect(args.results.map(({ criterion }) => criterion)).toEqual([1, 2]);
+    expect(prompt).toContain('1. The order goes through');
+    expect(prompt).toContain('2. Old links still open');
+    expect(
+      await broker.reportCheck('run-1', { ...args, epic: epic.id }),
+    ).toMatchObject({ status: 'reported' });
   });
 
   it('checks again after a task added for what was not met', async () => {

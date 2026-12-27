@@ -93,6 +93,7 @@ import {
 } from '../utils/report-images';
 import { resolveRunTarget } from '../utils/run-target';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
+import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
 import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
 import { instructedLabelsOf, typeNamedBy } from '../utils/task-types';
@@ -1415,7 +1416,7 @@ function refuseWithoutNote(
     return;
   }
   throw new BoardAnswer(
-    `HANDOFF_REQUIRED: ${label} is a task of an epic, and the tasks after it start from its note. Nothing was saved. Send the same call with \`handoff: {changed, follow, left_plan}\`.`,
+    `HANDOFF_REQUIRED: ${label} is a task of an epic, and the tasks after it start from its note. Nothing was saved. Send it whole: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`,
     true,
   );
 }

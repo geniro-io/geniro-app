@@ -63,6 +63,7 @@ import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
 import { AUTOPILOT_APPROVAL } from '../utils/run-target';
+import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
 import {
   composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
@@ -824,6 +825,21 @@ describe('TaskRunsService (in-memory sqlite)', () => {
             contextWindow: '1m',
           }),
         );
+      });
+
+      it('is told last the whole call that finishes it, note included, and no other task is', async () => {
+        const told = async (id: string): Promise<string> => {
+          await service.start(id, start());
+          const [input] = createChat.mock.lastCall as [
+            { taskInstructions: string },
+          ];
+          return input.taskInstructions;
+        };
+
+        expect(
+          (await told((await ofEpic({ agentKind: 'codex' })).id)).slice(-400),
+        ).toContain(EPIC_TASK_FINISH_EXAMPLE);
+        expect(await told((await seed()).id)).not.toContain('handoff');
       });
 
       it('that names nobody is worked by the epic’s team', async () => {

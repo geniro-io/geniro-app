@@ -262,10 +262,13 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
 
     await this.writeTaskInstructions(
       run,
-      composeTaskInstructions(labels, run.teamId === null ? 'agent' : 'team', {
-        identifier,
-        title: task.title,
-      }),
+      composeTaskInstructions(
+        labels,
+        run.teamId === null ? 'agent' : 'team',
+        { identifier, title: task.title },
+        null,
+        task.parentId !== null,
+      ),
     );
     const landed = await this.moveAttached(task, from, to);
     await this.announceRun(run);

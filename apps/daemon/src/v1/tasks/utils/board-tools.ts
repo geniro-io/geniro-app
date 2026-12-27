@@ -36,6 +36,7 @@ import {
   type TaskType,
 } from '../tasks.types';
 import { MAX_REPORT_IMAGES } from './report-images';
+import { EPIC_TASK_FINISH_EXAMPLE } from './task-handoff';
 import { TASK_TYPE_FACTS } from './task-types';
 
 /**
@@ -92,7 +93,7 @@ const HANDOFF_ARG = {
   description:
     `The note a task of an epic leaves for the tasks after it, each part at most ${TASK_HANDOFF_FIELD_MAX} characters. ` +
     'Required to move such a task to `in_review` or `done`: without it the move is refused (HANDOFF_REQUIRED) and ' +
-    'nothing is saved. Sent with `status`, it is saved together with the move. Replaces an earlier note.',
+    `nothing is saved. Send it in the same call as \`status\` and \`report\`: \`${EPIC_TASK_FINISH_EXAMPLE}\`. Replaces an earlier note.`,
 };
 
 export const TASK_PRIORITY_MEANINGS: Readonly<Record<TaskPriority, string>> = {
@@ -553,7 +554,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'Change a card — any of its fields, its column, and the agent report — in one call; only the fields you ' +
       'pass change. Use it when you change or move any card, and, when this conversation is WORKING a card, to finish it: ' +
       'send `report` together with `status` (`in_review` when there is something for a person to review, `done` ' +
-      'only when nothing is left to review, `failed` when you could not do the task). For the card you are working, ' +
+      `only when nothing is left to review, \`failed\` when you could not do the task). A task of an epic takes \`handoff: {changed, follow, left_plan}\` in that same call. For the card you are working, ` +
       '`task` may be omitted, and it may go to any column except a `backlog` or `todo` an ARMED autopilot takes ' +
       'work from (it would start the card again). Put it back in `backlog` or `todo` when the user asks or the ' +
       'work is put off; it stays there until you or a person moves it, also while you go on working. The run-owned fields — the run, branch, worktree, number and ' +

@@ -74,7 +74,9 @@ import {
   type TaskChangedEvent,
   type TaskStatus,
 } from '../tasks.types';
+import { BOARD_TOOLS } from '../utils/board-tools';
 import { MAX_REPORT_IMAGES } from '../utils/report-images';
+import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
 import { EpicReaderService } from './epic-reader.service';
 import type { EpicsService } from './epics.service';
 import type { LabelInstructionsService } from './label-instructions.service';
@@ -1885,6 +1887,27 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       expect(
         (await call('update_task', { status: 'done' }, 'worker')).isError,
       ).toBe(false);
+    });
+
+    it('takes at the first try the call its agent is shown', async () => {
+      const child = await childOf((await anEpic()).id, 'worker');
+      const shown = EPIC_TASK_FINISH_EXAMPLE.slice('update_task('.length, -1);
+
+      const answer = await call(
+        'update_task',
+        JSON.parse(shown) as Record<string, unknown>,
+        'worker',
+      );
+
+      expect(answer.isError).toBe(false);
+      expect((await tasks.get(child.id)).status).toBe('in_review');
+      const { inputSchema } = BOARD_TOOLS.find(
+        ({ name }) => name === 'update_task',
+      )!;
+      expect(inputSchema).toHaveProperty(
+        'properties.handoff.description',
+        expect.stringContaining(EPIC_TASK_FINISH_EXAMPLE),
+      );
     });
 
     it('asks no note of a task outside an epic', async () => {

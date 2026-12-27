@@ -476,7 +476,12 @@ export class TaskRunsService implements OnModuleInit {
         settings: input,
         groupId,
         taskInstructions: (kind) =>
-          cardInstructions(labelInstructions, kind, placed),
+          cardInstructions(
+            labelInstructions,
+            kind,
+            placed,
+            task.parentId !== null,
+          ),
         owner: {
           taskId: task.id,
           ...identifierOf(task, project),
@@ -762,7 +767,12 @@ export class TaskRunsService implements OnModuleInit {
         // that changed respawns the thread's kept CLI process on this turn —
         // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
         // explicit press of Run, and is the only way the change can reach it.
-        taskInstructions: cardInstructions(labelInstructions, 'agent', input),
+        taskInstructions: cardInstructions(
+          labelInstructions,
+          'agent',
+          input,
+          task.parentId !== null,
+        ),
       };
       // Before the send, which reads the run row for the turn.
       await this.chats.updateSettings(run.id, resolved);
@@ -829,7 +839,12 @@ export class TaskRunsService implements OnModuleInit {
       if (input.inCheckout !== null || tellsOfCheckout(run.taskInstructions)) {
         await this.runDao.setTaskInstructions(
           run.id,
-          cardInstructions(labelInstructions, 'team', input),
+          cardInstructions(
+            labelInstructions,
+            'team',
+            input,
+            task.parentId !== null,
+          ),
           em,
         );
       }
@@ -923,6 +938,8 @@ export class TaskRunsService implements OnModuleInit {
         identifier: taskIdentifier(project.taskKey, task.number),
         title: task.title,
       },
+      null,
+      task.parentId !== null,
     );
     await this.tasks.moveStatus(task.id, {
       from: input.from,
@@ -1380,12 +1397,14 @@ function cardInstructions(
   labelInstructions: string | null,
   kind: 'agent' | 'team',
   { cwd, inCheckout }: PlacedTaskRun,
+  ofEpic: boolean,
 ): string {
   return composeTaskInstructions(
     labelInstructions,
     kind,
     null,
     inCheckout === null ? null : checkoutInstructions(cwd, inCheckout),
+    ofEpic,
   );
 }
 

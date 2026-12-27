@@ -76,6 +76,7 @@ import {
   readStandState,
   rememberLoginProfile,
   removeStandLogins,
+  rendererUrlOf,
   resolveWorktree,
   scrubbedEnv,
   signalList,
@@ -283,10 +284,12 @@ export function resolveAppBundle(path) {
   return bundle;
 }
 
-async function rendererEval(cdpPort, expression) {
+async function rendererEval(cdpPort, renderer, expression) {
   let session;
   try {
-    const target = (await pageTargets(cdpPort)).find(isRendererTarget);
+    const target = (await pageTargets(cdpPort)).find((each) =>
+      isRendererTarget(each, renderer),
+    );
     if (!target) {
       return undefined;
     }
@@ -984,6 +987,7 @@ async function main() {
             log,
             ownPorts,
           );
+    const renderer = rendererUrlOf(mode, { worktree, bundle, viteUrl });
     const electronPid = await waitFor(
       'the CDP port',
       deadline,
@@ -1002,7 +1006,11 @@ async function main() {
       'the renderer',
       deadline,
       async () => {
-        const state = await rendererEval(ports.cdp, STAND_RENDERER_SETTLE);
+        const state = await rendererEval(
+          ports.cdp,
+          renderer,
+          STAND_RENDERER_SETTLE,
+        );
         return state === 'done' ? state : null;
       },
       parentPid,
@@ -1012,7 +1020,11 @@ async function main() {
       `the app to name launch ${launchId}`,
       deadline,
       async () => {
-        const proof = await rendererEval(ports.cdp, LAUNCH_PROOF_PROBE);
+        const proof = await rendererEval(
+          ports.cdp,
+          renderer,
+          LAUNCH_PROOF_PROBE,
+        );
         if (!proof) {
           return null;
         }
@@ -1120,6 +1132,7 @@ async function main() {
     interrupted.signal.throwIfAborted();
     updateLaunchRecord(launchId, {
       status: 'up',
+      renderer,
       owner,
       parent: { pid: parentPid, started: parentStarted },
       daemon: { pid: daemon.pid, started: daemonStarted },

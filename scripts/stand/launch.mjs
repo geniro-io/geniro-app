@@ -347,7 +347,7 @@ function readRecordOrRefuse(id) {
 export function proofTarget(record, targets) {
   return record.kind === 'phone'
     ? targets.find((target) => hrefPort(target.url) === record.ports.gateway)
-    : targets.find(isRendererTarget);
+    : targets.find((target) => isRendererTarget(target, record.renderer));
 }
 
 /**
@@ -378,7 +378,9 @@ export async function verifyLaunch(id, held) {
     throw new LaunchRefused(
       record.kind === 'phone'
         ? `phone ${id} has no page on its stand's gateway (port ${record.ports.gateway})`
-        : `launch ${id} has no renderer page to prove it`,
+        : record.renderer
+          ? `launch ${id} has no page of its app (${record.renderer}) to prove it`
+          : `launch ${id} was recorded without its app's page, by an older boot.mjs: stop it and boot again`,
     );
   }
   const proof = await evaluateOn(target, held);

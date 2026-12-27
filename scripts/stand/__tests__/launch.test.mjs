@@ -5,13 +5,15 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   LaunchRefused,
@@ -34,6 +36,7 @@ import {
   isRendererTarget,
   isStandAlive,
   readProcessTable,
+  rendererUrlOf,
 } from '../lib.mjs';
 import { launchToStop } from '../stop.mjs';
 import { waitUntil } from './wait-until.mjs';
@@ -55,6 +58,7 @@ const record = (patch = {}) => ({
   worktree: '/wt',
   slot: 0,
   ports: { daemon: 47625, cdp: 9333 },
+  renderer: 'http://localhost:5173/',
   owner: { pid: 500, started: STARTED, browserId: BROWSER },
   ...patch,
 });
@@ -233,7 +237,7 @@ describe('the page proof', () => {
     );
   });
 
-  it("proves a phone on its gateway page and an app on its renderer, a built one's file page included", () => {
+  it('proves a phone on its gateway page', () => {
     const lan = {
       id: 'a',
       type: 'page',
@@ -241,16 +245,55 @@ describe('the page proof', () => {
     };
     const other = { id: 'b', type: 'page', url: 'http://127.0.0.1:5173/' };
     assert.equal(proofTarget(phone, [other, lan]), lan);
-    const built = {
-      id: 'c',
-      type: 'page',
-      url: 'file:///wt/apps/ui/out/renderer/index.html#/chats',
-    };
-    assert.equal(proofTarget(record(), [built]), built);
-    assert.equal(
-      isRendererTarget({ type: 'page', url: 'file:///tmp/notes/index.html' }),
-      false,
-    );
+  });
+
+  const page = (url) => ({ id: url, type: 'page', url });
+
+  it('proves an app on its own window, not on a local page open beside it', () => {
+    const local = page('http://127.0.0.1:8080/index.html');
+    const window = page('http://localhost:5173/#/chats');
+    assert.equal(proofTarget(record(), [local, window]), window);
+    assert.equal(proofTarget(record(), [local]), undefined);
+  });
+
+  it('knows the window of each way a stand runs the app', () => {
+    const temp = realpathSync(mkdtempSync(join(tmpdir(), 'renderer-')));
+    try {
+      const built = join(temp, 'wt', 'apps', 'ui', 'out', 'renderer');
+      const bundle = join(temp, 'Geniro.app');
+      mkdirSync(built, { recursive: true });
+      mkdirSync(bundle);
+      writeFileSync(join(built, 'index.html'), '');
+      symlinkSync(join(temp, 'wt'), join(temp, 'linked'));
+      const windows = {
+        dev: rendererUrlOf('dev', { viteUrl: 'http://localhost:5199/' }),
+        built: rendererUrlOf('built', { worktree: join(temp, 'linked') }),
+        app: rendererUrlOf('app', { bundle }),
+      };
+      const own = {
+        dev: 'http://localhost:5199/#/chats',
+        built: `${pathToFileURL(join(built, 'index.html')).href}#/chats`,
+        app: pathToFileURL(
+          join(bundle, 'Contents/Resources/app.asar/out/renderer/index.html'),
+        ).href,
+      };
+      const others = [
+        'http://localhost:8080/',
+        'file:///tmp/notes/renderer/index.html',
+      ];
+      for (const [mode, renderer] of Object.entries(windows)) {
+        assert.equal(isRendererTarget(page(own[mode]), renderer), true, mode);
+        for (const url of others) {
+          assert.equal(
+            isRendererTarget(page(url), renderer),
+            false,
+            `${mode} ${url}`,
+          );
+        }
+      }
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });
 
@@ -496,13 +539,13 @@ describe('cdp.mjs, end to end', () => {
     rmSync(temp, { recursive: true, force: true });
   });
 
-  async function fakeServer(name, proofLaunch, port = 0) {
+  async function fakeServer(name, proofLaunch, port = 0, otherPage = '') {
     const portFile = join(temp, `${name}.port`);
     const log = join(temp, `${name}.log`);
     writeFileSync(log, '');
     const child = spawn(
       process.execPath,
-      [FAKE, portFile, log, BROWSER, proofLaunch, String(port)],
+      [FAKE, portFile, log, BROWSER, proofLaunch, String(port), otherPage],
       { stdio: 'ignore' },
     );
     servers.push(child);
@@ -640,6 +683,15 @@ describe('cdp.mjs, end to end', () => {
     for (const [, before] of commands) {
       assert.equal(before, 'cdp Runtime.evaluate proof');
     }
+  });
+
+  it('drives its own window with a local page open beside it', async () => {
+    const id = 'stand-1000000000000008';
+    const fake = await fakeServer('beside', id, 0, 'http://127.0.0.1:8080/');
+    writeRecord(id, { ports: { cdp: fake.port }, owner: fake.owner });
+    const { code, out, err } = await cdp([id, 'eval', '1']);
+    assert.equal(code, 0, err);
+    assert.equal(out.trim(), '42');
   });
 
   it('refuses mid-chain when the port changes hands, and sends the new owner nothing', async () => {

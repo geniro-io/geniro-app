@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -14,6 +15,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const SLOT_COUNT = 10;
@@ -1204,11 +1206,49 @@ export function summarizeReach(probe, min = REACH_MIN_PX) {
 export const CLICK_SETTLE_STEP_MS = 50;
 export const CLICK_SETTLE_READS = 40;
 
-export const isRendererTarget = (target) =>
-  target.type === 'page' &&
-  (target.url.startsWith('http://localhost:') ||
-    target.url.startsWith('http://127.0.0.1:') ||
-    /^file:\/\/.*\/renderer\/index\.html(?:[?#]|$)/.test(target.url));
+const realOr = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * The page the app's own window loads, as a launch records it: the dev
+ * server's URL, the built `renderer/index.html`, or, for a packaged app, the
+ * folder of its bundle.
+ */
+export function rendererUrlOf(mode, { worktree, bundle, viteUrl }) {
+  if (mode === 'dev') {
+    return viteUrl;
+  }
+  if (mode === 'app') {
+    return pathToFileURL(`${realOr(bundle)}/`).href;
+  }
+  const page = join(worktree, 'apps', 'ui', 'out', 'renderer', 'index.html');
+  return pathToFileURL(realOr(page)).href;
+}
+
+/** Whether a CDP target is the window `renderer` (`rendererUrlOf`) names, not another page the app has open. */
+export function isRendererTarget(target, renderer) {
+  if (target.type !== 'page' || !renderer || !URL.canParse(target.url)) {
+    return false;
+  }
+  const url = new URL(target.url);
+  const own = new URL(renderer);
+  if (own.protocol !== 'file:') {
+    return url.origin === own.origin;
+  }
+  if (url.protocol !== 'file:') {
+    return false;
+  }
+  const page = realOr(fileURLToPath(url));
+  const path = fileURLToPath(own);
+  return path.endsWith('/')
+    ? page.startsWith(path) && page.endsWith('/renderer/index.html')
+    : page === path;
+}
 
 export async function pageTargets(port) {
   let response;

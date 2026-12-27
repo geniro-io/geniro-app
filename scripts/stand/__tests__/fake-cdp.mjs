@@ -2,8 +2,14 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
-const [portFile, logFile, browserId, proofLaunch, fixedPort = '0'] =
-  process.argv.slice(2);
+const [
+  portFile,
+  logFile,
+  browserId,
+  proofLaunch,
+  fixedPort = '0',
+  otherPage = '',
+] = process.argv.slice(2);
 const note = (line) => appendFileSync(logFile, `${line}\n`);
 
 function frame(text) {
@@ -15,18 +21,21 @@ function frame(text) {
   return Buffer.concat([head, payload]);
 }
 
-function answer(message) {
+function answer(message, page) {
   if (message.method !== 'Runtime.evaluate') {
     return {};
   }
   if (message.params.expression.includes('standLaunch')) {
     return {
       result: {
-        value: {
-          href: 'http://localhost:5173/',
-          launch: proofLaunch,
-          reason: null,
-        },
+        value:
+          page === '/devtools/page/T0'
+            ? { href: otherPage, launch: null, reason: 'no window.geniro' }
+            : {
+                href: 'http://localhost:5173/',
+                launch: proofLaunch,
+                reason: null,
+              },
       },
     };
   }
@@ -46,8 +55,20 @@ const server = createServer((req, res) => {
     );
     return;
   }
+  const other = otherPage
+    ? [
+        {
+          id: 'T0',
+          type: 'page',
+          url: otherPage,
+          title: 'A local page',
+          webSocketDebuggerUrl: `${ws}/devtools/page/T0`,
+        },
+      ]
+    : [];
   res.end(
     JSON.stringify([
+      ...other,
       {
         id: 'T1',
         type: 'page',
@@ -104,7 +125,12 @@ server.on('upgrade', (req, socket) => {
       );
       const reply = () =>
         socket.write(
-          frame(JSON.stringify({ id: message.id, result: answer(message) })),
+          frame(
+            JSON.stringify({
+              id: message.id,
+              result: answer(message, req.url),
+            }),
+          ),
         );
       if (message.params?.expression === 'handOver') {
         // The session stays open while the port goes to whoever takes it next.

@@ -1,4 +1,6 @@
 import {
+  chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -34,6 +36,7 @@ import type { Migration } from '../migrations.types';
 import { MigrationRunnerService } from '../services/migration-runner.service';
 import { appMigrationsJournal } from './m0001-app-migrations-journal';
 import { savedAgentsAndBasedOnTeams } from './m0009-saved-agents-and-based-on-teams';
+import { MIGRATIONS } from './migration-registry';
 
 const NAMES = ['Nora', 'Otis', 'Pia', 'Quinn', 'Rosa', 'Sven', 'Tara'];
 const IDS = NAMES.map((name) => name.toLowerCase());
@@ -580,7 +583,7 @@ describe('0009-saved-agents-and-based-on-teams', () => {
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
   });
 
-  it('names the larger context window an open card can no longer have', async () => {
+  it('keeps on an open card the larger context window it took from its project', async () => {
     await ownCli('wide', { context_window: '1m' });
     await row('tasks', {
       id: 'card',
@@ -592,7 +595,112 @@ describe('0009-saved-agents-and-based-on-teams', () => {
 
     await migrate();
 
-    expect(reportedNotApplied()).toHaveLength(1);
+    expect(await rows('tasks', ['id', 'context_window'])).toEqual([
+      { id: 'card', context_window: '1m' },
+    ]);
+    expect(reportedNotApplied()).toEqual([]);
+
+    await runner().revert(savedAgentsAndBasedOnTeams.id);
+    expect(await rows('tasks', ['id', 'context_window'])).toEqual([
+      { id: 'card', context_window: null },
+    ]);
+  });
+
+  it.each([
+    ['its folder cannot be listed', 'teams/overlays/dev-team', 0o300],
+    ['no folder of differences can be listed', 'teams/overlays', 0o300],
+  ])(
+    'runs a project with its differences though %s',
+    async (_, folder, mode) => {
+      const { team: source } = await profile();
+      const shared = parseTeamYaml(source);
+      chmodSync(join(dir, folder), mode);
+      try {
+        await migrate();
+      } finally {
+        chmodSync(join(dir, folder), 0o700);
+      }
+
+      const now = await overlays(store()).effective('dev-team', shared, 'p1');
+      expect(now.overlay).toMatchObject({ child: 'dev-team-acme-p1' });
+      expect(now.team.members.find(({ id }) => id === 'rosa')).toMatchObject({
+        effort: 'low',
+        configDir: '/accounts/work',
+      });
+      expect(reportedNotApplied()).toContain(folder);
+    },
+  );
+
+  it('refuses every project of a team whose folder of differences cannot be opened, and names them', async () => {
+    const { team: source } = await profile();
+    const shared = parseTeamYaml(source);
+    const folder = join(dir, 'teams/overlays/dev-team');
+    chmodSync(folder, 0o000);
+    try {
+      await migrate();
+    } finally {
+      chmodSync(folder, 0o700);
+    }
+
+    await expect(
+      overlays(store()).effective('dev-team', shared, 'p1'),
+    ).rejects.toThrow('Dev Team · Acme p1');
+    expect(reportedNotApplied()).toContain('What Acme p1 changed in Dev Team');
+  });
+
+  it('finishes a way down that was cut off before the rows were written', async () => {
+    const { team } = await profile();
+    await migrate();
+    const cut: Migration = {
+      ...savedAgentsAndBasedOnTeams,
+      kind: 'library',
+      down: async (context) => {
+        await savedAgentsAndBasedOnTeams.down(context);
+        throw new Error('power cut');
+      },
+    };
+    await expect(runner(cut).revert(cut.id)).rejects.toThrow('power cut');
+
+    await runner().revert(savedAgentsAndBasedOnTeams.id);
+
+    expect(read('teams/dev-team.team.yaml')).toBe(team);
+    expect(
+      (await rows('projects', ['id', 'team_slug'])).map(
+        (entry) => entry.team_slug,
+      ),
+    ).toEqual([...Object.keys(OVERLAYS), 'plain'].map(() => 'dev-team'));
+
+    await migrate();
+    expect(await rows('projects', ['id', 'team_slug'])).toContainEqual({
+      id: 'p1',
+      team_slug: 'dev-team-acme-p1',
+    });
+  });
+
+  it('runs after the plugin step, on a new profile and on one that already took it', async () => {
+    const all = (migrations: readonly Migration[]) =>
+      new MigrationRunnerService(orm.em, {
+        migrations,
+        userDataDir: dir,
+        appVersion: '9.9.9',
+        writeLine: () => undefined,
+      });
+    const before = MIGRATIONS.slice(0, -1);
+    expect(MIGRATIONS.at(-1)!.id).toBe(savedAgentsAndBasedOnTeams.id);
+    await profile();
+    put('plugins/ci.plugin.yaml', 'name: CI\n');
+
+    expect((await all(before).run()).applied.at(-1)).toBe(
+      '0008-plugin-folders',
+    );
+    expect((await all(before).runLibrary()).applied).toEqual([]);
+    expect((await all(MIGRATIONS).run()).applied).toEqual([]);
+    expect((await all(MIGRATIONS).runLibrary()).applied).toEqual([
+      savedAgentsAndBasedOnTeams.id,
+    ]);
+
+    expect(existsSync(join(dir, 'plugins/ci/plugin.yaml'))).toBe(true);
+    expect(await store().slugs()).toHaveLength(6);
   });
 
   it('never gives a converted member the id a chat’s own agent answers to', async () => {

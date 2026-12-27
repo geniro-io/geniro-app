@@ -11,7 +11,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import type { Kysely } from 'kysely';
 import { z } from 'zod';
@@ -52,6 +52,8 @@ const ID = '0009-saved-agents-and-based-on-teams';
 
 /** Written last into the copy: without it the copy is unfinished, and nothing was changed yet. */
 const COMPLETE_MARK = 'complete';
+/** The mark's name while `down` has put the files back and the rows may not have followed. */
+const FILES_RESTORED_MARK = 'files-restored';
 /** The mark's name once the copy was put back. */
 const RESTORED_MARK = 'restored';
 const MANIFEST_FILE = 'manifest.json';
@@ -59,6 +61,7 @@ const MANIFEST_FILE = 'manifest.json';
 const LAUNCH_COLUMNS = [
   'model',
   'effort',
+  'context_window',
   'approval',
   'config_dir',
   'model_parameters',
@@ -68,6 +71,7 @@ interface LaunchRow {
   agent_kind: string | null;
   model: string | null;
   effort: string | null;
+  context_window: string | null;
   approval: string | null;
   config_dir: string | null;
   model_parameters: string | null;
@@ -79,7 +83,6 @@ interface Tables {
     name: string;
     team_slug: string | null;
     agent_id: string | null;
-    context_window: string | null;
     deleted_at: string | null;
   };
   tasks: LaunchRow & {
@@ -94,7 +97,6 @@ interface Tables {
     id: string;
     project_id: string | null;
     team_slug: string | null;
-    context_window: string | null;
     deleted_at: string | null;
   };
   runs: {
@@ -211,15 +213,62 @@ async function textOf(path: string): Promise<string | null> {
 
 async function readable(
   path: string,
-): Promise<{ source: string | null; reason?: string }> {
+): Promise<{ source: string | null; reason?: string; missing?: boolean }> {
   try {
     return { source: await readFile(path, 'utf8') };
   } catch (error) {
     return {
       source: null,
       reason: error instanceof Error ? error.message : String(error),
+      missing: (error as NodeJS.ErrnoException).code === 'ENOENT',
     };
   }
+}
+
+/**
+ * Every project's differences. A folder that cannot be listed is asked for the
+ * file of each project that works on its team, so a difference nobody could
+ * see refuses the project instead of vanishing.
+ */
+async function readOverlays(
+  overlaysDir: string,
+  projects: readonly { id: string; team_slug: string | null }[],
+): Promise<LibraryBefore['overlays']> {
+  const fileOf = async (slug: string, projectId: string) => ({
+    slug,
+    projectId,
+    ...(await readable(
+      join(overlaysDir, slug, `${projectId}${TEAM_OVERLAY_SUFFIX}`),
+    )),
+  });
+  const inUse = projects.flatMap(({ id, team_slug }) => {
+    const slug = blankToNull(team_slug);
+    return slug === null ? [] : [{ slug, projectId: id }];
+  });
+  const overlays: LibraryBefore['overlays'] = [];
+  const slugs = await namesIn(overlaysDir).catch(() => [
+    ...new Set(inUse.map(({ slug }) => slug)),
+  ]);
+  for (const slug of slugs.filter((name) => !name.startsWith('.'))) {
+    const names = await namesIn(join(overlaysDir, slug)).catch(() => null);
+    if (names === null) {
+      for (const { projectId } of inUse.filter((row) => row.slug === slug)) {
+        const overlay = await fileOf(slug, projectId);
+        if (!overlay.missing) {
+          overlays.push(overlay);
+        }
+      }
+      continue;
+    }
+    for (const name of names) {
+      if (name.endsWith(TEAM_OVERLAY_SUFFIX)) {
+        overlays.push(
+          await fileOf(slug, name.slice(0, -TEAM_OVERLAY_SUFFIX.length)),
+        );
+      }
+    }
+  }
+  return overlays;
 }
 
 async function readBefore(
@@ -237,37 +286,15 @@ async function readBefore(
       });
     }
   }
-  const overlays: LibraryBefore['overlays'] = [];
-  for (const slug of await namesIn(overlaysDir)) {
-    if (slug.startsWith('.')) {
-      continue;
-    }
-    for (const name of await namesIn(join(overlaysDir, slug)).catch(() => [])) {
-      if (name.endsWith(TEAM_OVERLAY_SUFFIX)) {
-        overlays.push({
-          slug,
-          projectId: name.slice(0, -TEAM_OVERLAY_SUFFIX.length),
-          ...(await readable(join(overlaysDir, slug, name))),
-        });
-      }
-    }
-  }
   const rows = await db
     .selectFrom('projects')
-    .select([
-      'id',
-      'name',
-      'team_slug',
-      'agent_kind',
-      'context_window',
-      ...LAUNCH_COLUMNS,
-    ])
+    .select(['id', 'name', 'team_slug', 'agent_kind', ...LAUNCH_COLUMNS])
     .where('deleted_at', 'is', null)
     .orderBy('id')
     .execute();
   return {
     teams,
-    overlays,
+    overlays: await readOverlays(overlaysDir, rows),
     projects: rows.map((row): ProjectBefore => ({
       id: row.id,
       name: row.name,
@@ -301,11 +328,15 @@ function launchesOf(project: ProjectBefore): boolean {
   );
 }
 
+interface Copy {
+  dir: string;
+  /** `unfinished`: nothing was changed yet; `files-restored`: a way down whose rows may not have followed. */
+  state: 'unfinished' | 'complete' | 'files-restored';
+}
+
 interface Settled {
   table: SettledTable;
   id: string;
-  /** The project's larger window a card has no column for. */
-  lostWindow: boolean;
   before: Record<string, string | null>;
   after: Record<string, string | null>;
 }
@@ -317,11 +348,7 @@ interface Settled {
  */
 function settle(
   table: SettledTable,
-  row: LaunchRow & {
-    id: string;
-    team_slug: string | null;
-    context_window?: string | null;
-  },
+  row: LaunchRow & { id: string; team_slug: string | null },
   project: ProjectBefore,
 ): Settled | null {
   if (blankToNull(row.team_slug) !== null) {
@@ -330,6 +357,7 @@ function settle(
   const own = {
     model: blankToNull(row.model),
     effort: blankToNull(row.effort),
+    context_window: blankToNull(row.context_window),
     approval: blankToNull(row.approval),
     config_dir: blankToNull(row.config_dir),
   };
@@ -358,13 +386,8 @@ function settle(
       hasParameters || own.model !== null || !projectParameters
         ? row.model_parameters
         : JSON.stringify(project.modelParameters),
-    ...(table === 'schedules'
-      ? {
-          context_window:
-            blankToNull(row.context_window ?? null) ??
-            (own.model === null ? project.contextWindow : null),
-        }
-      : {}),
+    context_window:
+      own.context_window ?? (own.model === null ? project.contextWindow : null),
   };
   const before = Object.fromEntries(
     Object.keys(after).map((column) => [
@@ -372,13 +395,10 @@ function settle(
       (row as unknown as Record<string, string | null>)[column] ?? null,
     ]),
   );
-  const lostWindow =
-    table === 'tasks' && own.model === null && project.contextWindow !== null;
-  return lostWindow ||
-    Object.keys(after).some(
-      (column) => blankToNull(after[column]!) !== blankToNull(before[column]!),
-    )
-    ? { table, id: row.id, lostWindow, before, after }
+  return Object.keys(after).some(
+    (column) => blankToNull(after[column]!) !== blankToNull(before[column]!),
+  )
+    ? { table, id: row.id, before, after }
     : null;
 }
 
@@ -397,13 +417,7 @@ async function settledRows(
       .execute();
     const schedules = await db
       .selectFrom('schedules')
-      .select([
-        'id',
-        'team_slug',
-        'agent_kind',
-        'context_window',
-        ...LAUNCH_COLUMNS,
-      ])
+      .select(['id', 'team_slug', 'agent_kind', ...LAUNCH_COLUMNS])
       .where('project_id', '=', project.id)
       .where('deleted_at', 'is', null)
       .execute();
@@ -415,11 +429,9 @@ async function settledRows(
   return settled;
 }
 
-async function copiesOf(
-  userDataDir: string,
-): Promise<{ dir: string; complete: boolean }[]> {
+async function copiesOf(userDataDir: string): Promise<Copy[]> {
   const backups = join(userDataDir, MIGRATION_BACKUPS_DIR);
-  const copies: { dir: string; complete: boolean }[] = [];
+  const copies: Copy[] = [];
   for (const name of await namesIn(backups)) {
     if (!name.startsWith(`${ID}-`) || name.startsWith(`${ID}-down-`)) {
       continue;
@@ -428,7 +440,11 @@ async function copiesOf(
     if (!inside.includes(RESTORED_MARK)) {
       copies.push({
         dir: join(backups, name),
-        complete: inside.includes(COMPLETE_MARK),
+        state: inside.includes(FILES_RESTORED_MARK)
+          ? 'files-restored'
+          : inside.includes(COMPLETE_MARK)
+            ? 'complete'
+            : 'unfinished',
       });
     }
   }
@@ -495,9 +511,13 @@ async function recover({
   userDataDir,
   log,
 }: LibraryMigrationContext): Promise<Manifest | null> {
-  for (const { dir, complete } of await copiesOf(userDataDir)) {
-    if (!complete) {
+  for (const { dir, state } of await copiesOf(userDataDir)) {
+    if (state === 'unfinished') {
       await rm(dir, { recursive: true, force: true });
+      continue;
+    }
+    if (state === 'files-restored') {
+      await rename(join(dir, FILES_RESTORED_MARK), join(dir, RESTORED_MARK));
       continue;
     }
     const manifest = await manifestIn(dir);
@@ -517,7 +537,7 @@ async function backUp(
   after: LibraryAfter,
   settled: readonly Settled[],
   projects: readonly ProjectBefore[],
-): Promise<{ dir: string; manifest: Manifest }> {
+): Promise<{ dir: string; notCopied: string[] }> {
   const dir = join(
     userDataDir,
     MIGRATION_BACKUPS_DIR,
@@ -525,10 +545,14 @@ async function backUp(
   );
   const teams = join(userDataDir, TEAMS_DIR_NAME);
   await mkdir(dir, { recursive: true });
-  if ((await namesIn(teams)).length > 0) {
-    for (const path of await copyTree(teams, join(dir, TEAMS_DIR_NAME))) {
-      log(`not copied, it cannot be opened: ${path}`);
-    }
+  const notCopied =
+    (await namesIn(teams)).length === 0
+      ? []
+      : (await copyTree(teams, join(dir, TEAMS_DIR_NAME))).map((path) =>
+          relative(userDataDir, path),
+        );
+  for (const path of notCopied) {
+    log(`not copied, it cannot be opened: ${path}`);
   }
   const moved = new Set([
     ...after.based.map(({ projectId }) => projectId),
@@ -554,7 +578,7 @@ async function backUp(
     mode: 0o600,
   });
   await writeFile(join(dir, COMPLETE_MARK), `${now.toISOString()}\n`);
-  return { dir, manifest };
+  return { dir, notCopied };
 }
 
 async function setRow(
@@ -727,6 +751,78 @@ function isWhole(source: string | null): boolean {
   }
 }
 
+async function putFilesBack(
+  {
+    userDataDir,
+    now,
+    log,
+  }: Pick<LibraryMigrationContext, 'userDataDir' | 'now' | 'log'>,
+  dir: string,
+  manifest: Manifest,
+): Promise<void> {
+  const aside = join(
+    userDataDir,
+    MIGRATION_BACKUPS_DIR,
+    `${ID}-down-${now.toISOString().replaceAll(':', '-')}`,
+  );
+  for (const { path } of manifest.files) {
+    const text = await textOf(join(userDataDir, path));
+    if (text !== null) {
+      await mkdir(dirname(join(aside, path)), { recursive: true });
+      await writeFile(join(aside, path), text);
+    }
+  }
+  await restoreFiles(userDataDir, dir, manifest, false);
+  await rm(join(userDataDir, AGENT_LIBRARY_REPORT_FILE), { force: true });
+  await rename(join(dir, COMPLETE_MARK), join(dir, FILES_RESTORED_MARK));
+  log(`put the library back from ${dir}; what it replaced is in ${aside}`);
+  for (const path of await leftBehind(userDataDir, manifest)) {
+    log(`not put back, made after the update: ${path}`);
+  }
+  log(
+    'settings.json is not changed: a run configuration with a prompt or a saved agent is dropped by the older version at its next write',
+  );
+}
+
+async function putRowsBack(
+  db: Kysely<Tables>,
+  manifest: Manifest,
+): Promise<void> {
+  for (const { id, teamSlug } of manifest.projects) {
+    await db
+      .updateTable('projects')
+      .set({ team_slug: teamSlug, agent_id: null })
+      .where('id', '=', id)
+      .execute();
+  }
+  for (const { table, id, before } of manifest.settled) {
+    await setRow(db, table, id, before);
+  }
+  await db
+    .updateTable('runs')
+    .set({ agent_id: null })
+    .where('agent_id', 'is not', null)
+    .execute();
+  const children = manifest.based.map(({ slug }) => slug);
+  if (children.length > 0) {
+    await db
+      .updateTable('runs')
+      .set({ team_child: null, worker_name: null })
+      .where('team_child', 'in', children)
+      .execute();
+    await db
+      .updateTable('usage_activity')
+      .set({ team_child: null })
+      .where('team_child', 'in', children)
+      .execute();
+    await db
+      .updateTable('team_change_log')
+      .set({ team_child: null })
+      .where('team_child', 'in', children)
+      .execute();
+  }
+}
+
 /**
  * Turns each team member into a saved agent and each project's differences
  * from its default team into a team based on it. Everything is worked out and
@@ -754,23 +850,25 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
     if (after.files.length === 0 && settled.length === 0) {
       return () => Promise.resolve();
     }
-    const { dir } = await backUp(context, after, settled, before.projects);
-    const lostWindows = settled.filter((row) => row.lostWindow).length;
+    const { dir, notCopied } = await backUp(
+      context,
+      after,
+      settled,
+      before.projects,
+    );
+    const named = new Set(after.report.notApplied.map(({ what }) => what));
     const report: AgentLibraryMigrationReport = {
       at: now.toISOString(),
       backupDir: dir,
       ...after.report,
       notApplied: [
         ...after.report.notApplied,
-        ...(lostWindows === 0
-          ? []
-          : [
-              {
-                what: `The larger context window of ${lostWindows} open ${lostWindows === 1 ? 'card' : 'cards'}`,
-                reason:
-                  'it came from the project, and a card has no window of its own: give the card a saved agent that has it',
-              },
-            ]),
+        ...notCopied
+          .filter((path) => !named.has(path))
+          .map((path) => ({
+            what: path,
+            reason: 'it cannot be opened, so the backup does not hold it',
+          })),
       ],
       settled: {
         tasks: settled.filter(({ table }) => table === 'tasks').length,
@@ -794,7 +892,7 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
   },
   async down({ userDataDir, now, log }) {
     const copy = (await copiesOf(userDataDir)).findLast(
-      ({ complete }) => complete,
+      ({ state }) => state !== 'unfinished',
     );
     if (copy === undefined) {
       log(
@@ -803,65 +901,9 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
       return () => Promise.resolve();
     }
     const manifest = await manifestIn(copy.dir);
-    const aside = join(
-      userDataDir,
-      MIGRATION_BACKUPS_DIR,
-      `${ID}-down-${now.toISOString().replaceAll(':', '-')}`,
-    );
-    for (const { path } of manifest.files) {
-      const text = await textOf(join(userDataDir, path));
-      if (text !== null) {
-        await mkdir(dirname(join(aside, path)), { recursive: true });
-        await writeFile(join(aside, path), text);
-      }
+    if (copy.state === 'complete') {
+      await putFilesBack({ userDataDir, now, log }, copy.dir, manifest);
     }
-    await restoreFiles(userDataDir, copy.dir, manifest, false);
-    await rm(join(userDataDir, AGENT_LIBRARY_REPORT_FILE), { force: true });
-    await rename(join(copy.dir, COMPLETE_MARK), join(copy.dir, RESTORED_MARK));
-    log(
-      `put the library back from ${copy.dir}; what it replaced is in ${aside}`,
-    );
-    for (const path of await leftBehind(userDataDir, manifest)) {
-      log(`not put back, made after the update: ${path}`);
-    }
-    log(
-      'settings.json is not changed: a run configuration with a prompt or a saved agent is dropped by the older version at its next write',
-    );
-    return async (tx) => {
-      const db = tx as Kysely<Tables>;
-      for (const { id, teamSlug } of manifest.projects) {
-        await db
-          .updateTable('projects')
-          .set({ team_slug: teamSlug, agent_id: null })
-          .where('id', '=', id)
-          .execute();
-      }
-      for (const { table, id, before } of manifest.settled) {
-        await setRow(db, table, id, before);
-      }
-      await db
-        .updateTable('runs')
-        .set({ agent_id: null })
-        .where('agent_id', 'is not', null)
-        .execute();
-      const children = manifest.based.map(({ slug }) => slug);
-      if (children.length > 0) {
-        await db
-          .updateTable('runs')
-          .set({ team_child: null, worker_name: null })
-          .where('team_child', 'in', children)
-          .execute();
-        await db
-          .updateTable('usage_activity')
-          .set({ team_child: null })
-          .where('team_child', 'in', children)
-          .execute();
-        await db
-          .updateTable('team_change_log')
-          .set({ team_child: null })
-          .where('team_child', 'in', children)
-          .execute();
-      }
-    };
+    return (tx) => putRowsBack(tx as Kysely<Tables>, manifest);
   },
 };

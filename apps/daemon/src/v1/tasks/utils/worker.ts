@@ -8,6 +8,7 @@ export interface WorkerFields {
   agentKind: AgentKind | null;
   model: string | null;
   effort: string | null;
+  contextWindow: string | null;
   modelParameters: string | null;
   approval: ChatApprovalMode | null;
   configDir: string | null;
@@ -34,6 +35,7 @@ export function settleWorker(
     row.agentKind = null;
     row.model = null;
     row.effort = null;
+    row.contextWindow = null;
     row.modelParameters = null;
     row.approval = null;
     row.configDir = null;

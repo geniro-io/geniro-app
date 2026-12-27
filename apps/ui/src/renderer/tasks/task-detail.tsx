@@ -296,6 +296,7 @@ export function TaskDetail({
     agentId?: string | null;
     model?: string | null;
     effort?: string | null;
+    contextWindow?: string | null;
     modelParameters?: TaskDto['modelParameters'];
     approval?: TaskDto['approval'];
     configDir?: string | null;

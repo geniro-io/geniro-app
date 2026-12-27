@@ -102,6 +102,7 @@ export function inheritsProjectRunConfig(
 const OWN_RUN_FIELDS = [
   'model',
   'effort',
+  'contextWindow',
   'approval',
   'configDir',
   'folder',

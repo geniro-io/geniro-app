@@ -373,6 +373,7 @@ export const TaskWireSchema = z.object({
   ),
   model: z.string().nullable(),
   effort: z.string().nullable(),
+  contextWindow: z.string().nullable(),
   modelParameters: z
     .record(z.string(), z.string())
     .describe(

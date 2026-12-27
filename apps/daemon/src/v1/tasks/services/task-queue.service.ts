@@ -546,6 +546,7 @@ function cardContent(task: Task): unknown[] {
     task.agentKind,
     task.model,
     task.effort,
+    task.contextWindow,
     task.modelParameters,
     task.approval,
     task.configDir,

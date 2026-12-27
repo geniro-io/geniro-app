@@ -143,6 +143,9 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   effort: string | null = null;
 
+  @Property({ type: 'string', nullable: true })
+  contextWindow: string | null = null;
+
   /** JSON `{parameterId: value}`, as `Project.modelParameters` stores it. */
   @Property({ type: 'text', nullable: true })
   modelParameters: string | null = null;

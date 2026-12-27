@@ -75,6 +75,7 @@ export type TaskUpdatePatch = {
   agentKind?: AgentKind | null;
   model?: string | null;
   effort?: string | null;
+  contextWindow?: string | null;
   modelParameters?: Record<string, string> | null;
   approval?: ChatApprovalMode | null;
   configDir?: string | null;
@@ -675,6 +676,7 @@ export class TasksService implements OnModuleInit {
     agentKind?: AgentKind;
     model?: string;
     effort?: string;
+    contextWindow?: string;
     modelParameters?: Record<string, string>;
     approval?: ChatApprovalMode;
     configDir?: string;
@@ -819,15 +821,20 @@ export class TasksService implements OnModuleInit {
     }
     // The run configuration, each on `folder`'s contract above: `null` hands
     // the field back to the project's default, absent leaves it alone.
-    if (patch.modelParameters !== undefined) {
-      task.modelParameters = writeModelParameters(patch.modelParameters);
-    } else if (
+    // A parameter and a window are only valid for the CLI and model they were picked under.
+    const repointed =
       (patch.agentKind !== undefined && patch.agentKind !== task.agentKind) ||
       (patch.teamSlug !== undefined && patch.teamSlug !== task.teamSlug) ||
-      (patch.model !== undefined && patch.model !== task.model)
-    ) {
-      // A parameter is only valid for the CLI and model it was picked under.
+      (patch.model !== undefined && patch.model !== task.model);
+    if (patch.modelParameters !== undefined) {
+      task.modelParameters = writeModelParameters(patch.modelParameters);
+    } else if (repointed) {
       task.modelParameters = null;
+    }
+    if (patch.contextWindow !== undefined) {
+      task.contextWindow = patch.contextWindow;
+    } else if (repointed) {
+      task.contextWindow = null;
     }
     if (patch.agentKind !== undefined) {
       task.agentKind = patch.agentKind;
@@ -1170,6 +1177,7 @@ function toWire(
     agentKind: task.agentKind,
     model: task.model,
     effort: task.effort,
+    contextWindow: task.contextWindow,
     modelParameters: readModelParameters(task.modelParameters),
     approval: task.approval,
     configDir: task.configDir,
@@ -1247,6 +1255,7 @@ function workerFieldsOf(input: {
   agentKind?: AgentKind;
   model?: string;
   effort?: string;
+  contextWindow?: string;
   modelParameters?: Record<string, string>;
   approval?: ChatApprovalMode;
   configDir?: string;
@@ -1257,6 +1266,7 @@ function workerFieldsOf(input: {
     agentKind: input.agentKind ?? null,
     model: input.model ?? null,
     effort: input.effort ?? null,
+    contextWindow: input.contextWindow ?? null,
     modelParameters: writeModelParameters(input.modelParameters),
     approval: input.approval ?? null,
     configDir:

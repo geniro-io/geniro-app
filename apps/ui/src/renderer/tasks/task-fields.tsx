@@ -187,6 +187,7 @@ export type TaskFieldsValue = Pick<
   | 'agentId'
   | 'model'
   | 'effort'
+  | 'contextWindow'
   | 'modelParameters'
   | 'approval'
   | 'configDir'
@@ -212,6 +213,7 @@ export type TaskFieldsPatch = Partial<
     | 'agentId'
     | 'model'
     | 'effort'
+    | 'contextWindow'
     | 'modelParameters'
     | 'approval'
     | 'configDir'
@@ -544,6 +546,7 @@ export function TaskRunConfigRows({
           agent: agentKind,
           model: value.model,
           effort: value.effort,
+          contextWindow: value.contextWindow,
           modelParameters: value.modelParameters,
           configDir: value.configDir,
         };
@@ -555,6 +558,7 @@ export function TaskRunConfigRows({
       ...targetPatch(target),
       model: null,
       effort: null,
+      contextWindow: null,
       modelParameters: {},
       approval: null,
       configDir: null,
@@ -623,7 +627,6 @@ export function TaskRunConfigRows({
               capabilitiesLoading={capabilitiesLoading}
               recentConfigDirs={recentConfigDirs}
               configProfiles={configProfiles}
-              offersContextWindow={false}
             />
           </PropertyRow>
 

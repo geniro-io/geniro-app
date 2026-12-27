@@ -10,12 +10,17 @@ import { childRefs } from '../../agents/utils/a2ui/a2ui-apply';
 import { readA2uiMessages } from '../../agents/utils/a2ui/a2ui-validate';
 import {
   type Plugin,
+  PLUGIN_FORMAT,
+  PLUGIN_INPUT_PREFIX,
+  PLUGIN_PLACES,
   PLUGIN_REFUSED_COMPONENTS,
   type PluginButtonFile,
   type PluginButtonWire,
   type PluginFile,
   PluginFileSchema,
+  type PluginPlace,
 } from '../plugins.types';
+import { readPluginSite } from './plugin-sites';
 
 export type PluginFileInput = z.input<typeof PluginFileSchema>;
 
@@ -24,13 +29,18 @@ export type PluginRead =
 
 const VIEW_SURFACE_ID = 'plugin';
 const KEY_ORDER = [
+  'format',
   'name',
   'enabled',
   'folders',
   'refresh_minutes',
   'timeout_seconds',
   'command',
+  'page',
+  'sites',
   'view',
+  'summary',
+  'places',
   'buttons',
 ] as const satisfies readonly (keyof PluginFile)[];
 
@@ -148,8 +158,87 @@ export function pluginButtonWire({
   return { id, command, confirm, env: env ?? {} };
 }
 
+/** Where a plugin asks to stand besides the Plugins tab: both places for a summary that names none. */
+export function pluginPlaces(
+  plugin: Pick<PluginFile, 'summary' | 'places'>,
+): PluginPlace[] {
+  return plugin.summary === undefined
+    ? []
+    : PLUGIN_PLACES.filter(
+        (place) => plugin.places === undefined || plugin.places.includes(place),
+      );
+}
+
+function pagePathError(page: string): string | null {
+  if (!/\.html$/i.test(page)) {
+    return '/page: must name an .html file';
+  }
+  return page.startsWith('/') ||
+    page.split('/').some((part) => part === '' || part === '.' || part === '..')
+    ? "/page: must be a path inside the plugin's folder"
+    : null;
+}
+
+function buttonSourceError(file: PluginFile): string | null {
+  for (const [index, button] of file.buttons.entries()) {
+    for (const [name, source] of Object.entries(button.env ?? {})) {
+      const at = `/buttons/${index}/env/${name}`;
+      const rows = source.split('/').filter((part) => part === '*').length;
+      const typed = source.startsWith(PLUGIN_INPUT_PREFIX);
+      if (file.page === undefined && rows > 0) {
+        return `${at}: * is the row pressed, which only a plugin with a page can say`;
+      }
+      if (file.page === undefined && typed) {
+        return `${at}: input: is a field of the page, and this plugin has none`;
+      }
+      if (rows > 1) {
+        return `${at}: at most one *`;
+      }
+      if (typed && !button.confirm) {
+        return `${at}: a button that takes typed text must have confirm: true, where Geniro shows it`;
+      }
+    }
+  }
+  return null;
+}
+
+/** What the fields say of each other, past what each one is. */
+function manifestError(file: PluginFile): string | null {
+  if ((file.page === undefined) === (file.view === undefined)) {
+    return file.page === undefined
+      ? '/: give either view or page'
+      : '/: give view or page, not both';
+  }
+  if (file.sites !== undefined && file.page === undefined) {
+    return '/sites: only a plugin with a page reaches sites';
+  }
+  for (const [index, entry] of (file.sites ?? []).entries()) {
+    const read = readPluginSite(entry);
+    if (!read.ok) {
+      return `/sites/${index}: ${read.error}`;
+    }
+  }
+  if (file.places !== undefined && file.summary === undefined) {
+    return '/places: a plugin stands there by its summary, and this one has none';
+  }
+  return (
+    (file.page === undefined ? null : pagePathError(file.page)) ??
+    buttonSourceError(file)
+  );
+}
+
 /** A plugin's fields checked whole, with its folders resolved. */
 export function readPluginValue(value: unknown): PluginRead {
+  if (
+    isRecord(value) &&
+    Number.isInteger(value.format) &&
+    value.format !== PLUGIN_FORMAT
+  ) {
+    return {
+      ok: false,
+      error: `/format: this plugin was made for a newer Geniro (format ${String(value.format)})`,
+    };
+  }
   const parsed = PluginFileSchema.safeParse(value ?? {});
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -170,9 +259,11 @@ export function readPluginValue(value: unknown): PluginRead {
     }
     ids.add(button.id);
   }
-  const viewError = pluginViewError(file.view, ids);
-  if (viewError !== null) {
-    return { ok: false, error: viewError };
+  const fileError =
+    manifestError(file) ??
+    (file.view === undefined ? null : pluginViewError(file.view, ids));
+  if (fileError !== null) {
+    return { ok: false, error: fileError };
   }
   const resolvedFolders: string[] = [];
   for (const [index, folder] of file.folders.entries()) {
@@ -188,16 +279,30 @@ export function readPluginValue(value: unknown): PluginRead {
   return { ok: true, plugin: { ...file, resolvedFolders } };
 }
 
-/** One plugin file's text read and checked; never throws. */
-export function readPluginText(text: string): PluginRead {
+/** The text as YAML. A value like `*.example.com` without quotes is an alias, which fails only as it is read out. */
+function yamlValue(
+  text: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
   const doc = parseDocument(text);
   if (doc.errors.length > 0) {
+    return { ok: false, error: doc.errors[0]!.message };
+  }
+  try {
+    return { ok: true, value: doc.toJS() };
+  } catch (error) {
     return {
       ok: false,
-      error: `/: YAML parse error: ${doc.errors[0]!.message}`,
+      error: `${(error as Error).message}; a value that starts with * needs quotes, as in "*.example.com"`,
     };
   }
-  return readPluginValue(doc.toJS());
+}
+
+/** One plugin file's text read and checked; never throws. */
+export function readPluginText(text: string): PluginRead {
+  const read = yamlValue(text);
+  return read.ok
+    ? readPluginValue(read.value)
+    : { ok: false, error: `/: YAML parse error: ${read.error}` };
 }
 
 /**
@@ -218,8 +323,9 @@ export function pluginFileText(
   }
   if (existing) {
     const doc = parseDocument(existing);
-    if (doc.errors.length === 0 && isMap(doc.contents)) {
-      const current = doc.toJS() as Record<string, unknown>;
+    const read = yamlValue(existing);
+    if (read.ok && isMap(doc.contents)) {
+      const current = read.value as Record<string, unknown>;
       for (const key of Object.keys(current)) {
         if (ordered[key] === undefined) {
           doc.delete(key);
@@ -241,17 +347,21 @@ export function pluginFileText(
 
 /** The top-level keys a plugin file's text holds as written, or {} when it is no YAML map. */
 export function pluginFileFields(text: string): Record<string, unknown> {
-  const doc = parseDocument(text);
-  const value: unknown = doc.errors.length === 0 ? doc.toJS() : null;
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  const read = yamlValue(text);
+  return read.ok && isRecord(read.value) ? read.value : {};
 }
 
-/** `text` with only `enabled` and `folders` changed, comments kept. */
+/** What the user switches in Geniro itself, never the plugin's author. */
+export interface PluginSettingsChange {
+  enabled?: boolean;
+  folders?: string[];
+  places?: PluginPlace[];
+}
+
+/** `text` with only those settings changed, comments kept. */
 export function withPluginSettings(
   text: string,
-  change: { enabled?: boolean; folders?: string[] },
+  change: PluginSettingsChange,
 ): string {
   const doc = parseDocument(text);
   if (change.enabled !== undefined) {
@@ -260,5 +370,18 @@ export function withPluginSettings(
   if (change.folders !== undefined) {
     doc.set('folders', change.folders);
   }
+  if (change.places !== undefined) {
+    doc.set('places', change.places);
+  }
+  return doc.toString();
+}
+
+/** `text` without `places`, which changes nothing about what runs or what is drawn. */
+export function withoutPluginPlaces(text: string): string {
+  const doc = parseDocument(text);
+  if (doc.errors.length > 0 || !isMap(doc.contents)) {
+    return text;
+  }
+  doc.delete('places');
   return doc.toString();
 }

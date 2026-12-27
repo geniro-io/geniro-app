@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 
 import { FoldChevron } from './ui/fold-chevron';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
+import { cn } from './ui/utils';
 
 /**
  * A titled block at the foot of a side panel — Artifacts, Pull requests.
@@ -57,7 +59,11 @@ export function PanelSection({
         type="button"
         data-slot="panel-section-toggle"
         aria-expanded={open ?? false}
-        className={`${captionClass} min-w-0 rounded-control text-left focus-outline hover:text-foreground`}
+        className={cn(
+          captionClass,
+          PHONE_TOUCH_REACH_TALL_CLASS,
+          'min-w-0 rounded-control text-left focus-outline hover:text-foreground',
+        )}
         onMouseDown={(event) => event.preventDefault()}
         onClick={onToggle}>
         <FoldChevron open={open === true} className="size-3 self-center" />
@@ -74,7 +80,7 @@ export function PanelSection({
   return (
     <section
       aria-label={label}
-      className="flex shrink-0 flex-col gap-1.5 border-t border-border px-3 py-2.5">
+      className="flex shrink-0 flex-col gap-1.5 border-t border-border px-[12px] py-2.5">
       {action === undefined ? (
         heading
       ) : (

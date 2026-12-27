@@ -138,6 +138,11 @@ export function ManagerPane(props: ManagerPaneProps): React.JSX.Element | null {
   );
 }
 
+const sameColors = (
+  a: ReadonlyMap<string, ProfileColor>,
+  b: ReadonlyMap<string, ProfileColor>,
+): boolean => sameJson([...a], [...b]);
+
 function ManagerChat({
   apis,
   handle,
@@ -204,6 +209,7 @@ function ManagerChat({
     ),
     sameJson,
   );
+  const projectColors = useKeptWhileSame(colorOfProject, sameColors);
   const workingThreads = useKeptWhileSame(
     useMemo(
       () =>
@@ -270,6 +276,7 @@ function ManagerChat({
       view={view}
       threadIdentities={threadIdentities}
       threadReports={threadReports}
+      projectColors={projectColors}
       workingThreads={workingThreads}
       shelfRoster={shelfRoster}
       onOpenThread={onOpenThread}

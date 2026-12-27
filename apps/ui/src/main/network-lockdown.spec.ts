@@ -2,14 +2,19 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import type { Session } from 'electron';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { type AdmitTarget, startEgressProxy } from './browser/egress-proxy';
 import {
   applyNetworkLockdownSwitches,
   ARTIFACT_CDN_HOSTS,
-  blackHoleProxy,
+  installSessionProxy,
   installWebContentsLockdown,
+  refuseClientCertificates,
 } from './network-lockdown';
+
+vi.mock('./browser/egress-proxy', () => ({ startEgressProxy: vi.fn() }));
 
 /**
  * What these pin is the CONFIGURATION — which policy, which rules, which proxy
@@ -48,37 +53,129 @@ describe('network lockdown', () => {
       string,
     ];
     expect(name).toBe('host-resolver-rules');
-    const parts = rules.split(',').map((part) => part.trim());
-    expect(parts[0]).toBe('MAP * ~NOTFOUND');
-    // Without these the daemon (127.0.0.1) and the dev server (localhost)
-    // would be refused along with everything else.
-    expect(parts).toContain('EXCLUDE 127.0.0.1');
-    expect(parts).toContain('EXCLUDE localhost');
-    // The library CDNs an artifact page loads from — by EXACT name, so no
-    // name a page spells for itself resolves.
-    for (const host of ARTIFACT_CDN_HOSTS) {
-      expect(parts).toContain(`EXCLUDE ${host}`);
-    }
-    expect(parts.filter((part) => part.includes('*'))).toEqual([
+    // Without the two exclusions the daemon (127.0.0.1) and the dev server
+    // (localhost) would be refused along with everything else. A remote host
+    // named here would be reachable by WebRTC directly.
+    expect(rules.split(',').map((part) => part.trim())).toEqual([
       'MAP * ~NOTFOUND',
+      'EXCLUDE localhost',
+      'EXCLUDE 127.0.0.1',
     ]);
   });
 
-  it('sends the session’s proxied traffic to a proxy nothing answers, leaving loopback and the CDNs direct', async () => {
-    const session = { setProxy: vi.fn(async () => undefined) };
+  describe('the window’s proxy', () => {
+    const start = vi.mocked(startEgressProxy);
+    const close = vi.fn(async () => undefined);
+    const PROXY = { port: 4321, tunnelFailure: () => null, close };
 
-    await blackHoleProxy(session);
+    afterEach(() => {
+      vi.clearAllMocks();
+    });
 
-    expect(session.setProxy).toHaveBeenCalledTimes(1);
-    const [config] = session.setProxy.mock.calls[0] as unknown as [
-      { proxyRules: string; proxyBypassRules?: string },
-    ];
-    expect(config.proxyRules).toBe('socks5://127.0.0.1:9');
-    // `<-loopback>` would push the daemon's own traffic into the black hole.
-    expect(config.proxyBypassRules ?? '').not.toContain('<-loopback>');
-    expect((config.proxyBypassRules ?? '').split(',')).toEqual([
-      ...ARTIFACT_CDN_HOSTS,
-    ]);
+    const setUp = () => ({
+      session: {
+        setProxy: vi.fn<Session['setProxy']>(async () => undefined),
+      },
+      admitsSite: vi.fn<AdmitTarget>(async () => false),
+      onFallback: vi.fn(),
+    });
+
+    it('is a loopback proxy, with Chromium’s own loopback bypass left alone', async () => {
+      start.mockResolvedValue(PROXY);
+      const { session, admitsSite, onFallback } = setUp();
+
+      expect(
+        await installSessionProxy(session, { admitsSite, onFallback }),
+      ).toBe(PROXY);
+
+      // A bypass rule for a remote host would let WebRTC reach it directly, and
+      // `<-loopback>` would take the daemon away from the window.
+      expect(session.setProxy.mock.calls).toEqual([
+        [{ proxyRules: 'http://127.0.0.1:4321' }],
+      ]);
+      expect(onFallback).not.toHaveBeenCalled();
+    });
+
+    it('always admits the library hosts over https, and asks about everything else', async () => {
+      start.mockResolvedValue(PROXY);
+      const { session, admitsSite, onFallback } = setUp();
+      await installSessionProxy(session, { admitsSite, onFallback });
+      const admit = start.mock.calls[0]?.[0];
+      const { signal } = new AbortController();
+
+      for (const host of ARTIFACT_CDN_HOSTS) {
+        expect(await admit?.(host, 443, signal), host).toBe(true);
+      }
+      expect(admitsSite).not.toHaveBeenCalled();
+      expect(await admit?.('unpkg.com', 8443, signal)).toBe(false);
+      expect(await admit?.('evil.unpkg.com', 443, signal)).toBe(false);
+      admitsSite.mockResolvedValue(true);
+      expect(await admit?.('api.example.com', 443, signal)).toBe(true);
+      expect(admitsSite).toHaveBeenLastCalledWith(
+        'api.example.com',
+        443,
+        signal,
+      );
+    });
+
+    it('is the black hole when the proxy cannot start, and the reason is reported', async () => {
+      const failure = new Error('no port');
+      start.mockRejectedValue(failure);
+      const { session, admitsSite, onFallback } = setUp();
+
+      expect(
+        await installSessionProxy(session, { admitsSite, onFallback }),
+      ).toBeNull();
+
+      expect(session.setProxy.mock.calls).toEqual([
+        [{ proxyRules: 'socks5://127.0.0.1:9' }],
+      ]);
+      expect(onFallback).toHaveBeenCalledWith(failure);
+    });
+
+    it('is the black hole when the session refuses the proxy', async () => {
+      start.mockResolvedValue(PROXY);
+      const { session, admitsSite, onFallback } = setUp();
+      session.setProxy.mockRejectedValueOnce(new Error('refused'));
+
+      expect(
+        await installSessionProxy(session, { admitsSite, onFallback }),
+      ).toBeNull();
+
+      expect(session.setProxy).toHaveBeenLastCalledWith({
+        proxyRules: 'socks5://127.0.0.1:9',
+      });
+      expect(close).toHaveBeenCalled();
+    });
+  });
+
+  it('hands no client certificate to a page of the window’s session, and leaves the in-app browser’s', () => {
+    const app = new EventEmitter();
+    const own = {} as Session;
+    refuseClientCertificates(app as never, () => own);
+    const ask = (contents: { session: Session } | null) => {
+      const event = { preventDefault: vi.fn() };
+      const callback = vi.fn();
+      app.emit(
+        'select-client-certificate',
+        event,
+        contents,
+        'https://site.test/',
+        [{ subjectName: 'The user' }],
+        callback,
+      );
+      return {
+        taken: event.preventDefault.mock.calls.length > 0,
+        answers: callback.mock.calls,
+      };
+    };
+
+    expect(ask({ session: own })).toEqual({ taken: true, answers: [[]] });
+    expect(ask(null)).toEqual({ taken: true, answers: [[]] });
+    expect(ask({ session: {} as Session })).toEqual({
+      taken: false,
+      answers: [],
+    });
   });
 
   it('exempts exactly the hosts the artifact page’s own CSP admits', () => {

@@ -148,6 +148,66 @@ export const ARTIFACT_BREAK_STYLE = `
 `.trim();
 
 /**
+ * The page-side reading of the theme (`theme()`, `token()`), shared with a
+ * plugin's page (`v1/plugins/utils/plugin-page-html.ts`). It expects `root` and
+ * `FALLBACK` in its scope.
+ */
+export const ARTIFACT_THEME_READER_SCRIPT = `  // Whitespace collapsed: a font stack the host sends keeps its stylesheet's
+  // line breaks, and an unnormalized value never equals the same theme read
+  // again — which would redraw every diagram on the first theme message.
+  function read(style, key) {
+    var value = style.getPropertyValue('--geniro-' + key).replace(/\\s+/g, ' ').trim();
+    return value || FALLBACK[key] || '';
+  }
+
+  function token(name) {
+    var key = String(name).replace(/^--/, '').replace(/^geniro-/, '');
+    return read(getComputedStyle(root), key);
+  }
+
+  function readPalette(style) {
+    return [1, 2, 3, 4, 5].map(function (i) {
+      return read(style, 'chart-' + i);
+    });
+  }
+
+  function isDark(bg) {
+    var match = /^#([0-9a-f]{6})$/i.exec(bg);
+    if (!match) {
+      return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+    var n = parseInt(match[1], 16);
+    return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) < 128;
+  }
+
+  function theme() {
+    var style = getComputedStyle(root);
+    var bg = read(style, 'bg');
+    return {
+      fg: read(style, 'fg'),
+      muted: read(style, 'muted'),
+      bg: bg,
+      surface: read(style, 'surface'),
+      subtle: read(style, 'subtle'),
+      border: read(style, 'border'),
+      primary: read(style, 'primary'),
+      success: read(style, 'success'),
+      warning: read(style, 'warning'),
+      danger: read(style, 'danger'),
+      palette: readPalette(style),
+      font: read(style, 'font'),
+      mono: read(style, 'font-mono'),
+      radius: read(style, 'radius'),
+      dark: isDark(bg)
+    };
+  }
+
+`;
+
+/** The theme's values a page falls back to, as the page-side script holds them. */
+export const ARTIFACT_THEME_FALLBACK_JSON = JSON.stringify(FALLBACK);
+
+/**
  * geniro's own helpers inside an artifact page, run BEFORE the page's script.
  *
  * The page loads its libraries from the CDNs its CSP admits; this is what makes
@@ -199,57 +259,7 @@ export function artifactRuntimeScript(
   var FALLBACK = ${JSON.stringify(FALLBACK)};
   var THEME_EVENT = ${JSON.stringify(ARTIFACT_THEME_EVENT)};
 
-  // Whitespace collapsed: a font stack the host sends keeps its stylesheet's
-  // line breaks, and an unnormalized value never equals the same theme read
-  // again — which would redraw every diagram on the first theme message.
-  function read(style, key) {
-    var value = style.getPropertyValue('--geniro-' + key).replace(/\\s+/g, ' ').trim();
-    return value || FALLBACK[key] || '';
-  }
-
-  function token(name) {
-    var key = String(name).replace(/^--/, '').replace(/^geniro-/, '');
-    return read(getComputedStyle(root), key);
-  }
-
-  function readPalette(style) {
-    return [1, 2, 3, 4, 5].map(function (i) {
-      return read(style, 'chart-' + i);
-    });
-  }
-
-  function isDark(bg) {
-    var match = /^#([0-9a-f]{6})$/i.exec(bg);
-    if (!match) {
-      return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    }
-    var n = parseInt(match[1], 16);
-    return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) < 128;
-  }
-
-  function theme() {
-    var style = getComputedStyle(root);
-    var bg = read(style, 'bg');
-    return {
-      fg: read(style, 'fg'),
-      muted: read(style, 'muted'),
-      bg: bg,
-      surface: read(style, 'surface'),
-      subtle: read(style, 'subtle'),
-      border: read(style, 'border'),
-      primary: read(style, 'primary'),
-      success: read(style, 'success'),
-      warning: read(style, 'warning'),
-      danger: read(style, 'danger'),
-      palette: readPalette(style),
-      font: read(style, 'font'),
-      mono: read(style, 'font-mono'),
-      radius: read(style, 'radius'),
-      dark: isDark(bg)
-    };
-  }
-
-  function ready(fn) {
+${ARTIFACT_THEME_READER_SCRIPT}  function ready(fn) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);
     else setTimeout(fn, 0);
   }

@@ -144,6 +144,7 @@ const ROSTER: ShelfRoster = {
 };
 
 const WAITING = { readFailed: false } as WaitingItemsStore;
+const NO_COLORS = new Map<string, never>();
 const CHROME = createLiveValue(NO_CHROME);
 const VIEW = createLiveValue(EMPTY_INBOX);
 
@@ -162,6 +163,7 @@ async function paint(
         view={VIEW}
         threadIdentities={IDENTITIES}
         threadReports={REPORTS}
+        projectColors={NO_COLORS}
         workingThreads={workingThreads}
         shelfRoster={ROSTER}
         waitingItems={WAITING}

@@ -15,14 +15,20 @@
 
 import * as runtime from '../runtime';
 import type {
+  PluginAdmitsDto,
   PluginApproveRequestDto,
   PluginBlockListDto,
   PluginDetailDto,
+  PluginFileContentDto,
   PluginFileSaveRequestDto,
   PluginListDto,
   PluginPatchRequestDto,
+  PluginPictureDto,
+  PluginPictureRequestDto,
   PluginPress,
   PluginPressRequestDto,
+  PluginPreviewDto,
+  PluginProjectBlocksDto,
   PluginRemovedDto,
   PluginRunRequestDto,
   PluginRunResult,
@@ -38,8 +44,23 @@ export interface PluginsApiDeletePluginRequest {
     slug: string;
 }
 
+export interface PluginsApiListPluginBlocksForProjectRequest {
+    projectId: string;
+    summaryOnly?: ListPluginBlocksForProjectSummaryOnlyEnum;
+}
+
 export interface PluginsApiListPluginBlocksForRunRequest {
     runId: string;
+}
+
+export interface PluginsApiPicturePluginPreviewRequest {
+    previewId: string;
+    pluginPictureRequestDto: PluginPictureRequestDto;
+}
+
+export interface PluginsApiPluginSiteAdmittedRequest {
+    host: string;
+    port: number;
 }
 
 export interface PluginsApiPressPluginButtonRequest {
@@ -48,7 +69,26 @@ export interface PluginsApiPressPluginButtonRequest {
     pluginPressRequestDto: PluginPressRequestDto;
 }
 
+export interface PluginsApiPreviewPluginRequest {
+    slug: string;
+}
+
+export interface PluginsApiPreviewPluginProposalRequest {
+    proposalId: string;
+}
+
 export interface PluginsApiReadPluginRequest {
+    slug: string;
+}
+
+export interface PluginsApiReadPluginFileContentRequest {
+    slug: string;
+    path: string;
+}
+
+export interface PluginsApiReadPluginProposalFileRequest {
+    proposalId: string;
+    path: string;
     slug: string;
 }
 
@@ -175,6 +215,55 @@ export class PluginsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async listPluginBlocksForProjectRaw(requestParameters: PluginsApiListPluginBlocksForProjectRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginProjectBlocksDto>> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling listPluginBlocksForProject().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['summaryOnly'] != null) {
+            queryParameters['summaryOnly'] = requestParameters['summaryOnly'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/for-project/{projectId}`;
+        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listPluginBlocksForProject(requestParameters: PluginsApiListPluginBlocksForProjectRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginProjectBlocksDto> {
+        const response = await this.listPluginBlocksForProjectRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async listPluginBlocksForRunRaw(requestParameters: PluginsApiListPluginBlocksForRunRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginBlockListDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -257,6 +346,120 @@ export class PluginsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async picturePluginPreviewRaw(requestParameters: PluginsApiPicturePluginPreviewRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginPictureDto>> {
+        if (requestParameters['previewId'] == null) {
+            throw new runtime.RequiredError(
+                'previewId',
+                'Required parameter "previewId" was null or undefined when calling picturePluginPreview().'
+            );
+        }
+
+        if (requestParameters['pluginPictureRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'pluginPictureRequestDto',
+                'Required parameter "pluginPictureRequestDto" was null or undefined when calling picturePluginPreview().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/previews/{previewId}/picture`;
+        urlPath = urlPath.replace(`{${"previewId"}}`, encodeURIComponent(String(requestParameters['previewId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['pluginPictureRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async picturePluginPreview(requestParameters: PluginsApiPicturePluginPreviewRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginPictureDto> {
+        const response = await this.picturePluginPreviewRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async pluginSiteAdmittedRaw(requestParameters: PluginsApiPluginSiteAdmittedRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginAdmitsDto>> {
+        if (requestParameters['host'] == null) {
+            throw new runtime.RequiredError(
+                'host',
+                'Required parameter "host" was null or undefined when calling pluginSiteAdmitted().'
+            );
+        }
+
+        if (requestParameters['port'] == null) {
+            throw new runtime.RequiredError(
+                'port',
+                'Required parameter "port" was null or undefined when calling pluginSiteAdmitted().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['host'] != null) {
+            queryParameters['host'] = requestParameters['host'];
+        }
+
+        if (requestParameters['port'] != null) {
+            queryParameters['port'] = requestParameters['port'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/sites/admits`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async pluginSiteAdmitted(requestParameters: PluginsApiPluginSiteAdmittedRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginAdmitsDto> {
+        const response = await this.pluginSiteAdmittedRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async pressPluginButtonRaw(requestParameters: PluginsApiPressPluginButtonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginPress>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
@@ -320,6 +523,96 @@ export class PluginsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async previewPluginRaw(requestParameters: PluginsApiPreviewPluginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginPreviewDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling previewPlugin().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/{slug}/preview`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async previewPlugin(requestParameters: PluginsApiPreviewPluginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginPreviewDto> {
+        const response = await this.previewPluginRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async previewPluginProposalRaw(requestParameters: PluginsApiPreviewPluginProposalRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginPreviewDto>> {
+        if (requestParameters['proposalId'] == null) {
+            throw new runtime.RequiredError(
+                'proposalId',
+                'Required parameter "proposalId" was null or undefined when calling previewPluginProposal().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/proposals/{proposalId}/preview`;
+        urlPath = urlPath.replace(`{${"proposalId"}}`, encodeURIComponent(String(requestParameters['proposalId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async previewPluginProposal(requestParameters: PluginsApiPreviewPluginProposalRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginPreviewDto> {
+        const response = await this.previewPluginProposalRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async readPluginRaw(requestParameters: PluginsApiReadPluginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginDetailDto>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
@@ -359,6 +652,129 @@ export class PluginsApi extends runtime.BaseAPI {
      */
     async readPlugin(requestParameters: PluginsApiReadPluginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginDetailDto> {
         const response = await this.readPluginRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readPluginFileContentRaw(requestParameters: PluginsApiReadPluginFileContentRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginFileContentDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling readPluginFileContent().'
+            );
+        }
+
+        if (requestParameters['path'] == null) {
+            throw new runtime.RequiredError(
+                'path',
+                'Required parameter "path" was null or undefined when calling readPluginFileContent().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['path'] != null) {
+            queryParameters['path'] = requestParameters['path'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/{slug}/files/content`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readPluginFileContent(requestParameters: PluginsApiReadPluginFileContentRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginFileContentDto> {
+        const response = await this.readPluginFileContentRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readPluginProposalFileRaw(requestParameters: PluginsApiReadPluginProposalFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginFileContentDto>> {
+        if (requestParameters['proposalId'] == null) {
+            throw new runtime.RequiredError(
+                'proposalId',
+                'Required parameter "proposalId" was null or undefined when calling readPluginProposalFile().'
+            );
+        }
+
+        if (requestParameters['path'] == null) {
+            throw new runtime.RequiredError(
+                'path',
+                'Required parameter "path" was null or undefined when calling readPluginProposalFile().'
+            );
+        }
+
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling readPluginProposalFile().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['path'] != null) {
+            queryParameters['path'] = requestParameters['path'];
+        }
+
+        if (requestParameters['slug'] != null) {
+            queryParameters['slug'] = requestParameters['slug'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/proposals/{proposalId}/file`;
+        urlPath = urlPath.replace(`{${"proposalId"}}`, encodeURIComponent(String(requestParameters['proposalId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readPluginProposalFile(requestParameters: PluginsApiReadPluginProposalFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginFileContentDto> {
+        const response = await this.readPluginProposalFileRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -528,3 +944,12 @@ export class PluginsApi extends runtime.BaseAPI {
     }
 
 }
+
+/**
+ * @export
+ */
+export const ListPluginBlocksForProjectSummaryOnlyEnum = {
+    True: 'true',
+    False: 'false'
+} as const;
+export type ListPluginBlocksForProjectSummaryOnlyEnum = typeof ListPluginBlocksForProjectSummaryOnlyEnum[keyof typeof ListPluginBlocksForProjectSummaryOnlyEnum];

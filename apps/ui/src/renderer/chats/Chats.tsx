@@ -151,6 +151,8 @@ import {
   useRunNotifications,
   useShareSignInNotifications,
 } from '../notifications/use-run-notifications';
+import { createPluginQueue } from '../project-plugins/plugin-queue';
+import { useThreadPlugins } from '../project-plugins/use-thread-plugins';
 import {
   type ProjectTargetSeed,
   projectTargetSeed,
@@ -441,7 +443,11 @@ import {
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
+import { pluginOpenFlag } from './plugin-blocks';
 import { type OpenPluginFile, PluginDialogs } from './plugin-dialogs';
+import { PluginPageDialog } from './plugin-page-dialog';
+import { pluginOfKey } from './plugin-parts';
+import { PluginStrip } from './plugin-strip';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -750,6 +756,7 @@ import {
 import { useChatSearch } from './use-chat-search';
 import { useChatTimeline } from './use-chat-timeline';
 import { useChatTotals } from './use-chat-totals';
+import { useDisconnected } from './use-disconnected';
 import {
   appendPaths,
   CHAT_UPLOAD_TIMEOUT_MS,
@@ -776,6 +783,7 @@ import { useOfflineClock } from './use-offline-clock';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
+import { usePluginRuns } from './use-plugin-runs';
 import { usePullRequestFollows } from './use-pull-request-follows';
 import { usePullRequestMerge } from './use-pull-request-merge';
 import {
@@ -11384,9 +11392,71 @@ export function Chats({
     }),
     [client],
   );
-  const { blocks: pluginBlocks, refresh: refreshPluginBlocks } =
-    usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
+  const {
+    blocks: pluginBlocks,
+    known: pluginBlocksKnown,
+    failed: pluginBlocksFailed,
+    refresh: refreshPluginBlocks,
+  } = usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
+  const pluginsOffline = useDisconnected(client);
+  const [pluginQueue] = useState(createPluginQueue);
+  const pluginRuns = usePluginRuns({
+    place: { runId: activeRun?.id ?? '' },
+    gate: managerChat ? pluginQueue : undefined,
+    blocks: pluginBlocks,
+    api: apis.plugins,
+    active: active && !pluginsOffline,
+    onStale: refreshPluginBlocks,
+  });
+  const threadPlugins = useThreadPlugins({
+    own: {
+      blocks: pluginBlocks,
+      known: pluginBlocksKnown,
+      failed: pluginBlocksFailed,
+      runs: pluginRuns,
+      refresh: refreshPluginBlocks,
+    },
+    everywhere: managerChat,
+    projects: projectRefs,
+    colors: hosted?.projectColors ?? null,
+    api: apis.plugins,
+    client,
+    active,
+    offline: pluginsOffline,
+    gate: pluginQueue,
+  });
   const [pluginFile, setPluginFile] = useState<OpenPluginFile | null>(null);
+  const [pluginLarge, setPluginLarge] = useState<string | null>(null);
+  const pluginLargeShown = pluginOfKey(threadPlugins.parts, pluginLarge);
+  const pluginLargeGone = pluginLargeShown === null;
+  useEffect(() => {
+    if (pluginLargeGone) {
+      setPluginLarge(null);
+    }
+  }, [pluginLargeGone]);
+  const openPluginSettings = onOpenSettings
+    ? (): void => {
+        setPluginLarge(null);
+        onOpenSettings('plugins');
+      }
+    : undefined;
+  /** The plugin pressed in the line above the composer, until its tab has gone to it. */
+  const [pluginPressed, setPluginPressed] = useState<string | null>(null);
+  const openPlugin = useLatestCallback(
+    (key: string): void => {
+      if (activeRunId === null) {
+        return;
+      }
+      if (pluginOfKey(threadPlugins.parts, key) !== null) {
+        writeThreadFlag(activeRunId, pluginOpenFlag(key), true);
+      }
+      setPluginPressed(key);
+      openInspector('plugins');
+    },
+    [activeRunId, openInspector, threadPlugins.parts],
+  );
+  const pluginRevealed = useLatestCallback(() => setPluginPressed(null), []);
+  useEffect(() => setPluginPressed(null), [activeRunId]);
   const teamNotesRead = useRunTeamNotes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
@@ -17035,7 +17105,24 @@ export function Chats({
                                       : 'thread'
                                   }
                                   queued={queuedRows}
-                                  shelf={composerShelf}
+                                  shelf={
+                                    activeRun === null ||
+                                    (isHosted && !managerChat) ? (
+                                      composerShelf
+                                    ) : (
+                                      <>
+                                        <PluginStrip
+                                          key={activeRun.id}
+                                          parts={threadPlugins.parts}
+                                          known={threadPlugins.known}
+                                          folder={activeRun.cwd}
+                                          offline={pluginsOffline}
+                                          onOpen={openPlugin}
+                                        />
+                                        {composerShelf}
+                                      </>
+                                    )
+                                  }
                                   alert={composerAlert}
                                   attachments={attachments.attachments}
                                   onRemoveAttachment={attachments.remove}
@@ -17417,15 +17504,14 @@ export function Chats({
                             ),
                           ]}
                           plugins={{
-                            blocks: pluginBlocks,
+                            parts: threadPlugins.parts,
                             api: apis.plugins,
-                            runId: activeRun.id,
+                            offline: pluginsOffline,
                             onOpenFile: setPluginFile,
-                            onStale: refreshPluginBlocks,
-                            active,
-                            onOpenSettings: onOpenSettings
-                              ? () => onOpenSettings('plugins')
-                              : undefined,
+                            onOpenLarge: setPluginLarge,
+                            onOpenSettings: openPluginSettings,
+                            reveal: pluginPressed,
+                            onRevealed: pluginRevealed,
                           }}
                           agents={{
                             agents,
@@ -17572,6 +17658,26 @@ export function Chats({
                           }}
                         />
                       ) : null}
+
+                      {threadPlugins.readers}
+                      {pluginLargeShown === null ? null : (
+                        <PluginPageDialog
+                          block={pluginLargeShown.block}
+                          runs={pluginLargeShown.part.runs}
+                          project={
+                            pluginLargeShown.part.id === null
+                              ? null
+                              : pluginLargeShown.part.heading
+                          }
+                          notice={pluginLargeShown.part.notice}
+                          api={apis.plugins}
+                          offline={pluginsOffline}
+                          onOpenFile={setPluginFile}
+                          onStale={pluginLargeShown.part.refresh}
+                          onOpenSettings={openPluginSettings}
+                          onClose={() => setPluginLarge(null)}
+                        />
+                      )}
 
                       <PluginDialogs
                         file={pluginFile}

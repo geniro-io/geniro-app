@@ -1,69 +1,95 @@
 ---
-description: Custom plugins — the plugin file, approval by exact copy, the folder rule, the command runner, buttons, save_plugin and the chat block
+description: Custom plugins — the plugin folder and its page, approval by exact copy, where a plugin shows, the command runner, buttons, save_plugin and read_plugin, the block and the line above the composer
 paths:
   - "apps/daemon/src/v1/plugins/**"
   - "apps/daemon/src/v1/mcp/tools/save-plugin/**"
+  - "apps/daemon/src/v1/mcp/tools/read-plugin/**"
   - "apps/daemon/src/v1/agents/**/plugin-proposal*"
   - "apps/daemon/src/v1/agents/**/host-plugin*"
   - "apps/ui/src/renderer/chats/plugin-*"
+  - "apps/ui/src/renderer/chats/use-plugin-runs*"
+  - "apps/ui/src/renderer/components/plugin-summary*"
+  - "apps/ui/src/renderer/project-plugins/**"
+  - "apps/ui/src/main/plugin-site-admission*"
   - "apps/ui/src/renderer/settings/plugins-*"
 ---
+
 # Plugins
 
-A Geniro Plugin is a block in the chat's right panel: one shell command and a view of its JSON result. No plugin code runs in the renderer. Limits of the command call: `network-constraints.md` item 9.
+A Geniro Plugin is a folder with one shell command and a view or a page of its JSON result, shown as a block in the chat's right panel and, by its summary, in a line above the composer. A plugin's page runs only in a closed frame, never in the app window (user decision 2026-12-26). Limits of the command call: `network-constraints.md` item 9; of the page's network: item 11.
 
-## The file
+## The folder
 
-- `<userData>/plugins/<slug>.plugin.yaml` (slug `^[a-z0-9][a-z0-9-_]*$`), newest 20 backups per slug in `.backups/`. Never SQLite, never settings.json. Fields and bounds: the schema in `v1/plugins`.
+- `<userData>/plugins/<slug>/` (slug `^[a-z0-9][a-z0-9-_]*$`): `plugin.yaml`, the page and its files, newest 20 backups per slug in `.backups/`. Never SQLite, never settings.json. Fields and bounds: the schema in `v1/plugins`; a `format` this build does not know is `invalid`, never read as an older one.
+- Regular files only, bounded in number and size (`plugin-folder.ts`); a symbolic link makes the plugin `invalid`. `.DS_Store` is no part of it.
+- Exactly one of `view` and `page`. `sites` needs a `page`, `places` needs a `summary`.
+- In the app only `plugin.yaml` is edited (user decision 2026-12-26); the other files are changed by an agent or by hand.
 - `command` is one line with no control, invisible or bidi character.
 - The view is validated as an A2UI surface plus plugin rules: a Button names a declared button, its functionCall is only `openUrl`, input components and Modal are refused. Every refusal names a pointer and a reason.
 - A write keeps the user's comments.
+- A folder that does not read is moved whole into `.backups/`, never copied from its reading or written through a link: the reading lacks what made it no plugin. One plugin that cannot be read never fails the list of the others.
 
 ## Approval
 
-- A plugin is `approved` only when its text equals `.approved/<slug>.plugin.yaml`; otherwise `unapproved` or `changed`, and nothing of it runs. A run reads the file once and runs the command parsed from the same text it compared.
-- A write the user makes by a press goes file first, approved copy last, each atomically: a crash never leaves it approved by accident.
-- The user's own edit (`PUT …/file`) writes the file only, never the approved copy (user decision), never creates one, and refuses a moved hash (`PLUGIN_CHANGED`). Approve refuses one too.
+- A plugin is `approved` only when its folder equals the copy `.approved/<slug>/<hash>/` that `.approved/<slug>/current` names; otherwise `unapproved` or `changed`, and nothing of it runs. A changed mode alone is no change. The command, the buttons and the page all come from that read-only copy, never from the live folder, which the command could have rewritten.
+- `hash` names the folder's version. `contentHash` leaves `places` out: an approval that changes only the places keeps the results, the page's address and an open page.
+- A write the user makes by a press goes folder first, approved copy next, `current` last, each atomically: a crash leaves the old version or the new one, never a mix.
+- Exactly what the card held is saved: its files are copied to `.proposals/<id>/` when it is raised, and go with the card, whatever ends it.
+- The user's own edit (`PUT …/file`) writes `plugin.yaml` only, never the approved copy (user decision), never creates one, and refuses a moved hash (`PLUGIN_CHANGED`). Approve refuses one too.
 - No file watcher: hand edits are found by comparing on every read.
 
 ## Folders
 
 - A run matches when its folder or its root (a worktree's main repository, a card's folder) lies inside one of the plugin's folders, compared by real path, case-insensitively. Empty `folders` = everywhere; a run with no folder gets no blocks. Otherwise `PLUGIN_FOLDER_MISMATCH`.
 
+## The page
+
+- The daemon builds one HTML document from the approved copy, its styles, scripts and pictures written in, and serves it at `/v1/plugin-pages/:id` by a 256-bit key; it holds no data. `renderer/chats/plugin-page-frame.tsx` and `utils/plugin-page-script.ts` are twin parsers of its messages, over the frame code published pages use.
+- Scripts run by the hash of their text (`script-src`), so what runs is what was approved. A handler written in the HTML, a remote script or stylesheet makes the plugin `invalid`: it would otherwise fail in silence.
+- One id per plugin, built page and network state for the daemon's life, *open* with its sites only while approved and on, *shut* otherwise. An id made on each read would reload the page in the middle of a press. The frame is keyed by it: a reused window leaves every button dead.
+- A page is framed at the block's own width (336px in a 360px column) with nothing round it, the width its author is told; so its focus ring is drawn inside each control.
+- A preview (a waiting card, Review) has an id of its own, is always shut, gets only the agent's `sample` and never presses or opens a link. Real data never enters an unapproved page, and a paired device gets a picture of it (`renderPluginPicture`), never its key.
+- A press leaves the page only by the private port Geniro's script took before the page ran, on a click the browser marks as the user's, with the `at` of the data it was drawn from; the host refuses one drawn from older data.
+
 ## Running
 
 - `["/bin/sh", "-c", command]` through `runManagedCommand` with `endGroupOnExit` (buttons too: nothing a command started outlives it), label `plugin:<slug>`, no run-tag env: a plugin's command is not the run's work.
-- Single flight per (slug, folder); the last result is in memory only.
+- Single flight per (slug, folder), whichever place asked; the last result is in memory only. The command and the buttons get `GENIRO_PLUGIN_DIR`, the approved copy.
 - `force` (↻, Try again) always runs. Otherwise the cached result answers while younger than `refresh_minutes`, counted from when its run STARTED.
 - A button's end outdates the run in flight and the cached result: whatever is asked afterwards starts its command after the press, or the block shows what the button just changed as unchanged. Such a request waits out one outdated run at most, whatever is pressed meanwhile, so two longest commands bound its answer; the gateway's and the renderer's deadlines (`pluginRunMs`, `PLUGIN_RUN_TIMEOUT_MS`) stand above that.
-- A block carries its file's hash. A client that sees an approved block on a new hash drops the old command's data and runs again; an unapproved one keeps its last data on show.
+- A block carries its file's hash. A client that sees an approved block on a new hash drops the old command's data and runs again, unless only `places` changed; an unapproved one keeps its last data on show.
 - stdout must be JSON; a failed run is a result with its `error`, never a thrown error. stderr and errors pass `redactSecrets` and are cut.
 - A failed result carries the data of the last run of the same file text that worked. The block draws it dimmed and inert, and a press over it is refused `PLUGIN_DATA_CHANGED`: no command runs on data that may be old.
-- Checks at run and press, in order: folder, `PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`.
+- Checks at run and press, in order: folder (for a project also the folder the client showed, a named folder and the `project` place), `PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`.
 
 ## Buttons
 
-- Commands and buttons come only from the approved file, never from command output; the data reaches a button only as env values, read by the daemon from its own cached result, never from the client. Env names match `^PLUGIN_[A-Z0-9_]{1,57}$` only: `buildChildEnv` merges extra keys last, so any other name would let the data pick what runs.
+- Commands and buttons come only from the approved file, never from command output; the data reaches a button only as env values, read by the daemon from its own cached result, never from the client, except the text typed on a plugin's page, taken only for a button with `confirm: true` and shown in its confirmation. Env names match `^PLUGIN_[A-Z0-9_]{1,57}$` only: `buildChildEnv` merges extra keys last, so any other name would let the data pick what runs.
 - `dataAt` is when the user read the data; a cache that moved on, or that an earlier text of the file produced, refuses `PLUGIN_DATA_CHANGED`. A value the data lacks refuses the press (`PLUGIN_NO_DATA`), never runs it with an empty variable; so does one over 1024 characters or with a NUL. One press at a time per (slug, button, folder).
 - The daemon keeps each button's latest press per (slug, button, folder), running or ended, in memory only; the blocks carry it and `plugins_changed` announces both moments. A client shows the outcome from there, so a lost answer, a closed panel or a thread switch never loses it, and a press whose answer was lost is never called failed.
-- A Button inside a list template cannot say which row was pressed, so `save_plugin` refuses it and a press of one in a file written before that is refused `PLUGIN_ROW_BUTTON`; the block still draws. A link in a row is fine.
+- A Button inside a list template cannot say which row was pressed, so `save_plugin` refuses it and a press of one in a file written before that is refused `PLUGIN_ROW_BUTTON`; the block still draws. A link in a row is fine. On a page the row is the press's own `item`: an `env` pointer with a `*` needs one (`PLUGIN_ROW_REQUIRED`), and the confirmation and the outcome name it.
 - `plugin-button:` counts as work; data runs do not. Confirmation is the renderer's: it shows the command and the values it takes, and presses with the `dataAt` it was asked over; the daemon runs a press it is sent.
-- Routes carry no `DesktopOnlyGuard` (user decisions); only Show file in Finder is desktop only. There is no run outside a chat (user decision 2026-12-01).
+- Routes carry no `DesktopOnlyGuard` (user decisions); only Show file in Finder is desktop only. A plugin runs in two places (user decision 2026-12-26, which replaces "no run outside a chat" of 2026-12-01): in the chats of its folders, in the thread's folder; and for a project, once, in the project's own folder and never in a thread's worktree, when its approved `places` names `project` and the project's folder, or the repository it is a worktree of, lies in one it names. One for every folder does not run there. The plugins of all projects stand in the manager's chat, in its line above the composer and its Plugins tab, grouped by project (user decision, 13), and run only while that chat is on show: it stays mounted when hidden, so never key a run to its mount.
 
-## `save_plugin`
+## `save_plugin` and `read_plugin`
 
 - Offered to a chat and to a team's lead in its own conversation. Every valid call parks a card in every approval mode; only Approve writes. A refusal answers `INVALID_ARGS` and parks nothing. Cards, updates and deferral follow the project-instructions card.
-- A new plugin named like one that already shows in its folders is refused with that one's slug, and a view with `Image`, `Video` or `AudioPlayer` is refused: an agent cannot read a plugin file back, so a second block is what it makes when it wants to change one.
-- A new plugin with no `folders` gets the chat's own folder, or the repository when that folder is a worktree (a card's worktree goes with the card), never everywhere; a chat with no folder must name them. An update keeps what the call leaves out and quotes the hash it was read at. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
+- A new plugin named like one that already shows in its folders is refused with that one's slug, and a view with `Image`, `Video` or `AudioPlayer` is refused.
+- A new plugin with no `folders` gets the chat's own folder, or the repository when that folder is a worktree (a card's worktree goes with the card), never everywhere; a chat with no folder must name them. An update keeps what the call leaves out, quotes the hash it was read at (`base`), and never brings back a place the user switched off. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
+- A plugin with a page is passed as `dir`, a folder read once at the call. An agent changes an existing plugin on the copy `read_plugin` gives it in a temporary folder; the live folder is never handed out.
 - `v1/plugins` imports `v1/agents`, never the reverse: the store writer reaches the agent side through a seam.
+- `sample` is the value the command prints; one that is a script reader's whole answer (`sh.run`, `fs.read`) or JSON text is refused, since the card would preview an empty page. A claude chat also has a skill for claude's own mods: the preamble says the two never overlap, measured on Haiku.
 - The tool's text says to change plugins only through it and to set `confirm: true` on every button that deploys, deletes or writes. An agent deletes one only through `delete_plugin`'s card.
 
 ## Renderer
 
 - A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s). A block shows no stored media, so a picture, video or sound is drawn as a line saying so, and a template draws only its first rows (`rowLimit`), a list's or an object's alike. The data itself is never cut: a binding or a button may point past them.
 - The folders dialog saves over the file as it stands only while its folders are the ones the user edited from. Folders changed elsewhere, compared as sets since a file may name one twice, hold Save until the user picks a list, also in a dialog nobody edited. The notice stands in the footer's free end and the new list opens on a press, so nothing under the pointer moves.
-- A file that no longer reads keeps its block, drawn from its approved copy; one never approved has no block, only its Settings row.
-- A block runs its command when it opens and on its timer, only while it is approved, its section and the inspector are open, the chats screen is on show and the window is visible, whichever inspector tab is shown.
+- A file that no longer reads keeps its block, drawn from its approved copy; one never approved has no block, only its Settings row. The Enable switch shows `enabled` alone, never the approval, so any block still on screen can be switched off while its `plugin.yaml` reads.
+- A plugin runs its command when a place showing it comes on screen and on its timer, only while it is approved, the window is visible and the daemon is in reach (back in reach, it runs at once): in the tab while its section and the inspector are open, whichever tab is shown; in the strip while its thread is open, the inspector closed too; for all projects while the manager's chat is on show, at most four requests at once from one client over all projects together (`plugin-queue.ts`). One owner of the timer per plugin and thread, or plugin and project (`use-plugin-runs.ts`).
+- While an open page is on screen its blocks are read again every 30 s: a hand edit raises no event, and the page must lose its network.
+- The strip, in a chat and at the manager, is drawn by Geniro from the approved `summary`, never by the author's page. At the manager its parts are projects; their order is taken when the chat comes on show and never changes while it is (`part-order.ts`).
+- Two projects can hold one plugin, so whatever a screen keeps of a plugin (fold, frame, press, Open large) goes by `PluginRuns.keyOf`, never by its slug alone.
 - A saved edit or a changed file opens `PluginReviewDialog` before anything runs; last data stays drawn dimmed.
 - The editor and the review a block opens are held by the page (`plugin-dialogs.tsx`), not the block, which goes with its panel, its list or its plugin. The editor reads its file once per opening: a new `api` after a daemon restart must not replace typed text.
 - A refusal for the file's state (`PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`, …) reads the blocks again, since an edit made by hand raises no event. A refusal shown on a block goes once that block's state or hash moves.

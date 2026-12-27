@@ -7,7 +7,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, useRef, useState } from 'react';
 
 import { StateGlyph } from '../components/state-mark';
 import { TabStrip, type TabStripTab } from '../components/tab-strip';
@@ -18,9 +18,11 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
 import { FailedReadsLine } from './failed-reads-line';
 import { NotesBody } from './notes-dialog';
-import { PluginBlocks, type PluginNeed } from './plugin-blocks';
+import { PluginBlocks } from './plugin-blocks';
+import type { PluginNeed } from './plugin-body';
 import { teamNoteCount } from './team-note-count';
 import { TimelineTab } from './timeline-tab';
+import { usePluginReveal } from './use-plugin-reveal';
 import type { FailedRead } from './use-run-daemon-read';
 
 export type InspectorTab =
@@ -55,8 +57,12 @@ export interface ThreadInspectorProps {
   notes: ComponentProps<typeof NotesBody>;
   /** The lists of the thread the daemon could not be asked for. */
   failedReads?: readonly FailedRead[];
-  /** The thread's plugin blocks; with none the Plugins tab is left out. */
-  plugins: Omit<ComponentProps<typeof PluginBlocks>, 'onNeedChange'>;
+  /** The thread's plugin blocks, part by part; with none the Plugins tab is left out. */
+  plugins: Omit<ComponentProps<typeof PluginBlocks>, 'onNeedChange'> & {
+    /** The key of the plugin or the part to bring to the top of its tab, once. */
+    reveal?: string | null;
+    onRevealed?: () => void;
+  };
 }
 
 const NO_FAILED_READS: readonly FailedRead[] = [];
@@ -68,14 +74,14 @@ interface PluginNeeds {
 
 function countNeeds(
   needs: Readonly<Record<string, PluginNeed>>,
-  slugs: readonly string[],
+  keys: readonly string[],
 ): PluginNeeds {
   let review = 0;
   let failed = 0;
-  for (const slug of slugs) {
-    if (needs[slug] === 'review') {
+  for (const key of keys) {
+    if (needs[key] === 'review') {
       review += 1;
-    } else if (needs[slug] === 'failed') {
+    } else if (needs[key] === 'failed') {
       failed += 1;
     }
   }
@@ -118,19 +124,20 @@ function pluginsTab(
 function tabsFor(
   tab: InspectorTab,
   counts: Partial<Record<InspectorTab, number | string>>,
-  pluginCount: number,
+  /** Null with nothing to show in the Plugins tab. */
+  pluginCount: number | null,
   needs: PluginNeeds,
 ): TabStripTab<InspectorTab>[] {
   const shown = TABS.filter(
     (item) =>
-      (item.id !== 'plugins' || pluginCount > 0) &&
+      (item.id !== 'plugins' || pluginCount !== null) &&
       (item.id !== 'pulls' || Boolean(counts.pulls)),
   );
   const compact = shown.length > 3;
   return shown.map((item) =>
     item.id === 'plugins'
       ? {
-          ...pluginsTab(item, pluginCount, needs),
+          ...pluginsTab(item, pluginCount ?? 0, needs),
           iconOnly: tab !== 'plugins',
         }
       : {
@@ -179,9 +186,9 @@ function InspectorBody({
  * (goals, stages and what happened), its pull requests, its notes and its
  * plugin blocks.
  *
- * The plugin blocks stay mounted, hidden, while another tab is shown, so each
- * keeps its refresh timer and its state for the tab's mark while the panel is
- * open.
+ * The plugin blocks stay mounted, hidden, while another tab is shown, so their
+ * commands go on for the tab's mark and what the reader typed on a plugin's
+ * page stays.
  */
 export function ThreadInspector({
   tab,
@@ -196,19 +203,25 @@ export function ThreadInspector({
   failedReads = NO_FAILED_READS,
   plugins,
 }: ThreadInspectorProps): React.JSX.Element {
+  const { reveal = null, onRevealed, ...pluginProps } = plugins;
+  const pluginsPanel = useRef<HTMLDivElement>(null);
   const [needs, setNeeds] = useState<Readonly<Record<string, PluginNeed>>>({});
   const onNeedChange = useLatestCallback(
-    (slug: string, need: PluginNeed): void =>
+    (key: string, need: PluginNeed): void =>
       setNeeds((current) =>
-        current[slug] === need ? current : { ...current, [slug]: need },
+        current[key] === need ? current : { ...current, [key]: need },
       ),
     [],
   );
-  const pluginCount = plugins.blocks.length;
+  const pluginKeys = plugins.parts.flatMap(({ blocks, runs, problem }) =>
+    problem === null ? blocks.map(({ slug }) => runs.keyOf(slug)) : [],
+  );
+  const hasPlugins = plugins.parts.some(
+    ({ blocks, problem }) => blocks.length > 0 || problem !== null,
+  );
   const pullCount = pullRequests.results.length;
   const shown: InspectorTab =
-    (tab === 'plugins' && pluginCount === 0) ||
-    (tab === 'pulls' && pullCount === 0)
+    (tab === 'plugins' && !hasPlugins) || (tab === 'pulls' && pullCount === 0)
       ? 'agents'
       : tab;
   const counts: Partial<Record<InspectorTab, number | string>> = {
@@ -219,11 +232,13 @@ export function ThreadInspector({
   const tabs = tabsFor(
     shown,
     counts,
-    pluginCount,
-    countNeeds(
-      needs,
-      plugins.blocks.map((block) => block.slug),
-    ),
+    hasPlugins ? pluginKeys.length : null,
+    countNeeds(needs, pluginKeys),
+  );
+  usePluginReveal(
+    pluginsPanel,
+    shown === 'plugins' ? reveal : null,
+    onRevealed,
   );
   const strip = (
     <TabStrip
@@ -246,16 +261,17 @@ export function ThreadInspector({
           notes={notes}
         />
       )}
-      {pluginCount === 0 ? null : (
+      {!hasPlugins ? null : (
         <div
+          ref={pluginsPanel}
           data-slot="thread-inspector-tab"
           data-tab="plugins"
           hidden={shown !== 'plugins'}
           className={cn(
-            'flex min-h-0 flex-1 flex-col overflow-y-auto [&>section:first-child]:border-t-0',
+            'flex min-h-0 flex-1 flex-col overflow-y-auto',
             shown !== 'plugins' && 'hidden',
           )}>
-          <PluginBlocks {...plugins} onNeedChange={onNeedChange} />
+          <PluginBlocks {...pluginProps} onNeedChange={onNeedChange} />
         </div>
       )}
       <FailedReadsLine reads={failedReads} />
@@ -294,7 +310,9 @@ export function ThreadInspector({
       data-placement="column"
       aria-label="Thread inspector"
       className={cn(
-        'flex h-full min-h-0 w-[360px] shrink-0 flex-col border-l border-border bg-sidebar',
+        'relative flex h-full min-h-0 w-[360px] shrink-0 flex-col bg-sidebar',
+        // Drawn over the edge: a border would take 1px of the column's 360.
+        'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-px before:bg-border',
       )}>
       <div className="flex h-[46px] shrink-0 items-center gap-[2px] border-b border-border pr-[6px] pl-[8px]">
         {strip}

@@ -227,7 +227,7 @@ describe('configureBrowserSession', () => {
     expect(fake.listenerCount('will-download')).toBe(1);
   });
 
-  it('leaves session.defaultSession on the black hole', async () => {
+  it('never touches the proxy of session.defaultSession', async () => {
     const fake = new FakeSession();
 
     await configureBrowserSession(asSession(fake), 1);

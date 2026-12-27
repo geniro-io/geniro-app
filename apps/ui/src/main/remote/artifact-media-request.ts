@@ -1,3 +1,5 @@
+import { isPluginPagePath } from '../../shared/plugin-page-address';
+
 /**
  * One artifact page's audio or video file: `/v1/artifacts/<run>/<page>/media/<sha256>.<ext>`.
  *
@@ -38,4 +40,16 @@ export function isArtifactMediaRequest(
     names[0] === 'key' &&
     ARTIFACT_KEY.test(url.searchParams.get('key') ?? '')
   );
+}
+
+/**
+ * Whether a request is a plugin's page itself, let through the same way (user
+ * decision): its frame is `credentialless`, so its own load carries no cookie at
+ * all. The page's 256-bit key gates it at the daemon, and its HTML holds no data.
+ */
+export function isPluginPageRequest(
+  method: string | undefined,
+  url: URL,
+): boolean {
+  return method === 'GET' && isPluginPagePath(`${url.pathname}${url.search}`);
 }

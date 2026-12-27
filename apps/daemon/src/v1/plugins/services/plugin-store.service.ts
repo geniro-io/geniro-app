@@ -1,122 +1,544 @@
+import {
+  lstat,
+  lutimes,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnApplicationBootstrap } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import { environment } from '../../../environments';
 import {
-  ApprovedFileStore,
-  type StoredApprovedFile,
+  APPROVED_COPY_DIR,
+  BACKUP_DIR,
+  BACKUPS_KEPT,
 } from '../../../utils/approved-file-store';
+import { atomicWrite } from '../../../utils/atomic-file';
 import {
-  type Plugin,
+  type ApprovedPlugin,
+  PLUGIN_MANIFEST,
+  PLUGIN_SAMPLE_MAX_CHARS,
   PLUGIN_SLUG_RE,
-  PLUGIN_SUFFIX,
   PLUGINS_DIR_NAME,
   type StoredPlugin,
 } from '../plugins.types';
-import { readPluginText } from '../utils/plugin-file';
+import {
+  type PluginRead,
+  readPluginText,
+  withoutPluginPlaces,
+} from '../utils/plugin-file';
+import {
+  copyPluginFiles,
+  type PluginFiles,
+  pluginFilesHash,
+  type PluginFolderReading,
+  readPluginFolder,
+  removePluginFolder,
+  replacePluginFiles,
+  writeReadOnlyPluginFolder,
+} from '../utils/plugin-folder';
+import { buildPluginPage } from '../utils/plugin-page-html';
 import { PluginEventBus } from './plugin-events.bus';
+
+/** Inside `.approved/<slug>/`: one line, the hash of the version that counts. */
+const CURRENT_FILE = 'current';
+const HASH_RE = /^[0-9a-f]{64}$/;
+const PAGE_CHECKS_KEPT = 200;
 
 export interface PluginStoreOptions {
   /** Directory override (test seam); default `<userData>/plugins`. */
   pluginsDir?: string;
 }
 
+export interface PluginWriteOptions {
+  /** The version the caller read: a string must still stand, null means it saw no such plugin. */
+  baseHash: string | null;
+  /** Record the files as approved too: only for a write the user pressed for. */
+  approve: boolean;
+  /** Data for later previews; left out, the version it replaces hands its own on. */
+  sample?: unknown;
+}
+
+export function manifestText(files: PluginFiles): string {
+  return files.get(PLUGIN_MANIFEST)?.bytes.toString('utf8') ?? '';
+}
+
+export function withManifest(files: PluginFiles, text: string): PluginFiles {
+  return new Map(files).set(PLUGIN_MANIFEST, {
+    bytes: Buffer.from(text, 'utf8'),
+    executable: false,
+  });
+}
+
 /**
- * The plugin files: `<userData>/plugins/<slug>.plugin.yaml`, each approved
- * only while its text equals its copy in `.approved/` (see
- * {@link ApprovedFileStore}).
+ * The plugin folders: `<userData>/plugins/<slug>/`, each approved only while its
+ * paths and bytes equal the copy in `.approved/<slug>/<hash>/` that `current`
+ * names, so an edit by hand is found on every read without a watcher. What runs
+ * and what is drawn is taken from that copy, which nothing can write into.
+ *
+ * A write on the user's press puts the live files first and the approved copy
+ * last, and `current` moves by one rename: a crash leaves the old version or the
+ * new one, never a mix, and never one approved by accident. Writes are serialized
+ * per plugin and back the folder up first.
  */
 @Injectable()
-export class PluginStoreService {
-  private readonly files: ApprovedFileStore<Plugin>;
+export class PluginStoreService implements OnApplicationBootstrap {
+  readonly dir: string;
+  private readonly saving = new Map<string, Promise<unknown>>();
+  private readonly held = new Map<string, number>();
+  private readonly pageChecks = new Map<string, string | null>();
 
   constructor(
     options: PluginStoreOptions = {},
     private readonly events?: PluginEventBus,
   ) {
-    this.files = new ApprovedFileStore<Plugin>({
-      dir:
-        options.pluginsDir ?? join(environment.userDataDir, PLUGINS_DIR_NAME),
-      suffix: PLUGIN_SUFFIX,
-      key: PLUGIN_SLUG_RE,
-      keyRule: 'A plugin slug is lowercase letters, digits, - and _',
-      noun: 'plugin',
-      code: 'PLUGIN',
-      keyCode: 'PLUGIN_SLUG_INVALID',
-      read: (text) => {
-        const read = readPluginText(text);
-        return read.ok
-          ? { ok: true, value: read.plugin }
-          : { ok: false, error: read.error };
-      },
-      onChange: (slug) => this.events?.publish({ slug }),
-    });
+    this.dir =
+      options.pluginsDir ?? join(environment.userDataDir, PLUGINS_DIR_NAME);
   }
 
-  get dir(): string {
-    return this.files.dir;
+  async onApplicationBootstrap(): Promise<void> {
+    const slugs = await readdir(join(this.dir, APPROVED_COPY_DIR)).catch(
+      () => [] as string[],
+    );
+    for (const slug of slugs.filter((name) => PLUGIN_SLUG_RE.test(name))) {
+      await this.serialized(slug, () => this.sweepApproved(slug));
+    }
   }
 
   pathOf(slug: string): string {
-    return this.files.pathOf(slug);
-  }
-
-  approvedOf({ approvedText }: StoredPlugin): Plugin | null {
-    if (approvedText === null) {
-      return null;
+    if (!PLUGIN_SLUG_RE.test(slug)) {
+      throw new BadRequestException(
+        'PLUGIN_SLUG_INVALID',
+        `A plugin slug is lowercase letters, digits, - and _: ${slug}`,
+      );
     }
-    const read = readPluginText(approvedText);
-    return read.ok ? read.plugin : null;
+    return join(this.dir, slug);
   }
 
   async list(): Promise<StoredPlugin[]> {
-    return (await this.files.list()).map(pluginOf);
+    const entries = await readdir(this.dir, { withFileTypes: true }).catch(
+      () => [],
+    );
+    const slugs = entries
+      .filter(
+        (entry) =>
+          PLUGIN_SLUG_RE.test(entry.name) &&
+          (entry.isDirectory() || entry.isSymbolicLink()),
+      )
+      .map((entry) => entry.name)
+      .sort();
+    const read = await Promise.all(
+      slugs.map((slug) =>
+        this.get(slug).catch((error: unknown) => unreadable(slug, error)),
+      ),
+    );
+    return read.filter((stored): stored is StoredPlugin => stored !== null);
   }
 
-  /** The plugin as it stands on disk, or null when there is no such file. */
+  /** The plugin as it stands on disk, or null when there is no such folder. */
   async get(slug: string): Promise<StoredPlugin | null> {
-    const stored = await this.files.get(slug);
-    return stored === null ? null : pluginOf(stored);
+    const folder = await this.readFolder(this.pathOf(slug));
+    return folder === null
+      ? null
+      : this.storedOf(slug, folder, await this.approvedOf(slug));
   }
 
   async getOrThrow(slug: string): Promise<StoredPlugin> {
-    return pluginOf(await this.files.getOrThrow(slug));
+    const stored = await this.get(slug);
+    if (stored === null) {
+      throw new NotFoundException('PLUGIN_NOT_FOUND', `No plugin ${slug}`);
+    }
+    return stored;
   }
 
-  /** See {@link ApprovedFileStore.write}. */
-  async write(
+  /** Make the plugin's folder hold exactly `files`. */
+  write(
     slug: string,
-    text: string,
-    options: { baseHash?: string | null; approve: boolean },
+    files: PluginFiles,
+    { baseHash, approve, sample }: PluginWriteOptions,
   ): Promise<StoredPlugin> {
-    return pluginOf(await this.files.write(slug, text, options));
+    return this.serialized(slug, async () => {
+      const before = await this.get(slug);
+      assertBase(slug, before, baseHash);
+      const read = this.read({
+        files,
+        hash: pluginFilesHash(files),
+        error: null,
+      });
+      if (!read.ok) {
+        throw new BadRequestException('PLUGIN_INVALID', read.error);
+      }
+      await this.replace(slug, files, before);
+      if (approve) {
+        await this.recordApproved(slug, files, sample);
+      }
+      this.events?.publish({ slug });
+      return this.getOrThrow(slug);
+    });
   }
 
-  /** Approve the text the caller saw; refused `PLUGIN_CHANGED` once the file moved on. */
-  async approve(slug: string, hash: string): Promise<StoredPlugin> {
-    return pluginOf(await this.files.approve(slug, hash));
+  /** Approve the version the caller saw; refused `PLUGIN_CHANGED` once the folder moved on. */
+  approve(slug: string, hash: string): Promise<StoredPlugin> {
+    return this.serialized(slug, async () => {
+      const stored = await this.getOrThrow(slug);
+      assertBase(slug, stored, hash);
+      if (stored.error !== null) {
+        throw new BadRequestException('PLUGIN_INVALID', stored.error);
+      }
+      await this.recordApproved(slug, stored.files, undefined);
+      this.events?.publish({ slug });
+      return this.getOrThrow(slug);
+    });
   }
 
-  /** See {@link ApprovedFileStore.update}. */
-  async update(
+  /**
+   * Rewrite `plugin.yaml` alone. `keepsApproval` is for a change Geniro itself
+   * makes on the user's press: an approved plugin stays approved. The user's own
+   * edit of the text never approves. A plugin whose files read may not be left
+   * with files that do not; one already broken may be repaired step by step.
+   */
+  writeManifest(
     slug: string,
     baseHash: string,
     change: (text: string) => string,
+    { keepsApproval }: { keepsApproval: boolean },
   ): Promise<StoredPlugin> {
-    return pluginOf(await this.files.update(slug, baseHash, change));
+    return this.serialized(slug, async () => {
+      const stored = await this.getOrThrow(slug);
+      assertBase(slug, stored, baseHash);
+      if ((await lstat(this.pathOf(slug))).isSymbolicLink()) {
+        throw new BadRequestException('PLUGIN_INVALID', stored.error!);
+      }
+      const text = change(stored.text);
+      const files = withManifest(stored.files, text);
+      const manifest = readPluginText(text);
+      const read = manifest.ok
+        ? this.read({ files, hash: pluginFilesHash(files), error: null })
+        : manifest;
+      if (!read.ok && (!manifest.ok || stored.state !== 'invalid')) {
+        throw new BadRequestException('PLUGIN_INVALID', read.error);
+      }
+      await this.backUp(slug, stored.files);
+      await atomicWrite(join(this.pathOf(slug), PLUGIN_MANIFEST), text);
+      if (keepsApproval && stored.state === 'approved') {
+        await this.recordApproved(slug, files, undefined);
+      }
+      this.events?.publish({ slug });
+      return this.getOrThrow(slug);
+    });
   }
 
-  /** Remove a plugin and its approved copy after backing the file up; false when there was none. */
+  /** Remove a plugin and its approved copy after backing it up; false when there was none. */
   delete(slug: string): Promise<boolean> {
-    return this.files.delete(slug);
+    return this.serialized(slug, async () => {
+      const path = this.pathOf(slug);
+      const folder = await this.readFolder(path);
+      await removePluginFolder(this.approvedDir(slug));
+      if (folder === null) {
+        return false;
+      }
+      if (folder.error === null) {
+        await this.backUp(slug, folder.files);
+        await rm(path, { recursive: true, force: true });
+      } else {
+        await this.setAside(slug);
+      }
+      this.events?.publish({ slug });
+      return true;
+    });
+  }
+
+  /** Keep an approved version's files on disk while a command started from them runs. */
+  hold(slug: string, hash: string): () => void {
+    const key = join(slug, hash);
+    this.held.set(key, (this.held.get(key) ?? 0) + 1);
+    return () => {
+      const left = (this.held.get(key) ?? 1) - 1;
+      if (left > 0) {
+        this.held.set(key, left);
+        return;
+      }
+      this.held.delete(key);
+      void this.serialized(slug, () => this.sweepApproved(slug)).catch(
+        () => undefined,
+      );
+    };
+  }
+
+  /** The data an agent gave the approved version for its previews, or undefined. */
+  async sampleOf(slug: string, hash: string): Promise<unknown> {
+    try {
+      return JSON.parse(
+        await readFile(this.samplePath(slug, hash), 'utf8'),
+      ) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Files checked as a plugin: the manifest, then the page it names. */
+  read({ files, hash, error }: PluginFolderReading): PluginRead {
+    if (error !== null) {
+      return { ok: false, error };
+    }
+    const read = readPluginText(manifestText(files));
+    if (!read.ok || read.plugin.page === undefined) {
+      return read;
+    }
+    const { page, sites = [] } = read.plugin;
+    let problem = this.pageChecks.get(hash);
+    if (problem === undefined) {
+      const built = buildPluginPage(
+        { files, page, sites },
+        { open: false, acts: false },
+      );
+      problem = built.ok ? null : built.error;
+      this.pageChecks.set(hash, problem);
+      if (this.pageChecks.size > PAGE_CHECKS_KEPT) {
+        this.pageChecks.delete(this.pageChecks.keys().next().value!);
+      }
+    }
+    return problem === null ? read : { ok: false, error: problem };
+  }
+
+  private storedOf(
+    slug: string,
+    folder: PluginFolderReading,
+    approved: ApprovedPlugin | null,
+  ): StoredPlugin {
+    const read = this.read(folder);
+    const text = manifestText(folder.files);
+    const manifest = read.ok ? read : readPluginText(text);
+    return {
+      slug,
+      text,
+      hash: folder.hash,
+      files: folder.files,
+      state: !read.ok
+        ? 'invalid'
+        : approved === null
+          ? 'unapproved'
+          : approved.hash === folder.hash && approved.error === null
+            ? 'approved'
+            : 'changed',
+      plugin: read.ok ? read.plugin : null,
+      manifest: manifest.ok ? manifest.plugin : null,
+      error: read.ok ? null : read.error,
+      approved,
+    };
+  }
+
+  private async approvedOf(slug: string): Promise<ApprovedPlugin | null> {
+    const base = this.approvedDir(slug);
+    const hash = (
+      await readFile(join(base, CURRENT_FILE), 'utf8').catch(() => '')
+    ).trim();
+    if (!HASH_RE.test(hash)) {
+      return null;
+    }
+    const dir = join(base, hash);
+    const folder = await this.readFolder(dir);
+    if (folder === null) {
+      return null;
+    }
+    const read = this.read(folder);
+    const text = manifestText(folder.files);
+    const manifest = readPluginText(text);
+    return {
+      hash,
+      contentHash: pluginFilesHash(
+        withManifest(folder.files, withoutPluginPlaces(text)),
+      ),
+      dir,
+      files: folder.files,
+      text,
+      plugin: manifest.ok ? manifest.plugin : null,
+      error: !read.ok
+        ? read.error
+        : folder.hash === hash
+          ? null
+          : 'the approved copy is not whole; review the plugin again',
+    };
+  }
+
+  private async readFolder(dir: string): Promise<PluginFolderReading | null> {
+    try {
+      return await readPluginFolder(dir);
+    } catch (error) {
+      throw new BadRequestException(
+        'PLUGIN_UNREADABLE',
+        `Cannot read the plugin's folder: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  private async replace(
+    slug: string,
+    files: PluginFiles,
+    before: StoredPlugin | null,
+  ): Promise<void> {
+    const path = this.pathOf(slug);
+    if (before !== null) {
+      await (before.error === null
+        ? this.backUp(slug, before.files)
+        : this.setAside(slug));
+    }
+    await replacePluginFiles(path, files);
+  }
+
+  private async recordApproved(
+    slug: string,
+    files: PluginFiles,
+    sample: unknown,
+  ): Promise<void> {
+    const base = this.approvedDir(slug);
+    const hash = pluginFilesHash(files);
+    const previous = await this.approvedOf(slug);
+    const dir = join(base, hash);
+    await mkdir(base, { recursive: true });
+    if ((await this.readFolder(dir))?.hash !== hash) {
+      await writeReadOnlyPluginFolder(dir, files);
+    }
+    const kept =
+      sample ??
+      (previous === null
+        ? undefined
+        : await this.sampleOf(slug, previous.hash));
+    if (kept !== undefined) {
+      const text = JSON.stringify(kept);
+      if (text.length <= PLUGIN_SAMPLE_MAX_CHARS) {
+        await atomicWrite(this.samplePath(slug, hash), text);
+      }
+    }
+    await atomicWrite(join(base, CURRENT_FILE), `${hash}\n`);
+    await this.sweepApproved(slug);
+  }
+
+  /** Drop every approved version but the current one and those a running command still reads. */
+  private async sweepApproved(slug: string): Promise<void> {
+    const base = this.approvedDir(slug);
+    const current = (
+      await readFile(join(base, CURRENT_FILE), 'utf8').catch(() => '')
+    ).trim();
+    for (const name of await readdir(base).catch(() => [] as string[])) {
+      const hash = name.split('.')[0] ?? '';
+      if (
+        name !== CURRENT_FILE &&
+        hash !== current &&
+        !this.held.has(join(slug, hash))
+      ) {
+        await removePluginFolder(join(base, name));
+      }
+    }
+  }
+
+  private approvedDir(slug: string): string {
+    this.pathOf(slug);
+    return join(this.dir, APPROVED_COPY_DIR, slug);
+  }
+
+  private samplePath(slug: string, hash: string): string {
+    return join(this.approvedDir(slug), `${hash}.sample.json`);
+  }
+
+  /** Copy the folder to `.backups/<slug>.<time>/`. */
+  private backUp(slug: string, files: PluginFiles): Promise<void> {
+    return this.addBackup(slug, (target) => copyPluginFiles(target, files));
+  }
+
+  /**
+   * Move a folder that does not read into the backups as it is: its reading may
+   * lack what made it no plugin, a file too large or the target of a link, so
+   * neither a copy of that reading nor a write through it keeps the user's files.
+   */
+  private setAside(slug: string): Promise<void> {
+    return this.addBackup(slug, async (target) => {
+      await rename(this.pathOf(slug), target);
+      const now = new Date();
+      await lutimes(target, now, now);
+    });
+  }
+
+  /** `put` makes `.backups/<slug>.<time>`; the newest {@link BACKUPS_KEPT} stay. */
+  private async addBackup(
+    slug: string,
+    put: (target: string) => Promise<void>,
+  ): Promise<void> {
+    const base = join(this.dir, BACKUP_DIR);
+    await mkdir(base, { recursive: true });
+    const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
+    const taken = new Set(await readdir(base));
+    let name = `${slug}.${stamp}`;
+    for (let attempt = 2; taken.has(name); attempt += 1) {
+      name = `${slug}.${stamp}-${attempt}`;
+    }
+    await put(join(base, name));
+    const dated = await Promise.all(
+      (await readdir(base))
+        .filter((name) => name.startsWith(`${slug}.`))
+        .map(async (name) => ({
+          name,
+          at: (await lstat(join(base, name)).catch(() => null))?.mtimeMs ?? 0,
+        })),
+    );
+    dated.sort((a, b) => b.at - a.at || b.name.localeCompare(a.name));
+    for (const { name } of dated.slice(BACKUPS_KEPT)) {
+      await rm(join(base, name), { recursive: true, force: true });
+    }
+  }
+
+  private serialized<T>(slug: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.saving.get(slug) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(work);
+    this.saving.set(slug, next);
+    void next
+      .finally(() => {
+        if (this.saving.get(slug) === next) {
+          this.saving.delete(slug);
+        }
+      })
+      .catch(() => undefined);
+    return next;
   }
 }
 
-function pluginOf({
-  key,
-  value,
-  ...rest
-}: StoredApprovedFile<Plugin>): StoredPlugin {
-  return { slug: key, plugin: value, ...rest };
+function unreadable(slug: string, error: unknown): StoredPlugin {
+  return {
+    slug,
+    text: '',
+    hash: '',
+    files: new Map(),
+    state: 'invalid',
+    plugin: null,
+    manifest: null,
+    error: (error as Error).message,
+    approved: null,
+  };
+}
+
+function assertBase(
+  slug: string,
+  stored: StoredPlugin | null,
+  baseHash: string | null,
+): void {
+  const current = stored?.hash ?? null;
+  if (current !== baseHash) {
+    throw new ConflictException(
+      'PLUGIN_CHANGED',
+      current === null
+        ? `Plugin ${slug} was removed since this copy was read`
+        : baseHash === null
+          ? `A plugin named ${slug} already exists`
+          : `Plugin ${slug} changed since this copy was read — reload it`,
+    );
+  }
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { isArtifactMediaRequest } from './artifact-media-request';
+import {
+  isArtifactMediaRequest,
+  isPluginPageRequest,
+} from './artifact-media-request';
 
 const RUN = '11111111-2222-4333-8444-555555555555';
 const FILE = `${'a'.repeat(64)}.mp4`;
@@ -47,5 +50,28 @@ describe('isArtifactMediaRequest', () => {
         `${method} ${path}`,
       ).toBe(false);
     }
+  });
+});
+
+describe('isPluginPageRequest', () => {
+  const PAGE = `/v1/plugin-pages/${RUN}?key=${KEY}`;
+
+  it('admits a GET of a plugin’s page under its key', () => {
+    expect(isPluginPageRequest('GET', url(PAGE))).toBe(true);
+  });
+
+  it.each([
+    ['HEAD', PAGE],
+    ['POST', PAGE],
+    ['GET', `/v1/plugin-pages/${RUN}`],
+    ['GET', `/v1/plugin-pages/${RUN}?key=short`],
+    ['GET', `/v1/plugin-pages/${RUN}?key=${KEY.toUpperCase()}`],
+    ['GET', `${PAGE}&raw=1`],
+    ['GET', `/v1/plugin-pages/${RUN}/files?key=${KEY}`],
+    ['GET', `/v1/plugin-pages/not-a-page?key=${KEY}`],
+    ['GET', `/v1/plugin-pages/../plugins?key=${KEY}`],
+    ['GET', `/v1/plugins/${RUN}?key=${KEY}`],
+  ])('refuses %s %s', (method, path) => {
+    expect(isPluginPageRequest(method, url(path))).toBe(false);
   });
 });

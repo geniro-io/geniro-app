@@ -724,7 +724,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
     expect(refused.status).toBe(401);
   });
 
-  it('lets a page’s own audio or video through without the paired cookie, and without the daemon’s token', async () => {
+  it('lets a page’s own audio or video and a plugin’s page through without the paired cookie, and without the daemon’s token', async () => {
     const seen: { path: string; auth: string | undefined }[] = [];
     const daemon = createServer((req, res) => {
       seen.push({ path: req.url ?? '', auth: req.headers.authorization });
@@ -762,10 +762,24 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       path: `/v1/artifacts/11111111-2222-4333-8444-555555555555/tour?key=${'b'.repeat(64)}`,
       host: `${ALLOWED_HOST_NAME}:${port}`,
     });
+    const pluginPage = `/v1/plugin-pages/11111111-2222-4333-8444-555555555555?key=${'c'.repeat(64)}`;
+    const plugin = await requestWithCookie(port, {
+      path: pluginPage,
+      host: `${ALLOWED_HOST_NAME}:${port}`,
+    });
+    const plugins = await requestWithCookie(port, {
+      path: `/v1/plugins?key=${'c'.repeat(64)}`,
+      host: `${ALLOWED_HOST_NAME}:${port}`,
+    });
 
     expect(allowed.status).toBe(206);
     expect(page.status).toBe(401);
-    expect(seen).toEqual([{ path: media, auth: undefined }]);
+    expect(plugin.status).toBe(206);
+    expect(plugins.status).toBe(401);
+    expect(seen).toEqual([
+      { path: media, auth: undefined },
+      { path: pluginPage, auth: undefined },
+    ]);
   });
 
   it('lets a paired device through to the daemon', async () => {

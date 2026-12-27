@@ -3,44 +3,22 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed } from '../components/load-state';
 import { ViewerCloseContext } from '../components/ui/dialog';
-import { closeTopEscapeLayer } from '../components/ui/escape-layers';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useReadAgain } from '../components/use-retried-read';
-import { useThemeAppearance } from '../theme/apply-theme';
 import {
   keepArtifactAnswer,
   watchArtifactAnswers,
   withUnsavedAnswers,
 } from './artifact-answers-outbox';
-import { themePalettes, themeVars } from './artifact-theme';
 import {
   ArtifactAnswersContext,
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
-import { reloadFrame } from './reload-frame';
-import {
-  FRAME_GESTURE_EVENT,
-  type FrameGesture,
-  frameGestureOf,
-} from './scroll-follow';
-import { FRAME_SOURCE, useFrameLinks } from './use-frame-links';
+import { useFrameLinks } from './use-frame-links';
+import { type FramedPageMessage, useFramedPage } from './use-framed-page';
 import { pathToOpen, useShowInFinder } from './use-show-in-finder';
-
-/**
- * The message `source` tags, and the messages either side sends.
- *
- * TWIN PARSER: apps/daemon/src/v1/agents/utils/artifact-page.ts — the page half of
- * this channel. The frame sends `links` (with a port, `use-frame-links.ts`),
- * `ready`, `height`, `picture`, `escape`, `open-path`, `answer`, `gesture`
- * (`touch-start`, `touch-end`, `wheel-up`) and `traversed`;
- * the host sends `theme` and `answers`. There is no
- * generated type for a `postMessage` payload, so the two files are the whole
- * contract.
- */
-const HOST_SOURCE = 'geniro-host';
 
 /**
  * One of the page's own pictures: a click on it, or on a link to it, opens it in
@@ -56,25 +34,6 @@ interface FramePicture {
   src: string;
   alt: string;
 }
-
-/**
- * The frame's loads and the page's `ready`s counted since the host last
- * loaded it again (a `ready` may land before or after its own load), whether
- * the page ever announced itself, and whether the host already loaded it again
- * for a load the page did not announce.
- */
-interface FrameLoads {
-  loads: number;
-  readies: number;
-  everReady: boolean;
-  reloaded: boolean;
-}
-
-/**
- * How long after a load the page's `ready` may still arrive before the host
- * reads the load as one that is not the page.
- */
-export const FRAME_READY_GRACE_MS = 500;
 
 function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
   if (typeof src !== 'string' || !PICTURE_SOURCE.test(src)) {
@@ -140,7 +99,7 @@ export const MAX_INLINE_HEIGHT = 520;
  * A load the page never announced itself for (its own `location.reload()`,
  * which a paired device's gateway refuses: the request comes from the frame's
  * opaque origin, which sends no `SameSite` cookie) is loaded again from here,
- * once, after {@link FRAME_READY_GRACE_MS}, in place of the refused one, so it
+ * once, after `FRAME_READY_GRACE_MS`, in place of the refused one, so it
  * adds no history entry.
  *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
@@ -179,63 +138,31 @@ export function ArtifactFrame({
   const closeViewer = useContext(ViewerCloseContext);
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
-  const loads = useRef<FrameLoads>({
-    loads: 0,
-    readies: 0,
-    everReady: false,
-    reloaded: false,
-  });
-  const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
-  const [height, setHeight] = useState(INITIAL_HEIGHT);
   const [picture, setPicture] = useState<FramePicture | null>(null);
-  const [unloaded, setUnloaded] = useState(false);
   const finder = useShowInFinder();
   const [saveFailure, setSaveFailure] = useState<string | null>(null);
-  // Re-sent on a theme change: the page holds whatever it was last given, so
-  // without this an artifact stays in the palette it was opened under.
-  const appearance = useThemeAppearance();
   useFrameLinks(frame);
-
-  const postTheme = useLatestCallback(() => {
-    frame.current?.contentWindow?.postMessage(
-      {
-        source: HOST_SOURCE,
-        type: 'theme',
-        vars: themeVars(),
-        scheme: appearance,
-        palettes: themePalettes(),
-      },
-      // The frame is an opaque origin, which has no origin string to target.
-      // Nothing secret travels — colours out, a pixel height back.
-      '*',
-    );
-  }, []);
 
   const postAnswers = useLatestCallback(
     (
       values: Record<string, unknown>,
       confirmed: Record<string, number> | null = null,
-    ): void => {
-      frame.current?.contentWindow?.postMessage(
-        { source: HOST_SOURCE, type: 'answers', values, confirmed },
-        '*',
-      );
-    },
+    ): void => page.post({ type: 'answers', values, confirmed }),
     [],
   );
 
   // The kept answers go back into the page each time it announces itself, to the
   // document that asked: a frame reloaded meanwhile asks again.
   const restoreAnswers = useLatestCallback((): void => {
-    const page = frame.current?.contentWindow;
-    if (answersStore === null || page === null || page === undefined) {
+    const asker = frame.current?.contentWindow;
+    if (answersStore === null || asker === null || asker === undefined) {
       return;
     }
     answersStore
       .read(artifact.artifactId)
       .then((values) => {
-        if (frame.current?.contentWindow === page) {
+        if (frame.current?.contentWindow === asker) {
           postAnswers(
             withUnsavedAnswers(answersStore, artifact.artifactId, values),
           );
@@ -258,136 +185,47 @@ export function ArtifactFrame({
     [answersStore, artifact.artifactId],
   );
 
-  useEffect(() => {
-    const onMessage = (event: MessageEvent): void => {
-      if (event.source !== frame.current?.contentWindow) {
-        return;
+  const onMessage = (
+    message: FramedPageMessage,
+    userIsInFrame: boolean,
+  ): void => {
+    if (!userIsInFrame) {
+      return;
+    }
+    if (message.type === 'picture') {
+      const shown = pictureToShow(message.src, message.alt);
+      if (shown !== null) {
+        setPicture(shown);
       }
-      const data: unknown = event.data;
-      if (typeof data !== 'object' || data === null) {
-        return;
+      return;
+    }
+    if (message.type === 'answer') {
+      if (isAnswerName(message.name)) {
+        keepAnswer(message.name, message.value, message.seq);
       }
-      const message = data as {
-        source?: unknown;
-        type?: unknown;
-        height?: unknown;
-        href?: unknown;
-        src?: unknown;
-        alt?: unknown;
-        path?: unknown;
-        name?: unknown;
-        value?: unknown;
-        seq?: unknown;
-        gesture?: unknown;
-      };
-      if (message.source !== FRAME_SOURCE) {
-        return;
+      return;
+    }
+    if (message.type === 'open-path') {
+      const path = pathToOpen(message.path);
+      if (path !== null) {
+        finder.show(path);
       }
-      if (message.type === 'ready') {
-        loads.current.readies += 1;
-        loads.current.everReady = true;
-        loads.current.reloaded = false;
-        setUnloaded(false);
-        postTheme();
-        restoreAnswers();
-        return;
-      }
-      if (message.type === 'gesture') {
-        const gesture = frameGestureOf(message.gesture);
-        if (gesture !== null) {
-          frame.current?.dispatchEvent(
-            new CustomEvent<FrameGesture>(FRAME_GESTURE_EVENT, {
-              bubbles: true,
-              detail: gesture,
-            }),
-          );
-        }
-        return;
-      }
-      if (message.type === 'traversed') {
-        if (fill) {
-          closeViewer?.();
-        }
-        return;
-      }
-      const userIsInFrame = document.activeElement === frame.current;
-      if (message.type === 'picture') {
-        if (!userIsInFrame) {
-          return;
-        }
-        const shown = pictureToShow(message.src, message.alt);
-        if (shown !== null) {
-          setPicture(shown);
-        }
-        return;
-      }
-      if (message.type === 'escape') {
-        if (userIsInFrame) {
-          closeTopEscapeLayer();
-        }
-        return;
-      }
-      if (message.type === 'answer') {
-        if (userIsInFrame && isAnswerName(message.name)) {
-          keepAnswer(message.name, message.value, message.seq);
-        }
-        return;
-      }
-      if (message.type === 'open-path') {
-        const path = pathToOpen(message.path);
-        if (userIsInFrame && path !== null) {
-          finder.show(path);
-        }
-        return;
-      }
-      if (message.type === 'height' && typeof message.height === 'number') {
-        // A page that measures itself as nothing is a page mid-layout, not a
-        // page of zero height — collapsing the frame there makes it vanish.
-        if (message.height > 0) {
-          setHeight(message.height);
-        }
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [postTheme, restoreAnswers, keepAnswer, finder.show, fill, closeViewer]);
+    }
+  };
 
-  useEffect(
-    () => () => {
-      if (loadCheck.current !== null) {
-        clearTimeout(loadCheck.current);
+  const page = useFramedPage({
+    frame,
+    url: urlFor?.(artifact),
+    onReady: restoreAnswers,
+    onTraversed: () => {
+      if (fill) {
+        closeViewer?.();
       }
     },
-    [],
-  );
-
-  const frameLoaded = useLatestCallback((): void => {
-    postTheme();
-    loads.current.loads += 1;
-    if (loadCheck.current !== null) {
-      clearTimeout(loadCheck.current);
-    }
-    loadCheck.current = setTimeout(() => {
-      loadCheck.current = null;
-      const state = loads.current;
-      const url = urlFor?.(artifact);
-      if (!state.everReady && state.readies < state.loads) {
-        setUnloaded(true);
-      }
-      if (
-        state.readies >= state.loads ||
-        !state.everReady ||
-        state.reloaded ||
-        frame.current === null ||
-        url === undefined
-      ) {
-        return;
-      }
-      state.reloaded = true;
-      state.loads = state.readies;
-      reloadFrame(frame.current, url);
-    }, FRAME_READY_GRACE_MS);
-  }, [postTheme, urlFor, artifact]);
+    onMessage,
+  });
+  const height = page.height ?? INITIAL_HEIGHT;
+  const { unloaded, retry } = page;
 
   useEffect(
     () =>
@@ -401,28 +239,6 @@ export function ArtifactFrame({
           ),
     [answersStore, artifact.artifactId, postAnswers],
   );
-
-  useEffect(() => {
-    postTheme();
-  }, [appearance, postTheme]);
-
-  const { attempt, retry } = useReadAgain(unloaded);
-  const asked = useRef(attempt);
-  useEffect(() => {
-    const url = urlFor?.(artifact);
-    if (asked.current === attempt || frame.current === null || !url) {
-      return;
-    }
-    asked.current = attempt;
-    setUnloaded(false);
-    loads.current = {
-      loads: 0,
-      readies: 0,
-      everReady: false,
-      reloaded: false,
-    };
-    reloadFrame(frame.current, url);
-  }, [attempt, urlFor, artifact]);
 
   if (urlFor === null) {
     return (
@@ -458,7 +274,7 @@ export function ArtifactFrame({
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       scrolling={inlineClip ? 'no' : undefined}
-      onLoad={frameLoaded}
+      onLoad={page.onLoad}
       className={cn(
         'w-full rounded-lg border border-border bg-transparent',
         fill && 'min-h-0',

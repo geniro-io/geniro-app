@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
+import { pluginProposal } from '../../agents/__tests__/plugin-proposal';
 import {
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_QUESTION_TOOL,
   HOST_SAVE_GROUP_TOOL,
-  type HostPluginProposal,
   type HostProjectInstructions,
   type HostProjectInstructionsOutcome,
   type HostResourceCard,
@@ -66,20 +66,7 @@ const CHANGE: HostProjectInstructions = {
   cardSeq: null,
 };
 
-const PLUGIN: HostPluginProposal = {
-  slug: 'deploys',
-  name: 'Deploys',
-  text: 'name: Deploys\n',
-  previousText: null,
-  baseHash: null,
-  command: 'gh run list --json name',
-  folders: ['/repo'],
-  refreshMinutes: 5,
-  timeoutSeconds: 30,
-  buttons: [],
-  view: [{ id: 'root', component: 'Text', text: 'hi' }],
-  sample: null,
-};
+const PLUGIN = pluginProposal({ slug: 'deploys', name: 'Deploys' });
 
 function harness(
   write: (
@@ -119,7 +106,7 @@ function harness(
     Promise.resolve({
       status: 'saved' as const,
       slug: 'deploys',
-      path: '/data/plugins/deploys.plugin.yaml',
+      path: '/data/plugins/deploys',
     }),
   );
   const writeResource = vi.fn((): Promise<HostResourceOutcome> =>
@@ -546,22 +533,8 @@ describe('TeamCardsService', () => {
   it("puts the lead's plugin card up, and its Approve writes the plugin and wakes the lead", async () => {
     const { service, runs, rowsOf, approvals, writePlugin, wakeLead } =
       harness();
-    const proposal: HostPluginProposal = {
-      slug: 'deploys',
-      name: 'Deploys',
-      text: 'name: Deploys\n',
-      previousText: null,
-      baseHash: null,
-      command: 'gh run list --json name',
-      folders: ['/repo'],
-      refreshMinutes: 5,
-      timeoutSeconds: 30,
-      buttons: [],
-      view: [{ id: 'root', component: 'Text', text: 'hi' }],
-      sample: null,
-    };
 
-    expect(await service.proposePlugin(RUN, proposal)).toEqual(POSTED);
+    expect(await service.proposePlugin(RUN, PLUGIN)).toEqual(POSTED);
     const [request] = rowsOf('approval_request');
     expect(request!.payload).toMatchObject({ toolName: HOST_PLUGIN_TOOL });
     expect(runs.get(RUN)!.pendingTeamProjectCard).toContain('"kind":"plugin"');
@@ -572,7 +545,7 @@ describe('TeamCardsService', () => {
     approvals.resolve(RUN, request!.payload.id as string, true);
     await settle(wakeLead);
 
-    expect(writePlugin).toHaveBeenCalledWith(proposal);
+    expect(writePlugin).toHaveBeenCalledWith(PLUGIN);
     expect(runs.get(RUN)!.pendingTeamProjectCard).toBeNull();
     expect(rowsOf('approval_verdict')[0]!.payload).toMatchObject({
       outcome: 'saved',
@@ -582,7 +555,7 @@ describe('TeamCardsService', () => {
       RUN,
       'lead',
       expect.any(String),
-      expect.stringContaining('/data/plugins/deploys.plugin.yaml'),
+      expect.stringContaining('/data/plugins/deploys'),
       expect.any(String),
     );
   });

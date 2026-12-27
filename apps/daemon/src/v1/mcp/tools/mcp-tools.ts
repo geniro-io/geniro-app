@@ -124,6 +124,7 @@ import { ReadAnalyzedThreadTool } from './read-analyzed-thread/read-analyzed-thr
 import { ReadChatContextTool } from './read-chat-context/read-chat-context.tool';
 import { ReadCommandCenterTool } from './read-command-center/read-command-center.tool';
 import { ReadMcpServersTool } from './read-mcp-servers/read-mcp-servers.tool';
+import { ReadPluginTool } from './read-plugin/read-plugin.tool';
 import { ReadSettingsTool } from './read-settings/read-settings.tool';
 import { ReadTeamsTool } from './read-teams/read-teams.tool';
 import { RecordOutcomeTool } from './record-outcome/record-outcome.tool';
@@ -381,6 +382,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.projectInstructionCards,
     ),
     new SavePluginTool(deps.pluginCards, deps.pluginProposals),
+    new ReadPluginTool(deps.pluginCards, deps.pluginProposals),
     ...resourceTools(deps),
     ...mcpServerTools(deps),
     new NotifyUserTool(deps.notices),

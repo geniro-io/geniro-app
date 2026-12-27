@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { ThemePair } from '../__stories__/sheet';
 import { SERIES } from '../stats/charts/chart-theme';
+import { HelpHint } from './help-hint';
 import { KpiStrip, KpiTile } from './kpi-tile';
 
 const meta = {
@@ -53,10 +54,7 @@ export const Strip: Story = {
   ),
 };
 
-const SPENT = [8, 20, 15, 22, 5, 6, 3, 5, 6, 24, 23, 14, 4, 4, 15, 18, 12, 13];
-const TIME = [3, 9, 5, 12, 4, 8, 2, 6, 9, 11, 7, 10, 5, 8, 12, 6, 4, 9];
-
-/** The Stats page's leading figures: one fixed height, the picked one a tone. */
+/** The Usage page's leading figures: one height, the picked one a tone, a "?" in the corner. */
 export const Hero: Story = {
   render: () => (
     <ThemePair surface="page">
@@ -66,32 +64,33 @@ export const Hero: Story = {
           caption="Spent"
           value="$412.60"
           sub="$13.75 a day"
-          trend={SPENT}
           selected
           onSelect={() => {}}
         />
         <KpiTile
           layout="hero"
-          caption="Agent time"
+          caption="Worked"
           value="61h 20m"
-          sub="34m a thread"
-          trend={TIME}
+          sub="34m a chat"
+          help={
+            <HelpHint subject="Worked" align="end">
+              Mean working time per chat.
+            </HelpHint>
+          }
           onSelect={() => {}}
         />
         <KpiTile
           layout="hero"
-          caption="Threads"
+          caption="Chats"
           value="108"
           sub="3.6 a day"
-          trend={TIME}
           onSelect={() => {}}
         />
         <KpiTile
           layout="hero"
           caption="Pull requests"
           value="47"
-          sub="1.6 a day"
-          trend={[null, 1, 0, 2, null, 3, 1, 0, 4]}
+          sub="+4,812 −1,907 lines"
           onSelect={() => {}}
         />
       </div>
@@ -112,11 +111,11 @@ export const HeroStates: Story = {
         />
         <KpiTile
           layout="hero"
-          caption="Threads"
+          caption="Chats"
           value="0"
           sub="nothing ran today"
         />
-        <KpiTile layout="hero" caption="Agent time" value="" loading />
+        <KpiTile layout="hero" caption="Worked" value="" loading />
         <KpiTile layout="hero" caption="Pull requests" value="" loading />
       </div>
     </ThemePair>
@@ -146,39 +145,26 @@ export const HeroWithFooter: Story = {
   ),
 };
 
-/** The Stats page's leading figures in one block, hairlines between the tiles. */
+/** A team's leading figures in one block, hairlines between the tiles. */
 export const DividedHero: Story = {
   render: () => (
     <ThemePair surface="page">
       <div className="w-[880px]">
         <KpiStrip divided>
-          <KpiTile
-            layout="hero"
-            caption="Runs"
-            value="38"
-            sub="9 this week"
-            trend={TIME}
-          />
+          <KpiTile layout="hero" caption="Runs" value="38" sub="9 this week" />
           <KpiTile
             layout="hero"
             caption="Cost"
             value="$412"
             sub="$10.84 a run"
-            trend={SPENT}
           />
           <KpiTile
             layout="hero"
             caption="Worked"
             value="61h"
             sub="1h 36m a run"
-            trend={TIME}
           />
-          <KpiTile
-            layout="hero"
-            caption="Outcomes"
-            value="31 done"
-            trend={null}
-          />
+          <KpiTile layout="hero" caption="Outcomes" value="31 done" />
         </KpiStrip>
       </div>
     </ThemePair>

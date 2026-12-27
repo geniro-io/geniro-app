@@ -1739,6 +1739,7 @@ export function Settings({
                     client={client}
                     headerLead={listToggle}
                     onBack={() => onSectionOpenChange?.(false)}
+                    sectionOpen={sectionOpen}
                   />
                 </Suspense>
               </div>

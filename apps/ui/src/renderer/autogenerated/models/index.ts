@@ -32893,6 +32893,12 @@ export interface ThreadMetrics {
      */
     tools: Array<ToolUse>;
     /**
+     * finished calls of every tool
+     * @type {number}
+     * @memberof ThreadMetrics
+     */
+    toolCalls: number;
+    /**
      * most called first
      * @type {Array<McpServerUse>}
      * @memberof ThreadMetrics
@@ -35350,6 +35356,12 @@ export interface UsageStatsDto {
      * @memberof UsageStatsDto
      */
     byPurpose: Array<UsageGroup>;
+    /**
+     * the rows of `byPurpose` added up, the prompt-cache warm-ups left out: what Geniro asked the agents for on its own
+     * @type {ChatTotals}
+     * @memberof UsageStatsDto
+     */
+    ownRequests: ChatTotals;
     /**
      * the threads started in the period: goals, outcomes, and every tool and MCP server called in it
      * @type {ThreadMetrics}

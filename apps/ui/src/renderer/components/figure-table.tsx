@@ -222,7 +222,7 @@ function GridFigureTable<Row>({
           role="row"
           className={cn(
             GRID_LINE,
-            'min-h-[26px] text-[11.5px] text-muted-foreground',
+            'min-h-[26px] text-[12px] text-muted-foreground max-sm:text-[13px]',
           )}
           style={{ gridTemplateColumns: template }}>
           {columns.map((column) => (

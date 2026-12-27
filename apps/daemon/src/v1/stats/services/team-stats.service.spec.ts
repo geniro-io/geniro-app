@@ -470,6 +470,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           derived: 0,
         },
         tools: [],
+        toolCalls: 0,
         mcpServers: [],
         stages: [],
         calls: [],

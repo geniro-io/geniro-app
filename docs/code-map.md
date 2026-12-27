@@ -84,7 +84,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | Memory, knowledge, lessons, search by meaning | `memory/`, `knowledge/`, `lessons/`, `embeddings/` | `daemon-memory.md`, `daemon-knowledge.md`, `daemon-lessons.md`, `daemon-embeddings.md` | ui `settings/` |
 | Suggested replies: the user's likely next message | `suggested-replies/`, `agents/services/thread-excerpt.service.ts` | `daemon-suggested-replies.md` | ui `chats/use-suggested-reply.ts`, `chats/suggested-reply.tsx`, `settings/suggested-replies-settings.tsx`, `settings/suggested-replies-rows.tsx` (Settings and onboarding), `onboarding/tour-scenes/chats.tsx`; main `suggested-replies-config-push.ts` |
 | Thread, team and system analysis | `system-analysis/`, `mcp/tools/read-analyzed-thread/` | `daemon-thread-analysis.md` | ui `components/recommendations-card.tsx` |
-| Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |
+| Usage (Settings → Usage) and its figures | `stats/` | `daemon-stats.md` | ui `stats/` |
 | Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `mcp/` (the page), `settings/mcp-*`, `settings/use-*mcp*` |
 | Share links | `shares/` | `shares.md` | |
 | Custom plugins: the folder, its page and network, approval | `plugins/services/plugin-store.service.ts`, `plugins/utils/plugin-page-html.ts`, `plugins/services/plugin-runner.service.ts` | `plugins.md`, `network-constraints.md` item 11 | ui `chats/use-plugin-runs.ts`, `chats/plugin-body.tsx`, `chats/plugin-strip.tsx`, `project-plugins/` (every project's plugins, in the manager's chat); main `plugin-site-admission.ts`, `browser/egress-proxy.ts` |

@@ -630,6 +630,7 @@ describe('StatsService (in-memory sqlite)', () => {
         ['memory_question', 1.5, 0],
         ['thread_title', 0.25, 0],
       ]);
+      expect(after.ownRequests.costUsd).toBe(1.75);
     });
 
     it('counts a reflection’s polled spend under lessons, and a chat’s under none', async () => {
@@ -651,6 +652,39 @@ describe('StatsService (in-memory sqlite)', () => {
         stats.byPurpose.map((row) => [row.key, row.totals.costUsd]),
       ).toEqual([['lessons', 3]]);
       expect(stats.totals.costUsd).toBe(5.5);
+    });
+
+    it('adds up Geniro’s own requests with the polled ones, and leaves the warm-ups and the user’s turns out', async () => {
+      await record(new Date(2026, 7, 10, 9), {
+        runId: 'reflection',
+        purpose: 'lessons',
+        costUsd: 0.02,
+      });
+      await record(new Date(2026, 7, 10, 10), {
+        runId: 'check',
+        purpose: 'lessons_check',
+        costUsd: 0.01,
+      });
+      await record(new Date(2026, 7, 10, 11), {
+        runId: 'warm',
+        purpose: 'cache_warmup',
+        costUsd: 0.5,
+      });
+      await record(new Date(2026, 7, 10, 12), { runId: 'chat', costUsd: 4 });
+      await recordPolled(
+        pricedRun({
+          id: 'reflection-poll',
+          analysisPurpose: 'lessons',
+          polledCostCents: 300,
+        }),
+      );
+
+      const stats = await readUsage(
+        new Date(2026, 7, 10),
+        new Date(2026, 7, 11),
+      );
+
+      expect(stats.ownRequests.costUsd).toBeCloseTo(3.03, 10);
     });
   });
 
@@ -1156,6 +1190,7 @@ describe('StatsService (in-memory sqlite)', () => {
       );
 
       expect(stats.byPurpose).toEqual([]);
+      expect(stats.ownRequests.costUsd).toBeNull();
     });
   });
 });
@@ -1258,6 +1293,7 @@ describe('StatsService — tools and MCP servers in a period', () => {
       { server: 'geniro', calls: 1, errors: 0, tools: 1, totalMs: 400 },
       { server: 'linear', calls: 1, errors: 0, tools: 1, totalMs: null },
     ]);
+    expect(metrics.toolCalls).toBe(7);
     expect(metrics.goals.measuredRuns).toBe(0);
   });
 

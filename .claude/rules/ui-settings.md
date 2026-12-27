@@ -13,7 +13,6 @@ paths:
   - "apps/ui/src/renderer/components/cli-login-progress*"
   - "apps/ui/src/renderer/components/action-notice*"
   - "apps/ui/src/renderer/components/use-debounced-persist*"
-  - "apps/ui/src/renderer/stats/lessons-*"
   - "apps/ui/src/renderer/chats/memory-tool-row*"
   - "apps/ui/src/renderer/chats/knowledge-tool-row*"
   - "apps/ui/src/main/settings-*"

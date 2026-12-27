@@ -32,6 +32,7 @@ const NO_METRICS: TeamStatsDto['metrics'] = {
     derived: 0,
   },
   tools: [],
+  toolCalls: 0,
   mcpServers: [],
   stages: [],
   calls: [],
@@ -216,6 +217,7 @@ describe('TeamStatsTab', () => {
             totalMs: null,
           },
         ],
+        toolCalls: 0,
         mcpServers: [
           { server: 'codegraph', calls: 2, errors: 0, tools: 1, totalMs: null },
         ],

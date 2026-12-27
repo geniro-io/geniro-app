@@ -29,6 +29,7 @@ const NO_METRICS: TeamStatsDto['metrics'] = {
     derived: 0,
   },
   tools: [],
+  toolCalls: 0,
   mcpServers: [],
   stages: [],
   calls: [],
@@ -151,6 +152,7 @@ const MEASURED: TeamStatsDto = {
         totalMs: 6_916_000,
       },
     ],
+    toolCalls: 89,
     mcpServers: [
       { server: 'codegraph', calls: 51, errors: 2, tools: 1, totalMs: 142_800 },
       { server: 'geniro', calls: 38, errors: 1, tools: 1, totalMs: 6_916_000 },

@@ -77,84 +77,8 @@ function Sparkline({
   );
 }
 
-/**
- * The leading-figure tile's trend: a 56×20 hairline with its last day marked
- * by a dot in the primary ink. A null reading is a gap, never a dip to zero.
- */
-function HeroSparkline({
-  values,
-}: {
-  values: readonly (number | null)[];
-}): React.JSX.Element | null {
-  const measured = values.filter((value): value is number => value !== null);
-  if (values.length < 2 || measured.length === 0) {
-    return null;
-  }
-  const width = 56;
-  const height = 20;
-  const max = Math.max(...measured);
-  const min = Math.min(...measured);
-  const span = max - min || 1;
-  const point = (value: number, index: number): { x: number; y: number } => ({
-    x: 3 + (index / (values.length - 1)) * (width - 6),
-    y: height - 4 - ((value - min) / span) * (height - 8),
-  });
-  const segments: { x: number; y: number }[][] = [];
-  let open = false;
-  let last: { x: number; y: number } | null = null;
-  values.forEach((value, index) => {
-    if (value === null) {
-      open = false;
-      return;
-    }
-    const at = point(value, index);
-    last = at;
-    if (open) {
-      segments[segments.length - 1]?.push(at);
-    } else {
-      segments.push([at]);
-      open = true;
-    }
-  });
-  const end = last as { x: number; y: number } | null;
-  return (
-    <svg
-      aria-hidden="true"
-      data-slot="kpi-sparkline"
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-      className="-my-[2px] -mr-[2px] min-w-0 shrink text-hint max-sm:-mr-[4px]">
-      {segments
-        .filter((segment) => segment.length > 1)
-        .map((segment, index) => (
-          <polyline
-            key={index}
-            points={segment
-              .map((at) => `${at.x.toFixed(1)},${at.y.toFixed(1)}`)
-              .join(' ')}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-        ))}
-      {end === null ? null : (
-        <circle
-          cx={end.x.toFixed(1)}
-          cy={end.y.toFixed(1)}
-          r={2.5}
-          className="fill-foreground"
-        />
-      )}
-    </svg>
-  );
-}
-
 const heroTileVariants = cva(
-  'relative flex h-[92px] min-w-0 flex-col rounded-card px-[14px] py-[12px] text-left',
+  'relative flex min-h-[92px] min-w-0 flex-col rounded-card px-[14px] py-[12px] text-left max-sm:min-h-[98px]',
   {
     variants: {
       selected: {
@@ -178,11 +102,12 @@ const heroTileVariants = cva(
  *
  * - `strip` (the default, Teams' Statistics): a caption, the number in large
  *   tabular type, its trend and a note; a figure nothing measured is a dash.
- * - `hero` (the Stats page): a tile of one fixed height with the caption, the
- *   figure, a sub-figure and a per-day sparkline. Given `onSelect` it is a
- *   button whose pick is a tone, never a ring. A figure nothing measured reads
- *   "—" with its `reason` instead of a sub-figure; `loading` draws the same
- *   box as a static skeleton.
+ * - `hero` (the Usage page and a team's): a tile of one height with the
+ *   caption, the figure and a sub-figure. Given `onSelect` it is a button
+ *   whose pick is a tone, never a ring. A figure nothing measured reads "—"
+ *   with its `reason` instead of a sub-figure; `loading` draws the same box
+ *   as a static skeleton. `help` is a "?" in the tile's top corner, outside
+ *   the button.
  */
 export function KpiTile({
   caption,
@@ -198,10 +123,11 @@ export function KpiTile({
   onSelect,
   loading = false,
   title,
+  help,
 }: {
   caption: string;
   value: string | null;
-  /** One reading per step; null is a step nothing measured, drawn as a gap. */
+  /** The strip's line: one reading per step; null is a step nothing measured, drawn as a gap. */
   trend?: readonly (number | null)[] | null;
   /** A short line under the trend, for what the figure includes. */
   note?: string | null;
@@ -222,6 +148,8 @@ export function KpiTile({
   loading?: boolean;
   /** The hero's hover text, for what its figure includes. */
   title?: string | undefined;
+  /** The hero's "?" in its top corner. */
+  help?: React.ReactNode;
 }): React.JSX.Element {
   if (layout === 'hero') {
     if (loading) {
@@ -239,16 +167,14 @@ export function KpiTile({
     const unmeasured = value === null;
     const body = (
       <>
-        <div
-          data-slot="kpi-caption-row"
-          className="flex min-w-0 items-center gap-[8px]">
-          <span className="type-meta max-w-full shrink-0 truncate text-muted-foreground">
-            {caption}
-          </span>
-          {trend === null || unmeasured ? null : (
-            <HeroSparkline values={trend} />
-          )}
-        </div>
+        <span
+          data-slot="kpi-caption"
+          className={cn(
+            'type-meta max-w-full truncate text-muted-foreground max-sm:text-[13px]',
+            help !== undefined && 'pr-[22px]',
+          )}>
+          {caption}
+        </span>
         <span
           className={cn(
             'mt-[5px] truncate text-[24px] leading-[1.2] font-semibold tracking-[-0.01em] whitespace-nowrap tabular-nums',
@@ -258,13 +184,16 @@ export function KpiTile({
           {value ?? '—'}
         </span>
         {unmeasured && reason !== null ? (
-          <span data-slot="kpi-reason" className="type-meta mt-[4px] text-hint">
+          <span
+            data-slot="kpi-reason"
+            className="type-meta mt-[4px] text-hint max-sm:text-[13px]">
             {reason}
           </span>
         ) : footer === undefined ? (
           <span
             data-slot="kpi-sub"
-            className="type-meta mt-[2px] truncate text-hint">
+            title={sub ?? undefined}
+            className="type-meta mt-[2px] truncate text-hint max-sm:text-[13px]">
             {sub ?? '\u00a0'}
           </span>
         ) : (
@@ -274,23 +203,32 @@ export function KpiTile({
         )}
       </>
     );
-    return onSelect === undefined ? (
-      <div
-        data-slot="kpi-tile"
-        title={title}
-        className={heroTileVariants({ selected })}>
-        {body}
-      </div>
+    const tile =
+      onSelect === undefined ? (
+        <div
+          data-slot="kpi-tile"
+          title={title}
+          className={heroTileVariants({ selected })}>
+          {body}
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-slot="kpi-tile"
+          title={title}
+          aria-pressed={selected}
+          onClick={onSelect}
+          className={heroTileVariants({ selected, interactive: true })}>
+          {body}
+        </button>
+      );
+    return help === undefined ? (
+      tile
     ) : (
-      <button
-        type="button"
-        data-slot="kpi-tile"
-        title={title}
-        aria-pressed={selected}
-        onClick={onSelect}
-        className={heroTileVariants({ selected, interactive: true })}>
-        {body}
-      </button>
+      <div className="relative grid min-w-0">
+        {tile}
+        <span className="absolute top-[11px] right-[10px] flex">{help}</span>
+      </div>
     );
   }
   return (

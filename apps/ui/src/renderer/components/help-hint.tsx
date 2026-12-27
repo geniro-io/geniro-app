@@ -52,7 +52,7 @@ export function HelpHint({
       trigger={
         <HelpCircle aria-hidden="true" className="size-[14px] shrink-0" />
       }>
-      <div className="flex flex-col gap-[6px] text-[12.5px] leading-[1.5] text-muted-foreground">
+      <div className="flex flex-col gap-[6px] text-[12.5px] leading-[1.5] text-muted-foreground max-sm:text-[13px]">
         {children}
       </div>
     </HoverPopover>

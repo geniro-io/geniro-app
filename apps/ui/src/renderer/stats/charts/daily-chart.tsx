@@ -9,6 +9,7 @@ import {
 import { EmptyState } from '../../components/empty-state';
 import { FigureBlock } from '../../components/figure-block';
 import { type FigureColumn, FigureTable } from '../../components/figure-table';
+import { HelpHint } from '../../components/help-hint';
 import { useShowAll } from '../../components/show-all';
 import { Button } from '../../components/ui/button';
 import { SegmentedControl } from '../../components/ui/segmented-control';
@@ -77,7 +78,7 @@ function Tip({
       data-slot="daily-tip"
       style={{ bottom }}
       className={cn(
-        'pointer-events-none absolute z-[3] hidden rounded-[7px] border border-border/60 bg-popover px-[9px] py-[6px] text-[11.5px] leading-[1.5] whitespace-nowrap text-muted-foreground shadow-panel-lg group-hover/col:block',
+        'pointer-events-none absolute z-[3] hidden rounded-[7px] border border-border/60 bg-popover px-[9px] py-[6px] text-[12px] leading-[1.5] whitespace-nowrap text-muted-foreground shadow-panel-lg group-hover/col:block max-sm:text-[13px]',
         index < 3
           ? 'left-0'
           : index >= count - 3
@@ -190,13 +191,13 @@ function Plot({
         ? `+${format(tick)}`
         : `−${format(-tick)}`;
   return (
-    <div className="grid grid-cols-[38px_minmax(0,1fr)] gap-x-[8px]">
+    <div className="grid grid-cols-[40px_minmax(0,1fr)] gap-x-[8px] max-sm:grid-cols-[44px_minmax(0,1fr)]">
       <div className={cn('relative', PLOT_HEIGHT)} aria-hidden="true">
         {ticks.map((tick) => (
           <span
             key={tick}
             style={{ bottom: `${at(tick)}%` }}
-            className="absolute right-0 translate-y-1/2 text-[11px] leading-none text-hint tabular-nums">
+            className="absolute right-0 translate-y-1/2 text-[12px] leading-none text-hint tabular-nums max-sm:text-[13px]">
             {labelOf(tick)}
           </span>
         ))}
@@ -225,7 +226,7 @@ function Plot({
         {children}
       </div>
       <span />
-      <div className="flex justify-between pt-[5px] text-[11px] text-hint tabular-nums">
+      <div className="flex justify-between pt-[5px] text-[12px] text-hint tabular-nums max-sm:text-[13px]">
         {labelIndexes(days.length).map((index) => (
           <span key={index}>{days[index]?.label}</span>
         ))}
@@ -293,7 +294,7 @@ function RunningTotal({
           <span
             data-slot="running-total-label"
             style={{ top: `calc(${(last.y / height) * 100}% - 22px)` }}
-            className="absolute right-[10px] text-[12px] font-medium text-foreground tabular-nums">
+            className="absolute right-[10px] text-[12px] font-medium text-foreground tabular-nums max-sm:text-[13px]">
             {markEstimate(
               formatUsd(final.cumulativeUsd),
               final.cumulativeEstimatedUsd,
@@ -377,24 +378,27 @@ function DayTable({
   );
 }
 
+const LINES_HINT =
+  "Lines added and removed in the repositories your chats work in, measured after every finished reply against the commit the repository's first measured chat started from. Chats in one repository and branch share one count, whichever folder of it they work in, so work two chats did is counted once, and commits a pull brought in count too. A repository's first measurement counts all its changes so far, on the day it was taken.";
+
 /**
- * The chart block of the figure a hero tile (or the Lines figure) picked: one
- * column per day in one ink, the hovered one in the primary tone, a tooltip
- * with the day and its figures, and the same data as a table behind the
- * corner button. Spend alone offers Running total. A day nobody measured has no
- * column, never a zero one.
+ * The chart block of the figure a tile picked: one column per day in one ink,
+ * the hovered one in the primary tone, a tooltip with the day and its figures,
+ * and the same data as a table behind the corner button. Spend alone offers
+ * Total; the pull requests' chart switches to the lines beside them. A day
+ * nobody measured has no column, never a zero one.
  */
 export function DailyChartCard({
   days,
   metric,
-  range,
-  phone,
+  onMetric,
+  linesMeasured,
 }: {
   days: readonly DayPoint[];
   metric: DailyMetricId;
-  /** The dates the period covers, named beside Spend's title. */
-  range: string;
-  phone: boolean;
+  onMetric: (metric: DailyMetricId) => void;
+  /** Whether the period measured any lines, which the pull requests' chart can then draw. */
+  linesMeasured: boolean;
 }): React.JSX.Element {
   const spec = dailyMetricOf(metric);
   const [view, setView] = useState<'chart' | 'table'>('chart');
@@ -418,17 +422,27 @@ export function DailyChartCard({
       : mirror
         ? mirroredTicks(max)
         : valueTicks(max, spec.ticks);
-  const hint = `${total ? 'running total' : spec.hint}${
-    spec.id === 'cost' && !phone ? ` · ${range}` : ''
-  }`;
+  const caption = total ? 'running total' : spec.hint;
+  const linesSwitch =
+    linesMeasured && (metric === 'pullRequests' || mirror) ? (
+      <SegmentedControl
+        ariaLabel="Figure"
+        options={[
+          { id: 'pullRequests', label: 'Pull requests' },
+          { id: 'lines', label: 'Lines' },
+        ]}
+        value={mirror ? 'lines' : 'pullRequests'}
+        onSelect={onMetric}
+      />
+    ) : undefined;
   const control = (
     <>
-      {spec.running && !phone ? (
+      {spec.running ? (
         <SegmentedControl
           ariaLabel="Chart mode"
           options={[
             { id: 'day', label: 'Per day' },
-            { id: 'total', label: 'Running total' },
+            { id: 'total', label: 'Total' },
           ]}
           value={mode}
           onSelect={setMode}
@@ -443,7 +457,16 @@ export function DailyChartCard({
   return (
     <FigureBlock
       title={spec.title}
-      hint={hint}
+      titleControl={linesSwitch}
+      help={
+        mirror ? (
+          <HelpHint subject="Lines" reach="past">
+            <p>Added above the line, removed below it.</p>
+            <p>{LINES_HINT}</p>
+          </HelpHint>
+        ) : undefined
+      }
+      hint={spec.running || linesSwitch !== undefined ? undefined : spec.hint}
       control={control}
       className="min-h-[258px]">
       {view === 'table' && !(total && ticks === null) ? (
@@ -460,7 +483,7 @@ export function DailyChartCard({
         </EmptyState>
       ) : (
         <Plot
-          label={`${spec.title} ${hint}`}
+          label={`${spec.title} ${caption}`}
           days={days}
           ticks={ticks}
           format={spec.axis}
@@ -547,7 +570,7 @@ function LegendKey({
   color: string;
 }): React.JSX.Element {
   return (
-    <li className="flex items-center gap-[6px] text-[12px] text-muted-foreground">
+    <li className="flex items-center gap-[6px] text-[12px] text-muted-foreground max-sm:text-[13px]">
       <span
         aria-hidden="true"
         style={{ backgroundColor: color }}
@@ -574,12 +597,12 @@ export function TokensChartCard({
   return (
     <FigureBlock
       title="Tokens"
-      hint="in and out, per day"
+      hint="per day"
       control={
         <>
           <ul
             data-slot="tokens-legend"
-            className="mr-[6px] flex items-center gap-[14px] max-sm:hidden">
+            className="mr-[6px] flex items-center gap-[14px] max-sm:mr-0 max-sm:gap-[10px]">
             <LegendKey label="In" color={SERIES.tokensIn} />
             <LegendKey label="Out" color={SERIES.tokensOut} />
           </ul>

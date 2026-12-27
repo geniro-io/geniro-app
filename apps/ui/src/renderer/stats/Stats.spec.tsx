@@ -150,10 +150,12 @@ function stats(overrides: Partial<UsageStatsDto> = {}): UsageStatsDto {
         derived: 0,
       },
       tools: [],
+      toolCalls: 0,
       mcpServers: [],
       stages: [],
       calls: [],
     },
+    ownRequests: totals({ turns: 0, costedTurns: 0, costUsd: null }),
     byTeam: [
       { key: 'dev-team', totals: totals() },
       { key: 'review-team', totals: totals() },
@@ -210,6 +212,51 @@ const rowsOf = (table: Element | null): string[][] =>
 
 const noGoals = () => stats().metrics;
 
+const openPage = async (el: HTMLElement, name: string): Promise<void> => {
+  const row = [
+    ...el.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="usage-details"] button[data-slot="value-row"]',
+    ),
+  ].find(
+    (node) =>
+      node.querySelector('[data-slot="value-row-label"]')!.textContent === name,
+  )!;
+  await act(async () => {
+    row.click();
+  });
+};
+
+/** The figure a row of Usage's details states, by its page's name. */
+const rowFigure = (el: HTMLElement, name: string): string =>
+  [
+    ...el.querySelectorAll(
+      '[data-slot="usage-details"] button[data-slot="value-row"]',
+    ),
+  ]
+    .find(
+      (node) =>
+        node.querySelector('[data-slot="value-row-label"]')!.textContent ===
+        name,
+    )!
+    .querySelector('[data-slot="value-row-value"]')!.textContent;
+
+/** A figure of an opened page, by its name: its value and its line. */
+const figure = (
+  el: HTMLElement,
+  name: string,
+): { value: string; about: string } => {
+  const row = [...el.querySelectorAll('[data-slot="usage-figure"]')].find(
+    (node) =>
+      node.querySelector('[data-slot="value-row-label"]')!.textContent === name,
+  )!;
+  const [label, about] = row.firstElementChild!.children;
+  void label;
+  return {
+    value: row.querySelector('[data-slot="value-row-value"]')!.textContent,
+    about: about!.textContent,
+  };
+};
+
 describe('Stats', () => {
   beforeEach(() => {
     mocks.readUsageStats.mockResolvedValue(stats());
@@ -217,27 +264,36 @@ describe('Stats', () => {
     mocks.listProjects.mockResolvedValue([]);
   });
 
-  it('shows the four leading figures with a per-day sub-figure and a sparkline each', async () => {
+  it('shows the four leading figures, with the lines under the pull requests and no sparkline', async () => {
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(tile(el, 'Spent')).toMatchObject({
       value: '$2.50',
       sub: '$1.25 a day',
     });
-    expect(tile(el, 'Agent time')).toMatchObject({
+    expect(tile(el, 'Worked')).toMatchObject({
       value: '1h 0m',
-      sub: '4m a thread',
+      sub: '4m a chat',
     });
-    expect(tile(el, 'Threads')).toMatchObject({ value: '3', sub: '1.5 a day' });
+    expect(tile(el, 'Chats')).toMatchObject({ value: '3', sub: '1.5 a day' });
     expect(tile(el, 'Pull requests')).toMatchObject({
       value: '2',
-      sub: '1 a day',
+      sub: '+1,234 −56 lines',
     });
     expect(
-      el.querySelectorAll(
-        '[data-slot="stats-hero"] [data-slot="kpi-sparkline"]',
-      ).length,
-    ).toBe(4);
+      el.querySelectorAll('[data-slot="stats-hero"] svg polyline').length,
+    ).toBe(0);
+  });
+
+  it('puts the pull requests a day under them while no line was measured', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        activity: activity({ linesAdded: null, linesRemoved: null }),
+      }),
+    );
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+
+    expect(tile(el, 'Pull requests').sub).toBe('1 a day');
   });
 
   it('flags a line count that is a lower bound', async () => {
@@ -246,9 +302,7 @@ describe('Stats', () => {
     );
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
-    expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
-      '(lower bound)',
-    );
+    expect(tile(el, 'Pull requests').sub).toBe('≥ +1,234 −56 lines');
   });
 
   it('reads a tile nothing measured as a dash with its reason, never as zero', async () => {
@@ -264,7 +318,7 @@ describe('Stats', () => {
       value: '—',
       sub: 'cursor reported no cost',
     });
-    expect(tile(el, 'Agent time').value).toBe('—');
+    expect(tile(el, 'Worked').value).toBe('—');
   });
 
   it('names an agent that reported no cost as the app calls it, not by its key', async () => {
@@ -299,7 +353,7 @@ describe('Stats', () => {
     );
 
     await act(async () => {
-      buttonNamed(el, 'All time').click();
+      buttonNamed(el, 'All').click();
     });
 
     expect(figures().getAttribute('aria-busy')).toBe('true');
@@ -323,15 +377,16 @@ describe('Stats', () => {
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(tile(el, 'Spent').value).toBe('≈$8.00');
-    expect(tile(el, 'Spent').node.getAttribute('title')).toContain(
-      'geniro estimated',
-    );
-    expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
-      '≈$2.00 a turn',
-    );
+    expect(rowFigure(el, 'Replies and tokens')).toBe('4 replies, ≈$2.00 each');
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="About Spent"]',
+      )!.click();
+    });
+    expect(document.body.textContent).toContain('geniro estimated');
   });
 
-  it('keeps what the suggested replies cost on screen when nothing ran, and says nothing of it when they cost nothing', async () => {
+  it('keeps what Geniro’s own requests cost on screen when nothing ran, and draws no row when they cost nothing', async () => {
     const idle = {
       totals: totals({ turns: 0, costUsd: null }),
       activity: activity({ threadsCreated: 0, pullRequests: 0 }),
@@ -339,6 +394,11 @@ describe('Stats', () => {
     mocks.readUsageStats.mockResolvedValue(
       stats({
         ...idle,
+        ownRequests: totals({
+          turns: 0,
+          costUsd: 0.21,
+          estimatedCostUsd: 0.21,
+        }),
         byPurpose: [
           {
             key: 'suggested_reply',
@@ -354,9 +414,10 @@ describe('Stats', () => {
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(el.textContent).toContain('Nothing ran in this period');
-    expect(
-      el.querySelector('[data-slot="suggested-replies-spend"]')!.textContent,
-    ).toBe('Suggested replies — drafts spent ≈$0.21 in this period.');
+    expect(rowFigure(el, 'Geniro’s own requests')).toBe('≈$0.21');
+    await openPage(el, 'Geniro’s own requests');
+    expect(figure(el, 'Total').value).toBe('≈$0.21');
+    expect(figure(el, 'Suggested replies').value).toBe('≈$0.21');
 
     mocks.readUsageStats.mockResolvedValue(stats(idle));
     const free = await render(
@@ -364,34 +425,91 @@ describe('Stats', () => {
     );
 
     expect(free.textContent).toContain('Nothing ran in this period');
+    expect(free.querySelector('[data-slot="usage-details"]')).toBeNull();
+    await act(async () => {
+      buttonNamed(free, 'Show 90 days').click();
+    });
+    expect(buttonNamed(free, '90 days').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     expect(
-      free.querySelector('[data-slot="suggested-replies-spend"]'),
-    ).toBeNull();
+      [...free.querySelectorAll('button')].map((button) => button.textContent),
+    ).not.toContain('Show 90 days');
+  });
+
+  it('states on each row the figure its page shows, the pages opened and left by the header', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        metrics: {
+          ...noGoals(),
+          outcomes: {
+            success: 6,
+            partial: 2,
+            failed: 1,
+            abandoned: 0,
+            recorded: 9,
+            derived: 0,
+          },
+          toolCalls: 12_480,
+        },
+        ownRequests: totals({ turns: 0, costUsd: 4.12 }),
+        byPurpose: [
+          { key: 'lessons', totals: totals({ costUsd: 4 }) },
+          {
+            key: 'thread_title',
+            totals: totals({ turns: 0, costUsd: 0.12 }),
+          },
+          { key: 'cache_warmup', totals: totals({ costUsd: 9 }) },
+        ],
+      }),
+    );
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+
+    expect(rowFigure(el, 'Replies and tokens')).toBe('4 replies, $0.63 each');
+    expect(rowFigure(el, 'How chats ended')).toBe(
+      '6 done, 2 partial, 1 failed',
+    );
+    expect(rowFigure(el, 'Tools and connections')).toBe('12,480 calls');
+    expect(rowFigure(el, 'Geniro’s own requests')).toBe('$4.12');
+
+    await openPage(el, 'Geniro’s own requests');
+    expect(el.querySelector('[data-slot="usage-details"]')).toBeNull();
+    expect(figure(el, 'Total').value).toBe('$4.12');
+    expect(figure(el, 'Lessons from finished chats').value).toBe('$4.00');
+    expect(figure(el, 'Chat titles').value).toBe('$0.12');
+    expect(el.textContent).not.toContain('$9.00');
+
+    await act(async () => {
+      buttonNamed(el, 'Usage').click();
+    });
+    await openPage(el, 'Replies and tokens');
+    expect(figure(el, 'Replies').value).toBe('4');
+    expect(figure(el, 'One reply costs').value).toBe('$0.63');
   });
 
   it('draws Spend first and re-plots the chart from the picked tile without refetching', async () => {
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     expect(el.querySelector('[data-slot="figure-block"] h3')!.textContent).toBe(
-      'Spend',
+      'Spent',
     );
     expect(tile(el, 'Spent').node.getAttribute('aria-pressed')).toBe('true');
 
     await act(async () => {
-      tile(el, 'Threads').node.click();
+      tile(el, 'Chats').node.click();
     });
 
     const chart = [...el.querySelectorAll('[data-slot="figure-block"]')].find(
-      (card) => card.querySelector('h3')?.textContent === 'Threads',
+      (card) => card.querySelector('h3')?.textContent === 'Chats',
     )!;
     expect(
       chart.querySelector('[data-slot="figure-block-hint"]')!.textContent,
     ).toBe('started per day');
-    expect(tile(el, 'Threads').node.getAttribute('aria-pressed')).toBe('true');
+    expect(tile(el, 'Chats').node.getAttribute('aria-pressed')).toBe('true');
     expect(tile(el, 'Spent').node.getAttribute('aria-pressed')).toBe('false');
     expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
   });
 
-  it('counts the threads with goals out of the tracked ones, and says so on a phone too', async () => {
+  it('counts the chats with goals out of the watched ones, the same on a phone', async () => {
     const goals = {
       ...noGoals().goals,
       recorded: 5,
@@ -403,37 +521,40 @@ describe('Stats', () => {
       coverage: 0,
     };
     mocks.readUsageStats.mockResolvedValue(
-      stats({ metrics: { ...noGoals(), goals } }),
+      stats({
+        metrics: {
+          ...noGoals(),
+          goals,
+          outcomes: { ...noGoals().outcomes, success: 2 },
+        },
+      }),
     );
-    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
-    const figure = el.querySelector('[data-slot="goal-figure"]')!;
-    expect(figure.textContent).toBe(
-      'Threads with goals0%0 of 36 tracked threads',
-    );
-
-    vi.stubGlobal('matchMedia', () => ({
-      matches: true,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }));
-    try {
-      const phone = await render(
+    for (const phone of [false, true]) {
+      if (phone) {
+        stubPhone();
+      }
+      const el = await render(
         <Stats onBack={() => undefined} handle={HANDLE} />,
       );
-      expect(phone.querySelector('[data-slot="goal-line"]')!.textContent).toBe(
-        '0% of 36 tracked threads had goals60% of goals achieved',
-      );
-    } finally {
-      vi.unstubAllGlobals();
+      await openPage(el, 'How chats ended');
+      expect(figure(el, 'Chats with goals')).toEqual({
+        value: '0%',
+        about: '0 of 36 watched chats',
+      });
+      expect(figure(el, 'Goals achieved')).toEqual({
+        value: '60%',
+        about: '3 of 5; open ones count as not achieved',
+      });
+      expect(el.querySelector('[data-slot="outcome-bar"]')).not.toBeNull();
     }
   });
 
-  it('switches Spend to a Running total line labelled with the end value', async () => {
+  it('switches Spent to a Total line labelled with the end value', async () => {
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     expect(el.querySelector('[data-slot="running-total"]')).toBeNull();
 
     await act(async () => {
-      buttonNamed(el, 'Running total').click();
+      buttonNamed(el, 'Total').click();
     });
 
     expect(el.querySelector('[data-slot="running-total"]')).not.toBeNull();
@@ -441,7 +562,7 @@ describe('Stats', () => {
       el.querySelector('[data-slot="running-total-label"]')!.textContent,
     ).toBe('$2.50');
     expect(
-      cardTitled(el, 'Spend').querySelector('[data-slot="daily-column"]'),
+      cardTitled(el, 'Spent').querySelector('[data-slot="daily-column"]'),
     ).toBeNull();
 
     await act(async () => {
@@ -450,11 +571,18 @@ describe('Stats', () => {
     expect(el.querySelector('[data-slot="running-total"]')).toBeNull();
   });
 
-  it('goes back to Spend when Lines was picked and the next period measured no lines', async () => {
+  it('goes back to the pull requests when Lines was picked and the next period measured no lines', async () => {
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     await act(async () => {
-      buttonNamed(el, 'Lines +1,234 −56').click();
+      tile(el, 'Pull requests').node.click();
     });
+    await act(async () => {
+      buttonNamed(el, 'Lines').click();
+    });
+    expect(cardTitled(el, 'Lines')).toBeDefined();
+    expect(tile(el, 'Pull requests').node.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     mocks.readUsageStats.mockResolvedValue(
       stats({
         activity: activity({ linesAdded: null, linesRemoved: null }),
@@ -469,8 +597,10 @@ describe('Stats', () => {
       });
     });
 
-    expect(cardTitled(el, 'Spend')).toBeDefined();
-    expect(tile(el, 'Spent').node.getAttribute('aria-pressed')).toBe('true');
+    expect(cardTitled(el, 'Pull requests')).toBeDefined();
+    expect(tile(el, 'Pull requests').node.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
   });
 
   it('ranks where it went in ONE table and switches its dimension', async () => {
@@ -484,7 +614,7 @@ describe('Stats', () => {
       [...card().querySelectorAll('[role="columnheader"]')].map(
         (h) => h.textContent,
       ),
-    ).toEqual(['Agent', 'Spent', 'Share', 'Tokens', 'Turns', 'Time']);
+    ).toEqual(['Agent', 'Spent', 'Share', 'Tokens', 'Replies', 'Worked']);
 
     await act(async () => {
       buttonNamed(card(), 'Model').click();
@@ -509,11 +639,11 @@ describe('Stats', () => {
     );
 
     await act(async () => {
-      buttonNamed(card(), 'Thread').click();
+      buttonNamed(card(), 'Chat').click();
     });
     expect(
       rowsOf(card().querySelector('[role="table"]')).map((row) => row[0]),
-    ).toEqual(['Fix the parser', 'Deleted thread', 'Untitled thread']);
+    ).toEqual(['Fix the parser', 'Deleted chat', 'Untitled chat']);
     expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
   });
 
@@ -537,23 +667,30 @@ describe('Stats', () => {
 
   it('leaves the written share out when the CLI reported no cache writes', async () => {
     mocks.readUsageStats.mockResolvedValue(
-      stats({ totals: totals({ cacheCreationTokens: null }) }),
+      stats({
+        totals: totals({ cacheCreationTokens: null, thinkingTokens: null }),
+      }),
     );
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    await openPage(el, 'Replies and tokens');
 
-    const hitRate = [...el.querySelectorAll('[data-slot="token-figure"]')].find(
-      (figure) => figure.children[0]?.textContent === 'Cache hit rate',
-    );
-    expect(hitRate?.children).toHaveLength(2);
-    expect(hitRate?.children[1]?.textContent).toBe('75%');
+    expect(figure(el, 'Cache hit rate')).toEqual({
+      value: '75%',
+      about: 'Read from cache, out of all input',
+    });
+    expect(figure(el, 'Thinking')).toEqual({
+      value: '—',
+      about: 'No agent reported it in this period',
+    });
   });
 
-  it('draws the tools and MCP servers: errors as a share of calls and the total time', async () => {
+  it('draws the tools and connections: errors as a share of calls and the total time', async () => {
     const base = noGoals();
     mocks.readUsageStats.mockResolvedValue(
       stats({
         metrics: {
           ...base,
+          toolCalls: 12,
           tools: [
             {
               tool: 'Bash',
@@ -585,6 +722,7 @@ describe('Stats', () => {
       }),
     );
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    await openPage(el, 'Tools and connections');
 
     const tools = rowsOf(
       el.querySelector('[role="table"][aria-label="Tools"]'),
@@ -594,7 +732,7 @@ describe('Stats', () => {
       ['show_chart · geniro', '4', '0%', '—'],
     ]);
     expect(
-      rowsOf(el.querySelector('[role="table"][aria-label="MCP servers"]')),
+      rowsOf(el.querySelector('[role="table"][aria-label="Connections"]')),
     ).toEqual([['geniro', '4', '0%', '1m']]);
   });
 
@@ -610,7 +748,7 @@ describe('Stats', () => {
     expect(mocks.readUsageStats.mock.calls[1]![0]).toHaveProperty('from');
   });
 
-  it('draws a phone as a picker chip for the period and the dimension, tiles two by two, and a table of name, spent and share', async () => {
+  it('draws a phone as a picker chip for the period and the dimension, dates under the title, tiles two by two and rows of name, amount and bar', async () => {
     stubPhone();
     const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
@@ -627,11 +765,14 @@ describe('Stats', () => {
     expect(
       card.querySelector('[role="group"][aria-label="Dimension"]'),
     ).toBeNull();
+    expect(card.querySelector('[role="table"]')).toBeNull();
+    expect(card.querySelector('[data-slot="breakdown-row"]')!.textContent).toBe(
+      'claude$2.50100%',
+    );
     expect(
-      [...card.querySelectorAll('[role="columnheader"]')].map(
-        (h) => h.textContent,
-      ),
-    ).toEqual(['Agent', 'Spent', 'Share']);
+      el.querySelector('[data-slot="settings-phone-header-line"]')!.textContent,
+    ).toContain('Aug');
+    expect(rowFigure(el, 'Replies and tokens')).toBe('4');
   });
 
   it('gives a phone a back button to the list of settings', async () => {
@@ -697,9 +838,7 @@ describe('Stats', () => {
     });
 
     expect(tile(el, 'Spent').value).toBe('$7.00');
-    expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
-      '99 turns',
-    );
+    expect(rowFigure(el, 'Replies and tokens')).toContain('99 replies');
     expect(el.textContent).not.toContain('superseded failure');
   });
 });

@@ -254,8 +254,9 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
     it('answers nothing for a task with no labels', async () => {
       await service.create({ label: 'bug', instructions: 'x' });
 
-      const rows = await service.forTask({
+      const rows = await service.rowsFor({
         projectId,
+        type: 'task',
         labels: '[]',
       });
 
@@ -280,8 +281,9 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
 
       // The task lists "frontend" before "bug" — the fold must follow THIS
       // order, not the labels' own alphabetical or insertion order.
-      const rows = await service.forTask({
+      const rows = await service.rowsFor({
         projectId,
+        type: 'task',
         labels: JSON.stringify(['frontend', 'bug']),
       });
 
@@ -292,6 +294,49 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
       ]);
     });
 
+    it('reads the type’s texts before every label’s, and never a label’s that names a type', async () => {
+      await service.create({ label: 'auto', instructions: 'label auto' });
+      await service.create({ label: 'bug', instructions: 'label bug' });
+      await service.create({
+        kind: 'type',
+        label: 'bug',
+        projectId,
+        instructions: 'type bug here',
+      });
+      await service.create({
+        kind: 'type',
+        label: 'bug',
+        instructions: 'type bug',
+      });
+
+      const rows = await service.rowsFor({
+        projectId,
+        type: 'bug',
+        labels: JSON.stringify(['auto']),
+      });
+
+      expect(rows.map((row) => row.instructions)).toEqual([
+        'type bug',
+        'type bug here',
+        'label auto',
+      ]);
+    });
+
+    it('reads the instructions of a label whatever case the card wrote it in', async () => {
+      await service.create({
+        label: 'Improvement',
+        instructions: 'Ask first.',
+      });
+
+      const rows = await service.rowsFor({
+        projectId,
+        type: 'improvement',
+        labels: JSON.stringify(['ui', 'improvement']),
+      });
+
+      expect(rows.map((row) => row.instructions)).toEqual(['Ask first.']);
+    });
+
     it('ignores a label with no attached instruction, and another project’s row for the same label', async () => {
       await service.create({
         label: 'bug',
@@ -299,8 +344,9 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
         instructions: 'not this task’s',
       });
 
-      const rows = await service.forTask({
+      const rows = await service.rowsFor({
         projectId,
+        type: 'task',
         labels: JSON.stringify(['bug', 'no-instruction-for-this-one']),
       });
 

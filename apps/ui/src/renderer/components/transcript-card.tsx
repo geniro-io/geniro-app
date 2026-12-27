@@ -310,12 +310,15 @@ export function EventRow({
 } & Omit<React.ComponentProps<'div'>, 'children'> & {
     children: React.ReactNode;
   }): React.JSX.Element {
+  const alone = result === undefined || result === null;
+  const firstLine = 'py-[calc((24px-1lh)/2)]';
   const words = (
     <RowText
       wrapOnPhone={wrapOnPhone}
       className={cn(
         peek && '-mx-1 px-1',
         wraps && 'whitespace-normal break-words',
+        wraps && alone && firstLine,
       )}>
       {children}
     </RowText>
@@ -326,20 +329,27 @@ export function EventRow({
       data-slot="event-row"
       className={cn(
         'min-h-[24px] text-[12.5px] text-muted-foreground [&_b]:font-medium [&_b]:text-foreground',
+        wraps && 'items-start',
         className,
       )}
       {...props}>
-      <span className="flex shrink-0 items-center text-hint [&_svg]:size-[14px]">
+      <span
+        className={cn(
+          'flex shrink-0 items-center text-hint [&_svg]:size-[14px]',
+          wraps && 'h-[24px]',
+        )}>
         {icon}
       </span>
-      {result === undefined || result === null ? (
+      {alone ? (
         words
       ) : (
         <span
           data-slot="event-row-words"
           className={cn(
             'flex min-w-0 items-center',
-            wraps ? 'flex-wrap' : wrapOnPhone && 'max-sm:flex-wrap',
+            wraps
+              ? cn('flex-wrap', firstLine)
+              : wrapOnPhone && 'max-sm:flex-wrap',
           )}>
           {words}
           <span
@@ -356,7 +366,11 @@ export function EventRow({
         </span>
       )}
       {time === undefined || time === null ? null : (
-        <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
+        <span
+          className={cn(
+            'ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums',
+            wraps && 'flex h-[24px] items-center',
+          )}>
           {time}
         </span>
       )}

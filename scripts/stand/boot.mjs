@@ -82,7 +82,7 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
   --slot k          port slot 0-9 (default: the lowest free one)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, relay-thread, unsent-answers, crowded-threads, pool-big-figures, saved-agents, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, epics, chat-cards, command-center, rich-thread, relay-thread, unsent-answers, crowded-threads, pool-big-figures, saved-agents, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
                     (working-threads starts two live threads on the agent's light model once the stand is up;
                     working-terminals starts one thread of the command-center stub claude with three background commands;
                     working-subagents starts two threads of that stub that play sub-agents;
@@ -566,9 +566,27 @@ const STAND_TEAM = {
   name: 'Working team',
   mode: 'lead',
   members: [
-    { id: 'lead', name: 'Lead', role: 'Splits the work and answers the user', agent: 'claude', approval: 'auto' },
-    { id: 'builder', name: 'Builder', role: 'Makes the change', agent: 'claude', approval: 'auto' },
-    { id: 'reviewer', name: 'Reviewer', role: 'Reviews the change', agent: 'claude', approval: 'auto' },
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Splits the work and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'builder',
+      name: 'Builder',
+      role: 'Makes the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Reviews the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
   ],
   triggers: [{ kind: 'first-message', member: 'lead' }],
   instructionBlocks: [],
@@ -578,7 +596,14 @@ const STAND_TEAM = {
  * One team run of the stub claude: the lead calls the builder and the reviewer
  * and ends its turn, and both keep working until the release file exists.
  */
-async function startTeamThread(daemonUrl, token, profile, deadline, parentPid, log) {
+async function startTeamThread(
+  daemonUrl,
+  token,
+  profile,
+  deadline,
+  parentPid,
+  log,
+) {
   assertStubClaude(profile, TEAM_SCENARIO);
   const dir = join(profile, LIVE_SCENARIO);
   mkdirSync(dir, { recursive: true });
@@ -745,7 +770,8 @@ async function main() {
         cwd: worktree,
         env,
         log: join(profile, 'build.log'),
-        what: mode === 'built' ? 'the daemon and app build' : 'the daemon build',
+        what:
+          mode === 'built' ? 'the daemon and app build' : 'the daemon build',
       },
     );
   }

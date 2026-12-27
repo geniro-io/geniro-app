@@ -302,14 +302,12 @@ vi.mock('./teams/Teams', () => ({
 }));
 const tasksMock = vi.hoisted(() => ({
   projectRequests: [] as string[],
-  queues: [] as unknown[],
 }));
 vi.mock('./tasks/Tasks', async (importOriginal) => {
   const actual = await importOriginal<typeof tasksModule>();
   return {
     ...actual,
     Tasks: (props: ComponentProps<typeof actual.Tasks>) => {
-      tasksMock.queues.push(props.projectQueues);
       if (props.projectRequest) {
         tasksMock.projectRequests.push(props.projectRequest.projectId);
       }
@@ -2859,7 +2857,7 @@ describe('App — the phone’s navigation', () => {
 describe('App — a dialog on a phone', () => {
   const answers: Record<string, unknown> = {
     '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
-    '/v1/tasks/reconcile': [aTask({ title: 'Fix the date picker' })],
+    '/v1/tasks/reconcile': [aTask()],
   };
   const named = (label: string): HTMLButtonElement | undefined =>
     [...document.body.querySelectorAll('button')].find(
@@ -2869,6 +2867,15 @@ describe('App — a dialog on a phone', () => {
     );
   const dialog = (): Element | null =>
     document.body.querySelector('[role="dialog"]');
+  const openCard = async (): Promise<void> => {
+    const row = (): HTMLElement | null =>
+      document.body.querySelector('[data-task-id="t1"]');
+    await waitUntil(() => row() !== null);
+    await act(async () => {
+      row()!.click();
+    });
+    await flush();
+  };
   const press = async (label: string): Promise<void> => {
     await waitUntil(() => named(label) !== undefined);
     await act(async () => {
@@ -2903,7 +2910,7 @@ describe('App — a dialog on a phone', () => {
     await act(async () => {
       location.hash = '#/tasks';
     });
-    await press('Fix the date picker');
+    await openCard();
     await press('Run task');
     await waitUntil(() => dialog() !== null);
 
@@ -2965,10 +2972,9 @@ describe('App — a dialog on a phone', () => {
       await act(async () => {
         location.hash = '#/tasks';
       });
-      await press('Fix the date picker');
+      await openCard();
       await press('More actions');
-      await press('Delete task');
-      await waitUntil(() => dialog() !== null);
+      await press('Delete task…');
       await press('Delete task');
       await waitUntil(() => named('Deleting…') !== undefined);
 
@@ -2997,8 +3003,9 @@ describe('App — a dialog on a phone', () => {
 
       expect(tabs).not.toContain('chats');
       expect(location.hash).toBe('#/tasks');
-      expect(dialog()?.textContent).toContain('Delete this task?');
-      expect(named('Deleting…')).toBeDefined();
+      expect(
+        named('Deleting…')?.closest('[role="dialog"]')?.textContent,
+      ).toContain('Delete this task?');
     } finally {
       Reflect.deleteProperty(window, 'navigation');
       push.mockRestore();
@@ -3104,7 +3111,6 @@ describe('App — phone pages and the tab bar', () => {
     // App opens on the view the address names, and an earlier spec leaves
     // its own there.
     tasksMock.projectRequests.length = 0;
-    tasksMock.queues.length = 0;
     history.replaceState(null, '', '#/chats');
     stubMatchMedia(true);
     const handle: DaemonHandle = {
@@ -3645,22 +3651,6 @@ describe('App — phone pages and the tab bar', () => {
 
     expect(sectionOpen()).toBe(true);
     expect(currentSection()).toBe('fast-actions');
-  });
-
-  it('hands the board no queues on a phone, where the shell reads none, so the board reads its own', async () => {
-    await launchAt('#/tasks');
-    await waitUntil(() => tasksMock.queues.length > 0);
-
-    expect(tasksMock.queues.length).toBeGreaterThan(0);
-    expect(tasksMock.queues.every((queues) => queues === undefined)).toBe(true);
-  });
-
-  it('hands the board the queues the shell keeps for the title bar on a wide window', async () => {
-    stubMatchMedia(false);
-    await launchAt('#/tasks');
-    await waitUntil(() => tasksMock.queues.length > 0);
-
-    expect(tasksMock.queues.at(-1)).toBeInstanceOf(Map);
   });
 });
 

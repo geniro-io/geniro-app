@@ -35,6 +35,10 @@ export function answeringPluginsOn(cwd: string, profileDir: string): string[] {
   );
 }
 
+export function answeringPluginOffId(key: string): string {
+  return `answering-plugin-off:${key}`;
+}
+
 /** What the thread is told of each plugin of `keys` once the CLI names what it loaded; nothing of one that would not have run anyway. */
 export function answeringPluginNotices(
   keys: readonly string[],
@@ -63,8 +67,10 @@ export function answeringPluginNotices(
       caption: `${app} ${kept ? 'still answers' : 'plugin off'}`,
       message: kept
         ? `${answers}, and Claude kept it on although Geniro asked to switch it off. It may refuse a request before you answer it here.`
-        : `${answers}, so Geniro switched it off for its own agents in this thread. ${app} will not show these agents. Your Claude settings are unchanged.`,
-      oncePerRun: `answering-plugin-${kept ? 'on' : 'off'}:${key}`,
+        : `${answers}, so Geniro switches it off for its own agents in every thread. ${app} will not show these agents. Your Claude settings are unchanged.`,
+      ...(kept
+        ? { oncePerRun: `answering-plugin-on:${key}` }
+        : { oncePerInstall: answeringPluginOffId(key) }),
     };
     return [notice];
   });

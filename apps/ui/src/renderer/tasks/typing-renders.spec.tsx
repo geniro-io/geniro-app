@@ -4,9 +4,8 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import type * as taskFieldsModule from './task-fields';
-import type * as propertyChipsModule from './task-property-chips';
 
-const renders = vi.hoisted(() => ({ basicRows: 0, chips: 0 }));
+const renders = vi.hoisted(() => ({ basicRows: 0 }));
 
 vi.mock('./task-fields', async (importOriginal) => {
   const actual = await importOriginal<typeof taskFieldsModule>();
@@ -15,19 +14,6 @@ vi.mock('./task-fields', async (importOriginal) => {
     TaskBasicRows: (props: Parameters<typeof actual.TaskBasicRows>[0]) => {
       renders.basicRows += 1;
       return actual.TaskBasicRows(props);
-    },
-  };
-});
-
-vi.mock('./task-property-chips', async (importOriginal) => {
-  const actual = await importOriginal<typeof propertyChipsModule>();
-  return {
-    ...actual,
-    TaskPropertyChips: (
-      props: Parameters<typeof actual.TaskPropertyChips>[0],
-    ) => {
-      renders.chips += 1;
-      return actual.TaskPropertyChips(props);
     },
   };
 });
@@ -88,6 +74,7 @@ describe('typing redraws the field, not the card around it', () => {
     const field =
       document.body.querySelector<HTMLTextAreaElement>('#task-description')!;
     const before = renders.basicRows;
+    expect(before).toBeGreaterThan(0);
 
     typeInto(field, 'abcd');
 
@@ -121,6 +108,7 @@ describe('typing redraws the field, not the card around it', () => {
       'input[aria-label="Task title"]',
     )!;
     const before = renders.basicRows;
+    expect(before).toBeGreaterThan(0);
 
     typeInto(field, 'abcd');
 

@@ -1,6 +1,7 @@
 import { isHostAboutCallsCall } from '../../agents/utils/host-agent-calls';
 import { isHostArtifactAnswersCall } from '../../agents/utils/host-artifact';
 import { isHostBrowserCall } from '../../agents/utils/host-browser';
+import { isHostEpicCall } from '../../agents/utils/host-epic';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import { isHostFlagIssueCall } from '../../agents/utils/host-flag-issue';
 import { isHostKnowledgeCall } from '../../agents/utils/host-knowledge';
@@ -52,6 +53,7 @@ export function teamApprovesHostTool(
     isHostResourceCall(serverName, toolName) ||
     isHostMcpServersCall(serverName, toolName) ||
     isHostTaskLinkCall(serverName, toolName) ||
+    isHostEpicCall(serverName, toolName) ||
     isHostExecuteCall(serverName, toolName)
   );
 }

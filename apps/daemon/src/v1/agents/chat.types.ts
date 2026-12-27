@@ -3329,9 +3329,12 @@ export const HOST_NOTIFY_TOOL = 'notify_user';
 
 /** What a request for the user asks of them beyond a decision: look or try, or merge the pull request. */
 export const AskActionSchema = z
-  .enum(['check', 'merge'])
+  .enum(['check', 'merge', 'approve'])
   .meta({ id: 'AskAction' });
 export type AskAction = z.infer<typeof AskActionSchema>;
+
+/** The asks an agent may name itself: `approve` belongs to a proposed plan of an epic, which geniro raises. */
+export const AgentAskActionSchema = z.enum(['check', 'merge']);
 
 /** The longest notification message kept — a banner shows two or three lines. */
 export const MAX_NOTIFY_MESSAGE_LENGTH = 500;
@@ -3395,6 +3398,11 @@ export type HostBoardTool = (typeof HOST_BOARD_TOOLS)[number];
  * card cannot be put back from the board, so outside `auto` the user decides.
  */
 export const HOST_BOARD_ASKED_TOOLS: readonly HostBoardTool[] = ['delete_task'];
+
+/** Propose an epic's plan, or a change of it, for the user to approve; creates nothing. */
+export const HOST_PLAN_EPIC_TOOL = 'plan_epic';
+/** Answer each condition of an epic, called by the run that checks it. */
+export const HOST_REPORT_EPIC_CHECK_TOOL = 'report_epic_check';
 
 /**
  * Link a board card to a thread that is already running, and unlink it —

@@ -1463,6 +1463,7 @@ type AgentEventBody =
       caption?: string;
       /** Names a notice true of the whole run: its thread gets it once, whichever agent says it. */
       oncePerRun?: string;
+      oncePerInstall?: string;
     }
   | {
       /**
@@ -4892,6 +4893,7 @@ export interface AdapterConfig {
     readonly state?: readonly string[];
     readonly leftovers?: readonly string[];
   };
+  readonly installNoticeIds?: readonly string[];
   readonly ollama?: {
     readonly args: readonly string[];
     readonly env: Readonly<Record<string, string>>;

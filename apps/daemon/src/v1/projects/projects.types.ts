@@ -561,6 +561,8 @@ export interface ProjectQueueRaw {
    * read from. A blocker missing here was deleted, and no longer blocks.
    */
   cardsById: ReadonlyMap<string, Task>;
+  /** The epics of {@link waitingTasks}, by id: the level a task inherits from before the project. */
+  epicsById: ReadonlyMap<string, Task>;
   /** The project's card key, which the queue's reasons name cards by. */
   taskKey: string | null;
   /**

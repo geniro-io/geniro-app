@@ -122,6 +122,7 @@ import { ContextWindowStore } from './services/context-window.store';
 import { ContextWindowsService } from './services/context-windows.service';
 import { DelegateSpendStore } from './services/delegate-spend.store';
 import { EffortsService } from './services/efforts.service';
+import { EpicToolsBroker } from './services/epic-tools.broker';
 import { FlagBroker } from './services/flag.broker';
 import { FreshSessionContextRecorder } from './services/fresh-session-context.recorder';
 import { GalleryBroker } from './services/gallery.broker';
@@ -379,6 +380,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterBroker,
     CommandCenterOpsBroker,
     TaskLinkBroker,
+    EpicToolsBroker,
     ChartBroker,
     CodeModeBroker,
     ComparisonBroker,
@@ -956,6 +958,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterBroker,
     CommandCenterOpsBroker,
     TaskLinkBroker,
+    EpicToolsBroker,
     // And the store behind it: a TEAM member publishes a page too, and the
     // executor is the turn that persists that row.
     ArtifactStoreService,

@@ -21,12 +21,12 @@ import { execFileSync } from 'node:child_process';
  * How far a probed start time may sit from the recorded one and still count as
  * the same process.
  *
- * `ps -o lstart` has one-second resolution and we record `Date.now()` either
- * side of the spawn syscall, so the true delta is sub-second — this is
- * rounding slack, not a guess. It must stay small: the window is the ONLY
- * thing standing between a recycled pid and a SIGKILL aimed at whatever now
- * holds it, and a recycled pid would have to have started within this window
- * of the original to be confused with it.
+ * `ps -o lstart` has one-second resolution. Two readings of it agree to the
+ * second; a `Date.now()` taken at the spawn sits up to a second later, up to
+ * two on Linux, plus whatever the spawn took. It must stay small: the window
+ * is the ONLY thing standing between a recycled pid and a SIGKILL aimed at
+ * whatever now holds it, and a recycled pid would have to have started within
+ * this window of the original to be confused with it.
  */
 export const PROCESS_IDENTITY_TOLERANCE_MS = 2_000;
 

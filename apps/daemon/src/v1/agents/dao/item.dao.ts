@@ -50,6 +50,7 @@ import {
 import type { PullRequestIdentity } from '../utils/pull-request-ref';
 import { newestItemAt } from '../utils/run-activity';
 import { BUMP_QUESTION_KINDS, BUMP_TURN_END_KINDS } from '../utils/run-bump';
+import { LESSONS_PURPOSES } from '../utils/system-analysis-filter';
 import type { ToolUsageGroup } from '../utils/tool-usage';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import {
@@ -3687,6 +3688,34 @@ export class ItemDao extends BaseDao<Item> {
       );
     }
     return rows;
+  }
+
+  async openableRunHoldsPayloadId(
+    kind: ItemKind,
+    id: string,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const found = await em
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('id')
+      .where('run_id', 'in', (eb) =>
+        eb
+          .selectFrom('runs')
+          .select('id')
+          .where((run) =>
+            run.or([
+              run('analysis_purpose', 'is', null),
+              run('analysis_purpose', 'not in', [...LESSONS_PURPOSES]),
+            ]),
+          ),
+      )
+      .where('kind', '=', kind)
+      .where('payload_id', '=', id)
+      .limit(1)
+      .executeTakeFirst();
+    return found !== undefined;
   }
 
   /**

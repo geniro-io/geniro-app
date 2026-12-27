@@ -10,7 +10,11 @@ import { connect, type Socket as NetSocket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineConfig, MikroORM } from '@mikro-orm/sqlite';
+import {
+  defineConfig,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
 import { io, type Socket } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
 
@@ -22,6 +26,7 @@ import {
 import {
   afterAllDaemon,
   beforeAllDaemon,
+  BOOT_TIMEOUT_MS,
   bootDaemon,
   STOP_TIMEOUT_MS,
   stopDaemon,
@@ -36,6 +41,8 @@ import {
   MIGRATING_LINE_PREFIX,
 } from './v1/migrations/migrations.types';
 import { MIGRATIONS } from './v1/migrations/utils/migration-registry';
+import { Item } from './v1/runs/entity/item.entity';
+import { Run } from './v1/runs/entity/run.entity';
 
 /**
  * Boots the REAL daemon — the whole Nest container, compiled from source as its
@@ -374,6 +381,49 @@ describe('the daemon boots and serves', () => {
       expect(child.signalCode).toBe('SIGTERM');
       expect(existsSync(join(userData, 'daemon.json'))).toBe(false);
       expect(existsSync(join(userData, 'daemon.lock'))).toBe(false);
+    }),
+    Infinity,
+  );
+
+  it(
+    'saves a notice told before this launch before it answers, so a clean-up cannot lose it',
+    withHeartbeatLimit(BOOT_TIMEOUT_MS + STOP_TIMEOUT_MS, async () => {
+      const id = 'answering-plugin-off:gitkraken-hooks@gitkraken';
+      const orm = await MikroORM.init(
+        defineConfig({
+          ...GENIRO_ORM_RUNTIME,
+          dbName: join(userData, 'geniro.db'),
+          entities: [Run, Item],
+          namingStrategy: UnderscoreNamingStrategy,
+          discovery: { checkDuplicateFieldNames: false },
+        }),
+      );
+      try {
+        const em = orm.em.fork();
+        em.persist(
+          Object.assign(new Run(), {
+            id: 'told-before',
+            status: 'completed',
+          } as Run),
+        );
+        em.persist(
+          Object.assign(new Item(), {
+            runId: 'told-before',
+            seq: 1,
+            kind: 'system',
+            payload: JSON.stringify({ id }),
+          }),
+        );
+        await em.flush();
+      } finally {
+        await orm.close(true);
+      }
+
+      const next = await bootDaemon(userData);
+      const saved = readFileSync(join(userData, 'shown-notices'), 'utf8');
+      await stopDaemon(next.child);
+
+      expect(saved.split('\n')).toContain(id);
     }),
     Infinity,
   );

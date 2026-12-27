@@ -23,7 +23,7 @@ const FORMS: readonly (readonly [file: string, button: string])[] = [
   ['settings/mcp-add-server-sheet.tsx', 'Cancel'],
   ['settings/new-config-profile-dialog.tsx', 'Cancel'],
   ['settings/sharing.tsx', 'Add place'],
-  ['tasks/label-instructions-dialog.tsx', 'Done'],
+  ['tasks/types-labels-dialog.tsx', 'Done'],
   ['tasks/new-project-dialog.tsx', 'Cancel'],
   ['teams/team-meta-dialog.tsx', 'Cancel'],
 ];

@@ -45,21 +45,22 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
 
 No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
 
-| Scenario                                                                         | For                                                                                                                            |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `rich-thread`                                                                    | every transcript element in one thread                                                                                         |
-| `long-transcript`, `long-rich-chat`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list; `long-rich-chat` is past one page of formatted answers                    |
-| `long-lists`                                                                     | the lists that fold                                                                                                            |
-| `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards`   | cards that wait, the dock above the composer                                                                                   |
-| `chat-cards`, `artifact-looks`, `file-links`                                     | cards, published pages, the file viewer                                                                                        |
-| `goal-checks`                                                                    | goals Geniro checks: every state of a check, the cards a goal raises, goals only you confirm; its commands really run          |
-| `relay-thread`                                                                   | a hand-off row and the three run-level turn ends                                                                               |
-| `unsent-answers`                                                                 | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents`                        |
-| `waterfall-figures`, `pool-big-figures`                                          | the run waterfall; the widest call-row figures, for 360px                                                                      |
-| `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed`        | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`)                              |
-| `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs`          | the board, the review screen's roots, what agents wrote, an analysis's run limit                                               |
-| `saved-agents`                                                                   | saved agents, teams made of them and two projects, each on a team of its own based on the shared one                           |
-| `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh` |
+| Scenario                                                                         | For                                                                                                                              |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `rich-thread`                                                                    | every transcript element in one thread                                                                                           |
+| `long-transcript`, `long-rich-chat`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list; `long-rich-chat` is past one page of formatted answers                      |
+| `long-lists`                                                                     | the lists that fold                                                                                                              |
+| `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards`   | cards that wait, the dock above the composer                                                                                     |
+| `chat-cards`, `artifact-looks`, `file-links`                                     | cards, published pages, the file viewer                                                                                          |
+| `goal-checks`                                                                    | goals Geniro checks: every state of a check, the cards a goal raises, goals only you confirm; its commands really run            |
+| `relay-thread`                                                                   | a hand-off row and the three run-level turn ends                                                                                 |
+| `unsent-answers`                                                                 | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents`                          |
+| `waterfall-figures`, `pool-big-figures`                                          | the run waterfall; the widest call-row figures, for 360px                                                                        |
+| `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed`        | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`)                                |
+| `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs`          | the board, the review screen's roots, what agents wrote, an analysis's run limit                                                 |
+| `epics`                                                                          | the board of one project: every type, an epic in every phase you act on, a thread of every state, a stopped and an empty project |
+| `saved-agents`                                                                   | saved agents, teams made of them and two projects, each on a team of its own based on the shared one                             |
+| `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
 - `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review. Their commands really run.
 - `node scripts/stand/plugin-probe.mjs <stand launch id> [--phone <phone launch id>]` lists what a plugin's page reaches, open and shut, on the desktop and the phone, beside a control browser that must reach every target. Run it after an Electron upgrade.

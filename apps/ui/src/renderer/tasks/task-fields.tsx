@@ -24,7 +24,6 @@ import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { HoverPopover } from '../components/hover-popover';
 import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
-import { Chip } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
@@ -42,14 +41,14 @@ import {
   PRIORITY_ORDER,
   priorityMeta,
 } from './task-priority';
-import { TASK_STATUS_META, taskStatusMeta } from './task-status';
+import { isClosed, TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
   AGENT_APPROVAL_TEXT,
-  runConfigSource,
   type RunTargetFields,
   targetOf,
   targetPatch,
   TEAM_APPROVAL_TEXT,
+  workerAbove,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 import { getsWorktree } from './workplace';
@@ -108,7 +107,7 @@ export function PropertyRow({
   children: React.ReactNode;
 }): React.JSX.Element {
   const stacked = align === 'top';
-  const rowHeight = dense ? 'min-h-[32px]' : 'min-h-[34px]';
+  const rowHeight = dense ? 'min-h-[32px]' : 'min-h-[40px]';
   return (
     <div
       className={cn(
@@ -135,34 +134,15 @@ export function PropertyRow({
   );
 }
 
-/**
- * A block of property rows, hairline between them.
- *
- * `name` captions the block when given (the Runs as section); `hint` is the
- * quiet words beside the caption ("from the project").
- */
+/** A block of property rows, hairline between them. */
 export function PropertyGroup({
-  name,
-  hint = null,
   children,
 }: {
-  name?: string;
-  hint?: string | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <section className="flex flex-col gap-[6px]">
-      {name === undefined ? null : (
-        <div className="flex min-h-[20px] items-baseline gap-[6px] text-[14px]">
-          <h3 className="text-[14px] font-semibold text-foreground">{name}</h3>
-          {hint === null ? null : (
-            <span className="text-[12px] text-hint">{hint}</span>
-          )}
-        </div>
-      )}
-      <div className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px]">
-        {children}
-      </div>
+    <section className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px] ring-1 ring-border/60">
+      {children}
     </section>
   );
 }
@@ -192,6 +172,20 @@ export type TaskFieldsValue = Pick<
   | 'approval'
   | 'configDir'
   | 'createWorktree'
+>;
+
+/** Who works a card and with what settings: what a task and an epic both hold. */
+export type TaskWorkerValue = Pick<
+  TaskFieldsValue,
+  | 'agentKind'
+  | 'teamSlug'
+  | 'agentId'
+  | 'model'
+  | 'effort'
+  | 'contextWindow'
+  | 'modelParameters'
+  | 'approval'
+  | 'configDir'
 >;
 
 /**
@@ -255,6 +249,8 @@ function worktreeChoice(value: boolean | null): keyof typeof WORKTREE_WORDS {
 /** What both row groups need the daemon and the app to have answered. */
 export interface TaskFieldsContext {
   project: ProjectDefaults;
+  /** The card's epic: who works a task that names nobody, before the project. */
+  epic?: TaskWorkerValue | null;
   /** Whether the card's folder can hold worktrees; unset for a card not filed yet. */
   cutsWorktrees?: boolean;
   /** The team library, for the picker. Empty until it is read. */
@@ -368,6 +364,36 @@ function PriorityTrigger({
   );
 }
 
+export function PriorityPicker({
+  value,
+  onChange,
+}: {
+  value: TaskDto['priority'];
+  onChange: (priority: TaskDto['priority']) => void;
+}): React.JSX.Element {
+  return (
+    <Select
+      aria-label="Priority"
+      variant="ghost"
+      value={value}
+      triggerLabel={<PriorityTrigger value={value} />}
+      groups={[
+        {
+          items: PRIORITY_ORDER.map((item) => {
+            const meta = PRIORITY_META[item];
+            return {
+              value: item,
+              label: meta.label,
+              icon: <meta.icon className={cn('size-4', meta.className)} />,
+            };
+          }),
+        },
+      ]}
+      onValueChange={(next) => onChange(next as TaskDto['priority'])}
+    />
+  );
+}
+
 /**
  * The card's status as a picker. The panel draws it in its head, where the
  * status reads first; `onChange` is absent where the board cannot move the card.
@@ -428,7 +454,10 @@ export function TaskBasicRows({
   value,
   onChange,
   knownLabels = [],
+  withDue = true,
 }: {
+  /** Off while the card has no due date and nobody asked for one. */
+  withDue?: boolean;
   value: TaskFieldsValue;
   onChange: (patch: TaskFieldsPatch) => void;
   /**
@@ -440,40 +469,6 @@ export function TaskBasicRows({
 }): React.JSX.Element {
   return (
     <>
-      <PropertyRow name="Priority">
-        <Select
-          aria-label="Priority"
-          variant="ghost"
-          value={value.priority}
-          triggerLabel={<PriorityTrigger value={value.priority} />}
-          groups={[
-            {
-              items: PRIORITY_ORDER.map((item) => {
-                const meta = PRIORITY_META[item];
-                return {
-                  value: item,
-                  label: meta.label,
-                  icon: <meta.icon className={cn('size-4', meta.className)} />,
-                };
-              }),
-            },
-          ]}
-          onValueChange={(next) => {
-            onChange({ priority: next as TaskDto['priority'] });
-          }}
-        />
-      </PropertyRow>
-
-      <PropertyRow name="Due">
-        <DueDatePicker
-          value={value.dueDate}
-          finished={value.status === TaskStatus.Done}
-          onCommit={(dueDate) => {
-            onChange({ dueDate });
-          }}
-        />
-      </PropertyRow>
-
       <PropertyRow name="Labels" wrap>
         <LabelEditor
           labels={value.labels}
@@ -483,6 +478,27 @@ export function TaskBasicRows({
           }}
         />
       </PropertyRow>
+
+      <PropertyRow name="Priority">
+        <PriorityPicker
+          value={value.priority}
+          onChange={(priority) => {
+            onChange({ priority });
+          }}
+        />
+      </PropertyRow>
+
+      {withDue ? (
+        <PropertyRow name="Due">
+          <DueDatePicker
+            value={value.dueDate}
+            finished={isClosed(value.status)}
+            onCommit={(dueDate) => {
+              onChange({ dueDate });
+            }}
+          />
+        </PropertyRow>
+      ) : null}
     </>
   );
 }
@@ -497,18 +513,34 @@ export function TaskBasicRows({
  * нас при начале нового разговора" — and the dialog could not name even the
  * agent, so a card made there could only ever be a project-default card.
  */
-export function TaskRunConfigRows({
-  value,
-  onChange,
-  context,
-}: {
+export function TaskRunConfigRows(props: {
   value: TaskFieldsValue;
   onChange: (patch: TaskFieldsPatch) => void;
   context: TaskFieldsContext;
 }): React.JSX.Element {
+  return (
+    <>
+      <TaskWorkerRows {...props} />
+      <TaskPlaceRows {...props} />
+    </>
+  );
+}
+
+/** Who works the card and how: a task's own rows, and an epic's for all of its tasks. */
+export function TaskWorkerRows({
+  value,
+  onChange,
+  context,
+  who = 'Who works on this task',
+}: {
+  value: TaskWorkerValue;
+  onChange: (patch: TaskFieldsPatch) => void;
+  context: TaskFieldsContext;
+  who?: string;
+}): React.JSX.Element {
   const {
     project,
-    cutsWorktrees = true,
+    epic = null,
     teams = [],
     agents = [],
     cliDetections = null,
@@ -518,15 +550,11 @@ export function TaskRunConfigRows({
     recentConfigDirs = {},
     configProfiles = [],
   } = context;
-  const remote = isRemoteRuntime();
-  // What this card runs as: its own answer, else the project's. Null from both
-  // is the state that makes every start fail, and the row says so.
+  // Null from every level is the state that makes every start fail, and the
+  // row says so.
   const ownTarget = targetOf(value);
-  const effectiveTarget = runTargetOf(value, project.target);
-  // A folder or worktree row is tagged only where the group's hint is not "from the project".
-  const tagInherited = runConfigSource(value, project.target) !== 'project';
-  const projectTag = (rowInherits: boolean): React.JSX.Element | null =>
-    tagInherited && rowInherits ? <InheritedTag /> : null;
+  const above = workerAbove(epic, project.target);
+  const effectiveTarget = runTargetOf(value, above.target);
   // Only a bare CLI takes a model, effort and approval of its own: an agent's
   // and a team's are theirs.
   const agentKind: CliKind | null =
@@ -537,8 +565,9 @@ export function TaskRunConfigRows({
     useRunConfigVocabulary({ capabilitiesApi, agentKind });
   const { capabilities, loading: capabilitiesLoading } =
     useSharedCapabilities(capabilitiesApi);
-  // Where this card's runs are cut from: its own folder, else the project's.
-  const folder = value.folder ?? project.folder;
+  /** The epic's settings of the CLI this card runs on; another CLI's say nothing here. */
+  const epicCli =
+    agentKind !== null && epic?.agentKind === agentKind ? epic : null;
   const choice =
     agentKind === null
       ? null
@@ -548,11 +577,17 @@ export function TaskRunConfigRows({
           effort: value.effort,
           contextWindow: value.contextWindow,
           modelParameters: value.modelParameters,
-          configDir: value.configDir,
+          configDir: value.configDir ?? epicCli?.configDir ?? null,
         };
   // Every CLI-bound field of a card goes when who works it changes: a model,
   // an effort, an approval and a config directory belong to the CLI that
   // offered them, and two of them are rows the screen would not even draw.
+  const approvalText =
+    choice !== null || effectiveTarget === null
+      ? null
+      : savedAgentIdOf(effectiveTarget) === null
+        ? TEAM_APPROVAL_TEXT
+        : AGENT_APPROVAL_TEXT;
   const retarget = (target: string | null): void => {
     onChange({
       ...targetPatch(target),
@@ -574,17 +609,14 @@ export function TaskRunConfigRows({
           teams={teams}
           projectId={project.projectId}
           projectDefault={{
-            target: project.target,
-            label: 'As the project does',
+            target: above.target,
+            label: `As the ${above.from} does`,
             value: '',
           }}
           agentsApi={agentsApi}
           loadTeam={loadTeam}
           cliDetections={cliDetections}
-          aria-label="Who works on this task"
-          {...(ownTarget === null && project.target !== null
-            ? { suffix: 'as the project does' }
-            : {})}
+          aria-label={who}
           {...(effectiveTarget === null
             ? { triggerLabel: 'Choose who works…' }
             : {})}
@@ -596,22 +628,20 @@ export function TaskRunConfigRows({
             size="sm"
             className="shrink-0 px-1.5 text-[11px]"
             onClick={() => retarget(null)}>
-            Use the project’s
+            Use the {above.from}’s
           </Button>
-        ) : project.target !== null ? (
-          <span className="w-full px-2 text-[12px] text-muted-foreground sm:hidden">
-            As the project does
+        ) : above.target !== null ? (
+          <span className="w-full px-2 text-[12px] text-muted-foreground">
+            As the {above.from} does
           </span>
         ) : null}
       </PropertyRow>
 
-      {choice === null && effectiveTarget !== null ? (
+      {approvalText !== null ? (
         <PropertyRow name="Approval">
-          <Chip>
-            {savedAgentIdOf(effectiveTarget) === null
-              ? TEAM_APPROVAL_TEXT
-              : AGENT_APPROVAL_TEXT}
-          </Chip>
+          <span className="min-w-0 truncate px-2" title={approvalText}>
+            {approvalText}
+          </span>
         </PropertyRow>
       ) : null}
       {choice === null ? null : (
@@ -627,6 +657,17 @@ export function TaskRunConfigRows({
               capabilitiesLoading={capabilitiesLoading}
               recentConfigDirs={recentConfigDirs}
               configProfiles={configProfiles}
+              {...(epicCli === null
+                ? {}
+                : {
+                    inherited: {
+                      label: 'As the epic does',
+                      model: epicCli.model,
+                      effort: epicCli.effort,
+                      contextWindow: epicCli.contextWindow,
+                      parameterValues: epicCli.modelParameters,
+                    },
+                  })}
             />
           </PropertyRow>
 
@@ -640,8 +681,8 @@ export function TaskRunConfigRows({
                 capability={approvalCapability}
                 value={value.approval}
                 inherited={{
-                  label: 'cli default',
-                  mode: null,
+                  label: epicCli?.approval ? 'As the epic does' : 'cli default',
+                  mode: epicCli?.approval ?? null,
                   onReset: () => {
                     onChange({ approval: null });
                   },
@@ -659,7 +700,26 @@ export function TaskRunConfigRows({
           )}
         </>
       )}
+    </>
+  );
+}
 
+/** Where the card is worked: its folder, and a worktree or not. */
+export function TaskPlaceRows({
+  value,
+  onChange,
+  context,
+}: {
+  value: TaskFieldsValue;
+  onChange: (patch: TaskFieldsPatch) => void;
+  context: TaskFieldsContext;
+}): React.JSX.Element {
+  const { project, cutsWorktrees = true } = context;
+  const remote = isRemoteRuntime();
+  // Where this card's runs are cut from: its own folder, else the project's.
+  const folder = value.folder ?? project.folder;
+  return (
+    <>
       {/* WHERE this card is worked, which is the card's own answer and only
           DEFAULTS to the project's. A run is cut from it as a git
           worktree, so changing it here changes the next run and never the
@@ -725,7 +785,7 @@ export function TaskRunConfigRows({
             </p>
           </HoverPopover>
           {value.folder === null ? (
-            projectTag(true)
+            <InheritedTag />
           ) : (
             <Button
               variant="ghost"
@@ -775,7 +835,7 @@ export function TaskRunConfigRows({
                 });
               }}
             />
-            {projectTag(value.createWorktree === null)}
+            {value.createWorktree === null ? <InheritedTag /> : null}
           </>
         ) : (
           <span className={cn('min-w-0 text-muted-foreground', VALUE_INSET)}>

@@ -34,6 +34,8 @@ interface QueueBody {
    * this many — what the real queue does with a card it holds in `blocked`.
    */
   freeSlots?: number;
+  /** Epics whose whole-epic check is due. */
+  checks?: string[];
 }
 
 /** The folder the stand-in daemon resolves a card to unless a test says. */
@@ -96,6 +98,23 @@ function daemon(queues: Record<string, QueueBody>) {
           ok: true,
           status: 200,
           json: async () => ({ id: cardId, status: card }),
+        } as Response;
+      }
+      if (path === '/v1/epics/due-checks') {
+        const projectId = new URL(String(url)).searchParams.get('projectId');
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            epicIds: queues[projectId ?? '']?.checks ?? [],
+          }),
+        } as Response;
+      }
+      if (path.endsWith('/workplace')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ place: 'worktree', folder: QUEUE_FOLDER }),
         } as Response;
       }
       const id = /\/v1\/projects\/([^/]+)\/queue/.exec(path)?.[1] ?? '';
@@ -180,6 +199,55 @@ describe('AutopilotConductor', () => {
       '/v1/tasks/t1/runs',
       '/v1/tasks/t2/runs',
     ]);
+  });
+
+  it('starts the check of an epic the daemon says is due, as the autopilot', async () => {
+    const { fetchMock, starts } = daemon({
+      p1: { projectId: 'p1', eligible: [], checks: ['e1'] },
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const d = deps();
+    await new AutopilotConductor(d).tick();
+
+    const [cut] = vi.mocked(d.prepareWorktree).mock.calls[0]!;
+    expect(cut).toEqual({
+      taskId: expect.stringMatching(/^check-[0-9a-f-]{36}$/),
+      folder: QUEUE_FOLDER,
+    });
+    expect(starts).toEqual([
+      {
+        path: '/v1/epics/e1/runs',
+        body: expect.objectContaining({
+          kind: 'check',
+          startedBy: 'autopilot',
+          startSha: START_SHA,
+          worktree: cut.taskId,
+        }),
+      },
+    ]);
+  });
+
+  it('gives back the worktree of a refused check, and cuts no other for a while', async () => {
+    const { fetchMock, refuse } = daemon({
+      p1: { projectId: 'p1', eligible: [], checks: ['e1'] },
+    });
+    refuse.add('/v1/epics/e1/runs');
+    vi.stubGlobal('fetch', fetchMock);
+    const d = deps();
+    const conductor = new AutopilotConductor(d);
+
+    await conductor.tick();
+    await conductor.tick();
+
+    expect(d.prepareWorktree).toHaveBeenCalledOnce();
+    expect(vi.mocked(d.discardWorktree).mock.calls).toEqual([
+      [vi.mocked(d.prepareWorktree).mock.calls[0]![0].taskId],
+    ]);
+
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await conductor.tick();
+    expect(d.prepareWorktree).toHaveBeenCalledTimes(2);
   });
 
   // Any mode that can ASK parks forever: no approval expires, and a turn's
@@ -959,7 +1027,9 @@ describe('AutopilotConductor', () => {
     conductor.nudge();
     await vi.advanceTimersByTimeAsync(1_100);
 
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/queue')),
+    ).toHaveLength(1);
     conductor.stop();
   });
 

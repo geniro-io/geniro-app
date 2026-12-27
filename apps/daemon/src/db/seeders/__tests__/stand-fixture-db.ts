@@ -34,7 +34,11 @@ import { TeamVersion } from '../../../v1/stats/entity/team-version.entity';
 import { ToolCallEvent } from '../../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../../v1/stats/entity/usage-event.entity';
+import { EpicCheck } from '../../../v1/tasks/entity/epic-check.entity';
+import { EpicPlan } from '../../../v1/tasks/entity/epic-plan.entity';
+import { LabelInstruction } from '../../../v1/tasks/entity/label-instruction.entity';
 import { Task } from '../../../v1/tasks/entity/task.entity';
+import { TaskView } from '../../../v1/tasks/entity/task-view.entity';
 import mikroOrmConfig from '../../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../sqlite.driver';
 
@@ -54,6 +58,10 @@ export async function standFixtureDb() {
         Item,
         NodeState,
         Task,
+        EpicPlan,
+        EpicCheck,
+        TaskView,
+        LabelInstruction,
         ThreadMessage,
         CallContext,
         WallTurn,

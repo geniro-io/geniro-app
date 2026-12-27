@@ -1,0 +1,158 @@
+import { Check } from 'lucide-react';
+import { useRef, useState } from 'react';
+
+import { BottomSheet } from '../components/ui/bottom-sheet';
+import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
+import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
+
+/** `trailing` stands at the end of a sheet's row; a panel has no room for it. */
+export type BoardMenuGroup = Omit<MenuGroup, 'items'> & {
+  items: (MenuItem & { trailing?: React.ReactNode })[];
+};
+
+export interface BoardMenuTrigger {
+  ref: React.RefObject<HTMLButtonElement | null>;
+  onClick: () => void;
+  'aria-haspopup': 'menu';
+  'aria-expanded': boolean;
+  'data-menu-trigger': true;
+}
+
+/** A menu of the board: a panel at its trigger, a bottom sheet on a phone. */
+export function BoardMenu({
+  label,
+  groups,
+  onSelect,
+  trigger,
+  align = 'end',
+  stayOpen = false,
+}: {
+  label: string;
+  groups: BoardMenuGroup[];
+  onSelect: (value: string) => void;
+  trigger: (props: BoardMenuTrigger) => React.ReactNode;
+  align?: 'start' | 'end';
+  /** Picks that toggle: the menu stays for the next one. */
+  stayOpen?: boolean;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement | null>(null);
+  const phone = useNarrowViewport();
+  const pick = (value: string, closes: boolean): void => {
+    if (closes) {
+      setOpen(false);
+    }
+    onSelect(value);
+  };
+  return (
+    <>
+      {trigger({
+        ref,
+        onClick: () => setOpen((current) => !current),
+        'aria-haspopup': 'menu',
+        'aria-expanded': open,
+        'data-menu-trigger': true,
+      })}
+      {phone ? (
+        <BottomSheet
+          open={open}
+          onClose={() => setOpen(false)}
+          title={label}
+          done={stayOpen}>
+          <SheetMenu
+            groups={groups}
+            onSelect={(value, closes) => pick(value, closes || !stayOpen)}
+          />
+        </BottomSheet>
+      ) : (
+        <Menu
+          open={open}
+          groups={groups}
+          triggerRef={ref}
+          side="bottom"
+          align={align}
+          anchor="viewport"
+          stayOpenOnPick={stayOpen}
+          onSelect={(value) => pick(value, !stayOpen)}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function SheetMenu({
+  groups,
+  onSelect,
+}: {
+  groups: BoardMenuGroup[];
+  onSelect: (value: string, closes: boolean) => void;
+}): React.JSX.Element {
+  return (
+    <div role="menu" className="flex flex-col gap-[8px]">
+      {groups.map((group, index) => (
+        <div
+          key={group.label ?? index}
+          role="group"
+          aria-label={group.label}
+          className={cn(
+            'flex flex-col',
+            index > 0 && 'border-t border-border pt-[8px]',
+          )}>
+          {group.label === undefined ? null : (
+            <span className="px-[12px] pt-[4px] pb-[2px] text-[13px] text-hint">
+              {group.label}
+            </span>
+          )}
+          {group.items.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role={
+                item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'
+              }
+              aria-checked={item.checked}
+              disabled={item.disabled}
+              onClick={() =>
+                onSelect(
+                  item.value,
+                  item.action === true || item.closesMenu === true,
+                )
+              }
+              className={cn(
+                'flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] py-[6px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45',
+                item.tone === 'destructive' && 'text-destructive',
+              )}>
+              {item.icon === undefined ? null : (
+                <span className="flex size-[18px] shrink-0 items-center justify-center">
+                  {item.icon}
+                </span>
+              )}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="wrap-anywhere">{item.label}</span>
+                {item.subLabel === undefined ? null : (
+                  <span className="text-[12.5px] text-muted-foreground">
+                    {item.subLabel}
+                  </span>
+                )}
+              </span>
+              {item.hint === undefined ? null : (
+                <span className="shrink-0 text-[13px] text-hint">
+                  {item.hint}
+                </span>
+              )}
+              {item.trailing ?? null}
+              {item.checked === true ? (
+                <Check
+                  aria-hidden
+                  className="size-[16px] shrink-0 text-muted-foreground"
+                />
+              ) : null}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}

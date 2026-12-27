@@ -6,6 +6,7 @@ import type { CardClose } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { TaskDao } from '../dao/task.dao';
+import { isClosedStatus } from '../tasks.types';
 import { TaskSettleService } from './task-settle.service';
 import { TasksService } from './tasks.service';
 
@@ -58,7 +59,7 @@ export class TaskArchiveCloseService implements OnModuleInit {
   private async close(runId: string, taskId: string): Promise<void> {
     for (let attempt = 0; ; attempt += 1) {
       const task = await this.taskDao.getById(taskId, this.em.fork());
-      if (task === null || task.status === 'done') {
+      if (task === null || isClosedStatus(task.status)) {
         return;
       }
       if (task.runId !== runId) {

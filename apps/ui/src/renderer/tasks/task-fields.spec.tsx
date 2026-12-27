@@ -346,12 +346,12 @@ describe('TaskRunConfigRows', () => {
       },
     });
 
-    it('gives the row a second line on a phone for “Use the project’s”, the name giving up width first', async () => {
+    it('gives “Use the project’s” a second line where the row is narrow, the name giving up width first', async () => {
       renderRunConfig(inProject({ agentKind: 'codex' }));
       await flush();
 
       const row = button('Use the project’s').parentElement!;
-      expect(row.className.split(' ')).toContain('max-sm:flex-wrap');
+      expect(row.className.split(' ')).toContain('flex-wrap');
       const picker = button('Who works on this task');
       expect(picker.className.split(' ')).toContain('min-w-0');
     });

@@ -98,7 +98,7 @@ export function BoardColumn({
   autopilot?: IntakeAutopilot;
   /** The team that runs a card, when it runs as one. */
   teamOf?: (task: TaskDto) => CardTeam | null;
-  /** The saved agent a card names. */
+  /** The saved agent that works a card. */
   savedAgentOf?: (task: TaskDto) => SavedAgentWire | null;
   /** Why the autopilot cannot start a card now, when it cannot. */
   cannotStartOf?: (task: TaskDto) => string | null;

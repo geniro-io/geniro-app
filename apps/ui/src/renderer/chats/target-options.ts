@@ -69,6 +69,31 @@ export function offeredIn(
   };
 }
 
+/** Whether a draft moving to `projectId` must drop its target: the library knows it and that project does not offer it. */
+export function outOfPlaceIn(
+  target: string | null,
+  projectId: string | null,
+  library: TargetLibrary,
+): boolean {
+  if (target === null) {
+    return false;
+  }
+  const offered = offeredIn(library, projectId);
+  const slug = teamSlugOf(target);
+  if (slug !== null) {
+    return (
+      library.teams.some((team) => team.slug === slug) &&
+      !offered.teams.some((team) => team.slug === slug)
+    );
+  }
+  const agentId = savedAgentIdOf(target);
+  return (
+    agentId !== null &&
+    library.agents.some((agent) => agent.id === agentId) &&
+    !offered.agents.some((agent) => agent.id === agentId)
+  );
+}
+
 /**
  * What a name means inside a project: the project's own entry standing in for
  * it, as the daemon looks a name up (`library-scope.ts` `lookUp`). Several stand

@@ -459,6 +459,7 @@ function ReviewScreen({
   focusComment = null,
   archived = false,
   threadName = null,
+  chatTitle = null,
   onRefresh,
   onClose,
 }: {
@@ -484,6 +485,8 @@ function ReviewScreen({
   archived?: boolean;
   /** The thread the review goes to, named when the screen opens away from it (the manager's list). */
   threadName?: string | null;
+  /** The chat the changes are of, named in the header where the page covers it. */
+  chatTitle?: string | null;
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -1135,7 +1138,19 @@ function ReviewScreen({
             </>
           )
         ) : (
-          scopeText
+          <>
+            {chatTitle === null ? null : (
+              <span
+                title={chatTitle}
+                className="min-w-0 shrink-[2] truncate text-foreground">
+                {chatTitle}
+              </span>
+            )}
+            {chatTitle === null || scopeText === null ? null : (
+              <span aria-hidden="true">·</span>
+            )}
+            {scopeText}
+          </>
         )
       }>
       {narrow ? null : figures}
@@ -1455,16 +1470,10 @@ function ReviewScreen({
       <Dialog
         open={commitsOpen}
         onClose={() => setCommitsOpen(false)}
-        viewer
-        fullScreen={narrow}
+        fullScreen
         page
-        title={<DialogPageTitle title="Commits" />}
-        className={
-          narrow
-            ? undefined
-            : 'max-h-[min(720px,86vh)] w-[min(760px,92vw)] max-w-none'
-        }>
-        <div className="flex flex-col gap-[16px] max-sm:p-[12px]">
+        title={<DialogPageTitle title="Commits" />}>
+        <div className="mx-auto flex max-w-[840px] flex-col gap-[16px] p-[16px] max-sm:p-[12px]">
           {groups.filter(hasCommits).map((group) => (
             <section key={group.key} className="flex flex-col gap-[6px]">
               {framed ? (

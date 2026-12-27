@@ -77,6 +77,7 @@ import {
   useGlobalChord,
 } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
+import { useLeaveWindows } from './components/use-leave-windows';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import {
   keepsHeldAddress,
@@ -119,6 +120,7 @@ import { answerLineFlush } from './stats/line-flush';
 import { EpicAskContext } from './tasks/epic-thread-ask';
 import type { BoardRequest } from './tasks/Tasks';
 import { announceTeamsChanged } from './teams/team-write-signals';
+import { TerminalDock } from './terminal/terminal-dock';
 import { TerminalPanel } from './terminal/terminal-panel';
 import { useTerminalShortcut } from './terminal/use-terminal-shortcut';
 import {
@@ -311,6 +313,9 @@ export function App(): React.JSX.Element {
     () => initialRoute?.view === 'command-center',
   );
   const [managerSlot, setManagerSlot] = useState<HTMLElement | null>(null);
+  /** Where the terminal docks: the foot of the open chat, else of the window. */
+  const [chatFoot, setChatFoot] = useState<HTMLElement | null>(null);
+  const [terminalFoot, setTerminalFoot] = useState<HTMLElement | null>(null);
   /**
    * A thread another view asked to have opened, held until `Chats` takes it.
    *
@@ -1326,6 +1331,15 @@ export function App(): React.JSX.Element {
     setView('chats');
   }, []);
   useGlobalChord(isChatSearchChord, openChatSearch);
+  // The title bar, the alert strip and the rail stay in reach beside a page on the Mac.
+  const {
+    leaveFor,
+    noteFocus,
+    question: leaveQuestion,
+  } = useLeaveWindows<() => void>({
+    navSlot: 'nav-rail',
+    onLeave: (go) => go(),
+  });
   const sendChatCommand = (kind: ChatCommand['kind']): void =>
     setChatCommand((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
   const [, setTasksColumnHidden] = useSideColumnHidden('tasks');
@@ -1669,6 +1683,13 @@ export function App(): React.JSX.Element {
   // of them is daemon calls. Settings is the exception, because a start that
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
+  const underChat =
+    view === 'chats' &&
+    !showStartup &&
+    !managerOpen &&
+    !narrowViewport &&
+    chatFoot !== null;
+  const terminalPlace = underChat ? chatFoot : terminalFoot;
   // Said after What's new, the guide, the MCP move and the practice offer have
   // had their turn; a phone is shown none of the last three.
   const libraryMovedDue =
@@ -1706,6 +1727,7 @@ export function App(): React.JSX.Element {
               <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
                 <NoticeHostProvider>
                   <div
+                    onPointerDownCapture={noteFocus}
                     style={visiblePage.style}
                     className={cn(
                       'flex h-full flex-col bg-window pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] sm:pb-[env(safe-area-inset-bottom)]',
@@ -1714,7 +1736,11 @@ export function App(): React.JSX.Element {
                     inert={onboarding !== null}>
                     {remote ? null : (
                       <TitleBar
-                        onOpenSearch={showStartup ? undefined : openChatSearch}
+                        onOpenSearch={
+                          showStartup
+                            ? undefined
+                            : () => leaveFor(openChatSearch)
+                        }
                         // The offer, resolved HERE from main's one state so the bar renders it
                         // rather than deciding it — including `canInstall`, main's own answer
                         // about this install (read-only volume, another account, a translocated
@@ -1735,11 +1761,13 @@ export function App(): React.JSX.Element {
                           void update.install();
                         }}
                         onRelaunchUpdate={() => void update.relaunch()}
-                        onShowUpdateDetails={() => {
-                          setSettingsSection('general');
-                          setSettingsSectionOpen(true);
-                          setView('settings');
-                        }}
+                        onShowUpdateDetails={() =>
+                          leaveFor(() => {
+                            setSettingsSection('general');
+                            setSettingsSectionOpen(true);
+                            setView('settings');
+                          })
+                        }
                         // Not on a phone, for the usage control's reason below — and a
                         // phone has no keyboard for the chord the line names.
                         practice={
@@ -1754,7 +1782,7 @@ export function App(): React.JSX.Element {
                           narrowViewport || showStartup ? null : (
                             <WaitingStatus
                               store={inbox}
-                              onJump={openMostUrgent}
+                              onJump={() => leaveFor(openMostUrgent)}
                             />
                           )
                         }
@@ -1769,10 +1797,12 @@ export function App(): React.JSX.Element {
                               data={backgroundJobs.data}
                               error={backgroundJobs.error}
                               onRetry={backgroundJobs.retry}
-                              onOpenThread={openThreadFromTitleBar}
-                              onReview={openLessonsReview}
+                              onOpenThread={(runId) =>
+                                leaveFor(() => openThreadFromTitleBar(runId))
+                              }
+                              onReview={() => leaveFor(openLessonsReview)}
                               onShowHistory={() =>
-                                setBackgroundHistoryOpen(true)
+                                leaveFor(() => setBackgroundHistoryOpen(true))
                               }
                             />
                           ) : null
@@ -1787,7 +1817,9 @@ export function App(): React.JSX.Element {
                               error={appProcesses.error}
                               receivedAt={appProcesses.receivedAt}
                               slots={agentSlots}
-                              onOpenThread={openThreadFromTitleBar}
+                              onOpenThread={(runId) =>
+                                leaveFor(() => openThreadFromTitleBar(runId))
+                              }
                             />
                           ) : null
                         }
@@ -1796,19 +1828,22 @@ export function App(): React.JSX.Element {
                     {showStartup ? null : (
                       <AlertStrip
                         {...strip}
-                        onOpenProcesses={(runId) => {
-                          setThreadRequest(runId);
-                          setProcessesRequest(runId);
-                          setView('chats');
-                        }}
+                        onOpenProcesses={(runId) =>
+                          leaveFor(() => {
+                            setThreadRequest(runId);
+                            setProcessesRequest(runId);
+                            setView('chats');
+                          })
+                        }
                         onOpenStorage={
                           remote
                             ? undefined
-                            : () => {
-                                setSettingsSection('storage');
-                                setSettingsSectionOpen(true);
-                                setView('settings');
-                              }
+                            : () =>
+                                leaveFor(() => {
+                                  setSettingsSection('storage');
+                                  setSettingsSectionOpen(true);
+                                  setView('settings');
+                                })
                         }
                       />
                     )}
@@ -1830,7 +1865,7 @@ export function App(): React.JSX.Element {
                       <div className="flex max-sm:hidden">
                         <NavRail
                           view={view}
-                          onNavigate={openView}
+                          onNavigate={(next) => leaveFor(() => openView(next))}
                           counts={navCounts}
                           details={navDetails}
                         />
@@ -1940,6 +1975,7 @@ export function App(): React.JSX.Element {
                                     managerOpen={managerOpen}
                                     onManagerOpenChange={setManagerOpen}
                                     managerSlotRef={setManagerSlot}
+                                    terminalSlotRef={setChatFoot}
                                     onToggleTerminal={
                                       remote ? undefined : toggleFolderTerminal
                                     }
@@ -2273,18 +2309,22 @@ export function App(): React.JSX.Element {
                             </SectionNavContext.Provider>
                           </DialogTakesBackContext.Provider>
                           {/* Above the debug drawer and, like it, below every view. */}
-                          <TerminalPanel
-                            below={debugPlace}
-                            terminals={terminals}
-                            onNewTab={() =>
-                              terminals.openTab(
-                                newTerminalFolder(
-                                  view === 'chats' ? chatFolder : null,
-                                  terminals,
-                                ),
-                              )
-                            }
-                          />
+                          <div ref={setTerminalFoot} className="shrink-0" />
+                          <TerminalDock place={terminalPlace}>
+                            <TerminalPanel
+                              column={terminalPlace?.parentElement ?? null}
+                              below={underChat ? null : debugPlace}
+                              terminals={terminals}
+                              onNewTab={() =>
+                                terminals.openTab(
+                                  newTerminalFolder(
+                                    view === 'chats' ? chatFolder : null,
+                                    terminals,
+                                  ),
+                                )
+                              }
+                            />
+                          </TerminalDock>
                           {/* BELOW the views and inside `main`, so it spans whatever screen is
             open rather than belonging to one — the question it answers ("what
             just happened when I did that") is always about the thing still on
@@ -2345,6 +2385,7 @@ export function App(): React.JSX.Element {
                       setView('settings');
                     }}
                   />
+                  {leaveQuestion}
                   <GuideDialog open={guideOpen} onClose={closeGuide} />
                   {practiceRestart.dialog}
                   {coachedStep !== undefined &&

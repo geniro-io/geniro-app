@@ -73,6 +73,7 @@ import type {
   RunNotesDto,
   SendMessageDtoImagesInner,
   SetPoolMemberResultDto,
+  StageProgress,
   SurfaceDto,
   Team,
   TeamMember,
@@ -450,9 +451,12 @@ import { OlderMessagesControl } from './older-messages-control';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
   INSPECTOR_FLAGS,
-  INSPECTOR_TABS,
-  inspectorTabFlag,
-  revealInspectorTab,
+  INSPECTOR_VIEWS,
+  inspectorItemFlag,
+  type InspectorView,
+  inspectorViewFlag,
+  revealInspectorView,
+  setInspectorItem,
   setInspectorOpen,
 } from './panel-flags';
 import { PendingAgentCalls } from './pending-agent-calls';
@@ -655,7 +659,6 @@ import { agentNameOf } from './team-note-author';
 import { teamNoteCount } from './team-note-count';
 import { rootAgentOf } from './team-root';
 import { deliverToThread } from './thread-delivery';
-import { ThreadDetails } from './thread-details';
 import {
   doneRowFates,
   newestDoneSeqByRun,
@@ -663,11 +666,7 @@ import {
   ThreadFinishKeysContext,
 } from './thread-done-context';
 import { ThreadFindBar } from './thread-find-bar';
-import {
-  type InspectorPlacement,
-  type InspectorTab,
-  ThreadInspector,
-} from './thread-inspector';
+import { type InspectorPlacement, ThreadInspector } from './thread-inspector';
 import { subscribeHeldNotes, unsavedNotesOf } from './thread-notes-held';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
@@ -1029,7 +1028,23 @@ const SIGN_INS_CARD_ID = 'sign-ins';
 const NO_SPANS: readonly Span[] = [];
 
 const THREAD_MIN_PX = 560;
-const INSPECTOR_COLUMN_PX = 360;
+const INSPECTOR_COLUMN_PX = 328;
+/** The history entries of the Details on a phone, each on top of the one before: they, a page of theirs, an agent's page. */
+const INSPECTOR_BACK_OWNERS = [
+  'thread-inspector',
+  'thread-inspector-page',
+  'thread-inspector-agent',
+];
+
+function stageTitleOf(progress: StageProgress | null): string | null {
+  if (progress === null) {
+    return null;
+  }
+  return progress.current === null
+    ? 'All stages done'
+    : (progress.stages.find(({ id }) => id === progress.current)?.title ??
+        null);
+}
 
 function progressSummaryOf(goals: RunGoals | undefined): string | null {
   if (goals === undefined || goals.goals.length === 0) {
@@ -1481,6 +1496,7 @@ export function Chats({
   managerOpen = false,
   onManagerOpenChange,
   managerSlotRef,
+  terminalSlotRef,
   boardWaits,
   awaitingReplyRunIds = NO_AWAITING_REPLY,
   onDismissDecision,
@@ -1610,6 +1626,8 @@ export function Chats({
   managerOpen?: boolean;
   onManagerOpenChange?: (open: boolean) => void;
   managerSlotRef?: (slot: HTMLElement | null) => void;
+  /** The foot of the chat's column, where the shell docks the terminal under the open chat. */
+  terminalSlotRef?: (slot: HTMLElement | null) => void;
   /**
    * What each thread's Inbox card waits on, read by the shell from the command
    * center's board (`boardWaitsOf`): counted, filtered and marked as waiting
@@ -11541,16 +11559,21 @@ export function Chats({
     catchUp !== null,
   );
   /**
-   * The inspector and the tab it shows. Kept here rather than in the
+   * The inspector and the view it shows. Kept here rather than in the
    * shelf, which renders under two parents and would reset it on a remount.
    */
   useWatchedThreadFlags(activeRunId, INSPECTOR_FLAGS);
-  const inspectorTab: InspectorTab =
+  const inspectorView: InspectorView =
     activeRunId === null
-      ? 'agents'
-      : (INSPECTOR_TABS.find(
-          (tab) => readThreadFlag(activeRunId, inspectorTabFlag(tab)) === true,
-        ) ?? 'agents');
+      ? 'list'
+      : (INSPECTOR_VIEWS.find(
+          (view) =>
+            readThreadFlag(activeRunId, inspectorViewFlag(view)) === true,
+        ) ?? 'list');
+  /** What the agents' and the plugins' views can be open on, as read last. */
+  const inspectorItemsRef = useRef<
+    Record<'agents' | 'plugins', readonly string[]>
+  >({ agents: [], plugins: [] });
   const inspectorPlacement: InspectorPlacement = phoneViewport
     ? 'page'
     : 'column';
@@ -11588,11 +11611,22 @@ export function Chats({
     [],
   );
   const openInspector = useLatestCallback(
-    (tab: InspectorTab): void => {
+    (view: InspectorView, item?: string): void => {
       if (activeRunId === null) {
         return;
       }
-      revealInspectorTab(activeRunId, tab);
+      if (view === 'agents' || view === 'plugins') {
+        setInspectorItem(
+          activeRunId,
+          view,
+          inspectorItemsRef.current[view],
+          item ?? null,
+        );
+      }
+      if (view === 'plugins' && item !== undefined) {
+        writeThreadFlag(activeRunId, pluginOpenFlag(item), true);
+      }
+      revealInspectorView(activeRunId, view);
     },
     [activeRunId],
   );
@@ -11644,7 +11678,7 @@ export function Chats({
       openRequestedProcesses(processesRequest);
     }
   }, [processesRequest, activeRunId, openRequestedProcesses]);
-  /** The team note pressed last, a new object for every press, so the Notes tab goes to it open or not. */
+  /** The team note pressed last, a new object for every press, so the Notes page goes to it open or not. */
   const [notePressed, setNotePressed] = useState<{ seq: number } | null>(null);
   const openNotes = useLatestCallback(
     (selected: number | null): void => {
@@ -11676,7 +11710,7 @@ export function Chats({
         action: {
           label: 'Open notes',
           onAction: () => {
-            revealInspectorTab(runId, 'notes');
+            revealInspectorView(runId, 'notes');
             if (activeRunIdRef.current !== runId) {
               void activateRun(runId);
             }
@@ -11703,7 +11737,7 @@ export function Chats({
       active &&
       !isHosted &&
       activeRunId !== null &&
-      !(inspectorOpen && inspectorTab === 'notes') &&
+      !(inspectorOpen && inspectorView === 'notes') &&
       unsavedNotesOf(activeRunId) !== null
     ) {
       sayNotesUnsaved(activeRunId);
@@ -11714,7 +11748,7 @@ export function Chats({
     [openNotes],
   );
   const openProgressTimeline = useLatestCallback(
-    (): void => openInspector('timeline'),
+    (): void => openInspector('history'),
     [openInspector],
   );
   const [dockReveal, setDockReveal] = useState<string | null>(null);
@@ -11756,13 +11790,13 @@ export function Chats({
   /**
    * Every user message and key event in the thread, whatever the loaded window
    * holds — the daemon's own fold (see `use-chat-timeline.ts`), read only while
-   * the inspector shows its Timeline tab, and re-read when a turn's end,
+   * the Details show their History page, and re-read when a turn's end,
    * a user message, an agent's paragraph or an event row arrives.
    */
   const timeline = useChatTimeline(
     chatApi,
     joinedRunId,
-    inspectorOpen && inspectorTab === 'timeline',
+    inspectorOpen && inspectorView === 'history',
     arrived.turnEnds,
     arrived.userSeq,
     arrived.agentSeq,
@@ -11894,7 +11928,8 @@ export function Chats({
         return;
       }
       if (pluginOfKey(threadPlugins.parts, key) !== null) {
-        writeThreadFlag(activeRunId, pluginOpenFlag(key), true);
+        openInspector('plugins', key);
+        return;
       }
       setPluginPressed(key);
       openInspector('plugins');
@@ -13010,12 +13045,10 @@ export function Chats({
     () => chatApi.listRunGoals({ runId: goalRun() }),
     [chatApi, goalRunId],
   );
-  const [goalsAsked, setGoalsAsked] = useState<string | null>(null);
-  const openGoalsView = useLatestCallback((): void => {
-    setGoalsAsked(activeRunId);
-    openInspector('timeline');
-  }, [activeRunId, openInspector]);
-  const goalsViewShown = useLatestCallback(() => setGoalsAsked(null), []);
+  const openGoalsView = useLatestCallback(
+    (): void => openInspector('goals'),
+    [openInspector],
+  );
   const closeGoal = useLatestCallback(
     (
       goalId: string,
@@ -15320,8 +15353,30 @@ export function Chats({
         setMobileComposeOpen(false);
       }
     },
-    { stackedOwners: ['thread-inspector'] },
+    { stackedOwners: INSPECTOR_BACK_OWNERS },
   );
+  const inspectorItems = {
+    agents: agents.map(({ id }) => id),
+    plugins: threadPlugins.parts.flatMap(({ blocks, runs: pluginRunsOf }) =>
+      blocks.map(({ slug }) => pluginRunsOf.keyOf(slug)),
+    ),
+  };
+  inspectorItemsRef.current = inspectorItems;
+  useWatchedThreadFlags(activeRunId, [
+    ...inspectorItems.agents.map((id) => inspectorItemFlag('agents', id)),
+    ...inspectorItems.plugins.map((key) => inspectorItemFlag('plugins', key)),
+  ]);
+  const inspectorItem: string | null =
+    activeRunId === null ||
+    (inspectorView !== 'agents' && inspectorView !== 'plugins')
+      ? null
+      : (inspectorItems[inspectorView].find(
+          (item) =>
+            readThreadFlag(
+              activeRunId,
+              inspectorItemFlag(inspectorView, item),
+            ) === true,
+        ) ?? null);
   const inspectorPageShown =
     inspectorOpen &&
     inspectorPlacement === 'page' &&
@@ -15331,7 +15386,49 @@ export function Chats({
     'thread-inspector',
     inspectorPageShown && active,
     () => toggleInspector(false),
+    { stackedOwners: INSPECTOR_BACK_OWNERS.slice(1) },
   );
+  /** The thread whose list was seen since its Details opened: a page opened straight from the chat goes back to the chat. */
+  const [listSeenOf, setListSeenOf] = useState<string | null>(null);
+  useEffect(() => {
+    if (!inspectorPageShown) {
+      setListSeenOf(null);
+    } else if (inspectorView === 'list') {
+      setListSeenOf(activeRunId);
+    }
+  }, [inspectorPageShown, inspectorView, activeRunId]);
+  const overList =
+    inspectorPageShown &&
+    inspectorView !== 'list' &&
+    listSeenOf === activeRunId;
+  const pageBack = usePhoneBackEntry(
+    'thread-inspector-page',
+    overList && active,
+    () => openInspector('list'),
+    { stackedOwners: INSPECTOR_BACK_OWNERS.slice(2) },
+  );
+  const agentPageOpen =
+    inspectorView === 'agents' && inspectorItem !== null && agents.length > 1;
+  const agentBack = usePhoneBackEntry(
+    'thread-inspector-agent',
+    inspectorPageShown && agentPageOpen && active,
+    () => openInspector('agents'),
+  );
+  const stepInspectorBack = (): void => {
+    if (agentPageOpen) {
+      if (inspectorPageShown) {
+        agentBack();
+      } else {
+        openInspector('agents');
+      }
+    } else if (!inspectorPageShown) {
+      openInspector('list');
+    } else if (overList) {
+      pageBack();
+    } else {
+      inspectorBack();
+    }
+  };
   const listRefreshSeen = useRef(listRefreshSignal);
   useEffect(() => {
     if (listRefreshSignal === listRefreshSeen.current) {
@@ -16890,6 +16987,7 @@ export function Chats({
                                 ) : null
                               }
                             />
+                            <div ref={terminalSlotRef} className="shrink-0" />
                           </section>
                         </MenuAnchorContext.Provider>
                       ) : (
@@ -16979,7 +17077,7 @@ export function Chats({
                               detailsOpen={inspectorOpen}
                               onToggleDetails={() =>
                                 narrowViewport
-                                  ? openInspector('agents')
+                                  ? openInspector('list')
                                   : toggleInspector(!inspectorOpen)
                               }
                               waits={threadWaitsOf(activeRun)}
@@ -17949,6 +18047,7 @@ export function Chats({
                               </div>
                             )}
                           </div>
+                          <div ref={terminalSlotRef} className="shrink-0" />
                         </section>
                       )}
 
@@ -17970,8 +18069,10 @@ export function Chats({
                         <ThreadInspector
                           key={`inspector:${activeRun.id}`}
                           open={inspectorOpen}
-                          tab={inspectorTab}
-                          onTabChange={openInspector}
+                          view={inspectorView}
+                          item={inspectorItem}
+                          onOpen={openInspector}
+                          onBack={stepInspectorBack}
                           placement={inspectorPlacement}
                           title={openThreadLabel(activeRun)}
                           onClose={
@@ -17997,119 +18098,111 @@ export function Chats({
                             reveal: pluginPressed,
                             onRevealed: pluginRevealed,
                           }}
-                          agents={{
-                            details: (
-                              <ThreadDetails
-                                place={{
-                                  agentKind: activeRun.agentKind,
-                                  cwd:
-                                    hosted?.hideHeaderFolder === true
-                                      ? null
-                                      : activeRun.cwd,
-                                  worktreeOf: taskWorktreeOf,
-                                  configDir: activeRun.configDir ?? null,
-                                  configDirPin: activeRun.configDirPin ?? null,
-                                  project: activeRun.project
-                                    ? {
-                                        name: activeRun.project.name,
-                                        color:
-                                          whereProjects.find(
-                                            (entry) =>
-                                              entry.id ===
-                                              activeRun.project?.id,
-                                          )?.color ?? null,
-                                      }
-                                    : null,
-                                  workplace: activeRun.workplace ?? null,
-                                }}
-                                metrics={{
-                                  settledMs: threadTotalsShown.ms,
-                                  turnCount: threadTotalsShown.turns,
-                                  // The recorded total plus what the running
-                                  // turns have spent that no row carries yet;
-                                  // alone, before the total is read, that part
-                                  // would stand under the chat's name.
-                                  ...headerSpendOf(
-                                    withLiveCost(
-                                      {
-                                        tokens: null,
-                                        costUsd: threadTotals.costUsd,
-                                        estimatedCostUsd:
-                                          threadTotals.estimatedCostUsd,
-                                      },
-                                      threadTotals.turns === null
-                                        ? null
-                                        : threadLiveCost,
-                                    ),
-                                  ),
-                                  costedTurns: threadTotals.costedTurns,
-                                  openTurns: openTurnsShown ?? [],
-                                  // A team's agents work at once, so its clock
-                                  // is the union of their stretches.
-                                  activeSpans: activeRun.teamId
-                                    ? threadTotals.activeSpans
-                                    : null,
-                                  pausedSpans:
-                                    threadTotals.pausedSpans ?? NO_SPANS,
-                                  workingSince:
-                                    runSettledShown && settleSeenAt === null
-                                      ? null
-                                      : threadTotals.workingSince,
-                                  workingUntil: settleSeenAt,
-                                }}
-                                onOpenTimeAndCost={() =>
-                                  openRunPopup('waterfall')
-                                }
-                                goals={
-                                  progressSummaryOf(runGoals) ??
-                                  (runGoals.actions === undefined
+                          details={{
+                            steps: {
+                              ...sidePanelLive.tasks,
+                              tasks: sidePanelLive.taskRows,
+                              groups: activeRun.teamId
+                                ? sidePanelLive.taskGroups
+                                : undefined,
+                              live: activeRunStatus === 'running',
+                            },
+                            changes: {
+                              reading: changesReading,
+                              comments: reviewCounts,
+                              reviewWaiting: review.sending === 'waiting',
+                              onOpen: openChatChanges,
+                            },
+                            goals:
+                              progressSummaryOf(runGoals) ??
+                              (runGoals.actions === undefined
+                                ? null
+                                : 'Set goals'),
+                            stage: stageTitleOf(activeRun.stages ?? null),
+                            metrics: {
+                              settledMs: threadTotalsShown.ms,
+                              turnCount: threadTotalsShown.turns,
+                              // The recorded total plus what the running
+                              // turns have spent that no row carries yet;
+                              // alone, before the total is read, that part
+                              // would stand under the chat's name.
+                              ...headerSpendOf(
+                                withLiveCost(
+                                  {
+                                    tokens: null,
+                                    costUsd: threadTotals.costUsd,
+                                    estimatedCostUsd:
+                                      threadTotals.estimatedCostUsd,
+                                  },
+                                  threadTotals.turns === null
                                     ? null
-                                    : 'Set goals')
-                                }
-                                onOpenGoals={openGoalsView}
-                                stages={activeRun.stages ?? null}
-                                onOpenStages={() => openInspector('timeline')}
-                                calledAgents={
-                                  activeRun.teamId
-                                    ? {
-                                        rows: startedAgents,
-                                        runId: activeRun.id,
-                                        api: chatApi,
-                                        client,
-                                        work: startedAgentsWork,
-                                        onOpen: (row) =>
-                                          setCallPopup({ row, target: null }),
-                                      }
-                                    : null
-                                }
-                                commands={{
-                                  shells: sidePanelLive.shells,
-                                  agentNameOf: activeRun.teamId
-                                    ? sidePanelLive.shellAgents
-                                    : undefined,
-                                  leftRunningOf:
-                                    sidePanelLive.shellsLeftRunning,
-                                  onOpen: setOpenShell,
-                                  onKill: handleKillShell,
-                                }}
-                                watching={{
-                                  monitors: runState.monitors,
-                                  agentNameOf: activeRun.teamId
-                                    ? shelfAgentName
-                                    : undefined,
-                                  onStop: handleStopMonitor,
-                                }}
-                              />
-                            ),
+                                    : threadLiveCost,
+                                ),
+                              ),
+                              costedTurns: threadTotals.costedTurns,
+                              openTurns: openTurnsShown ?? [],
+                              // A team's agents work at once, so its clock
+                              // is the union of their stretches.
+                              activeSpans: activeRun.teamId
+                                ? threadTotals.activeSpans
+                                : null,
+                              pausedSpans: threadTotals.pausedSpans ?? NO_SPANS,
+                              workingSince:
+                                runSettledShown && settleSeenAt === null
+                                  ? null
+                                  : threadTotals.workingSince,
+                              workingUntil: settleSeenAt,
+                            },
+                            onOpenTimeAndCost: () => openRunPopup('waterfall'),
+                            place: {
+                              agentKind: activeRun.agentKind,
+                              cwd:
+                                hosted?.hideHeaderFolder === true
+                                  ? null
+                                  : activeRun.cwd,
+                              worktreeOf: taskWorktreeOf,
+                              configDir: activeRun.configDir ?? null,
+                              configDirPin: activeRun.configDirPin ?? null,
+                              project: activeRun.project
+                                ? {
+                                    name: activeRun.project.name,
+                                    color:
+                                      whereProjects.find(
+                                        (entry) =>
+                                          entry.id === activeRun.project?.id,
+                                      )?.color ?? null,
+                                  }
+                                : null,
+                              workplace: activeRun.workplace ?? null,
+                            },
+                            card:
+                              activeRun.taskId && activeRun.project
+                                ? {
+                                    projectId: activeRun.project.id,
+                                    taskId: activeRun.taskId,
+                                    identifier:
+                                      activeRun.taskIdentifier ?? null,
+                                  }
+                                : null,
+                            scheduleId: activeRun.scheduleId ?? null,
+                          }}
+                          agents={{
                             agents,
+                            called: activeRun.teamId
+                              ? {
+                                  rows: startedAgents,
+                                  runId: activeRun.id,
+                                  api: chatApi,
+                                  client,
+                                  work: startedAgentsWork,
+                                  onOpen: (row) =>
+                                    setCallPopup({ row, target: null }),
+                                }
+                              : null,
                             chatAgents: chatAgentsControls,
                             leadId: runLead,
                             departedMembers: activeRun.departedMembers,
                             nodes: nodeMeta,
-                            artifacts,
-                            publishedArtifacts,
-                            workflows: runWorkflows,
-                            onRevealWorkflow: revealWorkflow,
                             tasksByAgent,
                             shellsByAgent,
                             workByAgent,
@@ -18120,8 +18213,6 @@ export function Chats({
                             terminalReasons,
                             metricsRunId: activeRun.id,
                             metricsByNode: Boolean(activeRun.teamId),
-                            processes: runProcesses,
-                            onProcessesShown: setProcessesShown,
                             mcpByScope: mcp.byScope,
                             mcpRegistryFor: (scope) =>
                               memberRegistryOf({
@@ -18170,8 +18261,6 @@ export function Chats({
                                   onDismiss={login.dismiss}
                                 />
                               ) : null,
-                            mcpToggleError: mcp.toggleError,
-                            onDismissMcpToggleError: mcp.dismissToggleError,
                             onMcpOpenChange: (open) =>
                               setMcpOpenRunId(open ? activeRun.id : null),
                             onOpenAgentTerminal:
@@ -18190,7 +18279,16 @@ export function Chats({
                               : undefined,
                             memberSettings: memberSettingsOffer,
                           }}
-                          timeline={{
+
+                          helpers={{
+                            workflows: runWorkflows,
+                            onRevealWorkflow: revealWorkflow,
+                          }}
+                          pages={{
+                            published: publishedArtifacts,
+                            links: artifacts,
+                          }}
+                          goals={{
                             goals: {
                               ...runGoals,
                               runId: activeRun.id,
@@ -18202,8 +18300,6 @@ export function Chats({
                                 readOutput: readGoalOutput,
                               },
                               refresh: compareGoals,
-                              showGoals: goalsAsked === activeRun.id,
-                              onGoalsShown: goalsViewShown,
                             },
                             stages: activeRun.stages
                               ? {
@@ -18217,6 +18313,10 @@ export function Chats({
                                     }),
                                 }
                               : undefined,
+
+                            agentName: shelfAgentName,
+                          }}
+                          history={{
                             agentName: shelfAgentName,
                             timeline: {
                               timeline,
@@ -18224,6 +18324,26 @@ export function Chats({
                               onJump: jumpFromInspector,
                             },
                           }}
+                          commands={{
+                            shells: sidePanelLive.shells,
+                            agentNameOf: activeRun.teamId
+                              ? sidePanelLive.shellAgents
+                              : undefined,
+                            leftRunningOf: sidePanelLive.shellsLeftRunning,
+                            onOpen: setOpenShell,
+                            onKill: handleKillShell,
+                          }}
+                          processes={runProcesses}
+                          onProcessesShown={setProcessesShown}
+                          watching={{
+                            monitors: runState.monitors,
+                            agentNameOf: activeRun.teamId
+                              ? shelfAgentName
+                              : undefined,
+                            onStop: handleStopMonitor,
+                          }}
+                          mcpToggleError={mcp.toggleError}
+                          onDismissMcpToggleError={mcp.dismissToggleError}
                           pullRequests={{
                             results: openedByActiveThread,
                             outcomes: pullRequestOutcomes,
@@ -18283,6 +18403,7 @@ export function Chats({
                             teamNames,
                             identities,
                           )}
+                          people={nodeMeta}
                           processes={runProcesses}
                           onJump={jumpToSeq}
                         />
@@ -18537,6 +18658,7 @@ export function Chats({
                           folder=""
                           threadId={rosterReview.group.id}
                           threadName={rosterReview.group.name}
+                          chatTitle={rosterReview.group.name}
                           startSha={null}
                           baseSha={null}
                           review={rosterReviewComments}
@@ -18554,6 +18676,7 @@ export function Chats({
                           open
                           folder={activeRun.cwd ?? ''}
                           threadId={activeRun.id}
+                          chatTitle={openThreadLabel(activeRun)}
                           startSha={activeRun.startSha}
                           baseSha={chatChanges.baseSha}
                           review={review}

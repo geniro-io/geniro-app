@@ -1,5 +1,20 @@
-import type { InspectorTab } from './thread-inspector';
 import { writeThreadFlag } from './thread-ui-memory';
+
+/** What the Details show: the list itself, or the page one of its rows opens. */
+export type InspectorView =
+  | 'list'
+  | 'steps'
+  | 'pulls'
+  | 'pages'
+  | 'agents'
+  | 'helpers'
+  | 'goals'
+  | 'history'
+  | 'notes'
+  | 'commands'
+  | 'watching'
+  | 'place'
+  | 'plugins';
 
 /**
  * The thread inspector's shut state — remembered PER THREAD (`thread-ui-memory.ts`),
@@ -9,28 +24,46 @@ import { writeThreadFlag } from './thread-ui-memory';
  */
 export const AGENTS_PANEL_COLLAPSED_FLAG = 'agents-panel:collapsed';
 
-/**
- * The inspector's tab, one flag per tab: the one set `true` is the tab shown.
- * Timeline keeps the key of the Progress tab it replaced, so a thread left on
- * Progress opens on Timeline.
- */
-export function inspectorTabFlag(tab: InspectorTab): string {
-  return `inspector:tab:${tab === 'timeline' ? 'progress' : tab}`;
+/** The keys of the tabs the views took over, so a thread left on one opens on its view. */
+const TAB_KEYS: Partial<Record<InspectorView, string>> = {
+  list: 'agents',
+  agents: 'members',
+  history: 'progress',
+};
+
+/** The view the Details show, one flag per view: the one set `true` is shown. */
+export function inspectorViewFlag(view: InspectorView): string {
+  return `inspector:tab:${TAB_KEYS[view] ?? view}`;
 }
 
-/** Every tab of the inspector, in its strip's order. */
-export const INSPECTOR_TABS: readonly InspectorTab[] = [
-  'agents',
-  'timeline',
+/** The one agent or plugin its view is open on. */
+export function inspectorItemFlag(
+  view: 'agents' | 'plugins',
+  item: string,
+): string {
+  return `inspector:${view}:${item}`;
+}
+
+export const INSPECTOR_VIEWS: readonly InspectorView[] = [
+  'list',
+  'steps',
   'pulls',
+  'pages',
+  'agents',
+  'helpers',
+  'goals',
+  'history',
   'notes',
+  'commands',
+  'watching',
+  'place',
   'plugins',
 ];
 
-/** Every flag that says whether the inspector is open and on which tab. */
+/** Every flag that says whether the inspector is open and on which view. */
 export const INSPECTOR_FLAGS: readonly string[] = [
   AGENTS_PANEL_COLLAPSED_FLAG,
-  ...INSPECTOR_TABS.map(inspectorTabFlag),
+  ...INSPECTOR_VIEWS.map(inspectorViewFlag),
 ];
 
 /** The "Merged & closed" fold under the thread's own pull requests. */
@@ -38,8 +71,8 @@ export const THREAD_PULL_REQUESTS_SETTLED_FLAG =
   'agents-panel:pull-requests-settled-open';
 
 /**
- * Show the whole list of this thread's pull requests — in the inspector's
- * Pull requests tab, which is the surface that can hold thirty-one of them.
+ * Show the whole list of this thread's pull requests — in the Details'
+ * Pull requests page, which is the surface that can hold thirty-one of them.
  *
  * Called from the shelf above the composer, where only the current one is
  * drawn. It opens the inspector and its settled fold as well, on purpose: most
@@ -52,39 +85,43 @@ export function revealThreadPullRequests(runId: string | null): void {
   if (runId === null) {
     return;
   }
-  revealInspectorTab(runId, 'pulls');
+  revealInspectorView(runId, 'pulls');
   writeThreadFlag(runId, THREAD_PULL_REQUESTS_SETTLED_FLAG, true);
 }
 
 /**
- * Open the thread inspector on a tab — where the shelf's chips and the notes
- * and progress openers send a reader for the whole of what they preview.
- * Opening it also unfolds it, so a reader is never sent to a shut panel.
+ * Open the Details on a view — where the shelf's chips and the notes and
+ * history openers send a reader for the whole of what they preview. Opening it
+ * also unfolds it, so a reader is never sent to a shut panel.
  *
  * A null run is a surface drawn outside a thread, where there is no inspector.
  */
-export function revealInspectorTab(
+export function revealInspectorView(
   runId: string | null,
-  tab: InspectorTab,
+  view: InspectorView,
 ): void {
   if (runId === null) {
     return;
   }
   setInspectorOpen(runId, true);
-  for (const item of INSPECTOR_TABS) {
-    writeThreadFlag(runId, inspectorTabFlag(item), item === tab);
+  for (const item of INSPECTOR_VIEWS) {
+    writeThreadFlag(runId, inspectorViewFlag(item), item === view);
   }
 }
 
-/** Open the inspector on its Agents tab, as `revealInspectorTab` does. */
-export function revealAgentsPanel(
-  runId: string | null,
-  tab: InspectorTab = 'agents',
+/** Remember which of `items` the agents' or the plugins' view is open on; null for their list. */
+export function setInspectorItem(
+  runId: string,
+  view: 'agents' | 'plugins',
+  items: readonly string[],
+  item: string | null,
 ): void {
-  revealInspectorTab(runId, tab);
+  for (const each of items) {
+    writeThreadFlag(runId, inspectorItemFlag(view, each), each === item);
+  }
 }
 
-/** Open or shut the thread inspector, leaving its tab as it was. */
+/** Open or shut the thread inspector, leaving its view as it was. */
 export function setInspectorOpen(runId: string, open: boolean): void {
   writeThreadFlag(runId, AGENTS_PANEL_COLLAPSED_FLAG, !open);
 }

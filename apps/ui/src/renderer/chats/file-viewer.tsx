@@ -261,8 +261,7 @@ export function FileViewerDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      viewer
-      fullScreen={narrow}
+      fullScreen
       page
       label={name}
       title={
@@ -286,12 +285,7 @@ export function FileViewerDialog({
           )}
         </DialogPageTitle>
       }
-      flush
-      className={
-        narrow
-          ? undefined
-          : 'h-[min(860px,88vh)] w-[min(1100px,92vw)] max-w-none'
-      }>
+      flush>
       <HandsOffFocus
         data-slot="file-viewer"
         className="flex h-full min-h-0 flex-col">

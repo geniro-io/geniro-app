@@ -37,7 +37,7 @@ interface PluginBlocksProps {
 export const pluginOpenFlag = (key: string): string => `plugin:${key}:open`;
 
 /**
- * One plugin's block in the side panel's Plugins tab. Its command runs while the
+ * One plugin's block in the Details. Its command runs while the
  * section is open, on the place's one timer (`use-plugin-runs.ts`). Files changed
  * since they were approved draw their last data dimmed and offer Review.
  */
@@ -122,9 +122,12 @@ function inStableDom<T>(
 /** Every plugin block of the open thread, part by part, each in the order it was given. */
 export function PluginBlocks({
   parts,
+  only = null,
   ...props
 }: PluginBlocksProps & {
   parts: readonly PluginPart[];
+  /** The key of the one plugin to show; the others stay mounted, unseen. */
+  only?: string | null;
 }): React.JSX.Element {
   return (
     <>
@@ -136,11 +139,13 @@ export function PluginBlocks({
           data-slot="plugin-part"
           style={{ order: place }}
           className="flex shrink-0 flex-col [reading-flow:flex-visual]">
-          <PluginPartHead
-            part={part}
-            first={place === 0}
-            offline={props.offline}
-          />
+          {only === null ? (
+            <PluginPartHead
+              part={part}
+              first={place === 0}
+              offline={props.offline}
+            />
+          ) : null}
           {part.problem === null
             ? inStableDom(part.blocks, ({ slug }) => slug).map(
                 ({ item: block, place: blockPlace }) => (
@@ -149,7 +154,11 @@ export function PluginBlocks({
                     style={{ order: blockPlace + 1 }}
                     className={cn(
                       'shrink-0',
-                      blockPlace === 0 && '[&>section]:border-t-0',
+                      (blockPlace === 0 || only !== null) &&
+                        '[&>section]:border-t-0',
+                      only !== null &&
+                        part.runs.keyOf(block.slug) !== only &&
+                        'hidden',
                     )}>
                     <PluginBlockSection
                       block={block}

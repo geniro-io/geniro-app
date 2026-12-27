@@ -23,9 +23,8 @@ const ROOM_ABOVE_PX = 260;
 const TerminalView = lazy(() => import('./terminal-view'));
 
 /**
- * The app's own terminal: a panel docked across the bottom of the window, one
- * tab per shell, spanning whatever view is open — the same place and the same
- * reasoning as the debug drawer.
+ * The app's own terminal, one tab per shell: a drawer at the foot of the open
+ * chat, and across the bottom of the window on any other view.
  *
  * HIDDEN rather than unmounted while closed: unmounting would end every shell
  * and lose its scrollback, and hiding a panel is not a request to do either.
@@ -33,21 +32,24 @@ const TerminalView = lazy(() => import('./terminal-view'));
 export function TerminalPanel({
   terminals,
   onNewTab,
+  column = null,
   below = null,
 }: {
   terminals: TerminalTabs;
   /** Where "+" opens: the shell decides, since it knows the open chat. */
   onNewTab: () => void;
-  /** What stands under the panel in the same column, sharing its height. */
+  /** The column the panel stands at the foot of. */
+  column?: HTMLElement | null;
+  /** What stands under the panel in that column, sharing its height. */
   below?: HTMLElement | null;
 }): React.JSX.Element | null {
   const { tabs, activeKey, open } = terminals;
-  const [measureColumn, column] = useElementSize<HTMLElement>();
+  const [measureColumn, room] = useElementSize<HTMLElement>();
   const [measureBelow, under] = useElementSize<HTMLElement>();
   useLayoutEffect(() => {
-    measureColumn(below?.parentElement ?? null);
+    measureColumn(column);
     measureBelow(below);
-  }, [below, measureColumn, measureBelow]);
+  }, [column, below, measureColumn, measureBelow]);
   const {
     width: height,
     minWidth,
@@ -61,9 +63,9 @@ export function TerminalPanel({
     maxWidth: 900,
     handleEdge: 'top',
     room:
-      column.height === 0
+      room.height === 0
         ? undefined
-        : column.height - under.height - ROOM_ABOVE_PX,
+        : room.height - under.height - ROOM_ABOVE_PX,
   });
 
   // Nothing until the first tab, and after that HIDDEN rather than unmounted.

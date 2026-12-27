@@ -409,6 +409,28 @@ export function ResetWakeChip({
   );
 }
 
+const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
+
+/** How big the chat's changes are: their lines, or the files alone where not every line is counted. */
+export function ChangesFigures({
+  reading: { summary, partial },
+}: {
+  reading: ChangesReading;
+}): React.JSX.Element | null {
+  if (summary === null) {
+    return null;
+  }
+  const { files, added, removed } = summary;
+  return partial || linesPhrase(added, removed) === null ? (
+    <span className="shrink-0 text-muted-foreground tabular-nums">
+      {files}
+      {partial ? '+' : ''} {files === 1 ? 'file' : 'files'}
+    </span>
+  ) : (
+    <DiffFigures added={added} removed={removed} />
+  );
+}
+
 /**
  * What the run's FOLDER holds that it did not when the chat started — the
  * leftmost chip on the shelf, and the way into the file list behind it.
@@ -430,8 +452,6 @@ export function ResetWakeChip({
  * to stay reachable: this row is a row of what EXISTS, so an empty folder is
  * said by the chip's absence, exactly as a thread with no pull requests is.
  */
-const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
-
 export function FolderChangesChip({
   reading,
   comments = NO_COMMENTS,
@@ -454,7 +474,6 @@ export function FolderChangesChip({
     return null;
   }
   const floor = reading.partial;
-  const noun = figures?.files === 1 ? 'file' : 'files';
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
   const parts =
@@ -474,14 +493,7 @@ export function FolderChangesChip({
       })}>
       <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />
       <span className={cn('shrink-0', SHELF_LABEL_CLASS)}>Changes</span>
-      {figures === null ? null : lines === null || floor ? (
-        <span className="shrink-0 text-muted-foreground tabular-nums">
-          {figures.files}
-          {floor ? '+' : ''} {noun}
-        </span>
-      ) : (
-        <DiffFigures added={figures.added} removed={figures.removed} />
-      )}
+      <ChangesFigures reading={reading} />
       <span className={cn('empty:hidden', SHELF_LABEL_CLASS)}>
         <ReviewCommentsMark
           counts={comments}

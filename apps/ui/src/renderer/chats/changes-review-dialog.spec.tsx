@@ -452,9 +452,11 @@ async function keyDown(el: Element, init: KeyboardEventInit): Promise<void> {
 async function pick(label: string): Promise<void> {
   await press(must('More about these changes'));
   await press(
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (option) => option.textContent?.trim() === label,
-    )!,
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="option"], [role="menuitem"]',
+      ),
+    ].find((option) => option.textContent?.trim() === label)!,
   );
 }
 

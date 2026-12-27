@@ -19,7 +19,7 @@ import { STAGE_STATUS_VIEW } from '../components/stage-graph';
 import { EventRow } from '../components/transcript-card';
 import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import { revealAgentsPanel } from './panel-flags';
+import { revealInspectorView } from './panel-flags';
 import type {
   StageChangeAction,
   StageChangePayload,
@@ -281,12 +281,12 @@ export function StageChangeRow({
           <button
             type="button"
             data-slot="stage-reveal"
-            aria-label={`Show stage ${change.stageTitle} in the agents panel`}
+            aria-label={`Show stage ${change.stageTitle} in Details`}
             className={cn(
               ROW_TEXT_PRESS_CLASS,
               'hover:text-foreground focus-outline max-sm:min-h-touch',
             )}
-            onClick={() => revealAgentsPanel(runId)}>
+            onClick={() => revealInspectorView(runId, 'goals')}>
             {words}
           </button>
         )}

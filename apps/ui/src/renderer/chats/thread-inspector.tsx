@@ -1,67 +1,126 @@
+import { ChevronLeft, X } from 'lucide-react';
 import {
-  ChevronLeft,
-  GitPullRequest,
-  History,
-  NotebookPen,
-  Puzzle,
-  UsersRound,
-  X,
-} from 'lucide-react';
-import { type ComponentProps, useRef, useState } from 'react';
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
-import { StateGlyph } from '../components/state-mark';
-import { TabStrip, type TabStripTab } from '../components/tab-strip';
+import { ErrorBanner } from '../components/error-banner';
 import { Button } from '../components/ui/button';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
-import { useLatestCallback } from '../components/use-latest-callback';
-import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
+import {
+  AgentConnections,
+  agentOnPage,
+  AgentsPage,
+  type AgentsPageProps,
+  connectionsFigure,
+  hasConnections,
+  helperRowsOf,
+  helpersFigure,
+  HelpersPage,
+  isAgentWorking,
+  PagesPage,
+  ThreadPullRequestsSection,
+} from './agents-panel';
+import { DetailsGroup } from './details-rows';
 import { FailedReadsLine } from './failed-reads-line';
+import { GoalsPage, HistoryPage } from './goals-history';
+import { InspectorSection } from './inspector-parts';
+import { MonitorRows } from './monitor-list';
 import { NotesBody } from './notes-dialog';
+import type { InspectorView } from './panel-flags';
 import { PluginBlocks } from './plugin-blocks';
-import type { PluginNeed } from './plugin-body';
+import { pluginOfKey } from './plugin-parts';
+import { ProcessesSection } from './run-processes';
+import { ShellRows } from './shell-list';
+import { TaskCount, TaskRows } from './task-list';
+import { taskProgress } from './task-payload';
 import { teamNoteCount } from './team-note-count';
-import { TimelineTab } from './timeline-tab';
+import {
+  PlaceFacts,
+  ThreadDetails,
+  type ThreadDetailsProps,
+  type ThreadSteps,
+  usePlaceName,
+} from './thread-details';
 import { usePluginReveal } from './use-plugin-reveal';
 import type { FailedRead } from './use-run-daemon-read';
-
-export type InspectorTab =
-  'agents' | 'timeline' | 'pulls' | 'notes' | 'plugins';
+import type { RunProcessesState } from './use-run-processes';
 
 /**
- * Where the inspector stands: beside the thread as a column of its own, or as
- * one full-screen page on a phone. It never lies over the thread.
+ * Where the Details stand: beside the thread as a column of their own, or as
+ * one full-screen page on a phone. They never lie over the thread.
  */
 export type InspectorPlacement = 'column' | 'page';
 
-const TABS: readonly TabStripTab<InspectorTab>[] = [
-  { id: 'agents', label: 'Agents', icon: UsersRound },
-  { id: 'timeline', label: 'Timeline', icon: History },
-  { id: 'pulls', label: 'Pull requests', icon: GitPullRequest },
-  { id: 'notes', label: 'Notes', icon: NotebookPen },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle },
-];
+const TITLES: Record<InspectorView, string> = {
+  list: 'Details',
+  steps: 'Steps',
+  pulls: 'Pull requests',
+  pages: 'Pages',
+  agents: 'Agents',
+  helpers: 'Helpers',
+  goals: 'Goals',
+  history: 'History',
+  notes: 'Notes',
+  commands: 'Running commands',
+  watching: 'Watching',
+  place: 'Where it works',
+  plugins: 'Plugins',
+};
 
 export interface ThreadInspectorProps {
-  /** False while it is closed: nothing is drawn, the plugins' pages stay as they were left. */
+  /** False while they are closed: nothing is drawn, the plugins' pages stay as they were left. */
   open?: boolean;
-  tab: InspectorTab;
-  onTabChange: (tab: InspectorTab) => void;
+  view: InspectorView;
+  /** The agent or the plugin its view is open on; null for all of them. */
+  item?: string | null;
+  onOpen: (view: InspectorView, item?: string) => void;
+  /** One step back: from an agent to the agents, from a page to the list. */
+  onBack: () => void;
   placement: InspectorPlacement;
-  /** The thread's title, drawn beside the page's back control on a phone. */
+  /** The thread's title, under the page's own on a phone. */
   title: string;
-  /** The column's ×, the page's back. */
   onClose: () => void;
-  agents: ComponentProps<typeof AgentsTab>;
-  timeline: ComponentProps<typeof TimelineTab>;
-  /** The thread's pull requests with their outcome history, in their own tab. */
+  details: Pick<
+    ThreadDetailsProps,
+    | 'steps'
+    | 'changes'
+    | 'goals'
+    | 'stage'
+    | 'metrics'
+    | 'onOpenTimeAndCost'
+    | 'place'
+    | 'card'
+    | 'scheduleId'
+  >;
+  agents: Omit<AgentsPageProps, 'shown' | 'onShow'>;
+  helpers: Pick<
+    ComponentProps<typeof HelpersPage>,
+    'workflows' | 'onRevealWorkflow'
+  >;
+  pages: ComponentProps<typeof PagesPage>;
+  goals: ComponentProps<typeof GoalsPage>;
+  history: Omit<ComponentProps<typeof HistoryPage>, 'onShowGoals'>;
   pullRequests: ComponentProps<typeof ThreadPullRequestsSection>;
   notes: ComponentProps<typeof NotesBody>;
+  commands: ComponentProps<typeof ShellRows>;
+  /** What the thread's agents have running, with CPU and memory; the owner reads it while `onProcessesShown` says so. */
+  processes?: RunProcessesState;
+  onProcessesShown?: (shown: boolean) => void;
+  watching: ComponentProps<typeof MonitorRows>;
+  /** Why the last switch of a connection did not land. */
+  mcpToggleError?: string | null;
+  onDismissMcpToggleError?: () => void;
   /** The lists of the thread the daemon could not be asked for. */
   failedReads?: readonly FailedRead[];
-  /** The thread's plugin blocks, part by part; with none the Plugins tab is left out. */
-  plugins: Omit<ComponentProps<typeof PluginBlocks>, 'onNeedChange'> & {
-    /** The key of the plugin or the part to bring to the top of its tab, once. */
+  plugins: ComponentProps<typeof PluginBlocks> & {
+    /** The key of the plugin or the part to bring to the top of the plugins, once. */
     reveal?: string | null;
     onRevealed?: () => void;
   };
@@ -69,207 +128,306 @@ export interface ThreadInspectorProps {
 
 const NO_FAILED_READS: readonly FailedRead[] = [];
 
-interface PluginNeeds {
-  review: number;
-  failed: number;
-}
-
-function countNeeds(
-  needs: Readonly<Record<string, PluginNeed>>,
-  keys: readonly string[],
-): PluginNeeds {
-  let review = 0;
-  let failed = 0;
-  for (const key of keys) {
-    if (needs[key] === 'review') {
-      review += 1;
-    } else if (needs[key] === 'failed') {
-      failed += 1;
-    }
-  }
-  return { review, failed };
-}
-
-function needWords({ review, failed }: PluginNeeds): string[] {
-  return [
-    ...(review > 0
-      ? [`${review} ${review === 1 ? 'waits' : 'wait'} for review`]
-      : []),
-    ...(failed > 0 ? [`${failed} failed`] : []),
-  ];
-}
-
-function pluginsTab(
-  item: TabStripTab<InspectorTab>,
-  count: number,
-  needs: PluginNeeds,
-): TabStripTab<InspectorTab> {
-  const words = needWords(needs);
-  return {
-    ...item,
-    count,
-    title: [`Plugins · ${count}`, ...words].join(' · '),
-    mark:
-      needs.review === 0 ? undefined : (
-        <>
-          <StateGlyph data-slot="plugins-need" state="needs-you" />
-          <span className="sr-only">{`, ${words.join(', ')}`}</span>
-        </>
-      ),
-  };
-}
-
-/**
- * The strip's tabs. Past three they do not fit the 360px column with every
- * label, so the tabs not shown draw their glyph alone.
- */
-function tabsFor(
-  tab: InspectorTab,
-  counts: Partial<Record<InspectorTab, number | string>>,
-  /** Null with nothing to show in the Plugins tab. */
-  pluginCount: number | null,
-  needs: PluginNeeds,
-): TabStripTab<InspectorTab>[] {
-  const shown = TABS.filter(
-    (item) =>
-      (item.id !== 'plugins' || pluginCount !== null) &&
-      (item.id !== 'pulls' || Boolean(counts.pulls)),
+function StepsPage({ steps }: { steps: ThreadSteps }): React.JSX.Element {
+  const rows = (tasks: ThreadSteps['tasks']): React.JSX.Element => (
+    <DetailsGroup className="px-[12px] py-[6px] max-sm:px-[14px] max-sm:py-[10px]">
+      <TaskRows
+        tasks={tasks}
+        live={steps.live}
+        className="gap-[4px] max-sm:gap-[8px] max-sm:[&>li]:text-[15px]"
+      />
+    </DetailsGroup>
   );
-  const compact = shown.length > 3;
-  return shown.map((item) =>
-    item.id === 'plugins'
-      ? {
-          ...pluginsTab(item, pluginCount ?? 0, needs),
-          iconOnly: tab !== 'plugins',
-        }
-      : {
-          ...item,
-          count: item.id === tab ? (counts[item.id] ?? null) : null,
-          iconOnly: compact && item.id !== tab,
-        },
+  return steps.groups === undefined ? (
+    rows(steps.tasks)
+  ) : (
+    <>
+      {steps.groups.map(({ agentId, agentName, tasks }) => {
+        const { done, total } = taskProgress(tasks);
+        return (
+          <InspectorSection
+            key={agentId}
+            label={agentName}
+            count={<TaskCount done={done} total={total} />}>
+            {rows(tasks)}
+          </InspectorSection>
+        );
+      })}
+    </>
   );
 }
 
-function InspectorBody({
-  tab,
-  agents,
-  timeline,
-  pullRequests,
-  notes,
-}: Omit<
+function CommandsPage({
+  commands,
+  processes,
+  onProcessesShown,
+}: Pick<
   ThreadInspectorProps,
-  | 'open'
-  | 'tab'
-  | 'onTabChange'
-  | 'placement'
-  | 'onClose'
-  | 'title'
-  | 'plugins'
-  | 'failedReads'
-> & {
-  tab: Exclude<InspectorTab, 'plugins'>;
-}): React.JSX.Element {
-  if (tab === 'agents') {
-    return <AgentsTab {...agents} />;
-  }
+  'commands' | 'processes' | 'onProcessesShown'
+>): React.JSX.Element {
+  const notifyShown = useRef(onProcessesShown);
+  notifyShown.current = onProcessesShown;
+  useEffect(() => {
+    notifyShown.current?.(true);
+    return () => notifyShown.current?.(false);
+  }, []);
   return (
-    <div
-      data-slot="thread-inspector-tab"
-      data-tab={tab}
-      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-      {tab === 'pulls' ? <ThreadPullRequestsSection {...pullRequests} /> : null}
-      {tab === 'timeline' ? <TimelineTab {...timeline} /> : null}
-      {tab === 'notes' ? <NotesBody {...notes} /> : null}
-    </div>
+    <>
+      <DetailsGroup className="px-[6px] py-[6px]">
+        <ShellRows {...commands} />
+      </DetailsGroup>
+      {processes === undefined ? null : (
+        <ProcessesSection
+          data={processes.data}
+          error={processes.error}
+          onStopDetached={processes.stopDetached}
+        />
+      )}
+    </>
   );
 }
 
+function agentsFigure(
+  agents: ThreadInspectorProps['agents']['agents'],
+): string {
+  const [first] = agents;
+  if (first === undefined) {
+    return 'None';
+  }
+  const working = agents.filter(isAgentWorking).length;
+  return agents.length === 1
+    ? first.name
+    : `${agents.length}${working === 0 ? '' : ` · ${working} working`}`;
+}
+
+function notesFigure({
+  teamNotes,
+  threadNotes,
+}: ThreadInspectorProps['notes']): string | null {
+  const own = (threadNotes?.value ?? '').trim() !== '';
+  if (teamNotes.length === 0) {
+    return own ? 'Yours' : null;
+  }
+  const { figure } = teamNoteCount(teamNotes);
+  return own ? `Yours · ${figure}` : figure;
+}
+
 /**
- * The thread's one side panel: tabs over the thread's agents, its timeline
- * (goals, stages and what happened), its pull requests, its notes and its
- * plugin blocks.
+ * The thread's Details: one list of what the chat made and what runs for it,
+ * each row opening its page in the same place, with Back. The view is the
+ * owner's, remembered per thread.
  *
- * The plugin blocks stay mounted, hidden, while another tab is shown, so their
- * commands go on for the tab's mark and what the reader typed on a plugin's
- * page stays. Closed (`open` false), they stay mounted too and run nothing.
+ * The plugin blocks stay mounted, hidden, while another view is shown, so
+ * their commands go on for the figures in the list and what the reader typed
+ * on a plugin's page stays. Closed (`open` false), they stay mounted too and
+ * run nothing.
  */
 export function ThreadInspector({
   open = true,
-  tab,
-  onTabChange,
+  view,
+  item = null,
+  onOpen,
+  onBack,
   placement,
   title,
   onClose,
+  details,
   agents,
-  timeline,
+  helpers,
+  pages,
+  goals,
+  history,
   pullRequests,
   notes,
+  commands,
+  processes,
+  onProcessesShown,
+  watching,
+  mcpToggleError = null,
+  onDismissMcpToggleError,
   failedReads = NO_FAILED_READS,
   plugins,
 }: ThreadInspectorProps): React.JSX.Element {
   const { reveal = null, onRevealed, ...pluginProps } = plugins;
+  const phone = placement === 'page';
+  const panel = useRef<HTMLElement | null>(null);
+  const backButton = useRef<HTMLButtonElement | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
   const pluginsPanel = useRef<HTMLDivElement>(null);
-  const [needs, setNeeds] = useState<Readonly<Record<string, PluginNeed>>>({});
-  const onNeedChange = useLatestCallback(
-    (key: string, need: PluginNeed): void =>
-      setNeeds((current) =>
-        current[key] === need ? current : { ...current, [key]: need },
-      ),
-    [],
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const helperRows = helperRowsOf(
+    agents.agents,
+    agents.shellsByAgent,
+    agents.tasksByAgent,
   );
-  const pluginKeys = plugins.parts.flatMap(({ blocks, runs, problem }) =>
-    problem === null ? blocks.map(({ slug }) => runs.keyOf(slug)) : [],
-  );
+  const helpersValue = helpersFigure(helperRows, helpers.workflows);
+  const pageCount = pages.published.length + pages.links.length;
   const hasPlugins = plugins.parts.some(
     ({ blocks, problem }) => blocks.length > 0 || problem !== null,
   );
-  const pullCount = pullRequests.results.length;
-  const shown: InspectorTab =
-    (tab === 'plugins' && !hasPlugins) || (tab === 'pulls' && pullCount === 0)
-      ? 'agents'
-      : tab;
-  const counts: Partial<Record<InspectorTab, number | string>> = {
-    agents: agents.agents.length,
-    pulls: pullCount,
-    notes: teamNoteCount(notes.teamNotes).figure,
+  const missing: Partial<Record<InspectorView, boolean>> = {
+    steps: details.steps.total === 0,
+    pulls: pullRequests.results.length === 0,
+    pages: pageCount === 0,
+    helpers: helpersValue === null,
+    plugins: !hasPlugins,
   };
-  const tabs = tabsFor(
-    shown,
-    counts,
-    hasPlugins ? pluginKeys.length : null,
-    countNeeds(needs, pluginKeys),
-  );
+  const shown: InspectorView = missing[view] === true ? 'list' : view;
+  const agent = shown === 'agents' ? agentOnPage(agents.agents, item) : null;
+  const plugin = shown === 'plugins' ? pluginOfKey(plugins.parts, item) : null;
+  const placeName = usePlaceName(details.place);
+  const heading =
+    agent?.name ??
+    plugin?.block.name ??
+    (shown === 'place' ? placeName : null) ??
+    TITLES[shown];
+  const place = `${shown}:${agent?.id ?? ''}`;
+
+  /** Where the list stood as a row was pressed, so Back finds it there. */
+  const listTop = useRef(0);
+  const cameFrom = useRef(place);
+  useLayoutEffect(() => {
+    if (cameFrom.current === place) {
+      return;
+    }
+    const from = cameFrom.current.split(':')[0]!;
+    cameFrom.current = place;
+    if (shown === 'list' && scroller.current !== null) {
+      scroller.current.scrollTop = listTop.current;
+    }
+    if (!open || !focusOnNothing(document.activeElement)) {
+      return;
+    }
+    const row = panel.current?.querySelector<HTMLElement>(
+      `button[data-slot="details-${from}"]`,
+    );
+    (shown === 'list' ? row : backButton.current)?.focus({
+      preventScroll: true,
+    });
+  }, [place, shown, open]);
   usePluginReveal(
     pluginsPanel,
     open && shown === 'plugins' ? reveal : null,
     onRevealed,
   );
-  const strip = (
-    <TabStrip
-      tabs={tabs}
-      value={shown}
-      onSelect={onTabChange}
-      label="Thread inspector"
-      idPrefix="thread-inspector"
-      className="min-w-0 flex-1 border-b-0 pb-0"
-    />
-  );
+
+  const solo = agents.agents.length === 1 ? agents.agents[0]! : null;
+  const page = (): ReactNode => {
+    switch (shown) {
+      case 'list':
+        return (
+          <ThreadDetails
+            {...details}
+            onOpen={onOpen}
+            stepsOpen={!phone}
+            pullRequests={pullRequests.results}
+            pages={pageCount}
+            agents={agentsFigure(agents.agents)}
+            helpers={helpersValue}
+            notes={notesFigure(notes)}
+            commands={commands.shells}
+            watching={watching.monitors.length}
+            connections={
+              solo !== null && hasConnections(solo, agents)
+                ? {
+                    value: connectionsFigure(solo, agents),
+                    onOpen: () => setConnectionsOpen(true),
+                  }
+                : null
+            }
+            plugins={plugins.parts}
+            pluginsOffline={plugins.offline}
+          />
+        );
+      case 'steps':
+        return <StepsPage steps={details.steps} />;
+      case 'pulls':
+        return <ThreadPullRequestsSection {...pullRequests} />;
+      case 'pages':
+        return <PagesPage {...pages} />;
+      case 'agents':
+        return (
+          <AgentsPage
+            {...agents}
+            shown={item}
+            onShow={(agentId) => onOpen('agents', agentId)}
+          />
+        );
+      case 'helpers':
+        return (
+          <HelpersPage
+            {...helpers}
+            rows={helperRows}
+            onOpenSubagent={agents.onOpenSubagent}
+          />
+        );
+      case 'goals':
+        return <GoalsPage {...goals} />;
+      case 'history':
+        return <HistoryPage {...history} onShowGoals={() => onOpen('goals')} />;
+      case 'notes':
+        return <NotesBody {...notes} />;
+      case 'commands':
+        return (
+          <CommandsPage
+            commands={commands}
+            processes={processes}
+            onProcessesShown={onProcessesShown}
+          />
+        );
+      case 'watching':
+        return watching.monitors.length === 0 ? (
+          <p className="m-0 px-[4px] text-[13px] text-muted-foreground max-sm:text-[15px]">
+            Nothing is watched now.
+          </p>
+        ) : (
+          <DetailsGroup className="px-[6px] py-[6px]">
+            <MonitorRows {...watching} />
+          </DetailsGroup>
+        );
+      case 'place':
+        return <PlaceFacts place={details.place} />;
+      case 'plugins':
+        return null;
+    }
+  };
   const body = (
     <>
+      {mcpToggleError !== null && onDismissMcpToggleError && open ? (
+        <ErrorBanner
+          className="mx-3 mt-2"
+          message={mcpToggleError}
+          onDismiss={onDismissMcpToggleError}
+        />
+      ) : null}
       {shown === 'plugins' || !open ? null : (
-        <InspectorBody
-          tab={shown}
-          agents={agents}
-          timeline={timeline}
-          pullRequests={pullRequests}
-          notes={notes}
+        <div
+          key={place}
+          ref={scroller}
+          data-slot="thread-inspector-view"
+          data-view={shown}
+          onScroll={(event) => {
+            if (shown === 'list') {
+              listTop.current = event.currentTarget.scrollTop;
+            }
+          }}
+          className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[12px] max-sm:gap-[16px] max-sm:p-[16px]">
+          {page()}
+        </div>
+      )}
+      {solo === null || !open ? null : (
+        <AgentConnections
+          {...agents}
+          agent={solo}
+          open={connectionsOpen}
+          onOpenChange={setConnectionsOpen}
         />
       )}
       {!hasPlugins ? null : (
         <div
           ref={pluginsPanel}
-          data-slot="thread-inspector-tab"
-          data-tab="plugins"
+          data-slot="thread-inspector-view"
+          data-view="plugins"
           hidden={shown !== 'plugins'}
           className={cn(
             'flex min-h-0 flex-1 flex-col overflow-y-auto [reading-flow:flex-visual]',
@@ -277,7 +435,7 @@ export function ThreadInspector({
           )}>
           <PluginBlocks
             {...pluginProps}
-            onNeedChange={onNeedChange}
+            only={plugin === null ? null : item}
             onShow={open}
           />
         </div>
@@ -285,32 +443,48 @@ export function ThreadInspector({
       <FailedReadsLine reads={failedReads} />
     </>
   );
+  const back = (
+    <Button
+      ref={backButton}
+      type="button"
+      variant="ghost"
+      size="icon"
+      className={PHONE_TOUCH_TILE_CLASS}
+      aria-label={shown !== 'list' ? 'Back' : 'Back to the chat'}
+      title={shown === 'list' ? undefined : 'Back'}
+      onClick={shown === 'list' ? onClose : onBack}>
+      <ChevronLeft className="size-4 max-sm:size-[20px]" />
+    </Button>
+  );
 
-  if (placement === 'page') {
+  if (phone) {
     return (
       <div
+        ref={(node) => {
+          panel.current = node;
+        }}
         data-slot="thread-inspector"
         data-placement="page"
         hidden={!open}
         className={cn(
-          'flex h-full min-h-0 w-full flex-col bg-background',
+          'flex h-full min-h-0 w-full flex-col bg-sidebar',
           !open && 'hidden',
         )}>
-        <div className="flex min-w-0 shrink-0 items-center gap-1 px-2 pt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={PHONE_TOUCH_TILE_CLASS}
-            aria-label="Back to the thread"
-            onClick={onClose}>
-            <ChevronLeft className="size-4" />
-          </Button>
-          <span className="type-body min-w-0 flex-1 truncate font-semibold text-foreground">
-            {title}
-          </span>
+        <div className="flex min-h-[56px] min-w-0 shrink-0 items-center gap-[4px] border-b border-border pr-[16px] pl-[2px]">
+          {back}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <h2
+              title={heading}
+              className="m-0 truncate text-[17px]/[22px] font-semibold text-foreground">
+              {heading}
+            </h2>
+            {shown === 'list' ? (
+              <span className="truncate text-[13px]/[18px] text-muted-foreground">
+                {title}
+              </span>
+            ) : null}
+          </div>
         </div>
-        <div className="shrink-0 px-3">{strip}</div>
         <div className="flex min-h-0 flex-1 flex-col">{body}</div>
       </div>
     );
@@ -318,24 +492,34 @@ export function ThreadInspector({
 
   return (
     <aside
+      ref={panel}
       data-slot="thread-inspector"
       data-placement="column"
-      aria-label="Thread inspector"
+      aria-label="Details"
       hidden={!open}
       className={cn(
-        'relative flex h-full min-h-0 w-[360px] shrink-0 flex-col bg-sidebar',
-        // Drawn over the edge: a border would take 1px of the column's 360.
+        'relative flex h-full min-h-0 w-[328px] shrink-0 flex-col bg-sidebar',
+        // Drawn over the edge: a border would take 1px of the column's width.
         'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-px before:bg-border',
         !open && 'hidden',
       )}>
-      <div className="flex h-[46px] shrink-0 items-center gap-[2px] border-b border-border pr-[6px] pl-[8px]">
-        {strip}
+      <div
+        className={cn(
+          'flex h-[46px] shrink-0 items-center gap-[4px] border-b border-border pr-[6px]',
+          shown === 'list' ? 'pl-[16px]' : 'pl-[8px]',
+        )}>
+        {shown === 'list' ? null : back}
+        <h2
+          title={heading}
+          className="m-0 min-w-0 flex-1 truncate text-[14px] font-semibold text-foreground">
+          {heading}
+        </h2>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Close thread inspector"
-          title="Close thread inspector"
+          aria-label="Close details"
+          title="Close details"
           onClick={onClose}>
           <X className="size-4" />
         </Button>

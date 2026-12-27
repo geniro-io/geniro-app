@@ -61,7 +61,7 @@ const STATUS_CLASS: Record<TaskStatus, string> = {
  */
 const STALLED_ICON = CircleDotDashed;
 
-function TaskRow({
+export function TaskRow({
   task,
   live,
 }: {

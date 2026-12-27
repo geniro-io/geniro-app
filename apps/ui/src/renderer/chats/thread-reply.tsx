@@ -25,6 +25,8 @@ import {
   type ThreadActionForm,
 } from '../components/thread-head';
 import { Button } from '../components/ui/button';
+import { claimEscape } from '../components/ui/escape-layers';
+import { swallowHeldKey } from '../components/ui/held-key';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { readableDaemonError } from '../daemon-api';
@@ -33,6 +35,7 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
+import { readStoredQueueState } from './queued-message-store';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
 import { ThreadNamesAround } from './thread-names-around';
@@ -526,16 +529,33 @@ export function ThreadReplyComposer({
   );
   const insert = useLatestCallback((value: string) => text.set(value), [text]);
   const suggestions = sender?.suggestions ?? null;
+  const [queued] = useState(
+    () => readStoredQueueState(null).queues[runId] !== undefined,
+  );
   const suggestedReply = useSuggestedReply({
     api: suggestions?.api ?? null,
     client: suggestions?.client ?? null,
-    runId: suggests && suggestions !== null ? runId : null,
+    runId: suggests && !queued && suggestions !== null ? runId : null,
     answered: !sending && reply === null,
     watched: windowWatched && focused,
     empty:
       fieldEmpty && attachments.attachments.length === 0 && !busy && !dictating,
     insert,
   });
+  const box = useRef<HTMLDivElement>(null);
+  const { suggestion } = suggestedReply;
+  useEffect(() => {
+    if (suggestion === null) {
+      return;
+    }
+    return claimEscape({
+      field: () => (box.current?.closest('[inert]') ? null : box.current),
+      take: () => {
+        swallowHeldKey();
+        suggestion.dismiss();
+      },
+    });
+  }, [suggestion]);
   const submit = useLatestCallback(async (): Promise<void> => {
     if (sender === null || pendingSends.has(runId) || busy || !hasContent) {
       return;
@@ -597,7 +617,10 @@ export function ThreadReplyComposer({
     error === null || reply === null ? null : notKeptLine(reply, attached);
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
-    <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">
+    <div
+      ref={box}
+      data-slot={`${slot}-reply-box`}
+      className="flex flex-col gap-[6px]">
       <ThreadNamesAround runId={runId}>
         <MessageComposer
           look="thread"
@@ -606,7 +629,7 @@ export function ThreadReplyComposer({
           onAttachFiles={fileAttach.attach}
           onPasteImages={attachments.addFromClipboard}
           text={text}
-          suggestion={suggestedReply.suggestion}
+          suggestion={suggestion}
           dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
           textareaProps={{
             rows: 2,

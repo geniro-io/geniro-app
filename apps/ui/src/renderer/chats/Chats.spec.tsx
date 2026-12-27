@@ -20219,6 +20219,37 @@ describe('Chats queued messages — a team run', () => {
       ).toBe(asks === 0);
     });
 
+    it('asks nothing for a turn that ended under the Inbox, and once after it closes', async () => {
+      offer();
+      api.listChats.mockResolvedValue([{ ...run1, status: 'running' }]);
+      const inbox = inboxStoreOf();
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client, undefined, { inbox });
+      await clickRun(container, 'My chat');
+      const pause = (): Promise<void> =>
+        act(
+          () =>
+            new Promise<void>((resolve) => {
+              setTimeout(resolve, ASK_AFTER_MS + 100);
+            }),
+        );
+      await act(async () => {
+        inbox.opening.set({ key: null, option: null });
+      });
+      await act(async () => {
+        emitItem(terminal(4));
+        emitRunStatus({ runId: run1.id, status: 'completed' });
+      });
+      await pause();
+      expect(suggestedRepliesApi.suggestReply).not.toHaveBeenCalled();
+
+      await act(async () => {
+        inbox.opening.set(null);
+      });
+      await pause();
+      expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(1);
+    });
+
     it('hides on the first Escape and stops the team only on the next press of it', async () => {
       offer();
       freeLead();
@@ -34833,6 +34864,61 @@ describe('Chats — one hosted conversation', () => {
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
 
+  const stubManagerEvents = (client: DaemonClient): void => {
+    const quiet = (): (() => void) => () => undefined;
+    for (const name of [
+      'onMemoryChanged',
+      'onLessonsChanged',
+      'onKnowledgeChanged',
+      'onSharesChanged',
+      'onCommandCenterChanged',
+    ] as const) {
+      Object.assign(client, { [name]: client[name] ?? quiet });
+    }
+  };
+
+  it('asks nothing for a manager turn that ended under the Inbox, and once after it closes', async () => {
+    suggestedRepliesApi.suggestReply.mockResolvedValue({
+      status: 'ready',
+      id: 'sr_1',
+      text: 'Merge the first one',
+      reason: null,
+      afterSeq: 2,
+    });
+    const { opening } = inboxStoreOf();
+    const { client, emitItem, emitRunStatus } = makeClient();
+    stubManagerEvents(client);
+    await mount(client, undefined, {
+      hosted: hostedThread({
+        commandCenterManager: true,
+        inboxOpening: opening,
+        open: vi.fn(async () => ({ ...HOSTED, status: 'running' as const })),
+      }),
+    });
+    const pause = (): Promise<void> =>
+      act(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, ASK_AFTER_MS + 100);
+          }),
+      );
+    await act(async () => {
+      opening.set({ key: null, option: null });
+    });
+    await act(async () => {
+      emitItem({ ...terminal(3), runId: 'h1', id: 'h1-turn-3' });
+      emitRunStatus({ runId: 'h1', status: 'completed' });
+    });
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).not.toHaveBeenCalled();
+
+    await act(async () => {
+      opening.set(null);
+    });
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     [
       'the manager chat',
@@ -34855,16 +34941,7 @@ describe('Chats — one hosted conversation', () => {
       afterSeq: 2,
     });
     const { client } = makeClient();
-    const quiet = (): (() => void) => () => undefined;
-    for (const name of [
-      'onMemoryChanged',
-      'onLessonsChanged',
-      'onKnowledgeChanged',
-      'onSharesChanged',
-      'onCommandCenterChanged',
-    ] as const) {
-      Object.assign(client, { [name]: client[name] ?? quiet });
-    }
+    stubManagerEvents(client);
     const container = await mount(client, undefined, {
       hosted: hostedThread(overrides),
       active,
@@ -34889,16 +34966,7 @@ describe('Chats — one hosted conversation', () => {
       approval('h1', 3, 'thread_question#1'),
     ]);
     const { client, emitItem } = makeClient();
-    const quiet = (): (() => void) => () => undefined;
-    for (const name of [
-      'onMemoryChanged',
-      'onLessonsChanged',
-      'onKnowledgeChanged',
-      'onSharesChanged',
-      'onCommandCenterChanged',
-    ] as const) {
-      Object.assign(client, { [name]: client[name] ?? quiet });
-    }
+    stubManagerEvents(client);
     await mount(client, undefined, {
       hosted: hostedThread({ commandCenterManager: true }),
     });

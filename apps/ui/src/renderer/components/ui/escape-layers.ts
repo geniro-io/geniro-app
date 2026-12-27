@@ -16,7 +16,15 @@ interface EscapeLayer {
   surface?: () => Node | null;
 }
 
+/** A field's claim on an Escape that would close the overlay holding it. */
+interface EscapeClaim {
+  /** Null while the field is out of view. */
+  field: () => Node | null;
+  take: () => void;
+}
+
 const layers: EscapeLayer[] = [];
+const claims = new Set<EscapeClaim>();
 
 function closeTopLayer(event: KeyboardEvent): void {
   // A control that owns Escape says so with `preventDefault` — a label field
@@ -39,8 +47,24 @@ export function closeTopEscapeLayer(): boolean {
   if (top === undefined) {
     return false;
   }
+  const surface = top.surface?.();
+  for (const claim of claims) {
+    const field = claim.field();
+    if (field !== null && surface?.contains(field)) {
+      claim.take();
+      return true;
+    }
+  }
   top.close();
   return true;
+}
+
+/** Stake a claim; answers the call that withdraws it. */
+export function claimEscape(claim: EscapeClaim): () => void {
+  claims.add(claim);
+  return () => {
+    claims.delete(claim);
+  };
 }
 
 /** Whether an overlay is open on the Escape stack. */

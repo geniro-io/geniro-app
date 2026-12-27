@@ -773,6 +773,7 @@ export function InboxHost({
                     {...pane}
                     chrome={store.chrome}
                     view={store.view}
+                    inboxOpening={store.opening}
                     apis={apis}
                     handle={handle}
                     client={client}

@@ -37,6 +37,7 @@ import {
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
+  useCardLayout,
 } from '../components/transcript-card';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { decisionTextOf, outcomeOutdatedOf } from './board-attention';
@@ -118,6 +119,7 @@ export function InboxThreadCard({
   const canReply = useContext(ThreadReplyContext) !== null;
   const reports = useContext(ThreadReportsContext);
   const phone = useNarrowViewport();
+  const gallery = useCardLayout() === 'gallery';
   const actions = inboxActionsOf(
     { kind, archived },
     {
@@ -138,6 +140,7 @@ export function InboxThreadCard({
     form: actions.primary === 'reply' ? 'block' : 'stacked',
     closable: actions.primary === 'reply',
     suggests:
+      gallery &&
       (kind === 'finished' || kind === 'decision') &&
       (card.run.status === 'completed' || leadIsFree(card.run)) &&
       !archived,

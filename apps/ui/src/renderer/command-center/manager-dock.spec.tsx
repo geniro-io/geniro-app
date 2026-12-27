@@ -17,7 +17,7 @@ import { createLiveValue } from '../components/live-value';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { EMPTY_INBOX, NO_CHROME } from './inbox-store';
+import { EMPTY_INBOX, type InboxOpening, NO_CHROME } from './inbox-store';
 import { ManagerDock } from './manager-dock';
 
 (
@@ -146,6 +146,7 @@ const ROSTER: ShelfRoster = {
 const WAITING = { readFailed: false } as WaitingItemsStore;
 const CHROME = createLiveValue(NO_CHROME);
 const VIEW = createLiveValue(EMPTY_INBOX);
+const OPENING = createLiveValue<InboxOpening | null>(null);
 
 async function paint(
   workingThreads: readonly WorkingThread[] = [],
@@ -160,6 +161,7 @@ async function paint(
         hidden={false}
         chrome={CHROME}
         view={VIEW}
+        inboxOpening={OPENING}
         threadIdentities={IDENTITIES}
         threadReports={REPORTS}
         workingThreads={workingThreads}
@@ -213,6 +215,12 @@ describe('ManagerDock', () => {
     await paint();
 
     expect(drawn.hosted?.waitingItems).toBe(WAITING);
+  });
+
+  it('hands the manager chat the Inbox’s opening, so it knows when the Inbox covers it', async () => {
+    await paint();
+
+    expect(drawn.hosted?.inboxOpening).toBe(OPENING);
   });
 
   it('a board answer that moves only the working threads leaves the manager’s conversation undrawn and the corner reading the new threads', async () => {

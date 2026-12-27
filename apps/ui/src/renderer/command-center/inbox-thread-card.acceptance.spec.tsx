@@ -8,6 +8,7 @@ import { boardCard } from '../__fixtures__/board-cards';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { writeStoredQueueState } from '../chats/queued-message-store';
 import {
   type ThreadDoneDismissals,
   ThreadDoneDismissalsContext,
@@ -590,6 +591,25 @@ describe("a suggested reply in an Inbox card's Reply", () => {
 
     expect(sender.suggestions.api.suggestReply).not.toHaveBeenCalled();
     expect(el.querySelector('[data-slot="suggested-reply"]')).toBeNull();
+  });
+
+  it.each([
+    ['a paused queue', true, 0],
+    ['no queue', false, 1],
+  ])('reads a thread with %s as it opens', async (_name, queued, asks) => {
+    if (queued) {
+      writeStoredQueueState({
+        queues: {
+          'r-queued': [{ id: 'q1', text: 'also the tests', images: [] }],
+        },
+        paused: new Set(['r-queued']),
+        sending: {},
+      });
+    }
+    const { sender } = await openReply(finishedCard('r-queued'), 'r-queued');
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(asks);
   });
 
   it('asks nothing of a field the user left before the pause passed', async () => {

@@ -402,6 +402,10 @@ function dimensionsOf(
       groups: data.byTeam,
       labelOf: (key) =>
         key === null ? 'Unknown team' : (teamNames.get(key) ?? key),
+      titleOf: (group) =>
+        group.key === null
+          ? 'Unknown team'
+          : (teamNames.get(group.key) ?? group.key),
       emptyLabel: 'No team activity in this period.',
     },
     thread: {

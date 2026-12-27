@@ -142,6 +142,7 @@ export function LibraryImportAction({
       label={menuLabel}
       items={[{ value: 'import', label: IMPORT_LABEL, ...macDialogRow() }]}
       onSelect={onImport}
+      menuClassName="w-60"
     />
   );
 }

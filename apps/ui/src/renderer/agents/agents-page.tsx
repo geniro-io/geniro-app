@@ -178,18 +178,19 @@ export function AgentsPage({
     />
   );
 
-  // A paired phone cannot open the Mac's file dialog, which is all this menu holds.
-  const importHere = !(narrow && isRemoteRuntime());
+  const importAction = (
+    <LibraryImportAction
+      menuLabel="More agent actions"
+      onImport={() => void pickImport()}
+    />
+  );
   const actions = anything ? (
     <>
       {narrow ? null : newButton}
-      {importHere ? (
-        <LibraryImportAction
-          menuLabel="More agent actions"
-          onImport={() => void pickImport()}
-        />
-      ) : null}
+      {importAction}
     </>
+  ) : isRemoteRuntime() ? (
+    importAction
   ) : null;
 
   return (

@@ -250,7 +250,6 @@ export const setupSwagger = (
     return publicDocument;
   };
   let built: ReturnType<typeof buildDocument> | undefined;
-  // On first request, not here: building it costs half of the daemon's boot CPU.
   const documentOnDemand = () => (built ??= buildDocument());
 
   const swp = [path].join('/').replace(/\/{1,}/g, '/');

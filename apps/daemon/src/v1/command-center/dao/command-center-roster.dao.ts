@@ -37,7 +37,6 @@ export class CommandCenterRosterDao extends BaseDao<CommandCenterRosterEntry> {
     );
   }
 
-  /** One thread's row on a manager's roster, unless it has left. */
   async activeEntry(
     managerRunId: string,
     threadRunId: string,

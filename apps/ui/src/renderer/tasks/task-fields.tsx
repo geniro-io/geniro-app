@@ -44,7 +44,6 @@ import {
 import { isClosed, TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
   AGENT_APPROVAL_TEXT,
-  runConfigSource,
   type RunTargetFields,
   targetOf,
   targetPatch,
@@ -135,34 +134,15 @@ export function PropertyRow({
   );
 }
 
-/**
- * A block of property rows, hairline between them.
- *
- * `name` captions the block when given (the Runs as section); `hint` is the
- * quiet words beside the caption ("from the project").
- */
+/** A block of property rows, hairline between them. */
 export function PropertyGroup({
-  name,
-  hint = null,
   children,
 }: {
-  name?: string;
-  hint?: string | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <section className="flex flex-col gap-[6px]">
-      {name === undefined ? null : (
-        <div className="flex min-h-[20px] items-baseline gap-[6px] text-[14px]">
-          <h3 className="text-[14px] font-semibold text-foreground">{name}</h3>
-          {hint === null ? null : (
-            <span className="text-[12px] text-hint">{hint}</span>
-          )}
-        </div>
-      )}
-      <div className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px] ring-1 ring-border/60">
-        {children}
-      </div>
+    <section className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px] ring-1 ring-border/60">
+      {children}
     </section>
   );
 }
@@ -724,7 +704,8 @@ export function TaskWorkerRows({
   );
 }
 
-function TaskPlaceRows({
+/** Where the card is worked: its folder, and a worktree or not. */
+export function TaskPlaceRows({
   value,
   onChange,
   context,
@@ -733,16 +714,10 @@ function TaskPlaceRows({
   onChange: (patch: TaskFieldsPatch) => void;
   context: TaskFieldsContext;
 }): React.JSX.Element {
-  const { project, epic = null, cutsWorktrees = true } = context;
+  const { project, cutsWorktrees = true } = context;
   const remote = isRemoteRuntime();
   // Where this card's runs are cut from: its own folder, else the project's.
   const folder = value.folder ?? project.folder;
-  const above = workerAbove(epic, project.target);
-  // Tagged only where the group's hint does not say it already.
-  const tagInherited =
-    above.from === 'epic' || runConfigSource(value, above.target) !== 'project';
-  const projectTag = (rowInherits: boolean): React.JSX.Element | null =>
-    tagInherited && rowInherits ? <InheritedTag /> : null;
   return (
     <>
       {/* WHERE this card is worked, which is the card's own answer and only
@@ -810,7 +785,7 @@ function TaskPlaceRows({
             </p>
           </HoverPopover>
           {value.folder === null ? (
-            projectTag(true)
+            <InheritedTag />
           ) : (
             <Button
               variant="ghost"
@@ -860,7 +835,7 @@ function TaskPlaceRows({
                 });
               }}
             />
-            {projectTag(value.createWorktree === null)}
+            {value.createWorktree === null ? <InheritedTag /> : null}
           </>
         ) : (
           <span className={cn('min-w-0 text-muted-foreground', VALUE_INSET)}>

@@ -1168,6 +1168,12 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
   });
 });
 
+/** The property row a name stands at the left of. */
+const rowNamed = (name: string): HTMLElement | null =>
+  [...document.body.querySelectorAll('span')].find(
+    (node) => node.textContent === name && node.nextElementSibling !== null,
+  )?.parentElement ?? null;
+
 describe('TaskDetail — a card attached to a thread', () => {
   const FOLDER = '/Users/me/code/very/long/thread-folder';
   const threadRun = (over: Partial<RunDto> = {}): RunDto =>
@@ -1181,25 +1187,21 @@ describe('TaskDetail — a card attached to a thread', () => {
       cwd: FOLDER,
       ...over,
     }) as unknown as RunDto;
-  const runsAs = (): HTMLElement | null =>
-    [...document.body.querySelectorAll('h3')]
-      .find((node) => node.textContent === 'Runs as')
-      ?.closest('section') ?? null;
 
-  it('shows the thread’s agent and folder under Runs as, with nothing there to press', async () => {
+  it('shows the thread’s agent and folder in place of the pickers, with nothing there to press', async () => {
     await renderCard({
       status: 'in_review',
       listChats: async () => [threadRun()],
       over: { runAttached: true },
     });
-    const group = runsAs();
-    const folder = group?.querySelector(`[title="${FOLDER}"]`);
+    const worker = rowNamed('Works on it');
 
-    expect(group?.textContent).toContain('from the attached thread');
-    expect(group?.textContent).toContain('claude');
-    expect(folder?.textContent).toBe(shortenPath(FOLDER));
-    expect(group?.textContent).toContain('Run continues this thread.');
-    expect(group?.querySelector('button')).toBeNull();
+    expect(worker?.textContent).toContain('As the attached thread');
+    expect(worker?.textContent).toContain('claude');
+    expect(worker?.querySelector('button')).toBeNull();
+    expect(rowNamed('Folder')?.textContent).toContain(shortenPath(FOLDER));
+    expect(rowNamed('Folder')?.querySelector('button')).toBeNull();
+    expect(document.body.textContent).toContain('Run continues this thread.');
     expect(
       document.body.querySelector('[aria-label="Who works on this task"]'),
     ).toBeNull();
@@ -1219,8 +1221,7 @@ describe('TaskDetail — a card attached to a thread', () => {
         working: false,
       });
 
-      expect(runsAs()?.textContent).toContain('Run continues this thread.');
-      expect(runsAs()?.textContent).not.toContain('An agent is working');
+      expect(container!.textContent).toContain('Run continues this thread.');
       expect(container!.textContent).not.toContain(
         'An agent is working this task',
       );
@@ -1229,11 +1230,6 @@ describe('TaskDetail — a card attached to a thread', () => {
 });
 
 describe('TaskDetail — an attached card whose thread is gone or unread', () => {
-  const groupNamed = (name: string): HTMLElement | null =>
-    [...document.body.querySelectorAll('h3')]
-      .find((node) => node.textContent === name)
-      ?.closest('section') ?? null;
-
   it('reads a card whose attached thread was archived as no longer attached', async () => {
     let refile: ((runs: RunDto[]) => void) | null = null;
     const live = {
@@ -1258,17 +1254,20 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
         onRunDeleted: () => () => undefined,
       },
     });
-    expect(groupNamed('Runs as')?.textContent).toContain(
-      'from the attached thread',
+    expect(rowNamed('Works on it')?.textContent).toContain(
+      'As the attached thread',
     );
 
     act(() => {
       refile?.([{ ...live, archivedAt: '2026-12-12T10:00:00.000Z' }]);
     });
 
-    const group = groupNamed('Runs as');
-    expect(group?.textContent).not.toContain('from the attached thread');
-    expect(group?.textContent).not.toContain('Run continues this thread.');
+    expect(rowNamed('Works on it')?.textContent).not.toContain(
+      'As the attached thread',
+    );
+    expect(document.body.textContent).not.toContain(
+      'Run continues this thread.',
+    );
     expect(
       document.body.querySelector('[aria-label="Who works on this task"]'),
     ).not.toBeNull();
@@ -1283,10 +1282,8 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
     });
 
     expect(document.body.textContent).not.toContain('Follow the agent');
-    expect(groupNamed('Runs as')?.textContent).toContain(
-      'Run continues this thread.',
-    );
-    expect(groupNamed('Runs as')?.textContent).not.toContain('Working now');
+    expect(document.body.textContent).toContain('Run continues this thread.');
+    expect(document.body.textContent).not.toContain('Working now');
     expect(document.body.querySelector('[data-slot="result-mark"]')).toBeNull();
   });
 });

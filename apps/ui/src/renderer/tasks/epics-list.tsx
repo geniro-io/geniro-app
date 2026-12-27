@@ -60,7 +60,7 @@ export function EpicsList({
     );
   }
   return (
-    <div className="flex flex-col gap-[10px] px-[8px] pt-[6px] pb-[40px] max-sm:px-[4px] max-sm:pt-0">
+    <div className="flex flex-col gap-[10px] px-[8px] pt-[6px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-[4px] max-sm:pt-0">
       {GROUPS.map(({ name, phases }) => {
         const held = epics.filter(
           (epic) => epic.epic !== null && phases.includes(epic.epic.phase),

@@ -260,7 +260,7 @@ interface BoardFailure {
   projectId: string | null;
   /** The card whose own action failed, or null for a failure of the board's. */
   taskId: string | null;
-  /** The card's fields a refused edit named: saving one of them again settles it. */
+  /** What failed: the fields of a refused edit, or `status`, `files`, `board`, `projects`, `autopilot`. The same going through settles it. */
   fields: readonly string[];
   /** The refused edit was typed over a text someone else has replaced. */
   conflict: boolean;
@@ -486,6 +486,24 @@ export function useBoard(
     },
     [],
   );
+  /** Something went through: a failure of the same is over. */
+  const settleFailure = useLatestCallback(
+    (
+      fields: readonly string[],
+      projectId: string | null,
+      taskId: string | null = null,
+    ): void => {
+      setFailure((current) =>
+        current !== null &&
+        current.taskId === taskId &&
+        (taskId !== null || current.projectId === projectId) &&
+        current.fields.some((field) => fields.includes(field))
+          ? null
+          : current,
+      );
+    },
+    [],
+  );
   const selectProject = useLatestCallback((projectId: string) => {
     localStorage.setItem(LAST_PROJECT_KEY, projectId);
     setSelectedProjectId(projectId);
@@ -562,6 +580,7 @@ export function useBoard(
         setProjects(rows);
         setProjectsLoaded(true);
         setProjectsError(null);
+        settleFailure(['projects'], null);
         // A selection pointing at a project that is no longer here has to GO:
         // the Projects page can delete the project this board is showing, and the
         // screen is latch-mounted so it never remounts to notice.
@@ -581,7 +600,7 @@ export function useBoard(
           return;
         }
         if (projectsLoaded) {
-          setError(describeDaemonError(err), null);
+          setError(describeDaemonError(err), null, null, null, ['projects']);
         } else {
           setProjectsError(describeDaemonError(err));
         }
@@ -624,6 +643,7 @@ export function useBoard(
           return;
         }
         setTasksFailure(null);
+        settleFailure(['board'], selectedProjectId);
         setHeldCards({
           projectId: selectedProjectId,
           rows: rows.map((row) =>
@@ -637,7 +657,9 @@ export function useBoard(
         }
         setReading(false);
         if (answeredBoard.current?.projectId === selectedProjectId) {
-          setError(describeDaemonError(err), selectedProjectId);
+          setError(describeDaemonError(err), selectedProjectId, null, null, [
+            'board',
+          ]);
         } else {
           setTasksFailure({
             projectId: selectedProjectId,
@@ -1008,12 +1030,7 @@ export function useBoard(
         // Every edit sent before this one has been handled by the daemon too,
         // so none of them is laid over its answer any more.
         settle((edit) => edit.id <= id);
-        setFailure((current) =>
-          current?.taskId === taskId &&
-          current.fields.some((field) => field in dto)
-            ? null
-            : current,
-        );
+        settleFailure(Object.keys(dto), cardsProject, taskId);
         if ((answeredEdit.current.get(taskId) ?? 0) < id) {
           answeredEdit.current.set(taskId, id);
           setTasks((current) =>
@@ -1076,7 +1093,11 @@ export function useBoard(
         );
       });
       if (refused !== null) {
-        setError(`Not attached: ${refused}`, cardsProject, null, taskId);
+        setError(`Not attached: ${refused}`, cardsProject, null, taskId, [
+          'files',
+        ]);
+      } else {
+        settleFailure(['files'], cardsProject, taskId);
       }
     },
     [apis],
@@ -1111,6 +1132,7 @@ export function useBoard(
       const cardsProject = projectOfCard(taskId);
       try {
         const task = await apis.tasks.detachTaskFile({ taskId, attachmentId });
+        settleFailure(['files'], cardsProject, taskId);
         setTasks((current) =>
           current.map((row) =>
             row.id === taskId
@@ -1119,7 +1141,9 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject, null, taskId);
+        setError(describeDaemonError(err), cardsProject, null, taskId, [
+          'files',
+        ]);
       }
     },
     [apis],
@@ -1147,6 +1171,7 @@ export function useBoard(
           // column carries — including one this build does not know.
           moveTaskStatusDto: { from: before.status, to: to as TaskStatus },
         });
+        settleFailure(['status'], before.projectId, taskId);
         setTasks((current) =>
           current.map((row) =>
             row.id === taskId
@@ -1167,7 +1192,9 @@ export function useBoard(
             row.id === taskId && row.status === to ? before : row,
           ),
         );
-        setError(describeDaemonError(err), before.projectId, null, taskId);
+        setError(describeDaemonError(err), before.projectId, null, taskId, [
+          'status',
+        ]);
       }
     },
     [apis, tasks],
@@ -1205,6 +1232,7 @@ export function useBoard(
         return 'refused';
       }
       setTasks((current) => current.filter((row) => row.id !== taskId));
+      setFailure((current) => (current?.taskId === taskId ? null : current));
       await window.geniro.pruneTaskWorktree(taskId).catch(() => false);
       return 'deleted';
     },
@@ -1241,6 +1269,7 @@ export function useBoard(
         const saved = await apis.tasks.reorderTasks({
           reorderTasksDto: { status, ids },
         });
+        settleFailure(['status'], before.projectId, taskId);
         const byId = new Map(saved.map((row) => [row.id, row]));
         // Re-arranged rather than merged in place: the move's own broadcast
         // can reload the board between the two writes, putting the card back
@@ -1255,7 +1284,9 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err), before.projectId, null, taskId);
+        setError(describeDaemonError(err), before.projectId, null, taskId, [
+          'status',
+        ]);
         reload();
       }
     },
@@ -1367,8 +1398,11 @@ export function useBoard(
         setProjects((current) =>
           current.map((row) => (row.id === saved.id ? saved : row)),
         );
+        settleFailure(['autopilot'], projectId);
       } catch (err: unknown) {
-        setError(describeDaemonError(err), projectId);
+        setError(describeDaemonError(err), projectId, null, null, [
+          'autopilot',
+        ]);
       }
     },
     [apis],
@@ -1389,8 +1423,11 @@ export function useBoard(
         setProjects((current) =>
           current.map((row) => (row.id === saved.id ? saved : row)),
         );
+        settleFailure(['autopilot'], projectId);
       } catch (err: unknown) {
-        setError(describeDaemonError(err), projectId);
+        setError(describeDaemonError(err), projectId, null, null, [
+          'autopilot',
+        ]);
       }
     },
     [apis],

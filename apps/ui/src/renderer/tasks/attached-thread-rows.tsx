@@ -41,7 +41,7 @@ export function AttachedThreadRows({
     run === null ? null : attachedThreadLabel(run, teams, identities);
   return (
     <>
-      <PropertyRow name="Agent">
+      <PropertyRow name="Works on it" wrap>
         {label === null ? (
           <div className={VALUE_INSET}>
             <Skeleton className="w-[96px]" />
@@ -56,6 +56,9 @@ export function AttachedThreadRows({
             {label}
           </span>
         )}
+        <span className="w-full px-2 text-[12px] text-muted-foreground">
+          As the attached thread
+        </span>
       </PropertyRow>
       {folder === null ? null : (
         <PropertyRow name="Folder">

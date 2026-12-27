@@ -781,6 +781,30 @@ describe('useBoard', () => {
     expect(board.current.errorTaskId).toBe('t1');
   });
 
+  it.each(['moveTask', 'placeTask'] as const)(
+    'drops the reason of a refused %s once the same goes through',
+    async (write) => {
+      window.geniro = createPreloadStub();
+      const { apis } = stubApis();
+      const answer = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('daemon away'))
+        .mockResolvedValue(task({ status: 'done' }));
+      Object.assign(apis.tasks, {
+        moveTaskStatus: answer,
+        reorderTasks: vi.fn().mockResolvedValue([task({ status: 'done' })]),
+      });
+      const board = await mount(apis);
+      const move = (taskId: string): Promise<void> =>
+        act(() => board.current[write](taskId, 'done', null));
+
+      await move('t1');
+      expect(board.current.error).toBe('daemon away');
+      await move('t1');
+      expect(board.current.error).toBeNull();
+    },
+  );
+
   it('moves the card to In progress the moment Run is pressed, before main answers', async () => {
     window.geniro = createPreloadStub();
     let answer: (value: { ok: true }) => void = () => undefined;

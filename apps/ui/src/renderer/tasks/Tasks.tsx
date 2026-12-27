@@ -37,6 +37,11 @@ import {
 } from '../components/autopilot-mark';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
+import {
+  FLOATING_STATUS_SCROLLER,
+  FloatingStatus,
+  FloatingStatusCard,
+} from '../components/floating-status';
 import { useLiveValueFact } from '../components/live-value';
 import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import { Button } from '../components/ui/button';
@@ -45,6 +50,7 @@ import { Input } from '../components/ui/input';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { cn } from '../components/ui/utils';
 import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -1014,18 +1020,11 @@ export function Tasks({
             />
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
-            {failure !== null && !errorOnCard ? (
-              <ErrorBanner
-                message={failure}
-                detail={board.error === null ? null : board.errorDetail}
-                onDismiss={() => {
-                  board.dismissError();
-                  views.dismissError();
-                }}
-                className="absolute inset-x-[12px] top-[8px] z-10 shadow-panel-md"
-              />
-            ) : null}
-            <div className="min-h-0 flex-1 overflow-auto">
+            <div
+              className={cn(
+                'min-h-0 flex-1 overflow-auto',
+                FLOATING_STATUS_SCROLLER,
+              )}>
               <DataState
                 what="projects"
                 data={board.projectsLoaded ? board.projects : null}
@@ -1051,6 +1050,20 @@ export function Tasks({
                 }
               </DataState>
             </div>
+            <FloatingStatus>
+              <FloatingStatusCard>
+                {failure !== null && !errorOnCard ? (
+                  <ErrorBanner
+                    message={failure}
+                    detail={board.error === null ? null : board.errorDetail}
+                    onDismiss={() => {
+                      board.dismissError();
+                      views.dismissError();
+                    }}
+                  />
+                ) : null}
+              </FloatingStatusCard>
+            </FloatingStatus>
           </div>
         </div>
         {epicRow !== null && (phone || !cardOpen) ? (

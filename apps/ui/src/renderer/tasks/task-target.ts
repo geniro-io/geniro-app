@@ -115,7 +115,7 @@ export type RunConfigFields = RunTargetFields &
     modelParameters?: Readonly<Record<string, unknown>>;
   };
 
-/** Where a card's run configuration comes from, as the panel's "Runs as" hint says it. */
+/** Where a card's run configuration comes from, as the New task dialog says it. */
 export type RunConfigSource = 'project' | 'partly' | 'task';
 
 /** What a card that names nobody inherits who works it from. */
@@ -140,8 +140,6 @@ export function workerAbove(
     ? { target: projectTarget, from: 'project' }
     : { target, from: 'epic' };
 }
-
-export const ATTACHED_RUN_HINT = 'from the attached thread';
 
 export function runConfigSource(
   row: RunConfigFields,

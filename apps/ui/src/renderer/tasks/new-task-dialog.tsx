@@ -653,7 +653,7 @@ export function NewTaskDialog({
         />
 
         {goneProject === null ? (
-          <RunsAsLine
+          <WorksOnItLine
             who={who}
             face={whoFace(who, savedAgent)}
             where={where}
@@ -700,8 +700,8 @@ function whoFace(
   return who === null ? null : <MemberAvatar name={who} size={20} />;
 }
 
-/** "Runs as <who> in <folder> · <where it comes from>", opening the run configuration. */
-function RunsAsLine({
+/** "Works on it: <who> in <folder> · <where it comes from>", opening the run configuration. */
+function WorksOnItLine({
   who,
   face,
   where,
@@ -739,7 +739,7 @@ function RunsAsLine({
       side="bottom"
       align="start"
       focusInside
-      label="Runs as"
+      label="Works on it"
       className="w-[420px] p-[11px]">
       <div className="flex flex-col gap-[8px]">
         <TaskRunConfigRows
@@ -758,7 +758,7 @@ function RunsAsLine({
           ref={attachTrigger}
           role="button"
           tabIndex={0}
-          aria-label="Runs as"
+          aria-label="Works on it"
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={toggle}
@@ -769,11 +769,14 @@ function RunsAsLine({
             }
           }}
           className="focus-outline rounded-card">
-          <PropertyGroup name="Runs as" hint={hint}>
-            <PropertyRow name="Agent">
+          <PropertyGroup>
+            <PropertyRow name="Works on it" wrap>
               {face}
               <span className="min-w-0 truncate">{who ?? 'No agent'}</span>
               <ChipChevron />
+              <span className="w-full text-[12px] text-muted-foreground">
+                {hint.charAt(0).toUpperCase() + hint.slice(1)}
+              </span>
             </PropertyRow>
             <PropertyRow name="Folder">
               <span className="min-w-0 truncate font-mono">
@@ -801,12 +804,12 @@ function RunsAsLine({
       <button
         ref={attachTrigger}
         type="button"
-        aria-label="Runs as"
+        aria-label="Works on it"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={toggle}
         className="flex max-w-full min-w-0 items-center gap-[6px] self-start whitespace-nowrap rounded-md px-[4px] py-[2px] text-[11.5px] text-muted-foreground is-hover:bg-accent is-hover:text-foreground">
-        <span className="shrink-0 text-hint">Runs as</span>
+        <span className="shrink-0 text-hint">Works on it</span>
         {face}
         <span className="max-w-[45%] shrink-0 truncate text-foreground">
           {who ?? 'No agent'}

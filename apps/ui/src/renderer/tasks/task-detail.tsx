@@ -99,8 +99,9 @@ import {
   PropertyGroup,
   PropertyRow,
   TaskBasicRows,
-  TaskRunConfigRows,
+  TaskPlaceRows,
   TaskStatusPicker,
+  TaskWorkerRows,
   type TaskWorkerValue,
   VALUE_INSET,
 } from './task-fields';
@@ -108,14 +109,7 @@ import { taskIdentifier } from './task-identifier';
 import { TaskEpicPicker, TaskTypePicker } from './task-pickers';
 import { PanelSection, TaskPullRequests, TaskReport } from './task-report';
 import { isClosed } from './task-status';
-import {
-  ATTACHED_RUN_HINT,
-  runConfigHint,
-  runConfigSource,
-  targetLabel,
-  targetOf,
-  workerAbove,
-} from './task-target';
+import { targetLabel, targetOf, workerAbove } from './task-target';
 import { TaskTypeIcon } from './task-type-icon';
 import type { CardDeletion } from './use-board';
 import { useCutsWorktrees } from './use-cuts-worktrees';
@@ -506,7 +500,6 @@ export function TaskDetail({
   const workplace =
     attached || task.workplace === null ? null : WORKPLACE_META[task.workplace];
   const above = workerAbove(epic, projectTarget);
-  const runSource = runConfigSource(task, above.target);
   const pullRequestCount = task.pullRequests.length;
   const workedMs = totals.workedMs;
   const spentUsd = totals.costUsd;
@@ -969,6 +962,19 @@ export function TaskDetail({
         knownLabels={knownLabels}
         withDue={dueShown}
       />
+      {attached ? (
+        <AttachedThreadRows
+          run={archive.run}
+          folder={archive.run?.cwd ?? task.worktreePath}
+          teams={teams}
+        />
+      ) : (
+        <TaskWorkerRows
+          value={task}
+          onChange={saveFields}
+          context={fieldsContext}
+        />
+      )}
       {epics.length === 0 && task.parent === null ? null : (
         <PropertyRow name="Epic">
           <TaskEpicPicker
@@ -1010,22 +1016,8 @@ export function TaskDetail({
           </Button>
         </PropertyRow>
       )}
-    </PropertyGroup>
-  );
-  const runsAs = (
-    <PropertyGroup
-      name="Runs as"
-      hint={
-        attached ? ATTACHED_RUN_HINT : runConfigHint(runSource, above.from)
-      }>
-      {attached ? (
-        <AttachedThreadRows
-          run={archive.run}
-          folder={archive.run?.cwd ?? task.worktreePath}
-          teams={teams}
-        />
-      ) : (
-        <TaskRunConfigRows
+      {attached ? null : (
+        <TaskPlaceRows
           value={task}
           onChange={saveFields}
           context={fieldsContext}
@@ -1125,7 +1117,6 @@ export function TaskDetail({
     <>
       {cannotStartNote}
       {properties}
-      {runsAs}
       {earlierNotes}
       {descriptionSection}
     </>
@@ -1463,12 +1454,7 @@ export function TaskDetail({
             </span>
           </>
         }
-        side={
-          <>
-            {properties}
-            {runsAs}
-          </>
-        }>
+        side={<>{properties}</>}>
         <LocalImageLoaderContext.Provider value={loadImage}>
           <LocalFileReaderContext.Provider value={readFile}>
             <div className="flex min-w-0 flex-col gap-[4px] text-[20px]">

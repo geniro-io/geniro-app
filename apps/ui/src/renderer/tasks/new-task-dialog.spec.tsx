@@ -276,7 +276,7 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
-    openChip('Runs as');
+    openChip('Works on it');
     pickClaude();
     await act(async () => {
       await Promise.resolve();
@@ -331,7 +331,7 @@ describe('the properties a draft carries', () => {
     };
     ({ root } = openRoot());
     draw('a');
-    openChip('Runs as');
+    openChip('Works on it');
     openChip('Who works on this task');
     act(() => {
       [
@@ -380,7 +380,7 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
-    openChip('Runs as');
+    openChip('Works on it');
     pickClaude();
     await act(async () => {
       await Promise.resolve();
@@ -390,7 +390,7 @@ describe('the properties a draft carries', () => {
     press(settingRow('Profile'));
     press(valueRow('Claude work'));
 
-    typeTitle('Runs as the work profile');
+    typeTitle('Works as the work profile');
     submit();
 
     const sent = onCreate.mock.calls[0]?.[0] as NewTaskInput;

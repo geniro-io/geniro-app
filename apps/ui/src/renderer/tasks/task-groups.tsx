@@ -203,7 +203,7 @@ export function TaskList({
   return (
     <div
       data-slot="task-list"
-      className="flex flex-col gap-[10px] px-[8px] pt-[6px] pb-[40px] max-sm:px-[4px] max-sm:pt-0">
+      className="flex flex-col gap-[10px] px-[8px] pt-[6px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-[4px] max-sm:pt-0">
       {groups.map((group) => {
         const { status, tasks } = group;
         const meta = taskStatusMeta(status);
@@ -309,7 +309,7 @@ export function TaskColumns({
   return (
     <div
       data-slot="task-columns"
-      className="flex min-h-full w-fit min-w-full gap-[12px] px-[16px] pt-[6px] pb-[24px]">
+      className="flex min-h-full w-fit min-w-full gap-[12px] px-[16px] pt-[6px] pb-[max(24px,var(--floating-status-room,0px))]">
       {groups.map((group) => {
         const { status, tasks } = group;
         const meta = taskStatusMeta(status);

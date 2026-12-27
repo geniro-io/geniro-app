@@ -622,6 +622,21 @@ describe('a project’s board', () => {
 });
 
 describe('moving a card', () => {
+  it('says a refused move on its card, and nowhere once the same move goes through', async () => {
+    const el = await board();
+    await press(cardNode(el));
+    const moveOn = async (): Promise<void> => {
+      await press(cardPage(el)!.querySelector('[aria-label^="Status"]')!);
+      await pickRow('In review');
+    };
+    mocks.moveTaskStatus.mockRejectedValueOnce(new Error('daemon away'));
+    await moveOn();
+    expect(cardPage(el)!.textContent).toContain('daemon away');
+
+    await moveOn();
+    expect(el.textContent).not.toContain('daemon away');
+  });
+
   const event = (name: string, over: Record<string, unknown> = {}): Event =>
     Object.assign(new Event(name, { bubbles: true, cancelable: true }), {
       dataTransfer: { setData: vi.fn(), dropEffect: '', effectAllowed: '' },
@@ -959,11 +974,11 @@ describe('a new task', () => {
     await pressButton('New task', el);
     await pressButton('Epic');
     await pickRow('Guest payments');
-    await pressButton('Runs as');
+    await pressButton('Works on it');
     openModelChip();
     pressNow(settingRow('Profile'));
     pressNow(valueRow('Claude work'));
-    await type(input('new-task-title'), 'Runs as the work profile');
+    await type(input('new-task-title'), 'Works as the work profile');
     await pressButton('Create task');
 
     expect(mocks.createTask).toHaveBeenCalledWith({

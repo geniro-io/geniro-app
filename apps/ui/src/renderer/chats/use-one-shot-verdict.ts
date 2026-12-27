@@ -14,8 +14,9 @@ const RESPONDED_RETRY_MS = 10_000;
  * forever though: if the verdict item never arrives (its write failed, or the
  * ack was 'invalid') the controls re-arm, because the daemon settles a request
  * exactly once and a retry is therefore safe. A caller that answers with a
- * promise says when itself: frozen until it settles, re-armed at once when it
- * rejects.
+ * promise says itself what became of it: re-armed at once when it rejects, and
+ * never once it resolves, since the daemon then has the answer and only its row
+ * is still to come.
  *
  * Its OWN file since the third body wanted it — the question card, the
  * permission card and the plan card are separate components with one contract,
@@ -45,14 +46,14 @@ export function useOneShotVerdict(
   ) => void;
 } {
   const [responded, setResponded] = useState(false);
-  const [delivering, setDelivering] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   useEffect(() => {
-    if (!responded || delivering || verdict !== null || expired) {
+    if (!responded || confirming || verdict !== null || expired) {
       return;
     }
     const timer = setTimeout(() => setResponded(false), RESPONDED_RETRY_MS);
     return () => clearTimeout(timer);
-  }, [responded, delivering, verdict, expired]);
+  }, [responded, confirming, verdict, expired]);
   const respond = (
     allow: boolean,
     answer?: string,
@@ -66,14 +67,11 @@ export function useOneShotVerdict(
     setResponded(true);
     const sent = pass(allow, answer, images, optionId, unsentAnswer);
     if (sent instanceof Promise) {
-      setDelivering(true);
-      sent.then(
-        () => setDelivering(false),
-        () => {
-          setDelivering(false);
-          setResponded(false);
-        },
-      );
+      setConfirming(true);
+      sent.catch(() => {
+        setConfirming(false);
+        setResponded(false);
+      });
     }
   };
   const pass = (

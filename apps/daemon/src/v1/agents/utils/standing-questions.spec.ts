@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { type HostQuestion, type HostQuestionOutcome } from '../chat.types';
-import { StandingQuestions } from './standing-questions';
+import { sameQuestions, StandingQuestions } from './standing-questions';
 
 const QUESTIONS: HostQuestion[] = [
   { question: 'Which database?', options: [{ label: 'SQLite' }] },
@@ -30,6 +30,60 @@ describe('StandingQuestions.keyFor', () => {
         { question: 'Which store?', options: [{ label: 'SQLite' }] },
       ]),
     );
+  });
+});
+
+describe('sameQuestions', () => {
+  const asked = {
+    title: null,
+    questions: [
+      {
+        question: 'May schedules be deleted from a chat?',
+        header: 'Delete',
+        options: [
+          { label: 'Yes', description: 'A card with a red button.' },
+          { label: 'No' },
+        ],
+      },
+    ],
+  };
+  const [question] = asked.questions;
+
+  it('reads a card typed again with an option described in other words as the same question', () => {
+    expect(
+      sameQuestions(asked, {
+        title: null,
+        questions: [
+          {
+            ...question!,
+            options: [
+              { label: 'Yes', description: 'The card has a red button.' },
+              { label: 'No' },
+            ],
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['another title', { ...asked, title: 'Schedules' }],
+    [
+      'another question',
+      { title: null, questions: [{ ...question!, question: 'And paused?' }] },
+    ],
+    [
+      'another option',
+      {
+        title: null,
+        questions: [
+          { ...question!, options: [{ label: 'Yes' }, { label: 'Never' }] },
+        ],
+      },
+    ],
+    ['one question more', { title: null, questions: [question!, question!] }],
+  ])('reads %s as a different one', (_what, other) => {
+    expect(sameQuestions(asked, other)).toBe(false);
   });
 });
 
@@ -243,7 +297,7 @@ describe('StandingQuestions.sweep', () => {
 });
 
 describe('StandingQuestions — handing a card over at the turn end', () => {
-  it('names the newest open card, skipping one already answered', () => {
+  it('names every open card, oldest first, skipping one already answered', () => {
     const cards = new StandingQuestions();
     const older = StandingQuestions.keyFor('Older', QUESTIONS);
     const newer = StandingQuestions.keyFor('Newer', QUESTIONS);
@@ -253,10 +307,10 @@ describe('StandingQuestions — handing a card over at the turn end', () => {
     const done = cards.open(answered, 'req-3', vi.fn());
     cards.deliver(answered, done, { status: 'declined' });
 
-    expect(cards.newestUnanswered()).toEqual({
-      key: newer,
-      requestId: 'req-2',
-    });
+    expect(cards.unanswered()).toEqual([
+      { key: older, requestId: 'req-1' },
+      { key: newer, requestId: 'req-2' },
+    ]);
   });
 
   it('hands back the parked call unanswered, and the sweep no longer closes that card', () => {
@@ -275,6 +329,6 @@ describe('StandingQuestions — handing a card over at the turn end', () => {
     expect(keptCall).not.toHaveBeenCalled();
     expect(otherCall).toHaveBeenCalledWith(SWEPT);
     expect(cards.handOver(kept)).toBeNull();
-    expect(cards.newestUnanswered()).toBeNull();
+    expect(cards.unanswered()).toEqual([]);
   });
 });

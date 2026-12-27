@@ -38,6 +38,7 @@ import {
 } from '../agents/dto/chat.dto';
 import { TURN_INSTRUCTION_SOURCES } from '../agents/utils/agent-instructions';
 import { COMMIT_ADDRESS_MAX_LENGTH } from '../agents/utils/commit-identity';
+import type { AskedQuestions } from '../agents/utils/standing-questions';
 import {
   CommitAttributionModeSchema,
   LessonOverrideSchema,
@@ -2460,6 +2461,16 @@ export interface MemberQuestionCards {
     /** Whether Stop reached the turn asking: read again after every wait. */
     stopped?: () => boolean,
   ): Promise<HostQuestionOutcome>;
+  /**
+   * What asking `asked` again gets when a card of an earlier turn already puts
+   * it: `posted` while it stands, or the user's answer when no turn of the
+   * member has been handed it yet, which this hands over. Null when none does.
+   */
+  standing(
+    runId: string,
+    memberId: string,
+    asked: AskedQuestions,
+  ): Promise<HostQuestionOutcome | null>;
   /** Wake the member with the answer to a card its turn left without an ask to take it. */
   tell(
     runId: string,

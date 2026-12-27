@@ -178,15 +178,11 @@ export class StandingQuestions {
     waiting?.(outcome);
   }
 
-  /** The newest card still waiting on the user, or null when none is. */
-  newestUnanswered(): { key: string; requestId: string } | null {
-    let newest: { key: string; requestId: string } | null = null;
-    for (const [key, card] of this.cards) {
-      if (!card.closed) {
-        newest = { key, requestId: card.requestId };
-      }
-    }
-    return newest;
+  /** Every card still waiting on the user, oldest first. */
+  unanswered(): { key: string; requestId: string }[] {
+    return [...this.cards]
+      .filter(([, card]) => !card.closed)
+      .map(([key, { requestId }]) => ({ key, requestId }));
   }
 
   /**
@@ -215,6 +211,29 @@ export class StandingQuestions {
       this.close(key, outcome);
     }
   }
+}
+
+/** What an ask or a standing card puts to the user. */
+export interface AskedQuestions {
+  title: string | null;
+  questions: HostQuestion[];
+}
+
+/**
+ * Whether two asks of different turns put the same question: the same title,
+ * questions and option labels. An agent asking again retypes the card, and an
+ * option's description comes out in other words.
+ */
+export function sameQuestions(a: AskedQuestions, b: AskedQuestions): boolean {
+  const asked = ({ title, questions }: AskedQuestions): string =>
+    JSON.stringify([
+      title,
+      questions.map(({ question, options }) => [
+        question,
+        options.map(({ label }) => label),
+      ]),
+    ]);
+  return asked(a) === asked(b);
 }
 
 /** What a card's verdict tells the agent that asked. */

@@ -21,7 +21,8 @@ import { readHostResourceCard } from './host-resource-card';
  * registry entry itself carries, since `PendingApproval.input` is what the
  * verdict path and the badge read.
  *
- * One column, five cards, each naming its `kind`.
+ * One column, five cards, each naming its `kind`. It holds several only when a
+ * turn ended with several questions unanswered.
  */
 export interface PendingQuestionSnapshot {
   kind: 'question';
@@ -117,27 +118,50 @@ export function serializePendingQuestion(
   }
 }
 
-/** The card id a stored column points at, read even from a row no reader accepts. */
-export function pendingCardRequestId(value: string | null): string | null {
-  if (value === null || value.length === 0) {
+/** `Run.pendingQuestion` for these cards: one as itself, several as a list, none as null. */
+export function serializePendingCards(
+  cards: readonly PendingCardSnapshot[],
+): string | null {
+  const [first] = cards;
+  if (first === undefined) {
     return null;
+  }
+  return cards.length === 1
+    ? serializePendingQuestion(first)
+    : `[${cards.map(serializePendingQuestion).join(',')}]`;
+}
+
+function storedCards(value: string | null): unknown[] {
+  if (value === null || value.length === 0) {
+    return [];
   }
   try {
     const parsed: unknown = JSON.parse(value);
-    if (parsed === null || typeof parsed !== 'object') {
-      return null;
-    }
-    const { requestId } = parsed as { requestId?: unknown };
-    return typeof requestId === 'string' && requestId.length > 0
-      ? requestId
-      : null;
+    return Array.isArray(parsed) ? parsed : [parsed];
   } catch {
-    return null;
+    return [];
   }
 }
 
+/** Every card id a stored column points at, one of a card no reader accepts included. */
+export function pendingCardRequestIds(value: string | null): string[] {
+  return storedCards(value).flatMap((card) => {
+    const { requestId } = (card ?? {}) as { requestId?: unknown };
+    return typeof requestId === 'string' && requestId.length > 0
+      ? [requestId]
+      : [];
+  });
+}
+
+/** The cards of `Run.pendingQuestion` that still read, oldest first. */
+export function readPendingCards(value: string | null): PendingCardSnapshot[] {
+  return storedCards(value).flatMap(
+    (card) => readPendingQuestion(JSON.stringify(card)) ?? [],
+  );
+}
+
 /**
- * Read `Run.pendingQuestion` back, or null when there is nothing usable there.
+ * Read one card of `Run.pendingQuestion` back, or null when there is nothing usable there.
  *
  * Defensive on every field, because this is a TEXT column that outlives the
  * process that wrote it: a row written by an older build, or one hand-edited in

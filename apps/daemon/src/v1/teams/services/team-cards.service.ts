@@ -73,7 +73,12 @@ import {
 } from '../../agents/utils/pending-question';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
 import { originFields } from '../../agents/utils/row-origin';
-import { StandingQuestions } from '../../agents/utils/standing-questions';
+import {
+  type AskedQuestions,
+  hostQuestionOutcomeOf,
+  sameQuestions,
+  StandingQuestions,
+} from '../../agents/utils/standing-questions';
 import {
   memberQuestionIds,
   type PendingMemberQuestion,
@@ -127,6 +132,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
   private readonly memberQuestionWrites = new Map<string, Promise<void>>();
   /** Member cards whose answer is being carried out — never retired meanwhile. */
   private readonly answering = new Set<string>();
+  /** Answers to standing member cards that no turn has been handed yet, by card id. */
+  private readonly unheard = new Map<string, UnheardAnswer>();
 
   constructor(
     private readonly em: EntityManager,
@@ -185,6 +192,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           origin,
           stopped,
         ),
+      standing: (runId, memberId, asked) =>
+        this.standingOutcome(runId, memberId, asked),
       tell: (runId, memberId, requestId, said, handedOver) => {
         void this.tellMember(
           runId,
@@ -636,12 +645,13 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
 
   /**
    * A member's own question on a CLI that will not hold the call open: put the
-   * card up and answer at once. One standing per member — the same words
-   * adopt it, others are refused — claimed synchronously, so two racing calls
-   * never both draw one. One Stop has reached is waited out: it raises no card.
+   * card up and answer at once. One at a time per member — the same question
+   * adopts the card that stands, another is refused — claimed synchronously, so
+   * two racing calls never both draw one. One Stop has reached is waited out:
+   * it raises no card.
    *
    * `onScreen` is a card a holding CLI's turn ended on, already drawn: it is
-   * kept under its own id, or retired here when it cannot be kept.
+   * kept under its own id beside any other, or retired here when it cannot be.
    */
   askMember(
     runId: string,
@@ -654,7 +664,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     stopped?: () => boolean,
   ): Promise<HostQuestionOutcome> {
     const key = StandingQuestions.keyFor(title, questions);
-    const claim = `${runId}::${memberId}`;
+    const claim = `${runId}::${memberId}::${onScreen ?? ''}`;
     const inFlight = this.asking.get(claim);
     if (inFlight?.stopped?.() === true) {
       return inFlight.outcome
@@ -673,14 +683,16 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         );
     }
     if (inFlight !== undefined) {
-      return inFlight.key === key && onScreen === undefined
+      return inFlight.key === key
         ? inFlight.outcome
-        : this.refuseMemberQuestion(runId, onScreen);
+        : Promise.resolve({
+            status: 'unavailable',
+            reason: QUESTION_ALREADY_STANDING,
+          });
     }
     const outcome = this.raiseMemberQuestion(
       runId,
       memberId,
-      key,
       questions,
       title,
       onScreen,
@@ -699,7 +711,6 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
   private async raiseMemberQuestion(
     runId: string,
     memberId: string,
-    key: string,
     questions: HostQuestion[],
     title: string | null,
     onScreen: string | undefined,
@@ -707,17 +718,21 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     origin: RowOrigin | undefined,
     stopped?: () => boolean,
   ): Promise<HostQuestionOutcome> {
-    const standing = (await this.memberQuestions(runId)).find(
-      (entry) => entry.memberId === memberId,
-    );
-    if (standing !== undefined) {
-      return onScreen === undefined &&
-        StandingQuestions.keyFor(
-          standing.card.title,
-          standing.card.questions,
-        ) === key
-        ? { status: 'posted' }
-        : this.refuseMemberQuestion(runId, onScreen);
+    if (onScreen === undefined) {
+      const same = await this.standingOutcome(runId, memberId, {
+        title,
+        questions,
+      });
+      if (same !== null) {
+        return same;
+      }
+      if (
+        (await this.memberQuestions(runId)).some(
+          (entry) => entry.memberId === memberId,
+        )
+      ) {
+        return { status: 'unavailable', reason: QUESTION_ALREADY_STANDING };
+      }
     }
     const card: PendingQuestionSnapshot = {
       kind: 'question',
@@ -756,7 +771,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       if (stopped?.() !== true) {
         this.trackMemberQuestion(runId, { memberId, card });
         await this.changeMemberQuestions(runId, (entries) => [
-          ...entries.filter((entry) => entry.memberId !== memberId),
+          ...entries,
           { memberId, card },
         ]);
       }
@@ -787,15 +802,27 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     return { status: 'posted' };
   }
 
-  /** Another question stands for this member; a card already drawn for this one is retired. */
-  private async refuseMemberQuestion(
+  /** {@link MemberQuestionCards.standing}. */
+  private async standingOutcome(
     runId: string,
-    onScreen: string | undefined,
-  ): Promise<HostQuestionOutcome> {
-    if (onScreen !== undefined) {
-      await this.retireOwnedCard(runId, onScreen, HOST_QUESTION_TOOL);
+    memberId: string,
+    asked: AskedQuestions,
+  ): Promise<HostQuestionOutcome | null> {
+    const stands = (await this.memberQuestions(runId)).some(
+      (entry) =>
+        entry.memberId === memberId && sameQuestions(entry.card, asked),
+    );
+    const heard = [...this.unheard.values()].find(
+      (answer) =>
+        answer.runId === runId &&
+        answer.memberId === memberId &&
+        sameQuestions(answer.asked, asked),
+    );
+    if (heard !== undefined) {
+      heard.handOver();
+      return heard.outcome;
     }
-    return { status: 'unavailable', reason: QUESTION_ALREADY_STANDING };
+    return stands ? { status: 'posted' } : null;
   }
 
   private trackMemberQuestion(
@@ -814,6 +841,17 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       (allow, answer) =>
         new Promise<void>((handedOver) => {
           this.answering.add(card.requestId);
+          this.unheard.set(card.requestId, {
+            runId,
+            memberId,
+            asked: card,
+            outcome: hostQuestionOutcomeOf(allow, answer),
+            handOver: () => {
+              this.unheard.delete(card.requestId);
+              void this.answerOutbox?.handedOver(runId, [card.requestId]);
+              handedOver();
+            },
+          });
           void this.answerMemberQuestion(
             runId,
             memberId,
@@ -859,7 +897,20 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       allow && answer !== undefined ? { answer } : {},
       memberId,
     );
-    await this.tellMember(runId, memberId, requestId, message, handedOver);
+    if (!this.unheard.has(requestId)) {
+      return;
+    }
+    await this.tellMember(
+      runId,
+      memberId,
+      requestId,
+      message,
+      () => {
+        this.unheard.delete(requestId);
+        handedOver();
+      },
+      () => !this.unheard.has(requestId),
+    );
   }
 
   /** Wake the member with an answer; it leaves the outbox once the wake has started. */
@@ -869,6 +920,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     requestId: string,
     message: string,
     handedOver?: () => void,
+    withdrawn?: () => boolean,
   ): Promise<void> {
     return this.wakeLead(
       runId,
@@ -880,6 +932,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         void this.answerOutbox?.handedOver(runId, [requestId]);
         handedOver?.();
       },
+      withdrawn,
     );
   }
 
@@ -1068,9 +1121,10 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     rowMessage: string,
     asker?: string,
     onStarted?: () => void,
+    withdrawn?: () => boolean,
   ): Promise<void> {
-    const started: [undefined?, (() => void)?] =
-      onStarted === undefined ? [] : [undefined, onStarted];
+    const started: [(() => boolean)?, (() => void)?] =
+      onStarted === undefined ? [] : [withdrawn, onStarted];
     try {
       await this.stageWakes.wakeLead(
         runId,
@@ -1119,6 +1173,16 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       ),
     );
   }
+}
+
+/** The user's answer to a member's standing card, until a turn of the member is handed it. */
+interface UnheardAnswer {
+  runId: string;
+  memberId: string;
+  asked: AskedQuestions;
+  outcome: HostQuestionOutcome;
+  /** An ask took it: nothing wakes the member with it any more. */
+  handOver: () => void;
 }
 
 /** A lead card's body before it has an id. */

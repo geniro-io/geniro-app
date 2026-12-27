@@ -185,6 +185,38 @@ describe('ApprovalCard', () => {
     }
   });
 
+  it('stays answered while the row of an answer the daemon confirmed is late', async () => {
+    vi.useFakeTimers();
+    try {
+      const onRespond = vi.fn(() => Promise.resolve());
+      const el = render(
+        <ApprovalCard
+          toolName="Write"
+          input={{ file_path: 'a.txt' }}
+          verdict={null}
+          onRespond={onRespond}
+        />,
+      );
+      await act(async () => {
+        [...el.querySelectorAll('button')]
+          .find((b) => b.textContent === 'Approve')!
+          .click();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+
+      expect(el.textContent).toContain('Sending…');
+      expect(
+        [...el.querySelectorAll('button')].some(
+          (b) => b.textContent === 'Approve',
+        ),
+      ).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a question card freezes after picking an option — no double-submit window', () => {
     const onRespond = vi.fn();
     const el = render(

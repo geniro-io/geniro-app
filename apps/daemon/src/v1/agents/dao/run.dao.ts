@@ -1711,26 +1711,26 @@ export class RunDao extends BaseDao<Run> {
   }
 
   /**
-   * Forget the deferred card this run is parked on, but only if the column
-   * still holds exactly `expected` — the text the caller just read and
-   * checked. Answers whether it cleared it.
+   * Rewrite the deferred cards this run is parked on, but only if the column
+   * still holds exactly `expected` — the text the caller just read. Answers
+   * whether it did.
    *
-   * A compare-and-swap rather than {@link setPendingQuestion}'s bare write,
-   * because the caller is an answer delivery that awaited a file write first:
-   * in that window the user may have typed on, and a new turn put a DIFFERENT
-   * card in the column. Clearing that one would leave it on screen with
-   * nothing to bring it back after a restart.
+   * A compare-and-swap rather than {@link setPendingQuestion}'s bare write:
+   * another card may be put up or answered between the read and the write, and
+   * losing that change would leave a card on screen with nothing to bring it
+   * back after a restart, or bring an answered one back.
    */
-  async clearPendingQuestionIf(
+  async replacePendingQuestionIf(
     runId: string,
-    expected: string,
+    expected: string | null,
+    value: string | null,
     txEm?: EntityManager,
   ): Promise<boolean> {
-    const cleared = await this.getRepo(txEm).nativeUpdate(
+    const replaced = await this.getRepo(txEm).nativeUpdate(
       { id: runId, pendingQuestion: expected },
-      { pendingQuestion: null },
+      { pendingQuestion: value },
     );
-    return cleared > 0;
+    return replaced > 0;
   }
 
   /**

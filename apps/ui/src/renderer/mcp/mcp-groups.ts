@@ -51,21 +51,45 @@ export interface McpProjectView {
   waiting: number;
 }
 
+/** Whether a project's chats are given a server, its own or a global one. */
+function runsIn(
+  project: McpOverviewProject,
+  servers: readonly McpRegistryServer[],
+): (server: McpRegistryServer) => boolean {
+  const ownNames = new Set(
+    ownServersOf(project.id, servers).map((server) => server.name),
+  );
+  return (server) =>
+    server.scope === 'project' ||
+    (!project.disabled.includes(server.name) && !ownNames.has(server.name));
+}
+
+/** The servers that need the user in a place, by id: every one, or for a project what its chats are given. */
+export function needingYouIn(
+  project: McpOverviewProject | null,
+  servers: readonly McpRegistryServer[],
+): ReadonlyMap<string, boolean> {
+  const runsHere = project === null ? () => true : runsIn(project, servers);
+  return new Map(
+    servers.map((server) => [server.id, needsYou(server) && runsHere(server)]),
+  );
+}
+
 /** What a project's chats are given, as the daemon's gateway puts a turn's servers together. */
 export function projectViewOf(
   project: McpOverviewProject,
   servers: readonly McpRegistryServer[],
+  /** Which stand first in each group; the ones that need the user here by default. */
+  onTop?: (server: McpRegistryServer) => boolean,
 ): McpProjectView {
+  const needing = needingYouIn(project, servers);
+  const leads = onTop ?? ((server) => needing.get(server.id) === true);
   const own = ownServersOf(project.id, servers);
   const ownNames = new Set(own.map((server) => server.name));
-  const runsHere = (server: McpRegistryServer): boolean =>
-    server.scope === 'project' ||
-    (!project.disabled.includes(server.name) && !ownNames.has(server.name));
   const first = (a: McpRegistryServer, b: McpRegistryServer): number =>
-    Number(needsYou(b) && runsHere(b)) - Number(needsYou(a) && runsHere(a)) ||
-    byName(a, b);
+    Number(leads(b)) - Number(leads(a)) || byName(a, b);
   const global = servers.filter((server) => server.scope === 'global');
-  const reaching = global.filter(runsHere);
+  const reaching = global.filter(runsIn(project, servers));
   return {
     own: own.sort(first),
     global: global.sort(first),

@@ -196,7 +196,7 @@ describe('useMemberFixes', () => {
       { agent: 'cursor-agent', configDir: '/p/spare' },
       expect.anything(),
     );
-    expect(document.body.textContent).toContain('MCP servers');
+    expect(document.body.textContent).toContain('Connections');
     expect(openMemberMcp).not.toHaveBeenCalled();
   });
 
@@ -333,7 +333,7 @@ describe('useMemberFixes', () => {
     const geniro = fixOf(
       problem({ kind: 'mcp_geniro_problem', server: 'linear' }),
     )!;
-    expect(geniro.label).toBe('Open MCP servers');
+    expect(geniro.label).toBe('Open Connections');
     act(() => geniro.run());
     expect(openMcpServers).toHaveBeenCalledTimes(1);
   });

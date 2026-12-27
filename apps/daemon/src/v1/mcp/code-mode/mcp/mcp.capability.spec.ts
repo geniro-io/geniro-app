@@ -96,6 +96,7 @@ describe('mcp.call', () => {
       revision: 'rev-1',
       definition: 'file-1',
       key: 'rev-1',
+      secrets: [],
       remote: { url: server.url, transport: 'streamable-http', headers: {} },
     };
     const view = new McpCapability({
@@ -157,6 +158,7 @@ describe('mcp.describe', () => {
             revision: 'rev-1',
             definition: 'file-1',
             key: 'rev-1',
+            secrets: [],
             remote: {
               url: server.url,
               transport: 'streamable-http',

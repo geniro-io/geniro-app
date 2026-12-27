@@ -38,7 +38,6 @@ import {
   type McpRegistryRowProps,
 } from '../settings/mcp-registry-row';
 import type { McpAddInitial } from '../settings/mcp-server-draft';
-import { needsYou } from '../settings/mcp-server-needs';
 import {
   type McpPlaceProjects,
   type McpPlaceToolsClient,
@@ -52,12 +51,14 @@ import { useProjectMcpSwitches } from '../settings/use-project-mcp-switches';
 import { ProjectDot } from '../teams/project-mark';
 import {
   groupsOf,
+  needingYouIn,
   offInOf,
   ownServersOf,
   projectGetsWords,
   projectViewOf,
 } from './mcp-groups';
 import { ConnectionsHeaderActions } from './mcp-header';
+import { useHeldPlaces } from './use-held-places';
 import type { McpOverviewProject, McpOverviewStore } from './use-mcp-overview';
 import { WorksIn } from './works-in';
 
@@ -189,9 +190,13 @@ export function Mcp({
     server.name.toLowerCase().includes(needle) ||
     addressOf(server.target).toLowerCase().includes(needle);
 
-  const held = useHeldNeeds(all);
-  const groups = groupsOf(all.filter(matches), projects, held.onTop);
-  const view = current === null ? null : projectViewOf(current, all);
+  const held = useHeldPlaces(
+    needingYouIn(current, all),
+    `${place ?? ''}\n${needle}`,
+  );
+  const onTop = (server: McpRegistryServer): boolean => held.onTop(server.id);
+  const groups = groupsOf(all.filter(matches), projects, onTop);
+  const view = current === null ? null : projectViewOf(current, all, onTop);
   const own = view?.own.filter(matches) ?? [];
   const shared = view?.global.filter(matches) ?? [];
   const onScreen =
@@ -612,30 +617,6 @@ export function Mcp({
       )}
     </div>
   );
-}
-
-/**
- * While a mouse is over the list, a server keeps the group it had when the
- * pointer came: a fix that lands then moves no row from under it.
- */
-function useHeldNeeds(servers: readonly McpRegistryServer[]): {
-  onTop: (server: McpRegistryServer) => boolean;
-  list: Pick<React.ComponentProps<'div'>, 'onPointerEnter' | 'onPointerLeave'>;
-} {
-  const [held, setHeld] = useState<ReadonlyMap<string, boolean> | null>(null);
-  return {
-    onTop: (server) => held?.get(server.id) ?? needsYou(server),
-    list: {
-      onPointerEnter: (event) => {
-        if (event.pointerType === 'mouse') {
-          setHeld(
-            new Map(servers.map((server) => [server.id, needsYou(server)])),
-          );
-        }
-      },
-      onPointerLeave: () => setHeld(null),
-    },
-  };
 }
 
 /**

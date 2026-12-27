@@ -428,6 +428,11 @@ describe('Knowledge — the list', () => {
 
     expect(empty.textContent).toContain('No documents yet');
     expect(empty.querySelectorAll('button')).toHaveLength(1);
+    expect(
+      [...el.querySelectorAll('header button')].filter((item) =>
+        item.textContent?.includes('New document'),
+      ),
+    ).toEqual([]);
     expect(el.querySelector('[data-slot="knowledge-list"]')).toBeNull();
     await press(empty, 'New document');
     expect(formBody(el)).not.toBeNull();
@@ -599,21 +604,28 @@ describe('Knowledge — the list', () => {
     expect(narrowed(el)).toBe('To review');
   });
 
-  it('offers the documents agents read last while none is open', async () => {
-    listHolds(
-      page([
-        aKnowledgeHead({ id: 'a', title: 'Never' }),
-        aKnowledgeHead({
-          id: 'b',
-          title: 'Earlier',
-          lastReadAt: '2026-11-01T10:00:00.000Z',
-        }),
-        aKnowledgeHead({
-          id: 'c',
-          title: 'Later',
-          lastReadAt: '2026-11-02T10:00:00.000Z',
-        }),
-      ]),
+  it('offers the documents agents read last while none is open, ones the list has not loaded too', async () => {
+    knowledgeApi.listKnowledge.mockImplementation(
+      async ({ status, sort }: { status?: string; sort?: string }) =>
+        sort === 'read'
+          ? page([
+              aKnowledgeHead({
+                id: 'c',
+                title: 'Later',
+                lastReadAt: '2026-11-02T10:00:00.000Z',
+              }),
+              aKnowledgeHead({
+                id: 'b',
+                title: 'Earlier',
+                lastReadAt: '2026-11-01T10:00:00.000Z',
+              }),
+            ])
+          : page(
+              status === 'waiting'
+                ? []
+                : [aKnowledgeHead({ id: 'a', title: 'Never' })],
+              'more',
+            ),
     );
     const el = await mount();
     const read = [...pane(el).querySelectorAll<HTMLButtonElement>('li button')];
@@ -3204,6 +3216,29 @@ describe('Knowledge — narrower windows', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     expect(el.querySelector('[data-slot="knowledge-list"]')).not.toBeNull();
+  });
+
+  it('says a title too long for a phone’s head once, whole over the text', async () => {
+    stubWidth('phone');
+    const title = 'How the delivery team rolls a release back when it fails';
+    const long = `${title} at night`;
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ title: long }),
+    );
+    const el = await mount({ request: { documentId: 'd1' } });
+
+    expect(pane(el).textContent?.split(title)).toHaveLength(2);
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-doc-head"]')?.textContent,
+    ).toContain('Document');
+  });
+
+  it('offers the text of an ordinary proposal to copy on a phone', async () => {
+    stubWidth('phone');
+    proposeChange();
+    const el = await mount({ request: { documentId: 'd1' } });
+
+    expect(button(pane(el), 'Copy proposed text')).toBeDefined();
   });
 
   it('docks Reject and Approve at the bottom on a phone', async () => {

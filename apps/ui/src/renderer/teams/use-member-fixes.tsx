@@ -78,7 +78,7 @@ function McpFixDialog({
     <McpDialogButton
       variant="chip"
       className="hidden"
-      title="MCP servers"
+      title="Connections"
       open
       onOpenChange={(open) => {
         if (!open) {
@@ -262,7 +262,7 @@ export function useMemberFixes({
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_geniro_problem':
-        return { label: 'Open MCP servers', run: openMcpServers };
+        return { label: 'Open Connections', run: openMcpServers };
       case 'signed_out':
       case 'sign_in_unknown':
         if (problem.loginUnreadable === true) {

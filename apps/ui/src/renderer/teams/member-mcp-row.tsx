@@ -65,7 +65,7 @@ export function MemberMcpRow({
     <>
       {mcp.invalidConfigDir === null ? (
         <ValueRows>
-          <ValueRowControl label="MCP servers">
+          <ValueRowControl label="Connections">
             <McpDialogButton
               variant="chip"
               chipNamesItself={false}

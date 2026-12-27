@@ -11,4 +11,4 @@
 
 ### Fixed
 
-- A key that a server repeats in its error message is hidden before Geniro shows or copies that message
+- A key that a server repeats in its error message is hidden before Geniro logs, stores, shows or copies that message

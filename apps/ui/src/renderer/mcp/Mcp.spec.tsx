@@ -1651,6 +1651,22 @@ describe('Every place on one page', () => {
     expect(namesIn('Every project')).toEqual(['linear', 'stripe']);
   });
 
+  it('leaves a fixed server where it was pressed, for one project too, until another list is asked for', async () => {
+    const fixed = { ...STRIPE, status: 'ready' as const, secretsMissing: [] };
+    show([LINEAR, STRIPE]);
+    await renderPage({ place: 'p-web' });
+    expect(namesIn('Every project')).toEqual(['stripe', 'linear']);
+    await press(buttonIn(cardOf('stripe'), 'Copy key'));
+    show([LINEAR, fixed]);
+    await emit({ scope: 'global', reason: 'changed' });
+
+    expect(tileOf('stripe').textContent).toContain('Ready');
+    expect(namesIn('Every project')).toEqual(['stripe', 'linear']);
+    await press(buttonIn(document.body, 'Show all'));
+    expect(groupOf('Needs you')).toBeNull();
+    expect(namesIn('Every project')).toEqual(['linear', 'stripe']);
+  });
+
   it('keeps the keyboard on a server whose row moves to another group', async () => {
     show([LINEAR, STRIPE]);
     await renderPage();

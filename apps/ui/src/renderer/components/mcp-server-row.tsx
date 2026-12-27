@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { McpServerIcon } from './mcp-server-icon';
 import type { McpTone } from './mcp-server-labels';
 import { McpStatusWord } from './mcp-status-word';
@@ -59,6 +61,8 @@ export function McpServerRow({
   data,
   children,
 }: McpServerRowProps): React.JSX.Element {
+  // Once pressed a row never gets shorter, so a fix whose button goes moves nothing under it.
+  const [heldHeight, setHeldHeight] = useState(0);
   const lead = (
     <>
       <McpServerIcon name={name} size={28} />
@@ -94,6 +98,11 @@ export function McpServerRow({
       {...data}
       className="flex min-w-0 flex-col">
       <div
+        data-slot="mcp-row-line"
+        style={heldHeight === 0 ? undefined : { minHeight: heldHeight }}
+        onClickCapture={(event) =>
+          setHeldHeight(event.currentTarget.offsetHeight)
+        }
         className={cn(
           'flex min-h-[54px] min-w-0 items-center gap-[12px] px-[14px] py-[8px] max-sm:min-h-[60px]',
           wideFix && 'max-sm:flex-wrap',

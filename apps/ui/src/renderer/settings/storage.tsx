@@ -102,9 +102,9 @@ const GROUP_TEXT: Record<
       'Managed in Settings → Plugins. Your plugins, the copies you approved and backups of earlier versions.',
   },
   [StorageGroupIdEnum.McpServers]: {
-    title: 'MCP servers',
+    title: 'Connections',
     about:
-      'Your MCP server list, the copies you approved and backups of earlier versions.',
+      'Your list of connections, the copies you approved and backups of earlier versions.',
   },
   [StorageGroupIdEnum.Logs]: {
     title: 'Logs',

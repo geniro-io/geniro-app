@@ -816,6 +816,7 @@ describe('execute — a server answering 429', () => {
       revision: 'rev-1',
       definition: 'file-1',
       key: 'rev-1',
+      secrets: [],
       remote: { url: server.url, transport: 'streamable-http', headers: {} },
     };
     const built = build({

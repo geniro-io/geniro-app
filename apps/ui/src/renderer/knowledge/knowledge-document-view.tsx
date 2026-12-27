@@ -15,6 +15,7 @@ import { Switch } from '../components/ui/switch';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
+import { PHONE_HEAD_TITLE_CHARS } from './knowledge-doc-head';
 import { KnowledgeFact, KnowledgeFactList } from './knowledge-facts';
 import { hidesSource } from './knowledge-hidden';
 import { KnowledgeHistory } from './knowledge-history';
@@ -25,9 +26,6 @@ import { readersOf, withoutTitle } from './knowledge-text';
 
 /** What the pane shows of the open document: it (or what waits on it), or its versions. */
 export type DocumentPart = 'document' | 'versions';
-
-/** On a phone the head cuts a title past two lines, so a longer one stands whole over the text. */
-const PHONE_HEAD_TITLE_CHARS = 56;
 
 /**
  * A document's rendered text, sized as the design draws it: the first heading
@@ -61,7 +59,7 @@ function ListingFact({
             className="cursor-pointer text-[13px]/[20px] whitespace-nowrap max-sm:text-[15px]/[22px]">
             In every new chat
           </label>
-          <HelpHint subject="In every new chat">
+          <HelpHint subject="In every new chat" reach="past">
             <p>
               New chats start with its title, and agents follow it as your own
               instructions. Off, agents find it only by searching.

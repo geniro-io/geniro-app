@@ -1338,7 +1338,9 @@ export function Knowledge({
         )}
         {holdsNothing ? null : (
           <KnowledgeLastRead
-            documents={list.stale ? null : list.documents}
+            apis={apis}
+            client={client}
+            place={place}
             onOpen={openRow}
           />
         )}
@@ -1378,7 +1380,7 @@ export function Knowledge({
                   {filter}
                 </div>
               )
-            ) : (
+            ) : holdsNothing ? null : (
               <Button type="button" disabled={apis === null} onClick={startNew}>
                 <Plus aria-hidden="true" /> New document
               </Button>

@@ -85,7 +85,7 @@ export function KnowledgeReview({
       <Button
         type="button"
         variant="ghost"
-        className="text-muted-foreground max-sm:-ml-[8px] max-sm:h-touch max-sm:self-start max-sm:text-[15px]"
+        className="text-muted-foreground max-sm:-ml-[8px] max-sm:h-touch max-sm:text-[15px]"
         onClick={() => setPicked('new')}>
         Read the whole text
       </Button>
@@ -206,7 +206,17 @@ export function KnowledgeReview({
         </>
       )}
       {docked ? (
-        readWhole
+        <div className="flex min-w-0 flex-wrap items-center gap-x-[8px]">
+          {readWhole}
+          {revision.stale || isNew ? null : (
+            <CopyButton
+              text={revision.body}
+              label="Copy proposed text"
+              showLabel
+              className="h-touch text-[15px]"
+            />
+          )}
+        </div>
       ) : (
         <div
           data-slot="knowledge-review-actions"

@@ -36,6 +36,9 @@ import { readersOf, timeAgo, whoOf } from './knowledge-text';
 
 const PHONE_ICON = cn('rounded-full text-foreground', PHONE_TOUCH_TILE_CLASS);
 
+/** A phone's head holds two lines: a title past them stands whole over the text instead, and the head names the page. */
+export const PHONE_HEAD_TITLE_CHARS = 56;
+
 /** A narrow window's way to bring the list back beside the open document. */
 export interface ListToggle {
   shown: boolean;
@@ -365,7 +368,11 @@ export function KnowledgeDocHead({
         </Button>
         <div className="min-w-0 flex-1">
           <p className="m-0 line-clamp-2 text-[15px] leading-[1.3] font-semibold wrap-anywhere text-foreground">
-            {inVersions ? 'Versions' : document.title}
+            {inVersions
+              ? 'Versions'
+              : document.title.length > PHONE_HEAD_TITLE_CHARS
+                ? 'Document'
+                : document.title}
           </p>
           <p
             data-slot="knowledge-doc-sub"

@@ -440,11 +440,11 @@ function BackupTools({
       data-slot="backup-tools"
       className="@container flex flex-col divide-y divide-border rounded-card bg-card shadow-panel-sm">
       {mcp.invalidConfigDir === null ? (
-        <ValueRowControl label="MCP servers">
+        <ValueRowControl label="Connections">
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
-            title={`MCP servers — backup ${number}`}
+            title={`Connections — backup ${number}`}
             open={mcpOpen}
             onOpenChange={setMcpOpen}
             listing={withNodeSwitches(

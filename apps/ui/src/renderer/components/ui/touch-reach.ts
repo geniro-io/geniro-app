@@ -22,9 +22,9 @@ export const TOUCH_REACH_OVER_WORDS_CLASS =
 export const TOUCH_REACH_PAST_CLASS =
   'relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-[-6px] pointer-coarse:after:size-touch pointer-coarse:after:-translate-y-1/2';
 
-/** On a touch screen one option of a segmented control is at least 44px wide and reaches 9px above and below itself, into the padding its scrolling row carries for it. */
+/** On a touch screen one option of a segmented control is at least 44px wide and reaches 10px above and below itself, into the padding its scrolling row carries for it. */
 export const TOUCH_REACH_SEGMENT_CLASS =
-  'relative pointer-coarse:min-w-touch pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[9px]';
+  'relative pointer-coarse:min-w-touch pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[10px]';
 
 /** The same box as wide as the control and no wider: for a control with another press target standing 4px or less off, where the first box's 44px width would take that neighbour's edge. */
 export const PHONE_TOUCH_REACH_TALL_CLASS =

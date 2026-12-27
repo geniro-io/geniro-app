@@ -685,8 +685,9 @@ describe('0009-saved-agents-and-based-on-teams', () => {
         appVersion: '9.9.9',
         writeLine: () => undefined,
       });
-    const before = MIGRATIONS.slice(0, -1);
-    expect(MIGRATIONS.at(-1)!.id).toBe(savedAgentsAndBasedOnTeams.id);
+    const at = MIGRATIONS.indexOf(savedAgentsAndBasedOnTeams);
+    const before = MIGRATIONS.slice(0, at);
+    const through = MIGRATIONS.slice(0, at + 1);
     await profile();
     put('plugins/ci.plugin.yaml', 'name: CI\n');
 
@@ -694,8 +695,8 @@ describe('0009-saved-agents-and-based-on-teams', () => {
       '0008-plugin-folders',
     );
     expect((await all(before).runLibrary()).applied).toEqual([]);
-    expect((await all(MIGRATIONS).run()).applied).toEqual([]);
-    expect((await all(MIGRATIONS).runLibrary()).applied).toEqual([
+    expect((await all(through).run()).applied).toEqual([]);
+    expect((await all(through).runLibrary()).applied).toEqual([
       savedAgentsAndBasedOnTeams.id,
     ]);
 

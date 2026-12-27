@@ -61,7 +61,7 @@ function labelsIn(raw: string | null): string[] {
  * in `task_labels_before`.
  */
 export const taskTypes: DatabaseMigration = {
-  id: '0009-task-types',
+  id: '0010-task-types',
   kind: 'database',
   async up({ db }) {
     const columns = await columnsByTable(db);

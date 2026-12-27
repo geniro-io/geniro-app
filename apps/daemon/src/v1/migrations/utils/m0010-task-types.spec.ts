@@ -17,7 +17,7 @@ import { LabelInstruction } from '../../tasks/entity/label-instruction.entity';
 import { Task } from '../../tasks/entity/task.entity';
 import { MigrationRunnerService } from '../services/migration-runner.service';
 import { appMigrationsJournal } from './m0001-app-migrations-journal';
-import { taskTypes } from './m0009-task-types';
+import { taskTypes } from './m0010-task-types';
 
 type Row = Record<string, string | number | null>;
 
@@ -48,7 +48,7 @@ const CARDS: readonly [
   ['none', [], 'task', []],
 ];
 
-describe('0009-task-types', () => {
+describe('0010-task-types', () => {
   let orm: MikroORM;
   let em: EntityManager;
   let userDataDir: string;
@@ -64,7 +64,7 @@ describe('0009-task-types', () => {
       }),
     );
     em = orm.em;
-    userDataDir = mkdtempSync(join(tmpdir(), 'geniro-m0009-'));
+    userDataDir = mkdtempSync(join(tmpdir(), 'geniro-m0010-'));
   });
 
   afterEach(async () => {
@@ -174,7 +174,7 @@ describe('0009-task-types', () => {
 
   it('does nothing on a new profile, before any table exists', async () => {
     await expect(runner().run()).resolves.toEqual({
-      applied: ['0001-app-migrations-journal', '0009-task-types'],
+      applied: ['0001-app-migrations-journal', '0010-task-types'],
     });
     const tables = await db().introspection.getTables();
     expect(tables.map((table) => table.name)).toEqual(['app_migrations']);

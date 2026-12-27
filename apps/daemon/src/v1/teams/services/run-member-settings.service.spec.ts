@@ -427,7 +427,7 @@ describe('RunMemberSettingsService auto-compact', () => {
 
     it('refuses a saved team and any agent but the lead', async () => {
       await expect(
-        build({ teamOrigin: 'library' as never }, chat).service.changeApproval(
+        build({ teamOrigin: null }, chat).service.changeApproval(
           'run-1',
           'lead',
           { approval: 'ask' },

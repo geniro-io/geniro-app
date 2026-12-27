@@ -342,38 +342,40 @@ export function ReviewFileCard({
         data-slot="review-file-heading"
         onClick={foldOnPress(() => onToggleOpen(!open))}
         className={cn(
-          'relative z-10 flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
+          'relative z-10 flex cursor-pointer items-start gap-2 rounded-lg bg-card px-3 py-2',
           open && 'rounded-b-none border-b border-border',
         )}>
         <button
           type="button"
           aria-expanded={open}
           aria-label={open ? `Fold ${change.path}` : `Unfold ${change.path}`}
-          className="cursor-pointer text-muted-foreground"
+          className="flex h-7 shrink-0 cursor-pointer items-center text-muted-foreground"
           onClick={() => onToggleOpen(!open)}>
           <FoldChevron open={open} className="size-4" />
         </button>
-        <span className="min-w-0 font-mono text-xs break-all text-foreground">
-          {place === null ? null : (
-            <span className="text-muted-foreground" title={folder}>
-              {place}:{' '}
-            </span>
-          )}
-          {change.oldPath === null ? null : (
-            <span className="text-muted-foreground">{change.oldPath} → </span>
-          )}
-          {change.path}
-        </span>
-        <CopyButton text={change.path} label="Copy path" />
-        <span className={cn('text-xs', meta.className)}>{meta.label}</span>
-        <DiffFigures added={change.added} removed={change.removed} />
-        <ReviewCommentsMark counts={countComments(comments)} size="header" />
-        {changedSinceViewed ? (
-          <span className="text-xs text-warning">
-            Changed since you viewed it
+        <span className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 font-mono text-xs break-all text-foreground">
+            {place === null ? null : (
+              <span className="text-muted-foreground" title={folder}>
+                {place}:{' '}
+              </span>
+            )}
+            {change.oldPath === null ? null : (
+              <span className="text-muted-foreground">{change.oldPath} → </span>
+            )}
+            {change.path}
           </span>
-        ) : null}
-        <span className="ml-auto flex items-center gap-2">
+          <CopyButton text={change.path} label="Copy path" />
+          <span className={cn('text-xs', meta.className)}>{meta.label}</span>
+          <DiffFigures added={change.added} removed={change.removed} />
+          <ReviewCommentsMark counts={countComments(comments)} size="header" />
+          {changedSinceViewed ? (
+            <span className="text-xs text-warning">
+              Changed since you viewed it
+            </span>
+          ) : null}
+        </span>
+        <span className="flex h-7 shrink-0 items-center gap-2">
           {commentable ? (
             <Button
               type="button"

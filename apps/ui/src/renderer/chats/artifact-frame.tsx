@@ -330,6 +330,7 @@ export function ArtifactFrame({
             <ErrorBanner
               key={notice.id}
               size="sm"
+              fullDismissReach
               message={notice.text ?? ''}
               onDismiss={notice.clear}
             />

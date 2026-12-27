@@ -548,10 +548,13 @@ export const GroupHeader = memo(function GroupHeader({
             className="size-[6px] shrink-0 rounded-full bg-attention"
           />
         ) : null}
-        <span className="relative flex h-full shrink-0 items-center">
+        <span className="group/fold relative flex h-full shrink-0 items-center">
           <FoldChevron
             open={!group.collapsed}
-            className="mr-[4px] size-[14px] text-hint sm:pointer-fine:group-hover/header:opacity-0 sm:pointer-fine:group-has-[[data-slot=group-more]:focus-visible]/header:opacity-0 sm:pointer-fine:group-has-[[data-slot=group-more][aria-expanded=true]]/header:opacity-0"
+            className={cn(
+              'mr-[4px] size-[14px] text-hint sm:pointer-fine:group-focus-within/fold:opacity-0 sm:pointer-fine:group-hover/header:opacity-0',
+              menuOpen && 'sm:pointer-fine:opacity-0',
+            )}
           />
           <span
             className="relative inline-flex shrink-0 sm:pointer-fine:absolute sm:pointer-fine:right-0"
@@ -564,7 +567,7 @@ export const GroupHeader = memo(function GroupHeader({
               data-slot="group-more"
               aria-haspopup="dialog"
               aria-expanded={menuOpen}
-              className="size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:-mx-[6px] max-sm:h-touch max-sm:w-touch max-sm:opacity-100 pointer-coarse:opacity-100"
+              className="size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus:opacity-100 aria-expanded:opacity-100 max-sm:-mx-[6px] max-sm:h-touch max-sm:w-touch max-sm:opacity-100 pointer-coarse:opacity-100"
               aria-label={`Group options for ${group.name}`}
               title="Group options"
               onClick={() => setMenuOpen((open) => !open)}>

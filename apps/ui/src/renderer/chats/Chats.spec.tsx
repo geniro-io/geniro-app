@@ -16082,6 +16082,7 @@ describe('Chats — where a new chat starts, and with what', () => {
     const row = panelRowLabelled(container, 'Branch') as HTMLButtonElement;
     expect(row.disabled).toBe(true);
     expect(row.textContent).toContain('On your Mac');
+    expect(row.textContent).toContain('main');
     await clickEl(wherePill(container));
 
     await applySetup(container, 'Setup A');

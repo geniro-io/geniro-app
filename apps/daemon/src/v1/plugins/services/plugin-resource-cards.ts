@@ -11,8 +11,12 @@ import {
   ResourceCardService,
 } from '../../agents/services/resource-card.service';
 import { notSavedOf } from '../../agents/utils/resource-card-values';
+import { PluginInstallsService } from './plugin-installs.service';
 import { PluginStoreService } from './plugin-store.service';
 import { PluginsService } from './plugins.service';
+
+/** What a ticked press of the card answers. */
+const WITH_DATA = 'with-data';
 
 export interface DeletePluginArgs {
   slug: string;
@@ -29,6 +33,7 @@ export class DeletePluginCard
     private readonly store: PluginStoreService,
     private readonly plugins: PluginsService,
     private readonly resources: ResourceCardService,
+    private readonly installs: PluginInstallsService,
   ) {}
 
   onModuleInit(): void {
@@ -45,6 +50,9 @@ export class DeletePluginCard
       };
     }
     const name = stored.plugin?.name ?? args.slug;
+    const id = await this.installs.standingId(args.slug);
+    const records =
+      (await this.installs.kept()).find((kept) => kept.id === id)?.records ?? 0;
     return {
       ok: true,
       card: {
@@ -61,8 +69,23 @@ export class DeletePluginCard
               kind: 'deleted',
               label: 'The plugin folder and its approved copy',
             },
-            { kind: 'kept', label: 'Its backups' },
+            {
+              kind: 'kept',
+              label:
+                records === 0
+                  ? 'Its backups'
+                  : 'Its backups, and its saved data unless you tick it below',
+            },
           ],
+          ...(records === 0
+            ? {}
+            : {
+                option: {
+                  answer: WITH_DATA,
+                  label: 'Also delete its saved data',
+                  detail: `${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'}`,
+                },
+              }),
         },
       },
     };
@@ -70,7 +93,7 @@ export class DeletePluginCard
 
   async write(
     plan: Record<string, unknown>,
-    _press: ResourceCardPress,
+    press: ResourceCardPress,
   ): Promise<HostResourceOutcome> {
     const { slug, hash } = plan as { slug: string; hash: string };
     try {
@@ -84,7 +107,7 @@ export class DeletePluginCard
           reason: 'the plugin changed since the card was shown',
         };
       }
-      await this.plugins.delete(slug);
+      await this.plugins.delete(slug, press.answer === WITH_DATA);
       return { status: 'saved', id: slug };
     } catch (error) {
       return notSavedOf(error);

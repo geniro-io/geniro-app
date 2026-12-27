@@ -14,6 +14,7 @@ export function savePluginInstructions(answersAtOnce: boolean): string {
     'A command runs its own files as "$GENIRO_PLUGIN_DIR/collect.mjs"; that folder is read-only, so caches go to $TMPDIR. ' +
     'When one figure says how things stand, give a `summary` {value, label, state, bars, text} of pointers into the command’s output: Geniro draws it in a line above the message box and, for a project in its folders, in the manager’s chat; the command then also runs there with the panel closed, so pick `refresh_minutes` by what it costs; `places: []` leaves it out of both. ' +
     '`folders` left out is this chat’s folder (the repository when it is a worktree), [] every folder. ' +
+    'A plugin can also run by itself at set times, have a small model read MCP servers for it, keep data between runs and write items into the manager’s chat ("every weekday at 8:30 read Slack and tell me what to do today"): `dir` says how. ' +
     'To change a plugin, call read_plugin, edit the copy it gives, and pass that folder as `dir` with its `slug` and `base`. ' +
     (answersAtOnce
       ? 'What passes is put on a card, and this call returns at once: END YOUR TURN, and the user’s Approve or Reject arrives as your next message. '

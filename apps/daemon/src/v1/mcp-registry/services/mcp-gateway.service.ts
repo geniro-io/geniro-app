@@ -13,7 +13,7 @@ import {
   type McpGatewayTurnQuery,
   type McpGatewayTurnServers,
 } from '../../agents/services/mcp-gateway-directory';
-import { noteReason } from '../../agents/utils/mcp-gateway';
+import { MCP_STEP_MEMBER, noteReason } from '../../agents/utils/mcp-gateway';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
   McpMovedFrom,
@@ -57,6 +57,12 @@ export class McpServerUnreachableError extends Error {
     super(reason, options);
     this.name = 'McpServerUnreachableError';
   }
+}
+
+/** How a registry server a step names stands. */
+export interface McpStepServerState {
+  status: McpServerStatus | 'absent';
+  detail: string | null;
 }
 
 /** What one member of one run was offered, by registry name. */
@@ -110,6 +116,11 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     Map<string, ReadonlySet<string>>
   >();
   private readonly firstWaits = new Map<string, number>();
+  /** Each running step's tools by server; null for a step that only lists. */
+  private readonly steps = new Map<
+    string,
+    ReadonlyMap<string, ReadonlySet<string> | null>
+  >();
   firstListWaitMs = MCP_FIRST_LIST_WAIT_MS;
   cliOffWaitMs = MCP_CLI_OFF_WAIT_MS;
   firstContactWaitMs = MCP_FIRST_CONTACT_WAIT_MS;
@@ -170,6 +181,67 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     members.set(memberId, mine);
     rememberBounded(this.problems, runId, members);
     return [...mine].some((key) => !known.has(key)) ? notes : [];
+  }
+
+  /**
+   * Offer a plugin's step exactly these registry servers, a project's own before
+   * a global one of its name, and of each only the tools named; null lists the
+   * tools and calls none. Answers how each server stands; one that cannot be
+   * offered is not. {@link endStep} takes the offer back.
+   */
+  async offerStep(
+    stepRunId: string,
+    place: { cwd: string; projectId: string | null },
+    tools: ReadonlyMap<string, ReadonlySet<string> | null>,
+  ): Promise<Map<string, McpStepServerState>> {
+    const own =
+      place.projectId === null
+        ? []
+        : await this.store.files(place.projectId).list();
+    const everywhere = await this.store.files(null).list();
+    const off = new Set(
+      place.projectId === null
+        ? []
+        : await this.projects.mcpRegistryDisabled(place.projectId),
+    );
+    const servers = new Map<string, string | null>();
+    const states = new Map<string, McpStepServerState>();
+    for (const name of tools.keys()) {
+      const ofProject = own.find((stored) => stored.key === name);
+      const stored = ofProject ?? everywhere.find(({ key }) => key === name);
+      const projectId = ofProject === undefined ? null : place.projectId;
+      if (stored === undefined) {
+        states.set(name, { status: 'absent', detail: null });
+        continue;
+      }
+      const state = await this.runtime.stateOf(projectId, stored);
+      const status =
+        projectId === null && off.has(name) ? 'disabled' : state.status;
+      states.set(name, { status, detail: state.detail });
+      if (isOfferedStatus(status)) {
+        servers.set(name, projectId);
+      }
+    }
+    this.steps.set(stepRunId, tools);
+    this.remember(stepRunId, MCP_STEP_MEMBER, {
+      cwd: place.cwd,
+      servers,
+      copiesOff: new Map(),
+    });
+    return states;
+  }
+
+  /** The tools a running step may call on a server: null lists only, undefined is not a step's. */
+  stepTools(
+    stepRunId: string,
+    name: string,
+  ): ReadonlySet<string> | null | undefined {
+    return this.steps.get(stepRunId)?.get(name);
+  }
+
+  endStep(stepRunId: string): void {
+    this.steps.delete(stepRunId);
+    this.offered.delete(keyOf(stepRunId, MCP_STEP_MEMBER));
   }
 
   async forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers> {

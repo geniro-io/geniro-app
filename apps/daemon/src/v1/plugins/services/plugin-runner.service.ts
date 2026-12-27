@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { basename } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -16,16 +17,19 @@ import {
   type ManagedCommandResult,
   runManagedCommand,
 } from '../../agents/utils/managed-command';
-import { maskedTail, SECRET_MARGIN } from '../../agents/utils/masked-tail';
 import { isWithinDirectory } from '../../agents/utils/path-within';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
 import { redactSecrets } from '../../diagnostics/utils/redact';
+import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
+import { nearestProjectOf } from '../../projects/utils/nearest-project';
+import { PluginPlaceDao } from '../dao/plugin-place.dao';
+import { PluginRecordDao } from '../dao/plugin-record.dao';
+import type { PluginPlaceState } from '../entity/plugin-place.entity';
 import {
   type ApprovedPlugin,
   type Plugin,
-  PLUGIN_BUTTON_OUTPUT_TAIL_MAX,
   PLUGIN_ENV_VALUE_MAX,
   PLUGIN_ERROR_TEXT_MAX,
   PLUGIN_INPUT_PREFIX,
@@ -35,21 +39,28 @@ import {
   PLUGIN_REFRESH_SLACK_MS,
   type PluginBlock,
   type PluginButtonFile,
+  type PluginLastRun,
   type PluginPlace,
   type PluginPlaceRequest,
   type PluginPress,
   type PluginProjectBlocks,
   type PluginRunResult,
+  type PluginScheduleStanding,
   type PluginSummaryReading,
   type StoredPlugin,
 } from '../plugins.types';
 import {
   pluginButtonWire,
+  pluginCheckButton,
   pluginPlaces,
   pluginRowButtons,
 } from '../utils/plugin-file';
+import { plannedRun } from '../utils/plugin-next-run';
+import { withPluginRunFiles } from '../utils/plugin-run-files';
 import { readPluginSummary } from '../utils/plugin-summary';
+import { PluginButtonRunService } from './plugin-button-run.service';
 import { PluginEventBus } from './plugin-events.bus';
+import { PluginInstallsService } from './plugin-installs.service';
 import { PluginPagesService } from './plugin-pages.service';
 import { PluginStoreService } from './plugin-store.service';
 
@@ -69,6 +80,8 @@ interface RunPlace {
   candidates: string[];
   /** A project's own folder, with no thread. */
   isProject: boolean;
+  /** The project whose place this is, or null outside every one. */
+  projectId: string | null;
 }
 
 /** An approved plugin whose command may run now. */
@@ -111,8 +124,6 @@ function keptData(
       }
     : result;
 }
-
-type PressOutcome = Pick<PluginPress, 'exitCode' | 'outputTail' | 'error'>;
 
 function keyOf(...parts: string[]): string {
   return parts.join('\u0000');
@@ -222,6 +233,8 @@ export class PluginRunnerService {
   private readonly inFlight = new Map<string, Promise<PluginRunResult>>();
   private readonly outdated = new WeakSet<Promise<PluginRunResult>>();
   private readonly presses = new Map<string, PluginPress>();
+  /** The button runs under way, by the key of their press. */
+  private readonly pressing = new Map<string, Promise<PluginPress>>();
   private runCommand: PluginCommandRunner = runManagedCommand;
 
   constructor(
@@ -232,6 +245,10 @@ export class PluginRunnerService {
     private readonly events: PluginEventBus,
     private readonly projects: ProjectDao,
     private readonly pages: PluginPagesService,
+    private readonly buttons: PluginButtonRunService,
+    private readonly installs: PluginInstallsService,
+    private readonly records: PluginRecordDao,
+    private readonly placeStates: PluginPlaceDao,
   ) {}
 
   /** Test seam: the process runner. */
@@ -272,8 +289,9 @@ export class PluginRunnerService {
             folder: project.folder,
             candidates: [project.folder],
             isProject: true,
+            projectId,
           }
-        : await this.placeAt(folder, true);
+        : await this.placeAt(folder, true, projectId);
     return {
       blocks: await this.blocksAt(place, summaryOnly),
       folder: place.folder,
@@ -298,7 +316,10 @@ export class PluginRunnerService {
       ) {
         continue;
       }
-      blocks.push(this.blockOf(stored, live, place, summaryOnly));
+      blocks.push({
+        ...this.blockOf(stored, live, place, summaryOnly),
+        ...(await this.checksOf(stored, live, place)),
+      });
     }
     return blocks;
   }
@@ -317,7 +338,7 @@ export class PluginRunnerService {
     live: Plugin,
     place: RunPlace,
     summaryOnly: boolean,
-  ): PluginBlock {
+  ): Omit<PluginBlock, 'schedule' | 'check' | 'lastRun'> {
     const approved = stored.approved?.plugin ?? null;
     const page = this.pages.pageOf(stored);
     const result =
@@ -349,6 +370,43 @@ export class PluginRunnerService {
           this.presses.get(keyOf(stored.slug, id, place.folder)) ?? [],
       ),
     };
+  }
+
+  /** How the plugin's own runs stand here: its schedule, Check now and the last run. */
+  private async checksOf(
+    stored: StoredPlugin,
+    live: Plugin,
+    place: RunPlace,
+  ): Promise<Pick<PluginBlock, 'schedule' | 'check' | 'lastRun'>> {
+    const shown = stored.approved?.plugin ?? live;
+    const check = pluginCheckButton(shown)?.id ?? null;
+    if (check === null) {
+      return { schedule: null, check: null, lastRun: null };
+    }
+    const projectId = this.keptUnder(shown, place);
+    const pluginId = await this.installs.standingId(stored.slug);
+    const state =
+      pluginId === null
+        ? null
+        : await this.placeStates.read(pluginId, projectId);
+    return {
+      check,
+      lastRun:
+        state === null || state.lastRun === null
+          ? null
+          : (JSON.parse(state.lastRun) as PluginLastRun),
+      schedule: scheduleStanding(stored, live, state, {
+        runsHere: shown.folders.length === 0 || projectId !== '',
+      }),
+    };
+  }
+
+  /** What a run here keeps its values under: its project, or '' for a plugin that stands everywhere at once. */
+  private keptUnder(
+    plugin: Pick<Plugin, 'folders'>,
+    { projectId }: RunPlace,
+  ): string {
+    return plugin.folders.length === 0 ? '' : (projectId ?? '');
   }
 
   /**
@@ -405,7 +463,7 @@ export class PluginRunnerService {
       slug,
       plugin,
       approved,
-      place.folder,
+      place,
     )
       .then((result) => {
         if (this.inFlight.get(key) !== running) {
@@ -488,17 +546,126 @@ export class PluginRunnerService {
         'Not run: the last refresh failed, so this data may be old. Refresh and press again.',
       );
     }
-    const env = pressValues(button, cached.result.data, item, inputs);
-    const busyKey = keyOf(slug, buttonId, place.folder);
-    if (this.presses.get(busyKey)?.finishedAt === null) {
+    return this.pressed(slug, { plugin, approved }, button, place, {
+      env: pressValues(button, cached.result.data, item, inputs),
+      item: item ?? null,
+      by: 'user',
+    });
+  }
+
+  /** Check now: the button the schedule or the message names, which needs neither the plugin's data nor a row. */
+  async check(slug: string, at: PluginPlaceRequest): Promise<PluginPress> {
+    const place = await this.requirePlace(at);
+    const runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    return this.pressed(slug, runnable, this.checkButton(runnable), place, {
+      env: {},
+      item: null,
+      by: 'user',
+    });
+  }
+
+  /** The schedule's own press, whether or not the plugin is shown anywhere. */
+  async runScheduled(slug: string, projectId: string): Promise<PluginPress> {
+    const place = await this.ownPlace(projectId);
+    const runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    return this.pressed(slug, runnable, this.checkButton(runnable), place, {
+      env: {},
+      item: null,
+      by: 'schedule',
+    });
+  }
+
+  /**
+   * A button of a message, on the item at `row` of what the run printed then.
+   * The user may answer several items at once, so a press waits for the one
+   * before it instead of being refused.
+   */
+  async pressItem(
+    slug: string,
+    buttonId: string,
+    projectId: string,
+    { data, row }: { data: unknown; row: number },
+  ): Promise<PluginPress> {
+    const place = await this.ownPlace(projectId);
+    const key = keyOf(slug, buttonId, place.folder);
+    for (
+      let before = this.pressing.get(key);
+      before !== undefined;
+      before = this.pressing.get(key)
+    ) {
+      await before.catch(() => undefined);
+    }
+    const runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    const button = runnable.plugin.buttons.find(({ id }) => id === buttonId);
+    if (button === undefined) {
+      throw new NotFoundException(
+        'PLUGIN_BUTTON_NOT_FOUND',
+        `Plugin ${slug} has no button ${buttonId}`,
+      );
+    }
+    return this.pressed(slug, runnable, button, place, {
+      env: pressValues(button, data, row, {}),
+      item: row,
+      by: 'user',
+    });
+  }
+
+  private checkButton({ plugin }: Runnable): PluginButtonFile {
+    const button = pluginCheckButton(plugin);
+    if (button === null) {
+      throw new BadRequestException(
+        'PLUGIN_NO_CHECK',
+        'This plugin has nothing to check: no schedule and no message',
+      );
+    }
+    return button;
+  }
+
+  /** Run a button once per place at a time, keep how it went and look at the data again. */
+  private pressed(
+    slug: string,
+    runnable: Runnable,
+    button: PluginButtonFile,
+    place: RunPlace,
+    given: {
+      env: Record<string, string>;
+      item: number | null;
+      by: PluginLastRun['by'];
+    },
+  ): Promise<PluginPress> {
+    const busyKey = keyOf(slug, button.id, place.folder);
+    if (this.pressing.has(busyKey)) {
       throw new ConflictException(
         'PLUGIN_BUSY',
         'This button is already running here',
       );
     }
+    const running = this.toEnd(slug, runnable, button, place, given).finally(
+      () => this.pressing.delete(busyKey),
+    );
+    this.pressing.set(busyKey, running);
+    return running;
+  }
+
+  private async toEnd(
+    slug: string,
+    { plugin, approved }: Runnable,
+    button: PluginButtonFile,
+    place: RunPlace,
+    {
+      env,
+      item,
+      by,
+    }: {
+      env: Record<string, string>;
+      item: number | null;
+      by: PluginLastRun['by'];
+    },
+  ): Promise<PluginPress> {
+    const busyKey = keyOf(slug, button.id, place.folder);
     const press: PluginPress = {
-      buttonId,
-      item: item ?? null,
+      buttonId: button.id,
+      item,
       startedAt: new Date().toISOString(),
       finishedAt: null,
       exitCode: null,
@@ -517,64 +684,34 @@ export class PluginRunnerService {
     try {
       ended = {
         ...press,
-        ...(await this.runButton(slug, button, approved, place.folder, env)),
+        ...(await this.buttons.run({
+          slug,
+          plugin,
+          approved,
+          button,
+          projectId: this.keptUnder(plugin, place),
+          env,
+          by,
+          command: ({ line, ...options }) =>
+            this.runFrom(slug, approved, {
+              ...options,
+              label: `plugin-button:${slug}:${button.id}`,
+              command: SHELL,
+              args: ['-c', line],
+              cwd: place.folder,
+              processes: this.processes,
+              keepOutput: 'tail',
+              endGroupOnExit: true,
+            }),
+        })),
       };
       this.outdate(keyOf(slug, place.folder));
-      void this.run(slug, at).catch(() => undefined);
+      void this.runAt(slug, place, {}).catch(() => undefined);
     } finally {
       ended.finishedAt = new Date().toISOString();
       keep(ended);
     }
     return ended;
-  }
-
-  private async runButton(
-    slug: string,
-    button: PluginButtonFile,
-    approved: ApprovedPlugin,
-    folder: string,
-    env: Record<string, string>,
-  ): Promise<PressOutcome> {
-    const result = await this.runFrom(slug, approved, {
-      label: `plugin-button:${slug}:${button.id}`,
-      command: SHELL,
-      args: ['-c', button.command],
-      cwd: folder,
-      timeoutMs: button.timeout_minutes * 60_000,
-      processes: this.processes,
-      env,
-      maxOutputChars: PLUGIN_BUTTON_OUTPUT_TAIL_MAX + SECRET_MARGIN,
-      keepOutput: 'tail',
-      endGroupOnExit: true,
-    });
-    const outputTail = maskedTail(
-      result.output ?? '',
-      PLUGIN_BUTTON_OUTPUT_TAIL_MAX,
-    );
-    if (result.spawnError !== undefined) {
-      return {
-        exitCode: null,
-        outputTail,
-        error: `could not start: ${result.spawnError}`,
-      };
-    }
-    if (result.timedOut) {
-      return {
-        exitCode: null,
-        outputTail,
-        error: `timed out after ${button.timeout_minutes} min`,
-      };
-    }
-    return {
-      exitCode: result.code,
-      outputTail,
-      error:
-        result.code === 0
-          ? null
-          : result.code === null
-            ? 'killed by a signal'
-            : `exit ${result.code}`,
-    };
   }
 
   /** Run a command from the approved copy, whose files stay in place until it ends. */
@@ -687,7 +824,7 @@ export class PluginRunnerService {
           `Project folder not found: ${project.folder}`,
         );
       }
-      return this.placeAt(current, true);
+      return this.placeAt(current, true, projectId);
     }
     if (
       runId === undefined ||
@@ -722,14 +859,54 @@ export class PluginRunnerService {
     const run = await this.runs.getById(runId);
     const folder =
       run === null || run.cwd === null ? null : existingDirectory(run.cwd);
-    return folder === null ? null : this.placeAt(folder, false);
+    return folder === null
+      ? null
+      : this.placeAt(folder, false, run?.projectId ?? null);
+  }
+
+  /** Where the plugin runs with nobody there: a project's own folder, or the manager's for one that stands everywhere. */
+  private async ownPlace(projectId: string): Promise<RunPlace> {
+    if (projectId === '') {
+      return this.placeAt(ensureManagerFolder(), false, null);
+    }
+    const { folder } = await this.projectOrThrow(projectId);
+    const current = existingDirectory(folder);
+    if (current === null) {
+      throw new BadRequestException(
+        'PLUGIN_FOLDER_INVALID',
+        `Project folder not found: ${folder}`,
+      );
+    }
+    return this.placeAt(current, false, projectId);
+  }
+
+  /** The projects a plugin with folders runs for by itself: each whose folder lies in them. */
+  async projectsOf(plugin: Pick<Plugin, 'resolvedFolders'>): Promise<string[]> {
+    const ids: string[] = [];
+    for (const project of await this.projects.listRefs()) {
+      const folder = existingDirectory(project.folder);
+      if (
+        folder !== null &&
+        pluginMatchesFolder(
+          plugin,
+          (await this.placeAt(folder, true, project.id)).candidates,
+        )
+      ) {
+        ids.push(project.id);
+      }
+    }
+    return ids;
   }
 
   /**
    * The folder and what counts as being in it: the folder itself and, for a
    * board card's worktree or another git worktree, the folder it was cut from.
    */
-  private async placeAt(folder: string, isProject: boolean): Promise<RunPlace> {
+  private async placeAt(
+    folder: string,
+    isProject: boolean,
+    projectId: string | null,
+  ): Promise<RunPlace> {
     const roots = await this.roots.rootsOf([folder]);
     const root = roots.get(folder);
     const rootFolder = root === undefined ? null : existingDirectory(root);
@@ -740,6 +917,14 @@ export class PluginRunnerService {
           ? [folder]
           : [folder, rootFolder],
       isProject,
+      projectId:
+        projectId ??
+        nearestProjectOf(
+          rootFolder ?? folder,
+          await this.projects.listRefs(),
+          homedir(),
+        )?.id ??
+        null,
     };
   }
 
@@ -747,23 +932,37 @@ export class PluginRunnerService {
     slug: string,
     plugin: Plugin,
     approved: ApprovedPlugin,
-    folder: string,
+    place: RunPlace,
   ): Promise<PluginRunResult> {
     const summaryOf = (data: unknown): PluginSummaryReading | null =>
       plugin.summary === undefined
         ? null
         : readPluginSummary(plugin.summary, data);
-    const result = await this.runFrom(slug, approved, {
-      label: `plugin:${slug}`,
-      command: SHELL,
-      args: ['-c', plugin.command],
-      cwd: folder,
-      timeoutMs: plugin.timeout_seconds * 1000,
-      processes: this.processes,
-      maxOutputChars: PLUGIN_OUTPUT_MAX_CHARS,
-      keepOutput: 'head',
-      endGroupOnExit: true,
-    });
+    const pluginId = await this.installs.standingId(slug);
+    const records =
+      pluginId === null
+        ? []
+        : await this.records.listFor(
+            pluginId,
+            this.keptUnder(plugin, place),
+            new Date(),
+          );
+    const result = await withPluginRunFiles(
+      { records, saves: false },
+      ({ env }) =>
+        this.runFrom(slug, approved, {
+          label: `plugin:${slug}`,
+          command: SHELL,
+          args: ['-c', plugin.command],
+          cwd: place.folder,
+          timeoutMs: plugin.timeout_seconds * 1000,
+          processes: this.processes,
+          env,
+          maxOutputChars: PLUGIN_OUTPUT_MAX_CHARS,
+          keepOutput: 'head',
+          endGroupOnExit: true,
+        }),
+    );
     const at = new Date().toISOString();
     const stderrTail = cut(
       redactSecrets(result.stderr.slice(-PLUGIN_ERROR_TEXT_MAX * 2)),
@@ -807,4 +1006,41 @@ export class PluginRunnerService {
       );
     }
   }
+}
+
+/** The schedule as the switches stand, and when it runs next while it runs at all. */
+function scheduleStanding(
+  { state, plugin, approved }: StoredPlugin,
+  live: Plugin,
+  place: PluginPlaceState | null,
+  { runsHere }: { runsHere: boolean },
+): PluginScheduleStanding | null {
+  const schedule = live.schedule ?? approved?.plugin?.schedule;
+  if (schedule === undefined) {
+    return null;
+  }
+  const paused = (place?.pausedAt ?? null) !== null;
+  const runs =
+    state === 'approved' &&
+    plugin?.enabled === true &&
+    schedule.on &&
+    runsHere &&
+    !paused;
+  const next = runs
+    ? (plannedRun(
+        schedule,
+        place ?? { nextRunAt: null, plannedFrom: null },
+        new Date(),
+      )?.nextRunAt ??
+      place?.nextRunAt ??
+      null)
+    : null;
+  return {
+    on: schedule.on,
+    days: schedule.days,
+    times: [...schedule.times].sort(),
+    nextRunAt: next?.toISOString() ?? null,
+    paused,
+    runsHere,
+  };
 }

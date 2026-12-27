@@ -56,6 +56,39 @@ export const PLUGIN_REFRESH_SLACK_MS = 5_000;
 export const PLUGIN_ERROR_TEXT_MAX = 4096;
 export const PLUGIN_NOT_JSON_HEAD = 2048;
 export const PLUGIN_BUTTON_OUTPUT_TAIL_MAX = 4096;
+/** The most a run may print for its message: stdout of the button `message.from` names, or one with agent steps. */
+export const PLUGIN_RESULT_MAX_CHARS = 256 * 1024;
+
+export const PLUGIN_STEPS_MAX = 5;
+export const PLUGIN_STEP_SERVERS_MAX = 10;
+export const PLUGIN_STEP_TOOLS_MAX = 60;
+export const PLUGIN_STEP_TIMEOUT_MS = 10 * 60_000;
+/** Model rounds of one agent step. */
+export const PLUGIN_STEP_TURNS_MAX = 40;
+export const PLUGIN_STEP_PROMPT_MAX = 64 * 1024;
+/** Prefix of a server in a step's `tools` that is one of Geniro's own registry. */
+export const PLUGIN_REGISTRY_SERVER_PREFIX = 'geniro:';
+
+export const PLUGIN_WEEKDAYS = [
+  'mon',
+  'tue',
+  'wed',
+  'thu',
+  'fri',
+  'sat',
+  'sun',
+] as const;
+export type PluginWeekday = (typeof PLUGIN_WEEKDAYS)[number];
+export const PLUGIN_SCHEDULE_TIMES_MAX = 6;
+export const PLUGIN_SCHEDULE_GAP_MINUTES = 60;
+const PLUGIN_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+export const PLUGIN_MESSAGE_BUTTONS_MAX = 3;
+
+export const PLUGIN_RECORDS_MAX = 10_000;
+export const PLUGIN_RECORDS_MAX_BYTES = 10 * 1024 * 1024;
+export const PLUGIN_RECORD_KEY_MAX = 200;
+export const PLUGIN_RECORD_VALUE_MAX = 64 * 1024;
 
 export const PLUGIN_UNDRAWN_COMPONENTS: ReadonlySet<string> = new Set([
   'Image',
@@ -83,10 +116,49 @@ const oneLine = (max: number) =>
       'must be one line, without control, invisible or bidirectional characters',
     );
 
+/** One reading of MCP servers Geniro runs for a button, before its command. */
+export const PluginStepFileSchema = z
+  .object({
+    id: z.string().regex(PLUGIN_BUTTON_ID_RE, 'letters, digits, - and _ only'),
+    account: oneLine(200).optional(),
+    project: oneLine(200).optional(),
+    model: oneLine(100).optional(),
+    prompt: z.string().min(1).max(500),
+    result: z.string().min(1).max(500),
+    records: z.array(oneLine(200)).max(20).optional(),
+    tools: z
+      .record(
+        oneLine(200),
+        z
+          .array(
+            z
+              .string()
+              .regex(/^[A-Za-z0-9_.-]{1,128}$/, 'must be the name of one tool'),
+          )
+          .min(1)
+          .max(PLUGIN_STEP_TOOLS_MAX),
+      )
+      .refine(
+        (tools) =>
+          Object.keys(tools).length > 0 &&
+          Object.keys(tools).length <= PLUGIN_STEP_SERVERS_MAX,
+        `must name 1 to ${PLUGIN_STEP_SERVERS_MAX} servers`,
+      ),
+  })
+  .strict();
+export type PluginStepFile = z.infer<typeof PluginStepFileSchema>;
+
 export const PluginButtonFileSchema = z
   .object({
     id: z.string().regex(PLUGIN_BUTTON_ID_RE, 'letters, digits, - and _ only'),
-    command: oneLine(PLUGIN_COMMAND_MAX),
+    command: oneLine(PLUGIN_COMMAND_MAX).optional(),
+    agent: z
+      .preprocess(
+        (value) =>
+          value === undefined || Array.isArray(value) ? value : [value],
+        z.array(PluginStepFileSchema).min(1).max(PLUGIN_STEPS_MAX).optional(),
+      )
+      .optional(),
     confirm: z.boolean().default(false),
     timeout_minutes: z
       .number()
@@ -131,6 +203,63 @@ export const PluginSummaryFileSchema = z
   .strict();
 export type PluginSummaryFile = z.infer<typeof PluginSummaryFileSchema>;
 
+export const PluginScheduleDaysSchema = z
+  .array(z.enum(PLUGIN_WEEKDAYS))
+  .min(1)
+  .max(PLUGIN_WEEKDAYS.length)
+  .refine((days) => new Set(days).size === days.length, 'names a day twice');
+
+export const PluginScheduleTimesSchema = z
+  .array(z.string().regex(PLUGIN_TIME_RE, 'must be HH:MM'))
+  .min(1)
+  .max(PLUGIN_SCHEDULE_TIMES_MAX)
+  .refine((times) => {
+    const minutes = times
+      .map((time) => {
+        const [hour = 0, minute = 0] = time.split(':').map(Number);
+        return hour * 60 + minute;
+      })
+      .sort((a, b) => a - b);
+    return minutes.every(
+      (minute, index) =>
+        index === 0 ||
+        minute - minutes[index - 1]! >= PLUGIN_SCHEDULE_GAP_MINUTES,
+    );
+  }, 'times must be at least an hour apart');
+
+/** When a plugin presses one of its own buttons by itself, in the Mac's local time. */
+export const PluginScheduleFileSchema = z
+  .object({
+    press: z.string().regex(PLUGIN_BUTTON_ID_RE),
+    on: z.boolean().default(true),
+    days: PluginScheduleDaysSchema,
+    times: PluginScheduleTimesSchema,
+  })
+  .strict();
+export type PluginScheduleFile = z.infer<typeof PluginScheduleFileSchema>;
+
+/** What a run of the button `from` writes into the manager's chat. */
+export const PluginMessageFileSchema = z
+  .object({
+    from: z.string().regex(PLUGIN_BUTTON_ID_RE),
+    title: oneLine(PLUGIN_NAME_MAX),
+    intro: pointer.optional(),
+    items: pointer,
+    buttons: z
+      .array(
+        z
+          .object({
+            press: z.string().regex(PLUGIN_BUTTON_ID_RE),
+            label: oneLine(40),
+          })
+          .strict(),
+      )
+      .max(PLUGIN_MESSAGE_BUTTONS_MAX)
+      .default([]),
+  })
+  .strict();
+export type PluginMessageFile = z.infer<typeof PluginMessageFileSchema>;
+
 /** One plugin's manifest, `<userData>/plugins/<slug>/plugin.yaml`, with its defaults applied. */
 export const PluginFileSchema = z
   .object({
@@ -163,6 +292,8 @@ export const PluginFileSchema = z
       .array(PluginButtonFileSchema)
       .max(PLUGIN_BUTTONS_MAX)
       .default([]),
+    schedule: PluginScheduleFileSchema.optional(),
+    message: PluginMessageFileSchema.optional(),
   })
   .strict();
 
@@ -186,7 +317,7 @@ export type PluginState = (typeof PLUGIN_STATES)[number];
 /** What the user approved of a plugin: an exact copy of its folder, and what runs. */
 export interface ApprovedPlugin {
   hash: string;
-  /** The version without `places`: while it stands, a result and a page stay good. */
+  /** The version without `places` and the schedule's switch and times: while it stands, a result and a page stay good. */
   contentHash: string;
   /** The read-only copy's folder, which commands and buttons read their files from. */
   dir: string;
@@ -245,10 +376,243 @@ export const PluginRunResultSchema = z
   .meta({ id: 'PluginRunResult' });
 export type PluginRunResult = z.infer<typeof PluginRunResultSchema>;
 
+export const PLUGIN_RUN_STATES = [
+  'running',
+  'sent',
+  'nothing',
+  'done',
+  'failed',
+  'skipped',
+] as const;
+
+export const PluginLastRunSchema = z
+  .object({
+    startedAt: z.string().describe('ISO 8601'),
+    finishedAt: z.string().nullable(),
+    by: z.enum(['schedule', 'user']),
+    state: z
+      .enum(PLUGIN_RUN_STATES)
+      .describe(
+        '`sent` wrote a message, `nothing` found nothing to say, `done` has no message to write',
+      ),
+    reason: z.string().nullable().describe('Why it failed or was skipped'),
+  })
+  .meta({ id: 'PluginLastRun' });
+export type PluginLastRun = z.infer<typeof PluginLastRunSchema>;
+
+export const PluginScheduleStandingSchema = z
+  .object({
+    on: z.boolean(),
+    days: z.array(z.enum(PLUGIN_WEEKDAYS)),
+    times: z.array(z.string()).describe("HH:MM, the Mac's local time"),
+    nextRunAt: z
+      .string()
+      .nullable()
+      .describe('Null while it is off, paused, unapproved or runs nowhere'),
+    paused: z
+      .boolean()
+      .describe('Stopped here by three failures in a row, until a run works'),
+    runsHere: z
+      .boolean()
+      .describe('False when no project of Geniro lies in its folders here'),
+  })
+  .meta({ id: 'PluginScheduleStanding' });
+export type PluginScheduleStanding = z.infer<
+  typeof PluginScheduleStandingSchema
+>;
+
+export const PLUGIN_TOOL_MARKS = [
+  'reads',
+  'unmarked',
+  'changes',
+  'missing',
+] as const;
+export const PLUGIN_SERVER_STATES = [
+  'connected',
+  'needs_sign_in',
+  'unavailable',
+  'missing',
+] as const;
+
+export const PluginStepToolSchema = z
+  .object({
+    name: z.string(),
+    mark: z
+      .enum(PLUGIN_TOOL_MARKS)
+      .describe('What the server itself says the tool does'),
+    key: z.string().describe('What names it when the user ticks it'),
+    checked: z
+      .boolean()
+      .describe('The user said that this unmarked tool only reads'),
+  })
+  .meta({ id: 'PluginStepTool' });
+export type PluginStepTool = z.infer<typeof PluginStepToolSchema>;
+
+export const PluginStepServerSchema = z
+  .object({
+    server: z.string().describe('As the plugin names it'),
+    state: z
+      .enum(PLUGIN_SERVER_STATES)
+      .nullable()
+      .describe('Null until its tools were looked up'),
+    tools: z.array(PluginStepToolSchema),
+  })
+  .meta({ id: 'PluginStepServer' });
+export type PluginStepServer = z.infer<typeof PluginStepServerSchema>;
+
+export const PluginStepSchema = z
+  .object({
+    buttonId: z.string(),
+    id: z.string(),
+    account: z
+      .string()
+      .nullable()
+      .describe('The CLI profile it runs under; null = the default one'),
+    project: z.string().nullable(),
+    model: z.string().nullable().describe('Null = the CLI’s light model'),
+    servers: z.array(PluginStepServerSchema),
+  })
+  .meta({ id: 'PluginStep' });
+export type PluginStep = z.infer<typeof PluginStepSchema>;
+
+export const PluginAgentSchema = z
+  .object({
+    steps: z.array(PluginStepSchema),
+    readAt: z
+      .string()
+      .nullable()
+      .describe('When the tools were looked up; no step runs before that'),
+    problem: z
+      .string()
+      .nullable()
+      .describe('Why the tools could not all be looked up'),
+  })
+  .meta({ id: 'PluginAgent' });
+export type PluginAgent = z.infer<typeof PluginAgentSchema>;
+
+/** Whether a step names this tool by this key, as the user ticks it. */
+export const pluginToolKey = (
+  step: { buttonId: string; id: string },
+  server: string,
+  tool: string,
+): string => JSON.stringify([step.buttonId, step.id, server, tool]);
+
+export const PluginKeptDataSchema = z
+  .object({
+    id: z.string().describe('What names it, a removed plugin’s too'),
+    slug: z.string(),
+    name: z.string(),
+    removed: z.boolean().describe('Its plugin is gone; only its data is left'),
+    records: z.number().int(),
+    bytes: z.number().int(),
+  })
+  .meta({ id: 'PluginKeptData' });
+export type PluginKeptData = z.infer<typeof PluginKeptDataSchema>;
+export const PluginKeptDataListSchema = z.object({
+  plugins: z.array(PluginKeptDataSchema),
+});
+
+export const PLUGIN_MESSAGE_KINDS = ['items', 'notice'] as const;
+export type PluginMessageKind = (typeof PLUGIN_MESSAGE_KINDS)[number];
+
+export const PLUGIN_MESSAGE_ITEMS_MAX = 10;
+export const PLUGIN_MESSAGES_KEPT = 30;
+export const PLUGIN_MESSAGES_PER_DAY = 6;
+
+export const PLUGIN_NOTICE_ACTIONS = ['mcp', 'accounts', 'plugin'] as const;
+
+export const PluginNoticeSchema = z
+  .object({
+    text: z.string(),
+    action: z
+      .enum(PLUGIN_NOTICE_ACTIONS)
+      .nullable()
+      .describe('The screen of Geniro that puts it right'),
+  })
+  .meta({ id: 'PluginNotice' });
+export type PluginNotice = z.infer<typeof PluginNoticeSchema>;
+
+export const PluginMessageItemSchema = z
+  .object({
+    number: z.number().int().describe('Counted from 1'),
+    id: z.string(),
+    title: z.string(),
+    note: z.string().nullable(),
+    project: z
+      .object({ id: z.string(), name: z.string(), folder: z.string() })
+      .nullable(),
+    link: z
+      .object({ url: z.string(), site: z.string() })
+      .nullable()
+      .describe('An https address and the host it leads to'),
+    at: z.string().nullable().describe('When it happened (ISO 8601)'),
+    task: z
+      .string()
+      .nullable()
+      .describe('The words a thread is started with; null = nothing to start'),
+    answer: z
+      .object({
+        label: z.string(),
+        at: z.string(),
+        kind: z.enum(['button', 'start']),
+        runId: z.string().nullable().describe('The thread its Start opened'),
+        failure: z
+          .string()
+          .nullable()
+          .describe('Why its thread could not be started; Start works again'),
+      })
+      .nullable(),
+  })
+  .meta({ id: 'PluginMessageItem' });
+export type PluginMessageItem = z.infer<typeof PluginMessageItemSchema>;
+
+export const PluginMessageButtonSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    confirm: z.boolean(),
+    command: z.string().nullable(),
+  })
+  .meta({ id: 'PluginMessageButton' });
+
+export const PluginMessageViewSchema = z.object({
+  id: z.string(),
+  slug: z.string().nullable().describe('Null once the plugin is gone'),
+  name: z.string(),
+  kind: z.enum(PLUGIN_MESSAGE_KINDS),
+  title: z.string(),
+  intro: z.string().nullable(),
+  at: z.string(),
+  project: z
+    .object({ id: z.string(), name: z.string(), folder: z.string() })
+    .nullable()
+    .describe('The project the plugin ran for'),
+  items: z.array(PluginMessageItemSchema),
+  notices: z.array(PluginNoticeSchema),
+  buttons: z.array(PluginMessageButtonSchema),
+  closed: z
+    .enum(['replaced', 'plugin'])
+    .nullable()
+    .describe(
+      'Why nothing can be pressed: a newer message took its place, or the plugin is gone, off or changed',
+    ),
+});
+export type PluginMessageView = z.infer<typeof PluginMessageViewSchema>;
+
+export const PluginItemPressSchema = z.object({
+  button: z.string().regex(PLUGIN_BUTTON_ID_RE),
+});
+export const PluginItemStartSchema = z.object({
+  projectId: z.string().min(1).describe('The project the user chose'),
+});
+
 export const PluginButtonWireSchema = z
   .object({
     id: z.string(),
-    command: z.string(),
+    command: z
+      .string()
+      .nullable()
+      .describe('Null for a button that only runs an agent step'),
     confirm: z.boolean(),
     env: z
       .record(z.string(), z.string())
@@ -282,6 +646,14 @@ export const PluginPressSchema = z
   .meta({ id: 'PluginPress' });
 export type PluginPress = z.infer<typeof PluginPressSchema>;
 
+export const PluginScheduleFileWireSchema = z
+  .object({
+    on: z.boolean(),
+    days: z.array(z.enum(PLUGIN_WEEKDAYS)),
+    times: z.array(z.string()),
+  })
+  .meta({ id: 'PluginScheduleTimes' });
+
 export const PluginSummarySchema = z
   .object({
     slug: z.string(),
@@ -298,6 +670,10 @@ export const PluginSummarySchema = z
     places: z
       .array(z.enum(PLUGIN_PLACES))
       .describe('The places it is switched on for, besides the Plugins tab'),
+    schedule: PluginScheduleFileWireSchema.nullable().describe(
+      'When it runs by itself, or null for one that never does',
+    ),
+    records: z.number().int().describe('How many values it keeps'),
     state: z.enum(PLUGIN_STATES),
     error: z.string().nullable(),
     hash: z.string(),
@@ -375,6 +751,16 @@ export const PluginBlockSchema = z
     placesOn: z
       .array(z.enum(PLUGIN_PLACES))
       .describe('What the current plugin.yaml names: how the switches stand'),
+    schedule: PluginScheduleStandingSchema.nullable().describe(
+      'When it runs by itself, or null for a plugin that never does',
+    ),
+    check: z
+      .string()
+      .nullable()
+      .describe('The button Geniro offers as Check now, or null'),
+    lastRun: PluginLastRunSchema.nullable().describe(
+      'How its newest check went here, the schedule’s or the user’s',
+    ),
     result: PluginRunResultSchema.nullable(),
     presses: z
       .array(PluginPressSchema)
@@ -445,6 +831,15 @@ export const PluginDetailSchema = z.object({
   sites: z.array(PluginSiteEntrySchema),
   hasPage: z.boolean(),
   hasSample: z.boolean().describe('Whether a preview has data to draw'),
+  agent: PluginAgentSchema.nullable().describe(
+    'The agent steps, or null for a plugin without one',
+  ),
+  schedule: PluginScheduleFileWireSchema.nullable(),
+  message: z
+    .string()
+    .nullable()
+    .describe('The title of the message it writes to the manager, or null'),
+  records: z.number().int().describe('How many values it keeps'),
 });
 export type PluginDetail = z.infer<typeof PluginDetailSchema>;
 
@@ -540,8 +935,27 @@ export const PluginProjectQuerySchema = z.object({
   summaryOnly: z.enum(['true', 'false']).optional(),
 });
 
+const checkedTools = z
+  .array(z.string().max(1000))
+  .max(PLUGIN_STEPS_MAX * PLUGIN_BUTTONS_MAX * PLUGIN_STEP_TOOLS_MAX)
+  .describe(
+    'The keys of the unmarked tools the user said only read, as `toolKey` of the step lists them',
+  );
+
 export const PluginApproveRequestSchema = z.object({
   hash: z.string().min(1),
+  checkedTools: checkedTools.optional(),
+});
+
+export const PluginProposalToolsRequestSchema = z.object({ checkedTools });
+
+export const PluginToolsRequestSchema = z.object({
+  hash: z.string().min(1).describe('The version of the folder on screen'),
+});
+
+export const PluginCheckRequestSchema = z.object(placeFields);
+export const PluginDeleteQuerySchema = z.object({
+  withData: z.enum(['true', 'false']).optional(),
 });
 
 /** The most characters the file editor may save as a plugin's file. */
@@ -562,7 +976,21 @@ export const PluginPatchRequestSchema = z.object({
     .max(PLUGIN_FOLDERS_MAX)
     .optional(),
   places: z.array(z.enum(PLUGIN_PLACES)).max(PLUGIN_PLACES.length).optional(),
+  schedule: z
+    .object({
+      on: z.boolean(),
+      days: PluginScheduleDaysSchema,
+      times: PluginScheduleTimesSchema,
+    })
+    .partial()
+    .optional(),
   baseHash: z.string().min(1),
+});
+
+export const PluginSchedulesWaitingSchema = z.object({
+  waiting: z
+    .boolean()
+    .describe('A switched-on schedule has a run ahead, so the daemon stays up'),
 });
 
 export const PluginRemovedSchema = z.object({ removed: z.boolean() });
@@ -570,6 +998,8 @@ export const PluginRemovedSchema = z.object({ removed: z.boolean() });
 /** `plugins_changed`: a plugin geniro wrote, or a button that started or ended; null slug for several at once. */
 export interface PluginsChangedEvent {
   slug: string | null;
+  /** A message the plugin has just written to the manager, for a notification: its name and how much it holds, never its words. */
+  message?: { id: string; name: string; items: number };
 }
 
 /** What `save_plugin` is called with, read by its tool: the fields of a manifest, or a folder. */
@@ -587,7 +1017,7 @@ export interface SavePluginInput {
   places?: PluginPlace[];
   buttons?: {
     id: string;
-    command: string;
+    command?: string;
     confirm?: boolean;
     timeout_minutes?: number;
     env?: Record<string, string>;

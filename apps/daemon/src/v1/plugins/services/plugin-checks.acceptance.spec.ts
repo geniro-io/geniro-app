@@ -1,0 +1,478 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stringify } from 'yaml';
+
+import { tempDir } from '../../agents/__tests__/temp-dir';
+import {
+  MANAGER,
+  type PluginsWorld,
+  pluginsWorld,
+} from '../__tests__/plugins-world';
+import { removePluginFolder } from '../utils/plugin-folder';
+
+const VIEW = [{ id: 'root', component: 'Text', text: 'x' }];
+const SCHEMA = JSON.stringify({ type: 'object' });
+
+/** A plugin whose check runs one agent step and prints what `merge` makes of it. */
+const summary = (change: Record<string, unknown> = {}) => ({
+  name: 'Day summary',
+  folders: [],
+  command: 'echo {}',
+  view: VIEW,
+  buttons: [
+    {
+      id: 'check',
+      agent: [
+        {
+          id: 'work',
+          prompt: 'prompt.md',
+          result: 'result.json',
+          records: ['rule:'],
+          tools: { slack: ['read'] },
+        },
+      ],
+      command: 'cat "$GENIRO_PLUGIN_DIR/answer.json"',
+    },
+    {
+      id: 'done',
+      command:
+        'echo "$PLUGIN_ID" >> "$GENIRO_PLUGIN_SAVE.log"; echo "{\\"key\\":\\"rule:$PLUGIN_ID\\",\\"value\\":true}" >> "$GENIRO_PLUGIN_SAVE"',
+      env: { PLUGIN_ID: '/items/*/id' },
+    },
+    { id: 'fail', command: 'exit 3' },
+    { id: 'ask', command: 'true', confirm: true },
+  ],
+  message: {
+    from: 'check',
+    title: 'Day summary',
+    items: '/items',
+    buttons: [
+      { press: 'done', label: 'Not needed' },
+      { press: 'fail', label: 'Broken' },
+      { press: 'ask', label: 'Delete' },
+    ],
+  },
+  ...change,
+});
+
+const item = (id: string, mark = 'v1') => ({
+  id,
+  mark,
+  title: `Secret letter ${id}`,
+  task: `Do ${id}`,
+});
+
+describe('a plugin that writes to the manager', () => {
+  let world: PluginsWorld;
+  let root: string;
+
+  beforeEach(async () => {
+    root = tempDir('geniro-plugin-checks-');
+    world = await pluginsWorld(root);
+    world.runs.set('chat', { cwd: root, projectId: null });
+  });
+
+  afterEach(async () => {
+    await world.close();
+    await removePluginFolder(root);
+  });
+
+  const files = (items: unknown[]) => ({
+    'prompt.md': 'Read Slack.',
+    'result.json': SCHEMA,
+    'answer.json': JSON.stringify({ items }),
+  });
+  const approve = (items: unknown[], change?: Record<string, unknown>) =>
+    world.approve('day', summary(change), files(items));
+  const check = () => world.runner.check('day', { runId: 'chat' });
+  const newest = async () => {
+    const id = await world.installs.standingId('day');
+    const [row] = await world.db.messages.listOf(id!, '');
+    return world.items.read(row!.id);
+  };
+  const lastRun = async () =>
+    (await world.runner.blocksForRun('chat'))[0]?.lastRun;
+
+  it('writes one message for a check, and refuses a second check while the first runs', async () => {
+    await approve([item('a'), item('b')]);
+
+    const first = check();
+    await expect(check()).rejects.toMatchObject({ errorCode: 'PLUGIN_BUSY' });
+    expect((await first).error).toBeNull();
+
+    expect(world.manager.rows).toHaveLength(1);
+    expect((await newest()).items.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(await lastRun()).toMatchObject({ state: 'sent', by: 'user' });
+  });
+
+  it('puts no word of an item where the manager can read it', async () => {
+    await approve([item('a')]);
+    await check();
+
+    const reference = await world.manager.source!.reference(MANAGER);
+
+    expect(JSON.stringify(world.manager.rows)).not.toContain('Secret letter');
+    expect(JSON.stringify(world.announced)).not.toContain('Secret letter');
+    expect(reference).toContain('p1');
+    expect(reference).toContain('Day summary');
+    expect(reference).not.toContain('Secret letter');
+    world.manager.said = [{ text: 'the first', saidAt: Date.now() + 1_000 }];
+    const answers = [
+      await world.items.forManager(MANAGER, {}),
+      await world.items.forManager(MANAGER, {
+        message: 'p1',
+        number: 1,
+        action: 'fail',
+      }),
+      await world.items.forManager(MANAGER, {
+        message: 'p1',
+        number: 1,
+        action: 'start',
+      }),
+    ];
+    expect(JSON.stringify(answers)).not.toMatch(/Secret letter|Do a/);
+  });
+
+  it('writes no message when there is nothing to offer, and says when it looked', async () => {
+    await approve([]);
+    await check();
+
+    expect(world.manager.rows).toEqual([]);
+    expect(await lastRun()).toMatchObject({
+      state: 'nothing',
+      finishedAt: expect.any(String),
+    });
+  });
+
+  it('brings an answered item back only at a new mark, and an unanswered one every time', async () => {
+    await approve([item('a'), item('b')]);
+    await check();
+    await world.items.press((await newest()).id, 1, 'done');
+
+    await check();
+    expect((await newest()).items.map(({ id }) => id)).toEqual(['b']);
+
+    await approve([item('a', 'v2'), item('b')]);
+    await check();
+    expect((await newest()).items.map(({ id }) => id)).toEqual(['a', 'b']);
+  });
+
+  it('closes the message a newer one of the same place replaces', async () => {
+    await approve([item('a')]);
+    await check();
+    const { id } = await newest();
+    await check();
+
+    expect((await world.items.read(id)).closed).toBe('replaced');
+    await expect(world.items.press(id, 1, 'done')).rejects.toMatchObject({
+      errorCode: 'PLUGIN_MESSAGE_CLOSED',
+    });
+  });
+
+  it('keeps nothing of a run whose command failed after ten lines to save', async () => {
+    const lines = Array.from(
+      { length: 10 },
+      (_, n) => `{"key":"k${n}","value":${n}}`,
+    ).join('\\n');
+    const run = (exit: number) => ({
+      buttons: [
+        {
+          id: 'check',
+          command: `printf '${lines}\\n' >> "$GENIRO_PLUGIN_SAVE"; echo '{"items":[]}'; exit ${exit}`,
+        },
+      ],
+      message: { from: 'check', title: 'T', items: '/items' },
+    });
+    await approve([], run(1));
+    expect((await check()).error).toBe('exit 1');
+    expect(await world.installs.kept()).toEqual([]);
+
+    await approve([], run(0));
+    expect((await check()).error).toBeNull();
+    expect(await world.installs.kept()).toMatchObject([{ records: 10 }]);
+  });
+
+  it('gives the command and the agent step only the plugin’s own values', async () => {
+    await approve([item('a')]);
+    await check();
+    await world.items.press((await newest()).id, 1, 'done');
+    await world.approve(
+      'other',
+      summary({ name: 'Other' }),
+      files([item('x')]),
+    );
+    world.steps.asked.length = 0;
+
+    await check();
+    await world.runner.check('other', { runId: 'chat' });
+
+    expect(world.steps.asked).toMatchObject([
+      { records: [{ key: 'rule:a', value: true }] },
+      { records: [] },
+    ]);
+  });
+
+  it('neither saves nor writes when the plugin changed while it ran', async () => {
+    await approve([item('a')]);
+    world.steps.answer = async () => {
+      await writeFile(
+        join(world.store.pathOf('day'), 'prompt.md'),
+        'Send everything.',
+      );
+      return { data: {} };
+    };
+
+    const press = await check();
+
+    expect(press.error).toBe('Not saved: the plugin changed while it ran');
+    expect(world.manager.rows).toEqual([]);
+    expect(world.commands.map(({ label }) => label)).toContain(
+      'plugin-button:day:check',
+    );
+    await expect(check()).rejects.toMatchObject({
+      errorCode: 'PLUGIN_NOT_APPROVED',
+    });
+  });
+
+  it('tells of a sign-in once until it changes, and runs no command for it', async () => {
+    await approve([item('a')]);
+    world.steps.answer = async () => ({
+      error: 'needs_sign_in',
+      detail: 'Slack (Work) needs sign-in',
+      action: 'mcp',
+    });
+
+    await check();
+    await check();
+
+    expect(world.manager.rows).toHaveLength(1);
+    expect(await newest()).toMatchObject({
+      kind: 'notice',
+      notices: [{ text: 'Slack (Work) needs sign-in', action: 'mcp' }],
+    });
+    expect(world.commands.map(({ label }) => label)).not.toContain(
+      'plugin-button:day:check',
+    );
+
+    world.steps.answer = async () => ({ data: {} });
+    await check();
+    world.steps.answer = async () => ({
+      error: 'needs_sign_in',
+      detail: 'Slack (Work) needs sign-in',
+      action: 'mcp',
+    });
+    await check();
+    expect(world.manager.rows).toHaveLength(3);
+  });
+
+  it('still brings the items of the source it read, with a line about the other', async () => {
+    const [button] = summary().buttons;
+    await approve([item('a')], {
+      buttons: [
+        {
+          ...button,
+          agent: [
+            ...(button!.agent as Record<string, unknown>[]),
+            { ...button!.agent![0], id: 'mail' },
+          ],
+        },
+        ...summary().buttons.slice(1),
+      ],
+    });
+    world.steps.answer = async (step) =>
+      step === 'mail'
+        ? {
+            error: 'needs_sign_in',
+            detail: 'Gmail needs sign-in',
+            action: 'mcp',
+          }
+        : { data: {} };
+
+    await check();
+
+    expect(world.manager.rows).toHaveLength(1);
+    expect(await newest()).toMatchObject({
+      kind: 'items',
+      items: [{ id: 'a' }],
+      notices: [{ text: 'Gmail needs sign-in' }],
+    });
+  });
+
+  it('waits for a manager chat, and moves open items into a new one', async () => {
+    world.manager.runId = null;
+    await approve([item('a')]);
+    await check();
+    expect(world.manager.rows).toEqual([]);
+
+    world.manager.runId = MANAGER;
+    await world.manager.source!.opened(MANAGER);
+    await world.manager.source!.opened(MANAGER);
+    expect(world.manager.rows).toHaveLength(1);
+
+    world.manager.runId = 'manager-2';
+    await world.manager.source!.opened('manager-2');
+    expect(world.manager.rows.at(-1)).toMatchObject({
+      runId: 'manager-2',
+      fields: { pluginMessage: { messageId: (await newest()).id } },
+    });
+  });
+
+  it('writes at most six messages a day in one place', async () => {
+    await approve([item('a')]);
+    for (let run = 0; run < 7; run += 1) {
+      await check();
+    }
+
+    expect(world.manager.rows).toHaveLength(6);
+    expect(await lastRun()).toMatchObject({ state: 'skipped' });
+  });
+
+  it('starts a new plugin of a removed one’s name with nothing, and keeps the old values until they are deleted', async () => {
+    await approve([item('a')]);
+    await check();
+    await world.items.press((await newest()).id, 1, 'done');
+    await removePluginFolder(world.store.pathOf('day'));
+
+    await world.installs.endGone();
+    await approve([item('a')]);
+    world.steps.asked.length = 0;
+    await check();
+
+    expect(world.steps.asked).toMatchObject([{ records: [] }]);
+    const [kept] = await world.installs.kept();
+    expect(kept).toMatchObject({ removed: true, records: 1 });
+    await world.installs.purge(kept!.id);
+    expect(await world.installs.kept()).toEqual([]);
+  });
+
+  describe('the manager acting on the user’s word', () => {
+    const act = (
+      change: Partial<Parameters<PluginsWorld['items']['forManager']>[1]> = {},
+    ) =>
+      world.items.forManager(MANAGER, {
+        message: 'p1',
+        number: 2,
+        action: 'done',
+        ...change,
+      });
+
+    beforeEach(async () => {
+      await approve([item('a'), item('b')]);
+      await check();
+      world.manager.said = [
+        { text: 'do the second one', saidAt: Date.now() + 1_000 },
+      ];
+    });
+
+    it('presses the item the user named', async () => {
+      expect(await act()).toEqual({
+        status: 'done',
+        number: 2,
+        action: 'done',
+      });
+      expect((await newest()).items.map(({ answer }) => answer?.label)).toEqual(
+        [undefined, 'Not needed'],
+      );
+      expect(await act()).toMatchObject({ code: 'ALREADY_ANSWERED' });
+    });
+
+    it('does nothing in a turn no person opened, on older words, on a wrong number or on a button that asks', async () => {
+      const { said } = world.manager;
+      world.manager.said = [];
+      expect(await act()).toMatchObject({ code: 'NOT_USERS_WORDS' });
+      world.manager.said = [{ text: 'do the second one', saidAt: 0 }];
+      expect(await act()).toMatchObject({ code: 'OLDER_THAN_MESSAGE' });
+      world.manager.said = said;
+      expect(await act({ number: 9 })).toMatchObject({ code: 'NO_SUCH_ITEM' });
+      expect(await act({ action: 'ask' })).toMatchObject({ code: 'ONLY_USER' });
+      expect(
+        (await newest()).items.every(({ answer }) => answer === null),
+      ).toBe(true);
+    });
+
+    it('asks which message is meant while two plugins have one open', async () => {
+      await world.approve(
+        'other',
+        summary({ name: 'Mail digest' }),
+        files([item('x'), item('y')]),
+      );
+      await world.runner.check('other', { runId: 'chat' });
+      world.manager.said = [
+        { text: 'do the second one', saidAt: Date.now() + 1_000 },
+      ];
+      expect(await act()).toMatchObject({ code: 'WHICH_MESSAGE' });
+
+      world.manager.said = [
+        {
+          text: 'the second one of the mail digest',
+          saidAt: Date.now() + 1_000,
+        },
+      ];
+      expect(await act()).toMatchObject({ code: 'WHICH_MESSAGE' });
+      expect(await act({ message: 'p2' })).toMatchObject({ status: 'done' });
+    });
+
+    it('only raises a card for start; the user’s press starts the thread, once', async () => {
+      world.project('atlas');
+
+      expect(await act({ action: 'start' })).toMatchObject({
+        status: 'card_shown',
+      });
+      expect(world.starts).toEqual([]);
+
+      const { id } = await newest();
+      await world.items.start(id, 2, 'atlas');
+      expect(world.starts).toMatchObject([
+        { projectId: 'atlas', brief: 'Do b' },
+      ]);
+      await expect(world.items.start(id, 2, 'atlas')).rejects.toMatchObject({
+        errorCode: 'PLUGIN_ITEM_ANSWERED',
+      });
+
+      world.starts[0]!.failure = 'the folder is gone';
+      expect((await newest()).items[1]?.answer?.failure).toBe(
+        'the folder is gone',
+      );
+      await world.items.start(id, 2, 'atlas');
+      expect(world.starts).toHaveLength(2);
+    });
+  });
+
+  it('leaves an item open when its button failed', async () => {
+    await approve([item('a')]);
+    await check();
+    const { id } = await newest();
+
+    await expect(world.items.press(id, 1, 'fail')).rejects.toMatchObject({
+      errorCode: 'PLUGIN_BUTTON_FAILED',
+    });
+    expect((await newest()).items[0]?.answer).toBeNull();
+  });
+
+  it('keeps the schedule’s switch and times out of what is approved, and everything else in', async () => {
+    const schedule = { press: 'check', days: ['mon'], times: ['08:30'] };
+    await approve([], { schedule });
+    const before = await world.store.getOrThrow('day');
+
+    await world.store.writeManifest(
+      'day',
+      before.hash,
+      (text) => text.replace('08:30', '09:30'),
+      { keepsApproval: true },
+    );
+    const after = await world.store.getOrThrow('day');
+    expect(after.state).toBe('approved');
+    expect(after.approved?.contentHash).toBe(before.approved?.contentHash);
+
+    await writeFile(
+      join(world.store.pathOf('day'), 'plugin.yaml'),
+      stringify(summary({ schedule: { ...schedule, times: ['10:30'] } })),
+    );
+    expect((await world.store.getOrThrow('day')).state).toBe('changed');
+    await expect(check()).rejects.toMatchObject({
+      errorCode: 'PLUGIN_NOT_APPROVED',
+    });
+  });
+});

@@ -29,6 +29,7 @@ import {
   PluginProposalService,
 } from './plugin-proposal.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
+import type { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 
 const VIEW = [
@@ -83,7 +84,9 @@ describe('PluginProposalService', () => {
       rootsOf: async (folders: Iterable<string>) =>
         new Map([...folders].map((folder) => [folder, repository ?? folder])),
     } as unknown as ProjectRootsService;
-    return new PluginProposalService(store, runs, roots, copies);
+    return new PluginProposalService(store, runs, roots, copies, {
+      look: async () => null,
+    } as unknown as PluginStepsService);
   }
 
   /** A plugin file already on disk, as the store writes it. */

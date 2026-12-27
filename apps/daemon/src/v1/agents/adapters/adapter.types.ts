@@ -2976,6 +2976,77 @@ export type AgentPlainAnswer = { usage: AgentUsage | null } & (
   { text: string; failure: null } | { text: null; failure: AgentPlainFailure }
 );
 
+/**
+ * What a server says a tool does: `reads` (its read-only mark), `changes` (its
+ * destructive mark), or `unmarked`, neither.
+ */
+export type AgentStepToolMark = 'reads' | 'changes' | 'unmarked';
+
+/** One MCP server as the CLI met it for a step. */
+export interface AgentStepServerReading {
+  server: string;
+  status: 'connected' | 'needs_sign_in' | 'unavailable' | 'missing';
+  /** The address an account connector is told apart by, or null. */
+  address: string | null;
+  tools: { name: string; mark: AgentStepToolMark }[];
+}
+
+/** One tool of one server, by the names the CLI gives them. */
+export interface AgentStepTool {
+  server: string;
+  tool: string;
+}
+
+/** The only MCP servers a step may meet: each named as the CLI names it. */
+export interface AgentStepServersInput {
+  /** The profile it runs under; null = the CLI's default. */
+  configDir: string | null;
+  /** The folder whose own servers count, and where command servers run. */
+  cwd: string;
+  /** Servers of the user's own CLI, account connectors among them. */
+  own: readonly { name: string; address: string | null }[];
+  gateway: readonly AgentMcpGatewayServer[];
+}
+
+/**
+ * One question put to the CLI with a few named MCP tools and nothing else of
+ * the user's or the CLI's: no other tool, server, hook, permission rule or
+ * saved session.
+ */
+export interface AgentStepInput extends AgentStepServersInput {
+  model: string;
+  system: string;
+  prompt: string;
+  /** The JSON schema the answer must match. */
+  schema: Record<string, unknown>;
+  allowed: readonly AgentStepTool[];
+  /** Every other tool known of those servers, refused by name. */
+  refused: readonly AgentStepTool[];
+  maxTurns: number;
+  /** Judges the servers as they stand now; a reason sends no question at all. */
+  refusal: (servers: readonly AgentStepServerReading[]) => string | null;
+}
+
+export type AgentStepFailure =
+  | 'servers'
+  | 'limited'
+  | 'signed_out'
+  | 'unreachable'
+  | 'other_tools'
+  | 'too_many_turns'
+  | 'no_answer'
+  | 'failed';
+
+/** `asked` is false when the model was never called. */
+export type AgentStepAnswer = { usage: AgentUsage | null; asked: boolean } & (
+  | { data: unknown; failure: null }
+  | {
+      failure: AgentStepFailure;
+      detail: string | null;
+      resetsAt: string | null;
+    }
+);
+
 /** A title, null when the CLI gave none, and what asking for it spent on which model. */
 export interface AgentTitleAnswer {
   title: string | null;
@@ -3481,6 +3552,12 @@ export interface AgentCommandOptions {
    * group path, like {@link stdinWrites}.
    */
   converse?: (stdout: string) => readonly string[];
+  /**
+   * Handed a writer to the child's stdin right after the spawn, for a dialogue
+   * that has to ask again after a pause, which {@link converse} cannot. Writes
+   * after the child is gone are dropped. Implies the group path.
+   */
+  onStdin?: (write: (frame: string) => void) => void;
   /**
    * The most stdout (plus captured stderr) this read may accumulate before it
    * gives up, in characters. Default 1M — enough for every listing but one:
@@ -4837,6 +4914,10 @@ export type AgentOptionSpec = Readonly<z.infer<typeof AgentOptionSpecSchema>>;
 /** The sentence every {@link AgentOptionSpec.description} ends with. */
 export const AGENT_OPTION_TIMING = 'Applies from each chat’s next message.';
 
+/** Why a plugin's agent step does not run on a CLI nobody has measured it on. */
+export const agentStepUnmeasured = (shortName: string): string =>
+  `Geniro has not proved that ${shortName} can be held to a plugin’s read-only tools.`;
+
 /** What the INSTALLED binary can put on a live stream — see `AdapterConfig.liveStream`. */
 export interface LiveStreamSupport {
   /** Partial assistant text and tool-call framing: a turn may set `streamPartials`. */
@@ -5252,6 +5333,12 @@ export interface AdapterConfig {
    * overrides it.
    */
   readonly oneShotAskUnavailableReason: string | null;
+  /**
+   * Why `AgentAdapter.runStep` cannot hold this CLI to a few named MCP tools,
+   * or null when it can. MUST agree with the method: null here means the
+   * adapter overrides it and `readStepServers`.
+   */
+  readonly agentStepUnavailableReason: string | null;
   /**
    * The switches this CLI offers that geniro has no generic axis for, in the
    * order the Settings card draws them. Published on `GET /v1/capabilities`,

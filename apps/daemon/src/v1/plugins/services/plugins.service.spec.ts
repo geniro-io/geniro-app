@@ -11,6 +11,7 @@ import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { pluginFiles } from '../__tests__/plugin-files';
+import { type PluginsWorld, pluginsWorld } from '../__tests__/plugins-world';
 import type { StoredPlugin } from '../plugins.types';
 import {
   type PluginFiles,
@@ -21,6 +22,7 @@ import { PluginEventBus } from './plugin-events.bus';
 import { PluginPagesService } from './plugin-pages.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import type { PluginRunnerService } from './plugin-runner.service';
+import type { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 import { PluginsService } from './plugins.service';
 
@@ -49,10 +51,12 @@ describe('PluginsService', () => {
   let copies: PluginProposalFilesService;
   let pages: PluginPagesService;
   let service: PluginsService;
+  let world: PluginsWorld;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'geniro-plugins-service-'));
     store = new PluginStoreService({ pluginsDir: join(root, 'plugins') });
+    world = await pluginsWorld(root);
     forget = vi.fn();
     broker = new PluginProposalBroker();
     service = serviceOver(store, broker);
@@ -60,6 +64,7 @@ describe('PluginsService', () => {
   });
 
   afterEach(async () => {
+    await world.close();
     await removePluginFolder(root);
   });
 
@@ -82,6 +87,9 @@ describe('PluginsService', () => {
       cards,
       copies,
       pages,
+      { look: async () => null } as unknown as PluginStepsService,
+      world.installs,
+      world.db.records,
     );
   }
 

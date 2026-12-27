@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
 import { HostToolResultLedger } from '../../agents/services/host-tool-result.ledger';
+import { mcpStepRunId } from '../../agents/utils/mcp-gateway';
 import {
   type McpGatewayService,
   McpServerUnreachableError,
@@ -437,5 +438,59 @@ describe('the gateway endpoint of one registry server', () => {
     expect(String((reply.error as { message: string }).message)).toContain(
       'is not offered to this agent',
     );
+  });
+});
+
+describe('the gateway endpoint of a plugin’s step', () => {
+  const STEP_RUN = mcpStepRunId('1');
+  const ask = async (
+    allowed: ReadonlySet<string> | null,
+    received: ReceivedCall[],
+    method: string,
+    params: unknown = {},
+  ): Promise<Reply> => {
+    const gateway = Object.assign(
+      new FakeMcpGateway(new Map([['linear', () => trackerServer(received)]])),
+      { stepTools: () => allowed },
+    );
+    const endpoint = endpointWith([], gateway);
+    return postJsonRpc(
+      `/v1/mcp/${STEP_RUN}/step/servers/${GATEWAY_NAME}`,
+      { jsonrpc: '2.0', id: 1, method, params },
+      (req, reply) =>
+        endpoint.handlePost(STEP_RUN, 'step', GATEWAY_NAME, req, reply),
+    );
+  };
+
+  it('passes on a call of a tool the step names, by its shortened name too, and no other', async () => {
+    const received: ReceivedCall[] = [];
+    const allowed = new Set([LONG_TOOL]);
+    const listed = resultOf<{ tools: { name: string }[] }>(
+      await ask(allowed, received, 'tools/list'),
+    ).tools.map(({ name }) => name);
+    const short = listed.find(
+      (name) => name !== 'create_issue' && name !== 'tool-with-dash',
+    )!;
+
+    const refused = await ask(allowed, received, 'tools/call', {
+      name: 'create_issue',
+      arguments: { title: 'x' },
+    });
+    const listing = await ask(null, received, 'tools/call', {
+      name: short,
+      arguments: {},
+    });
+    expect(refused.error).toBeDefined();
+    expect(listing.error).toBeDefined();
+    expect(received).toEqual([]);
+
+    await ask(allowed, received, 'tools/call', { name: short, arguments: {} });
+    expect(received).toEqual([{ tool: LONG_TOOL, args: {} }]);
+  });
+
+  it('answers no prompt and no resource', async () => {
+    for (const method of ['prompts/list', 'resources/list']) {
+      expect((await ask(new Set(), [], method)).error).toBeDefined();
+    }
   });
 });

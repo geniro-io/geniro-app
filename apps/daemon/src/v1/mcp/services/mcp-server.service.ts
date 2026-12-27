@@ -19,6 +19,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { HostToolResultLedger } from '../../agents/services/host-tool-result.ledger';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
+import { isMcpStepRun } from '../../agents/utils/mcp-gateway';
 import { UsageRegistryService } from '../../stats/services/usage-registry.service';
 import type { CallEnvelope } from '../../teams/teams.types';
 import { callerKey } from '../../teams/utils/caller-key';
@@ -118,6 +119,10 @@ export class McpServerService implements OnModuleInit {
      */
     conversationId: string | null = null,
   ): Promise<void> {
+    if (isMcpStepRun(runId)) {
+      this.methodNotAllowed(reply);
+      return;
+    }
     await this.exchange.serve(
       req,
       reply,

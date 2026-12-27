@@ -20,6 +20,12 @@ import {
   type StoredPlugin,
 } from '../plugins.types';
 import {
+  describeAgent,
+  snapshotOf,
+  stepsKey,
+  toolsProblem,
+} from '../utils/plugin-agent';
+import {
   pluginFileFields,
   type PluginFileInput,
   pluginFileText,
@@ -43,6 +49,7 @@ import { slugOfName } from '../utils/plugin-slug';
 import { readPluginSummary } from '../utils/plugin-summary';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { pluginMatchesFolder } from './plugin-runner.service';
+import { PluginStepsService } from './plugin-steps.service';
 import {
   manifestText,
   PluginStoreService,
@@ -103,9 +110,10 @@ const FIELDS = [
  * folder, or the plugin's own with a manifest written from the call's fields.
  *
  * What the user sets in Geniro is never the agent's to change: a plugin switched
- * off stays off, a place switched off stays off, and folders left out are the
+ * off stays off, a place or a schedule switched off stays off, and folders left out are the
  * plugin's own, or for a new one the chat's folder — the repository for a
- * worktree, which goes when its card is done. Nothing is run here.
+ * worktree, which goes when its card is done. No command is run here; for an
+ * agent step the CLI is asked what its servers' tools are, and no model.
  */
 @Injectable()
 export class PluginProposalService {
@@ -114,6 +122,7 @@ export class PluginProposalService {
     private readonly runs: RunDao,
     private readonly roots: ProjectRootsService,
     private readonly copies: PluginProposalFilesService,
+    private readonly steps: PluginStepsService,
   ) {}
 
   /** The call that raised a prepared card is over; see {@link PluginProposalFilesService.settled}. */
@@ -190,7 +199,19 @@ export class PluginProposalService {
         '/sample: a plugin with a page needs what its command printed, or the card has nothing to draw the page with',
       );
     }
-    const id = await this.copies.keep(files, sample);
+    const standing =
+      approved === null || existing === null
+        ? null
+        : snapshotOf(
+            plugin,
+            await this.store.toolsOf(existing.slug, approved.hash),
+          );
+    const tools = await this.steps.look(plugin, standing?.checked);
+    const changes = toolsProblem(plugin, tools, { onlyChanges: true });
+    if (changes !== null) {
+      return refuse(`/buttons: ${changes}`);
+    }
+    const id = await this.copies.keep(files, sample, tools);
     return {
       ok: true,
       proposal: {
@@ -207,9 +228,20 @@ export class PluginProposalService {
         timeoutSeconds: plugin.timeout_seconds,
         buttons: plugin.buttons.map(({ id: buttonId, command, confirm }) => ({
           id: buttonId,
-          command,
+          command: command ?? null,
           confirm,
         })),
+        agent: describeAgent(plugin, tools) as Record<string, unknown> | null,
+        schedule:
+          plugin.schedule === undefined
+            ? null
+            : {
+                on: plugin.schedule.on,
+                days: plugin.schedule.days,
+                times: plugin.schedule.times,
+                keptOff: settings.scheduleKeptOff,
+              },
+        message: plugin.message?.title ?? null,
         view: plugin.view ?? null,
         page: plugin.page ?? null,
         sites: describePluginSites(
@@ -290,6 +322,7 @@ export class PluginProposalService {
     const summary = input.summary ?? kept.summary;
     const places = input.places ?? kept.places;
     const folders = input.folders ?? kept.folders;
+    const { schedule, message } = kept;
     const file = {
       name,
       ...(kept.enabled === undefined ? {} : { enabled: kept.enabled }),
@@ -301,6 +334,8 @@ export class PluginProposalService {
       ...(summary === undefined ? {} : { summary }),
       ...(summary === undefined || places === undefined ? {} : { places }),
       ...(!Array.isArray(buttons) || buttons.length === 0 ? {} : { buttons }),
+      ...(schedule === undefined ? {} : { schedule }),
+      ...(message === undefined ? {} : { message }),
     } as PluginFileInput;
     return {
       ok: true,
@@ -355,7 +390,12 @@ export class PluginProposalService {
     existing: StoredPlugin | null,
     chatFolder: string | null,
   ): Promise<
-    | { ok: true; change: PluginSettingsChange; placesKeptOff: string[] }
+    | {
+        ok: true;
+        change: PluginSettingsChange;
+        placesKeptOff: string[];
+        scheduleKeptOff: boolean;
+      }
     | Refusal
   > {
     const text = manifestText(files);
@@ -389,9 +429,15 @@ export class PluginProposalService {
     if (kept.length < wanted.length) {
       change.places = kept;
     }
+    const scheduleKeptOff =
+      held?.schedule?.on === false && read.plugin.schedule?.on === true;
+    if (scheduleKeptOff) {
+      change.schedule = { on: false };
+    }
     return {
       ok: true,
       change,
+      scheduleKeptOff,
       placesKeptOff: wanted.filter((place) => !kept.includes(place)),
     };
   }

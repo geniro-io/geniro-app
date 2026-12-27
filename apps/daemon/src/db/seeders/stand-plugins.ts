@@ -302,6 +302,9 @@ function writeWaitingProposal(
     summary: null,
     places: [],
     placesKeptOff: [],
+    agent: null,
+    schedule: null,
+    message: null,
     sample,
   };
   const requestId = fixtureId('stand-plugins-card');

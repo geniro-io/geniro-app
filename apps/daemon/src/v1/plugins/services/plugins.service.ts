@@ -1,18 +1,26 @@
 import { join } from 'node:path';
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { BaseException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  BaseException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import type {
   HostPluginOutcome,
   HostPluginProposal,
 } from '../../agents/chat.types';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
+import { PluginRecordDao } from '../dao/plugin-record.dao';
 import {
   PLUGIN_MANIFEST,
+  type PluginAgent,
   type PluginBlockList,
   type PluginDetail,
   type PluginFileContent,
+  type PluginKeptData,
   type PluginList,
   type PluginPlaceRequest,
   type PluginPress,
@@ -21,6 +29,12 @@ import {
   type PluginSummary,
   type StoredPlugin,
 } from '../plugins.types';
+import {
+  describeAgent,
+  type PluginToolsSnapshot,
+  snapshotOf,
+  toolsProblem,
+} from '../utils/plugin-agent';
 import {
   pluginButtonWire,
   pluginPlaces,
@@ -34,9 +48,11 @@ import {
   pluginFileContent,
 } from '../utils/plugin-review';
 import { pluginSites, sitesAdmit } from '../utils/plugin-sites';
+import { PluginInstallsService } from './plugin-installs.service';
 import { PluginPagesService } from './plugin-pages.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { PluginRunnerService } from './plugin-runner.service';
+import { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 
 const PROPOSE_AGAIN = 'Ask the agent to propose this plugin again';
@@ -44,12 +60,21 @@ const PROPOSE_AGAIN = 'Ask the agent to propose this plugin again';
 /** What the plugin routes do: the store's reads and the user's writes, and the runner's runs. */
 @Injectable()
 export class PluginsService implements OnModuleInit {
+  /** What Review looked up of a folder's agent steps, by plugin, until an Approve takes it. */
+  private readonly looked = new Map<
+    string,
+    { hash: string; tools: PluginToolsSnapshot }
+  >();
+
   constructor(
     private readonly store: PluginStoreService,
     private readonly runner: PluginRunnerService,
     private readonly proposals: PluginProposalBroker,
     private readonly copies: PluginProposalFilesService,
     private readonly pages: PluginPagesService,
+    private readonly steps: PluginStepsService,
+    private readonly installs: PluginInstallsService,
+    private readonly records: PluginRecordDao,
   ) {}
 
   onModuleInit(): void {
@@ -72,12 +97,21 @@ export class PluginsService implements OnModuleInit {
         reason: `Its files changed after the card was raised. ${PROPOSE_AGAIN}`,
       };
     }
+    const tools = copy.tools ?? undefined;
+    const read = this.store.read(copy.folder);
+    const unchecked = read.ok
+      ? toolsProblem(read.plugin, copy.tools)
+      : read.error;
+    if (unchecked !== null) {
+      return { status: 'stale', reason: unchecked };
+    }
     try {
       const saved = await this.changing(slug, () =>
         this.store.write(slug, copy.folder.files, {
           baseHash: proposal.baseHash,
           approve: true,
           sample: copy.sample,
+          tools,
         }),
       );
       return {
@@ -114,8 +148,11 @@ export class PluginsService implements OnModuleInit {
   }
 
   async list(): Promise<PluginList> {
-    const plugins = await this.store.list();
-    return { plugins: plugins.map((stored) => this.summaryOf(stored)) };
+    const plugins: PluginSummary[] = [];
+    for (const stored of await this.store.list()) {
+      plugins.push(await this.summaryOf(stored));
+    }
+    return { plugins };
   }
 
   async detail(slug: string): Promise<PluginDetail> {
@@ -138,7 +175,94 @@ export class PluginsService implements OnModuleInit {
       hasSample:
         stored.approved !== null &&
         (await this.store.sampleOf(slug, stored.approved.hash)) !== undefined,
+      agent:
+        stored.plugin === null
+          ? null
+          : describeAgent(stored.plugin, await this.toolsOf(stored)),
+      schedule: scheduleWire(stored),
+      message: stored.plugin?.message?.title ?? null,
+      records: await this.recordsOf(slug),
     };
+  }
+
+  /** The tools looked up for the folder as it stands: by Review, else those it was approved with. */
+  private async toolsOf(
+    stored: StoredPlugin,
+  ): Promise<PluginToolsSnapshot | null> {
+    const looked = this.looked.get(stored.slug);
+    const tools =
+      looked?.hash === stored.hash
+        ? looked.tools
+        : stored.approved === null
+          ? null
+          : await this.store.toolsOf(stored.slug, stored.approved.hash);
+    return stored.plugin === null ? null : snapshotOf(stored.plugin, tools);
+  }
+
+  /** Look the agent steps' tools up anew, for the version on screen. Asks no model. */
+  async lookAtTools(slug: string, hash: string): Promise<PluginAgent> {
+    const stored = await this.store.getOrThrow(slug);
+    if (stored.hash !== hash) {
+      throw new ConflictException(
+        'PLUGIN_CHANGED',
+        `Plugin ${slug} changed since it was opened; look again`,
+      );
+    }
+    const { plugin } = stored;
+    const before = await this.toolsOf(stored);
+    const tools =
+      plugin === null
+        ? null
+        : await this.steps.look(plugin, before?.checked ?? []);
+    const agent = plugin === null ? null : describeAgent(plugin, tools);
+    if (tools === null || agent === null) {
+      throw new BadRequestException(
+        'PLUGIN_NO_STEPS',
+        `Plugin ${slug} has no agent step`,
+      );
+    }
+    if (stored.state === 'approved' && stored.approved !== null) {
+      await this.store.keepTools(slug, stored.approved.hash, tools);
+    } else {
+      this.looked.set(slug, { hash, tools });
+    }
+    return agent;
+  }
+
+  /** The unmarked tools of a waiting card the user says only read, before its Approve. */
+  async checkProposalTools(
+    id: string,
+    checked: readonly string[],
+  ): Promise<PluginAgent> {
+    const { files, tools } = await this.copies.shown(id);
+    const read = this.store.read({ files, hash: '', error: null });
+    const agent = read.ok ? describeAgent(read.plugin, tools) : null;
+    if (!read.ok || tools === null || agent === null) {
+      throw new BadRequestException(
+        'PLUGIN_NO_STEPS',
+        'This plugin has no agent step',
+      );
+    }
+    const ticked = { ...tools, checked: [...checked] };
+    await this.copies.keepTools(id, ticked);
+    return describeAgent(read.plugin, ticked)!;
+  }
+
+  private async recordsOf(slug: string): Promise<number> {
+    const id = await this.installs.standingId(slug);
+    return id === null ? 0 : this.records.countOf(id, new Date());
+  }
+
+  /** What plugins keep between runs, those of removed plugins too. */
+  async keptData(): Promise<{ plugins: PluginKeptData[] }> {
+    await this.installs.endGone();
+    return { plugins: await this.installs.kept() };
+  }
+
+  /** **Irreversible.** */
+  async deleteData(id: string): Promise<{ plugins: PluginKeptData[] }> {
+    await this.installs.purge(id);
+    return this.keptData();
   }
 
   /** One file of the plugin beside the one the user approved. */
@@ -189,6 +313,10 @@ export class PluginsService implements OnModuleInit {
     return this.runner.run(slug, at, options);
   }
 
+  check(slug: string, at: PluginPlaceRequest): Promise<PluginPress> {
+    return this.runner.check(slug, at);
+  }
+
   press(
     slug: string,
     buttonId: string,
@@ -212,10 +340,28 @@ export class PluginsService implements OnModuleInit {
     );
   }
 
-  async approve(slug: string, hash: string): Promise<PluginSummary> {
-    return this.summaryOf(
-      await this.changing(slug, () => this.store.approve(slug, hash)),
+  /** Approve the folder on screen; `checked` are the unmarked tools the user says only read. */
+  async approve(
+    slug: string,
+    hash: string,
+    checked?: readonly string[],
+  ): Promise<PluginSummary> {
+    const stored = await this.store.getOrThrow(slug);
+    const taken = stored.hash === hash ? await this.toolsOf(stored) : null;
+    const tools =
+      taken === null || checked === undefined
+        ? taken
+        : { ...taken, checked: [...checked] };
+    const unchecked =
+      stored.plugin === null ? null : toolsProblem(stored.plugin, tools);
+    if (unchecked !== null) {
+      throw new BadRequestException('PLUGIN_TOOLS_UNCHECKED', unchecked);
+    }
+    const approved = await this.changing(slug, () =>
+      this.store.approve(slug, hash, tools ?? undefined),
     );
+    this.looked.delete(slug);
+    return this.summaryOf(approved);
   }
 
   /**
@@ -240,26 +386,42 @@ export class PluginsService implements OnModuleInit {
     slug: string,
     { baseHash, ...settings }: PluginSettingsChange & { baseHash: string },
   ): Promise<PluginSummary> {
-    return this.summaryOf(
-      await this.changing(slug, () =>
-        this.store.writeManifest(
-          slug,
-          baseHash,
-          (text) => withPluginSettings(text, settings),
-          { keepsApproval: true },
-        ),
+    if (settings.schedule !== undefined) {
+      const { plugin } = await this.store.getOrThrow(slug);
+      if (plugin?.schedule === undefined) {
+        throw new BadRequestException(
+          'PLUGIN_NO_SCHEDULE',
+          `Plugin ${slug} has no schedule`,
+        );
+      }
+    }
+    const saved = await this.changing(slug, () =>
+      this.store.writeManifest(
+        slug,
+        baseHash,
+        (text) => withPluginSettings(text, settings),
+        { keepsApproval: true },
       ),
     );
+    if (settings.schedule?.on === true) {
+      await this.installs.resume(slug);
+    }
+    return this.summaryOf(saved);
   }
 
-  async delete(slug: string): Promise<boolean> {
+  /** Delete the plugin; what it kept between runs stays unless `withData`. */
+  async delete(slug: string, withData = false): Promise<boolean> {
     const removed = await this.store.delete(slug);
     this.runner.forget(slug);
     this.pages.forget(slug);
+    this.looked.delete(slug);
+    if (removed) {
+      await this.installs.end(slug, withData);
+    }
     return removed;
   }
 
-  private summaryOf(stored: StoredPlugin): PluginSummary {
+  private async summaryOf(stored: StoredPlugin): Promise<PluginSummary> {
     const plugin = stored.plugin;
     const lastRun = this.runner.lastRun(stored.slug);
     return {
@@ -273,6 +435,8 @@ export class PluginsService implements OnModuleInit {
       buttons: (plugin?.buttons ?? []).map(pluginButtonWire),
       hasSummary: plugin?.summary !== undefined,
       places: plugin === null ? [] : pluginPlaces(plugin),
+      schedule: scheduleWire(stored),
+      records: await this.recordsOf(stored.slug),
       state: stored.state,
       error: stored.error,
       hash: stored.hash,
@@ -281,4 +445,14 @@ export class PluginsService implements OnModuleInit {
       lastRunError: lastRun?.error ?? null,
     };
   }
+}
+
+function scheduleWire({ plugin }: StoredPlugin): PluginSummary['schedule'] {
+  return plugin?.schedule === undefined
+    ? null
+    : {
+        on: plugin.schedule.on,
+        days: plugin.schedule.days,
+        times: plugin.schedule.times,
+      };
 }

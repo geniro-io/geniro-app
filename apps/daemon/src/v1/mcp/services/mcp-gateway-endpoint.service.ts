@@ -16,8 +16,10 @@ import { HostToolResultLedger } from '../../agents/services/host-tool-result.led
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import {
   gatewayEndpointPath,
+  isMcpStepRun,
   MCP_GATEWAY_SERVER_PREFIX,
   MCP_GATEWAY_TOOLS_HIDDEN_QUERY,
+  MCP_STEP_MEMBER,
 } from '../../agents/utils/mcp-gateway';
 import {
   McpGatewayService,
@@ -75,9 +77,67 @@ export class McpGatewayEndpointService {
     await this.exchange.serve(
       req,
       reply,
-      () => this.buildServer(runId, memberId, serverName, listsTools),
+      () =>
+        isMcpStepRun(runId)
+          ? this.buildStepServer(runId, serverName)
+          : this.buildServer(runId, memberId, serverName, listsTools),
       `gateway run ${runId}/${memberId} (${serverName})`,
     );
+  }
+
+  /**
+   * One registry server as a plugin's step sees it: the tools it was offered,
+   * and no prompt, resource or other tool.
+   */
+  private buildStepServer(stepRunId: string, serverName: string): Server {
+    const name = serverName.slice(MCP_GATEWAY_SERVER_PREFIX.length);
+    const server = new Server(
+      { name: serverName, version: this.runtime.version },
+      { capabilities: { tools: {} } },
+    );
+    const via = async <T>(work: (client: Client) => Promise<T>): Promise<T> => {
+      const served = await this.gateway.use(
+        stepRunId,
+        MCP_STEP_MEMBER,
+        name,
+        (client) => work(client),
+      );
+      if (served === null) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          `${serverName} is not offered to this step`,
+        );
+      }
+      return served.value;
+    };
+    server.setRequestHandler('tools/list', async () => ({
+      tools: (await via((client) => allTools(client))).map((tool) => ({
+        ...tool,
+        name: listedToolName(serverName, tool.name),
+      })),
+    }));
+    server.setRequestHandler('tools/call', async (request, ctx) => {
+      const allowed = this.gateway.stepTools(stepRunId, name);
+      const tool = [...(allowed ?? [])].find(
+        (entry) => listedToolName(serverName, entry) === request.params.name,
+      );
+      if (tool === undefined) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          `${request.params.name} is not one of this step's tools`,
+        );
+      }
+      return failureAsResult(name, () =>
+        via((client) =>
+          callRegistryTool(
+            client,
+            { name: tool, arguments: request.params.arguments ?? {} },
+            { signal: ctx.mcpReq.signal, timeout: GATEWAY_CALL_TIMEOUT_MS },
+          ),
+        ),
+      );
+    });
+    return server;
   }
 
   private buildServer(

@@ -10,7 +10,7 @@ import {
   pluginPlaces,
   readPluginText,
   resolvePluginFolder,
-  withoutPluginPlaces,
+  withoutPluginSettings,
   withPluginSettings,
 } from './plugin-file';
 
@@ -180,6 +180,81 @@ describe('readPluginText', () => {
         view: [{ id: 'title', component: 'Text', text: 'Hello' }],
       }),
     ).toBe('/view: one component must have the id "root"');
+  });
+
+  describe('steps, a schedule and a message', () => {
+    const STEP = {
+      id: 'work',
+      prompt: 'prompt.md',
+      result: 'result.json',
+      tools: { slack: ['read'] },
+    };
+    const check = (button: Record<string, unknown> = {}) => ({
+      ...BASE,
+      buttons: [
+        { id: 'check', agent: STEP, ...button },
+        { id: 'done', command: 'true', env: { PLUGIN_ID: '/items/*/id' } },
+      ],
+      schedule: { press: 'check', days: ['mon'], times: ['08:30'] },
+      message: {
+        from: 'check',
+        title: 'Day summary',
+        items: '/items',
+        buttons: [{ press: 'done', label: 'Not needed' }],
+      },
+    });
+
+    it('reads one step without a list, on by default', () => {
+      expect(readPluginText(stringify(check()))).toMatchObject({
+        ok: true,
+        plugin: { buttons: [{ agent: [STEP] }, {}], schedule: { on: true } },
+      });
+    });
+
+    it.each([
+      [
+        'a button nobody is there to confirm',
+        check({ confirm: true }),
+        '/schedule/press',
+      ],
+      [
+        'a button that needs a row',
+        check({ env: { PLUGIN_A: '/a' } }),
+        '/schedule/press',
+      ],
+      [
+        'several steps no command puts together',
+        check({ agent: [STEP, { ...STEP, id: 'mail' }] }),
+        '/buttons/0/command',
+      ],
+      [
+        'times less than an hour apart',
+        {
+          ...check(),
+          schedule: {
+            press: 'check',
+            days: ['mon'],
+            times: ['08:30', '09:00'],
+          },
+        },
+        '/schedule/times',
+      ],
+      [
+        'a prompt outside the folder',
+        check({ agent: { ...STEP, prompt: '../prompt.md' } }),
+        '/buttons/0/agent/0/prompt',
+      ],
+      [
+        'a message button on a row of another list',
+        {
+          ...check(),
+          message: { ...check().message, items: '/other' },
+        },
+        '/message/buttons/0/press',
+      ],
+    ])('refuses %s', (_what, value, pointer) => {
+      expect(refusalOf(value)).toContain(pointer);
+    });
   });
 
   it('refuses a relative folder, at its index', () => {
@@ -442,7 +517,7 @@ describe('withPluginSettings', () => {
   });
 });
 
-describe('withoutPluginPlaces', () => {
+describe('withoutPluginSettings', () => {
   it('is one text whatever places a manifest names, and still tells any other change', () => {
     const text = pluginFileText({
       name: 'Deploys',
@@ -453,9 +528,9 @@ describe('withoutPluginPlaces', () => {
     const switched = withPluginSettings(text, { places: ['strip'] });
 
     expect(switched).not.toBe(text);
-    expect(withoutPluginPlaces(switched)).toBe(withoutPluginPlaces(text));
+    expect(withoutPluginSettings(switched)).toBe(withoutPluginSettings(text));
     expect(
-      withoutPluginPlaces(switched.replace('echo {}', 'echo []')),
-    ).not.toBe(withoutPluginPlaces(text));
+      withoutPluginSettings(switched.replace('echo {}', 'echo []')),
+    ).not.toBe(withoutPluginSettings(text));
   });
 });

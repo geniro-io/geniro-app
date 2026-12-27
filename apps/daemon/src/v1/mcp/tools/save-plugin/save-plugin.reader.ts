@@ -8,6 +8,16 @@ import {
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
 
+/** How a folder's plugin.yaml runs by itself, reads MCP servers, keeps data and writes to the manager. */
+const RUNS_BY_ITSELF = [
+  'plugin.yaml may also hold, beside one button that does the work (no confirm, no env):',
+  '- `schedule: {press: check, days: [mon, tue, wed, thu, fri], times: ["08:30"]}`: Geniro presses that button itself, local time, 1 to 6 times at least an hour apart, while Geniro is open. The user changes days and times on the block, so ask for them only when they matter.',
+  '- on that button `agent: {id: work, prompt: prompt.md, result: result.schema.json, tools: {"claude.ai Slack": [search_messages], "geniro:linear": [list_issues]}, account: <Claude configuration name>, project: <project name>, model: haiku, records: ["rule:"]}`, or a list of up to 5: before the command Geniro runs a small model that may call only these tools and answers in the JSON schema (type object). Name servers and tools exactly as read_mcp_servers and your own tool list give them, "geniro:" before one of Geniro’s registry; only tools that read, a writing one is refused. Never start a CLI in the command yourself.',
+  '- the command then reads $GENIRO_PLUGIN_RESULT, {"work": {"data": …}} or {"work": {"error", "detail"}}, and prints the run’s JSON; without a command the one step’s answer is it. Several steps need a command.',
+  '- `message: {from: check, title: Day summary, intro: /intro, items: /items, buttons: [{press: not_needed, label: Not needed}]}`: Geniro writes that run’s items into the manager’s chat, plain text, at most 10: {id, title, mark, note, project, link (https), at, task}. `task` gives the item a Start button that opens a thread with those words. An item the user answered does not come back until its `mark` changes; an empty list writes nothing. A button of the message takes its item with env {PLUGIN_ID: "/items/*/id"}.',
+  '- data kept between runs: every command reads $GENIRO_PLUGIN_DATA, {"records": [{key, value, updatedAt, shared}]}; a button’s command appends lines {"key", "value", "days"?, "shared"?} or {"key", "remove": true} to $GENIRO_PLUGIN_SAVE, saved only when it ends with 0. Never a secret.',
+].join('\n');
+
 const ButtonArgSchema = z
   .object({
     id: z
@@ -52,7 +62,7 @@ export const SavePluginArgsSchema = z
       .string()
       .optional()
       .describe(
-        "The absolute path of a folder holding plugin.yaml and the plugin's other files, in this chat's folder or a temporary one; instead of name, command, view and the other fields",
+        `The absolute path of a folder holding plugin.yaml and the plugin's other files, in this chat's folder or a temporary one; instead of name, command, view and the other fields. ${RUNS_BY_ITSELF}`,
       ),
     base: z
       .string()

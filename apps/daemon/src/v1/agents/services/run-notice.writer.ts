@@ -188,6 +188,8 @@ export class RunNoticeWriter {
       | 'settingsNotice'
       | 'startFailed'
       | 'goalEvent'
+      | 'pluginMessage'
+      | 'pluginStart'
     >,
   ): Promise<boolean> {
     const payload: HostRowWire = {

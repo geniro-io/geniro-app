@@ -9,11 +9,13 @@ import {
   TranscriptCard,
   TranscriptCardBody,
 } from '../components/transcript-card';
+import { cn } from '../components/ui/utils';
 import { folderLabel } from './goal-state';
 import { formatDayAndClock } from './relative-time';
 import { readKind } from './run-goals';
 import {
   type CardFold,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -209,12 +211,15 @@ export function GoalCheckCard({
       ? (first?.command ?? null)
       : `${commands.length} commands`;
   return (
-    <TranscriptCard needsYou={verdict === null && !expired}>
+    <TranscriptCard
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       {headline ?? (
         <SettledCardHeader
           fold={settledFold}
           outcome={verdict === true}
           summary={settledSummary(verb, summary)}
+          time={verdictTime}
           icon={<ShieldAlert aria-hidden="true" />}
           wrapTitleOnPhone
           title={`${who} asks Geniro to check ${what}`}
@@ -441,12 +446,15 @@ export function GoalChangeCard({
       ? 'You kept it as is'
       : 'You kept the goal';
   return (
-    <TranscriptCard needsYou={verdict === null && !expired}>
+    <TranscriptCard
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       {headline ?? (
         <SettledCardHeader
           fold={settledFold}
           outcome={verdict === true}
           summary={settledSummary(verb, before.text)}
+          time={verdictTime}
           icon={<Lock aria-hidden="true" />}
           wrapTitleOnPhone
           title={goalChangeTitle(who, card)}

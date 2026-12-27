@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { AttentionBar } from './attention-bar';
 import { FoldChevron } from './ui/fold-chevron';
 import { Row, RowText } from './ui/row';
+import { PHONE_TOUCH_ROW_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
@@ -403,7 +404,9 @@ export function eventRowPeekWordsClass(wraps: boolean): string {
 /**
  * One line saying what the user answered — "You approved · pnpm db:migrate ·
  * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
- * card's foot, or, given `onToggle`, a receipt that opens onto the card.
+ * card's foot, or, given `onToggle`, a receipt that opens onto the card. A
+ * receipt that opens is a row of its own on a phone: 44px tall, its time left
+ * out, and only what it was about cut.
  */
 export function ReceiptRow({
   outcome,
@@ -414,6 +417,9 @@ export function ReceiptRow({
   onToggle,
   children,
   className,
+  whole = false,
+  slot,
+  title,
 }: {
   outcome: 'yes' | 'no';
   /** "You approved", "You answered", "You declined". */
@@ -425,7 +431,13 @@ export function ReceiptRow({
   /** The answered card, drawn under the line while open. */
   children?: React.ReactNode;
   className?: string;
+  /** `verb` is never cut: the detail gives way, and it wraps once that is gone. */
+  whole?: boolean;
+  /** The `data-slot` of the press, given `onToggle`. */
+  slot?: string;
+  title?: string;
 }): React.JSX.Element {
+  const pressed = onToggle !== undefined;
   const line = (
     <>
       <span
@@ -440,17 +452,38 @@ export function ReceiptRow({
           <X aria-hidden="true" />
         )}
       </span>
-      <span className="shrink-0 font-medium text-foreground">{verb}</span>
+      <span
+        data-slot="receipt-verb"
+        data-whole={whole || undefined}
+        className={cn(
+          'font-medium text-foreground',
+          whole ? 'min-w-0 break-words' : 'shrink-0',
+        )}>
+        {verb}
+      </span>
       {detail === undefined || detail === null ? null : (
-        <RowText>{detail}</RowText>
+        <RowText data-receipt="detail" className={cn(whole && 'shrink-[999]')}>
+          {detail}
+        </RowText>
       )}
       {time === undefined || time === null ? null : (
-        <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
+        <span
+          data-slot="receipt-time"
+          className={cn(
+            'ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums',
+            pressed && 'max-sm:hidden',
+          )}>
           {time}
         </span>
       )}
-      {onToggle === undefined ? null : (
-        <FoldChevron open={open === true} className="size-[14px] text-hint" />
+      {!pressed ? null : (
+        <FoldChevron
+          open={open === true}
+          className={cn(
+            'size-[14px] text-hint',
+            time === undefined || time === null ? 'ml-auto' : 'max-sm:ml-auto',
+          )}
+        />
       )}
     </>
   );
@@ -465,9 +498,14 @@ export function ReceiptRow({
       ) : (
         <button
           type="button"
+          data-slot={slot}
+          title={title}
           aria-expanded={open === true}
           onClick={onToggle}
-          className="flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline">
+          className={cn(
+            'flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline-inset max-sm:text-[13px]',
+            PHONE_TOUCH_ROW_CLASS,
+          )}>
           {line}
         </button>
       )}

@@ -57,3 +57,16 @@ export function answerButtonsOf(el: HTMLElement): HTMLButtonElement[] {
     ...el.querySelectorAll<HTMLButtonElement>('[data-slot="button"]'),
   ].filter((button) => button.textContent !== 'Show raw');
 }
+
+/** What a folded card's line says: what happened, then what it was about. */
+export function settledLineOf(el: HTMLElement): string {
+  const line = el.querySelector(
+    '[data-slot="settled-card-toggle"], [data-slot="question-card-toggle"]',
+  )!;
+  return [
+    line.querySelector('[data-slot="receipt-verb"]')?.textContent,
+    line.querySelector('[data-receipt="detail"]')?.textContent,
+  ]
+    .filter((part) => part !== undefined && part !== null)
+    .join(' · ');
+}

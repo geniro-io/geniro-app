@@ -26,6 +26,7 @@ import { QueuedMessagesContext } from './queued-messages-context';
 import {
   type CardFold,
   cardFoldKey,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -411,9 +412,11 @@ function LibraryTeamCard({
       aria-label={settledFold.collapsed ? team.name : undefined}
       data-slot="team-proposal-card"
       data-mode={proposal.mode}
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
+        time={verdictTime}
         outcome={verdict === true && !notSaved}
         summary={settledSummary(verb, verdictDetail?.replace(/^✓ /, ''), what)}
         icon={<TeamIcon aria-hidden="true" />}
@@ -963,12 +966,15 @@ function RunTeamCard({
   return (
     <TranscriptCard
       role="group"
-      aria-labelledby={titleId}
+      aria-labelledby={settledFold.collapsed ? undefined : titleId}
+      aria-label={settledFold.collapsed ? what : undefined}
       data-slot="team-proposal-card"
       data-mode={proposal.mode}
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
+        time={verdictTime}
         outcome={verdict === true && outcomeLine.failure === null}
         summary={settledSummary(verb, verdict ? outcomeLine.text : null, what)}
         icon={<TeamIcon aria-hidden="true" />}

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pressFold, verdictOf } from '../__tests__/receipt';
+import { pressFold, settledLineOf, verdictOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
@@ -156,12 +156,10 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    const summary = container.querySelector(
-      '[data-slot="settled-card-summary"]',
-    );
-    expect(summary?.textContent).toContain('You approved');
-    expect(summary?.textContent).toContain('staging.acme.dev');
-    expect(summary?.textContent).toContain('Allow for this session');
+    const summary = settledLineOf(container);
+    expect(summary).toContain('You approved');
+    expect(summary).toContain('staging.acme.dev');
+    expect(summary).toContain('Allow for this session');
     expect(container.textContent).not.toContain(REQUEST.url);
     pressFold(container);
     expect(container.textContent).toContain(REQUEST.url);

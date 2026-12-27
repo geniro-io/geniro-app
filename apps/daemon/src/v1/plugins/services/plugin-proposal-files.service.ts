@@ -8,6 +8,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 import { filter, merge, type Subscription } from 'rxjs';
 
 import { RunDao } from '../../agents/dao/run.dao';
@@ -17,6 +18,7 @@ import { readTeamProjectCard } from '../../agents/utils/team-project-card';
 import {
   copyPluginFiles,
   type PluginFiles,
+  pluginFilesHash,
   type PluginFolderReading,
   readPluginFolder,
 } from '../utils/plugin-folder';
@@ -45,7 +47,7 @@ export class PluginProposalFilesService
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly logger = new Logger(PluginProposalFilesService.name);
-  private readonly raising = new Set<string>();
+  private readonly raising = new Map<string, string>();
   private endings?: Subscription;
   private timer: NodeJS.Timeout | null = null;
 
@@ -76,7 +78,7 @@ export class PluginProposalFilesService
   /** Keep a copy for a card about to be raised; {@link settled} says how that went. */
   async keep(files: PluginFiles, sample: unknown): Promise<string> {
     const id = randomUUID();
-    this.raising.add(id);
+    this.raising.set(id, pluginFilesHash(files));
     try {
       await mkdir(this.dir, { recursive: true });
       await copyPluginFiles(join(this.dir, id), files);
@@ -116,6 +118,25 @@ export class PluginProposalFilesService
     return { folder, sample };
   }
 
+  async shown(id: string): Promise<{ files: PluginFiles; sample: unknown }> {
+    const raisedOver =
+      this.raising.get(id) ?? (await this.standing()).get(id) ?? null;
+    const copy = raisedOver === null ? null : await this.read(id);
+    if (copy === null) {
+      throw new NotFoundException(
+        'PLUGIN_NO_PREVIEW',
+        'This card is closed, so its files are gone',
+      );
+    }
+    if (copy.folder.error !== null || copy.folder.hash !== raisedOver) {
+      throw new ConflictException(
+        'PLUGIN_PROPOSAL_CHANGED',
+        'These files changed after the card was raised, so they are not shown and cannot be approved. Ask the agent to propose this plugin again',
+      );
+    }
+    return { files: copy.folder.files, sample: copy.sample };
+  }
+
   async remove(id: string): Promise<void> {
     this.raising.delete(id);
     if (ID_RE.test(id)) {
@@ -150,7 +171,7 @@ export class PluginProposalFilesService
       if (ids.size === 0) {
         return;
       }
-      const standing = await this.standingIds();
+      const standing = await this.standing();
       for (const id of ids) {
         if (!standing.has(id) && !this.raising.has(id)) {
           await this.remove(id);
@@ -163,7 +184,7 @@ export class PluginProposalFilesService
     }
   }
 
-  private async standingIds(): Promise<Set<string>> {
+  private async standing(): Promise<Map<string, string | null>> {
     // An archived thread keeps the record of its card, which nobody can answer.
     const cards = [
       ...(await this.runs.listRunsWithPendingQuestion())
@@ -173,10 +194,10 @@ export class PluginProposalFilesService
         .filter((run) => !run.archivedAt)
         .map((run) => readTeamProjectCard(run.pendingTeamProjectCard)),
     ];
-    return new Set(
-      cards.flatMap((card) =>
+    return new Map(
+      cards.flatMap((card): [string, string | null][] =>
         card?.kind === 'plugin' && card.proposal.id !== null
-          ? [card.proposal.id]
+          ? [[card.proposal.id, card.proposal.filesHash]]
           : [],
       ),
     );

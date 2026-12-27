@@ -150,19 +150,9 @@ export class PluginsService implements OnModuleInit {
     slug: string,
     path: string,
   ): Promise<PluginFileContent> {
-    const copy = await this.copies.read(id);
-    if (copy === null) {
-      throw new NotFoundException(
-        'PLUGIN_NO_PREVIEW',
-        'This card is closed, so its files are gone',
-      );
-    }
+    const { files } = await this.copies.shown(id);
     const stored = await this.store.get(slug);
-    return this.content(
-      path,
-      stored?.approved?.files ?? null,
-      copy.folder.files,
-    );
+    return this.content(path, stored?.approved?.files ?? null, files);
   }
 
   private content(

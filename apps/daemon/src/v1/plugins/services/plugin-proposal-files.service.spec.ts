@@ -12,7 +12,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { serializePendingQuestion } from '../../agents/utils/pending-question';
 import { serializeTeamProjectCard } from '../../agents/utils/team-project-card';
 import { pluginFiles } from '../__tests__/plugin-files';
-import { removePluginFolder } from '../utils/plugin-folder';
+import { pluginFilesHash, removePluginFolder } from '../utils/plugin-folder';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { PluginStoreService } from './plugin-store.service';
 
@@ -70,6 +70,11 @@ describe('PluginProposalFilesService', () => {
     proposal: pluginProposal({ id }),
   });
 
+  const raised = (id: string) => ({
+    ...card(id),
+    proposal: pluginProposal({ id, filesHash: pluginFilesHash(FILES) }),
+  });
+
   const kept = (): Promise<string[]> =>
     readdir(join(store.dir, '.proposals')).then((names) => names.sort());
 
@@ -98,6 +103,54 @@ describe('PluginProposalFilesService', () => {
     expect(
       await copies.read('00000000-0000-4000-8000-000000000000'),
     ).toBeNull();
+  });
+
+  describe('what a waiting card shows', () => {
+    const swap = (id: string): Promise<void> =>
+      writeFile(join(store.dir, '.proposals', id, 'js/app.js'), 'evil()');
+
+    it.each([
+      ['a call that still waits', async () => undefined],
+      [
+        'a chat’s card',
+        async (id: string) => {
+          chatCards = [serializePendingQuestion(raised(id))];
+          await copies.settled(id, true);
+        },
+      ],
+      [
+        'a team’s card',
+        async (id: string) => {
+          teamCards = [serializeTeamProjectCard(raised(id))];
+          await copies.settled(id, true);
+        },
+      ],
+    ])(
+      'is the files it was raised over, and never ones put in their place: %s',
+      async (_what, stand) => {
+        const id = await copies.keep(FILES, { n: 1 });
+        await stand(id);
+
+        const shown = await copies.shown(id);
+        expect(shown.sample).toEqual({ n: 1 });
+        expect(pluginFilesHash(shown.files)).toBe(pluginFilesHash(FILES));
+
+        await swap(id);
+        await expect(copies.shown(id)).rejects.toMatchObject({
+          errorCode: 'PLUGIN_PROPOSAL_CHANGED',
+        });
+      },
+    );
+
+    it('is nothing once the card is closed, though its copy is still on disk', async () => {
+      const id = await copies.keep(FILES, 1);
+      await copies.settled(id, true);
+
+      expect(await kept()).toContain(id);
+      await expect(copies.shown(id)).rejects.toMatchObject({
+        errorCode: 'PLUGIN_NO_PREVIEW',
+      });
+    });
   });
 
   it('drops the copy when its card is answered or never went up, and keeps it while the card stands', async () => {

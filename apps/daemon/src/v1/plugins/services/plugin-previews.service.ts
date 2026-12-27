@@ -6,7 +6,7 @@ import { ConflictException, NotFoundException } from '@packages/common';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import type { PluginPicture, PluginPreview } from '../plugins.types';
 import { readPluginText } from '../utils/plugin-file';
-import type { PluginFiles } from '../utils/plugin-folder';
+import { type PluginFiles, pluginFilesHash } from '../utils/plugin-folder';
 import { PluginPagesService } from './plugin-pages.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { manifestText, PluginStoreService } from './plugin-store.service';
@@ -38,16 +38,8 @@ export class PluginPreviewsService {
   ) {}
 
   async ofProposal(id: string, remote: boolean): Promise<PluginPreview> {
-    const proposal = await this.proposals.read(id);
-    if (proposal === null) {
-      throw this.none('This card is closed, so its preview is gone');
-    }
-    return this.preview(
-      proposal.folder.files,
-      proposal.folder.hash,
-      proposal.sample,
-      remote,
-    );
+    const { files, sample } = await this.proposals.shown(id);
+    return this.preview(files, pluginFilesHash(files), sample, remote);
   }
 
   async ofPlugin(slug: string, remote: boolean): Promise<PluginPreview> {

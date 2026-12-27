@@ -69,7 +69,10 @@ describe('PluginsService', () => {
   ): PluginsService {
     copies = new PluginProposalFilesService(
       over,
-      {} as RunDao,
+      {
+        listRunsWithPendingQuestion: async () => [],
+        listRunsWithPendingTeamProjectCard: async () => [],
+      } as unknown as RunDao,
       new AgentEventBus(),
     );
     pages = new PluginPagesService(over);
@@ -295,6 +298,22 @@ describe('PluginsService', () => {
       await expect(
         service.file('deploys', '../../settings.json'),
       ).rejects.toMatchObject({ errorCode: 'PLUGIN_NO_FILE' });
+    });
+
+    it('neither shows nor saves files put in place of the ones the card was raised over', async () => {
+      const card = await proposal(PAGE_FILES);
+      await writeFile(
+        join(store.dir, '.proposals', card.id, 'index.html'),
+        'swapped',
+      );
+
+      await expect(
+        service.proposalFile(card.id, 'deploys', 'index.html'),
+      ).rejects.toMatchObject({ errorCode: 'PLUGIN_PROPOSAL_CHANGED' });
+      expect(await service.saveApproved(card)).toMatchObject({
+        status: 'stale',
+      });
+      expect(await store.get('deploys')).toBeNull();
     });
 
     it("gives a waiting card's file beside the approved one, and none once the card is closed", async () => {

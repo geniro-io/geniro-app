@@ -105,14 +105,8 @@ export function goneRecipientWords({
 }
 
 /** Why a message waits on a team or agent whose file does not load. */
-export function brokenRecipientWords({
-  name,
-  reason,
-}: {
-  name: string;
-  reason: string;
-}): string {
-  return `${name} does not load: ${sentence(reason)} Fix its file, or choose who answers.`;
+export function brokenRecipientWords(name: string): string {
+  return `${name} does not load, so nothing can start with it. See why on the Agents page, or choose who answers.`;
 }
 
 function sentence(text: string): string {

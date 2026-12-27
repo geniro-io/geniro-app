@@ -15695,7 +15695,8 @@ describe('Chats — where a new chat starts, and with what', () => {
       await pressEnter(container);
 
       expect(whoTrigger(container).textContent).toContain('ada');
-      expect(noticeText(container)).toContain('bad front matter');
+      expect(noticeText(container)).toContain('ada does not load');
+      expect(noticeText(container)).not.toContain('bad front matter');
       expect(sendButton(container).disabled).toBe(true);
       expect(api.createChat).not.toHaveBeenCalled();
     });

@@ -3175,14 +3175,9 @@ export function Chats({
   /** The new chat's team or agent whose file does not load: the pick is kept and Send waits on it. */
   const brokenRecipient =
     brokenTeam !== undefined
-      ? { name: brokenTeam.name, reason: brokenTeam.reason }
+      ? brokenTeam.name
       : brokenAgent !== undefined
-        ? {
-            name:
-              listedNames.current.get(`agent:${brokenAgent.id}`) ??
-              brokenAgent.id,
-            reason: brokenAgent.reason,
-          }
+        ? (listedNames.current.get(`agent:${brokenAgent.id}`) ?? brokenAgent.id)
         : null;
 
   const pickedHere = useRef(new Set<'target' | 'approval' | 'autoCompact'>());

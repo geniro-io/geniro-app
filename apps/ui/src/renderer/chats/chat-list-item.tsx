@@ -90,13 +90,13 @@ const NO_GROUPS: readonly MoveToGroupOption[] = [];
 
 const ROW_ACTION_CLASS = 'size-[22px] rounded-md text-muted-foreground';
 
-/** Over the marks and the age under a pointer or the keyboard's focus; on a touch screen beside them, always there. */
+/** Over the marks and the age under a pointer, the row's keyboard focus or a focus in the actions; on a touch screen beside them, always there. */
 const ROW_ACTIONS_CLASS =
-  'absolute inset-y-0 right-[-4px] flex items-center opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 max-sm:static max-sm:opacity-100 pointer-coarse:static pointer-coarse:opacity-100';
+  'absolute inset-y-0 right-[-4px] flex items-center opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within/line:opacity-100 [button:focus-visible+*_&]:opacity-100 max-sm:static max-sm:opacity-100 pointer-coarse:static pointer-coarse:opacity-100';
 
 /** At least as wide as the actions that take its place, so the title ends where it did. */
 const ROW_END_CLASS =
-  'flex shrink-0 items-center justify-end gap-[6px] sm:pointer-fine:min-w-[40px] sm:pointer-fine:group-hover:opacity-0 sm:pointer-fine:group-has-[:focus-visible]:opacity-0';
+  'flex shrink-0 items-center justify-end gap-[6px] sm:pointer-fine:min-w-[40px] sm:pointer-fine:group-hover:opacity-0 sm:pointer-fine:group-focus-within/line:opacity-0 sm:pointer-fine:[button:focus-visible+*_&]:opacity-0';
 
 function colorOfMenuValue(value: string): RunGroupColor | null | undefined {
   if (value === NO_COLOR_ROW) {
@@ -724,7 +724,7 @@ export const ChatListItem = memo(function ChatListItem({
             }
       }
       onActivate={() => onActivate(runId)}>
-      <Row gap={2} className={CHAT_ROW_LINE_CLASS}>
+      <Row gap={2} className={cn('group/line', CHAT_ROW_LINE_CLASS)}>
         <span
           data-slot="chat-row-glyph"
           data-status={awaitsReply ? 'awaiting-reply' : status}

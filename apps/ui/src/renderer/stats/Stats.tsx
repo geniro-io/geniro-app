@@ -338,9 +338,6 @@ function StatsSkeleton(): React.JSX.Element {
     <div
       data-slot="stats-skeleton"
       className="flex flex-col gap-[18px] max-sm:gap-[12px]">
-      <LoadingState className="h-auto justify-start p-0">
-        Loading your usage…
-      </LoadingState>
       <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
         {['Spent', 'Worked', 'Chats', 'Pull requests'].map((caption) => (
           <KpiTile
@@ -352,7 +349,12 @@ function StatsSkeleton(): React.JSX.Element {
           />
         ))}
       </div>
-      <Skeleton variant="block" className="h-[258px]" />
+      <div className="relative">
+        <Skeleton variant="block" className="h-[258px]" />
+        <LoadingState className="absolute inset-0">
+          Loading your usage…
+        </LoadingState>
+      </div>
       <Skeleton variant="block" className="h-[240px]" />
     </div>
   );

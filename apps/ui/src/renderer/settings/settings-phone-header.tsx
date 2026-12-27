@@ -13,7 +13,7 @@ export function SettingsPhoneHeader({
   parent: string;
   onBack: () => void;
   trailing?: React.ReactNode;
-  /** A line under the name, such as the dates a figure covers. */
+  /** A line under the name, such as the dates a figure covers; null holds its place until it is known. */
   line?: string | null;
 }): React.JSX.Element {
   return (
@@ -32,10 +32,10 @@ export function SettingsPhoneHeader({
         <h1 className="truncate text-[17px] leading-[22px] font-semibold text-foreground">
           {title}
         </h1>
-        {line === undefined || line === null ? null : (
+        {line === undefined ? null : (
           <p
             data-slot="settings-phone-header-line"
-            className="truncate text-[13px] leading-[18px] text-muted-foreground">
+            className="h-[18px] truncate text-[13px] leading-[18px] text-muted-foreground">
             {line}
           </p>
         )}

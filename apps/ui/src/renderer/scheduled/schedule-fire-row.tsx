@@ -49,7 +49,7 @@ export function ScheduleFireRow({
   const opensChat = fire.runId !== null || fire.chatDeleted;
   const sentence =
     fire.state === ScheduleFireState.Skipped
-      ? 'Skipped — previous run still working'
+      ? `Skipped — ${fire.reason ?? 'previous run still working'}`
       : fire.state === ScheduleFireState.Missed
         ? `Missed — ${fire.reason ?? 'Geniro was closed'}${fire.missedCount > 1 ? ` ×${fire.missedCount}` : ''}`
         : null;

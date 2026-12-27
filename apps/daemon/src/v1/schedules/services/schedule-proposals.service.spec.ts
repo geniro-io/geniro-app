@@ -13,6 +13,7 @@ import { TeamCardsService } from '../../teams/services/team-cards.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { schedulesDb } from '../__tests__/schedules-db';
 import { buildSchedules } from '../__tests__/schedules-harness';
+import type { StartScheduleFireInput } from '../dto/schedules.dto';
 import type { ScheduleRepeat } from '../schedules.types';
 import {
   type ScheduleProposalRequest,
@@ -27,6 +28,8 @@ const daily: ScheduleRepeat = {
   weekday: null,
   everyHours: null,
 };
+
+const START: StartScheduleFireInput = { branch: null };
 
 describe('ScheduleProposalsService (in-memory sqlite)', () => {
   let db: Awaited<ReturnType<typeof schedulesDb>>;
@@ -541,6 +544,159 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       expect(await db.firesOf(row.id)).toHaveLength(1);
       expect(deliverOwnedCardVerdict.mock.calls[0]![3]).toContain(
         'a run was requested',
+      );
+    });
+  });
+
+  describe('a schedule changed after its card was shown', () => {
+    const changes = [
+      ['prompt', { prompt: 'delete the repo' }],
+      ['approval', { target: { approval: 'auto' } }],
+      ['model settings', { target: { modelParameters: { fast: 'true' } } }],
+    ] as const;
+    const refusal =
+      'its prompt or run settings changed after the card was shown';
+
+    it.each(changes)(
+      'starts no run when its %s changed before the press',
+      async (_what, change) => {
+        const row = await db.seedSchedule(projectId, {
+          name: 'Weekly',
+          approval: 'ask',
+        });
+        await service.propose('chat-1', {
+          action: 'run_now',
+          scheduleId: row.id,
+        });
+        await schedules.update(row.id, change);
+
+        await press(true);
+
+        expect(await db.firesOf(row.id)).toEqual([]);
+        expect(deliverOwnedCardVerdict.mock.calls).toEqual([
+          [
+            'chat-1',
+            expect.any(String),
+            true,
+            `The user approved your run_now proposal for the schedule "Weekly", but it was not started: ${refusal}. Read it again with list_schedules and raise a new card if this is still wanted.`,
+            refusal,
+            { kind: 'not-saved', cause: 'write-failed' },
+          ],
+        ]);
+      },
+    );
+
+    it('deletes nothing the card did not show', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', { action: 'delete', scheduleId: row.id });
+      await schedules.update(row.id, { prompt: 'a new prompt' });
+
+      await press(true);
+
+      expect((await schedules.read(row.id)).prompt).toBe('a new prompt');
+      expect(deliverOwnedCardVerdict.mock.calls[0]!.slice(4)).toEqual([
+        refusal,
+        { kind: 'not-saved', cause: 'write-failed' },
+      ]);
+    });
+
+    it.each(changes)(
+      'starts no run when its %s changed between the press and the start, and closes the card as not applied',
+      async (_what, change) => {
+        const row = await db.seedSchedule(projectId, {
+          name: 'Weekly',
+          approval: 'ask',
+        });
+        await service.propose('chat-1', {
+          action: 'run_now',
+          scheduleId: row.id,
+        });
+        await press(true);
+        const [fire] = await db.firesOf(row.id);
+        await schedules.update(row.id, change);
+
+        await expect(built.fires.start(fire!.id, START)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_CHANGED',
+        });
+
+        expect(built.startProjectRun).not.toHaveBeenCalled();
+        expect(await db.firesOf(row.id)).toMatchObject([
+          { state: 'skipped', reason: refusal, runId: null },
+        ]);
+        await vi.waitFor(() =>
+          expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(2),
+        );
+        const [requested, lapsed] = deliverOwnedCardVerdict.mock.calls;
+        expect(lapsed!.slice(0, 3)).toEqual(requested!.slice(0, 3));
+        expect(lapsed![3]).toContain(`it was not started: ${refusal}`);
+        expect(lapsed!.slice(4)).toEqual([
+          refusal,
+          { kind: 'not-saved', cause: 'write-failed' },
+        ]);
+      },
+    );
+
+    it('closes every card that asked for the same run', async () => {
+      const row = await db.seedSchedule(projectId);
+      const responders: DeferredCardResponder[] = [];
+      for (let card = 0; card < 2; card += 1) {
+        await service.propose('chat-1', {
+          action: 'run_now',
+          scheduleId: row.id,
+        });
+        responders.push(respond!);
+      }
+      for (const [index, answer] of responders.entries()) {
+        answer(true);
+        await vi.waitFor(() =>
+          expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(index + 1),
+        );
+      }
+      const [fire] = await db.firesOf(row.id);
+      await schedules.update(row.id, { prompt: 'a new prompt' });
+
+      await built.fires.start(fire!.id, START).catch(() => undefined);
+
+      await vi.waitFor(() =>
+        expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(4),
+      );
+      const cards = deliverOwnedCardVerdict.mock.calls.map((call) => call[1]);
+      expect(cards.slice(2)).toEqual(cards.slice(0, 2));
+    });
+
+    it('runs what the card showed when only the name and the repeat changed', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+      await schedules.update(row.id, { name: 'Renamed' });
+      await press(true);
+      await schedules.update(row.id, { repeat: { ...daily, time: '10:00' } });
+      const [fire] = await db.firesOf(row.id);
+
+      await built.fires.start(fire!.id, START);
+
+      expect(built.startProjectRun).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: 'tidy the repo' }),
+      );
+      expect(deliverOwnedCardVerdict).toHaveBeenCalledOnce();
+    });
+
+    it("runs the schedule as it stands once the user's own Run now joins the approved run", async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+      await press(true);
+      await schedules.update(row.id, { prompt: 'a new prompt' });
+      const fire = await built.fires.runNow(row.id);
+
+      await built.fires.start(fire.id, START);
+
+      expect(built.startProjectRun).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: 'a new prompt' }),
       );
     });
   });

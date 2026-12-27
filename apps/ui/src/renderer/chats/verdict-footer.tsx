@@ -39,6 +39,7 @@ export function VerdictFooter({
   primaryUnavailable,
   keepFirst = false,
   denyInDangerInk = false,
+  consequence,
 }: {
   verdict: boolean | null;
   expired: boolean;
@@ -70,6 +71,8 @@ export function VerdictFooter({
   keepFirst?: boolean;
   /** Keeps the refusal's danger ink on a phone too, where the other cards draw it plain. */
   denyInDangerInk?: boolean;
+  /** What the filled button does, in a line over the answer row: it stays on screen with the buttons while a long card scrolls. */
+  consequence?: React.ReactNode;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
@@ -104,6 +107,13 @@ export function VerdictFooter({
           />
         </div>
       ) : null}
+      {consequence === undefined || consequence === null ? null : (
+        <div
+          data-slot="verdict-consequence"
+          className="text-xs text-muted-foreground">
+          {consequence}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-[8px]">
         {keepFirst ? (
           <>

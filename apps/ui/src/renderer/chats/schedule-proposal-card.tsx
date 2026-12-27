@@ -31,14 +31,23 @@ import { useVerdictNote, VerdictNoteField } from './verdict-note';
 
 function Row({
   label,
+  action,
   children,
 }: {
   label: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <div className="grid grid-cols-[6rem_1fr] gap-2 text-xs">
-      <span className="text-muted-foreground">{label}</span>
+      {action === undefined ? (
+        <span className="text-muted-foreground">{label}</span>
+      ) : (
+        <div className="sticky top-[10px] flex flex-col items-start self-start">
+          <span className="text-muted-foreground">{label}</span>
+          {action}
+        </div>
+      )}
       <div className="min-w-0 break-words">{children}</div>
     </div>
   );
@@ -158,7 +167,13 @@ export function ScheduleProposalCard({
     verdict === true && readProposalOutcome(outcome)?.kind === 'not-saved';
   const words = wordsOf(action);
   const actsAsItStands = action === 'delete' || action === 'run_now';
-  const consequence = verdict === null ? consequenceOf(proposal) : null;
+  const waiting = verdict === null && !expired;
+  const after =
+    action === 'pause' || action === 'resume' ? (
+      <Row label="After">
+        {action === 'pause' ? 'Paused' : 'Running on its repeat'}
+      </Row>
+    ) : null;
   const verb = verdict ? 'You approved' : words.declined;
   const result = notApplied ? 'Not applied' : verdict ? words.applied : null;
   const detail = notApplied
@@ -199,12 +214,12 @@ export function ScheduleProposalCard({
               <Row label="Project">{proposal.projectName}</Row>
               {changes === null ? (
                 fields.map((field) => (
-                  <Row key={field.key} label={field.label}>
+                  <Row
+                    key={field.key}
+                    label={field.label}
+                    action={field.key === 'prompt' ? promptToggle : undefined}>
                     {field.key === 'prompt' ? (
-                      <>
-                        <PromptText text={field.value} open={promptOpen} />
-                        {promptToggle}
-                      </>
+                      <PromptText text={field.value} open={promptOpen} />
                     ) : (
                       field.value
                     )}
@@ -217,7 +232,12 @@ export function ScheduleProposalCard({
                     <Row label="Changes">Nothing differs from now.</Row>
                   ) : (
                     changes.map((change) => (
-                      <Row key={change.key} label={change.label}>
+                      <Row
+                        key={change.key}
+                        label={change.label}
+                        action={
+                          change.key === 'prompt' ? promptToggle : undefined
+                        }>
                         {change.key === 'prompt' ? (
                           <>
                             <span className="text-muted-foreground">Was</span>
@@ -227,7 +247,6 @@ export function ScheduleProposalCard({
                             />
                             <span className="text-muted-foreground">Now</span>
                             <PromptText text={change.after} open={promptOpen} />
-                            {promptToggle}
                           </>
                         ) : (
                           <>
@@ -242,15 +261,8 @@ export function ScheduleProposalCard({
                   )}
                 </>
               )}
-              {action === 'pause' || action === 'resume' ? (
-                <Row label="After">
-                  {action === 'pause' ? 'Paused' : 'Running on its repeat'}
-                </Row>
-              ) : null}
+              {waiting ? null : after}
             </div>
-            {consequence === null ? null : (
-              <p className="m-0 text-xs text-muted-foreground">{consequence}</p>
-            )}
           </TranscriptCardBody>
           <VerdictFooter
             verdict={verdict}
@@ -261,6 +273,7 @@ export function ScheduleProposalCard({
             primaryLabel={words.primary}
             primaryDestructive={action === 'delete'}
             denyLabel={words.deny}
+            consequence={after ?? consequenceOf(proposal)}
             optionButtons={
               actsAsItStands ? undefined : (
                 <Button
@@ -286,10 +299,17 @@ export function ScheduleProposalCard({
               <CardVerdict
                 outcome={worked}
                 verb={verb}
-                detail={detail}
+                detail={result}
                 time={verdictTime}
-                note={verdict === false ? answer : null}
-              />
+                note={verdict === false ? answer : null}>
+                {notApplied && answer !== null ? (
+                  <p
+                    data-slot="schedule-not-applied-reason"
+                    className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs break-words text-destructive first-letter:uppercase">
+                    {answer}
+                  </p>
+                ) : null}
+              </CardVerdict>
             }
           />
         </>

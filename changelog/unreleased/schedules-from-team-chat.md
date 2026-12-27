@@ -5,7 +5,7 @@
   Ask the team's lead to show, add, change, pause or resume a schedule. It puts the change on a card, and nothing happens until you press the button, on your Mac or your phone.
 - **Scheduled tasks:** ask an agent to delete a schedule or run it now, in a chat or a team's thread
 
-  Deleting waits for a red Delete schedule button, and running waits for Run now. The schedule's past chats and branches stay.
+  Deleting waits for a red Delete schedule button, and running waits for Run now. Your press covers only what the card shows: if the schedule changes first, nothing runs or is deleted, and the card says why. The schedule's past chats and branches stay.
 
 ### Improved
 

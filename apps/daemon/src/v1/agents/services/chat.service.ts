@@ -2692,19 +2692,27 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (memberQuestions.length > 0) {
         await this.runDao.setPendingMemberQuestions(runId, null, em);
       }
-      for (const entry of this.approvals.listByRun(runId)) {
-        if (
-          entry.toolName === HOST_BROWSER_HOST_CARD ||
-          entry.toolName === HOST_PROPOSE_SCHEDULE_TOOL
-        ) {
-          await this.retireOwnedCard(runId, entry.requestId, entry.toolName);
-        }
-      }
     } catch (err) {
-      this.logger.error(
-        `run ${runId} could not close its standing card on archive: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      this.logCardLeftOpen(runId, err);
     }
+    for (const entry of this.approvals.listByRun(runId)) {
+      if (
+        entry.toolName === HOST_BROWSER_HOST_CARD ||
+        entry.toolName === HOST_PROPOSE_SCHEDULE_TOOL
+      ) {
+        await this.retireOwnedCard(
+          runId,
+          entry.requestId,
+          entry.toolName,
+        ).catch((err: unknown) => this.logCardLeftOpen(runId, err));
+      }
+    }
+  }
+
+  private logCardLeftOpen(runId: string, err: unknown): void {
+    this.logger.error(
+      `run ${runId} could not close its standing card on archive: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 
   /**

@@ -324,6 +324,103 @@ it('gives Show prompt a finger’s press area on a phone', async () => {
   );
 });
 
+describe('a card with a long prompt', () => {
+  const LONG: ScheduleSnapshot = {
+    ...SNAPSHOT,
+    prompt: 'Read every pull request. '.repeat(800),
+  };
+  const footerOf = (container: HTMLElement): HTMLElement =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+
+  it.each([
+    ['create', proposal({ proposed: LONG })],
+    [
+      'update',
+      proposal({
+        action: 'update',
+        scheduleId: 's1',
+        before: SNAPSHOT,
+        proposed: LONG,
+      }),
+    ],
+    ['pause', proposal({ action: 'pause', scheduleId: 's1', proposed: LONG })],
+    ['delete', asItStands('delete', LONG)],
+    ['run now', asItStands('run_now', LONG)],
+  ])(
+    'keeps Hide prompt ahead of the text and in view as it scrolls: %s',
+    async (_label, input) => {
+      const container = await mount(card({ proposal: input }));
+      await act(async () => {
+        buttonNamed(container, 'Show prompt').click();
+      });
+      const toggle = buttonNamed(container, 'Hide prompt');
+      const text = [...container.querySelectorAll('p')].find(
+        (line) => line.textContent === LONG.prompt,
+      )!;
+      expect(
+        toggle.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(toggle.closest('.sticky')).not.toBeNull();
+      expect(toggle.closest('.sticky')!.contains(text)).toBe(false);
+    },
+  );
+
+  it.each([
+    [
+      asItStands('delete', LONG),
+      'Its past chats and branches stay. The schedule itself cannot be restored.',
+    ],
+    [
+      asItStands('run_now', LONG),
+      'Starts a new chat within about 20 seconds. The next scheduled run does not move.',
+    ],
+    [
+      proposal({ action: 'pause', scheduleId: 's1', proposed: LONG }),
+      'AfterPaused',
+    ],
+    [
+      proposal({ action: 'resume', scheduleId: 's1', proposed: LONG }),
+      'AfterRunning on its repeat',
+    ],
+  ])(
+    'says what the button does beside it, in the pinned footer',
+    async (input, words) => {
+      const container = await mount(card({ proposal: input }));
+      expect(footerOf(container).textContent).toContain(words);
+      expect(container.textContent.split(words)).toHaveLength(2);
+    },
+  );
+});
+
+it('says in full, on lines of its own, why an opened card was not applied', async () => {
+  const reason = 'no schedule 2f7574d8-9977-4715-8a49-c66f756f7ccc';
+  const container = await mount(
+    card({
+      proposal: asItStands('delete'),
+      verdict: true,
+      answer: reason,
+      outcome: { kind: 'not-saved', cause: 'write-failed' },
+    }),
+  );
+  await act(async () => {
+    container
+      .querySelector<HTMLElement>('[data-slot="settled-card-toggle"]')!
+      .click();
+  });
+  const line = container.querySelector(
+    '[data-slot="schedule-not-applied-reason"]',
+  )!;
+  expect(line.textContent).toBe(reason);
+  expect(line.closest('.truncate')).toBeNull();
+  expect(line.className).toContain('break-words');
+  expect(
+    container.querySelector('[data-slot="card-verdict"] [data-slot="receipt"]')!
+      .textContent,
+  ).toBe('You approvedNot applied');
+});
+
 describe('scheduleAskWords', () => {
   it.each([
     [proposal(), 'create the schedule Morning triage'],

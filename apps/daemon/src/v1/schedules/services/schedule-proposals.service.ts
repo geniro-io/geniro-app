@@ -26,12 +26,18 @@ import {
   updateScheduleSchema,
 } from '../dto/schedules.dto';
 import type {
+  ApprovedRun,
   ScheduleBusy,
   ScheduleRepeat,
   ScheduleWire,
+  ShownSchedule,
 } from '../schedules.types';
 import { ScheduleFiresService } from './schedule-fires.service';
-import { type ScheduleDraft, SchedulesService } from './schedules.service';
+import {
+  ScheduleChangedException,
+  type ScheduleDraft,
+  SchedulesService,
+} from './schedules.service';
 
 type ScheduleSaveAction = 'create' | 'update' | 'pause' | 'resume';
 
@@ -139,7 +145,15 @@ export class ScheduleProposalsService {
     private readonly projectDao: ProjectDao,
     private readonly fires: ScheduleFiresService,
     private readonly teamCards: TeamCardsService,
-  ) {}
+  ) {
+    this.fires.onApprovalLapsed(({ cards }, name, why) => {
+      for (const card of cards) {
+        void this.deliverLapsed(card, name, why).catch((error: unknown) =>
+          this.logUndelivered(card.runId, card.requestId, error),
+        );
+      }
+    });
+  }
 
   /** The chat's project's schedules, or those of `project` (id or name), or every project's. */
   async list(runId: string, project?: string): Promise<ScheduleListOutcome> {
@@ -237,7 +251,9 @@ export class ScheduleProposalsService {
         runId,
         requestId,
         { toolName: HOST_PROPOSE_SCHEDULE_TOOL, input: card },
-        this.responderFor(runId, requestId, card, apply),
+        this.responderFor(runId, requestId, card, () =>
+          apply({ runId, requestId }),
+        ),
         origin,
       );
       if (await host.isArchived(runId)) {
@@ -334,20 +350,29 @@ export class ScheduleProposalsService {
       }
     }
     const { projectId, before } = await this.schedules.previewUpdate(id, {});
+    const { prompt, target } = before;
+    const shown: ShownSchedule = { projectId, prompt, target };
     return {
       card: await this.cardOf(action, id, projectId, before, before),
-      apply: () => (action === 'delete' ? this.remove(id) : this.runNow(id)),
+      apply: (raised) =>
+        action === 'delete'
+          ? this.remove(id, shown)
+          : this.runNow(id, shown, raised),
     };
   }
 
-  private async remove(id: string): Promise<string> {
-    await this.schedules.remove(id);
+  private async remove(id: string, shown: ShownSchedule): Promise<string> {
+    await this.schedules.remove(id, shown);
     return 'it was deleted. Its past chats and branches stay.';
   }
 
-  private async runNow(id: string): Promise<string> {
+  private async runNow(
+    id: string,
+    shown: ShownSchedule,
+    raised: RaisedCard,
+  ): Promise<string> {
     const { nextFireAt } = await this.schedules.read(id);
-    await this.fires.runNow(id);
+    await this.fires.runNow(id, { shown, cards: [raised] });
     return `a run was requested and opens as a new chat within about 20 seconds; ${HOST_LIST_SCHEDULES_TOOL} says how it went. Next scheduled run: ${nextFireAt ?? 'none'}.`;
   }
 
@@ -475,11 +500,19 @@ export class ScheduleProposalsService {
         allow,
         answer,
       ).catch((error: unknown) => {
-        this.logger.error(
-          `run ${runId} schedule card ${requestId} verdict not carried out: ${messageOf(error)}`,
-        );
+        this.logUndelivered(runId, requestId, error);
       });
     };
+  }
+
+  private logUndelivered(
+    runId: string,
+    requestId: string,
+    error: unknown,
+  ): void {
+    this.logger.error(
+      `run ${runId} schedule card ${requestId} verdict not carried out: ${messageOf(error)}`,
+    );
   }
 
   private async carryOutVerdict(
@@ -510,7 +543,12 @@ export class ScheduleProposalsService {
           );
         }
         failure = reason;
-        message = `The user approved your ${card.action} proposal for ${subject}, but ${card.action === 'run_now' ? `it was not started: ${reason}.` : `it could not be applied: ${reason}. Nothing changed.`}`;
+        message = notAppliedText(
+          card.action,
+          card.proposed.name,
+          reason,
+          error,
+        );
       }
     }
     const note = answer?.trim() ?? '';
@@ -521,9 +559,23 @@ export class ScheduleProposalsService {
       allow,
       note === '' ? message : `${message}\nThe user's note: ${note}`,
       allow && !applied ? failure : answer,
-      allow && !applied
-        ? { kind: 'not-saved', cause: 'write-failed' }
-        : undefined,
+      allow && !applied ? NOT_SAVED : undefined,
+    );
+  }
+
+  private async deliverLapsed(
+    { runId, requestId }: RaisedCard,
+    scheduleName: string,
+    why: ScheduleChangedException,
+  ): Promise<void> {
+    const host = await this.hostOf(runId);
+    await host.deliverOwnedCardVerdict(
+      runId,
+      requestId,
+      true,
+      notAppliedText('run_now', scheduleName, why.message, why),
+      why.message,
+      NOT_SAVED,
     );
   }
 
@@ -549,7 +601,28 @@ export class ScheduleProposalsService {
 interface PreparedScheduleProposal {
   card: ScheduleProposalCard;
   /** Carries the approved change out and says, for the agent, what was done. */
-  apply: () => Promise<string>;
+  apply: (raised: RaisedCard) => Promise<string>;
+}
+
+type RaisedCard = ApprovedRun['cards'][number];
+
+const NOT_SAVED = { kind: 'not-saved', cause: 'write-failed' } as const;
+
+function notAppliedText(
+  action: ScheduleProposalAction,
+  name: string,
+  reason: string,
+  error: unknown,
+): string {
+  const outcome =
+    action === 'run_now'
+      ? `it was not started: ${reason}.`
+      : `it could not be applied: ${reason}. Nothing changed.`;
+  const next =
+    error instanceof ScheduleChangedException
+      ? ` Read it again with ${HOST_LIST_SCHEDULES_TOOL} and raise a new card if this is still wanted.`
+      : '';
+  return `The user approved your ${action} proposal for the schedule "${name}", but ${outcome}${next}`;
 }
 
 function savedText(action: ScheduleSaveAction, saved: ScheduleWire): string {

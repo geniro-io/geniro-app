@@ -297,6 +297,19 @@ describe('DaemonClient', () => {
       expect(reconnects).toHaveLength(0);
     });
 
+    it('skips the back-off of a socket that is already reconnecting when the page returns', () => {
+      const page = stubPage();
+      connectedClient();
+      mocks.socket.connected = false;
+      mocks.socket.active = true;
+      hideThenShow(page.document, RESYNC_AFTER_HIDDEN_MS);
+      expect(mocks.disconnect).toHaveBeenCalledTimes(1);
+      expect(mocks.connect).toHaveBeenCalledTimes(1);
+      expect(mocks.disconnect.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.connect.mock.invocationCallOrder[0] ?? 0,
+      );
+    });
+
     it('fires one resync for an online event and a visibility return together', () => {
       const page = stubPage();
       const { reconnects } = connectedClient();

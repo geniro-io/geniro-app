@@ -6,6 +6,7 @@ import type { AgentDisplay } from '../chats/agent-activity';
 import { AgentsTab } from '../chats/agents-panel';
 import { ThreadFindBar } from '../chats/thread-find-bar';
 import { FastActionsPane } from '../settings/fast-actions';
+import { DateCalendar } from './ui/date-field';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
   PHONE_TOUCH_CLUSTER_WRAP_CLASS,
@@ -136,6 +137,16 @@ describe('the 44px phone press of a small icon in its own component', () => {
     for (const label of ['Edit Review', 'Delete Review']) {
       const button = controls.querySelector(`button[aria-label="${label}"]`);
       expect(names(button)).toEqual(expect.arrayContaining(REACH));
+    }
+  });
+
+  it("reaches past the month arrows of a date's calendar", () => {
+    const el = render(<DateCalendar value="2026-05-14" onChange={vi.fn()} />);
+
+    for (const label of ['Previous month', 'Next month']) {
+      expect(names(el.querySelector(`button[aria-label="${label}"]`))).toEqual(
+        expect.arrayContaining(REACH),
+      );
     }
   });
 

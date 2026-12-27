@@ -15125,7 +15125,8 @@ export function Chats({
       activeRun !== null &&
       !activeRunArchived &&
       !sendPending &&
-      awaitingRequests.length === 0 &&
+      // The manager chat's relayed questions too: the daemon counts them as open.
+      openRequests.every((item) => openRequestId(item) === null) &&
       (streaming
         ? activeTeamId !== null && rootsIdle.has(activeRun.id)
         : activeRun.status === 'completed'),

@@ -34850,6 +34850,52 @@ describe('Chats — one hosted conversation', () => {
     ).toBe(asks === 0);
   });
 
+  it('holds the manager chat back while a relayed question is open and asks once it is answered', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(1, 'user', 'what changed?')),
+      hostedRow(msg(2, 'assistant', 'two threads finished')),
+      approval('h1', 3, 'thread_question#1'),
+    ]);
+    const { client, emitItem } = makeClient();
+    const quiet = (): (() => void) => () => undefined;
+    for (const name of [
+      'onMemoryChanged',
+      'onLessonsChanged',
+      'onKnowledgeChanged',
+      'onSharesChanged',
+      'onCommandCenterChanged',
+    ] as const) {
+      Object.assign(client, { [name]: client[name] ?? quiet });
+    }
+    await mount(client, undefined, {
+      hosted: hostedThread({ commandCenterManager: true }),
+    });
+    const pause = (): Promise<void> =>
+      act(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, ASK_AFTER_MS + 100);
+          }),
+      );
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).not.toHaveBeenCalled();
+
+    await act(async () => {
+      emitItem({
+        id: 'h1-verdict-4',
+        runId: 'h1',
+        memberId: null,
+        seq: 4,
+        kind: 'approval_verdict',
+        role: null,
+        payload: { id: 'thread_question#1', allow: false },
+        createdAt: 'now',
+      });
+    });
+    await pause();
+    expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
   it('jumps to the message its surface asks for once its conversation is read', async () => {
     api.listRunItems.mockResolvedValue([
       hostedRow(msg(900, 'assistant', 'newest')),

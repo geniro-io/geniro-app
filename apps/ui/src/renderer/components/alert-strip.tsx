@@ -163,6 +163,14 @@ function subscribeCovered(listener: () => void): () => void {
   };
 }
 
+/** Whether the strip says the connection is lost. */
+export function useConnectionLost(): boolean {
+  return useSyncExternalStore(
+    subscribeCovered,
+    () => coveredStrip !== null && coveredStrip.connection !== null,
+  );
+}
+
 /** The surface holding `line`, or its first tab stop when the surface itself takes no focus. */
 function surfaceOf(line: HTMLElement | null): HTMLElement | null {
   const surface = line?.parentElement ?? null;

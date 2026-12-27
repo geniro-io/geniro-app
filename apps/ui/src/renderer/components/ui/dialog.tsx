@@ -157,6 +157,7 @@ export function Dialog({
   viewer = false,
   flush = false,
   bare = false,
+  coversTabBar = false,
   initialFocus,
   coversBrowser = true,
   dismissible = true,
@@ -189,6 +190,8 @@ export function Dialog({
    * its surfaces over the dimmed page and closes through `ViewerCloseContext`.
    */
   bare?: boolean;
+  /** A phone page of its own: it stands over the tab bar instead of ending above it, so its own control must close it. */
+  coversTabBar?: boolean;
   /**
    * What takes focus as the dialog opens, in place of its first focusable
    * child — for a view whose first control is not where a reader starts (a
@@ -248,7 +251,7 @@ export function Dialog({
   }, [open]);
   const tabBarShown = useBottomTabBarShown();
   const heldTabBar = useHeldTabBar();
-  const limitedByTabBar = dismissible && tabBarShown;
+  const limitedByTabBar = dismissible && tabBarShown && !coversTabBar;
   // The Escape layer must not re-register on a render: that would move an OUTER
   // dialog back to the top of the stack, over the dialog the user opened last.
   // `close` is stable and reads the latest `onClose` itself; the rest goes
@@ -400,7 +403,7 @@ export function Dialog({
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"
       />
-      {dismissible ? <TabBarScrim /> : null}
+      {dismissible && !coversTabBar ? <TabBarScrim /> : null}
       {leaving ? (
         <div
           role="status"

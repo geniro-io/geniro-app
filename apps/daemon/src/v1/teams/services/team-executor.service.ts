@@ -488,7 +488,7 @@ import {
   geniroSideFailure,
   readCalleeFailure,
 } from '../utils/callee-failure';
-import { joinedCalleesLine } from '../utils/callee-text';
+import { joinedCalleesLine, UNANSWERED_BY_CALLER } from '../utils/callee-text';
 import {
   callerConversationOf,
   callerKey,
@@ -10565,9 +10565,12 @@ export class TeamExecutorService
               // folds the answer back in: the executor bridges the question
               // without ever knowing which CLI's shape it is carrying.
               const question = adapter.questionFrom(event.input);
+              const refusalCarriesWords =
+                adapter.getConfig().questionRefusalCarriesWords;
               const parked =
                 question !== null &&
                 this.callBroker.parkQuestion(runId, callContext.callId, {
+                  ...(refusalCarriesWords ? { keepsTurn: true as const } : {}),
                   question: question.text,
                   options: question.options,
                   payload: event.input,
@@ -10579,7 +10582,19 @@ export class TeamExecutorService
                       answer,
                       (input) => handle.respondApproval(event.id, true, input),
                     ).delivered,
-                  fail: () => handle.cancel(),
+                  fail: () => {
+                    if (refusalCarriesWords) {
+                      handle.respondApproval(
+                        event.id,
+                        false,
+                        undefined,
+                        undefined,
+                        UNANSWERED_BY_CALLER,
+                      );
+                    } else {
+                      handle.cancel();
+                    }
+                  },
                 });
               if (!parked) {
                 // Unknown/settled call (or a second question raced the

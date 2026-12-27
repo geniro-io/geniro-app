@@ -171,6 +171,7 @@ export class GrokAdapter extends AgentAdapter {
       },
       questionToolName: null,
       questionsCostAskPosture: false,
+      questionRefusalCarriesWords: false,
       hostQuestionToolReason: GROK_QUESTION_TOOL_REASON,
       hostQuestionDeferredReason: GROK_QUESTION_DEFERRED_REASON,
       resumeKeepsInstructionsReason: null,

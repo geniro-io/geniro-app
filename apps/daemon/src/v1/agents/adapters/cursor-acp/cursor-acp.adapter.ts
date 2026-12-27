@@ -471,6 +471,9 @@ export class CursorAcpAdapter extends AgentAdapter {
        * permission dialogue to keep the tool wired at all.
        */
       questionsCostAskPosture: false,
+      // The `skipped` arm has a `reason`, but no question of this CLI has been
+      // seen on the wire, so nothing shows what its model reads of it.
+      questionRefusalCarriesWords: false,
       /**
        * Non-null — and it reads as a contradiction of the line above until the
        * two questions are separated. `questionToolName` says geniro can ANSWER

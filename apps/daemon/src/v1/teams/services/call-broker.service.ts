@@ -723,6 +723,8 @@ interface WakeQuestion {
   question: string;
   options: readonly string[];
   pages: readonly CallPublishedPage[];
+  /** Whether the callee is stopped, rather than told, if no answer comes. */
+  stopsTurn: boolean;
 }
 
 /** A result a woken caller is being told to collect. */
@@ -902,7 +904,7 @@ function wakePrompt(
     lines.push(
       '',
       `- ${item.callee} is blocked on a question in ${item.callId}: "${item.question}"${options}`,
-      `  Answer it with answer_agent(call_id: "${item.callId}", answer: ...) — or, if it is the user's decision rather than yours, ask the user first — then go on, or end your turn: its result comes to you when it finishes. If you need something else first, a review or a check, start it and end your turn: the question waits while a call or a monitor of yours will still start you again. Once nothing will, ending your turn without an answer tells ${item.callee} that nobody answered.`,
+      `  Answer it with answer_agent(call_id: "${item.callId}", answer: ...) — or, if it is the user's decision rather than yours, ask the user first — then go on, or end your turn: its result comes to you when it finishes. If you need something else first, a review or a check, start it and end your turn: the question waits while a call or a monitor of yours will still start you again. Once nothing will, end your turn without an answer and ${noAnswerConsequence(item)}.`,
     );
     if (item.pages.length > 0) {
       lines.push(
@@ -927,13 +929,22 @@ function wakePrompt(
   return lines.join('\n');
 }
 
-/** A question the caller was already told about, as each later wake repeats it. */
-function openQuestionLine({
-  callId,
+/** What becomes of a callee whose caller leaves its question unanswered. */
+function noAnswerConsequence({
   callee,
-  question,
-}: Pick<WakeQuestion, 'callId' | 'callee' | 'question'>): string {
-  return `[geniro] Still waiting for your answer: ${callee}, in ${callId}, asked "${question}". Answer it with answer_agent(call_id: "${callId}", answer: ...) as soon as you can. If you end your turn without answering and nothing else of yours will start you again, ${callee} is told that nobody answered.`;
+  stopsTurn,
+}: Pick<WakeQuestion, 'callee' | 'stopsTurn'>): string {
+  return stopsTurn
+    ? `${callee} is stopped and its call fails`
+    : `${callee} is told that nobody answered and that what it asked about is not allowed`;
+}
+
+/** A question the caller was already told about, as each later wake repeats it. */
+function openQuestionLine(
+  asked: Pick<WakeQuestion, 'callId' | 'callee' | 'question' | 'stopsTurn'>,
+): string {
+  const { callId, callee, question } = asked;
+  return `[geniro] Still waiting for your answer: ${callee}, in ${callId}, asked "${question}". Answer it with answer_agent(call_id: "${callId}", answer: ...) as soon as you can. If you end your turn without answering and nothing else of yours will start you again, ${noAnswerConsequence(asked)}.`;
 }
 
 interface StillOpenCall {
@@ -4199,6 +4210,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       question: call.parked.question,
       options: call.parked.options,
       pages: call.parked.pages,
+      stopsTurn: call.parked.stopsTurn,
     };
     if (
       !state.capability.tellLiveNode(
@@ -5289,6 +5301,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
               question: call.parked.question,
               options: call.parked.options,
               pages: call.parked.pages,
+              stopsTurn: call.parked.stopsTurn,
             },
           ]
         : [];
@@ -5904,8 +5917,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       severity: 'info',
       ...inAnsweredCall(state, call.owner),
       message: continues
-        ? `${callee} asked a question in ${callId} and this agent never answered it, so it goes on without an answer.`
-        : `${callee} was stopped: it asked a question in ${callId} and this agent never answered it.`,
+        ? `${callee} asked a question in ${callId} and this agent never answered it. What it asked about was not allowed; it goes on without an answer.`
+        : `${callee} was stopped: it asked a question in ${callId} and this agent never answered it. What it asked about was not allowed.`,
       orphanQuestion: {
         callId,
         callee,
@@ -6462,6 +6475,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
               callId,
               callee: this.calleeName(state, owner, call.calleeId),
               question: call.parked.question,
+              stopsTurn: call.parked.stopsTurn,
             }),
           ],
     );

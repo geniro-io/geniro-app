@@ -696,7 +696,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       ),
     ).toEqual(['no-answer']);
     expect(slot('outcome')?.textContent).toBe(
-      'Its caller never answered, so it went on without an answer.',
+      'Its caller never answered: what it asked about was not allowed. It went on without an answer.',
     );
     expect(container.textContent).not.toContain('Orphaned');
   });
@@ -2810,7 +2810,7 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
     expect(slot('card')?.getAttribute('data-kind')).toBe('no-answer');
     expect(slot('text')?.textContent).toContain('Which color?');
     expect(slot('outcome')?.textContent).toBe(
-      'Its caller never answered, so it went on without an answer.',
+      'Its caller never answered: what it asked about was not allowed. It went on without an answer.',
     );
 
     render(
@@ -2820,6 +2820,28 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
       </CallAnswerPairsContext.Provider>,
     );
     expect(container.textContent).toBe('');
+  });
+
+  it('says that a callee stopped without an answer was stopped', () => {
+    const stopped = {
+      ...item('system', {
+        severity: 'info',
+        orphanQuestion: {
+          callId: 'call-1',
+          callee: 'Epilogue',
+          calleeNodeId: 'epilogue',
+          outcome: 'stopped',
+        },
+      }),
+      id: 'orphan-1',
+      seq: 2,
+    };
+    render(
+      <CallAnswerPairsContext.Provider value={pairCallAnswers([told, stopped])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('outcome')?.textContent).toMatch(/not allowed.*stopped/);
   });
 });
 

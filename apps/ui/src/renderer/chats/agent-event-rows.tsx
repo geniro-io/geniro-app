@@ -27,7 +27,7 @@ export function unansweredWords(
 ): string {
   switch (outcome) {
     case 'timeout':
-      return 'Timed out — the caller never answered.';
+      return 'Timed out — the caller never answered, so what it asked about was not allowed.';
     case 'undelivered':
       return 'Undelivered — the callee ended before the answer arrived.';
     default:
@@ -40,8 +40,8 @@ export function noAnswerWords(
   noAnswer: NonNullable<AgentCallEvent['noAnswer']>,
 ): string {
   return noAnswer === 'continues'
-    ? 'Its caller never answered, so it went on without an answer.'
-    : 'Its caller never answered, so it was stopped.';
+    ? 'Its caller never answered: what it asked about was not allowed. It went on without an answer.'
+    : 'Its caller never answered: what it asked about was not allowed. It was stopped.';
 }
 
 /**

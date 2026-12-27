@@ -241,6 +241,7 @@ import { probeCallEndpoint } from '../utils/call-endpoint-self-check';
 import {
   ANSWERING_A_CALL,
   ANSWERING_WITH_CALLS_OUT,
+  UNANSWERED_BY_CALLER,
 } from '../utils/callee-text';
 import { callerKey } from '../utils/caller-key';
 import { teamInstructionsHashOf } from '../utils/conversation-instructions';
@@ -1305,10 +1306,18 @@ class FakeAdapter {
    * person — a codex-like CLI, which neither shipped double is.
    */
   holdsQuestionCallsOpen = false;
+  /** When true, this CLI's own question is refused without a word, as codex's is. */
+  refusesQuestionsWordlessly = false;
   getConfig(): AdapterConfig {
-    return this.holdsQuestionCallsOpen
-      ? { ...this.real.getConfig(), hostQuestionDeferredReason: null }
-      : this.real.getConfig();
+    return {
+      ...this.real.getConfig(),
+      ...(this.holdsQuestionCallsOpen
+        ? { hostQuestionDeferredReason: null }
+        : {}),
+      ...(this.refusesQuestionsWordlessly
+        ? { questionRefusalCarriesWords: false }
+        : {}),
+    };
   }
   /** What the installed binary is taken to answer, when a test sets it. */
   liveStream: LiveStreamSupport | null = null;
@@ -20185,7 +20194,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     await drain();
   });
 
-  it('wakes a caller that settles with a parked question ONCE — only ending again unanswered cancels the callee as QUESTION_ORPHANED', async () => {
+  it('wakes a caller that settles with a parked question ONCE — only ending again unanswered refuses the question, and the callee works on', async () => {
     const { service, claude, callBroker, itemDao, runDao } = setup();
     const run = await service.startRun({
       slug: 'qa-orphan',
@@ -20224,10 +20233,59 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     // The woken turn ends the same way: only NOW is nobody left to answer.
     completeTurn(woken, 'still not answering');
     await drain();
-    expect(callee.cancelled).toBe(true);
     expect(
       JSON.parse(itemDao.items.find((i) => i.kind === 'call_answer')!.payload),
     ).toMatchObject({ outcome: 'orphaned' });
+    expect(callee.respondApproval.mock.calls).toEqual([
+      ['q-1', false, undefined, undefined, UNANSWERED_BY_CALLER],
+    ]);
+    expect(callee.cancelled).toBe(false);
+    expect(itemDao.items.some((i) => i.kind === 'call_result')).toBe(false);
+
+    completeTurn(callee, 'done without it');
+    await drain();
+    expect(
+      JSON.parse(itemDao.items.find((i) => i.kind === 'call_result')!.payload),
+    ).toMatchObject({ status: 'ok' });
+    for (const turn of claude.starts) {
+      if (!turn.settled) {
+        completeTurn(turn, 'done');
+      }
+    }
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  it('stops a callee whose CLI cannot be told why its question was refused, as QUESTION_ORPHANED', async () => {
+    const { service, claude, callBroker, itemDao, runDao } = setup();
+    claude.refusesQuestionsWordlessly = true;
+    const run = await service.startRun({
+      slug: 'qa-orphan-wordless',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    callee.emit({
+      type: 'approval_request',
+      id: 'q-1',
+      toolName: 'AskUserQuestion',
+      input: QUESTION_INPUT,
+      requiresUserInteraction: true,
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done without answering');
+    await drain();
+    completeTurn(claude.starts[2]!, 'still not answering');
+    await drain();
+    expect(callee.cancelled).toBe(true);
     const callResult = itemDao.items.find((i) => i.kind === 'call_result');
     const callResultPayload = JSON.parse(callResult!.payload) as {
       status: string;
@@ -21922,7 +21980,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       // Far past the question window, the callee is still parked, not failed.
       await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
       await drain();
-      expect(callee.cancelled).toBe(false);
+      expect(callee.respondApproval).not.toHaveBeenCalled();
 
       // The person answers the caller's card: the callee's window starts NOW,
       // in full.
@@ -21937,10 +21995,10 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await drain();
       await vi.advanceTimersByTimeAsync(30 * 60_000 - 1_000);
       await drain();
-      expect(callee.cancelled).toBe(false);
+      expect(callee.respondApproval).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(2_000);
       await drain();
-      expect(callee.cancelled).toBe(true);
+      expect(callee.respondApproval).toHaveBeenCalledTimes(1);
 
       completeTurn(caller, 'done');
       await drain();
@@ -22021,7 +22079,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
       await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
       await drain();
-      expect(c.cancelled).toBe(false);
+      expect(c.respondApproval).not.toHaveBeenCalled();
 
       expect(
         approvals.resolve(run.id, cardIdFor(approvals, run.id, 'perm-1'), true),
@@ -22029,10 +22087,10 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await drain();
       await vi.advanceTimersByTimeAsync(30 * 60_000 - 1_000);
       await drain();
-      expect(c.cancelled).toBe(false);
+      expect(c.respondApproval).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(2_000);
       await drain();
-      expect(c.cancelled).toBe(true);
+      expect(c.respondApproval).toHaveBeenCalledTimes(1);
 
       completeTurn(claude.starts[0]!, 'done');
       await drain();

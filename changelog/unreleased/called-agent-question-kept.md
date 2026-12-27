@@ -1,4 +1,5 @@
 ### Fixed
 
 - **Teams:** a called agent's question now waits while the agent that called it still has a review, another call, a monitor or a usage limit to wait for, and that agent is reminded of it when it picks the work back up; before, the question was closed as soon as its turn ended, and the called agent was told to go on without the answer
-- **Teams:** when a question does stay without an answer, the called agent is told that no answer is not permission, so it leaves out the step it asked about
+- **Teams:** when a question does stay without an answer, the called agent is told that no answer is not permission, so it leaves out the step it asked about and goes on with the rest instead of being stopped; the card in the chat says the same
+- **Chats, phone:** the line that says which agent a message woke shows that agent's name on a narrow screen instead of cutting it off

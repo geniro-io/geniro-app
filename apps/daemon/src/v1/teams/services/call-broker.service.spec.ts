@@ -9420,13 +9420,14 @@ describe('CallBroker — a question its caller was told about and left open', ()
     callId: string,
     question: string,
     ttlMs?: number,
+    stops = false,
   ) {
     const heard: string[] = [];
     broker.parkQuestion('run-1', callId, {
       question,
       options: [],
       payload: {},
-      keepsTurn: true,
+      ...(stops ? {} : { keepsTurn: true as const }),
       ...(ttlMs === undefined ? {} : { ttlMs }),
       deliver: (answer) => {
         heard.push(answer);
@@ -9440,7 +9441,10 @@ describe('CallBroker — a question its caller was told about and left open', ()
   }
 
   /** A lead with no turn open, whose call-1 to Helper asked whether it may pay. */
-  async function askedLead(options: Parameters<typeof harness>[0] = {}) {
+  async function askedLead(
+    options: Parameters<typeof harness>[0] = {},
+    stops = false,
+  ) {
     const lead = { live: true };
     const wakes: string[] = [];
     const h = harness({
@@ -9474,10 +9478,28 @@ describe('CallBroker — a question its caller was told about and left open', ()
     };
     await call('helper');
     endTurn();
-    const heard = ask(h.broker, 'call-1', 'May I pay?');
+    const heard = ask(h.broker, 'call-1', 'May I pay?', undefined, stops);
     expect(wakes).toHaveLength(1);
     return { ...h, wakes, heard, call, endTurn, settle };
   }
+
+  it.each([
+    ['goes on without an answer', false],
+    ['is stopped without an answer', true],
+  ])(
+    'warns the caller, at the first wake and at each later one, of a callee that %s',
+    async (_name, stops) => {
+      const h = await askedLead({}, stops);
+      await h.call('writer');
+      h.endTurn();
+      await h.settle(1);
+      expect(h.wakes).toHaveLength(2);
+      for (const wake of h.wakes) {
+        expect(/is stopped/.test(wake)).toBe(stops);
+        expect(/not allowed/.test(wake)).toBe(!stops);
+      }
+    },
+  );
 
   it('waits while a review the caller started runs, and the wake with its verdict asks again', async () => {
     const h = await askedLead();

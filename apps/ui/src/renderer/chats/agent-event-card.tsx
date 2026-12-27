@@ -195,7 +195,7 @@ export function EventLine({
   handle = null,
   member = null,
   waiting = false,
-  headingGivesWay = false,
+  memberWraps = false,
 }: {
   icon: LucideIcon;
   tone: EventTone;
@@ -204,26 +204,21 @@ export function EventLine({
   handle?: string | null;
   member?: string | null;
   waiting?: boolean;
-  headingGivesWay?: boolean;
+  /** A `member` with no room on the label's line stands whole on the next one. */
+  memberWraps?: boolean;
 }): React.JSX.Element {
   const Icon = icon;
   return (
     <p
       className={cn(
         'flex min-w-0 items-center text-[12px] leading-4 text-muted-foreground',
-        headingGivesWay ? 'flex-wrap gap-x-1.5 gap-y-0.5' : 'gap-1.5',
+        memberWraps ? 'flex-wrap gap-x-1.5 gap-y-0.5' : 'gap-1.5',
       )}>
       <Icon
         aria-hidden="true"
         className={cn('size-3.5 shrink-0', ICON_TONE[tone])}
       />
-      <span
-        data-slot={`${slot}-label`}
-        title={headingGivesWay ? label : undefined}
-        className={cn(
-          'font-medium',
-          headingGivesWay ? 'min-w-0 truncate' : 'shrink-0',
-        )}>
+      <span data-slot={`${slot}-label`} className="shrink-0 font-medium">
         {label}
       </span>
       {handle === null ? null : (
@@ -237,11 +232,7 @@ export function EventLine({
         <span
           data-slot={`${slot}-member`}
           title={member}
-          className={cn(
-            'min-w-0 truncate',
-            // Cut on the label's line down to 6rem, then moved under the label.
-            headingGivesWay && 'max-w-max grow basis-24',
-          )}>
+          className="min-w-0 truncate">
           · {member}
         </span>
       )}
@@ -337,6 +328,7 @@ export function AgentEventCard({
       handle={handle}
       member={member}
       waiting={waiting}
+      memberWraps
     />
   );
   return (
@@ -674,6 +666,7 @@ export function MemberEventLine({
           slot="agent-event"
           handle={callId}
           member={text}
+          memberWraps
         />
       }
       actions={

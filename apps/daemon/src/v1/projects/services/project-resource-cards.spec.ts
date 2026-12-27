@@ -270,7 +270,7 @@ describe('project resource cards (in-memory sqlite)', () => {
       ),
     );
     expect(armed.notices).toEqual([
-      'Autopilot starts agents on the cards in todo by itself, 1 at a time.',
+      'Autopilot starts the tasks in todo by itself, 1 at a time.',
     ]);
   });
 

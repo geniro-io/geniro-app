@@ -19372,7 +19372,7 @@ describe('Chats run composer chips', () => {
       container.querySelector(
         '[data-slot="chat-header"] [data-slot="thread-workplace"]',
       )?.textContent,
-    ).toBe('In the current checkout');
+    ).toBe('In the project folder');
   });
 
   it("a chat run shows the agent in its HEADER and the folder as an inactive chip in the create screen's card", async () => {

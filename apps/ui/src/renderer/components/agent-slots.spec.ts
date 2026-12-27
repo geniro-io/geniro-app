@@ -222,7 +222,7 @@ describe('agentSlotsOf', () => {
     expect(slots.tone).toBe('attention');
     const entry = slots.entries[0];
     expect(entry?.kind === 'armed' && entry.paused).toContain(
-      'Autopilot stopped itself',
+      'Autopilot stopped',
     );
   });
 

@@ -1,4 +1,4 @@
-import { ExternalLink, Hexagon, Plus, ZapOff } from 'lucide-react';
+import { FolderGit2, Hexagon, Plus, ZapOff } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
@@ -18,7 +18,8 @@ import { EpicRing } from './epic-look';
 import { openEpicsOf } from './open-epics';
 import { type ProjectEpics, useProjectEpics } from './use-project-epics';
 
-const SEARCHABLE_FROM = 8;
+/** From how many projects on the list of them can be searched. */
+export const SEARCHABLE_FROM = 8;
 const EPICS_SHOWN = 6;
 const FOLDS_KEY = 'geniro:board:project-folds';
 
@@ -28,7 +29,7 @@ export type BoardSection =
 const ROW_CLASS =
   'flex h-[30px] min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] transition-colors duration-fast ease-standard is-hover:bg-card focus-outline';
 
-export function AutopilotPaused({
+function AutopilotPaused({
   project,
 }: {
   project: ProjectDto;
@@ -293,10 +294,10 @@ function ProjectRows({
             variant="ghost"
             size="icon"
             className="size-[26px] shrink-0 text-hint"
-            aria-label="Open project page"
-            title="Open project page"
+            aria-label={`Open ${project.name}`}
+            title={`Open ${project.name}`}
             onClick={onOpenPage}>
-            <ExternalLink className="size-[13px]" aria-hidden />
+            <FolderGit2 className="size-[14px]" aria-hidden />
           </Button>
         )}
         {open && marked ? <WaitsDot className="mr-[8px] ml-[4px]" /> : null}

@@ -1,6 +1,5 @@
 import {
   ChevronLeft,
-  ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleHelp,
@@ -10,6 +9,7 @@ import {
   MoreHorizontal,
   NotebookPen,
   Plus,
+  Trash2,
   Zap,
 } from 'lucide-react';
 import { useContext, useState } from 'react';
@@ -35,14 +35,14 @@ import {
 } from '../components/floating-status';
 import { DataState } from '../components/load-state';
 import { Button } from '../components/ui/button';
-import { SegmentedControl } from '../components/ui/segmented-control';
 import { Spinner } from '../components/ui/spinner';
 import { Textarea } from '../components/ui/textarea';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { BoardMenu } from './board-menu';
-import { RowStateMark, WaitsDot } from './board-state';
-import { checkedWords, EpicRing, taskCount } from './epic-look';
+import { RowStateMark } from './board-state';
+import { doneWords, EpicRing, openWords, taskCount } from './epic-look';
 import { LabelEditor } from './label-editor';
 import {
   PriorityPicker,
@@ -51,18 +51,18 @@ import {
   type TaskFieldsContext,
   type TaskFieldsPatch,
   TaskWorkerRows,
+  VALUE_INSET,
 } from './task-fields';
 import { taskIdentifier } from './task-identifier';
-import { type CardFacts, LabelPills, TaskWho } from './task-parts';
-import { taskWords } from './task-row';
+import { type CardFacts, LabelMark } from './task-parts';
+import { PanelSection } from './task-report';
+import { keyColumn, taskWords } from './task-row';
 import { isClosed, taskStatusMeta } from './task-status';
 import { targetLabel, targetOf } from './task-target';
 import { TaskTypeIcon } from './task-type-icon';
 import type { EpicApi } from './use-epic';
 
-export type EpicPart = 'overview' | 'tasks';
-
-/** An epic's own page: what is asked of the user, when it is done, and its tasks by step. */
+/** A big task's own page: what is asked of the user, its tasks by step, and when it is done. */
 export function EpicPage({
   epic,
   tasks,
@@ -70,8 +70,6 @@ export function EpicPage({
   api,
   autopilot,
   onResumeAutopilot,
-  part,
-  onPart,
   refused,
   onDismissRefused,
   onBack,
@@ -92,8 +90,6 @@ export function EpicPage({
   api: EpicApi;
   autopilot: AutopilotState;
   onResumeAutopilot: () => void;
-  part: EpicPart;
-  onPart: (part: EpicPart) => void;
   /** Why the last change of the card itself was refused. */
   refused: string | null;
   onDismissRefused: () => void;
@@ -120,29 +116,62 @@ export function EpicPage({
   const identifier = taskIdentifier(facts.taskKey, epic.number);
   const split = tasks.length > 0 && phase !== EpicPhase.PlanReady;
   const closed = isClosed(epic.status);
-  const shown = split ? part : null;
   const canPlan =
     !closed && phase !== EpicPhase.Planning && phase !== EpicPhase.Checking;
-  const parts = split ? (
-    <SegmentedControl<EpicPart>
-      ariaLabel="Big task"
-      size={phone ? 'touch' : undefined}
-      value={part}
-      onSelect={onPart}
-      options={[
-        {
-          id: 'overview',
-          label: (
-            <span className="flex items-center gap-[6px]">
-              Overview
-              {summary?.needs ? <WaitsDot /> : null}
-            </span>
-          ),
-        },
-        { id: 'tasks', label: 'Tasks' },
-      ]}
-    />
-  ) : null;
+  const proposal = api.epic?.proposal ?? null;
+  const details = (
+    <PropertyGroup>
+      <PropertyRow name="Progress">
+        <span className={cn('flex items-center gap-[7px]', VALUE_INSET)}>
+          <EpicRing epic={epic} size={16} />
+          {(summary === null ? null : doneWords(summary)) ?? 'No tasks yet'}
+        </span>
+      </PropertyRow>
+      <TaskWorkerRows
+        value={epic}
+        onChange={onChange}
+        context={workerContext}
+        who="Agent of this big task"
+      />
+      <PropertyRow name="Priority">
+        <PriorityPicker
+          value={epic.priority}
+          onChange={(priority) => onChange({ priority })}
+        />
+      </PropertyRow>
+      <PropertyRow name="Labels" align="top">
+        <div className={VALUE_INSET}>
+          <LabelEditor
+            labels={epic.labels}
+            suggestions={knownLabels}
+            onChange={(labels) => onChange({ labels })}
+          />
+        </div>
+      </PropertyRow>
+      {summary?.runId && onOpenThread !== undefined ? (
+        <PropertyRow name="Plan">
+          <Button
+            variant="ghost"
+            data-menu-trigger
+            className={cn(
+              'font-normal text-foreground',
+              PHONE_TOUCH_REACH_CLASS,
+            )}
+            onClick={() => onOpenThread(summary.runId as string)}>
+            <MessagesSquare aria-hidden />
+            Open chat
+          </Button>
+        </PropertyRow>
+      ) : null}
+    </PropertyGroup>
+  );
+  /** What a phone keeps in ⋯, beside Approve: the way out of a proposed change. */
+  const wayOut =
+    !phone || proposal === null || !proposal.change || closed
+      ? null
+      : phase === EpicPhase.Checked
+        ? { value: 'done', label: 'Close without the change' }
+        : { value: 'decline', label: 'Decline the change' };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[16px] max-sm:h-[52px] max-sm:border-b-0 max-sm:pr-[8px] max-sm:pl-[4px]">
@@ -155,25 +184,32 @@ export function EpicPage({
             <ChevronLeft className="size-[20px]" aria-hidden />
           </Button>
         ) : (
-          <>
-            <button
-              type="button"
-              onClick={onBack}
-              className="cursor-pointer rounded-md text-[12.5px] text-muted-foreground focus-outline-label is-hover:text-foreground">
-              Big tasks
-            </button>
-            <ChevronRight className="size-[12px] text-hint" aria-hidden />
-          </>
+          <button
+            type="button"
+            onClick={onBack}
+            className="-ml-[4px] flex cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
+            <ChevronLeft className="size-[14px]" aria-hidden />
+            Big tasks
+          </button>
         )}
-        <TaskTypeIcon type="epic" className="size-[14px] max-sm:size-[17px]" />
-        <span className="shrink-0 font-mono text-[11.5px] text-hint">
+        <span className="ml-[6px] shrink-0 font-mono text-[12px] text-hint max-sm:ml-0 max-sm:font-sans max-sm:text-[15px] max-sm:font-semibold max-sm:text-foreground">
           {identifier}
         </span>
-        {phone ? null : <span className="ml-[8px] flex">{parts}</span>}
-        <span className="ml-auto flex">
+        <span className="ml-auto flex items-center gap-[6px]">
           <BoardMenu
             label="More actions"
             groups={[
+              {
+                items:
+                  wayOut === null
+                    ? []
+                    : [
+                        {
+                          ...wayOut,
+                          icon: <CircleX className="size-[14px]" aria-hidden />,
+                        },
+                      ],
+              },
               {
                 items: [
                   ...(canPlan
@@ -215,13 +251,18 @@ export function EpicPage({
                   {
                     value: 'delete',
                     label: 'Delete big task…',
+                    icon: <Trash2 className="size-[14px]" aria-hidden />,
                     tone: 'destructive' as const,
                   },
                 ],
               },
             ].filter((group) => group.items.length > 0)}
             onSelect={(value) => {
-              if (value === 'plan') {
+              if (value === 'decline') {
+                if (proposal !== null) {
+                  void api.decline(proposal.revision, null);
+                }
+              } else if (value === 'plan') {
                 void api.start('plan');
               } else if (value === 'delete') {
                 setConfirming(true);
@@ -239,17 +280,20 @@ export function EpicPage({
               </Button>
             )}
           />
+          {phone || closed || !split ? null : (
+            <Button variant="secondary" onClick={onAddTask}>
+              <Plus className="size-[14px]" aria-hidden />
+              Add a task
+            </Button>
+          )}
         </span>
       </header>
-      {phone && parts !== null ? (
-        <div className="flex shrink-0 px-[12px] pb-[8px]">{parts}</div>
-      ) : null}
       <div
         className={cn(
           '@container/epic min-h-0 flex-1 overflow-y-auto',
           FLOATING_STATUS_SCROLLER,
         )}>
-        <div className="mx-auto grid max-w-[1080px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/epic:grid-cols-[minmax(0,1fr)] @max-[760px]/epic:gap-[20px] @max-[760px]/epic:px-[20px] max-sm:px-[14px] max-sm:pt-[6px]">
+        <div className="mx-auto grid max-w-[1080px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/epic:grid-cols-[minmax(0,1fr)] @max-[760px]/epic:gap-[20px] @max-[760px]/epic:px-[20px] max-sm:pt-[12px] max-sm:@max-[760px]/epic:px-[16px]">
           <div className="flex min-w-0 flex-col gap-[22px]">
             <div className="flex min-w-0 flex-col gap-[6px] max-sm:gap-[10px]">
               {editor.title}
@@ -286,89 +330,53 @@ export function EpicPage({
                     api={api}
                     onAddTask={onAddTask}
                     onClose={() => onClose('done')}
+                    wayOutInMenu={phone}
                   />
                   {phase === EpicPhase.PlanReady && read.proposal !== null ? (
-                    <Section
-                      name="Tasks"
-                      hint="proposed, not created yet"
-                      flush>
-                      <PlanItems
-                        plan={read.proposal}
-                        taskKey={facts.taskKey}
-                        teams={workerContext.teams}
-                        agents={workerContext.agents}
-                      />
-                    </Section>
+                    <PanelSection name="Tasks" aside="Not created yet">
+                      <div className="-mx-[8px] flex flex-col">
+                        <PlanItems
+                          plan={read.proposal}
+                          taskKey={facts.taskKey}
+                          teams={workerContext.teams}
+                          agents={workerContext.agents}
+                        />
+                      </div>
+                    </PanelSection>
                   ) : null}
-                  {split && shown !== 'overview' ? (
-                    <Section
+                  {split ? (
+                    <PanelSection
                       name="Tasks"
-                      flush
-                      aside={
-                        closed ? null : (
-                          <Button variant="ghost" size="sm" onClick={onAddTask}>
-                            <Plus className="size-[13px]" aria-hidden />
-                            Add a task
-                          </Button>
-                        )
-                      }>
+                      aside={summary === null ? null : doneWords(summary)}>
                       <EpicSteps
                         tasks={tasks}
                         facts={facts}
                         onOpenTask={onOpenTask}
                       />
-                    </Section>
+                      {!phone || closed ? null : (
+                        <Button
+                          variant="ghost"
+                          size="bar-label"
+                          className="-ml-[8px] self-start text-[15px]"
+                          onClick={onAddTask}>
+                          <Plus className="size-[16px]" aria-hidden />
+                          Add a task
+                        </Button>
+                      )}
+                    </PanelSection>
                   ) : null}
-                  {shown !== 'tasks' && read.doneWhen.length > 0 ? (
+                  {read.doneWhen.length > 0 ? (
                     <DoneWhen items={read.doneWhen} />
                   ) : null}
                 </>
               )}
             </DataState>
           </div>
-          <div className="flex min-w-0 flex-col">
-            <PropertyGroup>
-              <PropertyRow name="Progress">
-                <span className="flex items-center gap-[7px] px-2">
-                  <EpicRing epic={epic} size={16} />
-                  {summary === null || summary.total === 0
-                    ? 'No tasks yet'
-                    : `${summary.done} of ${summary.total} done`}
-                </span>
-              </PropertyRow>
-              <PropertyRow name="Priority">
-                <PriorityPicker
-                  value={epic.priority}
-                  onChange={(priority) => onChange({ priority })}
-                />
-              </PropertyRow>
-              <TaskWorkerRows
-                value={epic}
-                onChange={onChange}
-                context={workerContext}
-                who="Who works on this big task"
-              />
-              <PropertyRow name="Labels" wrap>
-                <LabelEditor
-                  labels={epic.labels}
-                  suggestions={knownLabels}
-                  onChange={(labels) => onChange({ labels })}
-                />
-              </PropertyRow>
-              {summary?.runId && onOpenThread !== undefined ? (
-                <PropertyRow name="Plan">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-foreground"
-                    onClick={() => onOpenThread(summary.runId as string)}>
-                    <MessagesSquare aria-hidden />
-                    Open thread
-                  </Button>
-                </PropertyRow>
-              ) : null}
-            </PropertyGroup>
-          </div>
+          {phone ? (
+            <PanelSection name="Details">{details}</PanelSection>
+          ) : (
+            details
+          )}
         </div>
       </div>
       <FloatingStatus>
@@ -405,39 +413,6 @@ export function EpicPage({
   );
 }
 
-function Section({
-  name,
-  hint,
-  aside,
-  flush = false,
-  children,
-}: {
-  name: string;
-  hint?: string;
-  aside?: React.ReactNode;
-  flush?: boolean;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <section className="flex min-w-0 flex-col gap-[8px]">
-      <div className="flex min-h-control items-center gap-[8px] text-[13px]">
-        <h3 className="text-[13px]/[19px] font-semibold">{name}</h3>
-        {hint === undefined ? null : (
-          <span className="text-muted-foreground">{hint}</span>
-        )}
-        {aside ? <span className="ml-auto flex">{aside}</span> : null}
-      </div>
-      <div
-        className={cn(
-          'min-w-0 divide-y divide-border overflow-hidden rounded-card bg-card ring-1 ring-border/60',
-          !flush && 'px-[14px]',
-        )}>
-        {children}
-      </div>
-    </section>
-  );
-}
-
 function Ask({
   tone = 'attention',
   title,
@@ -453,10 +428,12 @@ function Ask({
     <section
       data-slot="epic-ask"
       className={cn(
-        'flex flex-col gap-[10px] rounded-card px-[14px] py-[13px] text-[13px]/[19px]',
+        'flex flex-col gap-[10px] rounded-card px-[14px] py-[13px] text-[13px]/[19px] max-sm:text-[15px]/[21px]',
         tone === 'attention' ? 'bg-attention-soft' : 'bg-info-soft',
       )}>
-      <h3 className="text-[13px]/[19px] font-semibold">{title}</h3>
+      <h3 className="text-[13.5px]/[19px] font-semibold max-sm:text-[16px]/[22px]">
+        {title}
+      </h3>
       {children}
       {actions ? (
         <div className="flex flex-wrap gap-[8px] max-sm:[&>button]:h-touch max-sm:[&>button]:flex-auto">
@@ -488,6 +465,7 @@ export function EpicAsk({
   onResumeAutopilot,
   onAddTask,
   onClose,
+  wayOutInMenu = false,
 }: {
   phase: EpicPhase;
   proposal: EpicPlan | null;
@@ -503,6 +481,8 @@ export function EpicAsk({
   onAddTask?: () => void;
   /** Absent where the epic itself is not at hand: a thread, the Inbox. */
   onClose?: () => void;
+  /** Declining a change stands in the page's own ⋯. */
+  wayOutInMenu?: boolean;
 }): React.JSX.Element | null {
   const [note, setNote] = useState<string | null>(null);
   const busy = api.pressing;
@@ -525,7 +505,7 @@ export function EpicAsk({
                     }
                   });
               }}>
-              Send to the planner
+              Send
             </Button>
             <Button variant="ghost" onClick={() => setNote(null)}>
               Cancel
@@ -551,9 +531,7 @@ export function EpicAsk({
     );
   }
   if (phase === EpicPhase.Checking) {
-    return (
-      <Working title="All tasks are closed. A fresh agent checks the whole big task" />
-    );
+    return <Working title="All tasks are done. An agent checks the result" />;
   }
   if (proposal !== null && !proposal.change) {
     return (
@@ -579,7 +557,7 @@ export function EpicAsk({
           {autopilot.state === 'on'
             ? 'You approve it once. Then the tasks go where Autopilot starts work, in the plan’s order. Any later change comes back to you.'
             : autopilot.state === 'off'
-              ? 'You approve it once. Autopilot is off, so the tasks wait on the board for you to start them. With it on they start by themselves and run unattended.'
+              ? 'You approve it once. Autopilot is off, so the tasks wait for you to start them. With it on they start by themselves and run unattended.'
               : `You approve it once, but nothing starts yet. ${autopilot.why}`}
         </p>
         <ResumeAutopilot autopilot={autopilot} onResume={onResumeAutopilot} />
@@ -591,7 +569,9 @@ export function EpicAsk({
     return (
       <Ask
         title={
-          checked ? checkedWords(unmet, unchecked) : 'A change to the plan'
+          checked
+            ? `Checked: ${openWords(unmet, unchecked)}`
+            : 'A change to the plan'
         }
         actions={
           <>
@@ -607,7 +587,7 @@ export function EpicAsk({
               onClick={() => setNote('')}>
               Ask for changes
             </Button>
-            {checked ? (
+            {wayOutInMenu ? null : checked ? (
               onClose === undefined ? null : (
                 <Button
                   variant="ghost"
@@ -675,7 +655,7 @@ export function EpicAsk({
         }>
         <p>
           {plannerStopped
-            ? 'Its thread says why. You can answer it there, or start over.'
+            ? 'Its chat says why. You can answer it there, or start over.'
             : 'An agent reads the project and proposes tasks. Nothing starts until you approve.'}
         </p>
       </Ask>
@@ -688,19 +668,19 @@ export function EpicAsk({
         title={
           checkFailed
             ? 'The check ended without an answer'
-            : 'All tasks are closed'
+            : 'All tasks are done'
         }
         actions={
           <Button
             busy={busy === 'check'}
             onClick={() => void api.start('check')}>
-            Check the whole
+            Check the result
           </Button>
         }>
         <p>
-          A fresh agent goes through every condition on the merged work.{' '}
+          An agent goes through every condition on the merged work.{' '}
           {autopilot.state === 'on'
-            ? 'Autopilot starts it by itself when a slot is free.'
+            ? 'Autopilot starts it by itself.'
             : autopilot.state === 'off'
               ? 'Autopilot is off, so it waits for you to start it.'
               : autopilot.why}
@@ -711,7 +691,11 @@ export function EpicAsk({
   if (phase === EpicPhase.Checked) {
     return (
       <Ask
-        title={allMet ? 'Everything is met' : checkedWords(unmet, unchecked)}
+        title={
+          allMet
+            ? 'Everything is met'
+            : `Checked: ${openWords(unmet, unchecked)}`
+        }
         actions={
           <>
             <Button onClick={onClose}>
@@ -844,7 +828,7 @@ export function PlanItems({
           .sort((a, b) => a - b);
         return (
           <details key={item.key} className="group/item min-w-0">
-            <summary className="flex min-h-[40px] cursor-pointer list-none items-center gap-[10px] px-[14px] py-[7px] focus-outline-inset max-sm:min-h-[52px] [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-[40px] cursor-pointer list-none items-center gap-[10px] rounded-control px-[8px] py-[7px] focus-outline-inset is-hover:bg-accent/50 max-sm:min-h-[52px] [&::-webkit-details-marker]:hidden">
               <CircleDashed
                 className="size-[15px] shrink-0 text-hint"
                 aria-hidden
@@ -853,22 +837,21 @@ export function PlanItems({
               <span className="shrink-0 text-hint tabular-nums">
                 {index + 1}
               </span>
-              <span className="min-w-0 truncate text-[13.5px] group-open/item:whitespace-normal max-sm:line-clamp-3 max-sm:whitespace-normal max-sm:wrap-anywhere">
+              <span className="min-w-0 truncate text-[13.5px] group-open/item:whitespace-normal max-sm:line-clamp-3 max-sm:text-[16px]/[21px] max-sm:whitespace-normal max-sm:wrap-anywhere">
                 {item.title}
               </span>
-              <LabelPills
+              <LabelMark
                 labels={item.labels}
-                max={2}
                 className="shrink-0 max-sm:hidden"
               />
               {after.length === 0 ? null : (
-                <span className="ml-auto inline-flex shrink-0 items-center gap-[5px] text-[12px] text-muted-foreground">
+                <span className="ml-auto inline-flex shrink-0 items-center gap-[5px] text-[12px] text-muted-foreground max-sm:text-[13px]">
                   <Lock className="size-[12px]" aria-hidden />
-                  after {after.join(', ')}
+                  After {after.join(', ')}
                 </span>
               )}
             </summary>
-            <div className="flex flex-col gap-[8px] px-[14px] pb-[12px] pl-[39px] text-[13px]">
+            <div className="flex flex-col gap-[8px] px-[8px] pb-[12px] pl-[33px] text-[13px] max-sm:text-[15px]">
               {item.number === null ? null : (
                 <span className="font-mono text-[11.5px] text-hint">
                   {taskIdentifier(taskKey, item.number)}
@@ -876,7 +859,7 @@ export function PlanItems({
               )}
               {targetOf(item) === null ? null : (
                 <span className="text-muted-foreground">
-                  Works on it:{' '}
+                  Agent:{' '}
                   {targetLabel(targetOf(item), teams, identities, agents)}
                 </span>
               )}
@@ -906,18 +889,17 @@ function EpicSteps({
     (a, b) => a - b,
   );
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-[10px]">
       {steps.map((step) => {
         const held = tasks.filter((task) => (task.step ?? 1) === step);
         return (
-          <div key={step} className="flex min-w-0 flex-col">
-            <p className="flex gap-[6px] px-[14px] pt-[9px] pb-[5px] text-[12px] text-muted-foreground">
-              <b className="font-semibold text-foreground">Step {step}</b>
-              {step > 1
-                ? 'starts when what it waits for is done'
-                : held.length > 1
-                  ? 'at the same time'
-                  : null}
+          <div
+            key={step}
+            style={keyColumn(tasks, facts.taskKey)}
+            className="flex min-w-0 flex-col">
+            <p className="pt-[2px] pb-[4px] text-[12.5px] text-muted-foreground max-sm:text-[14px]">
+              Step {step}
+              {held.length > 1 ? ', at the same time' : null}
             </p>
             {held.map((task) => (
               <EpicTaskRow
@@ -930,7 +912,7 @@ function EpicSteps({
           </div>
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -946,40 +928,41 @@ function EpicTaskRow({
   const status = taskStatusMeta(task.status);
   const state = facts.stateOf(task);
   return (
-    <div className="flex min-w-0 flex-col [&+&]:border-t [&+&]:border-border">
+    <div className="flex min-w-0 flex-col">
       <button
         type="button"
         data-task-id={task.id}
         data-board-row
         aria-label={taskWords(task, facts.taskKey, state)}
         onClick={onOpen}
-        className="grid min-h-[40px] w-full min-w-0 cursor-pointer grid-cols-[16px_16px_62px_minmax(0,1fr)_auto_minmax(0,112px)] items-center gap-[10px] px-[14px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/50 max-sm:min-h-[52px] max-sm:grid-cols-[16px_minmax(0,1fr)_auto] max-sm:px-[12px] max-sm:py-[7px]">
-        <span title={status.label} className={cn('flex', status.className)}>
-          <status.icon className="size-[15px]" aria-hidden />
-        </span>
-        <span className="flex max-sm:hidden">
-          <TaskTypeIcon type={task.type} />
-        </span>
-        <span className="truncate font-mono text-[11.5px] text-hint max-sm:hidden">
-          {taskIdentifier(facts.taskKey, task.number)}
-        </span>
+        className="-mx-[8px] grid min-h-[38px] min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_var(--task-key-width,70px)_132px] items-center gap-[12px] rounded-control px-[8px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/50 @max-[500px]/epic:grid-cols-[minmax(0,1fr)_auto] max-sm:min-h-[48px] max-sm:py-[8px]">
         <span
           title={task.title}
           className={cn(
-            'truncate text-[13.5px] max-sm:line-clamp-3 max-sm:text-[14.5px]/[19px] max-sm:whitespace-normal max-sm:wrap-anywhere',
+            'truncate text-[13.5px] max-sm:line-clamp-3 max-sm:text-[16px]/[21px] max-sm:whitespace-normal max-sm:wrap-anywhere',
             isClosed(task.status) && 'text-muted-foreground',
           )}>
           {task.title}
         </span>
-        <span className="flex max-sm:hidden">
-          <TaskWho worker={facts.workerOf(task)} ringClassName="ring-card" />
+        <span className="truncate font-mono text-[11.5px] text-hint @max-[500px]/epic:hidden">
+          {taskIdentifier(facts.taskKey, task.number)}
         </span>
         <span className="flex min-w-0 justify-end">
-          <RowStateMark state={state} taskKey={facts.taskKey} />
+          {state === null || state.kind === 'merged' ? (
+            <span className="inline-flex items-center gap-[5px] text-[12px] whitespace-nowrap text-muted-foreground max-sm:text-[13px]">
+              <status.icon
+                className={cn('size-[14px]', status.className)}
+                aria-hidden
+              />
+              {status.label}
+            </span>
+          ) : (
+            <RowStateMark state={state} taskKey={facts.taskKey} />
+          )}
         </span>
       </button>
       {task.status === TaskStatus.Done && task.handoff !== null ? (
-        <p className="flex items-start gap-[7px] px-[14px] pb-[10px] pl-[56px] text-[12.5px]/[18px] text-muted-foreground max-sm:pl-[38px]">
+        <p className="flex items-start gap-[7px] pb-[8px] text-[12.5px]/[18px] text-muted-foreground max-sm:text-[14px]/[20px]">
           <span className="flex h-[18px] items-center">
             <NotebookPen className="size-[13px]" aria-hidden />
           </span>
@@ -1014,8 +997,8 @@ function DoneWhen({
   items: readonly EpicCriterion[];
 }): React.JSX.Element {
   return (
-    <div className="flex min-w-0 flex-col gap-[8px]">
-      <Section name="Done when" flush>
+    <PanelSection name="Done when">
+      <div className="flex min-w-0 flex-col gap-[8px]">
         {items.map((item, index) => {
           const look =
             item.verdict === null ? null : VERDICT_LOOK[item.verdict];
@@ -1023,10 +1006,10 @@ function DoneWhen({
           return (
             <div
               key={index}
-              className="flex min-w-0 items-start gap-[10px] px-[14px] py-[9px] text-[13px]/[19px]">
+              className="flex min-w-0 items-start gap-[10px] text-[13.5px]/[19px] max-sm:text-[16px]/[22px]">
               <span
                 className={cn(
-                  'flex h-[19px] items-center',
+                  'flex h-[19px] items-center max-sm:h-[22px]',
                   look?.className ?? 'text-hint',
                 )}>
                 <Icon className="size-[15px]" aria-hidden />
@@ -1034,7 +1017,7 @@ function DoneWhen({
               <span className="flex min-w-0 flex-col wrap-anywhere">
                 {item.text}
                 {look === null ? null : (
-                  <span className="text-[12px]/[17px] text-muted-foreground">
+                  <span className="text-[12.5px]/[17px] text-muted-foreground max-sm:text-[14px]/[19px]">
                     {look.word}
                     {item.evidence === null ? null : ` · ${item.evidence}`}
                   </span>
@@ -1043,12 +1026,12 @@ function DoneWhen({
             </div>
           );
         })}
-      </Section>
+      </div>
       {items.every((item) => item.verdict === null) ? (
-        <p className="text-[12.5px] text-hint">
-          A fresh agent checks this after the last task.
+        <p className="text-[12.5px] text-hint max-sm:text-[14px]">
+          An agent checks this after the last task.
         </p>
       ) : null}
-    </div>
+    </PanelSection>
   );
 }

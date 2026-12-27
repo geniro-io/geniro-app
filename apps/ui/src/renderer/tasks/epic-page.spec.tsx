@@ -122,7 +122,7 @@ function Page({
     <EpicPage
       epic={epic}
       tasks={tasks}
-      facts={{ taskKey: 'WEB', stateOf: () => null, workerOf: () => null }}
+      facts={{ taskKey: 'WEB', stateOf: () => null }}
       api={api}
       autopilot={autopilot}
       onResumeAutopilot={onResumeAutopilot}
@@ -135,8 +135,6 @@ function Page({
         },
         teams: [{ slug: 'web', name: 'Web team' }],
       }}
-      part="overview"
-      onPart={() => undefined}
       refused={null}
       onDismissRefused={() => undefined}
       onBack={() => undefined}

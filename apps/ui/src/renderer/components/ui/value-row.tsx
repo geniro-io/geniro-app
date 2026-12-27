@@ -162,14 +162,16 @@ export function ValueRowControl({
   children,
   htmlFor,
   hint,
+  className,
 }: Pick<ValueRowContent, 'label' | 'icon'> & {
   children: React.ReactNode;
   htmlFor?: string;
   /** A `HelpHint` after the label. */
   hint?: React.ReactNode;
+  className?: string;
 }): React.JSX.Element {
   return (
-    <div data-slot="value-row" className={VALUE_ROW_CLASS}>
+    <div data-slot="value-row" className={cn(VALUE_ROW_CLASS, className)}>
       <ValueRowBody
         icon={icon}
         label={

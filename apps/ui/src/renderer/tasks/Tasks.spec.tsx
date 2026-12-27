@@ -368,6 +368,18 @@ const navRow = (el: HTMLElement, words: string): HTMLElement =>
     (node.textContent ?? '').includes(words),
   )!;
 
+const openShow = (el: HTMLElement): Promise<void> =>
+  press(el.querySelector<HTMLElement>('[data-slot="show-button"]')!);
+
+const shown = (el: HTMLElement): string | null | undefined =>
+  el.querySelector('[data-slot="show-button"]')?.getAttribute('aria-label');
+
+const filterByType = async (el: HTMLElement, type: string): Promise<void> => {
+  await openShow(el);
+  await pickRow('Type');
+  await pickRow(type);
+};
+
 const openProject = (el: HTMLElement, name: string): Promise<void> =>
   press(navRow(el, name));
 
@@ -556,13 +568,25 @@ describe('a project’s board', () => {
     });
     const el = await board();
 
-    expect(cardNode(el).getAttribute('aria-label')).toContain(
-      'its CLI is not installed',
-    );
+    expect(cardNode(el).getAttribute('aria-label')).toContain('can’t start');
     await press(cardNode(el));
-    expect(
-      el.querySelector('[data-slot="task-cannot-start"]')?.textContent,
-    ).toMatch(/its CLI is not installed/i);
+    const need = (): HTMLElement =>
+      el.querySelector<HTMLElement>('[data-slot="task-need"]')!;
+    expect(need().textContent).toContain('Autopilot can’t start it');
+    await pressButton('Details', need());
+
+    expect(need().textContent).toContain('its CLI is not installed');
+  });
+
+  it('keeps the board on screen behind a card opened in a popup, and covers it with a page', async () => {
+    const el = await board();
+    const boardShown = (): boolean => cardNode(el).closest('[hidden]') === null;
+    await press(cardNode(el));
+    expect(boardShown()).toBe(false);
+
+    await pressButton('More actions', cardPage(el)!);
+    await pickRow('Open in a popup');
+    expect(boardShown()).toBe(true);
   });
 
   it('leads from a card whose thread asks something to that thread', async () => {
@@ -581,7 +605,8 @@ describe('a project’s board', () => {
 
     expect(cardNode(el).textContent).toContain('Answer');
     await press(cardNode(el));
-    await pressButton('Answer', cardPage(el)!);
+    expect(cardPage(el)!.textContent).toContain('Which port?');
+    await pressButton('Open chat', cardPage(el)!);
 
     expect(onOpenThread).toHaveBeenCalledWith('run-1');
   });
@@ -662,8 +687,8 @@ describe('moving a card', () => {
 
   it('changes its status on a drop into another column, telling the daemon which one it left', async () => {
     const el = await board();
-    await pressButton('Display', el);
-    await pickRow('Board');
+    await openShow(el);
+    await pressButton('Columns');
 
     await drag(cardNode(el), groupNamed(el, 'In progress'));
 
@@ -925,17 +950,18 @@ describe('saved views', () => {
       }),
     );
     mocks.deleteTaskView.mockResolvedValue({ deleted: true });
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
     const el = await board();
 
-    await pressButton('Filter', el);
-    await pickRow('Bug');
+    await filterByType(el, 'Bug');
     expect(cardNode(el, 'bug')).not.toBeNull();
     expect(cardNode(el, 'chore')).toBeNull();
 
-    await pressButton('Save as view', el);
+    await pressButton('Back from Type');
+    await pressButton('Save this filter…');
     await type(
       document.querySelector<HTMLInputElement>(
-        '[aria-label="Name of the view"]',
+        '[aria-label="Name of the filter"]',
       )!,
       'My bugs',
     );
@@ -950,12 +976,14 @@ describe('saved views', () => {
     });
     expect(cardNode(el, 'chore')).toBeNull();
 
-    await pressButton('View: My bugs', el);
-    await pickRow('Delete view');
+    expect(shown(el)).toBe('Show: My bugs');
+    await openShow(el);
+    await pressButton('Rename or delete My bugs');
+    await pickRow('Delete');
 
     expect(mocks.deleteTaskView).toHaveBeenCalledWith({ viewId: 'v1' });
     expect(mocks.deleteTask).not.toHaveBeenCalled();
-    expect(buttonNamed('View: My bugs', el)).toBeUndefined();
+    expect(shown(el)).not.toContain('My bugs');
     expect(cardNode(el, 'chore')).not.toBeNull();
   });
 });
@@ -1021,9 +1049,9 @@ describe('a new task', () => {
     });
     const el = await board();
     await pressButton('New task', el);
-    await pressButton('Big task');
+    await pressButton('Add');
+    await pickRow('Big task');
     await pickRow('Guest payments');
-    await pressButton('Works on it');
     openModelChip();
     pressNow(settingRow('Profile'));
     pressNow(valueRow('Claude work'));
@@ -1175,7 +1203,7 @@ describe('typed text the daemon refuses', () => {
     ).toBe('error');
     expect(el.textContent).toContain('connection lost');
 
-    await pressButton('Retry', el);
+    await pressButton('Try again', el);
     expect(document.getElementById('task-description')).toBeNull();
     expect(el.textContent).not.toContain('connection lost');
   });
@@ -1222,7 +1250,8 @@ describe('typed text the daemon refuses', () => {
       'Alpha two',
     );
 
-    await pressButton('Next task', el);
+    await pressButton('More actions', el);
+    await pickRow('Next task');
 
     expect(buttonNamed('Edit title', el).textContent).toBe('Bravo');
     expect(
@@ -1439,12 +1468,11 @@ describe('on a phone', () => {
     expect(cardNode(el, 'chore')).not.toBeNull();
     expect(cardNode(el, 'later')).toBeNull();
 
-    await pressButton('View: Active', el);
+    await openShow(el);
     await pickRow('All tasks');
     expect(cardNode(el, 'later')).not.toBeNull();
 
-    await pressButton('Filter', el);
-    await pickRow('Bug');
+    await filterByType(el, 'Bug');
     expect(cardNode(el, 'bug')).not.toBeNull();
     expect(cardNode(el, 'chore')).toBeNull();
   });
@@ -1458,11 +1486,17 @@ describe('on a phone', () => {
     mocks.approveEpicPlan.mockResolvedValue(epicDto({ revision: 3 }));
     const el = await board();
 
-    await press(
-      [...el.querySelectorAll<HTMLElement>('[aria-pressed]')].find((node) =>
-        node.textContent?.includes('Big tasks'),
-      )!,
-    );
+    const rows = el.querySelectorAll('[data-slot="section-tabs"]');
+    expect(rows).toHaveLength(1);
+    const tabs = [
+      ...rows[0]!.querySelectorAll<HTMLElement>('[data-section-tab]'),
+    ];
+    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual([
+      'Tasks',
+      expect.stringContaining('Big tasks'),
+      'Scheduled',
+    ]);
+    await press(tabs[1]!);
     await press(
       [...el.querySelectorAll<HTMLElement>('[data-board-row]')].find((node) =>
         node.textContent?.includes('Guest payments'),

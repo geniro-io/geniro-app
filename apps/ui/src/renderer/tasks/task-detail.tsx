@@ -1,32 +1,25 @@
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarDays,
-  ChevronDown,
+  ChevronLeft,
   ChevronRight,
-  ChevronUp,
   CircleSlash,
   MessagesSquare,
   MoreHorizontal,
-  NotebookPen,
   Pencil,
   PictureInPicture2,
   Play,
   Trash2,
   Workflow,
 } from 'lucide-react';
-import {
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type {
   CliDetection,
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
-import { AgentIdentityContext } from '../agent-identity';
 import type {
   ChatsApi,
   SavedAgentWire,
@@ -47,7 +40,6 @@ import {
 } from '../chats/local-file-reader';
 import { LocalImageLoaderContext } from '../chats/local-image-loader';
 import { MarkdownContent } from '../chats/markdown-content';
-import { targetInProject } from '../chats/target-options';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
 import { ErrorBanner } from '../components/error-banner';
@@ -61,18 +53,17 @@ import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
 import { SaveState } from '../components/save-state';
 import { SideSheet } from '../components/side-sheet';
-import {
-  type MarkState,
-  STATE_GLYPH,
-  StateGlyph,
-} from '../components/state-mark';
-import { TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
+import { chipVariants } from '../components/ui/chip';
 import { Dialog } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import type { MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Spinner } from '../components/ui/spinner';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -85,31 +76,31 @@ import {
   useFieldDictation,
 } from '../dictation/field-dictation';
 import { formatDuration } from '../stats/stats-format';
-import {
-  attachedThreadLabel,
-  AttachedThreadRows,
-} from './attached-thread-rows';
+import { AttachedThreadRows } from './attached-thread-rows';
 import { BoardMenu } from './board-menu';
+import type { RowState } from './board-state';
 import { sourceOffsetAtPoint } from './description-caret';
 import { ageWords } from './due-date';
+import { LabelEditor } from './label-editor';
 import { TaskAttachments } from './task-attachments';
 import { TaskBlockersEditor } from './task-blockers';
 import { TaskDeleteConfirm } from './task-delete-button';
 import {
+  DueDatePicker,
+  PriorityPicker,
   PropertyGroup,
   PropertyRow,
-  TaskBasicRows,
-  TaskPlaceRows,
   TaskStatusPicker,
   TaskWorkerRows,
   type TaskWorkerValue,
   VALUE_INSET,
+  WorksInRow,
 } from './task-fields';
 import { taskIdentifier } from './task-identifier';
+import { TaskNeedLine } from './task-need';
 import { TaskEpicPicker, TaskTypePicker } from './task-pickers';
-import { PanelSection, TaskPullRequests, TaskReport } from './task-report';
+import { PanelSection, TaskPullRequests } from './task-report';
 import { isClosed } from './task-status';
-import { targetLabel, targetOf, workerAbove } from './task-target';
 import { TaskTypeIcon } from './task-type-icon';
 import type { CardDeletion } from './use-board';
 import { useCutsWorktrees } from './use-cuts-worktrees';
@@ -126,7 +117,7 @@ import { useTitleEditor } from './use-title-editor';
 import { WORKPLACE_META } from './workplace';
 
 /** Where the choice between the page and the popup is remembered. */
-const DIALOG_KEY = 'geniro:task-detail:dialog';
+export const TASK_POPUP_KEY = 'geniro:task-detail:dialog';
 
 /** What inside a rendered description has a press of its own. */
 const PRESSABLE =
@@ -160,8 +151,6 @@ function keepFieldFocus(event: React.MouseEvent<HTMLButtonElement>): void {
   event.preventDefault();
 }
 
-type PanelTab = 'task' | 'result';
-
 export interface TaskPlace {
   label: string;
   index: number;
@@ -171,15 +160,11 @@ export interface TaskPlace {
 }
 
 /**
- * What a card is, and everything about it the user can change, in a panel
- * beside the board: the head (identifier, status, the main action, ⋯, ×), the
- * title and a facts line, then two tabs — Task (description, properties, how it
- * runs) and Result (pull requests, the report or a failure, the work in
- * progress). It opens on Task; Result's tab carries the work's state mark.
- *
- * Narrow screens get the same content in two other shapes: a tablet an overlay
- * over the board, a phone a full-screen page with Run docked at its foot. The
- * popup (⋯ → Open in a popup) keeps the content in a dialog.
+ * One task and everything about it the user can change, on one page: its title,
+ * what it needs from the user, its result, its description, and its details one
+ * a row. A Mac draws the details beside the rest, or the whole in a popup (⋯ →
+ * Open in a popup); a phone draws one scroll with the main action docked at its
+ * foot.
  */
 export function TaskDetail({
   task,
@@ -201,7 +186,7 @@ export function TaskDetail({
   reads = [],
   onOpenReads,
   place = null,
-  need = null,
+  state = null,
   active = true,
   starting = false,
   banner,
@@ -209,7 +194,7 @@ export function TaskDetail({
   projectTaskKey = null,
   projectFolder = null,
   projectCreatesWorktree = true,
-  cannotStart = null,
+  startDetails = null,
   projectTarget = null,
   epic = null,
   knownLabels = [],
@@ -262,8 +247,8 @@ export function TaskDetail({
   onOpenReads?: () => void;
   /** The list it was opened from: its name, the way back and the neighbours. */
   place?: TaskPlace | null;
-  /** What its thread asks of the user, in the Inbox's word. */
-  need?: string | null;
+  /** What the board says about it now: what it asks of the user, what it waits for. */
+  state?: RowState | null;
   /** The board is on screen: a hidden one answers no Escape. */
   active?: boolean;
   starting?: boolean;
@@ -277,8 +262,8 @@ export function TaskDetail({
   projectFolder?: string | null;
   /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
   projectCreatesWorktree?: boolean;
-  /** Why the autopilot leaves the card where it is, in the daemon's words. */
-  cannotStart?: string | null;
+  /** The daemon's own text about a start it refused, behind Details. */
+  startDetails?: string | null;
   /** The project's own agent-or-team, what this card runs as while it names none. */
   projectTarget?: string | null;
   /** The task's epic, whose worker it takes while it names none. */
@@ -396,9 +381,7 @@ export function TaskDetail({
    * Panel or popup — the user's own choice, remembered across cards. Keyed by
    * task id upstream, so the choice lives in storage rather than component state.
    */
-  const [preferDialog, setAsDialog] = usePersistedFlag(DIALOG_KEY, false);
-  const [dueOpened, setDueOpened] = useState(false);
-  const dueShown = dueOpened || task.dueDate !== null;
+  const [preferDialog, setAsDialog] = usePersistedFlag(TASK_POPUP_KEY, false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   /** A delete came back because an agent works the card, which this board had not heard. */
   const [agentFound, setAgentFound] = useState(false);
@@ -418,7 +401,6 @@ export function TaskDetail({
   const running = task.runId !== null && !threadGone && working;
   const hasThread = task.runId !== null && archive.state !== 'missing';
   const shelved = archive.state === 'archived' && task.status === 'in_progress';
-  const [tab, setTab] = useState<PanelTab>('task');
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const totals = useChatTotals(
@@ -485,52 +467,15 @@ export function TaskDetail({
     recentConfigDirs,
     configProfiles,
   };
-  const reason =
-    onRun === undefined
-      ? 'Open a project to run this task.'
-      : attached
-        ? running
-          ? 'Working now. Run continues this thread.'
-          : 'Run continues this thread.'
-        : running
-          ? 'An agent is working this task.'
-          : cannotStart === null
-            ? null
-            : `${cannotStart.charAt(0).toUpperCase()}${cannotStart.slice(1)}.`;
-  const workplace =
-    attached || task.workplace === null ? null : WORKPLACE_META[task.workplace];
-  const above = workerAbove(epic, projectTarget);
-  const pullRequestCount = task.pullRequests.length;
   const workedMs = totals.workedMs;
   const spentUsd = totals.costUsd;
   const measured = hasThread && (workedMs !== null || spentUsd !== null);
-  const identities = useContext(AgentIdentityContext);
-  const actor =
-    attached && archive.run !== null
-      ? attachedThreadLabel(archive.run, teams, identities)
-      : targetLabel(
-          targetInProject(
-            targetOf(task) ?? (above.from === 'epic' ? above.target : null),
-            task.projectId,
-            { agents, teams },
-            projectTarget,
-          ),
-          teams,
-          identities,
-          agents,
-        );
-  const factsWords = [
-    actor,
-    workedMs === null ? null : `worked ${formatDuration(workedMs)}`,
-    spentUsd === null ? null : formatExactUsd(spentUsd),
-  ].filter((part): part is string => part !== null && part !== '');
-
   const titleNode =
     titleEditor.field === 'closed' ? (
       <button
         type="button"
         aria-label="Edit title"
-        className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[20px] leading-[27px] font-semibold whitespace-normal wrap-anywhere max-sm:min-h-touch max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
+        className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[20px] leading-[27px] font-semibold whitespace-normal wrap-anywhere max-sm:-my-[8px] max-sm:py-[8px] max-sm:text-[22px]/[28px] transition-colors is-hover:bg-accent focus-outline"
         onClick={titleEditor.start}>
         {task.title}
       </button>
@@ -558,55 +503,36 @@ export function TaskDetail({
       />
     );
 
-  const factsNode =
-    titleEditor.field === 'unsaved' ? (
-      <span className="text-destructive">
-        Name not saved · Enter to retry{phone ? '' : ', Esc to drop it'}
-      </span>
-    ) : measured ? (
-      factsWords.join(' · ')
-    ) : (
-      <>
-        Created{' '}
-        <time dateTime={task.createdAt} title={task.createdAt}>
-          {ageWords(task.createdAt)}
-        </time>{' '}
-        · updated{' '}
-        <time dateTime={task.updatedAt} title={task.updatedAt}>
-          {ageWords(task.updatedAt)}
-        </time>
-      </>
-    );
-
-  const epicCrumb =
-    task.parent === null ? null : (
-      <button
-        type="button"
-        title={task.parent.title}
-        onClick={() => {
-          if (task.parent !== null) {
-            onOpenEpic?.(task.parent.id);
-          }
-        }}
-        className={cn(
-          'flex max-w-[220px] min-w-0 cursor-pointer items-center gap-[6px] rounded-md text-[12.5px] font-normal text-muted-foreground focus-outline-label is-hover:text-foreground',
-          'max-sm:h-touch',
-        )}>
-        <TaskTypeIcon type="epic" named className="size-[13px]" />
-        <span className="min-w-0 truncate">{task.parent.title}</span>
-      </button>
-    );
-  const statusPicker = (
-    <TaskStatusPicker value={task.status} onChange={onMove} />
-  );
-  const topBar = (
+  const updated = (
     <>
-      {identifier === null ? null : (
-        <span className="shrink-0 font-mono text-[12px] text-hint">
-          {identifier}
-        </span>
-      )}
+      updated{' '}
+      <time dateTime={task.updatedAt} title={task.updatedAt}>
+        {ageWords(task.updatedAt)}
+      </time>
     </>
+  );
+  const factsLine = (
+    <p
+      data-slot="task-facts"
+      className="text-[12.5px] text-hint max-sm:text-[13px]">
+      {measured ? (
+        [
+          workedMs === null ? null : `Worked ${formatDuration(workedMs)}`,
+          spentUsd === null ? null : formatExactUsd(spentUsd),
+        ]
+          .filter((part) => part !== null)
+          .join(' · ')
+      ) : (
+        <>
+          Created{' '}
+          <time dateTime={task.createdAt} title={task.createdAt}>
+            {ageWords(task.createdAt)}
+          </time>
+        </>
+      )}
+      {' · '}
+      {updated}
+    </p>
   );
 
   const threadOpen = hasThread && onOpenThread !== undefined;
@@ -615,46 +541,94 @@ export function TaskDetail({
       onOpenThread?.(task.runId);
     }
   };
-  const answers =
-    threadOpen && need !== null && need !== 'Retry' && need !== 'Check';
+  const word = state?.kind === 'word' ? state.word : null;
   const retries = task.status === 'failed' && onRun !== undefined;
-  const checks =
-    task.status === 'in_review' && need !== 'Merge' && !running && !answers;
-  const runs = !threadOpen && !retries;
-  const mainAction = (
+  const asks =
+    threadOpen && word !== null && word !== 'Retry' && word !== 'Check';
+  const finishes =
+    task.status === 'in_review' &&
+    onMove !== undefined &&
+    !running &&
+    (!asks || word === 'Merge');
+  const chatLeads = asks || (running && !retries);
+  const size = phone ? 'touch' : 'default';
+  const openChat = threadOpen ? (
+    <Button
+      size={size}
+      variant={chatLeads ? 'default' : 'secondary'}
+      onClick={openThread}>
+      <MessagesSquare className="size-[14px] max-sm:size-[16px]" aria-hidden />
+      Open chat
+    </Button>
+  ) : null;
+  const ownAction = retries ? (
+    <Button size={size} busy={starting} disabled={running} onClick={onRun}>
+      <Play className="size-[14px] max-sm:size-[16px]" aria-hidden />
+      Try again
+    </Button>
+  ) : finishes ? (
+    <Button
+      size={size}
+      variant={asks ? 'secondary' : 'default'}
+      onClick={() => onMove('done')}>
+      Mark as done
+    </Button>
+  ) : threadOpen ? null : (
+    <Button
+      size={size}
+      busy={starting}
+      disabled={onRun === undefined || running}
+      onClick={onRun}>
+      <Play className="size-[14px] max-sm:size-[16px]" aria-hidden />
+      {running ? 'Running' : 'Run task'}
+    </Button>
+  );
+  /** The main one last: at the edge of a header, under the thumb of a phone. */
+  const mainActions = chatLeads ? (
     <>
-      {threadOpen ? (
-        <Button
-          variant={answers ? 'default' : 'secondary'}
-          onClick={openThread}>
-          <MessagesSquare className="size-[14px]" aria-hidden />
-          {answers ? need : running ? 'Follow the agent' : 'Open thread'}
-        </Button>
-      ) : null}
-      {retries ? (
-        <Button busy={starting} disabled={running} onClick={onRun}>
-          <Play className="size-[14px]" aria-hidden />
-          Retry
-        </Button>
-      ) : null}
-      {checks && onMove !== undefined ? (
-        <Button onClick={() => onMove('done')}>Mark as done</Button>
-      ) : null}
-      {runs && !checks ? (
-        <Button
-          busy={starting}
-          disabled={onRun === undefined || running}
-          onClick={onRun}>
-          <Play className="size-[14px]" aria-hidden />
-          {running ? 'Running' : 'Run task'}
-        </Button>
-      ) : null}
+      {ownAction}
+      {openChat}
+    </>
+  ) : (
+    <>
+      {openChat}
+      {ownAction}
     </>
   );
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const pickDue = (): void => {
+    const field = pageRef.current?.querySelector<HTMLElement>('#task-due-date');
+    field?.scrollIntoView({ block: 'center' });
+    field?.click();
+  };
   const menuGroups: MenuGroup[] = [
+    ...(place === null || place.index === -1
+      ? []
+      : [
+          {
+            label: `${place.index + 1} of ${place.total} in ${place.label}`,
+            items: [
+              {
+                value: 'next',
+                label: 'Next task',
+                icon: <ArrowDown className="size-[14px]" aria-hidden />,
+                disabled: place.onNext === null,
+              },
+              {
+                value: 'previous',
+                label: 'Previous task',
+                icon: <ArrowUp className="size-[14px]" aria-hidden />,
+                disabled: place.onPrevious === null,
+              },
+            ],
+          },
+        ]),
     {
       items: [
-        ...((hasThread || checks) && onRun !== undefined && !running
+        ...((hasThread || finishes) &&
+        !retries &&
+        onRun !== undefined &&
+        !running
           ? [
               {
                 value: 'run',
@@ -685,15 +659,11 @@ export function TaskDetail({
                 icon: <PictureInPicture2 className="size-[14px]" aria-hidden />,
               },
             ]),
-        ...(dueShown
-          ? []
-          : [
-              {
-                value: 'due',
-                label: 'Set a due date…',
-                icon: <CalendarDays className="size-[14px]" aria-hidden />,
-              },
-            ]),
+        {
+          value: 'due',
+          label: 'Due date…',
+          icon: <CalendarDays className="size-[14px]" aria-hidden />,
+        },
       ],
     },
     {
@@ -738,7 +708,13 @@ export function TaskDetail({
             setAsDialog((current) => !current);
             break;
           case 'due':
-            setDueOpened(true);
+            window.setTimeout(pickDue, 0);
+            break;
+          case 'next':
+            place?.onNext?.();
+            break;
+          case 'previous':
+            place?.onPrevious?.();
             break;
           case 'cancel':
             onMove?.('canceled');
@@ -754,29 +730,6 @@ export function TaskDetail({
         </Button>
       )}
     />
-  );
-
-  // The phone bar carries a thread's icon and the menu; Run is docked below.
-  const actions = phone ? (
-    <>
-      {threadOpen ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={running ? 'Follow the agent' : 'Open thread'}
-          onClick={() => {
-            onOpenThread(task.runId as string);
-          }}>
-          <MessagesSquare className="size-[16px]" aria-hidden />
-        </Button>
-      ) : null}
-      {menu}
-    </>
-  ) : (
-    <>
-      {mainAction}
-      {menu}
-    </>
   );
 
   /** Opens the editor on the saved text, its caret at `caret` (null: the end). */
@@ -906,7 +859,7 @@ export function TaskDetail({
                 {bodyTrouble === 'changed'
                   ? 'Save anyway'
                   : bodyTrouble === 'refused'
-                    ? 'Retry'
+                    ? 'Try again'
                     : 'Save'}
               </Button>
             </span>
@@ -920,7 +873,7 @@ export function TaskDetail({
     // keyboard's way in is the Edit control in the caption above.
     <div
       data-slot="task-description"
-      className="rounded-card bg-card ring-1 ring-border/60 px-[12px] py-[10px] text-[13px] transition-colors is-hover:bg-accent/40"
+      className="-mx-[8px] rounded-card px-[8px] py-[4px] text-[13.5px] transition-colors is-hover:bg-accent/40 max-sm:text-[16px]"
       onClick={(event) => {
         if (pressOpensEditor(event)) {
           startEditing(
@@ -939,7 +892,7 @@ export function TaskDetail({
     <button
       type="button"
       aria-label="Edit description"
-      className="rounded-card bg-card ring-1 ring-border/60 px-[12px] py-[10px] text-left text-[13px] text-hint transition-colors is-hover:bg-accent/40 focus-outline"
+      className="-mx-[8px] cursor-pointer rounded-card px-[8px] py-[4px] text-left text-[13.5px] text-hint transition-colors is-hover:bg-accent/40 focus-outline max-sm:min-h-touch max-sm:text-[16px]"
       onClick={() => {
         startEditing(null);
       }}>
@@ -947,21 +900,12 @@ export function TaskDetail({
     </button>
   );
 
-  const properties = (
+  const epicId = task.parent?.id ?? null;
+  const details = (
     <PropertyGroup>
-      {phone ? null : <PropertyRow name="Status">{statusPicker}</PropertyRow>}
-      <PropertyRow name="Type">
-        <TaskTypePicker
-          value={task.type}
-          onChange={(type) => saveFields({ type })}
-        />
+      <PropertyRow name="Status">
+        <TaskStatusPicker value={task.status} onChange={onMove} />
       </PropertyRow>
-      <TaskBasicRows
-        value={task}
-        onChange={saveFields}
-        knownLabels={knownLabels}
-        withDue={dueShown}
-      />
       {attached ? (
         <AttachedThreadRows
           run={archive.run}
@@ -969,115 +913,136 @@ export function TaskDetail({
           teams={teams}
         />
       ) : (
-        <TaskWorkerRows
-          value={task}
-          onChange={saveFields}
-          context={fieldsContext}
-        />
-      )}
-      {epics.length === 0 && task.parent === null ? null : (
-        <PropertyRow name="Big task">
-          <TaskEpicPicker
-            value={task.parent}
-            epics={epics}
-            onChange={(parentId) => saveFields({ parentId })}
+        <>
+          <TaskWorkerRows
+            value={task}
+            onChange={saveFields}
+            context={fieldsContext}
           />
-        </PropertyRow>
+          <WorksInRow
+            value={task}
+            onChange={saveFields}
+            context={fieldsContext}
+            branch={task.branch}
+          />
+        </>
       )}
-      <PropertyRow name="Waits for" align="top">
-        <TaskBlockersEditor
-          blockers={task.blockedBy}
-          candidates={blockerCandidates}
-          taskKey={projectTaskKey}
-          onChange={(blockedBy) => {
-            saveFields({ blockedBy });
-          }}
+      <PropertyRow name="Type">
+        <TaskTypePicker
+          value={task.type}
+          onChange={(type) => saveFields({ type })}
         />
+      </PropertyRow>
+      <PropertyRow name="Priority">
+        <PriorityPicker
+          value={task.priority}
+          onChange={(priority) => saveFields({ priority })}
+        />
+      </PropertyRow>
+      <PropertyRow name="Labels" align="top">
+        <div className={VALUE_INSET}>
+          <LabelEditor
+            labels={task.labels}
+            suggestions={knownLabels}
+            onChange={(labels) => saveFields({ labels })}
+          />
+        </div>
+      </PropertyRow>
+      <PropertyRow name="Due date">
+        <DueDatePicker
+          value={task.dueDate}
+          finished={isClosed(task.status)}
+          onCommit={(dueDate) => saveFields({ dueDate })}
+        />
+      </PropertyRow>
+      <PropertyRow name="Big task">
+        {epics.length === 0 && task.parent === null ? (
+          <span className={cn('text-hint', VALUE_INSET)}>None</span>
+        ) : (
+          <span className="flex min-w-0 max-w-full items-center *:min-w-0">
+            <TaskEpicPicker
+              className="shrink"
+              value={task.parent}
+              epics={epics}
+              onChange={(parentId) => saveFields({ parentId })}
+            />
+            {epicId === null || onOpenEpic === undefined ? null : (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Open the big task"
+                title="Open the big task"
+                className={PHONE_TOUCH_REACH_CLASS}
+                onClick={() => onOpenEpic(epicId)}>
+                <ChevronRight className="size-[14px]" aria-hidden />
+              </Button>
+            )}
+          </span>
+        )}
+      </PropertyRow>
+      <PropertyRow name="Starts after" align="top">
+        <div className={VALUE_INSET}>
+          <TaskBlockersEditor
+            blockers={task.blockedBy}
+            candidates={blockerCandidates}
+            taskKey={projectTaskKey}
+            onChange={(blockedBy) => saveFields({ blockedBy })}
+          />
+        </div>
       </PropertyRow>
       <PropertyRow name="Files" align="top">
-        <TaskAttachments
-          files={task.attachments}
-          {...(onAttachFiles === undefined ? {} : { onAttach: onAttachFiles })}
-          {...(onDetachFile === undefined ? {} : { onDetach: onDetachFile })}
-          {...(onUploadFiles === undefined ? {} : { onUpload: onUploadFiles })}
-        />
+        <div className={VALUE_INSET}>
+          <TaskAttachments
+            compact
+            files={task.attachments}
+            {...(onAttachFiles === undefined
+              ? {}
+              : { onAttach: onAttachFiles })}
+            {...(onDetachFile === undefined ? {} : { onDetach: onDetachFile })}
+            {...(onUploadFiles === undefined
+              ? {}
+              : { onUpload: onUploadFiles })}
+          />
+        </div>
       </PropertyRow>
-      {reads.length === 0 ? null : (
-        <PropertyRow name="Agent reads">
-          <Button
-            variant="ghost"
-            className="max-w-full min-w-0 shrink justify-start text-foreground"
-            title="Instructions this agent gets from the type and the labels"
-            onClick={onOpenReads}>
-            <NotebookPen className="size-[14px]" aria-hidden />
-            <span className="min-w-0 truncate leading-[18px]">
-              {reads.join(' + ')}
-            </span>
-          </Button>
-        </PropertyRow>
-      )}
-      {attached ? null : (
-        <TaskPlaceRows
-          value={task}
-          onChange={saveFields}
-          context={fieldsContext}
-        />
-      )}
-      {workplace === null ? null : (
-        <PropertyRow name="Agent works">
-          <span
-            title={workplace.hint}
-            className={cn(
-              'flex min-w-0 items-center gap-[6px] text-muted-foreground',
-              VALUE_INSET,
-            )}>
-            <workplace.icon className="size-[14px] shrink-0" aria-hidden />
-            <span className="min-w-0 truncate">{workplace.label}</span>
+      <PropertyRow name="Instructions">
+        <button
+          type="button"
+          data-menu-trigger
+          title="What the agent is told for this type and these labels"
+          onClick={onOpenReads}
+          className={cn(
+            chipVariants({ interactive: true, tone: 'active' }),
+            'max-w-full min-w-0 shrink',
+            reads.length === 0 && 'text-hint',
+          )}>
+          <span className="min-w-0 truncate">
+            {reads.length === 0 ? 'None' : `For ${reads.join(', ')}`}
           </span>
-        </PropertyRow>
-      )}
-      {task.branch === null ? null : (
-        <PropertyRow name="Branch">
-          <span
-            className={cn(
-              'truncate font-mono text-[12px] text-muted-foreground',
-              VALUE_INSET,
-            )}>
-            {task.branch}
-          </span>
-        </PropertyRow>
-      )}
-      {reason === null ? null : (
-        <p className="py-[8px] text-[12px] wrap-anywhere text-hint">{reason}</p>
-      )}
+          <ChevronRight
+            className="size-[14px] shrink-0 text-hint"
+            aria-hidden
+          />
+        </button>
+      </PropertyRow>
     </PropertyGroup>
   );
-  const cannotStartNote =
-    cannotStart === null || running || isClosed(task.status) ? null : (
-      <section
-        data-slot="task-cannot-start"
-        className="flex flex-col gap-[4px] rounded-card bg-attention-soft px-[14px] py-[13px] text-[13px]/[19px]">
-        <h3 className="text-[13px]/[19px] font-semibold">
-          Autopilot can’t start this task
-        </h3>
-        <p className="wrap-anywhere">
-          {`${cannotStart.charAt(0).toUpperCase()}${cannotStart.slice(1)}.`}
-        </p>
-      </section>
-    );
   const earlierNotes =
     notes.length === 0 ? null : (
-      <PanelSection name="Notes from earlier tasks">
-        <ul className="flex flex-col gap-[6px]">
+      <PanelSection name="From earlier tasks">
+        <ul className="flex flex-col gap-[10px]">
           {notes.map((note) => (
             <li
               key={note.id}
-              className="flex min-w-0 flex-col gap-[2px] rounded-card bg-card ring-1 ring-border/60 px-[14px] py-[10px] text-[13px]/[20px]">
+              className="flex min-w-0 flex-col gap-[2px] text-[13.5px]/[20px] max-sm:text-[16px]/[23px]">
               <button
                 type="button"
                 onClick={() => onOpenTask?.(note.id)}
-                className="flex min-w-0 cursor-pointer items-center gap-[6px] self-start rounded-md text-[12.5px] text-muted-foreground focus-outline-label is-hover:text-foreground">
-                <span className="shrink-0 font-mono text-[11.5px]">
+                className={cn(
+                  'flex max-w-full min-w-0 cursor-pointer items-center gap-[6px] self-start rounded-md text-[12.5px] text-muted-foreground focus-outline-label is-hover:text-foreground max-sm:text-[14px]',
+                  PHONE_TOUCH_REACH_TALL_CLASS,
+                )}>
+                <span className="shrink-0 font-mono text-[12px]">
                   {taskIdentifier(projectTaskKey, note.number)}
                 </span>
                 <span className="min-w-0 truncate">{note.title}</span>
@@ -1090,156 +1055,97 @@ export function TaskDetail({
         </ul>
       </PanelSection>
     );
-  const descriptionSection = phone ? (
-    description
-  ) : (
+  const descriptionSection = (
     <PanelSection
       name="Description"
       aside={
         editingBody || !task.description ? null : (
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             aria-label="Edit description"
-            className="shrink-0 px-[6px] text-[12px] text-hint"
+            title="Edit description"
+            className={PHONE_TOUCH_REACH_CLASS}
             onClick={() => {
               startEditing(null);
             }}>
-            <Pencil className="size-[14px]" aria-hidden />
-            Edit
+            <Pencil className="size-[14px] max-sm:size-[17px]" aria-hidden />
           </Button>
         )
       }>
       {description}
     </PanelSection>
   );
-  const taskTab = (
-    <>
-      {cannotStartNote}
-      {properties}
-      {earlierNotes}
-      {descriptionSection}
-    </>
-  );
-
-  const resultTab = (
-    <>
-      {answers ? (
-        <p
-          data-slot="task-waits"
-          className="rounded-card bg-attention-soft px-[12px] py-[9px] text-[12.5px]">
-          The agent waits for you in its thread.
-        </p>
-      ) : running ? (
-        <div className="flex items-center gap-[8px] rounded-card bg-info-soft px-[12px] py-[9px] text-[12.5px]">
-          <Spinner className="size-3" />
-          {attached
-            ? 'An agent is working this task in its thread.'
-            : `An agent is working this task ${(workplace ?? WORKPLACE_META.worktree).label.toLowerCase()}.`}
-        </div>
-      ) : null}
-      {task.proof === null ? null : (
-        <p
-          data-slot="task-proof"
-          className="flex items-center gap-[7px] text-[12.5px] text-muted-foreground">
-          <ProofGlyph state={task.proof.state} className="size-[12px]" />
-          {proofHeadline(task.proof)}
-        </p>
-      )}
-      {running && task.stage !== null ? (
-        <PanelSection name={stageHeading(task.stage)}>
-          <StageLine stage={task.stage} />
-        </PanelSection>
-      ) : null}
-      <TaskPullRequests
-        task={task}
-        following={
-          archive.state === 'missing'
-            ? undefined
-            : {
-                api: pullRequestsApi,
-                client: runClient,
-                runId: task.runId,
-                rowFix: archive.run?.pullRequestFix,
-                archived: archive.state === 'archived',
-                working: running,
-              }
-        }
-      />
-      <TaskReport
-        report={task.report}
-        reportedAt={task.reportedAt}
-        failed={task.status === 'failed'}
-        hasThread={hasThread}
-        running={running}
-      />
-      {task.handoff === null ? null : (
-        <PanelSection name="Note for the next tasks">
-          <dl className="flex flex-col gap-[8px] rounded-card bg-card ring-1 ring-border/60 px-[14px] py-[11px] text-[13px]/[20px]">
-            <HandoffLine name="What changed" text={task.handoff.changed} />
-            <HandoffLine name="What to follow" text={task.handoff.follow} />
-            <HandoffLine
-              name="Where it left the plan"
-              text={task.handoff.leftPlan || 'Nothing'}
-            />
-          </dl>
-        </PanelSection>
-      )}
-    </>
-  );
-
-  const footer = !phone ? null : answers ? (
-    <Button size="touch" className="w-full" onClick={openThread}>
-      <MessagesSquare className="size-[16px]" aria-hidden />
-      {need}
-    </Button>
-  ) : retries && !running ? (
-    <Button size="touch" className="w-full" busy={starting} onClick={onRun}>
-      <Play className="size-[16px]" aria-hidden />
-      Retry
-    </Button>
-  ) : checks && onMove !== undefined ? (
-    <Button size="touch" className="w-full" onClick={() => onMove('done')}>
-      Mark as done
-    </Button>
-  ) : tab === 'task' && !hasThread && onRun !== undefined ? (
-    <Button size="touch" className="w-full" busy={starting} onClick={onRun}>
-      <Play className="size-[16px]" aria-hidden />
-      Run task
-    </Button>
-  ) : null;
-  const resultState: MarkState | null = running
-    ? 'working'
-    : task.status === 'done'
-      ? 'completed'
-      : task.status === 'failed'
-        ? 'failed'
-        : null;
-  const resultMark =
-    resultState === null ? null : (
-      <span data-slot="result-mark" data-state={resultState} className="flex">
-        <StateGlyph state={resultState} />
-        <span className="sr-only">{STATE_GLYPH[resultState].word}</span>
-      </span>
-    );
-
-  const tabs = (
-    <TabStrip<PanelTab>
-      label="Task panel"
-      idPrefix="task-panel"
-      tabs={[
-        { id: 'task', label: 'Task' },
-        {
-          id: 'result',
-          label: 'Result',
-          count: pullRequestCount === 0 ? null : pullRequestCount,
-          ...(resultMark === null ? {} : { mark: resultMark }),
-        },
-      ]}
-      value={tab}
-      onSelect={setTab}
+  const pullRequests = (
+    <TaskPullRequests
+      task={task}
+      following={
+        archive.state === 'missing'
+          ? undefined
+          : {
+              api: pullRequestsApi,
+              client: runClient,
+              runId: task.runId,
+              rowFix: archive.run?.pullRequestFix,
+              archived: archive.state === 'archived',
+              working: running,
+            }
+      }
     />
   );
+  const stage = running ? task.stage : null;
+  const hasResult =
+    task.report !== null ||
+    task.pullRequests.length > 0 ||
+    task.proof !== null ||
+    stage !== null;
+  const result =
+    !hasResult && !running ? null : (
+      <PanelSection
+        name="Result"
+        aside={
+          task.reportedAt === null ? null : (
+            <time dateTime={task.reportedAt} title={task.reportedAt}>
+              {ageWords(task.reportedAt)}
+            </time>
+          )
+        }>
+        <div className="flex min-w-0 flex-col gap-[10px]">
+          {task.proof === null ? null : (
+            <p
+              data-slot="task-proof"
+              className="flex items-center gap-[7px] text-[13px] text-muted-foreground max-sm:text-[15px]">
+              <ProofGlyph state={task.proof.state} className="size-[13px]" />
+              {proofHeadline(task.proof)}
+            </p>
+          )}
+          {stage === null ? null : <StageLine stage={stage} />}
+          {task.report !== null ? (
+            <div className="text-[13.5px] max-sm:text-[16px]">
+              <MarkdownContent content={task.report} />
+            </div>
+          ) : running ? (
+            <p className="text-[13px] text-hint max-sm:text-[15px]">
+              The report appears here when the agent finishes.
+            </p>
+          ) : null}
+          {pullRequests}
+        </div>
+      </PanelSection>
+    );
+  const laterNote =
+    task.handoff === null ? null : (
+      <PanelSection name="For later tasks">
+        <dl className="flex flex-col gap-[8px] text-[13.5px]/[20px] max-sm:text-[16px]/[23px]">
+          <HandoffLine name="What to follow" text={task.handoff.follow} />
+          <HandoffLine name="What changed" text={task.handoff.changed} />
+          <HandoffLine
+            name="Where it left the plan"
+            text={task.handoff.leftPlan || 'Nothing'}
+          />
+        </dl>
+      </PanelSection>
+    );
 
   const restoreThread = async (): Promise<void> => {
     if (chatsApi === null || task.runId === null) {
@@ -1258,8 +1164,8 @@ export function TaskDetail({
   const shelvedNote = shelved ? (
     <div
       data-slot="task-thread-archived"
-      className="flex flex-col gap-[8px] rounded-card bg-card ring-1 ring-border/60 px-[12px] py-[9px] text-[12.5px]">
-      <p>{"This task's thread is archived."}</p>
+      className="flex flex-col gap-[8px] rounded-card bg-card ring-1 ring-border/60 px-[12px] py-[9px] text-[13px] max-sm:text-[15px]">
+      <p>{"This task's chat is archived."}</p>
       <div className="flex flex-wrap gap-[8px]">
         {onOpenThread === undefined ? null : (
           <Button
@@ -1278,7 +1184,7 @@ export function TaskDetail({
           onClick={() => {
             void restoreThread();
           }}>
-          Restore thread
+          Restore chat
         </Button>
       </div>
       {restoreError === null ? null : (
@@ -1291,11 +1197,41 @@ export function TaskDetail({
       )}
     </div>
   ) : null;
-  const content = (
+  const head = (
+    <div className="flex min-w-0 flex-col gap-[8px]">
+      {titleNode}
+      {titleEditor.field === 'unsaved' ? (
+        <p className="text-[12.5px] text-destructive max-sm:text-[14px]">
+          Name not saved · Enter to retry{phone ? '' : ', Esc to drop it'}
+        </p>
+      ) : null}
+      <TaskNeedLine
+        taskKey={projectTaskKey}
+        state={state}
+        status={task.status}
+        running={running}
+        where={
+          attached
+            ? 'in its chat'
+            : WORKPLACE_META[task.workplace ?? 'worktree'].label.toLowerCase()
+        }
+        details={startDetails}
+        hasReport={task.report !== null}
+        hasThread={hasThread}
+        attached={attached}
+        runnable={onRun !== undefined}
+      />
+    </div>
+  );
+  const main = (
     <LocalImageLoaderContext.Provider value={loadImage}>
       <LocalFileReaderContext.Provider value={readFile}>
+        {head}
         {shelvedNote}
-        {tab === 'task' ? taskTab : resultTab}
+        {result}
+        {laterNote}
+        {earlierNotes}
+        {descriptionSection}
       </LocalFileReaderContext.Provider>
     </LocalImageLoaderContext.Provider>
   );
@@ -1331,27 +1267,29 @@ export function TaskDetail({
           title={
             <MenuAnchorContext.Provider value="viewport">
               <div className="flex items-center gap-[8px]">
-                {topBar}
-                <div className="ml-auto flex items-center gap-[4px]">
-                  {actions}
+                <span className="shrink-0 font-mono text-[12px] text-hint">
+                  {identifier}
+                </span>
+                <div className="ml-auto flex items-center gap-[6px]">
+                  {menu}
+                  {mainActions}
                 </div>
               </div>
             </MenuAnchorContext.Provider>
           }
           className="max-w-3xl">
-          <div data-slot="task-detail" className="flex flex-col gap-[14px]">
+          <div
+            ref={pageRef}
+            data-slot="task-detail"
+            className="flex flex-col gap-[20px]">
             {banner === undefined ? null : (
-              <div className="sticky -top-[12px] z-10 -mt-[12px] bg-background pt-[12px]">
-                {banner}
+              <div className="sticky top-0 z-10 -mb-[20px] h-0">
+                <div className="absolute inset-x-0 top-0">{banner}</div>
               </div>
             )}
-            <div className="flex flex-col gap-[6px]">
-              {titleNode}
-              <p className="text-[12px] text-hint">{factsNode}</p>
-            </div>
-            {tabs}
-            {content}
-            {footer === null ? null : <div>{footer}</div>}
+            {main}
+            {details}
+            {factsLine}
           </div>
         </Dialog>
         {deleteConfirm}
@@ -1365,25 +1303,22 @@ export function TaskDetail({
         <SideSheet
           open
           onClose={onClose}
-          title={
-            <span className="flex min-w-0 flex-col items-start">
-              {epicCrumb}
-              {titleNode}
-            </span>
-          }
+          title={null}
           label={`Task: ${task.title}`}
-          sub={factsNode}
-          topBar={topBar}
-          actions={actions}
+          actions={menu}
           status={banner ?? null}
-          tabs={tabs}
-          footer={footer ?? undefined}
+          footer={
+            <div className="grid auto-cols-fr grid-flow-col gap-[10px]">
+              {mainActions}
+            </div>
+          }
           placement="over"
-          phoneBar={{
-            title: identifier ?? task.title,
-            sub: <span className="-ml-[8px] inline-flex">{statusPicker}</span>,
-          }}>
-          {content}
+          phoneBar={{ title: identifier ?? 'Task' }}>
+          <div ref={pageRef} className="flex min-w-0 flex-col gap-[24px]">
+            {main}
+            <PanelSection name="Details">{details}</PanelSection>
+            {factsLine}
+          </div>
         </SideSheet>
         {deleteConfirm}
       </MenuAnchorContext.Provider>
@@ -1399,95 +1334,42 @@ export function TaskDetail({
         label={`Task: ${task.title}`}
         header={
           <>
-            {place === null ? null : (
-              <>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="shrink-0 cursor-pointer rounded-md text-[12.5px] text-muted-foreground focus-outline-label is-hover:text-foreground">
-                  {place.label}
-                </button>
-                <ChevronRight
-                  className="size-[12px] shrink-0 text-hint"
-                  aria-hidden
-                />
-              </>
-            )}
-            {epicCrumb === null ? null : (
-              <>
-                {epicCrumb}
-                <ChevronRight
-                  className="size-[12px] shrink-0 text-hint"
-                  aria-hidden
-                />
-              </>
-            )}
-            <span className="shrink-0 font-mono text-[11.5px] text-hint">
+            <button
+              type="button"
+              onClick={onClose}
+              className="-ml-[4px] flex min-w-0 shrink cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
+              <ChevronLeft className="size-[14px] shrink-0" aria-hidden />
+              <span className="min-w-0 truncate">
+                {place?.label ?? 'Tasks'}
+              </span>
+            </button>
+            <span className="ml-[6px] shrink-0 font-mono text-[12px] text-hint">
               {identifier}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-[6px]">
-              {place === null || place.index === -1 ? null : (
-                <>
-                  <span className="text-[12.5px] whitespace-nowrap text-hint tabular-nums">
-                    {place.index + 1} / {place.total}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Previous task"
-                    disabled={place.onPrevious === null}
-                    onClick={() => place.onPrevious?.()}>
-                    <ChevronUp aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Next task"
-                    disabled={place.onNext === null}
-                    onClick={() => place.onNext?.()}>
-                    <ChevronDown aria-hidden />
-                  </Button>
-                </>
-              )}
               {menu}
-              {mainAction}
+              {mainActions}
             </span>
           </>
         }
-        side={<>{properties}</>}>
-        <LocalImageLoaderContext.Provider value={loadImage}>
-          <LocalFileReaderContext.Provider value={readFile}>
-            <div className="flex min-w-0 flex-col gap-[4px] text-[20px]">
-              {titleNode}
-              {titleEditor.field === 'unsaved' ? (
-                <p className="text-[12px]">{factsNode}</p>
-              ) : null}
-            </div>
-            {shelvedNote}
-            {cannotStartNote}
-            {resultTab}
-            <div className="flex min-w-0 flex-col gap-[8px]">
-              {descriptionSection}
-              {titleEditor.field === 'unsaved' ? null : (
-                <p className="text-[12px] text-hint">{factsNode}</p>
-              )}
-            </div>
-            {earlierNotes}
-          </LocalFileReaderContext.Provider>
-        </LocalImageLoaderContext.Provider>
+        pageRef={pageRef}
+        side={details}>
+        {main}
+        {factsLine}
       </TaskPage>
       {deleteConfirm}
     </MenuAnchorContext.Provider>
   );
 }
 
-/** A card over the whole content of the board: what it is at the left, its properties beside it. */
+/** A task over the whole content of the board: what it is at the left, its details beside it. */
 function TaskPage({
   banner,
   header,
   side,
   label,
   active,
+  pageRef,
   onClose,
   children,
 }: {
@@ -1496,6 +1378,7 @@ function TaskPage({
   header: React.ReactNode;
   side: React.ReactNode;
   label: string;
+  pageRef: React.RefObject<HTMLDivElement | null>;
   onClose: () => void;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -1517,7 +1400,9 @@ function TaskPage({
           '@container/task min-h-0 flex-1 overflow-y-auto',
           FLOATING_STATUS_SCROLLER,
         )}>
-        <div className="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/task:grid-cols-[minmax(0,1fr)] @max-[760px]/task:gap-[20px] @max-[760px]/task:px-[20px]">
+        <div
+          ref={pageRef}
+          className="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/task:grid-cols-[minmax(0,1fr)] @max-[760px]/task:gap-[20px] @max-[760px]/task:px-[20px]">
           <div className="flex min-w-0 flex-col gap-[22px]">{children}</div>
           <div className="flex min-w-0 flex-col gap-[16px]">{side}</div>
         </div>
@@ -1538,19 +1423,15 @@ function HandoffLine({
 }): React.JSX.Element {
   return (
     <div className="min-w-0">
-      <dt className="text-[12px] text-muted-foreground">{name}</dt>
+      <dt className="text-[12.5px] text-muted-foreground max-sm:text-[14px]">
+        {name}
+      </dt>
       <dd className="wrap-anywhere whitespace-pre-wrap">{text}</dd>
     </div>
   );
 }
 
-function stageHeading(stage: TaskStageLine): string {
-  return stage.title === null
-    ? 'Stages'
-    : `Stage ${stage.index} of ${stage.total}`;
-}
-
-/** The stage the card is in, as its name over a thin bar of how far along it is. */
+/** The stage the task is in, as its name over a thin bar of how far along it is. */
 function StageLine({ stage }: { stage: TaskStageLine }): React.JSX.Element {
   const fraction =
     stage.total > 0 ? Math.round((stage.index / stage.total) * 100) : 0;
@@ -1562,7 +1443,9 @@ function StageLine({ stage }: { stage: TaskStageLine }): React.JSX.Element {
           aria-hidden
         />
         <span className="min-w-0 truncate">
-          {stage.title === null ? 'All stages done' : stage.title}
+          {stage.title === null
+            ? 'All stages done'
+            : `Stage ${stage.index} of ${stage.total}: ${stage.title}`}
         </span>
       </div>
       <div className="h-[3px] overflow-hidden rounded-full bg-border">

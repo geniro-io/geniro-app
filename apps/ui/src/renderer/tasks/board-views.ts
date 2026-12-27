@@ -14,6 +14,13 @@ export const BACKLOG_VIEW = 'backlog';
 /** The project's big tasks, which are never among the tasks of a view. */
 export const EPICS_VIEW = 'big-tasks';
 
+export const VIEW_LABELS: Readonly<Record<string, string>> = {
+  [ALL_VIEW]: 'All tasks',
+  [ACTIVE_VIEW]: 'Active',
+  [BACKLOG_VIEW]: 'Later',
+  [EPICS_VIEW]: 'Big tasks',
+};
+
 export const NO_FILTER: TaskViewFilter = {
   types: [],
   labels: [],
@@ -151,14 +158,56 @@ export function columnsOf(
     }));
 }
 
-/** The name a filter suggests for the view it is saved as. */
-export function suggestedViewName(filter: TaskViewFilter): string {
+export function viewLabel(
+  viewId: string,
+  views: readonly TaskViewDto[],
+): string {
+  return (
+    VIEW_LABELS[viewId] ??
+    views.find((view) => view.id === viewId)?.name ??
+    VIEW_LABELS[ALL_VIEW]!
+  );
+}
+
+export function filterValue(names: readonly string[]): string {
+  return names.length === 0
+    ? 'Any'
+    : names.length === 1
+      ? names[0]!
+      : `${names.length} chosen`;
+}
+
+/** What the list shows now, in the words of its one button. */
+export function shownWords(
+  viewId: string,
+  views: readonly TaskViewDto[],
+  filter: TaskViewFilter,
+): string {
+  const view = viewLabel(viewId, views);
+  if (viewId === EPICS_VIEW || !isFiltering(filter)) {
+    return view;
+  }
+  const parts = [
+    ...(filter.waiting ? ['Needs me'] : []),
+    ...filter.types.map((type) => TASK_TYPE_META[type].label),
+    ...filter.labels,
+  ];
+  const words = parts.length < 3 ? parts.join(', ') : `${parts.length} filters`;
+  return viewId === ACTIVE_VIEW ? words : `${view} · ${words}`;
+}
+
+/** The name a filter suggests for itself, or none where another one already has it. */
+export function suggestedFilterName(
+  filter: TaskViewFilter,
+  taken: readonly string[],
+): string {
   const [label] = filter.labels;
   const [type] = filter.types;
   const name =
     label ??
-    (type === undefined ? 'Waiting for me' : `${TASK_TYPE_META[type].label}s`);
-  return name.charAt(0).toUpperCase() + name.slice(1);
+    (type === undefined ? 'Needs me' : `${TASK_TYPE_META[type].label}s`);
+  const suggested = name.charAt(0).toUpperCase() + name.slice(1);
+  return taken.includes(suggested) ? '' : suggested;
 }
 
 export function toggled<T extends TaskType | string>(

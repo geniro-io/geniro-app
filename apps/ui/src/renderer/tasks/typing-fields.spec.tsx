@@ -159,7 +159,9 @@ describe('typing redraws the field, not the editor around it', () => {
     const onChange = vi.fn();
     mount(<LabelEditor labels={['bug']} onChange={onChange} />);
     act(() => {
-      buttonWithText('Label').click();
+      document.body
+        .querySelector<HTMLButtonElement>('[aria-label="Add a label"]')!
+        .click();
     });
     const field = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="New label"]',
@@ -187,7 +189,9 @@ describe('typing redraws the field, not the editor around it', () => {
       />,
     );
     act(() => {
-      buttonWithText('Label').click();
+      document.body
+        .querySelector<HTMLButtonElement>('[aria-label="Add a label"]')!
+        .click();
     });
     const field = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="New label"]',
@@ -218,10 +222,14 @@ describe('typing redraws the field, not the editor around it', () => {
       />,
     );
     act(() => {
-      buttonWithText('Add').click();
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Add a task to start after"]',
+        )!
+        .click();
     });
     const field = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Find a card to wait on"]',
+      'input[aria-label="Find a task to start after"]',
     )!;
     typeInto(field, 'part');
 

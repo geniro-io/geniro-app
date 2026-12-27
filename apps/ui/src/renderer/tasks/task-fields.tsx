@@ -1,3 +1,6 @@
+import { Folder, Undo2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+
 import type {
   CliDetection,
   CliKind,
@@ -18,22 +21,20 @@ import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
-import { isCliTarget, savedAgentIdOf } from '../chats/composer-values';
+import { isCliTarget } from '../chats/composer-values';
 import { shortenPath } from '../chats/directory-select';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
-import { HoverPopover } from '../components/hover-popover';
-import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
+import { ChipChevron, chipVariants } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { useSharedCapabilities } from '../use-capabilities';
+import { BoardPanel, PanelGroup, PanelRow, PanelRows } from './board-panel';
 import { dueDateView } from './due-date';
-import { LabelEditor } from './label-editor';
 import { PriorityGlyph } from './priority-glyph';
 import {
   PRIORITY_BARS,
@@ -41,92 +42,54 @@ import {
   PRIORITY_ORDER,
   priorityMeta,
 } from './task-priority';
-import { isClosed, TASK_STATUS_META, taskStatusMeta } from './task-status';
+import { TASK_STATUS_META, taskStatusMeta } from './task-status';
 import {
-  AGENT_APPROVAL_TEXT,
+  NEVER_ASKS,
   type RunTargetFields,
   targetOf,
   targetPatch,
-  TEAM_APPROVAL_TEXT,
   workerAbove,
 } from './task-target';
-import { useRunConfigVocabulary } from './use-run-config-vocabulary';
-import { getsWorktree } from './workplace';
+import {
+  type RunConfigVocabulary,
+  useRunConfigVocabulary,
+} from './use-run-config-vocabulary';
+import { getsWorktree, WORKPLACE_META } from './workplace';
 
-/**
- * A card's properties, drawn the SAME way wherever a card is being written.
- *
- * Two surfaces edit a task — the detail panel and the New task dialog — and
- * they were two unrelated forms: the panel a Linear-style column of labelled
- * property rows, the dialog three stacked `Label` + `Input` blocks that could
- * name a title, a description and a folder and nothing else. REPORTED as one
- * thing ("same design as when we open task — it should be same component"),
- * and it is the right reading twice over: a card made in the dialog and the
- * same card opened a second later looked like two different objects, and every
- * property the dialog could not name was one the user had to open the card
- * again to set.
- *
- * So the ROWS live here and both surfaces render them. Not a component with a
- * `mode` flag: what actually differs between the two is which rows exist at
- * all — a draft has no id, so it has no files, no branch, no run and no
- * timestamps — and that is expressed by the caller composing the rows it can
- * honour, rather than by a flag this file would have to interpret.
- */
+/** Where a value's text starts in a row: a picker's label sits 8px inside its own box, so plain text does too. */
+export const VALUE_INSET = 'px-[8px]';
 
-/**
- * The horizontal inset a value's TEXT takes, so every row starts at one x.
- *
- * A ghost picker is a chip with `px-2`, so its label sits 8px inside its own
- * box while a bare string sits at 0 — which is half of why this column read as
- * ragged. The other half was the leading glyphs, dropped at their own call
- * sites below. Plain values wear this to join the line the chips already make.
- */
-export const VALUE_INSET = 'px-2';
-
-/**
- * One property of the card: a name on the left, its control on the right.
- *
- * Rows sit in a `PropertyGroup` block; the name column is fixed so every
- * control starts at one x. `wrap` is for a value that is a SET of chips
- * (Labels), and `align="top"` for a value that stacks (Files, Blocked by): its
- * name then sits level with the first line rather than the middle of the stack.
- */
+/** One fact of a task: its name at the left, its value or control after it, all values at one left edge. */
 export function PropertyRow({
   name,
-  wrap = false,
   align = 'center',
-  dense = false,
   children,
 }: {
   name: string;
-  /** `phone`: only where the row is too narrow to share a line. */
-  wrap?: boolean | 'phone';
+  /** `top` for a value that stacks: its name stands level with the first line. */
   align?: 'center' | 'top';
-  /** The 32px row of a compact block (the project page's autopilot rows). */
-  dense?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const stacked = align === 'top';
-  const rowHeight = dense ? 'min-h-[32px]' : 'min-h-[40px]';
+  const top = align === 'top';
   return (
     <div
       className={cn(
-        'flex gap-[10px]',
-        dense ? 'py-0' : 'py-[6px]',
-        stacked ? 'items-start' : cn('items-center', rowHeight),
+        'flex min-h-[36px] gap-[8px] py-[4px] max-sm:min-h-[48px] max-sm:py-[8px]',
+        top ? 'items-start' : 'items-center',
       )}>
       <span
         className={cn(
-          'w-[112px] shrink-0 text-[12.5px] text-muted-foreground',
-          stacked && 'flex h-control items-center',
+          'w-[104px] shrink-0 text-[13px] text-muted-foreground max-sm:text-[15px]',
+          top && 'flex min-h-[28px] items-center max-sm:min-h-[32px]',
         )}>
         {name}
       </span>
       <div
         className={cn(
-          'flex min-w-0 flex-1 gap-[6px] text-[12.5px]',
-          stacked ? 'flex-col' : 'items-center',
-          wrap === 'phone' ? 'max-sm:flex-wrap' : wrap && 'flex-wrap',
+          'flex min-w-0 flex-1 text-[13px] max-sm:text-[15px] [&_[data-menu-trigger]]:text-[13px] max-sm:[&_[data-menu-trigger]]:text-[15px]',
+          top
+            ? 'min-h-[28px] flex-col justify-center max-sm:min-h-[32px]'
+            : 'flex-wrap items-center',
         )}>
         {children}
       </div>
@@ -134,21 +97,23 @@ export function PropertyRow({
   );
 }
 
-/** A block of property rows, hairline between them. */
+/** The facts of a task, one a row; on a phone a hairline stands between them. */
 export function PropertyGroup({
   children,
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <section className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px] ring-1 ring-border/60">
+    <section
+      aria-label="Details"
+      className="flex flex-col max-sm:divide-y max-sm:divide-border">
       {children}
     </section>
   );
 }
 
 /**
- * The card's own fields, exactly as the wire spells them.
+ * The task's own fields, exactly as the wire spells them.
  *
  * A `Pick` of the generated type rather than an interface of its own, so a
  * saved card satisfies it for free and a field the daemon renames cannot be
@@ -236,16 +201,6 @@ export interface ProjectDefaults {
   createWorktree: boolean;
 }
 
-const WORKTREE_WORDS = {
-  project: 'Project default',
-  create: 'Create',
-  skip: 'Don’t create',
-} as const;
-
-function worktreeChoice(value: boolean | null): keyof typeof WORKTREE_WORDS {
-  return value === null ? 'project' : value ? 'create' : 'skip';
-}
-
 /** What both row groups need the daemon and the app to have answered. */
 export interface TaskFieldsContext {
   project: ProjectDefaults;
@@ -292,28 +247,25 @@ export function runTargetOf(
   return targetOf(task) ?? projectTarget;
 }
 
-/**
- * The Due row: a day picked from the date field, with Clear beside it while a
- * day is set. A pick commits at once, and a pick of the day already saved
- * saves nothing.
- */
-function DueDatePicker({
+/** The day it is due: a pick commits at once, Clear stands beside it while a day is set. */
+export function DueDatePicker({
   value,
   finished,
   onCommit,
 }: {
   value: string | null;
-  /** The card is in Done, where a past day is not late. */
+  /** The task is done, where a past day is not late. */
   finished: boolean;
   onCommit: (next: string | null) => void;
 }): React.JSX.Element {
   return (
-    <div className="flex items-center gap-[8px]">
+    <>
       <DateField
         id="task-due-date"
         aria-label="Due date"
         value={value ?? ''}
-        placeholder="No due date"
+        placeholder="None"
+        className="bg-transparent pl-[8px] font-normal"
         describe={(day) => {
           const view = dueDateView(day, undefined, finished);
           return view === null
@@ -329,15 +281,12 @@ function DueDatePicker({
       {value === null ? null : (
         <Button
           variant="ghost"
-          size="sm"
-          className="shrink-0 px-[6px] text-[11px]"
-          onClick={() => {
-            onCommit(null);
-          }}>
+          className="max-sm:text-[14px]"
+          onClick={() => onCommit(null)}>
           Clear
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -353,13 +302,17 @@ function PriorityTrigger({
     value === TaskPriority.None ||
     PRIORITY_BARS[value] !== undefined;
   return (
-    <span className="flex items-center gap-[6px] text-[13px]">
+    <span
+      className={cn(
+        'flex items-center gap-[6px]',
+        value === TaskPriority.None && 'text-hint',
+      )}>
       {glyphed ? (
         <PriorityGlyph priority={value} showNone />
       ) : (
         <Icon className={cn('size-[14px]', meta.className)} aria-hidden />
       )}
-      {meta.label}
+      {value === TaskPriority.None ? 'None' : meta.label}
     </span>
   );
 }
@@ -384,7 +337,7 @@ export function PriorityPicker({
             return {
               value: item,
               label: meta.label,
-              icon: <meta.icon className={cn('size-4', meta.className)} />,
+              icon: <PriorityGlyph priority={item} showNone />,
             };
           }),
         },
@@ -394,10 +347,7 @@ export function PriorityPicker({
   );
 }
 
-/**
- * The card's status as a picker. The panel draws it in its head, where the
- * status reads first; `onChange` is absent where the board cannot move the card.
- */
+/** `onChange` is absent where the task cannot be moved. */
 export function TaskStatusPicker({
   value,
   onChange,
@@ -443,104 +393,69 @@ export function TaskStatusPicker({
   );
 }
 
-/**
- * Status, priority, due date and labels — what the card IS.
- *
- * Status keeps its own handler rather than riding the patch, for the reason
- * `TaskFieldsPatch` gives; absent, the row is drawn and disabled, since a
- * status is a fact about the card whether or not this surface may change it.
- */
-export function TaskBasicRows({
-  value,
-  onChange,
-  knownLabels = [],
-  withDue = true,
-}: {
-  /** Off while the card has no due date and nobody asked for one. */
-  withDue?: boolean;
-  value: TaskFieldsValue;
-  onChange: (patch: TaskFieldsPatch) => void;
-  /**
-   * Every label already in use on this board, offered while adding one so a
-   * second card can be given a label by pressing it rather than by remembering
-   * its spelling — which is how `bug` and `Bug` become two labels.
-   */
-  knownLabels?: readonly string[];
-}): React.JSX.Element {
-  return (
-    <>
-      <PropertyRow name="Labels" wrap>
-        <LabelEditor
-          labels={value.labels}
-          suggestions={knownLabels}
-          onChange={(labels) => {
-            onChange({ labels });
-          }}
-        />
-      </PropertyRow>
-
-      <PropertyRow name="Priority">
-        <PriorityPicker
-          value={value.priority}
-          onChange={(priority) => {
-            onChange({ priority });
-          }}
-        />
-      </PropertyRow>
-
-      {withDue ? (
-        <PropertyRow name="Due">
-          <DueDatePicker
-            value={value.dueDate}
-            finished={isClosed(value.status)}
-            onCommit={(dueDate) => {
-              onChange({ dueDate });
-            }}
-          />
-        </PropertyRow>
-      ) : null}
-    </>
-  );
+/** Everything who-works-on-it controls read: the task's own answer, and the big task's or the project's under it. */
+export function useTaskWorker(
+  value: TaskWorkerValue,
+  { project, epic = null, capabilitiesApi = null }: TaskFieldsContext,
+): {
+  ownTarget: string | null;
+  above: ReturnType<typeof workerAbove>;
+  target: string | null;
+  /** The CLI it runs on; null for a team or a saved agent, whose settings are their own. */
+  agentKind: CliKind | null;
+  /** The big task's settings of the same CLI; another CLI's say nothing here. */
+  epicCli: TaskWorkerValue | null;
+  approval: RunConfigVocabulary;
+} {
+  const ownTarget = targetOf(value);
+  const above = workerAbove(epic, project.target);
+  const target = runTargetOf(value, above.target);
+  const agentKind =
+    target !== null && isCliTarget(target) ? (target as CliKind) : null;
+  return {
+    ownTarget,
+    above,
+    target,
+    agentKind,
+    epicCli: agentKind !== null && epic?.agentKind === agentKind ? epic : null,
+    approval: useRunConfigVocabulary({ capabilitiesApi, agentKind }),
+  };
 }
 
-/**
- * Agent, model, effort, approval and folder — how the card gets WORKED.
- *
- * Every row inherits: the card's own answer if it has one, else the project's,
- * with the `project` tag saying which is being shown. REPORTED against the
- * panel as "для таска я могу выбрать агента, но не могу выбрать его
- * конфигурацию… там должна быть полная agent configuration, такая же, как у
- * нас при начале нового разговора" — and the dialog could not name even the
- * agent, so a card made there could only ever be a project-default card.
- */
-export function TaskRunConfigRows(props: {
-  value: TaskFieldsValue;
-  onChange: (patch: TaskFieldsPatch) => void;
-  context: TaskFieldsContext;
-}): React.JSX.Element {
-  return (
-    <>
-      <TaskWorkerRows {...props} />
-      <TaskPlaceRows {...props} />
-    </>
-  );
-}
+const SAME_AS = {
+  project: 'Same as project',
+  epic: 'Same as big task',
+} as const;
 
-/** Who works the card and how: a task's own rows, and an epic's for all of its tasks. */
-export function TaskWorkerRows({
+/** A set of CLI-bound fields that means nothing to another worker. */
+const NO_CLI_SETTINGS = {
+  model: null,
+  effort: null,
+  contextWindow: null,
+  modelParameters: {},
+  approval: null,
+  configDir: null,
+} as const;
+
+const MODEL_PILL_CLASS =
+  'shrink-0 [&_[data-menu-trigger]]:rounded-[14px] [&_[data-menu-trigger]]:shadow-[inset_0_0_0_1px_var(--border)] max-sm:[&_[data-menu-trigger]]:h-[34px] max-sm:[&_[data-menu-trigger]]:rounded-[17px] max-sm:[&_[data-menu-trigger]]:px-[14px] max-sm:[&_[data-menu-trigger]]:text-[14.5px]';
+
+export function AgentField({
   value,
   onChange,
   context,
-  who = 'Who works on this task',
+  who = 'Agent',
+  chipClassName,
 }: {
   value: TaskWorkerValue;
   onChange: (patch: TaskFieldsPatch) => void;
   context: TaskFieldsContext;
   who?: string;
+  /** For the pickers as pills in a row of chips. */
+  chipClassName?: string;
 }): React.JSX.Element {
   const {
     project,
-    epic = null,
     teams = [],
     agents = [],
     cliDetections = null,
@@ -550,24 +465,12 @@ export function TaskWorkerRows({
     recentConfigDirs = {},
     configProfiles = [],
   } = context;
-  // Null from every level is the state that makes every start fail, and the
-  // row says so.
-  const ownTarget = targetOf(value);
-  const above = workerAbove(epic, project.target);
-  const effectiveTarget = runTargetOf(value, above.target);
-  // Only a bare CLI takes a model, effort and approval of its own: an agent's
-  // and a team's are theirs.
-  const agentKind: CliKind | null =
-    effectiveTarget !== null && isCliTarget(effectiveTarget)
-      ? (effectiveTarget as CliKind)
-      : null;
-  const { approvalModes, approvalModesLoading, approvalCapability } =
-    useRunConfigVocabulary({ capabilitiesApi, agentKind });
+  const { ownTarget, above, agentKind, epicCli } = useTaskWorker(
+    value,
+    context,
+  );
   const { capabilities, loading: capabilitiesLoading } =
     useSharedCapabilities(capabilitiesApi);
-  /** The epic's settings of the CLI this card runs on; another CLI's say nothing here. */
-  const epicCli =
-    agentKind !== null && epic?.agentKind === agentKind ? epic : null;
   const choice =
     agentKind === null
       ? null
@@ -579,272 +482,283 @@ export function TaskWorkerRows({
           modelParameters: value.modelParameters,
           configDir: value.configDir ?? epicCli?.configDir ?? null,
         };
-  // Every CLI-bound field of a card goes when who works it changes: a model,
-  // an effort, an approval and a config directory belong to the CLI that
-  // offered them, and two of them are rows the screen would not even draw.
-  const approvalText =
-    choice !== null || effectiveTarget === null
-      ? null
-      : savedAgentIdOf(effectiveTarget) === null
-        ? TEAM_APPROVAL_TEXT
-        : AGENT_APPROVAL_TEXT;
-  const retarget = (target: string | null): void => {
-    onChange({
-      ...targetPatch(target),
-      model: null,
-      effort: null,
-      contextWindow: null,
-      modelParameters: {},
-      approval: null,
-      configDir: null,
-    });
-  };
-
   return (
     <>
-      <PropertyRow name="Works on it" wrap>
-        <TargetSelect
-          value={ownTarget ?? ''}
-          agents={agents}
-          teams={teams}
-          projectId={project.projectId}
-          projectDefault={{
-            target: above.target,
-            label: `As the ${above.from} does`,
-            value: '',
-          }}
-          agentsApi={agentsApi}
-          loadTeam={loadTeam}
-          cliDetections={cliDetections}
-          aria-label={who}
-          {...(effectiveTarget === null
-            ? { triggerLabel: 'Choose who works…' }
-            : {})}
-          onChange={(target) => retarget(target === '' ? null : target)}
-        />
-        {ownTarget !== null ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="shrink-0 px-1.5 text-[11px]"
-            onClick={() => retarget(null)}>
-            Use the {above.from}’s
-          </Button>
-        ) : above.target !== null ? (
-          <span className="w-full px-2 text-[12px] text-muted-foreground">
-            As the {above.from} does
-          </span>
-        ) : null}
-      </PropertyRow>
-
-      {approvalText !== null ? (
-        <PropertyRow name="Approval">
-          <span className="min-w-0 truncate px-2" title={approvalText}>
-            {approvalText}
-          </span>
-        </PropertyRow>
-      ) : null}
+      <TargetSelect
+        value={ownTarget ?? ''}
+        agents={agents}
+        teams={teams}
+        projectId={project.projectId}
+        projectDefault={{
+          target: above.target,
+          label: SAME_AS[above.from],
+          value: '',
+        }}
+        agentsApi={agentsApi}
+        loadTeam={loadTeam}
+        cliDetections={cliDetections}
+        aria-label={who}
+        onChange={(target) =>
+          onChange({
+            ...targetPatch(target === '' ? null : target),
+            ...NO_CLI_SETTINGS,
+          })
+        }
+        renderTrigger={(props, chosen) => (
+          <button
+            {...props}
+            aria-label={`${who}: ${chosen?.name ?? 'not chosen'}`}
+            title={ownTarget === null ? SAME_AS[above.from] : undefined}
+            className={cn(
+              chipVariants({ interactive: true, tone: 'active' }),
+              'max-w-full min-w-0 shrink',
+              ownTarget !== null && 'font-semibold',
+              chosen === null && 'text-attention',
+              chipClassName,
+            )}>
+            {chosen?.face}
+            <span className="min-w-0 truncate">
+              {chosen?.name ?? 'Choose an agent'}
+            </span>
+            <ChipChevron />
+          </button>
+        )}
+      />
       {choice === null ? null : (
-        <>
-          <PropertyRow name="Model">
-            <ChoiceModelSettings
-              value={choice}
-              onChange={(next) => {
-                onChange(changedChoice(choice, next));
-              }}
-              agentsApi={agentsApi}
-              capabilities={capabilities}
-              capabilitiesLoading={capabilitiesLoading}
-              recentConfigDirs={recentConfigDirs}
-              configProfiles={configProfiles}
-              {...(epicCli === null
-                ? {}
-                : {
-                    inherited: {
-                      label: 'As the big task does',
-                      model: epicCli.model,
-                      effort: epicCli.effort,
-                      contextWindow: epicCli.contextWindow,
-                      parameterValues: epicCli.modelParameters,
-                    },
-                  })}
-            />
-          </PropertyRow>
-
-          {approvalModesLoading ? (
-            <PropertyRow name="Approval">
-              <LoadingChip noun="approval modes" />
-            </PropertyRow>
-          ) : approvalModes === null || approvalModes.length === 0 ? null : (
-            <PropertyRow name="Approval">
-              <ApprovalModeSelect
-                capability={approvalCapability}
-                value={value.approval}
-                inherited={{
-                  label: epicCli?.approval
-                    ? 'As the big task does'
-                    : 'cli default',
-                  mode: epicCli?.approval ?? null,
-                  onReset: () => {
-                    onChange({ approval: null });
+        <span
+          className={cn(
+            'flex max-w-full min-w-0',
+            chipClassName !== undefined && MODEL_PILL_CLASS,
+          )}>
+          <ChoiceModelSettings
+            value={choice}
+            onChange={(next) => onChange(changedChoice(choice, next))}
+            agentsApi={agentsApi}
+            capabilities={capabilities}
+            capabilitiesLoading={capabilitiesLoading}
+            recentConfigDirs={recentConfigDirs}
+            configProfiles={configProfiles}
+            {...(epicCli === null
+              ? {}
+              : {
+                  inherited: {
+                    label: SAME_AS.epic,
+                    model: epicCli.model,
+                    effort: epicCli.effort,
+                    contextWindow: epicCli.contextWindow,
+                    parameterValues: epicCli.modelParameters,
                   },
-                }}
-                // `plan` makes an agent write a plan and stop, which is not a
-                // thing to pin on a card that exists to be worked. A card
-                // already stored on it keeps the option, since
-                // `approvalOptions` never hides the value it is displaying.
-                withheld={PLAN_WITHHELD}
-                onChange={(approval) => {
-                  onChange({ approval });
-                }}
-              />
-            </PropertyRow>
-          )}
-        </>
+                })}
+          />
+        </span>
       )}
     </>
   );
 }
 
-/** Where the card is worked: its folder, and a worktree or not. */
-export function TaskPlaceRows({
+/** Who works on it and what it may do without asking: a task's own rows, and a big task's for all of its tasks. */
+export function TaskWorkerRows({
   value,
   onChange,
   context,
+  who,
 }: {
-  value: TaskFieldsValue;
+  value: TaskWorkerValue;
   onChange: (patch: TaskFieldsPatch) => void;
   context: TaskFieldsContext;
+  who?: string;
+}): React.JSX.Element {
+  const { target, agentKind, epicCli, approval } = useTaskWorker(
+    value,
+    context,
+  );
+  return (
+    <>
+      <PropertyRow name="Agent">
+        <AgentField
+          value={value}
+          onChange={onChange}
+          context={context}
+          {...(who === undefined ? {} : { who })}
+        />
+      </PropertyRow>
+      {target === null ? null : agentKind === null ? (
+        <PropertyRow name="Permissions">
+          <span className={VALUE_INSET} title={NEVER_ASKS.hint}>
+            {NEVER_ASKS.label}
+          </span>
+        </PropertyRow>
+      ) : approval.approvalModesLoading ? (
+        <PropertyRow name="Permissions">
+          <LoadingChip noun="permissions" />
+        </PropertyRow>
+      ) : (approval.approvalModes ?? []).length === 0 ? null : (
+        <PropertyRow name="Permissions">
+          <ApprovalModeSelect
+            ariaLabel="Permissions"
+            capability={approval.approvalCapability}
+            value={value.approval}
+            className={value.approval === null ? undefined : 'font-semibold'}
+            inherited={{
+              label: epicCli?.approval ? SAME_AS.epic : 'cli default',
+              mode: epicCli?.approval ?? null,
+              onReset: () => onChange({ approval: null }),
+            }}
+            // `plan` writes a plan and stops: nothing to pin on a task.
+            withheld={PLAN_WITHHELD}
+            onChange={(next) => onChange({ approval: next })}
+          />
+        </PropertyRow>
+      )}
+    </>
+  );
+}
+
+/** Where its next run works, in a few words, and whether that is the task's own answer. */
+export function worksInWords(
+  value: Pick<TaskFieldsValue, 'folder' | 'createWorktree'>,
+  { project, cutsWorktrees = true }: TaskFieldsContext,
+): { words: string; own: boolean } {
+  const place = !cutsWorktrees
+    ? 'folder'
+    : getsWorktree(value, project)
+      ? 'worktree'
+      : 'checkout';
+  const { shortLabel } = WORKPLACE_META[place];
+  return {
+    words:
+      value.folder === null
+        ? shortLabel
+        : `${shortLabel} · ${value.folder.split('/').pop() || value.folder}`,
+    own: value.folder !== null || value.createWorktree !== null,
+  };
+}
+
+/** Where a task is worked: a copy of its own or the folder itself, and which folder. */
+export function WorksInEditor({
+  value,
+  onChange,
+  context,
+  branch = null,
+}: {
+  value: Pick<TaskFieldsValue, 'folder' | 'createWorktree'>;
+  onChange: (patch: TaskFieldsPatch) => void;
+  context: TaskFieldsContext;
+  /** The branch its last run worked on. */
+  branch?: string | null;
 }): React.JSX.Element {
   const { project, cutsWorktrees = true } = context;
   const remote = isRemoteRuntime();
-  // Where this card's runs are cut from: its own folder, else the project's.
   const folder = value.folder ?? project.folder;
+  const copyOf = (own: boolean): string =>
+    WORKPLACE_META[own ? 'worktree' : 'checkout'].shortLabel;
   return (
-    <>
-      {/* WHERE this card is worked, which is the card's own answer and only
-          DEFAULTS to the project's. A run is cut from it as a git
-          worktree, so changing it here changes the next run and never the
-          checkout an agent is already working in. The inherited value is
-          shown rather than left blank — "no folder" is not a state a card
-          can be in, and a reader deciding whether to override needs to see
-          what they would be overriding. */}
-      {folder !== null ? (
-        <PropertyRow name="Folder">
-          {/* The path's TAIL, elided from the front, with the whole path in a
-              hover panel. CSS truncation ate the END — the only part that says
-              which directory this is — so a task on `…/Geniro/geniro-app` read
-              `/Users/sergeirazumovskij/De…`, REPORTED alongside "i wanna see
-              full directory when i hover". A native `title` held the path, but
-              it is slow to appear and easy to miss, so it is the same hover
-              panel the chat header's identity chip uses.
-
-              A press still opens the picker (`onPress` rather than a pin), and
-              opens it INSIDE this folder: with no default the dialog reopened
-              wherever the last one was left — here, the PARENT of the project's
-              folder, listing it among its siblings — which read as the task
-              using the parent directory. */}
-          <HoverPopover
-            slot="task-folder"
-            label={`Folder: ${folder}`}
-            panelLabel="Folder"
-            side="bottom"
-            align="start"
-            // `shrink` on both boxes, for the reason the button carried it: a
-            // long path must give up width rather than push the panel wider
-            // than itself, REPORTED as "sometimes i may have horizontal scroll
-            // for task card". The text truncates in a span of its own because
-            // `text-overflow` does not apply to text directly inside a flex box.
-            className="min-w-0 shrink"
-            triggerClassName={cn(
-              'h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground',
-              PHONE_TOUCH_REACH_TALL_CLASS,
-            )}
-            panelClassName="w-max max-w-[28rem]"
-            trigger={<span className="truncate">{shortenPath(folder)}</span>}
-            {...(remote
-              ? {}
-              : {
-                  onPress: () => {
-                    void window.geniro
-                      .pickProjectFolder(folder)
-                      .then((chosen) => {
-                        if (chosen) {
-                          onChange({ folder: chosen });
-                        }
-                      });
-                  },
-                })}>
-            <p className="break-all font-mono text-xs text-foreground">
-              {folder}
-            </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {value.folder === null
-                ? `The project’s folder — this task names none of its own. ${remote ? 'Choose one on your Mac.' : 'Click to choose one.'}`
-                : remote
-                  ? 'Choose another folder on your Mac.'
-                  : 'Click to choose another folder.'}
-            </p>
-          </HoverPopover>
-          {value.folder === null ? (
-            <InheritedTag />
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="shrink-0 px-1.5 text-[11px]"
-              onClick={() => {
-                onChange({ folder: null });
-              }}>
-              Use project folder
-            </Button>
-          )}
-        </PropertyRow>
-      ) : null}
-
-      <PropertyRow name="Worktree">
+    <PanelRows label="Works in">
+      <PanelGroup label={cutsWorktrees ? undefined : 'Works in'}>
         {cutsWorktrees ? (
-          <>
-            <Select
-              aria-label="Worktree for this task"
-              variant="ghost"
-              value={worktreeChoice(value.createWorktree)}
-              triggerLabel={
-                WORKTREE_WORDS[worktreeChoice(getsWorktree(value, project))]
-              }
-              groups={[
-                {
-                  items: [
-                    {
-                      value: 'project',
-                      label: 'Project default',
-                      hint: WORKTREE_WORDS[
-                        worktreeChoice(project.createWorktree)
-                      ],
-                    },
-                    { value: 'create', label: WORKTREE_WORDS.create },
-                    {
-                      value: 'skip',
-                      label: WORKTREE_WORDS.skip,
-                      hint: 'Current checkout',
-                    },
-                  ],
-                },
-              ]}
-              onValueChange={(next) => {
-                onChange({
-                  createWorktree: next === 'project' ? null : next === 'create',
-                });
-              }}
+          [
+            {
+              own: null,
+              label: SAME_AS.project,
+              note: copyOf(project.createWorktree),
+            },
+            {
+              own: true,
+              label: copyOf(true),
+              note: 'Its own copy of the project, on its own branch',
+            },
+            {
+              own: false,
+              label: copyOf(false),
+              note: 'Right in the folder, on the branch open there',
+            },
+          ].map(({ own, label, note }) => (
+            <PanelRow
+              key={label}
+              label={label}
+              note={note}
+              checked={value.createWorktree === own}
+              onPress={() => onChange({ createWorktree: own })}
             />
-            {value.createWorktree === null ? <InheritedTag /> : null}
-          </>
+          ))
         ) : (
-          <span className={cn('min-w-0 text-muted-foreground', VALUE_INSET)}>
-            None: the folder is not a git repository
-          </span>
+          <p className="px-[9px] pb-[6px] text-[13px] max-sm:px-[12px] max-sm:text-[15px]">
+            Right in the folder: it is not a git repository.
+          </p>
         )}
-      </PropertyRow>
-    </>
+      </PanelGroup>
+      {folder === null ? null : (
+        <PanelGroup label="Folder">
+          <p
+            data-slot="task-folder"
+            className="px-[9px] pb-[4px] font-mono text-[12px]/[17px] break-all max-sm:px-[12px] max-sm:text-[13px]/[18px]">
+            {shortenPath(folder)}
+          </p>
+          <PanelRow
+            icon={<Folder />}
+            label="Choose another folder…"
+            disabled={remote}
+            {...(remote ? { value: 'On your Mac' } : {})}
+            onPress={() => {
+              void window.geniro.pickProjectFolder(folder).then((chosen) => {
+                if (chosen) {
+                  onChange({ folder: chosen });
+                }
+              });
+            }}
+          />
+          {value.folder === null ? null : (
+            <PanelRow
+              icon={<Undo2 />}
+              label="Use the project folder"
+              onPress={() => onChange({ folder: null })}
+            />
+          )}
+        </PanelGroup>
+      )}
+      {branch === null ? null : (
+        <PanelGroup label="Branch of the last run">
+          <p className="px-[9px] pb-[6px] font-mono text-[12px]/[17px] break-all max-sm:px-[12px] max-sm:text-[13px]/[18px]">
+            {branch}
+          </p>
+        </PanelGroup>
+      )}
+    </PanelRows>
+  );
+}
+
+export function WorksInRow(
+  props: React.ComponentProps<typeof WorksInEditor>,
+): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const { words, own } = worksInWords(props.value, props.context);
+  return (
+    <PropertyRow name="Works in">
+      <button
+        ref={triggerRef}
+        type="button"
+        data-menu-trigger
+        aria-label={`Works in: ${words}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className={cn(
+          chipVariants({ interactive: true, tone: 'active' }),
+          'max-w-full min-w-0 shrink',
+          own && 'font-semibold',
+        )}>
+        <span className="min-w-0 truncate">{words}</span>
+        <ChipChevron />
+      </button>
+      <BoardPanel
+        open={open}
+        onClose={() => setOpen(false)}
+        triggerRef={triggerRef}
+        label="Works in"
+        align="end">
+        <WorksInEditor {...props} />
+      </BoardPanel>
+    </PropertyRow>
   );
 }

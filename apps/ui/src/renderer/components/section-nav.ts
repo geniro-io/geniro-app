@@ -14,3 +14,14 @@ export const SectionNavContext = createContext<SectionNav>({
   counts: {},
   details: {},
 });
+
+/** A page a phone draws as several tabs of its section: parts a wide window reaches another way. */
+export interface PageParts {
+  view: AppView;
+  parts: readonly { id: string; label: string; waits: boolean }[];
+  /** The part on screen, while the page is. */
+  current: string;
+  onSelect: (id: string) => void;
+}
+
+export const PagePartsContext = createContext<PageParts | null>(null);

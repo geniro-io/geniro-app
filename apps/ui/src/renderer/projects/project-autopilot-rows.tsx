@@ -16,7 +16,7 @@ import {
 
 /**
  * The project's autopilot as value rows: the switch (which is also the stop),
- * the column it takes tasks from and how many run at once, all three set before
+ * the list it takes tasks from and how many run at once, all three set before
  * the switch is pressed as well as after. A stop or a limit's wait stands above them with the one press that
  * answers it.
  */
@@ -39,7 +39,7 @@ export function ProjectAutopilotRows({
         <div className="flex min-h-[28px] min-w-0 flex-wrap items-center justify-between gap-[10px]">
           <span className="min-w-0 text-[13px] text-attention max-sm:text-[15px]">
             {stopped
-              ? `Stopped after ${project.autopilotFailureStreak} failed runs`
+              ? `Stopped after ${project.autopilotFailureStreak} failed tasks`
               : `Waits for the limit · ${resumesAt}`}
           </span>
           <Button type="button" variant="outline" onClick={onRearm}>
@@ -59,14 +59,12 @@ export function ProjectAutopilotRows({
           />
         </ValueRowControl>
         <IntakeColumnSelect
-          rowLabel="Takes tasks from"
           value={project.autopilotIntakeStatus}
           onChange={(next) => {
             onUpdate({ autopilotIntakeStatus: next });
           }}
         />
         <RunsAtOnceSelect
-          rowLabel="Runs at once"
           value={project.autopilotMaxConcurrent}
           onChange={(next) => {
             onUpdate({ autopilotMaxConcurrent: next });
@@ -74,8 +72,7 @@ export function ProjectAutopilotRows({
         />
       </ValueRows>
       <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]">
-        When on, agents run unattended and approve their own commands, shell
-        commands included.
+        Agents then run commands without asking you.
       </p>
       {closed ? (
         <p className="m-0 text-[12.5px] text-attention max-sm:text-[13px]">

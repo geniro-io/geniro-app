@@ -27,6 +27,7 @@ export function attachedThreadLabel(
   );
 }
 
+/** Who works on a task attached to a chat and where: the chat's own, stated and not picked here. */
 export function AttachedThreadRows({
   run,
   folder,
@@ -41,33 +42,16 @@ export function AttachedThreadRows({
     run === null ? null : attachedThreadLabel(run, teams, identities);
   return (
     <>
-      <PropertyRow name="Works on it" wrap>
-        {label === null ? (
-          <div className={VALUE_INSET}>
-            <Skeleton className="w-[96px]" />
-          </div>
-        ) : (
-          <span
-            title={label}
-            className={cn(
-              'truncate text-[12px] text-muted-foreground',
-              VALUE_INSET,
-            )}>
-            {label}
-          </span>
-        )}
-        <span className="w-full px-2 text-[12px] text-muted-foreground">
-          As the attached thread
+      <PropertyRow name="Agent">
+        <span
+          title="Same as in its chat"
+          className={cn('min-w-0 truncate', VALUE_INSET)}>
+          {label ?? <Skeleton className="w-[96px]" />}
         </span>
       </PropertyRow>
       {folder === null ? null : (
-        <PropertyRow name="Folder">
-          <span
-            title={folder}
-            className={cn(
-              'truncate font-mono text-[12px] text-muted-foreground',
-              VALUE_INSET,
-            )}>
+        <PropertyRow name="Works in">
+          <span title={folder} className={cn('min-w-0 truncate', VALUE_INSET)}>
             {shortenPath(folder)}
           </span>
         </PropertyRow>

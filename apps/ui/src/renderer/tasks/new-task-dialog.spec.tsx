@@ -97,7 +97,7 @@ const typeTitle = (text: string): void => {
 
 /** Points the open card at claude, which is what brings the model chip in. */
 const pickClaude = (): void => {
-  openChip('Who works on this task');
+  openAgentChip();
   act(() => {
     [
       ...document.body.querySelectorAll<HTMLElement>(
@@ -116,6 +116,24 @@ const openChip = (name: string): void => {
   ) as HTMLButtonElement;
   act(() => {
     chip.click();
+  });
+};
+
+const openAgentChip = (): void => {
+  const chip = document.body.querySelector(
+    '[aria-label^="Agent: "]',
+  ) as HTMLButtonElement;
+  act(() => {
+    chip.click();
+  });
+};
+
+const openFromAdd = (name: string): void => {
+  openChip('Add');
+  act(() => {
+    [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((node) => node.textContent?.startsWith(name))!
+      .click();
   });
 };
 
@@ -276,7 +294,6 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
-    openChip('Works on it');
     pickClaude();
     await act(async () => {
       await Promise.resolve();
@@ -331,8 +348,7 @@ describe('the properties a draft carries', () => {
     };
     ({ root } = openRoot());
     draw('a');
-    openChip('Works on it');
-    openChip('Who works on this task');
+    openAgentChip();
     act(() => {
       [
         ...document.body.querySelectorAll<HTMLElement>(
@@ -380,7 +396,6 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
-    openChip('Works on it');
     pickClaude();
     await act(async () => {
       await Promise.resolve();
@@ -496,8 +511,7 @@ describe('what the create route is sent for a type, an epic and a wait', () => {
       ],
     });
     pickOption('Type', 'Bug');
-    openChip('Waits for');
-    clickButton('Add');
+    openFromAdd('Starts after');
     act(() => {
       [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
         .find((node) => node.textContent?.includes('Schema first'))!
@@ -695,12 +709,12 @@ describe('what a draft stages for the card it becomes', () => {
     });
     const { onCreate } = open();
 
-    openChip('Attach');
+    openFromAdd('Files');
     const attach = [
       ...document.body.querySelectorAll(
         '[data-slot="task-attachments"] button',
       ),
-    ].find((node) => node.textContent === 'Attach') as HTMLButtonElement;
+    ].find((node) => node.textContent === 'Attach files') as HTMLButtonElement;
     await act(async () => {
       attach.click();
     });
@@ -740,7 +754,7 @@ describe('what a draft stages for the card it becomes', () => {
     ({ root } = openRoot());
     render(true);
 
-    openChip('Attach');
+    openFromAdd('Files');
     const upload = document.body.querySelector(
       '[data-slot="task-attachments-upload"]',
     ) as HTMLInputElement;
@@ -758,7 +772,7 @@ describe('what a draft stages for the card it becomes', () => {
 
     render(false);
     render(true);
-    openChip('Attach');
+    openFromAdd('Files');
     expect(
       document.body.querySelector('[data-slot="task-attachments-list"]'),
     ).toBeNull();

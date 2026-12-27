@@ -1848,8 +1848,8 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
   });
 
   it.each([
-    ['checkout', 'In the current checkout'],
-    ['worktree', 'In a worktree'],
+    ['checkout', 'In the project folder'],
+    ['worktree', 'In a separate copy'],
   ] as const)(
     'keeps saying on the desktop that an archived thread worked in a %s',
     (workplace, words) => {

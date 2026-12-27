@@ -77,7 +77,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
       const box =
-        this.getAttribute('role') === 'tabpanel'
+        this.getAttribute('data-slot') === 'browser-page'
           ? { left: 0, top: 90, width: 800, height: 500 }
           : { left: 0, top: 0, width: 0, height: 0 };
       return {
@@ -109,10 +109,12 @@ async function renderWindow(): Promise<void> {
 }
 
 describe('browser window root', () => {
-  it("draws the chat's tabs and places the page while popped out", async () => {
+  it("draws the chat's browser and places the page while popped out", async () => {
     await renderWindow();
 
-    expect(container.querySelector('[role="tablist"]')).not.toBeNull();
+    expect(
+      container.querySelector('button[aria-label="Reload"]'),
+    ).not.toBeNull();
     expect(container.textContent).not.toContain('Open in its own window');
     expect(setBounds).toHaveBeenCalledWith('run-1', {
       x: 0,

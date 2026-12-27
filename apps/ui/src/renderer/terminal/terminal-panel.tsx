@@ -56,7 +56,7 @@ export function TerminalPanel({
     resizeTo,
   } = usePanelWidth({
     storageKey: 'terminal.panelHeight',
-    defaultWidth: 280,
+    defaultWidth: 240,
     minWidth: 96,
     maxWidth: 900,
     handleEdge: 'top',
@@ -74,7 +74,7 @@ export function TerminalPanel({
   return (
     <aside
       className={cn(
-        'relative flex shrink-0 flex-col border-t border-border bg-window',
+        'relative flex shrink-0 flex-col border-t border-border bg-background',
         !open && 'hidden',
       )}
       style={{ height }}
@@ -101,6 +101,7 @@ export function TerminalPanel({
                 key={tab.key}
                 tab={tab}
                 active={tab.key === activeKey}
+                alone={tabs.length === 1}
                 onSelect={() => terminals.selectTab(tab.key)}
                 onClose={() => terminals.closeTab(tab.key)}
                 onRename={(name) => terminals.renameTab(tab.key, name)}
@@ -173,6 +174,7 @@ export function TerminalPanel({
 function TerminalTabButton({
   tab,
   active,
+  alone,
   onSelect,
   onClose,
   onRename,
@@ -180,6 +182,8 @@ function TerminalTabButton({
 }: {
   tab: TerminalTab;
   active: boolean;
+  /** The only shell: it reads as the panel's title, not as a tab. */
+  alone: boolean;
   onSelect: () => void;
   onClose: () => void;
   onRename: (name: string) => void;
@@ -193,9 +197,11 @@ function TerminalTabButton({
     <div
       className={cn(
         'group flex h-[26px] shrink-0 items-center gap-[7px] rounded-control pr-[4px] pl-[9px] text-[12px] whitespace-nowrap',
-        active
-          ? 'bg-accent text-foreground'
-          : 'text-muted-foreground is-hover:bg-accent/50 is-hover:text-foreground',
+        alone && 'pl-[4px] text-muted-foreground',
+        !alone && active && 'bg-accent text-foreground',
+        !alone &&
+          !active &&
+          'text-muted-foreground is-hover:bg-accent/50 is-hover:text-foreground',
       )}>
       <ColorRenameMenu
         color={tab.color}
@@ -208,6 +214,9 @@ function TerminalTabButton({
         side="top"
         dotSlot="terminal-tab-color"
       />
+      {alone ? (
+        <span className="font-semibold text-foreground">Terminal</span>
+      ) : null}
       {editing ? (
         <InlineRenameInput
           value={label}

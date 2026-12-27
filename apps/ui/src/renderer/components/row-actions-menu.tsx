@@ -17,6 +17,7 @@ export function RowActionsMenu({
   slot,
   label,
   items,
+  note,
   onSelect,
   held = false,
   onHeldClose,
@@ -27,6 +28,8 @@ export function RowActionsMenu({
   /** The trigger's accessible name and tooltip, naming the row it belongs to. */
   label: string;
   items: MenuItem[];
+  /** A quiet line over the items: a fact about the row that needs no place on it. */
+  note?: string;
   onSelect: (value: string) => void;
   /** Keeps the menu open after a pick while the screen reads what the pick needs. */
   held?: boolean;
@@ -83,7 +86,7 @@ export function RowActionsMenu({
         anchor="viewport"
         triggerRef={triggerRef}
         className="w-56 min-w-0"
-        groups={[{ items }]}
+        groups={[{ items, note }]}
         onSelect={(value) => {
           setOpen(false);
           onSelect(value);

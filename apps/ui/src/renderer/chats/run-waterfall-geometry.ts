@@ -373,7 +373,7 @@ export function toolsTitle(own: number, delegates: number): string {
   const mine = `${formatCount(own)} tool ${own === 1 ? 'call' : 'calls'} made by the agents themselves`;
   return delegates === 0
     ? mine
-    : `${mine}, ${formatCount(delegates)} by their sub-agents`;
+    : `${mine}, ${formatCount(delegates)} by their helpers`;
 }
 
 /**

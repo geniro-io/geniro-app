@@ -112,6 +112,17 @@ describe('TerminalPanel', () => {
     ).toEqual(['true', 'false']);
   });
 
+  it('names the panel and its folder for one shell, and draws tabs from the second', async () => {
+    const { container, tabs } = await mount((t) => t.openTab('/work/app'));
+    const strip = (): string =>
+      container.querySelector('[aria-label="Terminals"]')!.textContent ?? '';
+    expect(strip()).toBe('Terminalapp');
+
+    await act(async () => tabs().openTab('/work/site'));
+
+    expect(strip()).toBe('appsite');
+  });
+
   it('ends a shell when its tab is closed', async () => {
     const { container, tabs } = await mount((t) => {
       t.openTab('/work/app');

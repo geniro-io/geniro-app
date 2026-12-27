@@ -13,6 +13,7 @@ import type {
 import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
 import { RunWaterfallDialog } from './run-waterfall-dialog';
+import type { WaterfallPeople } from './run-waterfall-people';
 import { formatDuration as formatTurnDuration } from './turn-duration';
 
 stubResizeObserver();
@@ -99,6 +100,8 @@ function dto(over: Partial<RunWaterfallDto> = {}): RunWaterfallDto {
   };
 }
 
+const EVERYTHING = 'Everything: who asked whom, models, tools';
+
 let root: Root | null = null;
 
 function show(
@@ -106,13 +109,10 @@ function show(
   props: {
     onClose?: () => void;
     onJump?: (seq: number) => void;
-    view?: 'calls' | 'lanes';
+    people?: WaterfallPeople;
     agentsApi?: DaemonApis['agents'];
   } = {},
 ): HTMLElement {
-  if ((props.view ?? 'lanes') === 'lanes') {
-    localStorage.setItem('geniro.waterfall.lanes', '1');
-  }
   root = openRoot().root;
   act(() => {
     root?.render(
@@ -122,6 +122,7 @@ function show(
           onClose={props.onClose ?? (() => {})}
           data={data}
           onJump={props.onJump}
+          people={props.people}
         />
       </AgentsApiContext.Provider>,
     );
@@ -130,30 +131,88 @@ function show(
   return document.body;
 }
 
-/** A run drawn in the Calls view, where the detail panel, the overview and the tables are. */
-function showCalls(
+/** What stands under Everything, opened: the chart of who asked whom, the zoom, the tables. */
+function showEverything(
   data: RunWaterfallDto,
-  props: { onClose?: () => void; onJump?: (seq: number) => void } = {},
+  props: {
+    onClose?: () => void;
+    onJump?: (seq: number) => void;
+    lanes?: boolean;
+  } = {},
 ): HTMLElement {
-  return show(data, { ...props, view: 'calls' });
+  if (props.lanes === true) {
+    localStorage.setItem('geniro.waterfall.lanes', '1');
+  }
+  const view = show(data, props);
+  press(buttonNamed(view, EVERYTHING));
+  return view.querySelector<HTMLElement>('[data-slot="waterfall-everything"]')!;
 }
 
 afterEach(() => {
-  // The critical-path switch remembers itself; a spec that turned it on must
-  // not hand every later spec a view that starts with it lit.
   localStorage.clear();
 });
 
 const openRoot = mountRoots();
 
 describe('RunWaterfallDialog', () => {
-  // A 360px phone has no room for the title, the tabs, the zoom and the ✕ in one row.
-  it('wraps its header controls onto a second row on a phone', () => {
-    const view = show(dto());
+  it('answers with three figures first and keeps the other four under Everything', () => {
+    const view = show(
+      dto({ totals: { ...dto().totals, costedTurns: 1 }, lanes: [lane()] }),
+    );
+    const figures = (): string[] =>
+      [...view.querySelectorAll('[data-slot="waterfall-figure"]')].map(
+        (figure) => figure.textContent ?? '',
+      );
+    expect(figures()).toEqual([
+      'Total time1h 0m',
+      'Working time10m',
+      'Cost$12.50' + '1 of 2 replies priced',
+    ]);
+    expect(view.querySelector('table')).toBeNull();
 
-    const row = view.querySelector('[data-slot="waterfall-scale"]')!
-      .parentElement!.parentElement!;
-    expect(row.classList).toContain('max-sm:flex-wrap');
+    press(buttonNamed(view, EVERYTHING));
+
+    expect(figures().slice(3)).toEqual([
+      'At the same time0.2×',
+      'Waited for you—',
+      'Replies2',
+      'Tools40',
+    ]);
+    expect(view.querySelector('table')).not.toBeNull();
+  });
+
+  it('says in a sentence who worked longest and what it cost', () => {
+    const view = show(
+      dto({
+        lanes: [
+          lane({ memberId: 'manager', workedMs: 60_000, costUsd: 2 }),
+          lane({ memberId: 'engineer', workedMs: 540_000, costUsd: 10.5 }),
+        ],
+      }),
+      { people: new Map([['engineer', { name: 'Tony' }]]) },
+    );
+
+    expect(view.textContent).toContain(
+      'Tony worked longest: 9m of the 1h 0m, and cost $10.50 of $12.50.',
+    );
+  });
+
+  it('gives an agent the name and the colour its card wears', () => {
+    const view = show(dto({ turns: [turn()] }), {
+      people: new Map([
+        [
+          'engineer',
+          { name: 'Tony', avatar: { kind: 'initials', tone: 'avatar-6' } },
+        ],
+      ]),
+    });
+
+    expect(
+      view.querySelector('[data-slot="waterfall-lane-label"]')?.textContent,
+    ).toContain('Tony');
+    expect(
+      view.querySelector('[data-slot="waterfall-turn"]')?.getAttribute('style'),
+    ).toContain('var(--avatar-6)');
   });
 
   it('draws one lane per member, with that member’s cost beside its track', () => {
@@ -176,8 +235,8 @@ describe('RunWaterfallDialog', () => {
     expect(
       view.querySelectorAll('[data-slot="waterfall-lane-label"]'),
     ).toHaveLength(2);
-    expect(costBeside('mira')).toBe('$9.40');
-    expect(costBeside('kenji')).toBe('$7.80');
+    expect(costBeside('mira')).toBe('10m · $9.40');
+    expect(costBeside('kenji')).toBe('10m · $7.80');
     expect(
       laneOf('mira')?.nextElementSibling?.querySelector(
         '[data-slot="waterfall-turn"]',
@@ -185,7 +244,7 @@ describe('RunWaterfallDialog', () => {
     ).not.toBeNull();
   });
 
-  it('draws a Waiting on you lane whose total is the time the run waited', () => {
+  it('draws a lane for the waiting on the user whose total is the time the run waited', () => {
     const view = show(
       dto({
         waits: [
@@ -204,7 +263,7 @@ describe('RunWaterfallDialog', () => {
     );
 
     const waitLane = view.querySelector('[data-slot="waterfall-wait-lane"]');
-    expect(waitLane?.textContent).toBe('Waiting on you');
+    expect(waitLane?.textContent).toBe('Waiting for you');
     const track = waitLane?.nextElementSibling;
     expect(track?.querySelector('[data-slot="waterfall-wait"]')).not.toBeNull();
     expect(track?.nextElementSibling?.textContent).toBe('2m');
@@ -213,16 +272,18 @@ describe('RunWaterfallDialog', () => {
   it('replaces the curve with a sentence when no turn reported a price', () => {
     // A cursor-only run prices nothing on the wire, and an axis pair with a
     // flat line at zero would claim the run was free rather than unmeasured.
-    const view = showCalls(dto({ turns: [turn({ costUsd: null })] }));
+    const view = showEverything(dto({ turns: [turn({ costUsd: null })] }));
 
-    expect(view.textContent).toContain('no turn on this run reported a price');
+    expect(view.textContent).toContain(
+      'No reply in this chat reported a price.',
+    );
   });
 
   it('draws the money curve once a turn carries a price', () => {
-    const view = showCalls(dto({ turns: [turn({ costUsd: 3 })] }));
+    const view = showEverything(dto({ turns: [turn({ costUsd: 3 })] }));
 
     expect(view.textContent).not.toContain(
-      'no turn on this run reported a price',
+      'No reply in this chat reported a price.',
     );
     expect(view.textContent).toContain('How the money added up');
   });
@@ -258,10 +319,6 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('draws a turn still in progress, and says so on hover', () => {
-    // The REPORTED lane: an Engineer reading `1 turn · 30 tools` with nothing
-    // drawn above its floor, because its only turn had not finished. The
-    // outcome is read off the data attribute AND the hover, since the pulse
-    // itself is a class jsdom never animates.
     const view = show(
       dto({
         turns: [
@@ -287,10 +344,7 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('never counts a call still running as a failed one', () => {
-    // A running call has no status yet, and `status !== 'ok'` read that
-    // absence as a failure — the headline said "1 failed" about work in
-    // progress.
-    const view = show(
+    const view = showEverything(
       dto({
         calls: [
           {
@@ -311,10 +365,8 @@ describe('RunWaterfallDialog', () => {
       }),
     );
 
-    // The footnote's own wording, not the bare word — an insight about a
-    // failed call would carry "failed" too.
-    expect(view.textContent).toContain('1 agent calls');
-    expect(view.textContent).not.toContain('1 agent calls, 1 failed');
+    expect(view.textContent).toContain('1 agent call');
+    expect(view.textContent).not.toContain('1 agent call, 1 failed');
   });
 
   it('gives a team run one lane per node', () => {
@@ -347,9 +399,7 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('states a tool’s share as a share, not as a rounding error', () => {
-    // `formatPercent` takes a PERCENT and was handed the rate, so the busiest
-    // tool on a real run — 352 calls of 520 — was reported as `1%`.
-    const view = show(
+    const view = showEverything(
       dto({
         lanes: [lane({ memberId: 'eng', toolCalls: 520 })],
         toolUse: [
@@ -366,23 +416,22 @@ describe('RunWaterfallDialog', () => {
     expect(table?.textContent).toContain('68%');
     expect(table?.textContent).not.toContain('1%');
     // No sub-agent called anything, so there is no column for them.
-    expect(table?.textContent).not.toContain('sub-agents');
+    expect(table?.textContent).not.toContain('Helpers');
   });
 
-  it("opens with focus on the gantt, not on the first figure's explanation", () => {
-    // The first control is the `?` beside `spent`, and focusing it opened its
-    // explanation over the insights the moment the view appeared.
+  it("opens with focus on the page, not on the first figure's explanation", () => {
     const view = show(dto());
 
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Zoom in');
-    expect(view.textContent).not.toContain(
-      'What the CLIs reported this run cost',
-    );
+    expect(
+      view.querySelector('[role="dialog"]')?.contains(document.activeElement),
+    ).toBe(true);
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+    expect(view.textContent).not.toContain('From the first thing this chat');
   });
 
   describe('selecting a mark', () => {
     it('keeps the clicked turn in the detail panel, figures included', () => {
-      const view = showCalls(
+      const view = showEverything(
         dto({
           turns: [
             turn({
@@ -396,18 +445,18 @@ describe('RunWaterfallDialog', () => {
       );
       const detail = (): string =>
         view.querySelector('[data-slot="waterfall-detail"]')?.textContent ?? '';
-      expect(detail()).toContain('Nothing selected');
+      expect(detail()).toContain('Nothing picked');
 
       press(view.querySelector('[data-slot="waterfall-turn"]'));
 
-      expect(detail()).toContain('A turn');
+      expect(detail()).toContain('A reply');
       expect(detail()).toContain('opus-5');
       // 3,000 of 4,000 prompt tokens came from cache.
       expect(detail()).toContain('75%');
     });
 
     it('says a held turn worked its span less the card that held it', () => {
-      const view = showCalls(
+      const view = showEverything(
         dto({
           turns: [
             turn({
@@ -430,7 +479,7 @@ describe('RunWaterfallDialog', () => {
     it('opens the selected turn in the chat by its own seq, closing the view first', () => {
       const onJump = vi.fn();
       const onClose = vi.fn();
-      const view = showCalls(dto({ turns: [turn({ seq: 42 })] }), {
+      const view = showEverything(dto({ turns: [turn({ seq: 42 })] }), {
         onJump,
         onClose,
       });
@@ -452,14 +501,14 @@ describe('RunWaterfallDialog', () => {
 
     it('lets Escape drop the selection before it closes the view', () => {
       const onClose = vi.fn();
-      const view = showCalls(dto({ turns: [turn()] }), { onClose });
+      const view = showEverything(dto({ turns: [turn()] }), { onClose });
       press(view.querySelector('[data-slot="waterfall-turn"]'));
 
       escape();
       expect(onClose).not.toHaveBeenCalled();
       expect(
         view.querySelector('[data-slot="waterfall-detail"]')?.textContent,
-      ).toContain('Nothing selected');
+      ).toContain('Nothing picked');
 
       escape();
       expect(onClose).toHaveBeenCalled();
@@ -467,11 +516,12 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('focuses an agent from its lane name, narrowing the table to it', () => {
-    const view = show(
+    const view = showEverything(
       dto({
         lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
         turns: [turn({ memberId: 'manager' }), turn({ memberId: 'engineer' })],
       }),
+      { lanes: true },
     );
     const foldRows = (): string[] =>
       [...view.querySelectorAll('[data-slot="waterfall-fold-row"]')].map(
@@ -489,24 +539,27 @@ describe('RunWaterfallDialog', () => {
     expect(foldRows()[0]).toContain('engineer');
   });
 
-  it('lands a pressed insight on the mark that shows it', () => {
-    const view = showCalls(
+  it('shows the reply a pressed sentence is about under the chart, with Everything still folded', () => {
+    const view = show(
       dto({ turns: [turn({ outcome: 'failed', costUsd: 0.7 })] }),
     );
+    expect(view.querySelector('[data-slot="waterfall-detail"]')).toBeNull();
     const insight = [
       ...view.querySelectorAll('[data-slot="waterfall-insights"] button'),
-    ].find((each) => each.textContent?.includes('a turn failed'));
-    expect(insight).toBeDefined();
+    ].find((each) => each.textContent?.includes('a reply failed'));
 
-    press(insight ?? null);
+    press(insight);
 
     expect(
-      view.querySelector('[data-slot="waterfall-detail"]')?.textContent,
-    ).toContain('A turn · failed');
+      view.querySelector(
+        '[data-slot="waterfall-who-worked"] [data-slot="waterfall-detail"]',
+      )?.textContent,
+    ).toContain('A reply · failed');
+    expect(view.querySelector('table')).toBeNull();
   });
 
   it('zooms to a selected mark and draws only what is inside the stretch', () => {
-    const view = showCalls(
+    const view = showEverything(
       dto({
         turns: [
           turn({ startedAt: FROM, durationMs: 60_000 }),
@@ -528,7 +581,7 @@ describe('RunWaterfallDialog', () => {
       1,
     );
     expect(view.textContent).toContain('of 1h');
-    press(buttonNamed(view, 'Show the whole run'));
+    press(buttonNamed(view, 'Show the whole chat'));
     expect(view.querySelectorAll('[data-slot="waterfall-turn"]')).toHaveLength(
       2,
     );
@@ -537,7 +590,7 @@ describe('RunWaterfallDialog', () => {
 
 describe('the rest of the view answering the pointer', () => {
   it('zooms to the stretch dragged across the overview, and not on a mere click', () => {
-    const view = showCalls(dto({ turns: [turn()] }));
+    const view = showEverything(dto({ turns: [turn()] }));
     const strip = view.querySelector<HTMLElement>(
       '[data-slot="waterfall-overview"]',
     );
@@ -557,7 +610,7 @@ describe('the rest of the view answering the pointer', () => {
     // A click — down and up at one spot — zooms nowhere.
     pointer('pointerdown', 300);
     pointer('pointerup', 301);
-    expect(view.textContent).toContain('the whole run');
+    expect(view.textContent).toContain('Drag across the strip to zoom in');
 
     // A drag from 25% to 50% of an hour's run zooms to 15m–30m.
     pointer('pointerdown', 250);
@@ -579,7 +632,7 @@ describe('the rest of the view answering the pointer', () => {
       seq: 9,
       durationMs: 10 * 60_000,
     });
-    const view = showCalls(
+    const view = showEverything(
       dto({
         lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
         turns: [
@@ -606,7 +659,7 @@ describe('the rest of the view answering the pointer', () => {
     press(view.querySelector('[data-mark="call-1"]'));
 
     expect(detail()).toContain(
-      `engineer worked${formatTurnDuration(4 * 60_000)} in 1 turn`,
+      `engineer worked${formatTurnDuration(4 * 60_000)} in 1 reply`,
     );
     expect(detail()).toContain(
       `idle inside the call${formatTurnDuration(6 * 60_000)}`,
@@ -626,7 +679,7 @@ describe('the rest of the view answering the pointer', () => {
       seq: 9,
       durationMs: 10 * 60_000,
     });
-    const view = show(
+    const view = showEverything(
       dto({
         lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
         turns: [
@@ -635,7 +688,6 @@ describe('the rest of the view answering the pointer', () => {
         ],
         calls: [call('c1', 'sync', 0), call('c2', 'async', 0)],
       }),
-      { view: 'calls' },
     );
 
     expect(

@@ -293,12 +293,12 @@ export class PluginMessagesService implements OnModuleInit {
     };
   }
 
-  /** Keep what became of one item; false when it was answered meanwhile. */
+  /** Keep what became of one item; one that holds an answer keeps it. */
   async answer(
     { row }: OpenPluginMessage,
     number: number,
     answer: StoredAnswer,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const failed = (JSON.parse(row.answers) as StoredAnswers)[number];
     const replaces =
       failed !== undefined && (await this.startOf(failed))?.state === 'failed'
@@ -315,7 +315,6 @@ export class PluginMessagesService implements OnModuleInit {
     if (kept) {
       this.events.publish({ slug: null });
     }
-    return kept;
   }
 
   /** What the manager is told of the messages standing in its chat, with each turn's prompt. */

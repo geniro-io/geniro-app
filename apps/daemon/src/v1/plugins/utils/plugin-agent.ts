@@ -1,4 +1,4 @@
-import { Validator, type Schema } from '@cfworker/json-schema';
+import { Validator } from '@cfworker/json-schema';
 
 import type { AgentStepToolMark } from '../../agents/adapters/adapter.types';
 import { asRecord } from '../../agents/utils/json-util';
@@ -139,6 +139,19 @@ export function toolsProblem(
   return null;
 }
 
+function readObjectSchema(text: string): Record<string, unknown> | null {
+  try {
+    const schema = asRecord(JSON.parse(text));
+    if (schema?.type !== 'object') {
+      return null;
+    }
+    new Validator(schema, '2020-12').validate({});
+    return schema;
+  } catch {
+    return null;
+  }
+}
+
 /** A step's own files, read and checked. */
 export function readStepFiles(
   files: PluginFiles,
@@ -161,18 +174,10 @@ export function readStepFiles(
       error: `${step.prompt} is longer than ${PLUGIN_STEP_PROMPT_MAX / 1024} KB`,
     };
   }
-  let schema: Record<string, unknown> | null = null;
-  try {
-    schema = asRecord(
-      JSON.parse(files.get(step.result)?.bytes.toString('utf8') ?? ''),
-    );
-    if (schema !== null) {
-      new Validator(schema as Schema, '2020-12').validate({});
-    }
-  } catch {
-    schema = null;
-  }
-  return schema?.type === 'object'
+  const schema = readObjectSchema(
+    files.get(step.result)?.bytes.toString('utf8') ?? '',
+  );
+  return schema !== null
     ? { ok: true, prompt, schema }
     : {
         ok: false,
@@ -202,9 +207,7 @@ export function answerError(
   schema: Record<string, unknown>,
   data: unknown,
 ): string | null {
-  const { valid, errors } = new Validator(schema as Schema, '2020-12').validate(
-    data,
-  );
+  const { valid, errors } = new Validator(schema, '2020-12').validate(data);
   return valid
     ? null
     : (errors.at(-1)?.error ?? 'it does not match the schema');

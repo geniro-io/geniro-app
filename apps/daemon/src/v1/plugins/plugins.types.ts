@@ -631,6 +631,11 @@ export const PluginPressSchema = z
       .int()
       .nullable()
       .describe('The row it was pressed on, counted from 0, or null'),
+    onMessage: z
+      .boolean()
+      .describe(
+        'Pressed on an item of a message, which shows how it went itself',
+      ),
     startedAt: z.string().describe('When the command started (ISO 8601)'),
     finishedAt: z
       .string()
@@ -670,6 +675,9 @@ export const PluginSummarySchema = z
     places: z
       .array(z.enum(PLUGIN_PLACES))
       .describe('The places it is switched on for, besides the Plugins tab'),
+    hasSteps: z
+      .boolean()
+      .describe('Whether one of its buttons asks an agent to read MCP servers'),
     schedule: PluginScheduleFileWireSchema.nullable().describe(
       'When it runs by itself, or null for one that never does',
     ),

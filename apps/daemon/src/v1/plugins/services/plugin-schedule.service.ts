@@ -14,7 +14,7 @@ import type {
   PluginScheduleFile,
   StoredPlugin,
 } from '../plugins.types';
-import { plannedRun, planFrom, sameLocalDay } from '../utils/plugin-next-run';
+import { planFrom, plannedRun, sameLocalDay } from '../utils/plugin-next-run';
 import {
   PLUGIN_FAILURES_MAX,
   PluginButtonRunService,
@@ -224,7 +224,7 @@ export class PluginScheduleService
         continue;
       }
       const stored = await this.store.get(slug);
-      if (stored?.approved?.plugin == null) {
+      if (!stored?.approved?.plugin) {
         continue;
       }
       await this.buttons.settle(

@@ -220,7 +220,7 @@ export class PluginStepsService {
     if (snapshot === null || taken === undefined) {
       return failed(
         'not_ready',
-        'Geniro has not looked up its tools yet: open Review and look them up',
+        'Geniro has not looked up its tools yet: open Review its tools in Settings, Plugins',
         'plugin',
       );
     }

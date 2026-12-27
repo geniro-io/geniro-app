@@ -113,7 +113,7 @@ describe('the plugin queue', () => {
       pluginBlock({ slug, summary: pluginReading() }),
     );
     runs.update({
-      api: { runPlugin, pressPluginButton: vi.fn() },
+      api: { runPlugin, pressPluginButton: vi.fn(), checkPluginNow: vi.fn() },
       blocks,
       active: true,
       onStale: () => undefined,

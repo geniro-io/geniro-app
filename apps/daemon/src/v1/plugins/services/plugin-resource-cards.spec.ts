@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
-import { DeletePluginCard } from './plugin-resource-cards';
 import type { PluginInstallsService } from './plugin-installs.service';
+import { DeletePluginCard } from './plugin-resource-cards';
 import type { PluginStoreService } from './plugin-store.service';
 import type { PluginsService } from './plugins.service';
 

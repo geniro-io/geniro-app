@@ -1,3 +1,4 @@
+import { asArray, asRecord, asString } from '../../../utils/json-util';
 import type {
   AgentStepServerReading,
   AgentStepServersInput,
@@ -12,7 +13,6 @@ import {
   CLAUDE_STEP_POLL_MS,
   CLAUDE_STEP_SERVERS_LIMIT_MS,
 } from '../claude.const';
-import { asArray, asRecord, asString } from '../../../utils/json-util';
 import { mcpStatusRequestLine } from './claude-mcp-ready.utils';
 
 const REQUEST_ID = 'geniro-step';

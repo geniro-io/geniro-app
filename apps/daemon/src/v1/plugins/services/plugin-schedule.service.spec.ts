@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Environments from '../../../environments';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import { type PluginsWorld, pluginsWorld } from '../__tests__/plugins-world';
 import { removePluginFolder } from '../utils/plugin-folder';
 
 const stand = vi.hoisted(() => ({ on: false }));
 vi.mock('../../../environments', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../environments')>();
+  const actual = await importOriginal<typeof Environments>();
   return {
     ...actual,
     environment: {

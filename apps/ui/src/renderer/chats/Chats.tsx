@@ -11775,6 +11775,11 @@ export function Chats({
     offline: pluginsOffline,
     gate: pluginQueue,
   });
+  const managerColors = hosted?.projectColors ?? null;
+  const pluginProjects = useMemo(
+    () => ({ projects, colors: managerColors }),
+    [projects, managerColors],
+  );
   /** The thread whose inspector was opened: closed, it keeps the plugins' pages with what was typed there. */
   const [pagesKeptFor, setPagesKeptFor] = useState<string | null>(null);
   useEffect(() => {
@@ -17185,6 +17190,7 @@ export function Chats({
                     overflow past the scroll origin, where it cannot be reached
                     by scrolling up. The margin has no such failure mode. */}
                           <TranscriptContexts
+                            pluginProjects={pluginProjects}
                             dockedCards={dockedIds}
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}

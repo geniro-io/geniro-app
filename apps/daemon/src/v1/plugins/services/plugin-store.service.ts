@@ -279,7 +279,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     return this.serialized(slug, async () => {
       const gone = await lstat(this.pathOf(slug)).then(
         () => false,
-        (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+        (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
       );
       // An unmounted or unreadable plugins folder says nothing about one plugin.
       if (

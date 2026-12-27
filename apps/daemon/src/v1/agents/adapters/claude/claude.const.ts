@@ -1046,9 +1046,6 @@ export const CLAUDE_PLAIN_ASK_ENV: Readonly<Record<string, string>> = {
   CLAUDE_CODE_MAX_RETRIES: '2',
 };
 
-/** The scratch folder of a step that names no project. */
-export const CLAUDE_STEP_DIR_PREFIX = 'geniro-step-';
-
 /**
  * A step (`runStep`): the named MCP tools and nothing else. Measured on 2.1.354
  * with a local server: `dontAsk` refuses what `--allowedTools` does not name;

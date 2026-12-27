@@ -15,6 +15,11 @@ import {
   withManifest,
 } from '../../v1/plugins/services/plugin-store.service';
 import {
+  describeAgent,
+  type PluginToolsSnapshot,
+  stepsKey,
+} from '../../v1/plugins/utils/plugin-agent';
+import {
   type PluginFiles,
   pluginFilesHash,
 } from '../../v1/plugins/utils/plugin-folder';
@@ -247,8 +252,6 @@ const shopFolder = (userDataDir: string): string =>
 const billingFolder = (userDataDir: string): string =>
   standProjectFolder(userDataDir, 'plugins-billing');
 
-const PROPOSAL_ID = '5e6f0c1a-7d1b-4c55-9a53-2f0f6f0c7a10';
-
 function deploysSample(): unknown {
   return {
     rate: '79%',
@@ -260,41 +263,66 @@ function deploysSample(): unknown {
   };
 }
 
-function writeWaitingProposal(
+interface WaitingCard {
+  proposalId: string;
+  chat: string;
+  title: string;
+  ask: string;
+  slug: string;
+  files: PluginFiles;
+  sample: unknown;
+  tools: PluginToolsSnapshot | null;
+}
+
+/** A thread whose `save_plugin` card waits, with the copy of the files it is about. */
+function writeWaitingCard(
   em: EntityManager,
   folder: string,
   userDataDir: string,
+  { proposalId, chat, title, ask, slug, files, sample, tools }: WaitingCard,
 ): void {
-  const files = filesOf({
-    'plugin.yaml': `name: Release calendar\nfolders: [${JSON.stringify(folder)}]\ncommand: cat deploys.json\npage: index.html\n`,
-    'index.html': PAGE,
-    'style.css': STYLE,
-    'app.js': `${SCRIPT}// Reads\u200b the rows.\n`,
-  });
-  const sample = deploysSample();
   const copies = join(userDataDir, 'plugins', '.proposals');
   for (const [path, { bytes }] of files) {
-    const target = join(copies, PROPOSAL_ID, path);
+    const target = join(copies, proposalId, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, bytes);
   }
   writeFileSync(
-    join(copies, `${PROPOSAL_ID}.sample.json`),
+    join(copies, `${proposalId}.sample.json`),
     JSON.stringify(sample),
   );
+  if (tools !== null) {
+    writeFileSync(
+      join(copies, `${proposalId}.tools.json`),
+      JSON.stringify(tools),
+    );
+  }
+  const read = new PluginStoreService({ pluginsDir: copies }).read({
+    files,
+    hash: '',
+    error: null,
+  });
+  if (!read.ok) {
+    throw new Error(`the seeded plugin ${slug} does not read: ${read.error}`);
+  }
+  const { plugin } = read;
   const proposal: HostPluginProposal = {
-    id: PROPOSAL_ID,
+    id: proposalId,
     filesHash: pluginFilesHash(files),
-    slug: 'release-calendar',
-    name: 'Release calendar',
+    slug,
+    name: plugin.name,
     text: manifestText(files),
     previousText: null,
     baseHash: null,
-    command: 'cat deploys.json',
-    folders: [folder],
-    refreshMinutes: 5,
-    timeoutSeconds: 30,
-    buttons: [],
+    command: plugin.command,
+    folders: plugin.folders,
+    refreshMinutes: plugin.refresh_minutes,
+    timeoutSeconds: plugin.timeout_seconds,
+    buttons: (plugin.buttons ?? []).map(({ id, command, confirm }) => ({
+      id,
+      command: command ?? null,
+      confirm,
+    })),
     view: null,
     page: 'index.html',
     sites: [],
@@ -302,19 +330,22 @@ function writeWaitingProposal(
     summary: null,
     places: [],
     placesKeptOff: [],
-    agent: null,
-    schedule: null,
-    message: null,
+    agent: describeAgent(plugin, tools),
+    schedule:
+      plugin.schedule === undefined
+        ? null
+        : { ...plugin.schedule, keptOff: false },
+    message: plugin.message?.title ?? null,
     sample,
   };
-  const requestId = fixtureId('stand-plugins-card');
+  const requestId = fixtureId(`${chat}-card`);
   writeChat(em, {
-    id: 'stand-plugins-proposal',
-    title: 'Show the release calendar beside the chat',
+    id: chat,
+    title,
     minutesAgo: 4,
     cwd: folder,
     items: [
-      say('Show the releases as a block here.'),
+      say(ask),
       reply('Here is the plugin. It waits for your approval.'),
       {
         kind: 'approval_request',
@@ -334,6 +365,179 @@ function writeWaitingProposal(
     },
   });
 }
+
+const MAIL_MANIFEST = `name: Morning mail
+folders: []
+command: echo '{"line":"Reads your mail and tickets on weekdays"}'
+page: index.html
+buttons:
+  - id: check
+    agent:
+      id: work
+      account: Work
+      model: haiku
+      prompt: prompt.md
+      result: result.schema.json
+      tools:
+        geniro:tickets: [list_issues, get_issue]
+        mail: [search_mail]
+        chat: [read_channel]
+schedule: { press: check, on: true, days: [mon, tue, wed, thu, fri], times: ['08:30'] }
+message: { from: check, title: Morning mail, items: /items }
+`;
+
+/** The cards that wait: one plugin with a page alone, one that reads MCP servers by itself. */
+function waitingCards(folder: string): WaitingCard[] {
+  const mail = filesOf({
+    'plugin.yaml': MAIL_MANIFEST,
+    'index.html': '<!doctype html><p id="line">Morning mail</p>',
+    'prompt.md': 'Find up to five things the user must answer today.',
+    'result.schema.json': '{"type":"object"}',
+  });
+  const read = new PluginStoreService({ pluginsDir: folder }).read({
+    files: mail,
+    hash: '',
+    error: null,
+  });
+  return [
+    {
+      proposalId: '5e6f0c1a-7d1b-4c55-9a53-2f0f6f0c7a10',
+      chat: 'stand-plugins-proposal',
+      title: 'Show the release calendar beside the chat',
+      ask: 'Show the releases as a block here.',
+      slug: 'release-calendar',
+      files: filesOf({
+        'plugin.yaml': `name: Release calendar\nfolders: [${JSON.stringify(folder)}]\ncommand: cat deploys.json\npage: index.html\n`,
+        'index.html': PAGE,
+        'style.css': STYLE,
+        'app.js': `${SCRIPT}// Reads\u200b the rows.\n`,
+      }),
+      sample: deploysSample(),
+      tools: null,
+    },
+    {
+      proposalId: '9d0b7f52-3c0e-4a7e-8f8b-6b1f5a2c4e21',
+      chat: 'stand-plugins-mail',
+      title: 'Read my mail each morning',
+      ask: 'On weekdays at 8:30 read my mail and tickets and write to me what to do today.',
+      slug: 'morning-mail',
+      files: mail,
+      sample: { line: 'Reads your mail and tickets on weekdays' },
+      tools: {
+        key: (read.ok ? stepsKey(read.plugin) : null) ?? '',
+        readAt: new Date().toISOString(),
+        problem: 'chat (Work) needs sign-in',
+        steps: {
+          'check/work': [
+            {
+              server: 'geniro:tickets',
+              address: null,
+              state: 'connected',
+              tools: [
+                { name: 'list_issues', mark: 'reads' },
+                { name: 'get_issue', mark: 'reads' },
+                { name: 'save_issue', mark: 'changes' },
+              ],
+            },
+            {
+              server: 'mail',
+              address: null,
+              state: 'connected',
+              tools: [
+                { name: 'search_mail', mark: 'unmarked' },
+                { name: 'send_mail', mark: 'changes' },
+              ],
+            },
+            {
+              server: 'chat',
+              address: null,
+              state: 'needs_sign_in',
+              tools: [],
+            },
+          ],
+        },
+        checked: [],
+      },
+    },
+  ];
+}
+
+const DAY_SUMMARY_MANIFEST = `name: Day summary
+folders: []
+command: node "$GENIRO_PLUGIN_DIR/show.mjs"
+view:
+  - { id: root, component: Column, children: [title, rules] }
+  - { id: title, component: Text, text: What you said is not needed }
+  - { id: rules, component: List, children: { componentId: rule, path: /data/rules } }
+  - { id: rule, component: Text, text: { '@path': key } }
+summary: { value: /count, label: not needed }
+buttons:
+  - { id: check, command: node "$GENIRO_PLUGIN_DIR/check.mjs" }
+  - id: not_needed
+    command: node "$GENIRO_PLUGIN_DIR/rule.mjs"
+    env: { PLUGIN_ITEM: /items/*/id }
+schedule: { press: check, on: true, days: [mon, tue, wed, thu, fri], times: ['08:30'] }
+message:
+  from: check
+  title: Day summary
+  intro: /intro
+  items: /items
+  buttons: [{ press: not_needed, label: Not needed }]
+`;
+
+const SHOW_RULES = `import { readFileSync } from 'node:fs';
+
+const { records } = JSON.parse(readFileSync(process.env.GENIRO_PLUGIN_DATA, 'utf8'));
+const rules = records.filter(({ key }) => key.startsWith('rule:'));
+console.log(JSON.stringify({ count: rules.length, rules }));
+`;
+
+const SAVE_RULE = `import { appendFileSync } from 'node:fs';
+
+appendFileSync(
+  process.env.GENIRO_PLUGIN_SAVE,
+  JSON.stringify({ key: 'rule:' + process.env.PLUGIN_ITEM, value: true, days: 30 }) + '\\n',
+);
+`;
+
+const DAY_ITEMS = [
+  {
+    id: 'invoice',
+    title: 'Answer the vendor about the March invoice',
+    note: 'They ask for the corrected total by Thursday.',
+    project: 'Billing',
+    link: 'https://mail.example.com/t/1',
+    task: 'Draft an answer to the vendor with the corrected March total. Do not send it.',
+  },
+  {
+    id: 'notes',
+    title: 'Draft the 1.4 release notes',
+    note: 'You promised them to the team for today.',
+    project: 'Shop website',
+    link: 'https://tickets.example.com/SHOP-14',
+    task: 'Write the release notes of 1.4 from the merged pull requests.',
+  },
+  {
+    id: 'migration',
+    title:
+      'Read the whole migration guide the storage team wrote and decide which of its eleven steps the shop takes before the release',
+    note: 'It is long, it waits since Friday, and three teams asked about it again this morning, so an answer today saves them another week of waiting for the same thing.',
+    project: 'Shop website',
+    link: 'https://documents.storage-team.internal.example.com/guides/migration',
+  },
+  {
+    id: 'link',
+    title: 'Check the broken sign-up link',
+    note: 'Two people reported it, nobody has answered.',
+    link: 'https://chat.example.com/c/2',
+    task: 'Find out why the sign-up link on the start page is broken and fix it.',
+  },
+];
+
+const FIND_ITEMS = `const at = new Date(Date.now() - 15 * 60 * 60 * 1000).toISOString();
+const items = ${JSON.stringify(DAY_ITEMS)};
+console.log(JSON.stringify({ intro: 'Four things for today.', items: items.map((item) => ({ ...item, at })) }));
+`;
 
 /** Two projects and their threads, for the plugins {@link savePlugins} writes. */
 export function writePluginThreads(
@@ -391,16 +595,19 @@ export function writePluginThreads(
       projectSource: 'folder',
     });
   }
-  writeWaitingProposal(em, shop.folder, userDataDir);
-  patchSeededRun(em, 'stand-plugins-proposal', {
-    projectId: shop.id,
-    projectSource: 'folder',
-  });
+  for (const card of waitingCards(shop.folder)) {
+    writeWaitingCard(em, shop.folder, userDataDir, card);
+    patchSeededRun(em, card.chat, {
+      projectId: shop.id,
+      projectSource: 'folder',
+    });
+  }
 }
 
 /**
  * The plugins of the `plugins` scenario: a page with a site, a row press and a
- * figure, and one plugin for each state a figure can be in.
+ * figure, one plugin for each state a figure can be in, and one that writes to
+ * the manager on a schedule.
  */
 export async function savePlugins(userDataDir: string): Promise<void> {
   const store = new PluginStoreService({
@@ -480,6 +687,15 @@ export async function savePlugins(userDataDir: string): Promise<void> {
         folders: [billingFolder(userDataDir)],
         command: prints({ value: 12, state: 'ok', line: 'sent today' }),
       }),
+    }),
+  );
+  await save(
+    'day-summary',
+    filesOf({
+      'plugin.yaml': DAY_SUMMARY_MANIFEST,
+      'show.mjs': SHOW_RULES,
+      'rule.mjs': SAVE_RULE,
+      'check.mjs': FIND_ITEMS,
     }),
   );
   const backups = filesOf({

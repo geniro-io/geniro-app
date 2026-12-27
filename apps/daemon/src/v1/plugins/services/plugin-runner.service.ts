@@ -19,8 +19,8 @@ import {
 } from '../../agents/utils/managed-command';
 import { isWithinDirectory } from '../../agents/utils/path-within';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
-import { redactSecrets } from '../../diagnostics/utils/redact';
 import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
+import { redactSecrets } from '../../diagnostics/utils/redact';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { nearestProjectOf } from '../../projects/utils/nearest-project';
@@ -549,6 +549,7 @@ export class PluginRunnerService {
     return this.pressed(slug, { plugin, approved }, button, place, {
       env: pressValues(button, cached.result.data, item, inputs),
       item: item ?? null,
+      onMessage: false,
       by: 'user',
     });
   }
@@ -560,6 +561,7 @@ export class PluginRunnerService {
     return this.pressed(slug, runnable, this.checkButton(runnable), place, {
       env: {},
       item: null,
+      onMessage: false,
       by: 'user',
     });
   }
@@ -571,6 +573,7 @@ export class PluginRunnerService {
     return this.pressed(slug, runnable, this.checkButton(runnable), place, {
       env: {},
       item: null,
+      onMessage: false,
       by: 'schedule',
     });
   }
@@ -588,14 +591,11 @@ export class PluginRunnerService {
   ): Promise<PluginPress> {
     const place = await this.ownPlace(projectId);
     const key = keyOf(slug, buttonId, place.folder);
-    for (
-      let before = this.pressing.get(key);
-      before !== undefined;
-      before = this.pressing.get(key)
-    ) {
-      await before.catch(() => undefined);
-    }
-    const runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    let runnable: Runnable;
+    do {
+      await this.pressing.get(key)?.catch(() => undefined);
+      runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    } while (this.pressing.has(key));
     const button = runnable.plugin.buttons.find(({ id }) => id === buttonId);
     if (button === undefined) {
       throw new NotFoundException(
@@ -606,6 +606,7 @@ export class PluginRunnerService {
     return this.pressed(slug, runnable, button, place, {
       env: pressValues(button, data, row, {}),
       item: row,
+      onMessage: true,
       by: 'user',
     });
   }
@@ -630,6 +631,7 @@ export class PluginRunnerService {
     given: {
       env: Record<string, string>;
       item: number | null;
+      onMessage: boolean;
       by: PluginLastRun['by'];
     },
   ): Promise<PluginPress> {
@@ -655,10 +657,12 @@ export class PluginRunnerService {
     {
       env,
       item,
+      onMessage,
       by,
     }: {
       env: Record<string, string>;
       item: number | null;
+      onMessage: boolean;
       by: PluginLastRun['by'];
     },
   ): Promise<PluginPress> {
@@ -666,6 +670,7 @@ export class PluginRunnerService {
     const press: PluginPress = {
       buttonId: button.id,
       item,
+      onMessage,
       startedAt: new Date().toISOString(),
       finishedAt: null,
       exitCode: null,
@@ -867,7 +872,9 @@ export class PluginRunnerService {
   /** Where the plugin runs with nobody there: a project's own folder, or the manager's for one that stands everywhere. */
   private async ownPlace(projectId: string): Promise<RunPlace> {
     if (projectId === '') {
-      return this.placeAt(ensureManagerFolder(), false, null);
+      const own = ensureManagerFolder();
+      // The real path, by which the manager's own block goes.
+      return this.placeAt(existingDirectory(own) ?? own, false, null);
     }
     const { folder } = await this.projectOrThrow(projectId);
     const current = existingDirectory(folder);

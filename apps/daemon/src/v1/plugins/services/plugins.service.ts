@@ -39,6 +39,7 @@ import {
   pluginButtonWire,
   pluginPlaces,
   type PluginSettingsChange,
+  pluginSteps,
   withPluginSettings,
 } from '../utils/plugin-file';
 import type { PluginFiles } from '../utils/plugin-folder';
@@ -435,6 +436,7 @@ export class PluginsService implements OnModuleInit {
       buttons: (plugin?.buttons ?? []).map(pluginButtonWire),
       hasSummary: plugin?.summary !== undefined,
       places: plugin === null ? [] : pluginPlaces(plugin),
+      hasSteps: plugin !== null && pluginSteps(plugin).length > 0,
       schedule: scheduleWire(stored),
       records: await this.recordsOf(stored.slug),
       state: stored.state,

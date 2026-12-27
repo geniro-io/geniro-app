@@ -11,6 +11,7 @@ import type {
   HostPluginItemRefusal,
 } from '../../agents/chat.types';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { AnswerForUserService } from '../../command-center/services/answer-for-user.service';
 import { CommandCenterService } from '../../command-center/services/command-center.service';
 import { CommandCenterStartsService } from '../../command-center/services/command-center-starts.service';
@@ -42,6 +43,9 @@ function refused(
  */
 @Injectable()
 export class PluginItemsService {
+  /** What is done with one item goes in turn, so two devices never act on it twice. */
+  private readonly turns = new KeyedChain();
+
   constructor(
     private readonly messages: PluginMessagesService,
     private readonly runner: PluginRunnerService,
@@ -57,7 +61,17 @@ export class PluginItemsService {
   }
 
   /** Press one of the plugin's buttons on an item; the item is answered once it ended well. */
-  async press(
+  press(
+    id: string,
+    number: number,
+    buttonId: string,
+  ): Promise<PluginMessageView> {
+    return this.turns.run(`${id}:${number}`, () =>
+      this.pressOnce(id, number, buttonId),
+    );
+  }
+
+  private async pressOnce(
     id: string,
     number: number,
     buttonId: string,
@@ -94,7 +108,17 @@ export class PluginItemsService {
   }
 
   /** The user confirmed Start: a thread in that project with the item's words. */
-  async start(
+  start(
+    id: string,
+    number: number,
+    projectId: string,
+  ): Promise<PluginMessageView> {
+    return this.turns.run(`${id}:${number}`, () =>
+      this.startOnce(id, number, projectId),
+    );
+  }
+
+  private async startOnce(
     id: string,
     number: number,
     projectId: string,
@@ -117,16 +141,12 @@ export class PluginItemsService {
       title: item.title,
       brief: item.task,
     });
-    const kept = await this.messages.answer(message, number, {
+    await this.messages.answer(message, number, {
       kind: 'start',
       label: 'Started',
       at: new Date().toISOString(),
       startId,
     });
-    if (!kept) {
-      await this.starts.withdrawPluginStart(startId);
-      throw answeredAlready();
-    }
     return this.read(id);
   }
 
@@ -284,17 +304,14 @@ export class PluginItemsService {
       );
     }
     if (message.answers[number] !== undefined) {
-      throw answeredAlready();
+      throw new ConflictException(
+        'PLUGIN_ITEM_ANSWERED',
+        'This item is answered already',
+      );
     }
     return item;
   }
 }
-
-const answeredAlready = () =>
-  new ConflictException(
-    'PLUGIN_ITEM_ANSWERED',
-    'This item is answered already',
-  );
 
 function actionsOf({ plugin, content }: OpenPluginMessage): string[] {
   return [

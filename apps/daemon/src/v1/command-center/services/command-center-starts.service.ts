@@ -262,15 +262,6 @@ export class CommandCenterStartsService
     return row.id;
   }
 
-  /** Take back a start whose item was answered meanwhile. */
-  async withdrawPluginStart(startId: string): Promise<void> {
-    await this.threadStarts.fail(
-      startId,
-      new Date(),
-      'it was answered already',
-    );
-  }
-
   /** Every approved start not yet started, for Electron main's drain. */
   async approvedStarts(): Promise<CommandCenterStart[]> {
     const em = this.em.fork();

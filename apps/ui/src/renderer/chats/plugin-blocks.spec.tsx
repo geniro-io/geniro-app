@@ -59,6 +59,10 @@ const DETAIL: PluginDetailDto = {
   sites: [],
   hasPage: false,
   hasSample: false,
+  agent: null,
+  schedule: null,
+  message: null,
+  records: 0,
 };
 
 const SUMMARY: PluginSummary = {
@@ -76,6 +80,9 @@ const SUMMARY: PluginSummary = {
   sites: [],
   hasSummary: false,
   places: [],
+  hasSteps: false,
+  schedule: null,
+  records: 0,
   lastRunAt: PLUGIN_AT,
   lastRunError: null,
 };
@@ -130,6 +137,8 @@ type Api = PluginRunsApi & DialogsApi & Pick<PluginsApi, 'updatePlugin'>;
 interface FakeApi {
   runPlugin: Mock<PluginRunsApi['runPlugin']>;
   pressPluginButton: Mock<PluginRunsApi['pressPluginButton']>;
+  checkPluginNow: Mock<PluginRunsApi['checkPluginNow']>;
+  lookAtPluginTools: Mock<Api['lookAtPluginTools']>;
   readPlugin: Mock<Api['readPlugin']>;
   approvePlugin: Mock<Api['approvePlugin']>;
   savePluginFile: Mock<Api['savePluginFile']>;
@@ -147,6 +156,10 @@ function fakeApi(
     pressPluginButton: vi.fn<PluginRunsApi['pressPluginButton']>(
       async ({ buttonId }) => pluginPress({ buttonId }),
     ),
+    checkPluginNow: vi.fn<PluginRunsApi['checkPluginNow']>(async () =>
+      pluginPress({ buttonId: 'check' }),
+    ),
+    lookAtPluginTools: vi.fn<Api['lookAtPluginTools']>(),
     readPlugin: vi.fn<Api['readPlugin']>(async () => DETAIL),
     approvePlugin: vi.fn<Api['approvePlugin']>(async () => SUMMARY),
     savePluginFile: vi.fn<Api['savePluginFile']>(async () => SUMMARY),

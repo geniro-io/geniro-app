@@ -19,12 +19,7 @@ import {
   type SavePluginInput,
   type StoredPlugin,
 } from '../plugins.types';
-import {
-  describeAgent,
-  snapshotOf,
-  stepsKey,
-  toolsProblem,
-} from '../utils/plugin-agent';
+import { describeAgent, snapshotOf, toolsProblem } from '../utils/plugin-agent';
 import {
   pluginFileFields,
   type PluginFileInput,
@@ -231,7 +226,7 @@ export class PluginProposalService {
           command: command ?? null,
           confirm,
         })),
-        agent: describeAgent(plugin, tools) as Record<string, unknown> | null,
+        agent: describeAgent(plugin, tools),
         schedule:
           plugin.schedule === undefined
             ? null

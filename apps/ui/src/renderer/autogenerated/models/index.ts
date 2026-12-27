@@ -20376,6 +20376,12 @@ export interface PluginPress {
      */
     item: number | null;
     /**
+     * Pressed on an item of a message, which shows how it went itself
+     * @type {boolean}
+     * @memberof PluginPress
+     */
+    onMessage: boolean;
+    /**
      * When the command started (ISO 8601)
      * @type {string}
      * @memberof PluginPress
@@ -20934,6 +20940,12 @@ export interface PluginSummary {
      * @memberof PluginSummary
      */
     places: Array<PluginSummaryPlacesEnum>;
+    /**
+     * Whether one of its buttons asks an agent to read MCP servers
+     * @type {boolean}
+     * @memberof PluginSummary
+     */
+    hasSteps: boolean;
     /**
      * 
      * @type {PluginScheduleTimes}

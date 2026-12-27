@@ -1527,9 +1527,11 @@ export function parseKnowledgeChanged(
   return { documentId, change, place };
 }
 
-/** A plugin file geniro wrote; `slug` is null for several at once. */
+/** A plugin file geniro wrote, or a run of a plugin that moved; `slug` is null for several at once. */
 export interface PluginsChangedEvent {
   slug: string | null;
+  /** A message the plugin has just left in the manager's chat; no items for a notice of Geniro's own. */
+  message?: { id: string; name: string; items: number };
 }
 
 /**
@@ -1542,8 +1544,18 @@ export function parsePluginsChanged(data: unknown): PluginsChangedEvent | null {
   if (typeof data !== 'object' || data === null) {
     return null;
   }
-  const { slug } = data as Record<string, unknown>;
-  return slug === null || typeof slug === 'string' ? { slug } : null;
+  const { slug, message } = data as Record<string, unknown>;
+  if (slug !== null && typeof slug !== 'string') {
+    return null;
+  }
+  const { id, name, items } = (
+    typeof message === 'object' && message !== null ? message : {}
+  ) as Record<string, unknown>;
+  return typeof id === 'string' &&
+    typeof name === 'string' &&
+    typeof items === 'number'
+    ? { slug, message: { id, name, items } }
+    : { slug };
 }
 
 /** A change to the MCP server registry: `scope` is `global`, a project id, or null for many. */

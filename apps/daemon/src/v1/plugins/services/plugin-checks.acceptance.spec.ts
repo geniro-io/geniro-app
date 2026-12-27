@@ -1,10 +1,18 @@
-import { writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  realpath,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 
+import { environment } from '../../../environments';
 import { tempDir } from '../../agents/__tests__/temp-dir';
+import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
 import {
   MANAGER,
   type PluginsWorld,
@@ -75,6 +83,7 @@ describe('a plugin that writes to the manager', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await world.close();
     await removePluginFolder(root);
   });
@@ -438,6 +447,56 @@ describe('a plugin that writes to the manager', () => {
       await world.items.start(id, 2, 'atlas');
       expect(world.starts).toHaveLength(2);
     });
+  });
+
+  it('shows an answer in the manager’s block when the data folder is a link', async () => {
+    const link = join(root, 'link');
+    await mkdir(join(root, 'real'));
+    await symlink(join(root, 'real'), link);
+    vi.spyOn(environment, 'userDataDir', 'get').mockReturnValue(link);
+    world.runs.set('chat', {
+      cwd: await realpath(ensureManagerFolder()),
+      projectId: null,
+    });
+    await approve([item('a')]);
+    await check();
+
+    await world.items.press((await newest()).id, 1, 'done');
+
+    const [block] = await world.runner.blocksForRun('chat');
+    expect(block?.presses).toMatchObject([
+      { buttonId: 'check' },
+      { buttonId: 'done', error: null },
+    ]);
+  });
+
+  it('runs an item’s button once when two devices press it, and every one of several items pressed together', async () => {
+    const log = join(root, 'presses.log');
+    const plugin = summary();
+    const buttons = plugin.buttons.map((button) =>
+      button.id === 'done'
+        ? { ...button, command: `echo "$PLUGIN_ID" >> '${log}'` }
+        : button,
+    );
+    await approve([item('a'), item('b'), item('c')], { buttons });
+    await check();
+    const { id } = await newest();
+
+    const ended = await Promise.allSettled(
+      [1, 1, 2, 3].map((number) => world.items.press(id, number, 'done')),
+    );
+
+    expect(ended.map(({ status }) => status)).toEqual([
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+    ]);
+    expect((await readFile(log, 'utf8')).trim().split('\n').sort()).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
   });
 
   it('leaves an item open when its button failed', async () => {

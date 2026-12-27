@@ -189,7 +189,7 @@ export function answeredThrough(
   );
 }
 
-export const answerKey = ({
+const answerKey = ({
   id,
   mark,
 }: Pick<StoredMessageItem, 'id' | 'mark'>): string =>

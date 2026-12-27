@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { nextPluginRun, plannedRun, planFrom } from './plugin-next-run';
+import { nextPluginRun, planFrom, plannedRun } from './plugin-next-run';
 
 const at = (day: number, hour: number, minute = 0): Date =>
   new Date(2027, 0, day, hour, minute);

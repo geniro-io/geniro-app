@@ -151,12 +151,6 @@ export async function pluginsWorld(root: string) {
         failure: start.failure,
       };
     },
-    withdrawPluginStart: async (id: string) => {
-      starts.splice(
-        starts.findIndex((entry) => entry.id === id),
-        1,
-      );
-    },
   } as unknown as CommandCenterStartsService;
   const writer = {
     info: async (runId: string, message: string, fields: unknown) => {

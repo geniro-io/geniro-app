@@ -267,7 +267,7 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
     expect(await served()).toBe(false);
   });
 
-  it('switches it off for a title and a one-shot question too', async () => {
+  it('runs no hook at all for a title and a one-shot question', async () => {
     switchPlugin('home/.claude/settings.json', true);
     const asked: Record<string, unknown>[] = [];
     const adapter = new ClaudeAdapter({
@@ -283,11 +283,16 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
       latest: null,
       configDir: null,
     });
-    await adapter.askOnce({ prompt: 'hi' } as never);
+    await adapter.askPlain({
+      system: 'Answer.',
+      prompt: 'hi',
+      model: 'haiku',
+      configDir: null,
+    });
 
-    expect(asked.map((settings) => settings.enabledPlugins)).toEqual([
-      { [KEY]: false },
-      { [KEY]: false },
+    expect(asked.map((settings) => settings.disableAllHooks)).toEqual([
+      true,
+      true,
     ]);
   });
 });

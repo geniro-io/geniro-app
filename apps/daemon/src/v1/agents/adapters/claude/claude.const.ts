@@ -993,40 +993,19 @@ export const CLAUDE_MODE_REJECTION_FLAG_PATTERN = /permission-mode/i;
 export const CLAUDE_MODE_REJECTION_VERDICT_PATTERN =
   /invalid|allowed choices|unknown/i;
 
-// ── Naming a conversation ─────────────────────────────────────────────────
+// ── One-off requests ─────────────────────────────────────────────────────
 
-/**
- * How much reasoning the naming turn may spend — see {@link CLAUDE_TITLE_ARGS}.
- *
- * Declared BEFORE that array because the array reads it at module evaluation:
- * `const` is hoisted into the temporal dead zone, not initialized, so the
- * obvious placement beside its sibling below throws on import.
- *
- * Spelled `--max-thinking-tokens` rather than its `--maxThinkingTokens` alias,
- * for the reason every other flag here is: the hyphenated form is the one the
- * CLI's own help prints.
- */
 export const CLAUDE_MAX_THINKING_TOKENS_FLAG = '--max-thinking-tokens';
 
+export const CLAUDE_SYSTEM_PROMPT_FLAG = '--system-prompt';
+
 /**
- * The argv of the throwaway turn that names a chat.
- *
- * `--output-format json` rather than the turns' `stream-json`: this is one
- * short answer read at the end, not a stream, and the plain form puts it in a
- * single object's `result`. The MCP pair is the same isolation an internal
- * probe turn takes — a title has no use for the user's servers, and dialling
- * them would cost seconds and launch their processes to write five words.
- *
- * `--max-thinking-tokens 0` is a MEASUREMENT, not tidiness. Naming a chat is a
- * one-line judgement, and the model was spending 400–780 reasoning tokens on
- * it — most of the turn. Measured on 2.1.237 over four runs per arm, same
- * prompt: 7.7–11.0s with thinking, 3.0–6.9s without, every answer valid. It is
- * only safe alongside the transcript framing in `titlePrompt`: with the OLD
- * wording, taking thinking away made the model act on the quoted conversation
- * INSTEAD of pausing to work out what it was, which is a 16s turn answering
- * with prose. The two changes are one change.
+ * `askPlain`: one short answer read at the end, on the caller's own words. On
+ * 2.1.354 about 900 input tokens ride along with them; left to its own system
+ * prompt and tools the CLI adds 28,900. Thinking is off: on 2.1.237 naming a
+ * chat took 7.7–11.0s with it and 3.0–6.9s without, every answer valid.
  */
-export const CLAUDE_TITLE_ARGS: readonly string[] = [
+export const CLAUDE_PLAIN_ASK_ARGS: readonly string[] = [
   '-p',
   '--output-format',
   'json',
@@ -1035,55 +1014,24 @@ export const CLAUDE_TITLE_ARGS: readonly string[] = [
   CLAUDE_STRICT_MCP_CONFIG_FLAG,
   CLAUDE_MAX_THINKING_TOKENS_FLAG,
   '0',
-];
-
-/**
- * The model that writes the title, named rather than inherited from the chat.
- *
- * Naming a conversation is not the work the user is paying opus for, and the
- * cost is per chat: measured on 2.1.237, one title on this model is ~$0.03,
- * nearly all of it the CLI's own system prompt and tool definitions, which
- * `-p` gives no way to withhold. An alias rather than a dated id, so an
- * account that has moved on to the next haiku is not left with a model it can
- * no longer run.
- */
-export const CLAUDE_TITLE_MODEL = 'haiku';
-
-/**
- * How long the naming turn may take before it is written off.
- *
- * Generous against the ~6s measured, because the alternative to waiting is not
- * a faster title but the derived one standing for the life of the chat.
- */
-export const CLAUDE_TITLE_TIMEOUT_MS = 60_000;
-
-/**
- * The scratch folder the naming turn runs in.
- *
- * Nowhere in particular ON PURPOSE: this CLI loads a project's `CLAUDE.md` (or,
- * with none, its `AGENTS.md`) from its cwd, and running the naming turn in the
- * user's repository would bill every new chat for that file (40KB in this one)
- * to write five words.
- */
-export const CLAUDE_TITLE_DIR_PREFIX = 'geniro-title-';
-
-/**
- * A one-off question (`askOnce`): the naming turn's argv, model and kind of
- * scratch folder, for the same reasons, with a deadline sized for a long
- * prompt answered at length.
- */
-export const CLAUDE_ASK_TIMEOUT_MS = 180_000;
-export const CLAUDE_ASK_DIR_PREFIX = 'geniro-ask-';
-
-export const CLAUDE_SYSTEM_PROMPT_FLAG = '--system-prompt';
-
-/** `askPlain`: on 2.1.354 about 900 input tokens ride along with the caller's words, 28,900 with a naming turn's. */
-export const CLAUDE_PLAIN_ASK_ARGS: readonly string[] = [
-  ...CLAUDE_TITLE_ARGS,
   '--no-session-persistence',
   '--tools',
   '',
 ];
+
+/**
+ * The model for light background work, chat titles among it: on 2.1.354 one
+ * title costs about $0.0001. An alias rather than a dated id, so an account
+ * that has moved on to the next haiku is not left with a model it can no
+ * longer run.
+ */
+export const CLAUDE_LIGHT_MODEL = 'haiku';
+
+/**
+ * The scratch folder a one-off request runs in: this CLI loads a project's
+ * `CLAUDE.md` (or, with none, its `AGENTS.md`) from its cwd.
+ */
+export const CLAUDE_ASK_DIR_PREFIX = 'geniro-ask-';
 
 /**
  * An hour-long cache write costs twice the input price, and nothing reads it

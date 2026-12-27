@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
-import type { AgentUsage } from '../../agents/adapters/adapter.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatMetricsService } from '../../agents/services/chat-metrics.service';
 import { ThreadExcerptService } from '../../agents/services/thread-excerpt.service';
+import { publishAskSpend } from '../../agents/utils/ask-spend';
 import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import { localDateKey } from '../../stats/utils/usage-fold';
 import {
@@ -287,18 +287,18 @@ export class SuggestedRepliesService implements OnModuleInit {
         model: writer.model,
         configDir: writer.configDir,
       });
-    if (usage !== null && spentAnything(usage)) {
-      this.bus.publishSideSpend({
+    publishAskSpend(
+      this.bus,
+      {
         purpose: 'suggested_reply',
         runId: run.id,
         memberId,
         agentKind: writer.agent,
-        model: usage.contextModel ?? writer.model,
+        model: writer.model,
         cwd: run.cwd,
-        occurredAt: new Date(),
-        usage,
-      });
-    }
+      },
+      usage,
+    );
     this.writers.noteAnswer(
       writer,
       failure === null
@@ -371,10 +371,6 @@ function totalOf(figures: readonly (number | null)[]): number | null {
   return stated.length === 0
     ? null
     : stated.reduce((sum, figure) => sum + figure, 0);
-}
-
-function spentAnything({ inputTokens, outputTokens }: AgentUsage): boolean {
-  return (inputTokens ?? 0) + (outputTokens ?? 0) > 0;
 }
 
 /** The ten a percentage falls in, `0` to `90`; empty for none. */

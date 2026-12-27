@@ -20,10 +20,7 @@ import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { type BreakdownRow, toBreakdownRows } from './chart-data';
 import { SINGLE_SERIES } from './charts/chart-theme';
-import {
-  LessonsSpendLine,
-  SuggestedRepliesSpendLine,
-} from './lessons-spend-line';
+import { LessonsSpendLine, OwnRequestsSpendLines } from './lessons-spend-line';
 import {
   formatCount,
   formatDuration,
@@ -62,7 +59,9 @@ const PHONE_TEMPLATE = 'minmax(0,1.3fr) 76px minmax(70px,1fr)';
 function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
   if (row.share === null) {
     return (
-      <span data-slot="cost-not-reported" className="text-[11.5px] text-hint">
+      <span
+        data-slot="cost-not-reported"
+        className="text-[11.5px] text-muted-foreground">
         cost not reported
       </span>
     );
@@ -79,7 +78,7 @@ function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
           className="block h-full rounded-[3px]"
         />
       </div>
-      <span className="w-[34px] shrink-0 text-right text-[11.5px] text-hint tabular-nums">
+      <span className="w-[38px] shrink-0 text-right text-[11.5px] text-muted-foreground tabular-nums">
         {formatPercent(row.share * 100)}
       </span>
     </Row>
@@ -112,7 +111,9 @@ function columnsOf(
     align: 'end',
     cell: (row) =>
       row.costUsd === null ? (
-        <span className="text-hint" title={`${row.label} reported no cost`}>
+        <span
+          className="text-muted-foreground"
+          title={`${row.label} reported no cost`}>
           {NOT_MEASURED}
         </span>
       ) : (
@@ -152,8 +153,8 @@ function columnsOf(
  * "Where it went": ONE ranked table with a dimension switch (a picker chip on a
  * phone). Every figure is the daemon's group totals; the share is a row's cost
  * over the cost of the rows listed. A row whose CLI reported no cost says so
- * where its bar would be. The Lessons and suggested replies spend lines close
- * the block.
+ * where its bar would be. The spend lines of Lessons and of Geniro's own
+ * requests close the block.
  */
 export function BreakdownCard({
   dimensions,
@@ -210,7 +211,7 @@ export function BreakdownCard({
   return (
     <FigureBlock title="Where it went" control={control}>
       {rows.length === 0 ? (
-        <p className="text-[12.5px] text-hint">{spec.emptyLabel}</p>
+        <p className="text-[12.5px] text-muted-foreground">{spec.emptyLabel}</p>
       ) : (
         <>
           <FigureTable
@@ -240,7 +241,7 @@ export function BreakdownCard({
         </>
       )}
       <LessonsSpendLine groups={purposes} />
-      <SuggestedRepliesSpendLine groups={purposes} />
+      <OwnRequestsSpendLines groups={purposes} />
     </FigureBlock>
   );
 }

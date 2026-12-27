@@ -57,7 +57,6 @@ import type {
   AdapterQuestion,
   AgentApprovalMode,
   AgentApprovalProbeState,
-  AgentAskInput,
   AgentCommandOptions,
   AgentContextUsage,
   AgentContextWindowListing,
@@ -96,6 +95,7 @@ import type {
   AgentSkillEntry,
   AgentSkillsInput,
   AgentSpawnInfo,
+  AgentTitleAnswer,
   AgentTitleInput,
   AgentTurnFailure,
   AgentTurnHandle,
@@ -132,13 +132,18 @@ import type {
   TurnDriver,
   TurnInstructionInput,
 } from './adapter.types';
-import { NO_LIVE_STREAM } from './adapter.types';
+import { NO_LIVE_STREAM, TITLE_TIMEOUT_MS } from './adapter.types';
 import { denyReadsProfile } from './utils/deny-reads.utils';
 import {
   discoverPluginDirs,
   scanCommandFiles,
   scanSkillDirs,
 } from './utils/skill-scan.utils';
+import {
+  readTitleAnswer,
+  TITLE_SYSTEM_PROMPT,
+  titlePrompt,
+} from './utils/title-prompt.utils';
 import { withWithheldCommandDefused } from './utils/withheld-command.utils';
 
 /** Utility commands (`models`, `--version`) answer fast or not at all. */
@@ -3160,40 +3165,55 @@ export abstract class AgentAdapter {
    * doc), so a chat opened with a pasted URL was named after that URL for good.
    * REPORTED as exactly that.
    *
-   * The turn it runs must be SEPARATE from the user's conversation and must not
-   * touch it: naming is geniro's business, and a question appended to the
-   * user's own session would show up in their transcript and in their context
-   * window. Compose the question with `titlePrompt` rather than writing one —
-   * the wording is where the quality lives and two copies of it will drift.
+   * It is an {@link askPlain} request, apart from the user's conversation: a
+   * question appended to the user's own session would show up in their
+   * transcript and in their context window.
    *
-   * Never throws. A null is the ordinary answer for "this CLI cannot", "the
-   * model refused" and "the reply could not be read" alike, because all three
-   * leave the derived title standing and the user sees no difference.
+   * Never throws. A null title is the ordinary answer for "this CLI cannot",
+   * "the model refused" and "the reply could not be read" alike, because all
+   * three leave the derived title standing and the user sees no difference.
    */
-  generateTitle(
-    _input: AgentTitleInput,
+  async generateTitle(
+    input: AgentTitleInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentTitleAnswer> {
+    const model =
+      (ollamaModelName(input.model) === null
+        ? await this.oneOffModel(input.configDir, options)
+        : input.model) ?? null;
+    const { text, usage } = await this.askPlain(
+      {
+        system: TITLE_SYSTEM_PROMPT,
+        prompt: titlePrompt(input),
+        model: model ?? '',
+        configDir: input.configDir,
+      },
+      { ...options, timeoutMs: options.timeoutMs ?? TITLE_TIMEOUT_MS },
+    );
+    return {
+      title: text === null ? null : readTitleAnswer(text),
+      model,
+      usage,
+    };
+  }
+
+  /**
+   * The model a one-off request runs on when nobody chose one; null when this
+   * CLI names none, and then nothing is asked.
+   */
+  oneOffModel(
+    _configDir: string | null,
     _options: AgentCommandOptions = {},
   ): Promise<string | null> {
-    return Promise.resolve(null);
+    return Promise.resolve(this.getConfig().lightModel);
   }
 
   /**
    * Put one question to this CLI on a throwaway turn of its own, apart from
-   * every conversation, and answer its reply text; null for a CLI that cannot
-   * (`AdapterConfig.oneShotAskUnavailableReason`), a failed turn or an
-   * unreadable reply. Billed to the profile asked under. Never throws.
-   */
-  askOnce(
-    _input: AgentAskInput,
-    _options: AgentCommandOptions = {},
-  ): Promise<string | null> {
-    return Promise.resolve(null);
-  }
-
-  /**
-   * Like {@link askOnce}, on the caller's own system prompt with nothing of the
-   * user's around it, and answering what it cost. A blank model asks nothing:
-   * the CLI would bill its own default. Never throws.
+   * every conversation, on the caller's own system prompt with nothing of the
+   * user's around it, and answer what it cost. A blank model asks nothing: the
+   * CLI would bill its own default. Refused by a CLI that cannot
+   * (`AdapterConfig.oneShotAskUnavailableReason`). Never throws.
    */
   async askPlain(
     input: AgentPlainAskInput,

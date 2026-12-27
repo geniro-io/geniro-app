@@ -33,7 +33,7 @@ import { LineBaseline } from '../entity/line-baseline.entity';
 import { ToolCallEvent } from '../entity/tool-call-event.entity';
 import { UsageActivity } from '../entity/usage-activity.entity';
 import { UsageEvent } from '../entity/usage-event.entity';
-import type { UsageEventInput } from '../stats.types';
+import { NO_RUN_ID, type UsageEventInput } from '../stats.types';
 import { polledSpendRows } from '../utils/polled-spend';
 import { StatsService } from './stats.service';
 import { UsageEventBus } from './usage-events.bus';
@@ -570,6 +570,66 @@ describe('StatsService (in-memory sqlite)', () => {
       expect(
         stats.byPurpose.map((row) => [row.key, row.totals.estimatedCostUsd]),
       ).toEqual([['suggested_reply', 0.25]]);
+    });
+
+    it('adds the money of titles and memory questions, and no turn, thread or figure of the turns', async () => {
+      await record(new Date(2026, 7, 10, 9));
+      const range = [new Date(2026, 7, 10), new Date(2026, 7, 11)] as const;
+      const before = await readUsage(...range);
+      const asked = {
+        memberId: null,
+        occurredAt: new Date(2026, 7, 10, 10),
+        agentKind: 'claude',
+        model: 'claude-haiku-5-5',
+        teamName: null,
+        costUsd: 0.25,
+        estimatedCostUsd: null,
+        inputTokens: 890,
+        outputTokens: 17,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        thinkingTokens: 0,
+        durationMs: null,
+        apiMs: null,
+        ttftMs: null,
+        timeToRequestMs: null,
+        numTurns: null,
+      } as const;
+      await dao.recordSideSpend({
+        ...asked,
+        runId: 'run-a',
+        cwd: '/work/project',
+        purpose: 'thread_title',
+      });
+      for (const costUsd of [0.5, 1]) {
+        await dao.recordSideSpend({
+          ...asked,
+          runId: NO_RUN_ID,
+          cwd: null,
+          purpose: 'memory_question',
+          costUsd,
+        });
+      }
+
+      const after = await readUsage(...range);
+
+      expect(after.totals).toEqual({ ...before.totals, costUsd: 2.75 });
+      expect(after.activity).toEqual(before.activity);
+      expect(
+        after.byThread.map((row) => [
+          row.key,
+          row.totals.costUsd,
+          row.totals.turns,
+        ]),
+      ).toEqual([['run-a', 1.25, before.totals.turns]]);
+      expect(
+        after.byPurpose
+          .map((row) => [row.key, row.totals.costUsd, row.totals.turns])
+          .sort(),
+      ).toEqual([
+        ['memory_question', 1.5, 0],
+        ['thread_title', 0.25, 0],
+      ]);
     });
 
     it('counts a reflection’s polled spend under lessons, and a chat’s under none', async () => {

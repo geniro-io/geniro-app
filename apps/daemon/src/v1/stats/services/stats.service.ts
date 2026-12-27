@@ -24,13 +24,14 @@ import { LineBaselineDao } from '../dao/line-baseline.dao';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao, type UsageRunRow } from '../dao/usage-event.dao';
-import type {
-  LineBaselineRequest,
-  LineBaselineWire,
-  LineSnapshotInput,
-  ThreadMetricsWire,
-  UsageGroupWire,
-  UsageStatsWire,
+import {
+  type LineBaselineRequest,
+  type LineBaselineWire,
+  type LineSnapshotInput,
+  NO_RUN_ID,
+  type ThreadMetricsWire,
+  type UsageGroupWire,
+  type UsageStatsWire,
 } from '../stats.types';
 import { ActivityFold, linesIncrements } from '../utils/activity-fold';
 import { folderKeyOf, lineKeyOf } from '../utils/line-keys';
@@ -229,12 +230,14 @@ export class StatsService {
       );
       // The polled row is keyed by its own run, so a run's bill lands on that
       // thread's row with the turns it was spread over.
-      addPolledSpend(
-        bucket(byThread, event.runId),
-        costUsd,
-        turns,
-        estimatedCostUsd,
-      );
+      if (event.runId !== NO_RUN_ID) {
+        addPolledSpend(
+          bucket(byThread, event.runId),
+          costUsd,
+          turns,
+          estimatedCostUsd,
+        );
+      }
       const team = teamOf(event.runId);
       if (team !== null) {
         addPolledSpend(bucket(byTeam, team), costUsd, turns, estimatedCostUsd);

@@ -14,9 +14,8 @@ export const TRIAGE_REASON_MAX_CHARS = 160;
 type TriageNote = MemoryImportTriageRequest['notes'][number];
 
 /**
- * How every one-shot question over memory text opens. The CLI keeps its own
- * tools (`askOnce` withholds only geniro's), so the notes are framed as data
- * before any of them is quoted.
+ * How every one-shot question over memory text opens: the notes are framed as
+ * data before any of them is quoted.
  */
 export const MEMORY_NOTES_FRAMING: readonly string[] = [
   'Below is a LIST of notes that coding agents wrote for themselves while',

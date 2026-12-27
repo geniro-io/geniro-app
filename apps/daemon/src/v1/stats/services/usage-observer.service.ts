@@ -170,8 +170,10 @@ export class UsageObserverService implements OnModuleInit {
   }
 
   observeWarmup(spend: SideSpend): Promise<void> {
-    return this.queue(spend.runId, async () => {
-      const run = await this.facts.run(spend.runId, this.em.fork());
+    const { runId } = spend;
+    return this.queue(runId ?? '', async () => {
+      const run =
+        runId === null ? null : await this.facts.run(runId, this.em.fork());
       this.count(
         capabilityKey(
           'prompt_cache_warmup',

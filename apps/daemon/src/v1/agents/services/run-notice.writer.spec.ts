@@ -375,9 +375,17 @@ describe('RunNoticeWriter', () => {
       expect(await rowsOf('run-2')).toBe(1);
     });
 
-    it('is one row when several threads start at once', async () => {
+    it('is one row when several threads start at once, each looking before any row exists', async () => {
       await addRun('run-2');
       await addRun('run-3');
+      const looked = vi
+        .spyOn(
+          RunNoticeWriter.prototype as unknown as {
+            shownOnThisMac: () => Promise<boolean>;
+          },
+          'shownOnThisMac',
+        )
+        .mockResolvedValue(false);
       const start = launch();
 
       await Promise.all(['run-1', 'run-2', 'run-3'].map((id) => start(id)));
@@ -387,6 +395,7 @@ describe('RunNoticeWriter', () => {
           (await rowsOf('run-2')) +
           (await rowsOf('run-3')),
       ).toBe(1);
+      looked.mockRestore();
     });
   });
 

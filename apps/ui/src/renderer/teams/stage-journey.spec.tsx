@@ -55,7 +55,6 @@ function draw(
         stages={STAGES}
         members={MEMBERS}
         triggerMemberId="ada"
-        onPickTrigger={() => undefined}
         onOpenStage={() => undefined}
         onAddStage={() => undefined}
         {...props}
@@ -76,7 +75,7 @@ describe('StageJourney', () => {
   it('draws the first-message row, then each stage in order with its number and who works it', () => {
     draw();
     const entry = container.querySelector('[data-slot="entry-card"]');
-    expect(entry?.textContent).toContain('First message');
+    expect(entry?.textContent).toContain('Starts with');
     expect(entry?.textContent).toContain('Ada');
     expect(
       [...container.querySelectorAll('[data-slot="stage-card"]')].map((row) =>
@@ -125,13 +124,10 @@ describe('StageJourney', () => {
     ]);
   });
 
-  it('names the missing first-message member as the one thing to choose', () => {
+  it('says when nobody takes the first message yet', () => {
     draw({ triggerMemberId: null });
     const entry = container.querySelector('[data-slot="entry-card"]');
-    expect(entry?.getAttribute('aria-invalid')).toBe('true');
-    expect(entry?.textContent).toContain(
-      'Choose who receives the first message',
-    );
+    expect(entry?.textContent).toBe('Starts withNobody yet');
   });
 });
 

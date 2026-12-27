@@ -77,6 +77,8 @@ export function FigureTable<Row>({
   className,
   sort,
   wrapHeaders = false,
+  onRowPress,
+  selectedKey,
 }: {
   columns: readonly FigureColumn<Row>[];
   rows: readonly Row[];
@@ -88,6 +90,10 @@ export function FigureTable<Row>({
   sort?: FigureTableSort;
   /** Headers break between words, so a figure column is only as wide as its figures. */
   wrapHeaders?: boolean;
+  /** Opens a row's own page; the first cell is then the row's button. With `template` only. */
+  onRowPress?: (row: Row) => void;
+  /** The row whose page is open. */
+  selectedKey?: string | null;
 }): React.JSX.Element {
   if (rows.length === 0) {
     return (
@@ -111,6 +117,8 @@ export function FigureTable<Row>({
         ariaLabel={ariaLabel}
         template={template}
         className={className}
+        onRowPress={onRowPress}
+        selectedKey={selectedKey}
       />
     );
   }
@@ -187,6 +195,9 @@ export function FigureTable<Row>({
 }
 
 const GRID_LINE = 'grid items-center gap-x-[14px]';
+/** A row that opens a page: its tint reaches the card's edges, 12px past the columns. */
+const PRESSED_LINE =
+  'relative -mx-[12px] px-[12px] transition-colors duration-fast ease-standard is-hover:bg-accent/50';
 
 function gridCell(align: 'start' | 'end' | undefined): string {
   return cn('min-w-0 truncate', align === 'end' && 'text-right tabular-nums');
@@ -199,6 +210,8 @@ function GridFigureTable<Row>({
   ariaLabel,
   template,
   className,
+  onRowPress,
+  selectedKey,
 }: {
   columns: readonly FigureColumn<Row>[];
   rows: readonly Row[];
@@ -206,6 +219,8 @@ function GridFigureTable<Row>({
   ariaLabel: string;
   template: string;
   className?: string;
+  onRowPress?: ((row: Row) => void) | undefined;
+  selectedKey?: string | null | undefined;
 }): React.JSX.Element {
   return (
     <table
@@ -245,15 +260,30 @@ function GridFigureTable<Row>({
           <tr
             key={rowKey(row)}
             role="row"
-            className={cn(GRID_LINE, 'min-h-[36px] border-t border-border')}
+            aria-current={rowKey(row) === selectedKey || undefined}
+            className={cn(
+              GRID_LINE,
+              'min-h-[36px] border-t border-border',
+              onRowPress !== undefined && PRESSED_LINE,
+              rowKey(row) === selectedKey && 'bg-accent is-hover:bg-accent',
+            )}
             style={{ gridTemplateColumns: template }}>
-            {columns.map((column) => (
+            {columns.map((column, index) => (
               <td
                 key={column.header}
                 role="cell"
                 title={column.title?.(row)}
                 className={gridCell(column.align)}>
-                {column.cell(row)}
+                {index === 0 && onRowPress !== undefined ? (
+                  <button
+                    type="button"
+                    className="block max-w-full cursor-pointer truncate text-left [font:inherit] outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+                    onClick={() => onRowPress(row)}>
+                    {column.cell(row)}
+                  </button>
+                ) : (
+                  column.cell(row)
+                )}
               </td>
             ))}
           </tr>

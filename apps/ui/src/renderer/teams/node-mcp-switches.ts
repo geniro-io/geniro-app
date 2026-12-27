@@ -283,33 +283,27 @@ export function withoutAccountConnectors(
  * second half is the part nobody could guess, since the same switch in a chat
  * writes the CLI's own config.
  */
-export function nodeMcpHint(
-  subject: 'member' | 'agent',
-  hasProfile: boolean,
-): string {
-  return `${whoseServers(subject, hasProfile)} A switch here applies only to this ${subject}'s turns — nothing in the CLI's own config changes. ${RUN_FOLDER_SERVERS}`;
+export function nodeMcpHint(hasProfile: boolean): string {
+  return `${whoseServers(hasProfile)} A switch here applies only to this agent's replies — nothing in the CLI's own config changes. ${RUN_FOLDER_SERVERS}`;
 }
 
 /** The same dialog's words on a project's page, where a switch overrides the team's for that project. */
 export function projectMemberMcpHint(hasProfile: boolean): string {
-  return `${whoseServers('member', hasProfile)} A switch here applies only to this member's turns in this project — the team's own switches and the CLI's own config stay as they are. The project folder's own servers are listed too.`;
+  return `${whoseServers(hasProfile)} A switch here applies only to this agent's replies in this project — the team's own switches and the CLI's own config stay as they are. The project folder's own servers are listed too.`;
 }
 
 const RUN_FOLDER_SERVERS =
   "The run folder's own project servers are added when it runs.";
 
-function whoseServers(
-  subject: 'member' | 'agent',
-  hasProfile: boolean,
-): string {
+function whoseServers(hasProfile: boolean): string {
   return hasProfile
-    ? `The servers in this ${subject}'s own config directory.`
+    ? "The servers in this agent's own config directory."
     : 'Global servers.';
 }
 
 /** Why a row the profile itself switched off has no switch on a member. */
 export const OFF_IN_PROFILE =
-  'Off in this profile’s own config — a team member can only switch servers off, not back on.';
+  'Off in this profile’s own config — an agent can only switch servers off, not back on.';
 
 /** Why a CLI server that copies a Geniro server is locked here: its switch is the copy's, in Geniro. */
 export const COPY_OF_GENIRO =

@@ -72,7 +72,7 @@ const ARGV_TEXT_FIELDS: readonly (readonly [
   string,
   MemberField,
 ])[] = [
-  ['id', 'Member id', 'settings'],
+  ['id', 'Agent id', 'settings'],
   ['name', 'Name', 'name'],
   ['character', 'Character', 'character'],
   ['role', 'Role', 'role'],
@@ -214,17 +214,14 @@ export function nameTooLong(label: string): MemberIssue | null {
  * Every refusal the daemon's member schema would make about one member, each
  * filed under the inspector field it belongs to.
  */
-export function validateMember(
-  member: TeamMember,
-  noun: 'member' | 'agent' = 'member',
-): MemberIssue[] {
+export function validateMember(member: TeamMember): MemberIssue[] {
   const issues: MemberIssue[] = [];
-  const self = `This ${noun}`;
+  const self = 'This agent';
   const tooLong = nameTooLong(member.name);
   if (member.name.trim().length === 0) {
     issues.push({
       field: 'name',
-      message: `${noun === 'agent' ? 'An agent' : 'A member'} needs a name.`,
+      message: 'An agent needs a name.',
     });
   } else if (tooLong !== null) {
     issues.push(tooLong);

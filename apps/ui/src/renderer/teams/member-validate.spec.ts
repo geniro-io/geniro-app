@@ -30,7 +30,7 @@ const block = (fields: Partial<InstructionBlock> = {}): InstructionBlock => ({
 describe('validateMember mirrors the daemon’s member schema', () => {
   it('refuses a blank name and one past the limit, on the name field', () => {
     expect(validateMember({ ...MEMBER, name: '  ' })).toEqual([
-      { field: 'name', message: 'A member needs a name.' },
+      { field: 'name', message: 'An agent needs a name.' },
     ]);
     expect(
       validateMember({
@@ -48,9 +48,9 @@ describe('validateMember mirrors the daemon’s member schema', () => {
   ])(
     'blames the longer field, the %s, when both together are too long',
     (field, name, job) => {
-      expect(
-        validateMember({ ...MEMBER, name: `${name} · ${job}` }, 'agent'),
-      ).toEqual([{ field, message: expect.stringContaining('share 80') }]);
+      expect(validateMember({ ...MEMBER, name: `${name} · ${job}` })).toEqual([
+        { field, message: expect.stringContaining('share 80') },
+      ]);
     },
   );
 
@@ -137,7 +137,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This member: the switched-off MCP server name',
+          'This agent: the switched-off MCP server name',
         ),
       },
       {
@@ -168,7 +168,7 @@ describe('validateMember mcpAllowed', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This member: the allowed MCP server name',
+          'This agent: the allowed MCP server name',
         ),
       },
       {

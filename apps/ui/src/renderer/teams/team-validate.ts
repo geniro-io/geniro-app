@@ -96,27 +96,27 @@ export function validateTeam(
   if (team.members.length === 0) {
     errors.push({
       code: 'TEAM_NO_MEMBERS',
-      message: 'A team needs at least one member',
+      message: 'A team needs at least one agent',
     });
   }
   const twice = duplicates(memberIds);
   if (twice.length > 0) {
     errors.push({
       code: 'TEAM_DUPLICATE_MEMBER',
-      message: `Duplicate member id(s): ${twice.join(', ')}`,
+      message: `Two agents share an id: ${twice.join(', ')}`,
     });
   }
   if (team.triggers.length !== 1) {
     errors.push({
       code: 'TEAM_TRIGGER_COUNT',
-      message: `A team has exactly one trigger, the first message; this one has ${team.triggers.length}`,
+      message: 'Choose who takes the first message.',
     });
   }
   for (const trigger of team.triggers) {
     if (!known.has(trigger.member)) {
       errors.push({
         code: 'TEAM_TRIGGER_UNKNOWN',
-        message: `The first message is handled by '${trigger.member}', which is not a member of this team`,
+        message: `The first message goes to '${trigger.member}', which is not in this team`,
       });
     }
   }
@@ -138,7 +138,7 @@ export function validateTeam(
       if (!known.has(id)) {
         warnings.push({
           code: 'TEAM_AUDIENCE_UNKNOWN',
-          message: `Instruction block '${block.title || block.id}' is addressed to '${id}', which is not a member of this team; it reaches the others only`,
+          message: `Instruction block '${block.title || block.id}' is meant for '${id}', which is not in this team; it reaches the others only`,
           blockId: block.id,
         });
       }

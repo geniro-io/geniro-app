@@ -48,6 +48,7 @@ const backups = (): React.JSX.Element => (
 
 const RESULTS = (
   <MemberPerformance
+    teamCostUsd={41.2}
     row={REVIEWER}
     answered
     error={null}
@@ -205,7 +206,7 @@ export const WithFixes: Story = {
           key: 'mcp',
           level: 'warning',
           message: 'The “github” server did not connect',
-          fix: { label: 'Open MCP', run: () => {} },
+          fix: { label: 'Open connections', run: () => {} },
         },
       ]}
     />

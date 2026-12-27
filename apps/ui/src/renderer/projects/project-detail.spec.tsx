@@ -1032,7 +1032,7 @@ describe('ProjectDetail · commit marking', () => {
   async function pick(label: string): Promise<void> {
     act(() =>
       container!
-        .querySelector<HTMLElement>('[aria-label="Commit marking"]')!
+        .querySelector<HTMLElement>('[aria-label="Sign agents’ commits"]')!
         .click(),
     );
     const found = [

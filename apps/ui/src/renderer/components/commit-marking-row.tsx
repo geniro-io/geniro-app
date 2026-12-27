@@ -47,9 +47,9 @@ export function CommitMarkingRow({
   return (
     <Select
       variant="row"
-      rowLabel="Commit marking"
+      rowLabel="Sign agents’ commits"
       leadingIcon={<GitCommitHorizontal />}
-      aria-label="Commit marking"
+      aria-label="Sign agents’ commits"
       value={value}
       triggerLabel={
         value !== 'inherit'

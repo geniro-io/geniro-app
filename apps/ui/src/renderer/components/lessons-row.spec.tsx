@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LessonsMode } from '../../shared/contracts';
 import {
   type LessonsChoice,
-  LessonsGroup,
   type LessonsInheritsFrom,
+  LessonsRow,
   ownLessonsValue,
-} from './lessons-group';
+} from './lessons-row';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -26,7 +26,7 @@ function render(
 ): void {
   act(() => {
     root.render(
-      <LessonsGroup
+      <LessonsRow
         value={value}
         appMode={appMode}
         inheritsFrom={inheritsFrom}
@@ -36,16 +36,17 @@ function render(
   });
 }
 
-function option(label: string): HTMLButtonElement {
-  const found = [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="segmented-control"] button',
-    ),
-  ].find((button) => button.textContent === label);
-  if (found === undefined) {
-    throw new Error(`no option ${label}`);
-  }
-  return found;
+function row(): HTMLButtonElement {
+  return container.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+}
+
+function pick(label: string): void {
+  act(() => row().click());
+  act(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent?.startsWith(label))!
+      .click(),
+  );
 }
 
 beforeEach(() => {
@@ -67,34 +68,33 @@ describe('ownLessonsValue', () => {
   });
 });
 
-describe('LessonsGroup', () => {
-  it('presses the scope’s own value when it has one', () => {
+describe('LessonsRow', () => {
+  it('states its own value, or where an inherited one comes from', () => {
     render('off', 'auto', () => undefined);
+    expect(row().textContent).toBe('Learn from finished chatsOff');
 
-    expect(option('Off').getAttribute('aria-pressed')).toBe('true');
-    expect(option('Inherit').getAttribute('aria-pressed')).toBe('false');
+    render('inherit', 'auto', () => undefined);
+    expect(row().textContent).toBe('Learn from finished chatsOn');
+
+    render('inherit', 'auto', () => undefined, 'project');
+    expect(row().textContent).toBe('Learn from finished chatsAs the project');
   });
 
-  it('hands the picked choice to its caller once, and nothing for the one already pressed', () => {
+  it('hands the picked choice to its caller once, and nothing for the one already picked', () => {
     const onChange = vi.fn();
     render('inherit', 'auto', onChange);
 
-    act(() => option('Inherit').click());
+    pick('Inherit');
     expect(onChange).not.toHaveBeenCalled();
-    act(() => option('On').click());
+    pick('On');
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('on');
   });
 
-  it('locks the choice and saves nothing while the app setting is Off', () => {
-    const onChange = vi.fn();
-    render('on', 'off', onChange);
+  it('locks the choice while the app setting is Off, and says so', () => {
+    render('on', 'off', () => undefined);
 
-    expect(option('Off').disabled).toBe(true);
-    act(() => option('Off').click());
-    expect(onChange).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
-      'Off in Settings → Memory — turn it on there first',
-    );
+    expect(row().disabled).toBe(true);
+    expect(row().textContent).toContain('Off in Settings');
   });
 });

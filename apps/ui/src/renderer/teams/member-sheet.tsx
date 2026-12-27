@@ -48,6 +48,15 @@ export type MemberView =
     }
   | { name: 'backup'; index: number };
 
+/** The panel beside an Agents or a Teams page: every one opens as wide as the last was dragged. */
+export const AGENT_PANEL_WIDTH = {
+  storageKey: 'agents.sheetWidth',
+  defaultWidth: 372,
+  minWidth: 340,
+  maxWidth: 720,
+  handleEdge: 'left',
+} as const;
+
 /** The history entries a phone holds for the panel's own pages, over the panel's. */
 export const MEMBER_VIEW_BACK_OWNERS = [
   'member-view',
@@ -87,7 +96,7 @@ export interface MemberSheetInTeam {
   onReset: (() => void) | null;
   /** Why the settings made here are not in use, or null. */
   asleep: string | null;
-  /** How it has worked for the team, its turn count and the read that starts as it opens. */
+  /** How it has worked for the team, its reply count and the read that starts as it opens. */
   results: { value?: string; body: React.ReactNode; onShown: () => void };
   onOpenAgent: () => void;
 }
@@ -254,13 +263,8 @@ export function MemberSheet({
   onClose: () => void;
 }): React.JSX.Element {
   const tablet = useNarrowViewport(TABLET_MAX_WIDTH_PX);
-  const { width, minWidth, maxWidth, startResize, resizeTo } = usePanelWidth({
-    storageKey: 'agents.sheetWidth',
-    defaultWidth: 372,
-    minWidth: 340,
-    maxWidth: 720,
-    handleEdge: 'left',
-  });
+  const { width, minWidth, maxWidth, startResize, resizeTo } =
+    usePanelWidth(AGENT_PANEL_WIDTH);
   const [view, setView] = useState<MemberView | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -481,42 +485,34 @@ export function MemberSheet({
   );
 
   const teamRows = (team: MemberSheetInTeam): React.ReactNode => (
-    <>
-      <ValueRows>
-        {team.extraBelow === null ? null : (
-          <ValueRow
-            label={team.extraBelow.label}
-            text={previewOf(team.extraBelow.text)}
-            opens="none"
-            disabled
-            className="disabled:cursor-default disabled:opacity-100"
-          />
-        )}
+    <ValueRows title="In this team">
+      {team.extraBelow === null ? null : (
         <ValueRow
-          label="Extra instructions in this team"
-          data-view="extra"
-          text={previewOf(team.extraInstructions)}
-          value={team.extraInstructions.trim() === '' ? 'None' : undefined}
-          onClick={() => openRow({ name: 'extra' })}
+          label={team.extraBelow.label}
+          text={previewOf(team.extraBelow.text)}
+          opens="none"
+          disabled
+          className="disabled:cursor-default disabled:opacity-100"
         />
-      </ValueRows>
-      <ValueRows>
-        <ValueRow
-          label="Open the agent"
-          value="Role, instructions, character"
-          onClick={team.onOpenAgent}
-        />
-        <ValueRow
-          label="Results in this team"
-          data-view="results"
-          value={team.results.value}
-          onClick={() => {
-            team.results.onShown();
-            openRow({ name: 'results' });
-          }}
-        />
-      </ValueRows>
-    </>
+      )}
+      <ValueRow
+        label="Extra instructions"
+        data-view="extra"
+        text={previewOf(team.extraInstructions)}
+        value={team.extraInstructions.trim() === '' ? 'None' : undefined}
+        onClick={() => openRow({ name: 'extra' })}
+      />
+      <ValueRow
+        label="Results"
+        data-view="results"
+        value={team.results.value}
+        onClick={() => {
+          team.results.onShown();
+          openRow({ name: 'results' });
+        }}
+      />
+      <ValueRow label="Name, role and character" onClick={team.onOpenAgent} />
+    </ValueRows>
   );
 
   const face = (

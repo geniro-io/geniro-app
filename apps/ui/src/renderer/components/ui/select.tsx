@@ -34,7 +34,11 @@ const triggerVariants = cva(
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
         /** A whole value row of a settings block (`value-row.tsx`): `rowLabel` at the left, the value at the right. */
-        row: cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS),
+        row: cn(
+          VALUE_ROW_CLASS,
+          VALUE_ROW_PRESS_CLASS,
+          'min-h-0 max-sm:min-h-0',
+        ),
       },
     },
     defaultVariants: { variant: 'default' },
@@ -156,7 +160,8 @@ export function Select({
     <span
       data-slot={ghost ? 'select-chip' : 'select'}
       className={cn(
-        'relative inline-flex',
+        'relative',
+        row ? 'flex min-h-row max-sm:min-h-[52px]' : 'inline-flex',
         ghost ? 'w-auto' : 'w-full',
         flexible && 'min-w-0 shrink',
       )}>

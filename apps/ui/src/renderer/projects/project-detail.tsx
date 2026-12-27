@@ -25,7 +25,7 @@ import {
   ownCommitMarking,
 } from '../components/commit-marking-row';
 import { HelpHint } from '../components/help-hint';
-import { LessonsRow, ownLessonsValue } from '../components/lessons-group';
+import { LessonsRow, ownLessonsValue } from '../components/lessons-row';
 import {
   type LiveValue,
   useLiveValue,
@@ -649,6 +649,7 @@ export function ProjectDetail({
           />
         </ValueRowControl>
         <LessonsRow
+          inheritsFrom="app"
           value={project.lessons ?? 'inherit'}
           appMode={appLessonsMode}
           onChange={(next) =>

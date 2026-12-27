@@ -70,7 +70,7 @@ describe('ownCommitMarking', () => {
 describe('CommitMarkingRow', () => {
   it('names on the row what an inheriting scope resolves to', () => {
     render('inherit', 'author', () => undefined);
-    expect(container.textContent).toBe('Commit markingAuthor');
+    expect(container.textContent).toBe('Sign agents’ commitsAuthor');
   });
 
   it('hands the picked choice to its caller once, and nothing for the one already pressed', () => {

@@ -82,7 +82,6 @@ function Stages(): React.JSX.Element {
       ]}
       members={MEMBERS}
       triggerMemberId="ada"
-      onPickTrigger={() => {}}
       onOpenStage={() => {}}
       onAddStage={() => {}}
     />

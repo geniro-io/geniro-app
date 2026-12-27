@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
-import { type LessonsChoice, LessonsGroup } from './lessons-group';
+import { type LessonsChoice, LessonsRow } from './lessons-row';
 
 const meta = {
-  title: 'Components/LessonsGroup',
-  component: LessonsGroup,
+  title: 'Components/LessonsRow',
+  component: LessonsRow,
   args: {
     value: 'inherit',
     onChange: () => {},
@@ -13,18 +13,18 @@ const meta = {
     inheritsFrom: 'app',
   },
   decorators: [(story) => <div className="w-[680px]">{story()}</div>],
-} satisfies Meta<typeof LessonsGroup>;
+} satisfies Meta<typeof LessonsRow>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {
   render: (args) => {
-    function LessonsGroupDemo(): React.JSX.Element {
+    function LessonsRowDemo(): React.JSX.Element {
       const [value, setValue] = useState<LessonsChoice>('inherit');
-      return <LessonsGroup {...args} value={value} onChange={setValue} />;
+      return <LessonsRow {...args} value={value} onChange={setValue} />;
     }
-    return <LessonsGroupDemo />;
+    return <LessonsRowDemo />;
   },
 };
 

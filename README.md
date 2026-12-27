@@ -56,15 +56,15 @@ Updates, the first-run setup and what to do when an update fails: [Install and f
 
 ### Teams
 
-A team is a set of members, each one agent with its own CLI, model, role and instructions. Pick who handles your first message and that member leads, calling the others as the work needs them.
-Teams are plain `*.team.yaml` files you can export, review and share, and an agent pool gives one member up to 8 setups. [Teams in detail](docs/features/teams.md).
+A team is a set of agents, each with its own CLI, model, role and instructions. Pick who handles your first message and that agent leads, calling the others as the work needs them.
+Teams are plain `*.team.yaml` files you can export, review and share, and an agent pool gives one agent up to 8 setups. [Teams in detail](docs/features/teams.md).
 
-<img src="docs/screenshots/team-page.png" alt="A team's page: a card per member with its face, name, role and the model it runs on, the lead marked, then a row each for stages, instructions, memory, statistics, commit marking and the projects that use the team, each stating its value" width="100%">
+<img src="docs/screenshots/team-page.png" alt="A team's page: a card per agent with its face, name, role and the model it runs on, the lead marked, then two groups of rows that state their value: How it works, with stages, instructions, knowledge, memory and results, and Settings" width="100%">
 
 ### The run's stages
 
-Stages are the steps every run walks, such as Plan, Build, Review and Ship, each with its goal and the members responsible for it.
-The transcript shows the stage moves and each call to a member as the run goes. [Stages in detail](docs/features/teams.md).
+Stages are the steps every run walks, such as Plan, Build, Review and Ship, each with its goal and the agents who do it.
+The transcript shows the stage moves and each call to an agent as the run goes. [Stages in detail](docs/features/teams.md).
 
 <img src="docs/screenshots/workflow-run.png" alt="A finished team run: the lead's plan, the stage moves and each call to a member in one transcript, and the agents panel with every member's model, context, spend and time" width="100%">
 

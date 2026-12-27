@@ -54,7 +54,6 @@ describe('team meta dialog — typing redraws the field, not the dialog', () => 
           busy={false}
           title="New team"
           submitLabel="Create"
-          maxActiveTurnsCeiling={8}
           onClose={vi.fn()}
           onSubmit={onSubmit}
         />,

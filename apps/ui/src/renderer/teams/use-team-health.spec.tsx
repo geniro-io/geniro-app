@@ -207,11 +207,13 @@ describe('useLibraryHealth', () => {
     ]);
     expect(latest.get('dev')).toEqual({
       count: 2,
+      signIns: false,
       blocking: true,
       mcpCheckedAt: '2026-11-02T08:00:00.000Z',
     });
     expect(latest.get('docs')).toEqual({
       count: 0,
+      signIns: false,
       blocking: false,
       mcpCheckedAt: null,
     });

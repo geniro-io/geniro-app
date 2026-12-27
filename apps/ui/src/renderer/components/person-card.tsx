@@ -5,6 +5,10 @@ import { NavListItem } from './nav-list-item';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
+/** The one block a phone draws a list of people or teams in: a hairline between its rows. */
+export const PHONE_ROWS_CLASS =
+  'max-sm:flex max-sm:flex-col max-sm:gap-0 max-sm:divide-y max-sm:divide-border max-sm:overflow-hidden max-sm:rounded-card max-sm:bg-card max-sm:shadow-panel-sm';
+
 /** People as cards: two to a row, three from 1500px, by the window alone, and each with room for two lines of what they do, so that a panel opening beside them moves none; one block of rows on a phone. */
 export function PersonGrid({
   label,
@@ -17,7 +21,10 @@ export function PersonGrid({
     <ul
       aria-label={label}
       data-slot="person-grid"
-      className="m-0 grid list-none grid-cols-2 gap-[12px] min-[1500px]:grid-cols-3 p-0 max-sm:flex max-sm:flex-col max-sm:gap-0 max-sm:divide-y max-sm:divide-border max-sm:overflow-hidden max-sm:rounded-card max-sm:bg-card max-sm:shadow-panel-sm">
+      className={cn(
+        'm-0 grid list-none grid-cols-2 gap-[12px] p-0 min-[1500px]:grid-cols-3',
+        PHONE_ROWS_CLASS,
+      )}>
       {children}
     </ul>
   );
@@ -33,6 +40,7 @@ export function PersonCard({
   onOpen,
   avatar,
   name,
+  tag,
   aside,
   job,
   mark,
@@ -47,6 +55,8 @@ export function PersonCard({
   /** The face at the size the layout asks for. */
   avatar: (size: 40 | 44) => React.ReactNode;
   name: string;
+  /** Right after the name, which gives way to it: the lead's tag. */
+  tag?: React.ReactNode;
   /** After the name on its line, and the first to give way: a job title. */
   aside?: string;
   /** What they do, in up to two lines; one while a `mark` follows it. */
@@ -71,7 +81,7 @@ export function PersonCard({
       }}
       className={cn(
         'min-h-[112px] min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
-        selected && 'bg-accent is-hover:bg-accent',
+        selected && 'bg-accent is-hover:bg-accent [&_[data-slot=tag]]:bg-card',
       )}
       contentClassName="flex h-full flex-row gap-[12px] max-sm:h-auto max-sm:items-center">
       <span className="flex shrink-0">{avatar(narrow ? 40 : 44)}</span>
@@ -82,6 +92,7 @@ export function PersonCard({
             className="min-w-0 truncate font-semibold max-sm:font-medium">
             {name}
           </span>
+          {tag}
           {aside ? (
             <span
               title={aside}

@@ -158,8 +158,10 @@ const LIBRARY_HEALTH_READERS = 4;
 
 /** What the library card says about one team. */
 export interface LibraryHealth {
-  /** The distinct problems, counted as the team page's pill counts them. */
+  /** The distinct problems its agents' cards show, each once however many agents share it. */
   count: number;
+  /** Every one of them is fixed by signing in. */
+  signIns: boolean;
   blocking: boolean;
   mcpCheckedAt: string | null;
 }
@@ -279,9 +281,9 @@ export function useLibraryHealth(
                 return problem === null ? [] : [problem];
               });
         const reached = { id: member.memberId, name: member.memberId };
-        return memberProblemsOf(member.memberId, member, signIn).map(
-          (problem) => ({ member: reached, problem }),
-        );
+        return memberProblemsOf(member.memberId, member, signIn)
+          .filter(({ kind }) => kind !== 'sign_in_unknown')
+          .map((problem) => ({ member: reached, problem }));
       });
       const rows = groupMemberFindings(
         findings,
@@ -293,6 +295,14 @@ export function useLibraryHealth(
       );
       summaries.set(slug, {
         count: rows.length + teamErrors.length,
+        signIns:
+          rows.length > 0 &&
+          teamErrors.length === 0 &&
+          findings.every(
+            ({ problem }) =>
+              problem.kind === 'signed_out' ||
+              problem.kind === 'mcp_needs_auth',
+          ),
         blocking: health.blocking,
         mcpCheckedAt: checked[0] ?? null,
       });

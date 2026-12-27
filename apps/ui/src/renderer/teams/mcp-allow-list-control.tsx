@@ -21,7 +21,7 @@ const MODES: readonly { id: Mode; label: string }[] = [
 ];
 
 export const ALLOW_LIST_NOTE =
-  'Servers not on the list don’t load in this member’s turns, including account connectors added later. Geniro’s own server always loads.';
+  'Servers not on the list don’t load in this agent’s replies, including account connectors added later. Geniro’s own server always loads.';
 
 export interface McpAllowListControlProps {
   ariaLabel: string;

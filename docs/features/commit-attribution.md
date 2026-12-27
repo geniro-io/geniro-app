@@ -17,7 +17,7 @@ The first trailer is written by the agent's own CLI and Geniro leaves it alone. 
 
 ## Modes
 
-Settings → **Git & commits** picks one of three modes. A project's own choice (**Commit marking** on its page) wins over the team's (the same row on the team's page), and the team's wins over Settings. Inherit follows the level above; Off is a choice of its own.
+Settings → **Git & commits** picks one of three modes. A project's own choice (**Sign agents’ commits** on its page) wins over the team's (the same row on the team's page), and the team's wins over Settings. Inherit follows the level above; Off is a choice of its own.
 
 | Mode | Author | Committer | Message |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ A team run takes the settings in force when it starts; a change applies to team 
 
 ## Avatars
 
-Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Statistics count each member's commits (the By member table and each member's Results).
+Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Results count each agent's commits (the By agent table and each agent's own Results).
 
 Outside Geniro, an avatar comes from the commit's address:
 

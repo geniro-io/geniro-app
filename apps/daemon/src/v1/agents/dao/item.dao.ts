@@ -1293,7 +1293,7 @@ export class ItemDao extends BaseDao<Item> {
         ),
         ...BUMP_QUESTION_KINDS.map((kind) => armOf((eb) => rowsOf(eb, kind))),
       ];
-      return rest.reduce((union, arm) => union.unionAll(arm), first!);
+      return rest.reduce((union, arm) => union.unionAll(arm), first);
     };
     const answers =
       runs.length === 1

@@ -74,6 +74,7 @@ import {
   moveRunConfig,
   runConfigRefusal,
 } from './run-config';
+import { outOfPlaceIn, targetInProject } from './target-options';
 import type { TargetTeam } from './target-select';
 import { TargetSelect } from './target-select';
 import { useAgentModels } from './use-agent-models';
@@ -92,6 +93,16 @@ const EMPTY_DRAFT: RunConfigDraft = blankRunConfigDraft();
 
 const AGENTS_MODEL = '__agents__';
 
+/** A configuration that stops naming a CLI leaves these to who it now names. */
+const WORKERS_OWN_SETTINGS = {
+  model: null,
+  effort: null,
+  contextWindow: null,
+  modelParameters: {},
+  approval: null,
+  configDir: null,
+} satisfies Partial<RunConfigDraft>;
+
 /** Who a configuration starts, by name: the project's worker for a `project` one. */
 function whoOfConfig(
   config: Pick<RunConfig, 'target' | 'projectId'>,
@@ -102,12 +113,13 @@ function whoOfConfig(
   },
   identities: Parameters<typeof targetLabel>[2],
 ): string {
+  const own = targetOf(
+    library.projects.find((entry) => entry.id === config.projectId) ?? {},
+  );
   const target =
     config.target === PROJECT_TARGET
-      ? targetOf(
-          library.projects.find((entry) => entry.id === config.projectId) ?? {},
-        )
-      : config.target;
+      ? own
+      : targetInProject(config.target, config.projectId ?? null, library, own);
   return (
     targetLabel(target, library.teams, identities, library.agents) ??
     'As the project does'
@@ -841,15 +853,7 @@ export function RunConfigEditor({
               // neither see nor edit would still be saved.
               isCliTarget(target) && cli
                 ? set({ target })
-                : set({
-                    target,
-                    model: null,
-                    effort: null,
-                    contextWindow: null,
-                    modelParameters: {},
-                    approval: null,
-                    configDir: null,
-                  })
+                : set({ target, ...WORKERS_OWN_SETTINGS })
             }
           />
         </SettingsPanelRow>
@@ -885,11 +889,15 @@ export function RunConfigEditor({
               const chosen = projects.find(
                 (project) => project.id === projectId,
               );
-              if (draft.cwd === '' && chosen !== undefined) {
-                set({ projectId, cwd: chosen.folder });
-                return;
-              }
-              set({ projectId });
+              set({
+                projectId,
+                ...(draft.cwd === '' && chosen !== undefined
+                  ? { cwd: chosen.folder }
+                  : {}),
+                ...(outOfPlaceIn(draft.target, projectId, { agents, teams })
+                  ? { target: PROJECT_TARGET, ...WORKERS_OWN_SETTINGS }
+                  : {}),
+              });
             }}
           />
         </SettingsPanelRow>

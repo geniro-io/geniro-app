@@ -30,6 +30,7 @@ import {
 } from '../chats/local-file-reader';
 import { LocalImageLoaderContext } from '../chats/local-image-loader';
 import { MarkdownContent } from '../chats/markdown-content';
+import { targetInProject } from '../chats/target-options';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
 import { ErrorBanner } from '../components/error-banner';
@@ -465,7 +466,17 @@ export function TaskDetail({
   const actor =
     attached && archive.run !== null
       ? attachedThreadLabel(archive.run, teams, identities)
-      : targetLabel(targetOf(task), teams, identities, agents);
+      : targetLabel(
+          targetInProject(
+            targetOf(task),
+            task.projectId,
+            { agents, teams },
+            projectTarget,
+          ),
+          teams,
+          identities,
+          agents,
+        );
   const factsWords = [
     actor,
     workedMs === null ? null : `worked ${formatDuration(workedMs)}`,

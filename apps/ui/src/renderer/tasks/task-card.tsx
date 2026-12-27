@@ -94,7 +94,7 @@ export interface TaskCardProps {
   wait?: WaitState | null;
   /** The team that runs the card, named and stacked in its footer when the card runs as a team. */
   team?: CardTeam | null;
-  /** The saved agent the card names. */
+  /** The saved agent that works the card: its own, else its project's. */
   savedAgent?: SavedAgentWire | null;
   /** Why the autopilot cannot start the card now, when it cannot. */
   cannotStart?: string | null;
@@ -377,14 +377,15 @@ function runnerOf(
   savedAgent: SavedAgentWire | null,
   identities: readonly AgentIdentityCapability[],
 ): Runner | null {
+  if (savedAgent !== null) {
+    return {
+      kind: 'agent',
+      name: savedAgentName(savedAgent),
+      saved: savedAgent,
+    };
+  }
   if (task.agentId !== null) {
-    return savedAgent === null
-      ? { kind: 'agent', name: task.agentId }
-      : {
-          kind: 'agent',
-          name: savedAgentName(savedAgent),
-          saved: savedAgent,
-        };
+    return { kind: 'agent', name: task.agentId };
   }
   if (active !== undefined) {
     return active.agentKind === null

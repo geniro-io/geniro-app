@@ -311,6 +311,52 @@ describe('the properties a draft carries', () => {
     expect(sent.configDir).toBeUndefined();
   });
 
+  it('drops a team of one project when the card moves to another', () => {
+    const teams = [{ slug: 'atlas-crew', name: 'Atlas crew', projectId: 'a' }];
+    const onCreate = vi.fn<CreateHandler>();
+    const draw = (projectId: string): void => {
+      act(() => {
+        root!.render(
+          <NewTaskDialog
+            open
+            onClose={vi.fn()}
+            onCreate={onCreate}
+            context={context({
+              teams,
+              project: {
+                projectId,
+                target: null,
+                folder: '/repo',
+                createWorktree: true,
+              },
+            })}
+          />,
+        );
+      });
+    };
+    ({ root } = openRoot());
+    draw('a');
+    openChip('Runs as');
+    openChip('Who works on this task');
+    act(() => {
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ]
+        .find((row) => row.textContent?.includes('Atlas crew'))!
+        .click();
+    });
+
+    draw('b');
+    typeTitle('Lands in Borealis');
+    submit();
+
+    const sent = onCreate.mock.calls[0]?.[0] as NewTaskInput;
+    expect(sent.title).toBe('Lands in Borealis');
+    expect(sent.teamSlug).toBeUndefined();
+  });
+
   it('offers the user’s named profiles and sends the one picked', async () => {
     const capabilitiesApi = {
       getCapabilities: vi.fn(async () => ({

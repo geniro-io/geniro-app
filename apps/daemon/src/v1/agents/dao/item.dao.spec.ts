@@ -3232,6 +3232,7 @@ describe('ItemDao (in-memory sqlite)', () => {
       usage: {
         contextTokens: 144982,
         firstRequestContextTokens: 31000,
+        firstRequestFromStream: true,
         numTurns: 3,
       },
     });
@@ -3265,6 +3266,7 @@ describe('ItemDao (in-memory sqlite)', () => {
         sessionId: 's0',
         contextTokens: null,
         firstRequestContextTokens: null,
+        firstRequestFromStream: false,
         numTurns: null,
         agent: null,
         model: null,
@@ -3279,6 +3281,7 @@ describe('ItemDao (in-memory sqlite)', () => {
         sessionId: 's1',
         contextTokens: 144982,
         firstRequestContextTokens: 31000,
+        firstRequestFromStream: true,
         numTurns: 3,
         agent: 'claude',
         model: 'sonnet',

@@ -182,6 +182,27 @@ export class ChatHistoryService {
     window?: HistoryWindow,
     conversation?: HistoryConversation,
   ): Promise<ChatHistoryWire> {
+    if (window?.overflow === 'newest') {
+      const { limit } = window;
+      const past = (await this.itemDao.hasMoreRowsAfter(runId, afterSeq, limit))
+        ? null
+        : await this.readRows(
+            runId,
+            afterSeq,
+            { limit: limit + 1, take: 'oldest' },
+            conversation,
+          );
+      // Rows go on being written after the count, so the read itself decides.
+      const newest = past === null || past.items.length > limit;
+      const missed = newest
+        ? await this.readRows(runId, -1, { limit }, { root: true })
+        : past;
+      return {
+        items: servedRows(missed.items),
+        anchors: servedRows(missed.anchors),
+        newest,
+      };
+    }
     const { items, anchors } = await this.readRows(
       runId,
       afterSeq,
@@ -314,6 +335,10 @@ export class ChatHistoryService {
           : [start.callId];
       });
       add(await this.cardRowsOfCalls(runId, [...inCalls, ...nested]));
+      if (kept.length === 0) {
+        // No row names the call yet, and its start is filed under its caller.
+        add(callRowsIn(await callRows(), new Set(inCalls)));
+      }
     }
     return {
       items,

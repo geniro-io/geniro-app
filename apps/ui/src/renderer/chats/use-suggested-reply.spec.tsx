@@ -212,6 +212,56 @@ describe('useSuggestedReply', () => {
     expect(now().suggestion).toBeNull();
   });
 
+  it('stops offering a reply the moment the settings change, and drops the answer to an older request', async () => {
+    let settle: (reply: typeof READY) => void = () => undefined;
+    const { now, set } = surface();
+    set({});
+    await wait();
+    suggestReply.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    set({ watched: false });
+    set({ watched: true });
+    await wait();
+    suggestReply.mockResolvedValue({ ...NONE, reason: 'off' });
+    act(() => heard.changed());
+    expect(now().suggestion).toBeNull();
+
+    await wait();
+    expect(suggestReply).toHaveBeenCalledTimes(3);
+    await act(async () => settle(READY));
+    expect(now().suggestion).toBeNull();
+  });
+
+  it('takes a reply nobody looks at away once a lost connection is back, without a request', async () => {
+    const { now, set } = surface();
+    set({});
+    await wait();
+    set({ watched: false });
+    act(() => heard.lost());
+    expect(now().suggestion).not.toBeNull();
+
+    act(() => heard.back());
+    await wait();
+    expect(now().suggestion).toBeNull();
+    expect(suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the reply standing while a page that lost no connection reads it again', async () => {
+    const { now, set } = surface();
+    set({});
+    await wait();
+    act(() => heard.back());
+    expect(now().suggestion?.text).toBe('Run the tests');
+    await wait();
+
+    expect(suggestReply).toHaveBeenCalledTimes(2);
+    expect(now().suggestion?.text).toBe('Run the tests');
+  });
+
   it('takes down a reply another device closed, though nobody looks at this one, and leaves any other', async () => {
     const { now, set } = surface();
     set({});

@@ -673,6 +673,15 @@ describe("a suggested reply in an Inbox card's Reply", () => {
       ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
     );
 
+  const type = (field: HTMLTextAreaElement, value: string): Promise<void> =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
   const closeInbox = (): void => {
     const { root, container } = mounted.pop()!;
     act(() => root.unmount());
@@ -709,13 +718,7 @@ describe("a suggested reply in an Inbox card's Reply", () => {
       const field = await reopen(finishedCard(runId), runId, sender);
       expect(sender.send).not.toHaveBeenCalled();
       if (rewritten !== null) {
-        await act(async () => {
-          Object.getOwnPropertyDescriptor(
-            HTMLTextAreaElement.prototype,
-            'value',
-          )!.set!.call(field, rewritten);
-          field.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await type(field, rewritten);
       }
       await press(field, 'Enter');
 
@@ -723,6 +726,49 @@ describe("a suggested reply in an Inbox card's Reply", () => {
       expect(outcomesOf(sender)).toEqual(['shown', 'used', outcome]);
     },
   );
+
+  it('counts nothing as sent when the reply taken was erased and the Reply opened again on other words', async () => {
+    const { sender, field } = await openReply(
+      finishedCard('r-erased'),
+      'r-erased',
+    );
+    await pause();
+    await press(field, 'Tab');
+    await type(field, '');
+    closeInbox();
+
+    const el = await draw(finishedCard('r-erased'), 'r-erased', {
+      reply: sender,
+    });
+    await act(async () => slot(el, 'inbox-card-reply').click());
+    const again = slot(el, 'inbox-card-reply-box').querySelector('textarea')!;
+    await type(again, 'Hold it until Monday');
+    await press(again, 'Enter');
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used']);
+  });
+
+  it('counts a reply on its way as sent, though the field was erased for the next words meanwhile', async () => {
+    const { sender, field } = await openReply(finishedCard('r-out'), 'r-out');
+    await pause();
+    await press(field, 'Tab');
+    let land!: () => void;
+    sender.send.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        land = resolve;
+      }),
+    );
+    await press(field, 'Enter');
+    await type(field, '');
+    await type(field, 'And tell me when it is out');
+    await act(async () => land());
+
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
+    await press(field, 'Enter');
+    expect(sender.send).toHaveBeenCalledTimes(2);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
+  });
 
   it('counts it once when the send is refused and retried from the Not sent card', async () => {
     const sender = await takeAndClose('r-refused');

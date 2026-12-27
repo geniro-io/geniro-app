@@ -128,6 +128,9 @@ function tellReplyBoxes(
 
 /** Keep a box's words and tell every Reply box of that thread, so two boxes never hold two versions. */
 export function writeReplyDraft(runId: string, text: string): void {
+  if (text === '') {
+    takenReplies.delete(runId);
+  }
   if (unsentAttemptOf(runId) === null) {
     storeDraft(runId, text);
   } else {
@@ -542,7 +545,6 @@ export function ThreadReplyComposer({
     runId: suggests && !queued && suggestions !== null ? runId : null,
     answered: !sending && reply === null,
     watched: windowWatched && focused,
-    visible: windowWatched,
     kept: { runId, taken: takenReplies },
     empty:
       fieldEmpty && attachments.attachments.length === 0 && !busy && !dictating,

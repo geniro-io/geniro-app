@@ -49,7 +49,6 @@ export function useSuggestedReply({
   runId,
   answered,
   watched,
-  visible = watched,
   empty,
   insert,
   kept,
@@ -63,8 +62,6 @@ export function useSuggestedReply({
   answered: boolean;
   /** The thread is on screen, in the window the user is at. */
   watched: boolean;
-  /** The box is on screen, focused or not: what it already shows is read again there. */
-  visible?: boolean;
   /** The message field holds nothing, and nothing is on its way into it. */
   empty: boolean;
   insert: (text: string) => void;
@@ -74,11 +71,13 @@ export function useSuggestedReply({
   const [held, setHeld] = useState<HeldReply | null>(null);
   const [visit, setVisit] = useState(0);
   const [connected, setConnected] = useState(true);
+  const [settings, setSettings] = useState(0);
   const askedAt = useRef<number | null>(null);
   /** The answer a request belongs to; another one once the thread moved on. */
   const answer = useRef<object | null>(null);
   const shown = useRef(new Set<string>());
   const closed = useRef(new Set<string>());
+  const counted = useRef(new Set<string>());
   const own = useRef(new Map<string, HeldReply>());
   const used = kept?.taken ?? own.current;
   const sendsTo = kept?.runId ?? runId;
@@ -129,7 +128,10 @@ export function useSuggestedReply({
       setConnected(true);
       again();
     });
-    const offChanged = client.onSuggestedRepliesChanged(again);
+    const offChanged = client.onSuggestedRepliesChanged(() => {
+      setSettings((count) => count + 1);
+      again();
+    });
     const offClosed = client.onSuggestedReplyClosed(({ id }) => {
       closed.current.add(id);
       setHeld((before) => (before?.id === id ? null : before));
@@ -142,8 +144,15 @@ export function useSuggestedReply({
     };
   }, [client]);
 
-  const wanted =
-    open && empty && connected && (watched || (visible && held !== null));
+  // A reply read before the settings changed, or before a lost connection came back, may no longer be on offer.
+  useEffect(() => {
+    if (connected) {
+      answer.current &&= {};
+      setHeld(null);
+    }
+  }, [connected, settings]);
+
+  const wanted = open && watched && empty && connected;
   useEffect(() => {
     if (
       !wanted ||
@@ -222,8 +231,11 @@ export function useSuggestedReply({
       askedAt.current = visit;
       const taken = sendsTo === null ? undefined : used.get(sendsTo);
       return () => {
-        if (taken !== undefined && used.get(taken.runId) === taken) {
-          used.delete(taken.runId);
+        if (taken !== undefined && !counted.current.has(taken.id)) {
+          counted.current.add(taken.id);
+          if (used.get(taken.runId) === taken) {
+            used.delete(taken.runId);
+          }
           void report(
             taken,
             text.trim() === taken.text ? 'sent_as_is' : 'sent_edited',

@@ -18,12 +18,12 @@ import {
   KnowledgeFatePick,
 } from '../knowledge/knowledge-fate';
 import { teamPlace } from '../knowledge/knowledge-text';
+import { InUseDialog } from './team-based';
 import {
   readFiledMemories,
   type TeamMemoryFate,
   TeamMemoryFatePick,
 } from './team-memory-fate';
-import { InUseDialog } from './team-based';
 
 export const PLACE_WORDS: Record<LibraryPlace['kind'], string> = {
   agent: 'Agent',

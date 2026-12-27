@@ -49,7 +49,7 @@ import { TeamPreviewPane } from './team-preview-pane';
 export { isTargetRefused, type ProjectDefaultChoice, type TargetTeam };
 
 const NO_AGENTS: readonly SavedAgentWire[] = [];
-const LIST_WIDTH = 270;
+const LIST_WIDTH = 320;
 const PREVIEW_WIDTH = 260;
 
 interface TargetSelectProps {

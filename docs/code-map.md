@@ -35,7 +35,7 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
 | Inspector, shelf, browser pane, the manager, the Inbox | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
 | Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
-| Agents page, import and export | `agents/Agents.tsx` | `ui-teams.md`, `agents-library.md` | daemon `agent-library/` |
+| Agents page, import and export | `agents/agents-page.tsx` | `ui-teams.md`, `agents-library.md` | daemon `agent-library/` |
 | Teams page | `teams/Teams.tsx`, `teams/team-page.tsx`, `teams/team-file.ts` | `ui-teams.md` | daemon `teams/` |
 | Settings pages, Knowledge | `settings/Settings.tsx`, `knowledge/Knowledge.tsx` | `ui-settings.md` | main `settings.ts` |
 | Projects and the board | `projects/project-detail.tsx`, `tasks/use-board.ts` | `daemon-projects-tasks.md` | daemon `projects/`, `tasks/` |

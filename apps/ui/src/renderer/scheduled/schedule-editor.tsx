@@ -19,6 +19,7 @@ import {
   type AgentModelChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
+import { outOfPlaceIn } from '../chats/target-options';
 import { teamLoaderOf } from '../chats/target-preview';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { ErrorText } from '../components/error-text';
@@ -241,6 +242,9 @@ export function ScheduleEditor({
           draft={draft}
           attempted={attempted}
           projects={projects}
+          agents={agents}
+          teams={teams}
+          approvalModesOf={approvalModesOf}
         />
         <NamesAroundContext value={namesAround}>
           <SchedulePrompt
@@ -344,10 +348,16 @@ function ScheduleProject({
   draft,
   attempted,
   projects,
+  agents,
+  teams,
+  approvalModesOf,
 }: {
   draft: LiveValue<ScheduleDraft>;
   attempted: boolean;
   projects: readonly ScheduleProjectOption[];
+  agents: readonly SavedAgentWire[];
+  teams: readonly TargetTeam[];
+  approvalModesOf: ApprovalModesOf;
 }): React.JSX.Element {
   const projectId = useLiveValueFact(draft, (current) => current.projectId);
   return (
@@ -365,7 +375,16 @@ function ScheduleProject({
           },
         ]}
         onValueChange={(next) =>
-          draft.set((current) => ({ ...current, projectId: next }))
+          draft.set((current) => ({
+            ...current,
+            projectId: next,
+            target: outOfPlaceIn(targetOf(current.target), next, {
+              agents,
+              teams,
+            })
+              ? retarget(current.target, null, approvalModesOf)
+              : current.target,
+          }))
         }
       />
       <DraftError draft={draft} attempted={attempted} field="project" />

@@ -53,6 +53,8 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - In a saved team's run only the lead or the user brings an agent in; it joins that run only. The team's file is never written. Its colleagues hear of it in their next message, never through their instructions: those are in `sessionKey`, and a change would restart every kept process.
 - A called agent is never freer than the chat that calls it (`heldTo`), and one with no account of its own runs on the lead's when the CLI is the same.
 - A run where nobody can answer refuses an agent that asks (`NEEDS_PERSON`), never waits. Nobody can answer where the autopilot or a schedule had the last word (`Run.attended`, null follows how the run was started).
+- A chat its agent leads is run again through its own route (`POST /v1/teams/runs/:runId/retry`): the failed message again, as the lead's turn, with `retryOf`. A saved team's run has none (`NOT_A_CHAT_RUN`).
+- The approval of such a chat is changed for its lead alone (`PUT …/members/:memberId/approval`), from its next turn; everyone it called is held to a stricter one and never made freer.
 - The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it.
 - `CALLS_PER_MESSAGE` calls without a word from the user pause a chat: a card with the user there, `CALLS_SPENT` under the autopilot. A saved team's run has no such pause.
 

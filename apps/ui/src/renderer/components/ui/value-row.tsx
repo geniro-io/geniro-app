@@ -85,7 +85,9 @@ export function ValueRowBody({
       <span
         className={cn(
           'flex min-w-0 flex-col gap-[3px]',
-          hasText ? 'flex-1' : 'max-w-[60%] shrink-0',
+          hasText
+            ? 'flex-1'
+            : value !== undefined && value !== null && 'max-w-[60%] shrink-0',
         )}>
         <span data-slot="value-row-label" className="truncate">
           {label}

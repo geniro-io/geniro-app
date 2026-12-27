@@ -1319,6 +1319,19 @@ describe('click target', () => {
     assert.equal(gallery.scrollLeft, 0);
   });
 
+  it('presses the part that shows of a match cut off by the edge or covered at its centre', async () => {
+    const gallery = scroller();
+    const cut = inGallery(gallery, 480, 'Add');
+    const atEdge = await probe([cut], drawn(cut));
+    assert.deepEqual([atEdge.x, atEdge.y], [490, 110]);
+
+    const under = inGallery(gallery, 100, 'Add');
+    const badge = { ...overlay, getBoundingClientRect: () => ({ ...box(120, 100), width: 60 }) };
+    const beside = await probe([under], drawn(badge, under));
+    assert.equal(drawn(badge, under)(beside.x, beside.y), under);
+    assert.equal(gallery.scrollLeft, 0);
+  });
+
   it('puts back what a covered match scrolled before it tries the next one', async () => {
     const first = scroller();
     const second = scroller();

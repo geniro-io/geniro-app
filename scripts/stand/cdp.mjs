@@ -16,7 +16,6 @@ import {
   LaunchRefused,
   REFUSED_EXIT_CODE,
   parseLaunchId,
-  proofTarget,
   verifyLaunch,
 } from './launch.mjs';
 
@@ -130,7 +129,7 @@ async function run(session, command, args) {
         );
       if (box.covered)
         throw new Error(
-          `every match is covered at its centre by ${box.covered}; close what is on top first`,
+          `every match is covered by ${box.covered}; close what is on top first`,
         );
       if (session.mobile) await tap(call, box);
       else await pointerClick(call, box);
@@ -212,8 +211,9 @@ async function run(session, command, args) {
 async function main() {
   const launchId = parseLaunchId(launchArg);
   const steps = [...argv];
-  const { record, targets } = await verifyLaunch(launchId);
-  let target = proofTarget(record, targets);
+  const verified = await verifyLaunch(launchId);
+  const { targets } = verified;
+  let { target } = verified;
   if (steps[0] === 'tab') {
     steps.shift();
     if (steps.length === 0) {
@@ -227,8 +227,6 @@ async function main() {
       throw new Error(`no page target ${index}; run "tab" to list them`);
     target = targets[index];
   }
-  if (!target)
-    throw new Error('no renderer target; run "tab" to list the page targets');
 
   const session = await cdpSession(target);
   const { call, evaluate } = session;

@@ -194,13 +194,6 @@ export function checkPhoneProof({
   return null;
 }
 
-/** Whether a process `ps` reports as started at `started` began no earlier than the second of `since` (an ISO time). */
-export function startedSince(started, since) {
-  const at = Date.parse(started);
-  const from = Math.floor(Date.parse(since) / 1000) * 1000;
-  return Number.isFinite(at) && Number.isFinite(from) && at >= from;
-}
-
 /**
  * The processes a launch recorded that are still those very processes (the
  * same pid and start time): the only roots a stop scoped to that launch may
@@ -218,34 +211,30 @@ export function launchRoots(table, record) {
 }
 
 /**
- * What a boot that failed may still have running: the parent it spawned, while
- * that still runs, and every process that started after its record was made,
- * runs from its worktree (or its app bundle) and either listens on its slot's
- * ports or holds its profile's database — a daemon its app started before
- * dying, orphaned.
+ * Which of `pids` were started for the launch: `boot.mjs` puts its id in the
+ * app's environment and the daemon the app starts inherits it, orphaned or not.
  */
-export function launchLeftovers({
-  table,
-  parentPid,
-  listeners,
-  holders,
-  since,
-  marks,
-}) {
-  const ours = (pid) => {
-    const proc = table.get(pid);
-    return (
-      proc !== undefined &&
-      startedSince(proc.started, since) &&
-      marks.some((mark) => proc.command.includes(mark))
-    );
-  };
-  const roots = new Set([...listeners, ...holders].filter((pid) => ours(pid)));
-  // No start-time check: Linux's ps can date a new process a second early.
-  if (table.has(parentPid)) {
-    roots.add(parentPid);
+export function pidsOfLaunch(pids, launchId) {
+  if (pids.length === 0) {
+    return [];
   }
-  return [...roots];
+  let text;
+  try {
+    text = runProbe(
+      'ps',
+      ['eww', '-o', 'pid=,command=', '-p', pids.join(',')],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
+  } catch (error) {
+    text = error.stdout ?? '';
+  }
+  return text
+    .split('\n')
+    .filter((line) => line.includes(` ${STAND_LAUNCH_ENV}=${launchId}`))
+    .map((line) => Number.parseInt(line, 10));
 }
 
 export function fileHolderPids(path) {
@@ -344,10 +333,13 @@ function readRecordOrRefuse(id) {
   return record;
 }
 
-export function proofTarget(record, targets) {
-  return record.kind === 'phone'
-    ? targets.find((target) => hrefPort(target.url) === record.ports.gateway)
-    : targets.find((target) => isRendererTarget(target, record.renderer));
+/** The pages that can be the launch's own by their address; `verifyLaunch` keeps the one that proves it. */
+export function launchPages(record, targets) {
+  return targets.filter((target) =>
+    record.kind === 'phone'
+      ? hrefPort(target.url) === record.ports.gateway
+      : isRendererTarget(target, record.renderer),
+  );
 }
 
 /**
@@ -355,7 +347,8 @@ export function proofTarget(record, targets) {
  * before each command: its record says it is up, the CDP port's listener is
  * the recorded process, and the page proves it belongs to the launch. `held`
  * is the session already open, reused for the proof when it is on the page
- * that gives it. Throws LaunchRefused; answers the record and the page targets.
+ * that gives it. Throws LaunchRefused; answers the record, the page targets and
+ * the one of them that gave the proof.
  */
 export async function verifyLaunch(id, held) {
   parseLaunchId(id);
@@ -373,8 +366,8 @@ export async function verifyLaunch(id, held) {
   }
   await assertOwner(record);
   const targets = await pageTargets(record.ports.cdp);
-  const target = proofTarget(record, targets);
-  if (!target) {
+  const pages = launchPages(record, targets);
+  if (pages.length === 0) {
     throw new LaunchRefused(
       record.kind === 'phone'
         ? `phone ${id} has no page on its stand's gateway (port ${record.ports.gateway})`
@@ -383,23 +376,27 @@ export async function verifyLaunch(id, held) {
           : `launch ${id} was recorded without its app's page, by an older boot.mjs: stop it and boot again`,
     );
   }
-  const proof = await evaluateOn(target, held);
-  let problem;
-  if (record.kind === 'phone') {
-    const gatewayListeners = listenerPids(record.ports.gateway);
-    problem = checkPhoneProof({
-      record,
-      stand,
-      proof,
-      gatewayListeners,
-      gatewayProc:
-        gatewayListeners.length === 1 ? readProcess(gatewayListeners[0]) : null,
-    });
-  } else {
-    problem = checkAppProof(record, proof);
+  const gatewayListeners =
+    record.kind === 'phone' ? listenerPids(record.ports.gateway) : [];
+  const gatewayProc =
+    gatewayListeners.length === 1 ? readProcess(gatewayListeners[0]) : null;
+  let refusal;
+  for (const target of pages) {
+    const proof = await evaluateOn(target, held);
+    const problem =
+      record.kind === 'phone'
+        ? checkPhoneProof({
+            record,
+            stand,
+            proof,
+            gatewayListeners,
+            gatewayProc,
+          })
+        : checkAppProof(record, proof);
+    if (!problem) {
+      return { record, targets, target, stand };
+    }
+    refusal ??= problem;
   }
-  if (problem) {
-    throw new LaunchRefused(problem);
-  }
-  return { record, targets, stand };
+  throw new LaunchRefused(refusal);
 }

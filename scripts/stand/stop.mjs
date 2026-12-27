@@ -36,7 +36,6 @@ import {
   readLaunchRecord,
   updateLaunchRecord,
 } from './launch.mjs';
-import { releaseDeadClaims } from './slot-claim.mjs';
 
 const USAGE =
   'usage: node scripts/stand/stop.mjs <absolute worktree path> [--launch <id>] [--slot k] [--dry-run]\n  --launch <id>  only the processes that launch recorded, still the same pid and start time, and their descendants; a stopped, failed or foreign launch is refused';
@@ -236,7 +235,6 @@ async function main() {
       }
     }
     forgetLoginProfiles(worktree, cleaned);
-    releaseDeadClaims(worktree);
   }
   if (
     survivors.length === 0 &&

@@ -22,20 +22,22 @@ import {
   LAUNCH_PROOF_PROBE,
   checkAppProof,
   fileHolderPids,
-  launchLeftovers,
   newLaunchId,
+  pidsOfLaunch,
   readOwner,
   updateLaunchRecord,
   writeLaunchRecord,
 } from './launch.mjs';
 
 import {
+  claimOwner,
   claimSlot,
   claimWorktree,
   foreignHolder,
-  handOverClaim,
+  handOverClaims,
   portHolder,
-  releaseClaim,
+  releaseClaims,
+  releaseSlot,
 } from './slot-claim.mjs';
 
 import {
@@ -661,17 +663,14 @@ async function startTeamThread(
   return { runId: run.id, stopFile: join(dir, 'release') };
 }
 
-/** What the command of a process of this stand holds: its worktree or the app bundle it runs. */
-const launchMarks = (worktree, bundle) =>
-  [worktree, bundle].filter(Boolean).map((path) => `${path}/`);
-
 const LEFTOVER_SWEEP_MS = 20_000;
 const LEFTOVER_QUIET_ROUNDS = 5;
 
 /**
  * Stops what this boot spawned: the parent's tree, then, round after round,
- * whatever of this launch still runs (`launchLeftovers`): a daemon the app
- * started while it was being stopped outlives it, so one pass is not enough.
+ * whatever was started for this launch and is on its ports or its profile's
+ * database: a daemon the app started while it was being stopped outlives it, so
+ * one pass is not enough.
  * Done once nothing is found for a few seconds in a row.
  */
 export async function stopWhatWeStarted({
@@ -679,8 +678,7 @@ export async function stopWhatWeStarted({
   ports,
   bundle,
   profile,
-  worktree,
-  since,
+  launchId,
 }) {
   const deadline = Date.now() + LEFTOVER_SWEEP_MS;
   let quiet = 0;
@@ -688,16 +686,15 @@ export async function stopWhatWeStarted({
     const table = readProcessTable();
     // Node has not reaped a child with neither set, so its pid is still ours.
     const running = parent.exitCode === null && parent.signalCode === null;
-    const roots = launchLeftovers({
-      table,
-      parentPid: running ? parent.pid : undefined,
-      listeners: [ports.daemon, ports.cdp].flatMap((port) =>
-        listenerPids(port),
-      ),
-      holders: fileHolderPids(join(profile, 'geniro.db')),
-      since,
-      marks: launchMarks(worktree, bundle),
-    });
+    const suspects = [
+      ...listenerPids(ports.daemon),
+      ...listenerPids(ports.cdp),
+      ...fileHolderPids(join(profile, 'geniro.db')),
+    ];
+    const roots = [
+      ...(running ? [parent.pid] : []),
+      ...pidsOfLaunch(suspects, launchId),
+    ];
     const { kill } = buildKillList(table, roots, {
       uid: process.getuid(),
       keep: callerProcesses(table, process.pid),
@@ -748,32 +745,15 @@ async function main() {
   }
 
   const requested = parseSlot(values.slot);
-  const claimant = {
-    pid: process.pid,
-    started: readProcessTable().get(process.pid)?.started,
-    worktree,
-  };
-  let claim = null;
-  let treeClaim = null;
-  let stands = false;
-  process.once('exit', () => {
-    if (!stands) {
-      releaseClaim(claim);
-      releaseClaim(treeClaim);
-    }
-  });
-  const tree = claimWorktree(worktree, claimant);
-  if (tree.holder) {
+  const claimant = claimOwner(process.pid, worktree);
+  process.once('exit', () => releaseClaims(claimant));
+  const booting = claimWorktree(worktree, claimant);
+  if (booting) {
     fail(
-      `another boot of this worktree (pid ${tree.holder.pid}) is starting or running it; wait for it, or stop it first: node scripts/stand/stop.mjs ${JSON.stringify(worktree)}`,
+      `another boot of this worktree (pid ${booting.pid}) is starting or running it; wait for it, or stop it first: node scripts/stand/stop.mjs ${JSON.stringify(worktree)}`,
     );
   }
-  treeClaim = tree.path;
-  const claimFree = (candidate) => {
-    const { path } = claimSlot(candidate, claimant);
-    claim = path ?? claim;
-    return path !== undefined;
-  };
+  const claimFree = (candidate) => claimSlot(candidate, claimant) === null;
   let slot;
   if (requested === undefined) {
     slot = pickSlot(hasListener, claimFree);
@@ -786,13 +766,12 @@ async function main() {
     if (busy) {
       fail(`slot ${slot} is taken: ${busy}`);
     }
-    const { path, holder } = claimSlot(slot, claimant);
+    const holder = claimSlot(slot, claimant);
     if (holder) {
       fail(
         `slot ${slot} is claimed by pid ${holder.pid}, booting ${holder.worktree}`,
       );
     }
-    claim = path;
   }
   let ports = slotPorts(slot);
 
@@ -866,7 +845,7 @@ async function main() {
     if (requested !== undefined) {
       fail(what);
     }
-    releaseClaim(claim);
+    releaseSlot(slot, claimant);
     const next = pickSlot(hasListener, claimFree);
     if (next === null) {
       fail(`${what}; every other slot is taken or claimed`);
@@ -930,19 +909,8 @@ async function main() {
   const parentPid = child.pid;
 
   try {
-    const started = readProcessTable().get(parentPid)?.started;
-    if (started) {
-      const app = { pid: parentPid, started, worktree };
-      handOverClaim(claim, app);
-      handOverClaim(treeClaim, app);
-    }
     const ownPorts = () => {
-      const foreign = foreignHolder({
-        ports,
-        parentPid,
-        since: createdAt,
-        marks: launchMarks(worktree, bundle),
-      });
+      const foreign = foreignHolder({ ports, parentPid, launchId });
       if (foreign) {
         fail(foreign, { log });
       }
@@ -1047,7 +1015,7 @@ async function main() {
       );
     }
     const startedTable = readProcessTable();
-    const parentStarted = startedTable.get(parentPid)?.started ?? null;
+    const app = claimOwner(parentPid, worktree, startedTable);
     const daemonStarted = startedTable.get(daemon.pid)?.started ?? null;
 
     const workingThreads = seed.live
@@ -1105,7 +1073,7 @@ async function main() {
       log,
       pids: {
         parent: parentPid,
-        parentStarted,
+        parentStarted: app.started,
         electron: electronPid,
         daemon: daemon.pid,
       },
@@ -1134,7 +1102,7 @@ async function main() {
       status: 'up',
       renderer,
       owner,
-      parent: { pid: parentPid, started: parentStarted },
+      parent: { pid: parentPid, started: app.started },
       daemon: { pid: daemon.pid, started: daemonStarted },
       upAt: stand.startedAt,
     });
@@ -1143,7 +1111,7 @@ async function main() {
       standStatePath(worktree),
       `${JSON.stringify(stand, null, 2)}\n`,
     );
-    stands = true;
+    handOverClaims(claimant, app);
     console.log(JSON.stringify(stand));
   } catch (error) {
     try {
@@ -1152,8 +1120,7 @@ async function main() {
         ports,
         bundle,
         profile,
-        worktree,
-        since: createdAt,
+        launchId,
       });
     } finally {
       removeStandLogins(profile);

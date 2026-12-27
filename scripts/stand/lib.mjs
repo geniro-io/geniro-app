@@ -1036,8 +1036,8 @@ export function clickLine({ tag, label, x, y, match, matches }, nth) {
 }
 
 /**
- * The page-side probe behind `cdp.mjs click`. A match already on screen and
- * uncovered is pressed where it stands, so nothing moves. Only when there is
+ * The page-side probe behind `cdp.mjs click`. A match with a point on screen
+ * that a press reaches is pressed there, so nothing moves. Only when there is
  * none are the matches scrolled into view one at a time, what a covered one
  * scrolled being put back before the next. Each centre is read again until it
  * holds still, so a layout that moves after the scroll (a transcript snapping
@@ -1069,9 +1069,25 @@ export function clickTargetProbe(finder, { nth = null } = {}) {
     }
     return at;
   };
-  const coverOf = (el, at) => {
+  const parts = [0.5, 0.3, 0.7, 0.1, 0.9];
+  const openPoint = (el) => {
+    const r = el.getBoundingClientRect();
+    const left = Math.max(r.left, 0);
+    const top = Math.max(r.top, 0);
+    const width = Math.min(r.left + r.width, innerWidth) - left;
+    const height = Math.min(r.top + r.height, innerHeight) - top;
+    if (width <= 0 || height <= 0) return null;
+    for (const across of parts) {
+      for (const down of parts) {
+        const at = { x: left + width * across, y: top + height * down };
+        const hit = document.elementFromPoint(at.x, at.y);
+        if (hit && (el === hit || el.contains(hit))) return at;
+      }
+    }
+    return null;
+  };
+  const coverAt = (at) => {
     const top = document.elementFromPoint(at.x, at.y);
-    if (top && (el === top || el.contains(top))) return null;
     return top ? (top.closest('[role="dialog"]')?.getAttribute('aria-label') ?? top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')) : 'nothing';
   };
   const press = (el, at) => ({
@@ -1083,10 +1099,10 @@ export function clickTargetProbe(finder, { nth = null } = {}) {
     matches: found.length,
   });
   for (const el of candidates) {
-    const at = centre(el);
-    if (at.x < 0 || at.y < 0 || at.x >= innerWidth || at.y >= innerHeight || coverOf(el, at)) continue;
-    const settled = await settle(el);
-    if (!coverOf(el, settled)) return press(el, settled);
+    if (!openPoint(el)) continue;
+    await settle(el);
+    const at = openPoint(el);
+    if (at) return press(el, at);
   }
   const scrollsOf = (el) => {
     const held = [];
@@ -1099,10 +1115,10 @@ export function clickTargetProbe(finder, { nth = null } = {}) {
   for (const el of candidates) {
     const held = scrollsOf(el);
     el.scrollIntoView({ block: 'center', inline: 'center' });
-    const at = await settle(el);
-    const cover = coverOf(el, at);
-    if (!cover) return press(el, at);
-    covered ??= cover;
+    const rest = await settle(el);
+    const at = openPoint(el);
+    if (at) return press(el, at);
+    covered ??= coverAt(rest);
     for (const [node, left, top] of held) {
       if (node.scrollLeft !== left || node.scrollTop !== top) node.scrollTo({ left, top, behavior: 'instant' });
     }
@@ -1238,7 +1254,7 @@ export function isRendererTarget(target, renderer) {
   const url = new URL(target.url);
   const own = new URL(renderer);
   if (own.protocol !== 'file:') {
-    return url.origin === own.origin;
+    return url.origin === own.origin && url.pathname === own.pathname;
   }
   if (url.protocol !== 'file:') {
     return false;

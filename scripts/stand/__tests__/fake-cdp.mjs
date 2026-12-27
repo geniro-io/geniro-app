@@ -39,7 +39,7 @@ function answer(message, page) {
       },
     };
   }
-  return { result: { value: 42 } };
+  return { result: { value: page === '/devtools/page/T0' ? 0 : 42 } };
 }
 
 const server = createServer((req, res) => {

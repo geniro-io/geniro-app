@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -15,8 +15,14 @@ import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { readProcessTable, worktreeKey } from '../lib.mjs';
+import {
+  claimOwner,
+  claimSlot,
+  claimWorktree,
+  releaseClaims,
+} from '../slot-claim.mjs';
 import { fakeWorktree } from './fake-worktree.mjs';
+import { waitUntil } from './wait-until.mjs';
 
 const BOOT = fileURLToPath(new URL('../boot.mjs', import.meta.url));
 
@@ -26,10 +32,11 @@ const { writeFileSync } = require('node:fs');
 if (process.env.TAKE_DURING_BUILD === '1') writeFileSync(process.env.SQUATTED, '');
 `;
 
-/** The app: notes the daemon port it was given and, when told to, stays up with another process on it. */
+/** The app: notes its pid and the daemon port it was given and, when told to, stays up with another process on it. */
 const APP = `
 const { writeFileSync } = require('node:fs');
 writeFileSync(process.env.APP_PORT, process.env.GENIRO_PORT);
+writeFileSync(process.env.APP_PID, String(process.pid));
 if (process.env.TAKE_AFTER_SPAWN === '1') {
   writeFileSync(process.env.SQUATTED, '');
   setInterval(() => {}, 1000);
@@ -44,19 +51,42 @@ esac
 exit 1
 `;
 
+const isAlive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 describe('a slot that another process takes', () => {
   let temp;
   let worktree;
   let squatter;
   let appPort;
+  let appPid;
 
-  const claims = () => join(temp, 'geniro-stands', 'claims');
-  const claimNames = () => (existsSync(claims()) ? readdirSync(claims()) : []);
+  const claims = () => ({ path: join(temp, 'geniro-stands', 'claims.db') });
+  /** Whether a boot of `worktree` could take slots 0 and 1 and the worktree itself. */
+  const assertAllFree = () => {
+    const next = claimOwner(process.pid, worktree);
+    assert.deepEqual(
+      [
+        claimWorktree(worktree, next, claims()),
+        claimSlot(0, next, claims()),
+        claimSlot(1, next, claims()),
+      ],
+      [null, null, null],
+    );
+    releaseClaims(next, claims());
+  };
 
   before(() => {
     temp = realpathSync(mkdtempSync(join(tmpdir(), 'boot-slots-')));
     worktree = fakeWorktree(temp, APP);
     appPort = join(temp, 'app-port');
+    appPid = join(temp, 'app-pid');
     const turbo = join(worktree, 'node_modules', 'turbo', 'bin');
     mkdirSync(turbo, { recursive: true });
     writeFileSync(join(turbo, 'turbo'), TURBO);
@@ -71,7 +101,8 @@ describe('a slot that another process takes', () => {
   beforeEach(() => {
     rmSync(join(temp, 'squatted'), { force: true });
     rmSync(appPort, { force: true });
-    rmSync(claims(), { recursive: true, force: true });
+    rmSync(appPid, { force: true });
+    rmSync(claims().path, { force: true });
   });
 
   after(() => {
@@ -79,24 +110,28 @@ describe('a slot that another process takes', () => {
     rmSync(temp, { recursive: true, force: true });
   });
 
-  const boot = (options, env = {}) => {
-    const { stdout, stderr } = spawnSync(
-      process.execPath,
-      [BOOT, worktree, '--timeout', '30', ...options],
-      {
-        env: {
-          ...process.env,
-          TMPDIR: temp,
-          PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
-          SQUATTED: join(temp, 'squatted'),
-          SQUATTER_PID: join(temp, 'squatter.pid'),
-          APP_PORT: appPort,
-          ...env,
-        },
-        encoding: 'utf8',
+  const start = (options, env = {}) => [
+    process.execPath,
+    [BOOT, worktree, '--timeout', '30', ...options],
+    {
+      env: {
+        ...process.env,
+        TMPDIR: temp,
+        PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
+        SQUATTED: join(temp, 'squatted'),
+        SQUATTER_PID: join(temp, 'squatter.pid'),
+        APP_PORT: appPort,
+        APP_PID: appPid,
+        ...env,
       },
-    );
-    return { ...JSON.parse(stdout.trim().split('\n').at(-1)), stderr };
+      encoding: 'utf8',
+    },
+  ];
+  const lastLine = (stdout) => JSON.parse(stdout.trim().split('\n').at(-1));
+
+  const boot = (options, env) => {
+    const { stdout, stderr } = spawnSync(...start(options, env));
+    return { ...lastLine(stdout), stderr };
   };
 
   const port = () =>
@@ -106,7 +141,7 @@ describe('a slot that another process takes', () => {
     const printed = boot([], { TAKE_DURING_BUILD: '1' });
     assert.equal(port(), '47635');
     assert.match(printed.stderr, /slot 0 was taken while the stand was built/);
-    assert.deepEqual(claimNames(), []);
+    assertAllFree();
   });
 
   it('fails at once, naming the holder, when --slot names the taken port', () => {
@@ -118,7 +153,7 @@ describe('a slot that another process takes', () => {
       ),
     );
     assert.equal(port(), null);
-    assert.deepEqual(claimNames(), []);
+    assertAllFree();
   });
 
   it('gives up, not waits, when another process takes the port after the app started', () => {
@@ -129,36 +164,40 @@ describe('a slot that another process takes', () => {
         `port 47625 is held by pid ${squatter.pid} .*which this stand did not start`,
       ),
     );
-    assert.deepEqual(claimNames(), []);
+    assertAllFree();
   });
 
-  it('refuses a second boot of a worktree whose first is still starting', () => {
-    mkdirSync(claims(), { recursive: true });
-    const first = {
-      pid: squatter.pid,
-      started: readProcessTable().get(squatter.pid).started,
-      worktree,
-    };
-    writeFileSync(
-      join(claims(), `tree-${worktreeKey(worktree)}.1`),
-      JSON.stringify(first),
+  it('refuses a second boot of a worktree while the first still cleans up after its app died', async () => {
+    const first = spawn(...start(['--no-build']));
+    let stdout = '';
+    first.stdout.on('data', (chunk) => (stdout += chunk));
+    const exited = once(first, 'close');
+    const app = Number(
+      await waitUntil(
+        'the app',
+        first.pid,
+        () => existsSync(appPid) && readFileSync(appPid, 'utf8'),
+      ),
     );
-    const printed = boot(['--no-build']);
+    await waitUntil('the app to die', first.pid, () => !isAlive(app));
+    rmSync(appPort, { force: true });
+
+    const second = boot(['--no-build']);
+
+    assert.equal(first.exitCode, null, 'the first boot ended too early');
     assert.match(
-      printed.error,
-      new RegExp(`another boot of this worktree \\(pid ${squatter.pid}\\)`),
+      second.error,
+      new RegExp(`another boot of this worktree \\(pid ${first.pid}\\)`),
     );
     assert.equal(port(), null);
+    await exited;
+    assert.match(lastLine(stdout).error, /the stand exited while waiting/);
+    assertAllFree();
   });
 
   it('leaves a slot another boot has claimed to that boot', () => {
-    mkdirSync(claims(), { recursive: true });
-    const holder = {
-      pid: squatter.pid,
-      started: readProcessTable().get(squatter.pid).started,
-      worktree: '/another/worktree',
-    };
-    writeFileSync(join(claims(), 'slot-0.1'), JSON.stringify(holder));
+    const holder = claimOwner(squatter.pid, '/another/worktree');
+    claimSlot(0, holder, claims());
 
     boot(['--no-build']);
     assert.equal(port(), '47635');
@@ -172,6 +211,9 @@ describe('a slot that another process takes', () => {
       ),
     );
     assert.equal(port(), null);
-    assert.deepEqual(claimNames(), ['slot-0.1']);
+    assert.deepEqual(
+      claimSlot(0, claimOwner(process.pid, worktree), claims()),
+      holder,
+    );
   });
 });

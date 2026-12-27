@@ -1,144 +1,112 @@
-import {
-  linkSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
-import { startedSince } from './launch.mjs';
+import { pidsOfLaunch } from './launch.mjs';
 import {
   STANDS_ROOT,
   descendantsOf,
   listenerPids,
   readProcessTable,
+  sameProcess,
   worktreeKey,
 } from './lib.mjs';
 
 /**
- * A claim is `<name>.<n>` (a slot, or a worktree being booted), holding its
- * owner's pid and start time, and the highest n holds the name: a dead owner's
- * claim is taken over by creating n+1, which only one process can do.
+ * Who holds each slot and each worktree. The file's write lock makes "read the
+ * holder, then take it" one step between boots, and a boot that dies drops it.
  */
-export const CLAIMS_ROOT = join(STANDS_ROOT, 'claims');
+export const CLAIMS_DB = join(STANDS_ROOT, 'claims.db');
 
-const CLAIM_FILE = /^(slot-\d+|tree-.+)\.(\d+)$/;
+const LOCK_WAIT_MS = 15_000;
 
-function claimFiles(root) {
-  let names;
+function withClaims(path, work) {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path, { timeout: LOCK_WAIT_MS });
   try {
-    names = readdirSync(root);
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-  return names.flatMap((file) => {
-    const match = CLAIM_FILE.exec(file);
-    return match
-      ? [{ name: match[1], n: Number(match[2]), path: join(root, file) }]
-      : [];
-  });
-}
-
-const claimsOf = (name, root) =>
-  claimFiles(root)
-    .filter((file) => file.name === name)
-    .sort((a, b) => b.n - a.n);
-
-export function readClaim(path) {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-/** The process table is read only after the claim, so an owner that just started is in it. */
-const isLive = (claim, readTable) =>
-  claim !== null && readTable().get(claim.pid)?.started === claim.started;
-
-function tempWith(path, owner) {
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(owner)}\n`);
-  return temp;
-}
-
-function createExclusive(path, owner) {
-  const temp = tempWith(path, owner);
-  try {
-    linkSync(temp, path);
-    return true;
-  } catch (error) {
-    if (error.code === 'EEXIST') {
-      return false;
-    }
-    throw error;
+    db.exec('BEGIN IMMEDIATE');
+    db.exec(
+      `CREATE TABLE IF NOT EXISTS claims (
+        name TEXT PRIMARY KEY,
+        pid INTEGER NOT NULL,
+        started TEXT NOT NULL,
+        worktree TEXT NOT NULL
+      ) STRICT`,
+    );
+    const result = work(db);
+    db.exec('COMMIT');
+    return result;
   } finally {
-    rmSync(temp, { force: true });
+    db.close();
   }
 }
 
-/** Takes `name` for `owner`: `{ path }` of the claim made, or `{ holder }`, the live owner that has it. */
+/** A process as a claim names it; refused when `ps` gives no start time, since such a claim could never be told dead. */
+export function claimOwner(pid, worktree, table = readProcessTable()) {
+  const started = table.get(pid)?.started;
+  if (!started) {
+    throw new Error(`cannot read when process ${pid} started`);
+  }
+  return { pid, started, worktree };
+}
+
+/** Takes `name` for `owner`: null once it is taken, or the live owner that has it. */
 function claim(
   name,
   owner,
-  { root = CLAIMS_ROOT, readTable = readProcessTable } = {},
+  { path = CLAIMS_DB, readTable = readProcessTable } = {},
 ) {
-  mkdirSync(root, { recursive: true });
-  for (;;) {
-    const [latest] = claimsOf(name, root);
-    const holder = latest ? readClaim(latest.path) : null;
-    if (isLive(holder, readTable)) {
-      return { holder };
+  return withClaims(path, (db) => {
+    const holder = db
+      .prepare('SELECT pid, started, worktree FROM claims WHERE name = ?')
+      .get(name);
+    if (holder && sameProcess(readTable(), holder)) {
+      return { ...holder };
     }
-    const path = join(root, `${name}.${(latest?.n ?? 0) + 1}`);
-    if (!createExclusive(path, owner)) {
-      continue;
-    }
-    const [top, ...older] = claimsOf(name, root);
-    if (top.path !== path) {
-      rmSync(path, { force: true });
-      continue;
-    }
-    older.forEach((file) => rmSync(file.path, { force: true }));
-    return { path };
-  }
+    db.prepare('INSERT OR REPLACE INTO claims VALUES (?, ?, ?, ?)').run(
+      name,
+      owner.pid,
+      owner.started,
+      owner.worktree,
+    );
+    return null;
+  });
 }
 
+const slotName = (slot) => `slot-${slot}`;
+
 export const claimSlot = (slot, owner, options) =>
-  claim(`slot-${slot}`, owner, options);
+  claim(slotName(slot), owner, options);
 
 /** Held while a boot of `worktree` or the stand it started runs: one of each at a time. */
 export const claimWorktree = (worktree, owner, options) =>
   claim(`tree-${worktreeKey(worktree)}`, owner, options);
 
-/** Gives a claim this process holds to another one, so it stays taken while that one runs. */
-export function handOverClaim(path, owner) {
-  renameSync(tempWith(path, owner), path);
+/** Gives every claim of `from` to `to`, so they stay taken while that one runs. */
+export function handOverClaims(from, to, { path = CLAIMS_DB } = {}) {
+  withClaims(path, (db) =>
+    db
+      .prepare(
+        'UPDATE claims SET pid = ?, started = ? WHERE pid = ? AND started = ?',
+      )
+      .run(to.pid, to.started, from.pid, from.started),
+  );
 }
 
-export function releaseClaim(path) {
-  if (path) {
-    rmSync(path, { force: true });
-  }
+export function releaseSlot(slot, owner, { path = CLAIMS_DB } = {}) {
+  withClaims(path, (db) =>
+    db
+      .prepare('DELETE FROM claims WHERE name = ? AND pid = ? AND started = ?')
+      .run(slotName(slot), owner.pid, owner.started),
+  );
 }
 
-/** Removes what a stopped stand of `worktree` left claimed; a claim of a running process stays. */
-export function releaseDeadClaims(
-  worktree,
-  { root = CLAIMS_ROOT, readTable = readProcessTable } = {},
-) {
-  for (const { path } of claimFiles(root)) {
-    const claim = readClaim(path);
-    if (claim?.worktree === worktree && !isLive(claim, readTable)) {
-      releaseClaim(path);
-    }
-  }
+export function releaseClaims(owner, { path = CLAIMS_DB } = {}) {
+  withClaims(path, (db) =>
+    db
+      .prepare('DELETE FROM claims WHERE pid = ? AND started = ?')
+      .run(owner.pid, owner.started),
+  );
 }
 
 const holderLine = (port, pid, table) =>
@@ -156,28 +124,23 @@ export function portHolder(ports) {
 }
 
 /**
- * A listener on a slot's ports that this boot neither spawned (the tree of
- * `parentPid`) nor left behind (started since `since`, running from one of
- * `marks`), or null. Such a port is never worth waiting on.
+ * A listener on a slot's ports that is neither in the tree of `parentPid` nor
+ * started for the launch, or null. Such a port is never worth waiting on.
  */
-export function foreignHolder({ ports, parentPid, since, marks }) {
+export function foreignHolder({ ports, parentPid, launchId }) {
   const listening = slotListeners(ports).filter(({ pid }) => pid !== parentPid);
   if (listening.length === 0) {
     return null;
   }
   const table = readProcessTable();
-  const tree = descendantsOf(table, [parentPid]);
-  const found = listening.find(({ pid }) => {
-    const proc = table.get(pid);
-    return (
-      proc !== undefined &&
-      !tree.has(pid) &&
-      !(
-        startedSince(proc.started, since) &&
-        marks.some((mark) => proc.command.includes(mark))
-      )
-    );
-  });
+  const own = new Set([
+    ...descendantsOf(table, [parentPid]),
+    ...pidsOfLaunch(
+      listening.map(({ pid }) => pid),
+      launchId,
+    ),
+  ]);
+  const found = listening.find(({ pid }) => table.has(pid) && !own.has(pid));
   return found
     ? `${holderLine(found.port, found.pid, table)}, which this stand did not start`
     : null;

@@ -111,7 +111,7 @@ export function SideSheet({
   back?: { label: string; onBack: () => void };
   /** At the right of the ‹ row, where the actions stand on the page before it. */
   backStatus?: React.ReactNode;
-  /** The title and the line under it take the lines they need; a very long one scrolls in its place. */
+  /** On a desktop the title takes up to two lines and the text under it three, so what follows stays in view; on a phone the text scrolls past six. */
   wrapHead?: boolean;
   className?: string;
   bodyClassName?: string;
@@ -220,7 +220,12 @@ export function SideSheet({
             'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pr-[env(safe-area-inset-right)] max-sm:pl-[env(safe-area-inset-left)]',
           page &&
             (tabBarShown ? aboveTabBarClass(heldTabBar) : 'max-sm:bottom-0'),
-          page && !tabBarShown && VISIBLE_VIEWPORT_BOX,
+          page &&
+            !tabBarShown && [
+              VISIBLE_VIEWPORT_BOX,
+              // Safari draws the page under its floating bars, below what it calls visible.
+              'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:top-full max-sm:after:h-screen max-sm:after:bg-background',
+            ],
           className,
         )}>
         {resizeHandle}
@@ -325,7 +330,7 @@ export function SideSheet({
               data-slot="side-sheet-title"
               className={cn(
                 'min-w-0',
-                wrapHead ? 'break-words' : 'truncate',
+                wrapHead ? 'break-words sm:line-clamp-2' : 'truncate',
                 rich
                   ? phonePage
                     ? 'text-[15px] leading-[21px] font-semibold max-sm:text-[17px] max-sm:leading-[24px]'
@@ -339,7 +344,7 @@ export function SideSheet({
                 className={cn(
                   'min-w-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]',
                   wrapHead
-                    ? 'max-h-[108px] overflow-y-auto leading-[18px] break-words'
+                    ? 'leading-[18px] break-words max-sm:max-h-[108px] max-sm:overflow-y-auto sm:line-clamp-3'
                     : 'truncate',
                 )}>
                 {sub}

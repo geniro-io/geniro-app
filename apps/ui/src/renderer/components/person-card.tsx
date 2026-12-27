@@ -94,7 +94,11 @@ export function PersonCard({
           <span
             title={jobTitle}
             className="flex min-w-0 text-[13px] leading-[18px] text-muted-foreground">
-            <span className={cn('min-w-0', mark ? 'truncate' : 'line-clamp-2')}>
+            <span
+              className={cn(
+                'min-w-0',
+                mark ? 'truncate' : 'line-clamp-2 break-words',
+              )}>
               {job}
             </span>
             {mark ? (

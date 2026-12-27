@@ -33,6 +33,7 @@ import { defaultMemberAgent } from '../teams/team-doc';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
 import { useSharedCapabilities } from '../use-capabilities';
 import { AgentCard } from './agent-card';
+import { agentMatches } from './agent-search';
 import { AgentPanel, type LeaveAgent } from './agent-panel';
 import { ExportDialog, type ExportTarget } from './export-dialog';
 import { ImportDialog } from './import-dialog';
@@ -156,11 +157,7 @@ export function AgentsPage({
   const found =
     needle === ''
       ? agents
-      : agents.filter((agent) =>
-          `${agent.agent.name} ${agent.agent.role ?? ''}`
-            .toLowerCase()
-            .includes(needle),
-        );
+      : agents.filter((agent) => agentMatches(agent, baseOf(agent), needle));
   const groups = libraryGroups(
     [...found].sort((a, b) => a.agent.name.localeCompare(b.agent.name)),
     (agent) => agent.projectId,

@@ -40,7 +40,7 @@ import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
 import { MemberBackup, MemberBackups } from '../teams/member-backups';
 import { MemberMcpRow } from '../teams/member-mcp-row';
-import { firstPhrase, splitName } from '../teams/member-person';
+import { firstPhrase, shownName, splitName } from '../teams/member-person';
 import { MemberRunsOn } from '../teams/member-runs-on';
 import { MemberSheet, type MemberSheetBase } from '../teams/member-sheet';
 import { validateMember } from '../teams/member-validate';
@@ -281,11 +281,11 @@ export function AgentPanel({
   const places = useAgentPlaces(api, wire.id);
   const onlyTeams = places.places?.every((place) => place.kind === 'team');
   const project = projects?.find((entry) => entry.id === wire.projectId);
-  const named = splitName(member.name || wire.id);
+  const named = shownName(member.name || wire.id, base?.agent.name);
   const baseNamed = base === null ? null : splitName(base.agent.name);
   const person = {
     name: named.name,
-    title: named.job || baseNamed?.job,
+    title: named.job,
     job: member.role?.trim() ?? '',
   };
 

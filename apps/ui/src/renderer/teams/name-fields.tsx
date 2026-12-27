@@ -2,7 +2,12 @@ import { useRef, useState } from 'react';
 
 import type { PendingTexts } from '../components/committed-text';
 import { FieldRow, MemberInputField } from './member-fields';
-import { joinName, type NameParts, splitName } from './member-person';
+import {
+  joinName,
+  type NameParts,
+  settleName,
+  splitName,
+} from './member-person';
 
 export interface NameFieldsState extends NameParts {
   /** Writes one field, joined with the other as it stands now. */
@@ -35,10 +40,9 @@ export function useNameFields(
       onStore(held.current.stored);
     },
     settle: () => {
-      const { parts } = held.current;
-      const settled = splitName(joinName(parts));
-      if (settled.name !== parts.name.trim()) {
-        held.current = { ...held.current, parts: settled };
+      const parts = settleName(held.current.parts);
+      if (parts !== held.current.parts) {
+        held.current = { ...held.current, parts };
         redraw((count) => count + 1);
       }
     },

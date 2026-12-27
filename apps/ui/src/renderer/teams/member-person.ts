@@ -34,6 +34,20 @@ export function joinName({ name, job }: NameParts): string {
     : parts.filter((part) => part !== '').join(NAME_SEPARATOR);
 }
 
+/** What a separator typed into the name puts after it moves to the job title; else the same parts. */
+export function settleName(parts: NameParts): NameParts {
+  const settled = splitName(joinName(parts));
+  return settled.name === parts.name.trim() ? parts : settled;
+}
+
+/** The name and job title an agent is shown by: with none of its own, the job title of the one it follows. */
+export function shownName(label: string, followed?: string): NameParts {
+  const own = splitName(label);
+  return own.job !== '' || followed === undefined
+    ? own
+    : { ...own, job: splitName(followed).job };
+}
+
 /** A member as a page names them: "Nick Fury · Manager" is a name and a job; a name alone takes its job from the start of the role. `mark` follows the job of the one who takes the first message. */
 export function personOf(
   label: string,

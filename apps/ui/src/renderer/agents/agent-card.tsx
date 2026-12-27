@@ -7,7 +7,7 @@ import { Tag } from '../components/ui/tag';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import { MemberCardFoot } from '../teams/member-card-foot';
-import { splitName } from '../teams/member-person';
+import { shownName, splitName } from '../teams/member-person';
 import { asMember } from './agent-doc';
 
 /** The start of a role that two lines of a card can hold. */
@@ -33,9 +33,9 @@ export function AgentCard({
   onOpen: (id: string) => void;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
-  const { name, job } = splitName(wire.agent.name);
-  const followed = base === null ? null : splitName(base.agent.name);
-  const follows = followed === null ? null : `Follows ${followed.name}`;
+  const { name, job } = shownName(wire.agent.name, base?.agent.name);
+  const follows =
+    base === null ? null : `Follows ${splitName(base.agent.name).name}`;
   return (
     <li className="flex min-w-0 *:flex-1">
       <PersonCard
@@ -43,7 +43,7 @@ export function AgentCard({
         onOpen={() => onOpen(wire.id)}
         selected={selected}
         name={name}
-        aside={job || followed?.job}
+        aside={job}
         job={plainPreview((wire.agent.role ?? '').slice(0, ROLE_START))}
         avatar={(size) => (
           <MemberAvatar

@@ -148,6 +148,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     }
   }, [allowCustom, custom, models.models, model, listedAs]);
   const customMode = allowCustom && (custom ?? false);
+  // A row already names the model, so its field shows only once it is asked for.
+  const customShown = look === 'row' ? customPicked : customMode;
   const ownParameters = Object.keys(value.modelParameters).length > 0;
   const parameterBase = ownParameters
     ? value.modelParameters
@@ -261,13 +263,13 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       {control('model')}
       <div
         className={
-          look === 'row' && customMode
+          look === 'row' && customShown
             ? 'px-[14px] py-[9px] max-sm:pb-[15px]'
             : 'contents'
         }>
         <CustomModelField
           value={model}
-          hidden={!customMode}
+          hidden={!customShown}
           focusOnShow={customPicked}
           pending={pending}
           onChange={changeModel}

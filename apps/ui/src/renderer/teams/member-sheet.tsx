@@ -16,7 +16,8 @@ import { Button, buttonVariants } from '../components/ui/button';
 import { Label } from '../components/ui/label';
 import type { MenuItem } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
-import { ValueRow, ValueRows } from '../components/ui/value-row';
+import { cn } from '../components/ui/utils';
+import { OwnValue, ValueRow, ValueRows } from '../components/ui/value-row';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   TABLET_MAX_WIDTH_PX,
@@ -25,6 +26,7 @@ import {
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { type HeldProblemEntry, HeldProblems } from './held-problems';
 import { FieldRow, MemberInputField, MemberTextField } from './member-fields';
+import { splitName } from './member-person';
 import type { MemberField } from './member-validate';
 import { NameFields, useNameFields } from './name-fields';
 
@@ -172,16 +174,6 @@ function BaseText({
       </p>
     </div>
   );
-}
-
-function OwnLabel({
-  own,
-  children,
-}: {
-  own: boolean;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return <span className={own ? 'font-semibold' : undefined}>{children}</span>;
 }
 
 /**
@@ -426,6 +418,8 @@ export function MemberSheet({
           children: avatar(fullScreen ? 64 : 44),
         })
       : avatar(44);
+  const ownRole = base?.ownRole === true;
+  const ownTitle = base !== null && splitName(member.name).job !== '';
   // A phone's bar holds the name alone, so what the agent does reads whole under it.
   const faceInBody = fullScreen && inTeam === null;
 
@@ -463,20 +457,24 @@ export function MemberSheet({
       />
       {base === null ? null : (
         <ValueRow
-          label={
-            <OwnLabel own={base.extraInstructions.trim() !== ''}>
-              Extra instructions
-            </OwnLabel>
-          }
+          label="Extra instructions"
           data-view="extra"
-          value={textValue(base.extraInstructions, 'None')}
+          value={
+            <OwnValue own={base.extraInstructions.trim() !== ''}>
+              {textValue(base.extraInstructions, 'None')}
+            </OwnValue>
+          }
           onClick={() => openRow({ name: 'extra' })}
         />
       )}
       <ValueRow
-        label={<OwnLabel own={base?.ownCharacter === true}>Character</OwnLabel>}
+        label="Character"
         data-view="character"
-        value={textValue(member.character, 'Not set')}
+        value={
+          <OwnValue own={base?.ownCharacter === true}>
+            {textValue(member.character, 'Not set')}
+          </OwnValue>
+        }
         onClick={() => openRow({ name: 'character' })}
       />
     </ValueRows>
@@ -527,7 +525,11 @@ export function MemberSheet({
         <div className="flex min-w-0 items-center gap-[14px]">
           {facePicture}
           {person.job === '' ? null : (
-            <p className="m-0 min-w-0 flex-1 text-[15px] leading-[21px] break-words">
+            <p
+              className={cn(
+                'm-0 min-w-0 flex-1 text-[15px] leading-[21px] break-words',
+                ownRole && 'font-semibold',
+              )}>
               {person.job}
             </p>
           )}
@@ -869,20 +871,30 @@ export function MemberSheet({
         title={
           shown?.title ??
           (person.title ? (
-            <>
+            <span title={`${person.name} · ${person.title}`}>
               {person.name}{' '}
-              <span className="ml-[4px] text-[13px] font-normal text-muted-foreground">
+              <span
+                className={cn(
+                  'ml-[4px] text-[13px] text-muted-foreground',
+                  !ownTitle && 'font-normal',
+                )}>
                 {person.title}
               </span>
-            </>
+            </span>
           ) : (
-            person.name
+            <span title={person.name}>{person.name}</span>
           ))
         }
         lead={shown === null && !faceInBody ? facePicture : undefined}
         sub={
           shown?.sub ??
-          (faceInBody || person.job === '' ? undefined : person.job)
+          (faceInBody || person.job === '' ? undefined : (
+            <span
+              title={person.job}
+              className={cn(ownRole && 'font-semibold text-foreground')}>
+              {person.job}
+            </span>
+          ))
         }
         wrapHead={shown === null}
         backStatus={saveState}

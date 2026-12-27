@@ -30,6 +30,20 @@ const PROJECTS = [
 
 const mount = mountIntoDocument();
 
+const input = (id: string): HTMLInputElement =>
+  document.querySelector<HTMLInputElement>(`#${id}`)!;
+
+function type(id: string, text: string): void {
+  act(() => {
+    input(id).focus();
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input(id), text);
+    input(id).dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 describe('NewAgentDialog', () => {
   it('offers a project’s agent as a base only in its project, and creates it on that base', async () => {
     const createSavedAgent = vi.fn().mockResolvedValue(ROSA);
@@ -83,15 +97,7 @@ describe('NewAgentDialog', () => {
         onCreated={() => {}}
       />,
     );
-    act(() => {
-      const field =
-        document.querySelector<HTMLInputElement>('#new-agent-name')!;
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!.call(field, 'Eve');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    type('new-agent-name', 'Eve');
 
     await act(async () => {
       document
@@ -103,4 +109,41 @@ describe('NewAgentDialog', () => {
       createSavedAgentDto: expect.objectContaining({ projectId: 'p2' }),
     });
   });
+
+  it.each([
+    { job: '', moved: 'Code · Review' },
+    { job: 'Night shift', moved: 'Code · Review · Night shift' },
+  ])(
+    'moves what follows a separator pasted into Name to the job title “$job”, and creates that name',
+    async ({ job, moved }) => {
+      const createSavedAgent = vi.fn().mockResolvedValue(ROSA);
+      mount(
+        <NewAgentDialog
+          api={{ createSavedAgent } as unknown as DaemonApis['agentLibrary']}
+          agents={[]}
+          projects={PROJECTS}
+          defaultAgent="claude"
+          onClose={() => {}}
+          onCreated={() => {}}
+        />,
+      );
+      type('new-agent-job', job);
+      type('new-agent-name', 'Ada · Code · Review');
+      act(() => input('new-agent-job').focus());
+
+      expect(input('new-agent-name').value).toBe('Ada');
+      expect(input('new-agent-job').value).toBe(moved);
+
+      await act(async () => {
+        document
+          .querySelector<HTMLButtonElement>('button[type="submit"]')!
+          .click();
+      });
+      expect(createSavedAgent).toHaveBeenCalledWith({
+        createSavedAgentDto: expect.objectContaining({
+          agent: expect.objectContaining({ name: `Ada · ${moved}` }),
+        }),
+      });
+    },
+  );
 });

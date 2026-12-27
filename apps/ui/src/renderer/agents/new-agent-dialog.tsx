@@ -10,7 +10,7 @@ import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { ProjectRef } from '../projects/use-projects';
-import { joinName, splitName } from '../teams/member-person';
+import { joinName, settleName, splitName } from '../teams/member-person';
 import { nameTooLong } from '../teams/member-validate';
 import { newMember } from '../teams/team-doc';
 import { announceSavedAgentsChanged } from './agent-write-signals';
@@ -129,6 +129,11 @@ export function NewAgentDialog({
             placeholder="Grace"
             aria-invalid={tooLong?.field === 'name' || undefined}
             onChange={(event) => setName(event.target.value)}
+            onBlur={() => {
+              const settled = settleName({ name, job });
+              setName(settled.name);
+              setJob(settled.job);
+            }}
           />
         </Field>
         <Field label="Job title (optional)" htmlFor="new-agent-job">

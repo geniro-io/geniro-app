@@ -867,7 +867,7 @@ export function MemberSheet({
         title={
           shown?.title ??
           (person.title ? (
-            <span title={`${person.name} · ${person.title}`}>
+            <>
               {person.name}{' '}
               <span
                 className={cn(
@@ -876,18 +876,16 @@ export function MemberSheet({
                 )}>
                 {person.title}
               </span>
-            </span>
+            </>
           ) : (
-            <span title={person.name}>{person.name}</span>
+            person.name
           ))
         }
         lead={shown === null && !faceInBody ? facePicture : undefined}
         sub={
           shown?.sub ??
           (faceInBody || person.job === '' ? undefined : (
-            <span
-              title={person.job}
-              className={cn(ownRole && 'font-semibold text-foreground')}>
+            <span className={cn(ownRole && 'font-semibold text-foreground')}>
               {person.job}
             </span>
           ))

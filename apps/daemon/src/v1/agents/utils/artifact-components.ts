@@ -183,6 +183,7 @@ ${TONES.map(([tone, colour]) => `:where(g-badge[tone="${tone}"]) { background: $
 :where(g-tabs [data-g="tablist"]) { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid ${border}; }
 :where(g-tabs [data-g="tablist"])::-webkit-scrollbar { display: none; }
 :where(g-tabs[data-g-over] [data-g="tablist"]) { -webkit-mask-image: linear-gradient(90deg, #000 80%, transparent); mask-image: linear-gradient(90deg, #000 80%, transparent); }
+:where(g-tabs[data-g-over] [data-g="tablist"]:has(:focus-visible)) { -webkit-mask-image: none; mask-image: none; }
 :where(g-tabs [role="tab"]) { flex: none; padding: 8px 10px; font: inherit; font-size: 14px; white-space: nowrap; color: ${muted}; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; cursor: pointer; }
 :where(g-tabs [role="tab"][aria-selected="true"]) { color: ${fg}; border-bottom-color: ${primary}; }
 :where(g-tabs [role="tab"]:focus-visible) { outline: 2px solid ${primary}; outline-offset: -2px; }

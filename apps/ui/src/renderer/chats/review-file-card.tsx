@@ -354,7 +354,7 @@ export function ReviewFileCard({
           <FoldChevron open={open} className="size-4" />
         </button>
         <span className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 font-mono text-xs break-all text-foreground">
+          <span className="min-w-0 py-1.5 font-mono text-xs break-all text-foreground">
             {place === null ? null : (
               <span className="text-muted-foreground" title={folder}>
                 {place}:{' '}

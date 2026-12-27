@@ -96,8 +96,10 @@ export class RunTeamService {
     }
   }
 
-  /** The wire answer for `GET /v1/teams/runs/:runId/team`. */
-  async snapshotOfRun(runId: string): Promise<RunTeamSnapshotWire> {
+  /** The run's copy as `GET /v1/teams/runs/:runId/team` answers it. */
+  async snapshotOfRun(
+    runId: string,
+  ): Promise<Omit<RunTeamSnapshotWire, 'leadTakesApproval'>> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
     const team = await this.teamOf(run, em);

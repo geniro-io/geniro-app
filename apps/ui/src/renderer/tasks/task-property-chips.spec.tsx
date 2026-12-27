@@ -32,6 +32,7 @@ const blank: TaskFieldsValue = {
   agentId: null,
   model: null,
   effort: null,
+  contextWindow: null,
   modelParameters: {},
   approval: null,
   configDir: null,

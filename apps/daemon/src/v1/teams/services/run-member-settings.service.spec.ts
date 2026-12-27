@@ -48,6 +48,7 @@ function build(
   ofTeam: Team = team,
   onMember = 1,
   profiles = everyRunOwned,
+  fromCard = false,
 ) {
   const stored = {
     id: 'run-1',
@@ -77,11 +78,15 @@ function build(
   const service = new RunMemberSettingsService(
     em,
     { getById: vi.fn(async () => stored) } as unknown as RunDao,
-    { teamOf: vi.fn(async () => ofTeam) } as unknown as RunTeamService,
+    {
+      teamOf: vi.fn(async () => ofTeam),
+      snapshotOfRun: async () => ({ team: ofTeam, profileNames: {} }),
+    } as unknown as RunTeamService,
     {
       changeRunTeam,
       setOwnPoolMember,
       ownPoolMember,
+      worksForCard: async () => fromCard,
       hasLivePass: () => true,
     } as unknown as TeamExecutorService,
     { missingClis: vi.fn(async () => missing) } as unknown as TeamHealthService,
@@ -423,6 +428,22 @@ describe('RunMemberSettingsService auto-compact', () => {
         'auto',
         'ask',
       ]);
+    });
+
+    it('neither offers nor takes another mode in a chat a board card started, whose agent works in Auto', async () => {
+      const run = { teamId: 'agent:rosa', teamOrigin: 'agent' as const };
+      const card = build(run, chat, 1, everyRunOwned, true);
+
+      await expect(
+        card.service.changeApproval('run-1', 'lead', { approval: 'ask' }),
+      ).rejects.toMatchObject({ errorCode: 'APPROVAL_NOT_CHANGED_HERE' });
+      expect(card.changeRunTeam).not.toHaveBeenCalled();
+      expect(await card.service.teamOfRun('run-1')).toMatchObject({
+        leadTakesApproval: false,
+      });
+      expect(await build(run, chat).service.teamOfRun('run-1')).toMatchObject({
+        leadTakesApproval: true,
+      });
     });
 
     it('refuses a saved team and any agent but the lead', async () => {

@@ -80,13 +80,23 @@ export function MemberCardFoot({
     <>
       {unsure === null ? null : <UnsureMark note={unsure} />}
       <span className="min-w-0 truncate">
-        <span className={cn(own.has('model') && ownClass)}>
+        <span
+          className={cn(
+            own.has('model') && ownClass,
+            marks.length > 0 && 'max-sm:hidden',
+          )}>
           <MemberModelName agentsApi={agentsApi} runsOn={member} />
         </span>
         {member.configDir === undefined && !own.has('account') ? null : (
           <>
-            {' · '}
-            <span className={cn(own.has('account') && ownClass)}>
+            <span className={cn(marks.length > 0 && 'max-sm:hidden')}>
+              {' · '}
+            </span>
+            <span
+              className={cn(
+                own.has('account') && ownClass,
+                marks.length > 0 && !own.has('account') && 'max-sm:hidden',
+              )}>
               {member.configDir === undefined
                 ? 'Default account'
                 : configDirName(member.configDir, configProfiles)}
@@ -95,8 +105,8 @@ export function MemberCardFoot({
         )}
       </span>
       {marks.length === 0 ? null : (
-        // The tag gives way before the model does.
-        <span className="ml-auto flex min-w-0 shrink-[100]">
+        // The tag gives way before the model does; on a phone the model gives way whole.
+        <span className="ml-auto flex min-w-0 shrink-[100] max-sm:max-w-full max-sm:shrink-0">
           <Tag className="min-w-0 shrink" title={marks.join(', ')}>
             <span className="truncate">{marks.join(', ')}</span>
           </Tag>

@@ -64,6 +64,7 @@ describe('AgentCallsService', () => {
     changeRunTeam: vi.fn(),
     writeRunNote: vi.fn(),
     wakeConversation: vi.fn(),
+    ownRunner: vi.fn(),
   };
   const broker = {
     callAgent: vi.fn(),
@@ -164,6 +165,9 @@ describe('AgentCallsService', () => {
       },
     );
     executor.wakeConversation.mockReturnValue('woken');
+    executor.ownRunner.mockImplementation(
+      async (_id: string, node: unknown) => node,
+    );
     broker.callAgent.mockResolvedValue({ status: 'pending', call_id: 'c' });
     broker.hasRun.mockReturnValue(false);
     broker.listCallees.mockImplementation((id: string, caller: string) =>
@@ -407,6 +411,26 @@ describe('AgentCallsService', () => {
     });
   });
 
+  it('holds an agent joining a chat to the mode and account of the backup now leading it', async () => {
+    await agents('scout');
+    const lead = member(SINGLE_AGENT_NODE, {
+      approval: 'auto',
+      configDir: '/accounts/main',
+    });
+    await addRun('t1', chatTeamRun('t1'), teamOf([lead]));
+    executor.ownRunner.mockResolvedValue({
+      ...lead,
+      approval: 'ask',
+      configDir: '/accounts/backup',
+    });
+
+    await service.call('t1', SINGLE_AGENT_NODE, ask('scout'));
+
+    expect(
+      teams.get('t1')!.members.find(({ id }) => id === 'scout'),
+    ).toMatchObject({ approval: 'ask', configDir: '/accounts/backup' });
+  });
+
   describe('with nobody there to answer', () => {
     it('refuses an agent that would ask, and takes it again once the user writes, until the autopilot does', async () => {
       await agents('careful');
@@ -460,6 +484,45 @@ describe('AgentCallsService', () => {
         error: expect.stringMatching(/^CALLS_SPENT/),
       });
       expect(proposals.proposeRunTeam).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a chat whose calls start after the turn', undefined],
+      ['a chat that leads a team', chatTeam],
+    ])(
+      'lets one of two calls made at once through at the last of them, in %s',
+      async (_name, team) => {
+        await agents('scout', 'helper');
+        await addRun('t1', team === undefined ? {} : chatTeamRun('t1'), team);
+        await userSays('t1');
+        await callsMade('t1', CALLS_PER_MESSAGE - 1);
+
+        const answers = await Promise.all(
+          ['helper', 'helper'].map((named, at) =>
+            service.call('t1', SINGLE_AGENT_NODE, ask(named, `Look ${at}`)),
+          ),
+        );
+
+        expect(
+          answers.filter(({ status }) => status === 'pending'),
+        ).toHaveLength(1);
+        expect(answers.find(({ status }) => status === 'error')).toMatchObject({
+          error: expect.stringMatching(/^CALLS_PAUSED/),
+        });
+      },
+    );
+
+    it('gives a call that was refused back', async () => {
+      await agents('scout');
+      await addRun('t1', chatTeamRun('t1'), chatTeam);
+      await userSays('t1');
+      await callsMade('t1', CALLS_PER_MESSAGE - 1);
+
+      await service.call('t1', SINGLE_AGENT_NODE, ask('nobody'));
+
+      expect(
+        await service.call('t1', SINGLE_AGENT_NODE, ask('helper')),
+      ).toMatchObject({ status: 'pending' });
     });
 
     it('never pauses a run of a saved team', async () => {

@@ -11,9 +11,14 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
-import { assertTeamRun, isChatRun } from '../../agents/utils/run-kind';
+import {
+  assertTeamRun,
+  isChatRun,
+  type TeamRun,
+} from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import type {
+  RunTeamSnapshotWire,
   SetRunMemberApprovalRequest,
   SetRunMemberApprovalResult,
   SetRunMemberAutoCompactRequest,
@@ -139,6 +144,12 @@ export class RunMemberSettingsService {
         'only the agent leading a chat can be told to ask differently: a saved team keeps what each of its agents was given',
       );
     }
+    if (await this.executor.worksForCard(run)) {
+      throw new BadRequestException(
+        'APPROVAL_NOT_CHANGED_HERE',
+        'a board card started this chat, and a card’s agent always works on its own (Auto)',
+      );
+    }
     if (
       [member, ...(member.pool ?? [])].every(
         (slot) => (slot.approval ?? member.approval) === approval,
@@ -159,11 +170,25 @@ export class RunMemberSettingsService {
     };
   }
 
+  /** The run's own team copy, and whether its lead can be told to ask differently. */
+  async teamOfRun(runId: string): Promise<RunTeamSnapshotWire> {
+    const copy = await this.runTeams.snapshotOfRun(runId);
+    const run = assertTeamRun(
+      await this.runDao.getById(runId, this.em.fork()),
+      runId,
+    );
+    return {
+      ...copy,
+      leadTakesApproval:
+        isChatRun(run) && !(await this.executor.worksForCard(run)),
+    };
+  }
+
   /** The member as the run's own team copy holds it, when that copy may still be changed. */
   private async memberOf(
     runId: string,
     memberId: string,
-  ): Promise<{ run: Run; team: Team; member: TeamMember }> {
+  ): Promise<{ run: TeamRun; team: Team; member: TeamMember }> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
     this.profiles.assertOwns(run);

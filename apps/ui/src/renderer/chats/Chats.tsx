@@ -9261,6 +9261,7 @@ export function Chats({
     teamName: string | null;
     /** What a card calls each profile folder the run's copy names. */
     profileNames?: Readonly<Record<string, string>>;
+    leadTakesApproval?: boolean;
   }>({
     agents: [],
     triggers: [],
@@ -10216,7 +10217,7 @@ export function Chats({
     // chats should not be changed if i change current team").
     void teamApi
       .getTeamRunSnapshot({ runId })
-      .then(({ team, profileNames }) => {
+      .then(({ team, profileNames, leadTakesApproval }) => {
         if (cancelled) {
           return;
         }
@@ -10227,6 +10228,7 @@ export function Chats({
           rootId: rootAgentOf(team),
           teamName: team.name,
           profileNames,
+          leadTakesApproval,
         };
         runSnapshots.current.delete(runId);
         runSnapshots.current.set(runId, read);
@@ -10301,10 +10303,10 @@ export function Chats({
             reading?.poolMember ?? null,
             reading?.poolMemberNext ?? null,
             wfNodes.profileNames,
-            takesLeadApproval(activeRun) && memberId === wfNodes.rootId,
+            wfNodes.leadTakesApproval === true && memberId === wfNodes.rootId,
           );
     },
-    [wfNodes, nodeReadings, snapshotRunId, activeRunId, activeRun?.teamOrigin],
+    [wfNodes, nodeReadings, snapshotRunId, activeRunId],
   );
   const applyMemberSettings = useLatestCallback(
     async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {
@@ -10413,7 +10415,7 @@ export function Chats({
             agentsApi: apis.agents,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
-            ...(takesLeadApproval(activeRun)
+            ...(wfNodes.leadTakesApproval === true
               ? {
                   approval: {
                     capabilityFor: approvalCapabilityFor,
@@ -10428,8 +10430,8 @@ export function Chats({
     [
       activeRun?.id,
       activeRun?.teamId,
-      activeRun?.teamOrigin,
       activeRun?.archivedAt,
+      wfNodes.leadTakesApproval,
       memberTargetOf,
       applyMemberSettings,
       applyMemberAutoCompact,

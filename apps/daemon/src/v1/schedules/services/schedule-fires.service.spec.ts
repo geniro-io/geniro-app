@@ -1,7 +1,17 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { BaseException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as environments from '../../../environments';
+import type { SavedAgent } from '../../agent-library/agent-library.types';
+import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import type { ProjectRunStart } from '../../tasks/tasks.types';
+import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import { TeamStoreService } from '../../teams/services/team-store.service';
 import { schedulesDb } from '../__tests__/schedules-db';
 import { buildSchedules } from '../__tests__/schedules-harness';
 import type { StartScheduleFireInput } from '../dto/schedules.dto';
@@ -669,6 +679,97 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       expect(h.emitted).toContainEqual({
         scheduleId: schedule.id,
         reason: 'settled',
+      });
+    });
+
+    describe('worked by a saved agent', () => {
+      let dir: string;
+      let agents: AgentLibraryStore;
+      const startAgentRun = vi.fn(async (_id: string, _input: unknown) => ({
+        id: 'agent-run',
+      }));
+
+      beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), 'geniro-fires-'));
+        startAgentRun.mockClear();
+        agents = new AgentLibraryStore({ agentsDir: join(dir, 'agents') });
+        const store = new TeamStoreService(
+          { teamsDir: join(dir, 'teams') },
+          undefined,
+          undefined,
+          agents,
+        );
+        const runs = new TaskRunsService(
+          db.em,
+          {} as never,
+          db.projectDao,
+          { linkSchedule: async () => undefined } as never,
+          {} as never,
+          { noteInfo: async () => undefined } as never,
+          {} as never,
+          { startAgentRun } as never,
+          { resolveAutoGroupId: async () => null } as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          { publishUsageSignal: () => undefined } as never,
+          {} as never,
+          new TeamOverlayService(store, db.projectDao, db.em),
+        );
+        h.startProjectRun.mockImplementation((input) =>
+          runs.startProjectRun(input as ProjectRunStart),
+        );
+      });
+
+      afterEach(() => {
+        rmSync(dir, { recursive: true, force: true });
+      });
+
+      const fired = async (agent: Partial<SavedAgent>) => {
+        const { id } = await agents.create({
+          agent: { name: 'Grace', agent: 'claude', approval: 'auto', ...agent },
+        });
+        await db.projectDao.updateById(
+          project.id,
+          { agentId: id },
+          db.em.fork(),
+        );
+        const { fire } = await claimed();
+        const outcome = await h.fires.start(fire.id, { branch: null }).then(
+          () => 'started',
+          (error: unknown) => (error as BaseException).errorCode,
+        );
+        return { outcome, fire: (await db.fireDao.read(fire.id))! };
+      };
+
+      it.each([
+        ['asks', { approval: 'ask' as const }],
+        [
+          'has a backup that asks',
+          { pool: [{ agent: 'codex' as const, approval: 'ask' as const }] },
+        ],
+      ])(
+        'makes no thread for one that %s, and says why in the history',
+        async (_name, agent) => {
+          const { outcome, fire } = await fired(agent);
+
+          expect(outcome).toBe('NEEDS_PERSON');
+          expect(startAgentRun).not.toHaveBeenCalled();
+          expect(fire).toMatchObject({
+            state: 'failed',
+            runId: null,
+            reason: expect.stringContaining('Grace asks before it acts'),
+          });
+        },
+      );
+
+      it('starts one that works on its own', async () => {
+        const { outcome, fire } = await fired({});
+
+        expect(outcome).toBe('started');
+        expect(startAgentRun).toHaveBeenCalledTimes(1);
+        expect(fire.runId).toBe('agent-run');
       });
     });
 

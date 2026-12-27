@@ -109,7 +109,6 @@ import { AvatarStoreService } from '../services/avatar-store.service';
 import { FreshSessionBaseService } from '../services/fresh-session-base.service';
 import { InstructionSizesService } from '../services/instruction-sizes.service';
 import { RunMemberSettingsService } from '../services/run-member-settings.service';
-import { RunTeamService } from '../services/run-team.service';
 import { StageWakeService } from '../services/stage-wake.service';
 import { TeamActionsService } from '../services/team-actions.service';
 import { TeamAnalysisService } from '../services/team-analysis.service';
@@ -158,7 +157,6 @@ export class TeamsController {
   constructor(
     private readonly store: TeamStoreService,
     private readonly executor: TeamExecutorService,
-    private readonly runTeams: RunTeamService,
     private readonly teamChats: TeamChatService,
     private readonly actions: TeamActionsService,
     private readonly instructionSizes: InstructionSizesService,
@@ -270,7 +268,7 @@ export class TeamsController {
   @ApiOperation({ operationId: 'getTeamRunSnapshot' })
   @ZodResponse({ status: 200, type: RunTeamSnapshotDto })
   getRunTeam(@Param('runId') runId: string): Promise<RunTeamSnapshotWire> {
-    return this.runTeams.snapshotOfRun(runId);
+    return this.memberSettings.teamOfRun(runId);
   }
 
   @Post('runs/:runId/cancel')

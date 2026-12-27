@@ -98,6 +98,8 @@ export class AgentCallsService {
   private readonly logger = new Logger(AgentCallsService.name);
   /** Changes of one run's roster made one after another, so two joining at once both land. */
   private readonly joining = new Map<string, Promise<unknown>>();
+  /** The calls a chat made since `from`, those whose row is not written yet included. */
+  private readonly taken = new Map<string, { from: number; calls: number }>();
   private readonly starting = new Set<string>();
   private readonly retries = new Map<string, NodeJS.Timeout>();
 
@@ -193,26 +195,45 @@ export class AgentCallsService {
         'this chat asks the user before it calls an agent, and your CLI asks nothing for a tool called by itself. Make the same call as geniro.call_agent({...}) inside the execute tool, which shows them a card',
       );
     }
-    const paused = await this.pauseOf(run, caller);
-    if (paused !== null) {
-      return paused;
-    }
     if (run.teamId === null) {
-      return this.accept(run, request);
+      return this.accept(run, caller, request);
     }
-    if (request.thread === undefined && !this.reaches(runId, caller, request)) {
-      const joined = await this.bringIn(run as TeamRun, caller, request.agent);
-      if ('status' in joined) {
-        return joined;
+    const taken = isChatRun(run)
+      ? await this.takeCall(runId, caller)
+      : { giveBack: () => undefined };
+    if ('status' in taken) {
+      return taken;
+    }
+    let made = false;
+    try {
+      let named = request.agent;
+      if (
+        request.thread === undefined &&
+        !this.reaches(runId, caller, request)
+      ) {
+        const joined = await this.bringIn(
+          run as TeamRun,
+          caller,
+          request.agent,
+        );
+        if ('status' in joined) {
+          return joined;
+        }
+        named = joined.memberId;
       }
-      return this.broker.callAgent(
+      const answer = await this.broker.callAgent(
         runId,
         caller,
-        { ...request, agent: joined.memberId },
+        { ...request, agent: named },
         signal,
       );
+      made = answer.status !== 'error' || answer.call_id !== undefined;
+      return answer;
+    } finally {
+      if (!made) {
+        taken.giveBack();
+      }
     }
-    return this.broker.callAgent(runId, caller, request, signal);
   }
 
   /** What a tool about an existing call answers in a plain chat, whose calls have not started; null when the broker holds the run. */
@@ -344,12 +365,16 @@ export class AgentCallsService {
     if (!isChatRun(run) || request.origin?.scriptCallId !== undefined) {
       return false;
     }
-    const lead =
+    const named =
       run.teamId === null
-        ? chatLeadOf(run)
+        ? null
         : triggerMemberOf(
             await this.runTeams.teamOf(run as TeamRun, this.em.fork()),
           );
+    const lead =
+      run.teamId === null
+        ? chatLeadOf(run)
+        : named && (await this.executor.ownRunner(run.id, named));
     return (
       lead !== null &&
       !isUnattendedApproval(lead.approval) &&
@@ -571,7 +596,10 @@ export class AgentCallsService {
       if (team === null) {
         return refuse('RUN_NOT_ACTIVE', 'this chat has no agents yet');
       }
-      const lead = team.members.find(({ id }) => id === triggerMemberId(team))!;
+      const lead = await this.executor.ownRunner(
+        runId,
+        team.members.find(({ id }) => id === triggerMemberId(team))!,
+      );
       const known = readJoinedAgents(run.teamJoined).find(
         (agent) => agent.agentId === entry.id,
       );
@@ -663,6 +691,7 @@ export class AgentCallsService {
   /** A plain chat's call: kept on its run, started once its turn ends. */
   private async accept(
     run: Run,
+    caller: string,
     request: AgentCallRequest,
   ): Promise<CallEnvelope> {
     if (request.thread !== undefined) {
@@ -684,6 +713,10 @@ export class AgentCallsService {
     }
     return this.inTurn(run.id, async () => {
       const now = await this.runTaking(run.id);
+      const paused = await this.pauseOf(now, caller);
+      if (paused !== null) {
+        return paused;
+      }
       const pending = readPendingCalls(now.pendingAgentCalls);
       const call: PendingAgentCall = {
         callId: nextCallId(pending),
@@ -996,6 +1029,33 @@ export class AgentCallsService {
     }
   }
 
+  /**
+   * One of the calls a message of the user's allows, held from the check until
+   * its row stands, so calls made at once cannot each take the last one.
+   */
+  private takeCall(
+    runId: string,
+    caller: string,
+  ): Promise<Refusal | { giveBack: () => void }> {
+    return this.inTurn(runId, async () => {
+      const run = await this.runTaking(runId);
+      const paused = await this.pauseOf(run, caller);
+      if (paused !== null) {
+        return paused;
+      }
+      const taken = this.taken.get(runId);
+      if (taken === undefined) {
+        return { giveBack: () => undefined };
+      }
+      taken.calls += 1;
+      return {
+        giveBack: () => {
+          taken.calls -= 1;
+        },
+      };
+    });
+  }
+
   /** The refusal of a call past what one message of the user's allows, raising the card that asks; null under it. */
   private async pauseOf(run: Run, caller: string): Promise<Refusal | null> {
     if (!isChatRun(run)) {
@@ -1012,17 +1072,27 @@ export class AgentCallsService {
         'the user chose to finish without more calls — finish with what you have',
       );
     }
-    const made = await this.itemDao.rowsOfKindsBetween(
+    const from = pause?.from ?? spokeAt;
+    const rows = await this.itemDao.rowsOfKindsBetween(
       run.id,
       ['call_started'],
-      pause?.from ?? spokeAt,
+      from,
       Number.MAX_SAFE_INTEGER,
       em,
     );
     // Go on allowed the ones already waiting.
     const waiting =
       pause === null ? readPendingCalls(run.pendingAgentCalls).length : 0;
-    if (made.length + waiting < CALLS_PER_MESSAGE) {
+    const before = this.taken.get(run.id);
+    const taken = {
+      from,
+      calls: Math.max(
+        rows.length + waiting,
+        before?.from === from && run.teamId !== null ? before.calls : 0,
+      ),
+    };
+    this.taken.set(run.id, taken);
+    if (taken.calls < CALLS_PER_MESSAGE) {
       return null;
     }
     if (withoutPerson(run)) {
@@ -1033,7 +1103,7 @@ export class AgentCallsService {
     }
     const outcome = await this.proposals.proposeRunTeam(run.id, async () => ({
       ok: true,
-      proposal: await this.pauseCard(run, made.length + waiting),
+      proposal: await this.pauseCard(run, taken.calls),
     }));
     if (outcome.status === 'refused') {
       return refuse('CALLS_PAUSED', outcome.message);

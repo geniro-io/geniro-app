@@ -47,6 +47,7 @@ import { TeamExecutorService } from '../../teams/services/team-executor.service'
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { triggerMemberId } from '../../teams/utils/team-roster';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
+import { membersThatAsk } from '../../teams/utils/unattended';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -506,6 +507,19 @@ export class TaskRunsService implements OnModuleInit {
         RUN_TARGET_PROBLEM_CODE[target.reason],
         `${RUN_TARGET_PROBLEM_REASON[target.reason]} (${project.id})`,
       );
+    }
+    if (target.kind === 'saved-agent' && input.startedBy === 'schedule') {
+      const { team } = await this.libraries.agentAlone(
+        target.agentId,
+        project.id,
+      );
+      const [asks] = membersThatAsk(team);
+      if (asks !== undefined) {
+        throw new BadRequestException(
+          'NEEDS_PERSON',
+          `${asks} asks before it acts, and nobody is there to answer a scheduled run. Let it work on its own (Auto), backups included, or pick somebody else`,
+        );
+      }
     }
     const run = await this.newRun(target, {
       cwd,

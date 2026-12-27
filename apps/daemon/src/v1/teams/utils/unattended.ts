@@ -2,7 +2,7 @@ import { isChatRun } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import type { Team } from '../teams.types';
 import { poolMemberNode, poolSize } from './agent-pool';
-import { triggerMemberId } from './team-roster';
+import { triggerMemberOf } from './team-roster';
 import { readTeamSnapshot } from './team-snapshot';
 
 /**
@@ -18,7 +18,8 @@ export function isUnattendedApproval(
 /**
  * Whether a run's own writes to an armed board count as unattended work it may
  * hand out: a run of a saved team (each member is gated by its own mode), or a
- * chat whose own agent is in `auto`, whoever it called since.
+ * chat whose own agent is in `auto` in every slot of its pool, whoever it
+ * called since.
  */
 export function runsUnattended(
   run: Pick<Run, 'teamId' | 'teamOrigin' | 'approval' | 'teamSnapshot'>,
@@ -30,9 +31,11 @@ export function runsUnattended(
     return true;
   }
   const team = readTeamSnapshot(run.teamSnapshot);
-  const lead = team === null ? null : triggerMemberId(team);
-  return isUnattendedApproval(
-    team?.members.find((member) => member.id === lead)?.approval,
+  const lead = team === null ? null : triggerMemberOf(team);
+  return (
+    team !== null &&
+    lead !== null &&
+    membersThatAsk({ ...team, members: [lead] }).length === 0
   );
 }
 

@@ -2672,10 +2672,7 @@ export class TeamExecutorService
   }
 
   /** A member as its own conversation runs it: its settings, or its pool member's. */
-  private async ownRunner(
-    runId: string,
-    node: TeamMember,
-  ): Promise<TeamMember> {
+  async ownRunner(runId: string, node: TeamMember): Promise<TeamMember> {
     return poolMemberNode(node, await this.ownPoolMember(runId, node)) ?? node;
   }
 
@@ -3516,6 +3513,11 @@ export class TeamExecutorService
   /** Installed by the board — see {@link startedByCard}. */
   setStartedByCard(check: (run: TeamRun) => Promise<boolean>): void {
     this.startedByCard = check;
+  }
+
+  /** Whether every pass of `run` works in `auto` because a board card started it, whatever is picked in it. */
+  worksForCard(run: TeamRun): Promise<boolean> {
+    return this.startedByCard(run);
   }
 
   /** Installed by the monitor delivery — see {@link monitorOutputHeld}. */

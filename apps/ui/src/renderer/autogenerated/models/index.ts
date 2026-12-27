@@ -7171,6 +7171,12 @@ export interface CreateTaskDto {
     effort?: string;
     /**
      * 
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    contextWindow?: string;
+    /**
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof CreateTaskDto
      */
@@ -24162,6 +24168,12 @@ export interface RunTeamSnapshotDto {
      * @memberof RunTeamSnapshotDto
      */
     profileNames: { [key: string]: string; };
+    /**
+     * Whether the approval mode of the agent leading it can be changed: a chat’s can, unless a board card started it, whose agent always works in auto
+     * @type {boolean}
+     * @memberof RunTeamSnapshotDto
+     */
+    leadTakesApproval: boolean;
 }
 /**
  * 
@@ -29817,6 +29829,12 @@ export interface TaskDto {
      */
     effort: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof TaskDto
+     */
+    contextWindow: string | null;
+    /**
      * Every other model setting this card runs with, keyed by the CLI's own parameter id; {} means take the project's
      * @type {{ [key: string]: string; }}
      * @memberof TaskDto
@@ -34194,6 +34212,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     effort?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    contextWindow?: string | null;
     /**
      * 
      * @type {{ [key: string]: string; }}

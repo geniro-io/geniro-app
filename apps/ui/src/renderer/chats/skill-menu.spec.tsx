@@ -79,6 +79,23 @@ describe('SkillMenu', () => {
     expect(options[1]!.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('keeps every option out of the tab order', async () => {
+    const container = await mount(
+      <SkillMenu
+        skills={SKILLS}
+        highlightIndex={0}
+        onSelect={vi.fn()}
+        onHighlight={vi.fn()}
+      />,
+    );
+
+    const options = [
+      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+    ];
+
+    expect(options.map((option) => option.tabIndex)).toEqual([-1, -1]);
+  });
+
   it('reports clicks as selection and hover as highlight movement', async () => {
     const onSelect = vi.fn();
     const onHighlight = vi.fn();

@@ -36711,7 +36711,7 @@ describe('Chats — Claude Code shortcuts', () => {
       expect(container.querySelector('[role="listbox"]')).not.toBeNull();
     });
 
-    it('lets Shift+Tab move focus back instead of picking', async () => {
+    it('neither picks a skill nor cancels Shift+Tab', async () => {
       const { textarea } = await openSkillMenu();
 
       const event = await keyIn(textarea, { key: 'Tab', shiftKey: true });

@@ -197,7 +197,7 @@ export function GoalCheckCard({
     scanText(commands.flatMap((entry) => [entry.command, entry.goalText])),
   );
   const settledFold = useSettledFold(foldKey, verdict, fold);
-  const verb = verdict ? 'You approved' : 'You denied';
+  const verb = verdict ? 'You allowed' : 'You didn’t allow';
   const who = requester ?? 'Agent';
   const [first] = commands;
   const what =
@@ -260,14 +260,13 @@ export function GoalCheckCard({
           ))}
           <p className="m-0 text-[12px] text-muted-foreground">
             {commands.length === 1
-              ? 'Approved once for this exact command. A changed command asks again.'
-              : 'Approved once for these exact commands. A changed command asks again.'}
+              ? 'Allowed once for this exact command. A changed command asks again.'
+              : 'Allowed once for these exact commands. A changed command asks again.'}
           </p>
         </TranscriptCardBody>
       )}
       {settledFold.collapsed ? null : (
         <VerdictFooter
-          denyInDangerInk
           verdict={verdict}
           expired={expired}
           sending={sending}

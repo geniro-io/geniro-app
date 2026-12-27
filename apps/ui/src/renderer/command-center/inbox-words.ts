@@ -23,7 +23,7 @@ export interface ThreadNeed {
 
 const NEED_WORD: Partial<Record<AttentionKind, string>> = {
   question: 'Answer',
-  approval: 'Approve',
+  approval: 'Allow',
   decision: 'Decide',
   failed: 'Retry',
   unsent: 'Resend',

@@ -30,7 +30,11 @@ import { MEMORY_TITLE_MAX_CHARS, MemoryTitleCount } from './memory-form';
 import { shownMemoryTitle, titleCharCount } from './memory-row-text';
 import { Disclosure } from './recommendations-figures';
 import { SplitButton } from './split-button';
-import { TranscriptCard, TranscriptCardBody } from './transcript-card';
+import {
+  DOCK_CONTROLS_ROOM_CLASS,
+  TranscriptCard,
+  TranscriptCardBody,
+} from './transcript-card';
 import { Button } from './ui/button';
 import { Menu, type MenuGroup, type MenuItem } from './ui/menu';
 import { MenuAnchorContext } from './ui/menu-anchor';
@@ -653,7 +657,10 @@ export function LessonsCard({
           ]
             .filter((part): part is string => part !== null)
             .join('\n')}
-          className="m-0 flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
+          className={cn(
+            'm-0 flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium',
+            DOCK_CONTROLS_ROOM_CLASS,
+          )}>
           <span className="flex items-center gap-1.5">
             <Lightbulb
               aria-hidden="true"

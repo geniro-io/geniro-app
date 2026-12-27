@@ -11,7 +11,8 @@ import { cn } from './ui/utils';
 /**
  * The one block of the transcript: a tonal ground, radius 10, no border. A card
  * that needs the user carries the straight attention bar and an attention kind
- * icon; a docked one (pinned above the composer) adds a hairline ring. A card
+ * icon; in the dock, whose frame it fills, its title says it in the attention
+ * ink instead of the bar. A card
  * drawn inside one that already carries the bar draws neither a bar nor a
  * ground of its own, so it never covers that bar; the bar also stands above
  * the card's sticky footer.
@@ -43,7 +44,7 @@ export function TranscriptCard({
         className,
       )}
       {...props}>
-      {needsYou && !barAbove && layout !== 'gallery' ? (
+      {needsYou && !barAbove && layout === 'chat' ? (
         <AttentionBar inset="card" className="z-[2]" />
       ) : null}
       <AttentionBarAboveContext.Provider value={barAbove || needsYou}>
@@ -84,6 +85,19 @@ export function useCardCaption(): React.ReactNode {
   return useContext(HeaderCaptionContext);
 }
 
+/** The room a docked card's first line leaves the dock's own controls at its end. */
+export const DOCK_CONTROLS_ROOM_CLASS =
+  'in-data-[slot=pinned-request-cards]:pr-(--dock-controls)';
+
+/**
+ * A card's head while it is docked above the composer: it stays in sight as the
+ * card scrolls under it, and leaves the dock's own controls their room at its
+ * end. Typed in under a phone's keyboard it scrolls away, so the answer has it.
+ */
+export const DOCKED_HEAD_CLASS =
+  'in-data-[slot=pinned-request-cards]:sticky in-data-[slot=pinned-request-cards]:top-0 in-data-[slot=pinned-request-cards]:z-[2] in-data-[slot=pinned-request-cards]:bg-card in-data-answering:static ' +
+  DOCK_CONTROLS_ROOM_CLASS;
+
 /**
  * A card's header row, 36px: kind icon, title, a muted meta, and whatever the
  * card puts at the right (a count, a state, Open and a menu).
@@ -111,7 +125,8 @@ export function TranscriptCardHeader({
   aside?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
-  const gallery = useCardLayout() === 'gallery';
+  const layout = useCardLayout();
+  const gallery = layout === 'gallery';
   const caption = useContext(HeaderCaptionContext);
   const row = (
     <Row
@@ -123,6 +138,7 @@ export function TranscriptCardHeader({
         gallery && 'pr-[44px] max-sm:flex-wrap max-sm:gap-y-1 max-sm:pr-[48px]',
         wrapTitleOnPhone && 'max-sm:py-[8px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
+        DOCKED_HEAD_CLASS,
         className,
       )}>
       {icon === undefined ? null : (
@@ -136,6 +152,8 @@ export function TranscriptCardHeader({
         wrapOnPhone={wrapTitleOnPhone}
         className={cn(
           'font-medium',
+          layout === 'docked' &&
+            'group-data-[needs-you]/card:text-attention max-sm:text-[15px]',
           gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',
         )}>
         {title}

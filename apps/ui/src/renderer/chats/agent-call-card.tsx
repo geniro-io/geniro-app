@@ -4,6 +4,7 @@ import { useContext, useEffect, useState } from 'react';
 import { ClampedText } from '../components/clamped-text';
 import { MemberAvatar } from '../components/member-avatar';
 import {
+  DOCKED_HEAD_CLASS,
   GALLERY_ACTION_CLASS,
   TranscriptCard,
   TranscriptCardBody,
@@ -92,7 +93,13 @@ export function AgentCallCard({
     .filter((fact) => fact !== null && fact !== '')
     .join(' · ');
   const verb =
-    verdict === true ? (joins ? 'You added' : 'You approved') : 'You declined';
+    verdict === true
+      ? joins
+        ? 'You added'
+        : 'You allowed'
+      : joins
+        ? 'You declined'
+        : 'You didn’t allow';
   const grants = joins ? [] : options;
   return (
     <TranscriptCard needsYou={verdict === null && !expired}>
@@ -125,8 +132,8 @@ export function AgentCallCard({
           sending={sending}
           gate={gate}
           respond={(allow) => respond(allow)}
-          primaryLabel={joins ? 'Add' : 'Call'}
-          denyLabel="No"
+          primaryLabel={joins ? 'Add' : 'Allow'}
+          denyLabel={joins ? 'Not now' : 'Don’t allow'}
           optionButtons={
             grants.length === 0
               ? undefined
@@ -226,7 +233,10 @@ function CallHeading({
     <>
       <div
         data-slot="agent-call-heading"
-        className="flex min-w-0 items-center gap-[10px] px-[12px] pt-[12px] pb-[8px]">
+        className={cn(
+          'flex min-w-0 items-center gap-[10px] px-[12px] pt-[12px] pb-[8px]',
+          DOCKED_HEAD_CLASS,
+        )}>
         <Face view={view} size={28} />
         <div className="min-w-0 flex-1">
           <div className="text-[14px] leading-[20px] font-semibold break-words">

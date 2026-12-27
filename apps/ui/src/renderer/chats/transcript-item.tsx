@@ -11,6 +11,7 @@ import {
 } from './agent-event-rows';
 import { AgentJoinedRow } from './agent-joined-row';
 import { AnswerBlock } from './answer-block';
+import { approvalOptionWords } from './approval-option';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
 import { callErrorOf, callStopReasonOf } from './call-error';
@@ -788,11 +789,11 @@ export const TranscriptItem = memo(function TranscriptItem({
               ? answer
                 ? `✓ answered — ${answer}`
                 : optionLabel
-                  ? `✓ tool approved — ${optionLabel}`
-                  : '✓ tool approved'
+                  ? `✓ allowed — ${optionLabel}`
+                  : '✓ allowed'
               : optionLabel
-                ? `✗ tool denied — ${optionLabel}`
-                : '✗ tool denied',
+                ? `✗ not allowed — ${optionLabel}`
+                : '✗ not allowed',
           )}
         </MessageBubble>
       );
@@ -1136,7 +1137,7 @@ function expiryCauseOf(payload: unknown): ExpiryCause {
  * Request ids that have an `approval_request` item in the loaded window.
  *
  * Once a verdict lands, {@link ApprovalCard} renders its own settled line —
- * `✓ answered / ✗ declined` on the question branch, `✓ approved / ✗ denied` on
+ * `✓ answered / ✗ skipped` on the question branch, `✓ allowed / ✗ not allowed` on
  * the permission branch — so an `approval_verdict` row beside it repeats what
  * the card already says. The row still earns its place when the card is
  * ABSENT: an older turn scrolled out of the loaded window leaves the row as
@@ -1206,8 +1207,8 @@ export interface RecordedVerdict {
    */
   outcome: unknown;
   /**
-   * The remembering option the user picked ("Allow for this session"), by the
-   * label the card showed, or null for a one-time Approve or Deny.
+   * The remembering option the user picked ("Allow in this chat"), in the
+   * card's words, or null for a one-time answer.
    *
    * TWIN PARSER: the daemon writes it as `option.label` on the
    * `approval_verdict` payload (`deliverApprovalAnswer`'s record), only for an
@@ -1227,7 +1228,9 @@ function verdictOptionLabel(payload: unknown): string | null {
     return null;
   }
   const label = (option as { label?: unknown }).label;
-  return typeof label === 'string' && label.length > 0 ? label : null;
+  return typeof label === 'string' && label.length > 0
+    ? approvalOptionWords(label)
+    : null;
 }
 
 /** All persisted verdicts of a transcript, keyed by approval request id. */

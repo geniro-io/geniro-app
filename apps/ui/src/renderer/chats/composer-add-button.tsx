@@ -1,4 +1,11 @@
-import { Paperclip, Plus, Sparkles, Zap } from 'lucide-react';
+import {
+  Paperclip,
+  Plus,
+  SlidersHorizontal,
+  Sparkles,
+  Target,
+  Zap,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import type { FastAction } from '../../shared/contracts';
@@ -21,6 +28,8 @@ export function ComposerAddButton({
   onManagePrompts,
   skills,
   onSkill,
+  onSetGoals,
+  settings,
 }: {
   onFiles: (files: File[]) => void;
   prompts: readonly FastAction[];
@@ -29,6 +38,10 @@ export function ComposerAddButton({
   onManagePrompts?: () => void;
   skills: readonly AgentSkill[];
   onSkill: (skill: AgentSkill) => void;
+  /** Open the goals of a chat that takes them; absent draws no row. */
+  onSetGoals?: () => void;
+  /** Open the model button's panel, where that button is put away: a phone's empty field. */
+  settings?: { value: string | null; onOpen: () => void };
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -180,8 +193,34 @@ export function ComposerAddButton({
                           },
                         },
                       ]),
+                  ...(onSetGoals === undefined
+                    ? []
+                    : [
+                        {
+                          key: 'goals',
+                          label: 'Set goals',
+                          icon: <Target />,
+                          onSelect: onSetGoals,
+                        },
+                      ]),
                 ],
               },
+              ...(settings === undefined
+                ? []
+                : [
+                    {
+                      divider: true,
+                      items: [
+                        {
+                          key: 'settings',
+                          label: 'Model and permissions',
+                          icon: <SlidersHorizontal />,
+                          hint: settings.value ?? undefined,
+                          onSelect: settings.onOpen,
+                        },
+                      ],
+                    },
+                  ]),
             ],
           },
         ]}

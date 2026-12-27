@@ -51,7 +51,10 @@ export function WaitingStatus({
       className={cn(
         'app-no-drag flex shrink-0 items-center rounded-lg',
         compact
-          ? cn('h-[28px] gap-[4px] px-[7px]', PHONE_TOUCH_REACH_TIGHT_CLASS)
+          ? cn(
+              'h-[20px] gap-[4px] px-[6px] text-[13px]',
+              PHONE_TOUCH_REACH_TIGHT_CLASS,
+            )
           : 'h-[24px] gap-[6px] px-[8px]',
         ATTENTION_CHIP_CLASS,
       )}>

@@ -467,6 +467,8 @@ export function PluginProposalCard({
             sending={sending}
             gate={gate}
             respond={respond}
+            primaryLabel="Approve"
+            denyLabel="Decline"
             verdictLine={verdictLine}
           />
         </>

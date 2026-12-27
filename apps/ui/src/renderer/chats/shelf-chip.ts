@@ -20,7 +20,7 @@ import { TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
  * the target is 44px and meets its neighbour's.
  */
 const SHELF_GLYPH_CHIP_CLASS =
-  'in-data-shelf-compact:min-w-[38px] in-data-shelf-compact:justify-center pointer-coarse:in-data-[slot=composer-shelf]:min-w-[38px] pointer-coarse:in-data-[slot=composer-shelf]:justify-center pointer-coarse:in-data-[slot=composer-shelf]:after:-inset-x-[3px]';
+  'in-data-shelf-compact:min-w-[38px] in-data-shelf-compact:justify-center pointer-coarse:in-data-[slot=composer-shelf]:min-w-[38px] pointer-coarse:in-data-[slot=composer-shelf]:justify-center pointer-coarse:in-data-[slot=composer-shelf]:after:-inset-x-[3px] max-sm:text-[13px] max-sm:in-data-[slot=composer-shelf]:h-[32px] max-sm:in-data-[slot=composer-shelf]:px-[10px] max-sm:in-data-[slot=composer-line]:h-[32px] max-sm:in-data-[slot=composer-line]:px-[10px]';
 
 /** A chip's words, which a folded shelf keeps only for a screen reader. */
 export const SHELF_LABEL_CLASS = 'in-data-shelf-compact:sr-only';

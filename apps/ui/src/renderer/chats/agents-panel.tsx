@@ -2186,7 +2186,10 @@ export function AgentsTab({
   processes,
   onProcessesShown,
   chatAgents,
+  details,
 }: {
+  /** What stands over the agents: the chat's own facts and what runs for it. */
+  details?: React.ReactNode;
   agents: AgentDisplay[];
   /** Agents joined to this thread, and adding or taking one out; absent where the thread takes none. */
   chatAgents?: ChatAgentsControls;
@@ -2664,6 +2667,7 @@ export function AgentsTab({
           the last agent card rather than pinned to the bottom of the panel
           with a gap between them. */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+        {details}
         <InspectorSection
           label={agents.length === 1 ? 'Agent' : 'Agents'}
           count={

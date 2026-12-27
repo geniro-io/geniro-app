@@ -6,6 +6,7 @@ import type { PendingTexts } from '../components/committed-text';
 import type { DaemonApis } from '../daemon-api';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { CustomModelField } from './custom-model-field';
+import { listedModel } from './model-options';
 import { withModelParameter } from './model-parameters';
 import {
   type InheritedModelSettings,
@@ -130,14 +131,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     runModel,
     configDir,
   );
-  const listedAs =
-    model === null
-      ? null
-      : (models.models.find((entry) => entry.id === model) ??
-        models.models.find(
-          (entry) => entry.id !== 'default' && entry.resolvedModel === model,
-        ) ??
-        null);
+  const listedAs = model === null ? null : listedModel(models.models, model);
   const [custom, setCustom] = useState<boolean | null>(null);
   const [customPicked, setCustomPicked] = useState(false);
   useEffect(() => {

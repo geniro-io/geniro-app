@@ -26,7 +26,7 @@ import {
 } from './composer-panel';
 import { savedAgentIdOf, targetAgentKind, teamSlugOf } from './composer-values';
 import { effortWords } from './effort-words';
-import { LOADING_MODELS_TEXT } from './model-options';
+import { LOADING_MODELS_TEXT, modelDisplayName } from './model-options';
 import {
   modelSettingsPick,
   modelSettingsRows,
@@ -246,10 +246,10 @@ export function WhoChip({
     (settings === undefined
       ? null
       : settings.model !== null
-        ? optionLabel(settings.models, settings.model)
+        ? modelDisplayName(settings.models, settings.model)
         : // A saved agent's file may name its model; only then is it not the CLI's.
           settings.inherited?.model
-          ? optionLabel(settings.models, settings.inherited.model)
+          ? modelDisplayName(settings.models, settings.inherited.model)
           : 'default model');
   const effortRefused =
     settings !== undefined &&
@@ -304,8 +304,10 @@ export function WhoChip({
       : {
           width: searchable ? 320 : 216,
           search: {
-            label: searchable ? 'Search agents and teams' : 'Search CLIs',
-            placeholder: searchable ? 'Search agents, teams…' : 'Search CLIs…',
+            label: searchable ? 'Search agents and teams' : 'Search agent apps',
+            placeholder: searchable
+              ? 'Search agents, teams…'
+              : 'Search agent apps…',
             value: query,
             onValueChange: setQuery,
           },
@@ -403,7 +405,7 @@ export function WhoChip({
                       ? 'Team'
                       : chosenAgentId !== null
                         ? 'Agent'
-                        : 'CLI',
+                        : 'Agent app',
                     ...(glyph === null
                       ? {}
                       : chosenAgent !== null || chosenTeam !== undefined
@@ -418,7 +420,7 @@ export function WhoChip({
                         ? whoText
                         : agentDisplayName(identities, agentKind)),
                     level: {
-                      title: searchable ? 'Who works' : 'CLI',
+                      title: searchable ? 'Who works' : 'Agent app',
                       ...(leftPane.search === undefined
                         ? {}
                         : { search: leftPane.search }),

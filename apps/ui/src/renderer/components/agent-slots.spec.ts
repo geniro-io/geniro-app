@@ -298,7 +298,7 @@ describe('keptSlotsOf', () => {
     expect(slots.cells.filter((cell) => cell === 'busy')).toHaveLength(2);
     expect(slots.cells.filter((cell) => cell === 'idle')).toHaveLength(2);
     expect(slots.rows[1]).toMatchObject({
-      title: 'Untitled thread',
+      title: 'Untitled chat',
       closesAt: Date.parse('2026-12-03T13:00:00.000Z'),
     });
   });

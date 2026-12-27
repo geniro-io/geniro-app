@@ -252,7 +252,7 @@ export function targetSections({
   ] as const;
   for (const [label, items] of [
     ...(teamsFirst ? [listed[1], listed[0]] : listed),
-    ['CLIs', cliItems] as const,
+    ['Agent apps', cliItems] as const,
   ]) {
     if (items.length > 0) {
       sections.push({ label, items });

@@ -70,7 +70,7 @@ describe('backgroundJobMeta', () => {
 describe('backgroundJobThread and backgroundJobWaitsForReview', () => {
   it('names a thread with no title and offers review only when lessons wait', () => {
     expect(backgroundJobThread(backgroundJob({ title: null }))).toBe(
-      'Untitled thread',
+      'Untitled chat',
     );
     expect(backgroundJobWaitsForReview(backgroundJob())).toBe(true);
     expect(

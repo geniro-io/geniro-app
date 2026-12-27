@@ -39,8 +39,7 @@ export function TitleBar({
   onInstallUpdate,
   onRelaunchUpdate,
   onShowUpdateDetails,
-  usage,
-  background,
+  activity,
   waiting,
   practice,
 }: {
@@ -50,10 +49,8 @@ export function TitleBar({
   onInstallUpdate?: () => void;
   onRelaunchUpdate?: () => void;
   onShowUpdateDetails?: () => void;
-  /** The app-wide usage control (`AppUsageButton`), handed in already wired. */
-  usage?: React.ReactNode;
-  /** The app's background work (`BackgroundJobsButton`), handed in already wired. */
-  background?: React.ReactNode;
+  /** What the app is doing (`ActivityButton`), handed in already wired. */
+  activity?: React.ReactNode;
   /** What is waiting on the user (`WaitingStatus`), handed in already wired. */
   waiting?: React.ReactNode;
   /** The way back to a hidden practice (`PracticeTitleChip`), handed in already wired. */
@@ -93,8 +90,7 @@ export function TitleBar({
         />
         {practice}
         {waiting}
-        {background}
-        {usage}
+        {activity}
       </div>
     </header>
   );

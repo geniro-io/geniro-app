@@ -44,7 +44,7 @@ const KEPT_LEGEND: readonly { cell: SlotCell; label: string }[] = [
   { cell: 'over', label: 'idle past the limit' },
 ];
 
-/** What each colour of the kept agents' bar counts, for the colours it shows. */
+/** What each colour of the standby agents' bar counts, for the colours it shows. */
 function KeptLegend({
   cells,
 }: {
@@ -130,7 +130,7 @@ function useAgentName(): (kind: string) => string {
   return (kind) => agentShortName(identities, kind);
 }
 
-/** A card holding a slot: its thread, its card key, who works it and for how long. */
+/** A card holding a slot: its chat, its card key, who works it and for how long. */
 function BusyRow({
   active,
   now,
@@ -154,7 +154,7 @@ function BusyRow({
       <button
         type="button"
         data-slot="agent-slot-busy"
-        title="Open this thread"
+        title="Open this chat"
         className={ROW_BUTTON_CLASS}
         onClick={() => onOpenThread(active.runId)}>
         <StateGlyph state="working" className="size-[13px]" />
@@ -341,7 +341,7 @@ function KeptRowItem({
       <button
         type="button"
         data-slot="kept-agent-thread"
-        title="Open this thread"
+        title="Open this chat"
         className={ROW_BUTTON_CLASS}
         onClick={() => onOpenThread(row.runId)}>
         {row.working > 0 ? (
@@ -370,7 +370,11 @@ function KeptRowItem({
   );
 }
 
-function KeptBlock({
+/**
+ * The agent apps geniro keeps open between turns against Settings' limit, a
+ * row per chat holding one. A row opens its chat.
+ */
+export const AgentsOnStandby = memo(function AgentsOnStandby({
   kept,
   now,
   onOpenThread,
@@ -382,23 +386,18 @@ function KeptBlock({
   const { shown, expanded, setExpanded } = useShowAll(kept.rows, KEPT_SHOWN);
   return (
     <div data-slot="kept-agents" className="flex flex-col gap-[6px]">
-      <Row gap={2} className="px-[6px]">
-        <RowText className="text-[12px] font-semibold text-foreground">
-          Kept agents
-        </RowText>
-        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
-          <span className="font-semibold text-foreground">{kept.sessions}</span>
-          {` kept · ${kept.working} working · `}
-          <span className={cn(kept.over && 'text-attention')}>
-            {`${kept.idle} idle`}
-          </span>
+      <p className="m-0 px-[6px] text-[11px] text-muted-foreground tabular-nums">
+        <span className="font-semibold text-foreground">{kept.sessions}</span>
+        {` open · ${kept.working} working · `}
+        <span className={cn(kept.over && 'text-attention')}>
+          {`${kept.idle} idle`}
         </span>
-      </Row>
+      </p>
       <SlotMeter cells={kept.cells} />
       <KeptLegend cells={kept.cells} />
       {kept.rows.length === 0 ? null : (
         <ul
-          aria-label="Kept agents"
+          aria-label="Agents on standby"
           className="m-0 flex list-none flex-col p-0">
           {shown.map((row) => (
             <KeptRowItem
@@ -415,56 +414,47 @@ function KeptBlock({
         limit={KEPT_SHOWN}
         expanded={expanded}
         onToggle={() => setExpanded(!expanded)}
-        noun="threads"
+        noun="chats"
       />
       <p className="m-0 px-[6px] text-[11px] text-hint">
         {`${
           kept.over
             ? `${kept.idlePastLimit} idle past the limit of ${kept.limit}${kept.automatic ? ' (automatic)' : ''}: the idle agent used longest ago closes first.`
-            : `Up to ${kept.limit} kept${kept.automatic ? ' (automatic)' : ''}: past it, the idle agent used longest ago closes first.`
+            : `Up to ${kept.limit} stay open${kept.automatic ? ' (automatic)' : ''}: past it, the idle agent used longest ago closes first.`
         } Working agents never close, and nothing waits for this limit.`}
       </p>
     </div>
   );
-}
+});
 
 /**
- * The title bar's usage panel below its division: the projects with a run —
- * each busy slot with the thread holding it, each free one, and how many cards
- * wait for one — then the agent CLIs geniro keeps between turns against
- * Settings' limit. Busy and kept rows open their thread.
+ * The autopilot slots of each project at work: each busy slot with the chat
+ * holding it, each free one, and how many cards wait for one. A busy row opens
+ * its chat.
  */
-export const AgentSlotsSection = memo(function AgentSlotsSection({
+export const AgentsAtWork = memo(function AgentsAtWork({
   slots,
-  kept,
   now,
   onOpenThread,
 }: {
   slots: AgentSlots;
-  /** Null until the panel's processes read answers. */
-  kept: KeptSlots | null;
   now: number;
   onOpenThread: (runId: string) => void;
 }): React.JSX.Element {
   return (
     <section
-      aria-label="Agent slots"
+      aria-label="Agents at work"
       data-slot="agent-slots"
       className="flex flex-col gap-[8px]">
-      <Row gap={2} className="px-[6px]">
-        <RowText className="text-[12px] font-semibold text-foreground">
-          Agent slots
-        </RowText>
-        {slots.capacity > 0 ? (
-          <span
-            data-slot="agent-slots-figures"
-            className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
-            <span className="font-semibold text-foreground">{slots.busy}</span>
-            {` of ${slots.capacity} busy`}
-            {slots.waiting > 0 ? ` · ${slots.waiting} waiting` : null}
-          </span>
-        ) : null}
-      </Row>
+      {slots.capacity > 0 ? (
+        <p
+          data-slot="agent-slots-figures"
+          className="m-0 px-[6px] text-[11px] text-muted-foreground tabular-nums">
+          <span className="font-semibold text-foreground">{slots.busy}</span>
+          {` of ${slots.capacity} busy`}
+          {slots.waiting > 0 ? ` · ${slots.waiting} waiting` : null}
+        </p>
+      ) : null}
       {slots.anyArmed ? null : (
         <p className="m-0 px-[6px] text-[11px] text-hint">
           No project runs on autopilot: nothing here is limited.
@@ -489,12 +479,6 @@ export const AgentSlotsSection = memo(function AgentSlotsSection({
             onOpenThread={onOpenThread}
           />
         ),
-      )}
-      {kept === null ? null : (
-        <>
-          <div aria-hidden="true" className="border-t border-border" />
-          <KeptBlock kept={kept} now={now} onOpenThread={onOpenThread} />
-        </>
       )}
     </section>
   );

@@ -25,7 +25,7 @@ describe('formatMemory', () => {
   it.each([
     [512 * 1024, '512 KB'],
     [5 * 1024 * 1024, '5.0 MB'],
-    [3 * 1024 * 1024 * 1024, '3.00 GB'],
+    [3 * 1024 * 1024 * 1024, '3.0 GB'],
   ])('%d bytes reads %s', (bytes, text) => {
     expect(formatMemory(bytes)).toBe(text);
   });

@@ -122,9 +122,9 @@ export function applicationMenuTemplate({
     {
       label: 'File',
       submenu: [
-        commandItem('new-thread', 'New Thread'),
+        commandItem('new-thread', 'New Chat'),
         { type: 'separator' },
-        commandItem('close-thread', 'Close Thread'),
+        commandItem('close-thread', 'Close Chat'),
         {
           role: 'close',
           label: 'Close Window',

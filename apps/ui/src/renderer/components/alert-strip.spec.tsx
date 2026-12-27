@@ -8,7 +8,6 @@ import {
   AlertStrip,
   type AlertStripConnection,
   connectFailureReason,
-  CONNECTION_STARTING,
   MAC_NOT_ANSWERING,
   SERVICE_STUCK,
 } from './alert-strip';
@@ -107,11 +106,21 @@ describe('AlertStrip', () => {
         b.textContent?.includes(name) || b.getAttribute('aria-label') === name,
     );
 
+  /** What the line keeps behind its "?": opened by a press, read from the panel. */
+  const details = (): string | null | undefined => {
+    act(() => button('About what went wrong')?.click());
+    return document.querySelector(
+      '[role="dialog"][aria-label="what went wrong"]',
+    )?.textContent;
+  };
+
   const row = (): HTMLElement =>
     container.querySelector<HTMLElement>('[data-slot="alert-strip-row"]')!;
 
   const chip = (): HTMLButtonElement =>
-    container.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    container.querySelector<HTMLButtonElement>(
+      '[aria-expanded]:not([aria-label^="About"])',
+    )!;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -125,23 +134,35 @@ describe('AlertStrip', () => {
     container.remove();
   });
 
-  it('shows the daemon’s own reason rather than a generic failure', () => {
+  it('keeps the daemon’s own reason behind the "?" on the line', () => {
     render({
       connection: connection({
         reason: 'connect ECONNREFUSED 127.0.0.1:47615',
       }),
     });
 
-    expect(row().textContent).toContain('Not connected to the local engine.');
-    expect(row().textContent).toContain('ECONNREFUSED 127.0.0.1:47615');
+    expect(row().textContent).toContain(
+      "Geniro isn't responding. Your chats are safe.",
+    );
+    expect(row().textContent).not.toContain('ECONNREFUSED');
+    expect(details()).toContain('ECONNREFUSED 127.0.0.1:47615');
   });
 
-  it('still says something when no reason has been reported yet', () => {
+  it('says the same line with no "?" when no reason has been reported yet', () => {
     render({ connection: connection({ reason: null }) });
 
     expect(row().textContent).toContain(
-      'Nothing on this machine is answering yet.',
+      "Geniro isn't responding. Your chats are safe.",
     );
+    expect(button('About what went wrong')).toBeUndefined();
+  });
+
+  it('says a paired device’s Mac isn’t answering, with what to check behind the "?"', () => {
+    render({ connection: connection({ reason: MAC_NOT_ANSWERING }) });
+
+    expect(row().textContent).toContain("Your Mac isn't answering.");
+    expect(row().textContent).not.toContain('same network');
+    expect(details()).toContain('this device is on the same network');
   });
 
   it('offers a retry, and holds it busy while one is in flight, keeping its focus', () => {
@@ -176,13 +197,13 @@ describe('AlertStrip', () => {
     field.remove();
   });
 
-  it('says the background service is starting while a Retry runs, in place of the last failure', () => {
+  it('says Geniro is starting while a Retry runs, in place of the last failure', () => {
     render({
       connection: connection({
         reason: 'The connection dropped (transport close).',
       }),
     });
-    expect(row().textContent).toContain('transport close');
+    expect(button('About what went wrong')).toBeDefined();
 
     render({
       connection: connection({
@@ -191,8 +212,10 @@ describe('AlertStrip', () => {
       }),
     });
 
-    expect(row().textContent).toContain(CONNECTION_STARTING);
-    expect(row().textContent).not.toContain('transport close');
+    expect(row().textContent).toContain(
+      'Starting Geniro… This can take about 15 seconds.',
+    );
+    expect(button('About what went wrong')).toBeUndefined();
   });
 
   it('opens the blamed thread’s processes', () => {
@@ -240,7 +263,7 @@ describe('AlertStrip', () => {
       ],
     });
 
-    expect(row().textContent).toContain('Not connected to the local engine.');
+    expect(row().textContent).toContain("Geniro isn't responding.");
     expect(row().textContent).not.toContain('Landing polish');
     expect(button('2 more alerts')).toBeDefined();
     expect(button('Retry')).toBeDefined();
@@ -339,13 +362,13 @@ describe('AlertStrip', () => {
     expect(container.querySelector('[data-slot="alert-strip"]')).toBe(strip);
     expect(lines()).toBe(1);
     expect(row().className).toContain('h-alert-strip');
-    expect(row().textContent).toContain('Not connected');
+    expect(row().textContent).toContain("isn't responding");
 
     render({ alerts: [alert('a1')] });
     expect(container.querySelector('[data-slot="alert-strip"]')).toBe(strip);
     expect(lines()).toBe(1);
     expect(row().className).toContain('h-alert-strip');
-    expect(row().textContent).not.toContain('Not connected');
+    expect(row().textContent).not.toContain("isn't responding");
   });
 
   it('lets the connection line take two lines on the phone, with a 30px Retry', () => {
@@ -358,7 +381,7 @@ describe('AlertStrip', () => {
     expect(row().className).not.toContain('h-alert-strip');
     expect(button('Retry')?.className).toContain('h-[30px]');
     const reason = [...row().querySelectorAll('span')].find(
-      (span) => span.textContent === 'websocket error',
+      (span) => span.textContent === 'Your chats are safe.',
     );
     expect(reason?.className).toContain('block');
   });

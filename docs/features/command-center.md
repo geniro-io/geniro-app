@@ -37,7 +37,7 @@ The golden number is the same on the stack, on **Chats**, on **Waiting**, in the
 - **Threads at work.** The tile in the chat's corner lists the threads at work; press one to open it. The **Monitors** and **Pull requests** chips above the message box also list those of your threads, under each thread's name.
 - **Every project's plugins.** The line above the message box shows how each project stands, by the main figures of its [plugins](plugins.md); a press opens the plugin in the Plugins tab, where all of them stand by project.
 - **Archive and restore.** "Archive the docs and release threads" archives exactly those; nothing is deleted, and it never archives a thread on its own. "Restore the thread about unsorted docs" brings one back with its history and tells you what archiving had stopped.
-- **Its own agent.** You pick its agent, account, model, effort and approval mode; **New chat** in its header starts a fresh conversation on those settings and deletes the current one, never the threads. Its list of threads and its notes on them survive compaction.
+- **Its own agent.** You pick its agent, account, model, thinking level and permissions; **New chat** in its header starts a fresh conversation on those settings and deletes the current one, never the threads. Its list of threads and its notes on them survive compaction.
 - **Your standing instructions** for it are in **Settings → Instructions → Manager** ("answer in Russian", "never start threads on Fridays").
 
 ## A project's own chat

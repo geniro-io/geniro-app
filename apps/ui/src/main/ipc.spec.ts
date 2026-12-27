@@ -1568,7 +1568,7 @@ describe('registerIpc startTaskRun', () => {
     expect(result).toEqual({
       ok: false,
       error:
-        "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+        "Geniro isn't responding. It usually comes back by itself; try again in a moment.",
     });
     expect(cardStarts.startCardPress).not.toHaveBeenCalled();
   });

@@ -429,7 +429,7 @@ function leadLine(
   return 'Only what the practice made goes. Your own threads, projects and teams stay.';
 }
 
-const NOT_CONNECTED = 'Geniro is not connected to its background service.';
+const NOT_CONNECTED = "Geniro isn't responding.";
 
 /** Whether the last practice left anything a new one would find besides its folder. */
 function leavesItems(plan: RemovalPlan): boolean {

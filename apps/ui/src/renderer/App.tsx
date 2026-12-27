@@ -39,17 +39,19 @@ import { nextWaiting, type WaitReading, waitsOnUser } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
 import {
+  ActivityButton,
+  type ActivityPage,
+} from './components/activity-button';
+import {
   AlertStrip,
   type AlertStripConnection,
   connectFailureReason,
   type CoveredStrip,
+  SERVICE_NOT_ANSWERING,
   shareCoveredStrip,
   socketFailureReason,
 } from './components/alert-strip';
-import { AppUsageButton } from './components/app-usage-button';
 import { AvatarPicturesProvider } from './components/avatar-images';
-import { BackgroundJobsButton } from './components/background-jobs-button';
-import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
 import { BottomTabBar, useHeldTabBar } from './components/bottom-tab-bar';
 import { useReportOverlayOpen } from './components/browser-occlusion';
 import { watchHardwareKeyboard } from './components/hardware-keyboard';
@@ -289,7 +291,9 @@ export function App(): React.JSX.Element {
   useReportOverlayOpen(onboardingRerun);
   /** Why the page's first question to main went unanswered; null once it is. */
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [chatLaunch, setChatLaunch] = useState<CliKind | null>(null);
+  const [chatLaunch, setChatLaunch] = useState<
+    CliKind | `agent:${string}` | null
+  >(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
   const [teamRequest, setTeamRequest] = useState<string | null>(() =>
@@ -542,11 +546,10 @@ export function App(): React.JSX.Element {
     },
     [apis],
   );
-  /** Whether the title bar's usage panel is open — the only time it polls. */
-  const [usageOpen, setUsageOpen] = useState(false);
-  const [backgroundJobsOpen, setBackgroundJobsOpen] = useState(false);
-  const [backgroundHistoryOpen, setBackgroundHistoryOpen] = useState(false);
-  const appProcesses = useAppProcesses(apis, usageOpen);
+  /** Whether the title bar's Activity panel is open — the only time it polls. */
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [activityPage, setActivityPage] = useState<ActivityPage>('top');
+  const appProcesses = useAppProcesses(apis, activityOpen);
   const agentSlots = useAgentSlots(
     narrowViewport ? null : apis,
     narrowViewport ? null : clientRef.current,
@@ -1006,9 +1009,7 @@ export function App(): React.JSX.Element {
         holdStarting(null);
         if (handleRef.current === null) {
           setStartError(
-            err instanceof Error
-              ? err.message
-              : 'Could not reach the local engine.',
+            err instanceof Error ? err.message : SERVICE_NOT_ANSWERING,
           );
         } else {
           setConnectionError(connectFailureReason(err, isRemoteRuntime()));
@@ -1284,7 +1285,7 @@ export function App(): React.JSX.Element {
   const backgroundHistory = useBackgroundJobHistory(
     apis,
     clientRef.current,
-    backgroundHistoryOpen,
+    activityOpen && activityPage === 'finished',
   );
   // Both writes, in this order, on `Tasks`' reason: the request is what
   // `Chats` acts on.
@@ -1750,33 +1751,19 @@ export function App(): React.JSX.Element {
                         // Not on a phone, for the update control's reason: the bar's
                         // trailing edge there belongs to the run-details opener, which
                         // floats over it and would cover this glyph.
-                        background={
+                        activity={
                           apis && !narrowViewport ? (
-                            <BackgroundJobsButton
-                              open={backgroundJobsOpen}
-                              onOpenChange={setBackgroundJobsOpen}
-                              data={backgroundJobs.data}
-                              error={backgroundJobs.error}
-                              onRetry={backgroundJobs.retry}
-                              onOpenThread={openThreadFromTitleBar}
-                              onReview={openLessonsReview}
-                              onShowHistory={() =>
-                                setBackgroundHistoryOpen(true)
-                              }
-                            />
-                          ) : null
-                        }
-                        usage={
-                          apis && !narrowViewport ? (
-                            <AppUsageButton
-                              open={usageOpen}
-                              onOpenChange={setUsageOpen}
-                              data={appProcesses.data}
-                              loading={appProcesses.loading}
-                              error={appProcesses.error}
-                              receivedAt={appProcesses.receivedAt}
+                            <ActivityButton
+                              open={activityOpen}
+                              onOpenChange={setActivityOpen}
+                              page={activityPage}
+                              onPageChange={setActivityPage}
+                              jobs={backgroundJobs}
+                              history={backgroundHistory}
+                              processes={appProcesses}
                               slots={agentSlots}
                               onOpenThread={openThreadFromTitleBar}
+                              onReview={openLessonsReview}
                             />
                           ) : null
                         }
@@ -1840,18 +1827,6 @@ export function App(): React.JSX.Element {
                           {/* Not while the daemon is still starting: that is the startup
             screen's to say, and a start is not a failure. On Settings, with no
             daemon yet, it appears once the start has actually failed. */}
-                          <BackgroundJobsHistoryDialog
-                            open={backgroundHistoryOpen}
-                            onClose={() => setBackgroundHistoryOpen(false)}
-                            jobs={backgroundHistory.jobs}
-                            hasMore={backgroundHistory.hasMore}
-                            loading={backgroundHistory.loading}
-                            answered={backgroundHistory.answered}
-                            error={backgroundHistory.error}
-                            onLoadMore={backgroundHistory.loadMore}
-                            onOpenThread={openThreadFromTitleBar}
-                            onReview={openLessonsReview}
-                          />
                           {showStartup ? (
                             <StartupScreen
                               since={waitingSince}
@@ -2015,6 +1990,11 @@ export function App(): React.JSX.Element {
                                         setNewAgentRequest(null)
                                       }
                                       onAgentShown={setShownAgentId}
+                                      onChat={(agentId) => {
+                                        setThreadRequest(null);
+                                        setChatLaunch(`agent:${agentId}`);
+                                        setView('chats');
+                                      }}
                                       onOpenTeam={(slug) => {
                                         setTeamRequest(slug);
                                         setView('teams');

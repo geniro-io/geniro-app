@@ -338,7 +338,7 @@ describe('SideSheet — a lost daemon', () => {
         phone.querySelector(
           '[data-slot="side-sheet"] [data-slot="alert-strip"]',
         )?.textContent,
-      ).toContain('Not connected to the local engine.');
+      ).toContain("Geniro isn't responding.");
 
       act(() => {
         shareCoveredStrip(aCoveredStrip({ alerts: [aLowDiskAlert()] }));

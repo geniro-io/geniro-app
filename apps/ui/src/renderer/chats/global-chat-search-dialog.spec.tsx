@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import type {
   ChatsApi,
   ChatSearchThread,
@@ -215,5 +216,98 @@ describe('GlobalChatSearchDialog', () => {
 
     expect(searchAllChats).toHaveBeenLastCalledWith({ query: 'платеж' });
     expect(document.querySelector('[data-slot="search-hit"]')).not.toBeNull();
+  });
+
+  it('names a chat once over all its matches, and each match opens its own message', async () => {
+    const hits = [1, 2, 3, 4].map((n) => ({
+      ...HIT,
+      itemId: `item-${n}`,
+      seq: n,
+      snippet: `платежи номер ${n}`,
+    }));
+    const onJump = vi.fn();
+    mount(
+      vi.fn().mockResolvedValue({ hits, partialReason: null, runs: [THREAD] }),
+      onJump,
+    );
+    await type('платеж');
+
+    expect(document.querySelectorAll('[data-slot="search-chat"]')).toHaveLength(
+      1,
+    );
+    expect(
+      [...document.querySelectorAll('[data-slot="search-hit-title"]')].map(
+        (title) => title.textContent,
+      ),
+    ).toEqual(['Billing']);
+    const presses = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="search-hit"]',
+      ),
+    ];
+    expect(presses).toHaveLength(4);
+    act(() => presses[2]!.click());
+    expect(onJump).toHaveBeenLastCalledWith(hits[2], THREAD);
+  });
+
+  it('shows a match without its markdown marks, the words searched in bold', async () => {
+    mount(
+      vi.fn().mockResolvedValue({
+        hits: [
+          { ...HIT, snippet: '…**Платежи** в src/**/*.ts прошли, **оборв' },
+        ],
+        partialReason: null,
+        runs: [THREAD],
+      }),
+    );
+    await type('платеж');
+
+    const snippet = document.querySelector('[data-slot="search-snippet"]')!;
+    expect(snippet.textContent).toBe('…Платежи в src/**/*.ts прошли, оборв');
+    expect(snippet.querySelector('strong')?.textContent).toBe('Платеж');
+  });
+
+  it('keeps the rules of searching behind the "?"', async () => {
+    mount(vi.fn());
+
+    expect(document.body.textContent).not.toContain('Every word must appear');
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="About how search works"]',
+        )!
+        .click();
+    });
+    expect(document.body.textContent).toContain('Every word must appear');
+  });
+
+  it('is a page with Cancel on a phone', async () => {
+    stubPhoneViewport();
+    const onClose = vi.fn();
+    const chatApi = { searchAllChats: vi.fn() } as unknown as ChatsApi;
+    root = openRoot().root;
+    act(() => {
+      root!.render(
+        <GlobalChatSearchDialog
+          open
+          chatApi={chatApi}
+          embeddingsApi={null}
+          teamNames={new Map()}
+          statusOf={() => 'completed'}
+          onClose={onClose}
+          onJump={() => undefined}
+        />,
+      );
+    });
+    const cancel = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Cancel',
+    );
+
+    await act(async () => {
+      cancel!.click();
+      await vi.advanceTimersByTimeAsync(400);
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

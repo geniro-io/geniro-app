@@ -2670,7 +2670,7 @@ describe('Teams — a member’s profile', () => {
     await openBuilder();
     await selectMember('Lead');
     await openAccountRow();
-    await pickOption('Choose config directory');
+    await pickOption('Choose settings folder');
     await selectMember('QA');
     await act(async () => {
       pickFolder('/profiles/picked');

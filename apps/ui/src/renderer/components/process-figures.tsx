@@ -1,21 +1,14 @@
 import { PROFILE_COLORS } from '../../shared/contracts';
+import { formatBytes } from '../format-bytes';
 import { PALETTE_DOT_CLASS } from './ui/palette';
 import { cn } from './ui/utils';
-
-const KIB = 1024;
 
 /** A process using at least this much of one core is drawn as busy. */
 export const BUSY_CPU_PERCENT = 50;
 
-/** Resident memory in the unit a reader expects from Activity Monitor. */
+/** Resident memory, in the one format every size is written in. */
 export function formatMemory(bytes: number): string {
-  if (bytes < KIB * KIB) {
-    return `${Math.max(0, Math.round(bytes / KIB))} KB`;
-  }
-  if (bytes < KIB * KIB * KIB) {
-    return `${(bytes / (KIB * KIB)).toFixed(1)} MB`;
-  }
-  return `${(bytes / (KIB * KIB * KIB)).toFixed(2)} GB`;
+  return formatBytes(Math.max(0, bytes)) ?? '0 B';
 }
 
 /** Percent of one core, as `ps` and Activity Monitor both state it. */

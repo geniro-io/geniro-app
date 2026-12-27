@@ -181,7 +181,7 @@ function CliSelect({
     const cli = CLI_KINDS.find((kind) => kind === value);
     return cli === undefined
       ? undefined
-      : `CLI · ${agentShortName(identities, cli)}`;
+      : `Agent app · ${agentShortName(identities, cli)}`;
   }
   return (
     <Select
@@ -192,11 +192,11 @@ function CliSelect({
       {...(label === undefined ? {} : { triggerLabel: label })}
       aria-label={ariaLabel}
       searchPlaceholder={
-        teams.length === 0 ? 'Search CLIs…' : 'Search CLIs, teams…'
+        teams.length === 0 ? 'Search agent apps…' : 'Search agent apps, teams…'
       }
       groups={[
         {
-          label: 'CLIs',
+          label: 'Agent apps',
           items: CLI_KINDS.map((kind) => {
             const missing = isTargetRefused(cliDetections, kind, value);
             return {
@@ -355,7 +355,7 @@ function LibrarySelect({
                   <AgentPreviewHead agent={agent} library={agents} />
                   <AgentPreviewFacts agent={agent} agentsApi={api} />
                   <PreviewNote>
-                    Model and approvals come from the agent.
+                    Model and permissions come from the agent.
                   </PreviewNote>
                 </>
               ),

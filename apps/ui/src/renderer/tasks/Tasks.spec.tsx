@@ -1006,7 +1006,7 @@ describe('a new task', () => {
     await pickRow('Guest payments');
     await pressButton('Works on it');
     openModelChip();
-    pressNow(settingRow('Profile'));
+    pressNow(settingRow('Account'));
     pressNow(valueRow('Claude work'));
     await type(input('new-task-title'), 'Works as the work profile');
     await pressButton('Create task');

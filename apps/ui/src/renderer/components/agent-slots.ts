@@ -37,7 +37,7 @@ export interface ManualSlots {
 
 export type SlotsEntry = ArmedSlots | ManualSlots;
 
-/** What marks the usage glyph: cards wait for a slot, or a paused autopilot holds them. */
+/** What marks the Activity glyph: cards wait for a slot, or a paused autopilot holds them. */
 export type HeldTone = 'none' | 'info' | 'attention';
 
 export interface AgentSlots {
@@ -199,7 +199,7 @@ export function keptSlotsOf(
     cells: keptCells(kept.sessions, working, kept.limit),
     rows: kept.threads.map((thread) => ({
       runId: thread.runId,
-      title: thread.title ?? 'Untitled thread',
+      title: thread.title ?? 'Untitled chat',
       team: thread.team,
       teamName: teamNames.get(thread.runId) ?? null,
       agentKinds: thread.agentKinds,

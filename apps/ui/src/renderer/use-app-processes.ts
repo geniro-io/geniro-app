@@ -17,7 +17,7 @@ interface Received {
 
 /**
  * What the whole app is running, by thread — polled only while the title
- * bar's usage panel is open. Closed, it costs nothing: the readout is a
+ * bar's Activity panel is open. Closed, it costs nothing: the readout is a
  * question the user asks, not a figure the bar keeps current.
  *
  * A reading whose process table could not be read does not replace the figures

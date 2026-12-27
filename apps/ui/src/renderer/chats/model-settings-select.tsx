@@ -47,7 +47,7 @@ import {
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { macDialogRow } from '../remote/on-your-mac';
 import { formatTokens } from './agent-activity';
-import { approvalOptions } from './approval-mode-select';
+import { approvalOptions, DEFAULT_MODE_LABEL } from './approval-mode-select';
 import {
   AUTO_COMPACT_OFF_LABEL,
   AUTO_COMPACT_PERCENTS,
@@ -61,8 +61,10 @@ import {
 import { folderName, shortenPath } from './directory-select';
 import { effortWords } from './effort-words';
 import {
+  listedModel,
   LOADING_MODELS_TEXT,
   modelDescription,
+  modelDisplayName,
   modelHint,
   modelLabel,
   modelTitle,
@@ -347,6 +349,9 @@ export function modelSettingsRows(
     fallback: string,
   ): string =>
     id === null || id === undefined ? fallback : optionLabel(options, id);
+  // A stored resolved id is the row of the alias that runs it, never a second row.
+  const pickedModel =
+    model === null ? null : (listedModel(models, model)?.id ?? model);
   /**
    * One AXIS as a first-level row: its name, where it stands, and its values
    * behind it. Null when the model offers nothing to choose in it.
@@ -472,7 +477,7 @@ export function modelSettingsRows(
     return {
       value: ACCOUNT_ROW,
       icon: <IdCard />,
-      label: 'Profile',
+      label: 'Account',
       // The LEAF, like the chip it replaced: a full path is a paragraph in a
       // row that has to state four other settings beside it, and the whole
       // of it is one row down. A NAMED directory says its name instead — the
@@ -480,7 +485,7 @@ export function modelSettingsRows(
       // accounts routinely both live in a directory called `.claude`.
       hint:
         configDir === null
-          ? 'default'
+          ? 'Default'
           : configDirName(configDir, configProfiles),
       submenu: [
         // FIRST, and unconditional on the recents. Rows here used to come from
@@ -492,7 +497,7 @@ export function modelSettingsRows(
         ...(configProfiles.length > 0
           ? [
               {
-                label: 'Profiles',
+                label: 'Accounts',
                 items: configProfiles.map((profile) => ({
                   value: encode(PROFILE, profile.dir),
                   // NAME over PATH, the same row `DirectorySelect` draws.
@@ -537,12 +542,12 @@ export function modelSettingsRows(
           items: [
             {
               value: encode(PROFILE, PROFILE_DEFAULT),
-              label: 'Default profile',
+              label: 'Default account',
               checked: configDir === null,
             },
             {
               value: encode(PROFILE, PROFILE_BROWSE),
-              label: 'Choose config directory…',
+              label: 'Choose settings folder…',
               icon: <FolderOpen />,
               action: true,
               ...macDialogRow(),
@@ -569,13 +574,13 @@ export function modelSettingsRows(
     return {
       value: 'axis:approval:',
       icon: <ShieldCheck />,
-      label: 'Approval',
+      label: 'Permissions',
       // The placeholder the chip used, for the same reason: a run created
       // before the selector existed runs on whatever the CLI defaults to, and
       // naming one of the modes would state a posture nobody chose.
       hint:
         options.find((option) => option.value === approval)?.label ??
-        'cli default',
+        DEFAULT_MODE_LABEL,
       submenu: [
         {
           items: options.map((option) => ({
@@ -588,19 +593,19 @@ export function modelSettingsRows(
     };
   })();
 
-  const listed = customModel ? models : withSelectedModel(models, model);
+  const listed = customModel ? models : withSelectedModel(models, pickedModel);
   const modelRow: MenuItem = {
     value: 'axis:model:',
     icon: <Sparkles />,
     label: 'Model',
     hint:
       model === null
-        ? inheritedLabel(
-            models,
-            inherited?.model,
-            namedModelOnly ? 'not picked' : 'default',
-          )
-        : (modelName ?? optionLabel(models, model)),
+        ? inherited?.model
+          ? modelDisplayName(models, inherited.model)
+          : namedModelOnly
+            ? 'not picked'
+            : 'default'
+        : (modelName ?? modelDisplayName(models, model)),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -619,7 +624,7 @@ export function modelSettingsRows(
               hint: modelHint(entry),
               title: modelTitle(entry),
               subLabel: modelDescription(entry),
-              checked: entry.id === model && !customModel,
+              checked: entry.id === pickedModel && !customModel,
             })),
           ...(namedModelOnly
             ? []
@@ -655,7 +660,7 @@ export function modelSettingsRows(
                 .map((entry) => ({
                   value: encode(MODEL, entry.id),
                   label: modelLabel(entry),
-                  checked: entry.id === model,
+                  checked: entry.id === pickedModel,
                   disabled: Boolean(entry.unavailableReason),
                   title: entry.unavailableReason,
                   subLabel: modelDescription(entry),
@@ -692,11 +697,11 @@ export function modelSettingsRows(
     modelRow,
     axis(
       <Gauge />,
-      'Effort',
+      'Thinking',
       EFFORT,
       efforts,
       effort,
-      inherited?.label ?? 'default effort',
+      inherited?.label ?? 'default thinking',
       inherited?.effort
         ? effortWords(optionLabel(efforts, inherited.effort))
         : 'default',
@@ -840,12 +845,14 @@ export function modelSettingsPick(
       return;
     }
     const chosen = tail === DEFAULT ? null : tail;
+    const current =
+      model === null ? null : (listedModel(p.models, model)?.id ?? model);
     // The CHECKED row is still a pressable row, and pressing it is not a
     // change. A model change CLEARS the context window and the model's
     // parameters — they belong to the model that offered them, in the
     // composer's remembered picks and on a run's own PATCH alike — so
     // re-picking the model already in force wiped both for nothing.
-    if (chosen !== model) {
+    if (chosen !== current) {
       onModelChange(chosen);
     }
     return;
@@ -1097,9 +1104,9 @@ export function ModelSettingsSelect(
   const pick = (next: string): void => modelSettingsPick(props, next);
   const modelText =
     model !== null
-      ? (modelName ?? optionLabel(models, model))
+      ? (modelName ?? modelDisplayName(models, model))
       : inherited?.model
-        ? optionLabel(models, inherited.model)
+        ? modelDisplayName(models, inherited.model)
         : namedModelOnly
           ? 'Pick a model…'
           : look === 'chip'
@@ -1110,7 +1117,7 @@ export function ModelSettingsSelect(
       ? {
           name:
             configDir === null
-              ? 'default profile'
+              ? 'default account'
               : configDirName(configDir, configProfiles),
           color: configProfiles.find((entry) => entry.dir === configDir)?.color,
         }
@@ -1168,7 +1175,7 @@ export function ModelSettingsSelect(
     look === 'row' && part === 'account' ? 'Account' : 'Model and its settings';
   const title = `${
     nextTurnOnly ? `${name} — apply to your next message` : name
-  }${look === 'row' || namedProfile === null ? '' : ` · Profile: ${namedProfile.name}`}`;
+  }${look === 'row' || namedProfile === null ? '' : ` · Account: ${namedProfile.name}`}`;
 
   if (phone) {
     return (

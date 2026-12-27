@@ -746,7 +746,7 @@ describe('useBoard', () => {
     );
   });
 
-  it('says the background service isn’t answering when the press never reaches it', async () => {
+  it('says Geniro isn’t responding when the press never reaches it', async () => {
     window.geniro = createPreloadStub();
     window.geniro.startTaskRun = vi.fn(() =>
       Promise.reject(

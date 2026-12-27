@@ -158,7 +158,9 @@ export const TeamCard = memo(function TeamCard({
         onOpen={open}
         name={
           <>
-            <span className="min-w-0 truncate">{summary.name}</span>
+            <span className="line-clamp-2 min-w-0 wrap-anywhere">
+              {summary.name}
+            </span>
             {sample}
           </>
         }
@@ -235,7 +237,11 @@ export function UnreadableTeamCard({
       <TeamRow
         label={`Open ${team.name}`}
         onOpen={() => onOpen(team.slug)}
-        name={<span className="min-w-0 truncate">{team.name}</span>}
+        name={
+          <span className="line-clamp-2 min-w-0 wrap-anywhere">
+            {team.name}
+          </span>
+        }
         faces={face}
         description={team.reason}
         line={line}

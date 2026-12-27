@@ -135,7 +135,7 @@ export function stagesApart(
       if (here.raw !== there.raw) {
         const [one, two] = whereTheyPart(here.words, there.words);
         clashes.push({
-          what: `${stageTitle(stage)} · ${field}`,
+          what: `${stageTitle(stage.title === '' ? other : stage)} · ${field}`,
           mine: one || EMPTY,
           theirs: two || EMPTY,
         });

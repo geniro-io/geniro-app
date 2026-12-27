@@ -48,6 +48,19 @@ function total(rows: readonly { calls: number }[]): number {
   return rows.reduce((sum, row) => sum + row.calls, 0);
 }
 
+function outcomeWords({
+  accepted,
+  total: counted,
+  changesRequested,
+}: TeamStatsDto['outcomes']): string {
+  return [
+    `${formatCount(accepted)} of ${formatCount(counted)} accepted`,
+    ...(changesRequested === 0
+      ? []
+      : [`${formatCount(changesRequested)} sent back`]),
+  ].join(' · ');
+}
+
 function longestStage(
   stats: TeamStatsDto,
   titleOf: (stageId: string) => string,
@@ -92,6 +105,8 @@ export function TeamResults({
   onOpenMember: (memberId: string) => void;
   onOpen: (section: ResultsSection) => void;
 }): React.JSX.Element {
+  // A phone's row has no width for both beside its label.
+  const narrow = useNarrowViewport();
   if (error !== null && stats === null && !loading) {
     return (
       <LoadFailed
@@ -188,12 +203,9 @@ export function TeamResults({
           <div data-section-row="pull-requests" className={VALUE_ROW_CLASS}>
             <ValueRowBody
               label="Pull requests"
-              value={[
-                `${formatCount(outcomes.accepted)} of ${formatCount(outcomes.total)} accepted`,
-                ...(outcomes.changesRequested === 0
-                  ? []
-                  : [`${formatCount(outcomes.changesRequested)} sent back`]),
-              ].join(' · ')}
+              {...(narrow
+                ? { text: outcomeWords(outcomes) }
+                : { value: outcomeWords(outcomes) })}
             />
           </div>
         )}

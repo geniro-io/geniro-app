@@ -400,7 +400,7 @@ export function RunConfigPicker({
         </p>
       ) : null}
       {configs.length === 0 && newEditor === null ? (
-        <SettingsPanel>
+        <SettingsPanel className={cn(!asDialog && 'shadow-panel-sm')}>
           {configsLoaded ? (
             <EmptyState className="flex-col gap-1 py-10">
               <span className="text-foreground">No saved setups yet</span>

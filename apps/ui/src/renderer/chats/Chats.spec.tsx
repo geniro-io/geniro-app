@@ -2776,7 +2776,16 @@ describe('Chats transcript auto-scroll', () => {
     expect(container.textContent).toContain('a long reply');
   });
 
+  const fullNewestPage = () => ({
+    items: Array.from({ length: SMALL_PAGE }, (_, i) =>
+      msg(5000 + i, 'assistant', 'the newest reply'),
+    ),
+    anchors: [],
+    newest: true,
+  });
+
   it('keeps a reader who scrolled up on their rows when a reconnect missed more than a page', async () => {
+    openAtSmallestPage();
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client, fireDisconnect, fireReconnect } = makeClient();
     const container = await mount(client);
@@ -2793,11 +2802,7 @@ describe('Chats transcript auto-scroll', () => {
     });
 
     api.listRunItems.mockClear();
-    api.listRunItems.mockResolvedValue({
-      items: [msg(5000, 'assistant', 'the newest reply')],
-      anchors: [],
-      newest: true,
-    });
+    api.listRunItems.mockResolvedValue(fullNewestPage());
 
     await act(async () => {
       fireDisconnect();
@@ -2807,6 +2812,35 @@ describe('Chats transcript auto-scroll', () => {
     expect(api.listRunItems).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain('hi');
     expect(container.textContent).not.toContain('the newest reply');
+  });
+
+  it('reads on by itself for a reader a reconnect left at the end of their rows', async () => {
+    openAtSmallestPage();
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const atEnd = { scrollHeight: 4000, clientHeight: 400 };
+    setScrollPosition(container, { scrollTop: 3600, ...atEnd });
+    setScrollPosition(container, { scrollTop: 3450, ...atEnd });
+
+    api.listRunItems.mockClear();
+    api.listRunItems.mockImplementation(({ overflow }) =>
+      Promise.resolve(
+        overflow === undefined
+          ? {
+              items: [msg(1, 'assistant', 'the first row missed')],
+              anchors: [],
+            }
+          : fullNewestPage(),
+      ),
+    );
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(container.textContent).toContain('the first row missed');
   });
 
   it('stops following when an upward scroll comes from the keyboard', async () => {
@@ -4337,6 +4371,25 @@ describe('Chats transcript auto-scroll', () => {
         expect.objectContaining({ top: 4400 }),
       );
       expect(newMessagesLine(container)).toBeNull();
+    });
+
+    it('keeps following the tail after a return to a pane made shorter meanwhile, as by the notice of a lost connection', async () => {
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const state = { top: 3600, height: 4000, view: 400 };
+      wireScroller(scrollerOf(container), state);
+
+      await showPage('hidden');
+      state.view = 318;
+      await showPage('visible');
+      scrollToCalls().mockClear();
+      await act(async () => {
+        emitItem(msg(2, 'assistant', 'streamed after the return'));
+      });
+
+      expect(scrollToCalls()).toHaveBeenCalled();
     });
 
     it('keeps a reader who was above the tail where they were, with the line over the first row that came meanwhile', async () => {

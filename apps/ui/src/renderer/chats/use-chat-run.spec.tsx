@@ -6161,6 +6161,18 @@ describe('a window that grows while it is open', () => {
       expect(harness.state().awayFromTail).toBe(false);
     });
 
+    it('adds the page below a reader who scrolled up when only call rows were passed over', async () => {
+      const { harness, reconnect } = await openOver([own(1), own(2)], {
+        follows: () => false,
+      });
+
+      await reconnect(call(3), call(4), call(5), own(6));
+
+      expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
+      expect(seqs(harness)).toEqual([1, 2, 6]);
+      expect(harness.state().awayFromTail).toBe(false);
+    });
+
     it('leaves no gap under a reader who scrolled up when a row lands before the replay', async () => {
       const rows = [own(1), own(2)];
       const { harness, emitItem, fireDisconnect, resync } = await openOver(

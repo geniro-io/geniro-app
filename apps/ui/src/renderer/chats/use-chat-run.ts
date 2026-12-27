@@ -3184,9 +3184,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   };
 
   /**
-   * The newest page stands in for more missed rows than a page holds, all of
-   * them passed over. A reader who scrolled up keeps their rows and their
-   * place: the window now ends short of the tail, and scrolling down reads on.
+   * The newest page stands in for more missed rows than a page holds. A reader
+   * who scrolled up keeps their rows and their place: the page is added below
+   * when it reaches back to them, and otherwise the window now ends short of
+   * the tail, and scrolling down reads on.
    */
   const takeMissedPage = useLatestCallback(
     async (
@@ -3211,6 +3212,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       if (atTail && unread !== null && followsTail()) {
         showAround(runId, unread);
+      } else if (
+        atTail &&
+        (page.items.length < pageSize || page.items[0]!.seq <= cursor)
+      ) {
+        // Only callees' rows were passed over: the page goes on from the window.
+        forgetCallPages();
+        forgetDelegatePages();
+        ingestAll(page.items.filter((row) => row.seq > cursor));
+        commitAnchors((prev) => mergeAnchorRows(prev, page.anchors));
+        passOver([]);
+        return true;
       } else if (atTail) {
         commitItems((rows) => rows.filter((row) => row.seq <= cursor));
         awayFromTailRef.current = true;

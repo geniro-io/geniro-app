@@ -11222,10 +11222,21 @@ export function Chats({
   // Each jump is a fresh window: a stop recorded against an earlier one in the
   // same thread must not keep this one from filling.
   useEffect(() => {
-    if (awayFromTail) {
-      fillNewerStoppedRef.current = null;
+    if (!awayFromTail) {
+      return;
     }
-  }, [awayFromTail]);
+    fillNewerStoppedRef.current = null;
+    // A reader a reconnect left at the window's end has no scroll to ask with.
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (
+      scroller &&
+      scroller.clientHeight > 0 &&
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <=
+        scroller.clientHeight / 2
+    ) {
+      void readOn();
+    }
+  }, [awayFromTail, readOn]);
   useEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (

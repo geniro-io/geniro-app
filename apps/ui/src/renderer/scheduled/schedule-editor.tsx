@@ -87,7 +87,10 @@ const FORM_ID = 'schedule-form';
 
 /** A picker of the form in the look of its other fields. */
 const FIELD_CHIP_CLASS =
-  'h-control w-full rounded-control bg-accent pr-[8px] pl-[10px] max-sm:h-[34px] max-sm:text-[14px] [&>svg:last-child]:ml-auto';
+  'h-control w-full rounded-control bg-accent pr-[9px] pl-[10px] font-medium max-sm:h-touch max-sm:text-[14px] [&>svg:last-child]:ml-auto';
+
+const PHONE_FIELD_HEIGHT_CLASS =
+  'max-sm:[&_:is([data-slot=select],[data-slot=time-field],[data-slot=date-field],[data-slot=input])]:h-touch';
 
 const NOTE_CLASS =
   'm-0 text-[12px]/[17px] text-muted-foreground max-sm:text-[13px]/[18px]';
@@ -306,7 +309,10 @@ export function ScheduleEditor({
         data-slot="schedule-editor"
         data-layout={phone ? 'full-screen' : 'dialog'}
         noValidate
-        className="flex flex-col gap-[14px] max-sm:h-full max-sm:gap-0"
+        className={cn(
+          'flex flex-col gap-[14px] max-sm:h-full max-sm:gap-0',
+          PHONE_FIELD_HEIGHT_CLASS,
+        )}
         onSubmit={(event) => {
           event.preventDefault();
           void save();
@@ -757,7 +763,7 @@ function SchedulePermissions({
             capability={capability}
             value={target.approval ?? ChatApprovalMode.Auto}
             ariaLabel="Permissions"
-            className="rounded-control bg-accent max-sm:h-[34px] max-sm:text-[14px]"
+            className="rounded-control bg-accent max-sm:h-touch max-sm:text-[14px]"
             onChange={(next) =>
               draft.set((current) => ({
                 ...current,

@@ -357,6 +357,17 @@ describe('the Scheduled list', () => {
     expect(rowNamed(el, 'Digest')).toBeDefined();
   });
 
+  it('names who works in the project for a schedule that names nobody', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'Alpha', agentId: 'ada' }),
+    ]);
+    const el = await mount();
+
+    expect(rowNamed(el, 'Dependency check').textContent).toContain(
+      'Every day at 09:00 · ada',
+    );
+  });
+
   it('leaves a folded project unmarked while nothing there needs a look', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [aSchedule({ projectId: 'p2' })],
@@ -1004,20 +1015,20 @@ describe('a schedule’s runs', () => {
       'skipped',
     ]);
     expect(fires[5]!.textContent).toContain(
-      'its prompt or run settings changed after the card was shown',
+      'Its prompt or run settings changed after the card was shown',
     );
     expect(fires[0]!.textContent).toContain('Done');
     expect(fires[0]!.textContent).toContain(
       'geniro/sched-dependency-check-20260302-0900',
     );
-    expect(fires[1]!.textContent).toContain('previous run still working');
+    expect(fires[1]!.textContent).toContain('Previous run still working');
     expect(
       fires[1]!.querySelector('a, [aria-label^="Open the chat"]'),
     ).toBeNull();
     expect(fires[2]!.textContent).toContain('Geniro was closed, 3 times');
     expect(fires[2]!.textContent).toContain('Run now');
     expect(fires[3]!.textContent).toContain(
-      'git could not create the worktree',
+      'Git could not create the worktree',
     );
 
     press(

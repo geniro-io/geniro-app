@@ -22,8 +22,8 @@ function NextRunWords({
     case 'at':
       return (
         <span>
-          <span className="sm:hidden">Next: </span>
-          <span className="inline-block sm:first-letter:uppercase">
+          <span className="@min-[601px]/schedules:hidden">Next: </span>
+          <span className="inline-block @min-[601px]/schedules:first-letter:uppercase">
             {next.when}
           </span>
         </span>
@@ -41,8 +41,7 @@ function NextRunWords({
 
 /**
  * One schedule in the list: what it is, and at its right edge the one thing it
- * has to say, with the one button that answers it. Its height never changes
- * with its state.
+ * has to say, with the one button that answers it.
  */
 export function ScheduleRow({
   schedule,
@@ -79,13 +78,13 @@ export function ScheduleRow({
         <span className="max-w-full truncate text-[13.5px]/[20px] font-medium text-foreground max-sm:line-clamp-2 max-sm:text-[17px]/[22px] max-sm:font-normal max-sm:wrap-anywhere max-sm:whitespace-normal">
           {schedule.name}
         </span>
-        <span className="max-w-full truncate text-[12.5px]/[17px] text-muted-foreground max-sm:text-[15px]/[20px]">
+        <span className="max-w-full truncate text-[12.5px]/[17px] font-normal text-muted-foreground max-sm:text-[15px]/[20px]">
           {repeatSummary(schedule.repeat)} · {who ?? 'no agent yet'}
         </span>
       </button>
       <span
         data-slot="schedule-standing"
-        className="flex min-w-0 items-center justify-end gap-[10px] text-[12.5px] text-muted-foreground empty:hidden @max-[600px]/schedules:col-start-1 @max-[600px]/schedules:row-start-2 @max-[600px]/schedules:justify-start max-sm:min-h-[28px] max-sm:text-[15px]">
+        className="flex min-w-0 items-center justify-end gap-[10px] text-[12.5px] text-muted-foreground empty:hidden @max-[600px]/schedules:col-start-1 @max-[600px]/schedules:row-start-2 @max-[600px]/schedules:justify-start max-sm:text-[15px]">
         {mark === null ? (
           <NextRunWords schedule={schedule} />
         ) : (
@@ -127,7 +126,7 @@ export function ScheduleRow({
       </span>
       <span
         className={cn(
-          'relative flex',
+          'relative col-start-3 flex',
           '@max-[600px]/schedules:col-start-2 @max-[600px]/schedules:row-start-1',
         )}>
         <ScheduleMenu schedule={schedule} withRun onAct={act} />

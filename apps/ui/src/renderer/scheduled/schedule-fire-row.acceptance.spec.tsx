@@ -68,7 +68,7 @@ describe('a schedule run in the history', () => {
       runId: null,
     });
 
-    expect(row.textContent).toContain('git could not create the worktree');
+    expect(row.textContent).toContain('Git could not create the worktree');
     expect(row.textContent).not.toContain('Chat deleted');
     expect(row.textContent).not.toContain('Open chat');
   });

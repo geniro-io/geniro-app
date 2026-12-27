@@ -22,6 +22,11 @@ const RAN: readonly ScheduleFireState[] = [
 
 /** Why a run has no result: the daemon's own words, or what a row without them means. */
 function reasonOf(fire: ScheduleFire): string | null {
+  const words = reasonWords(fire);
+  return words === null ? null : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function reasonWords(fire: ScheduleFire): string | null {
   switch (fire.state) {
     case ScheduleFireState.Failed:
       return fire.reason;
@@ -79,7 +84,7 @@ export function ScheduleFireRow({
         {reason === null ? null : (
           <span
             data-slot="schedule-fire-reason"
-            className="text-muted-foreground max-sm:text-[15px]/[20px] sm:text-[12.5px] max-sm:block max-sm:first-letter:uppercase">
+            className="text-muted-foreground max-sm:text-[15px]/[20px] sm:text-[12.5px] max-sm:block">
             {reason}
           </span>
         )}
@@ -120,7 +125,7 @@ export function ScheduleFireRow({
         ) : null}
       </span>
       {fire.detail !== null && detailOpen ? (
-        <div className="col-start-2 col-end-4 max-sm:col-start-1">
+        <div className="col-start-2 col-end-4 max-sm:col-span-full">
           <CopyableDetails
             text={fire.detail}
             slot="schedule-fire-detail"
@@ -129,7 +134,7 @@ export function ScheduleFireRow({
         </div>
       ) : null}
       {!ran || fire.branch === null ? null : (
-        <span className="col-start-2 col-end-4 flex min-w-0 items-center gap-[4px] max-sm:col-start-1 max-sm:gap-[10px]">
+        <span className="col-start-2 col-end-4 flex min-w-0 items-center gap-[4px] max-sm:col-span-full max-sm:gap-[10px]">
           <code
             title={fire.branch}
             className="min-w-0 truncate type-mono text-hint max-sm:text-[13px]">

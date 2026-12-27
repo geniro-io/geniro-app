@@ -402,12 +402,13 @@ export function Scheduled({
   const library = { agents: sources.agents, teams: sources.teams };
   const whoOf = (schedule: Schedule): ReturnType<typeof targetParts> => {
     const project = projectOf(schedule);
+    const own = project === undefined ? null : targetOf(project);
     return targetParts(
       targetInProject(
-        targetOf(schedule.target),
+        targetOf(schedule.target) ?? own,
         schedule.projectId,
         library,
-        project === undefined ? null : targetOf(project),
+        own,
       ),
       library,
       identities,

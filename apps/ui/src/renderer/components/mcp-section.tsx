@@ -43,7 +43,7 @@ import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
 import { Menu } from './ui/menu';
 import { Switch } from './ui/switch';
-import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
+import { PHONE_TOUCH_TILE_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import type { McpSignInClient } from './use-mcp-sign-in';
 
@@ -1050,17 +1050,14 @@ export function McpListingActions({
   return (
     <span
       data-slot="mcp-listing-actions"
-      className={cn(
-        'ml-auto flex shrink-0 items-center gap-[2px] font-normal max-sm:gap-0',
-        PHONE_TOUCH_BAR_CLASS,
-      )}>
+      className="ml-auto flex shrink-0 items-center gap-[2px] font-normal max-sm:gap-0">
       {onAddServer ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
           data-slot="mcp-add-server"
-          className="shrink-0"
+          className={cn('shrink-0 max-sm:p-0', PHONE_TOUCH_TILE_CLASS)}
           aria-label="Add a connection"
           title="Add a connection to this account"
           onClick={onAddServer}>
@@ -1074,7 +1071,7 @@ export function McpListingActions({
           variant="ghost"
           size="sm"
           data-slot="mcp-edit-json"
-          className="shrink-0"
+          className={cn('shrink-0 max-sm:p-0', PHONE_TOUCH_TILE_CLASS)}
           aria-label="Edit as JSON"
           title="Edit, rename or remove this account’s connections as JSON"
           onClick={onEditJson}>
@@ -1087,7 +1084,10 @@ export function McpListingActions({
           type="button"
           variant="ghost"
           size="icon"
-          className="shrink-0 text-muted-foreground"
+          className={cn(
+            'shrink-0 text-muted-foreground',
+            PHONE_TOUCH_TILE_CLASS,
+          )}
           aria-label="Check all now"
           title="Check all now"
           busy={loading}

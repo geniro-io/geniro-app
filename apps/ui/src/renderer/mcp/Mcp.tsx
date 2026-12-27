@@ -7,6 +7,7 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { HelpHint } from '../components/help-hint';
 import { DataState, LoadingState } from '../components/load-state';
+import { bannerCountsOf } from '../components/mcp-migration-groups';
 import { addressOf, namesList } from '../components/mcp-server-labels';
 import { McpTurnOnDialog } from '../components/mcp-turn-on-dialog';
 import { PAGE_BODY_SCROLL } from '../components/page-header';
@@ -19,6 +20,7 @@ import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useHomeSignal } from '../components/use-home-signal';
+import { useMcpDismissed } from '../components/use-mcp-dismissed';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -138,6 +140,11 @@ export function Mcp({
     knownPlaces: stored,
   });
   const { actions, checking, copying, discovered, overlays } = controller;
+  const { dismissed } = useMcpDismissed();
+  const found =
+    discovered === null
+      ? null
+      : bannerCountsOf(discovered.servers, null, dismissed);
 
   const current =
     place === null
@@ -469,13 +476,16 @@ export function Mcp({
                           <Plus aria-hidden="true" />
                           Add a connection
                         </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={tools.openMove === undefined}
-                          onClick={tools.openMove}>
-                          Bring in from your agent apps
-                        </Button>
+                        {found !== null &&
+                        found.ready + found.inGeniro === 0 ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={tools.openMove === undefined}
+                            onClick={tools.openMove}>
+                            Bring in from your agent apps
+                          </Button>
+                        ) : null}
                       </>
                     )
                   }>

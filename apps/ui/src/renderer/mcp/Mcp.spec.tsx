@@ -684,6 +684,23 @@ describe('Signing in', () => {
     expect(document.body.textContent).not.toContain('Bring in');
   });
 
+  it('offers the Bring in window once on an empty page, whether or not it has anything to show', async () => {
+    api.getMcpRegistryOverview.mockResolvedValue(listOf());
+    await renderPage();
+    const offers = (): number =>
+      [...document.querySelectorAll('button')].filter((button) =>
+        button.textContent?.startsWith('Bring in'),
+      ).length;
+    expect(offers()).toBe(1);
+
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [],
+      unreadable: [],
+    });
+    await renderPage();
+    expect(offers()).toBe(1);
+  });
+
   it('says once on a paired phone where connections are edited, and offers no sign-in there', async () => {
     await renderPage({ remote: true });
 

@@ -227,7 +227,9 @@ export function KpiTile({
     ) : (
       <div className="relative grid min-w-0">
         {tile}
-        <span className="absolute top-[11px] right-[10px] flex">{help}</span>
+        <span className="absolute top-[11px] right-[10px] flex [&_button]:-m-[5px] [&_button]:p-[5px]">
+          {help}
+        </span>
       </div>
     );
   }

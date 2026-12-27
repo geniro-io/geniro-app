@@ -1,4 +1,16 @@
-import type { INestApplication } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  type INestApplication,
+  Logger,
+  Module,
+} from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import {
+  FastifyAdapter,
+  type NestFastifyApplication,
+} from '@nestjs/platform-fastify';
+import { SwaggerModule } from '@nestjs/swagger';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -313,6 +325,85 @@ describe('setupSwagger with a guard', () => {
         guard: () => false,
       }),
     ).toThrow(/swagger\.guard cannot be combined/);
+  });
+});
+
+@Controller('things')
+class ThingsController {
+  @Get()
+  list(): string[] {
+    return [];
+  }
+}
+
+@Controller('gadgets')
+class GadgetsController {
+  @Get()
+  list(): string[] {
+    return [];
+  }
+}
+
+@Module({ controllers: [ThingsController] })
+class ThingsModule {}
+
+@Module({ controllers: [ThingsController, GadgetsController] })
+class CollidingModule {}
+
+describe('setupSwagger builds the document on the first request', () => {
+  const serve = async (module: typeof ThingsModule) => {
+    const app = await NestFactory.create<NestFastifyApplication>(
+      module,
+      new FastifyAdapter(),
+      { logger: false },
+    );
+    setupSwagger(app, { appName: 'app', version: '1' });
+    await app.listen(0, '127.0.0.1');
+    return { app, base: await app.getUrl() };
+  };
+
+  it('builds nothing at setup and once for every route that serves it', async () => {
+    const createDocument = vi.spyOn(SwaggerModule, 'createDocument');
+    const { app, base } = await serve(ThingsModule);
+    try {
+      const page = await fetch(`${base}/swagger-api`);
+      expect(page.status).toBe(200);
+      await page.text();
+      expect(createDocument).not.toHaveBeenCalled();
+
+      const reference = await fetch(`${base}/swagger-api/reference`);
+      expect(await reference.text()).toContain('/things');
+      const json = await fetch(`${base}/swagger-api-json`);
+      expect(await json.json()).toMatchObject({
+        openapi: '3.1.0',
+        paths: { '/things': {} },
+      });
+      const yaml = await fetch(`${base}/swagger-api-yaml`);
+      expect(await yaml.text()).toContain('/things');
+      expect(createDocument).toHaveBeenCalledOnce();
+    } finally {
+      createDocument.mockRestore();
+      await app.close();
+    }
+  });
+
+  it('fails the request, not the setup, for a broken document and logs why', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'error');
+    const { app, base } = await serve(CollidingModule);
+    try {
+      for (const path of ['/swagger-api-json', '/swagger-api/reference']) {
+        const res = await fetch(`${base}${path}`);
+        expect(res.status).toBe(500);
+        await res.text();
+      }
+      expect(logged).toHaveBeenCalledTimes(2);
+      expect(String(logged.mock.calls[0]?.[0])).toContain(
+        'Duplicate operationIds',
+      );
+    } finally {
+      logged.mockRestore();
+      await app.close();
+    }
   });
 });
 

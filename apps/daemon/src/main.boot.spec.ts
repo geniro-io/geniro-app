@@ -55,6 +55,7 @@ import { Run } from './v1/runs/entity/run.entity';
 
 /** How long a socket step may take, counted in this worker's heartbeats. */
 const SOCKET_TIMEOUT_MS = 5_000;
+const DOCUMENT_BUILD_TIMEOUT_MS = 60_000;
 
 let child: ChildProcess;
 let userData: string;
@@ -254,31 +255,35 @@ describe('the daemon boots and serves', () => {
     }
   });
 
-  it('renders the OpenAPI document — and only for the launch token', async () => {
-    // Every mount the gate covers: the UI, both documents (siblings of the
-    // UI path, not children) and the Scalar reference.
-    for (const path of [
-      '/swagger-api',
-      '/swagger-api-json',
-      '/swagger-api-yaml',
-      '/swagger-api/reference',
-    ]) {
-      expect((await request(`${base()}${path}`)).status).toBe(403);
-      const wrong = await request(`${base()}${path}`, {
-        headers: { authorization: 'Bearer wrong' },
+  it(
+    'renders the OpenAPI document — and only for the launch token',
+    withHeartbeatLimit(DOCUMENT_BUILD_TIMEOUT_MS, async () => {
+      // Every mount the gate covers: the UI, both documents (siblings of the
+      // UI path, not children) and the Scalar reference.
+      for (const path of [
+        '/swagger-api',
+        '/swagger-api-json',
+        '/swagger-api-yaml',
+        '/swagger-api/reference',
+      ]) {
+        expect((await request(`${base()}${path}`)).status).toBe(403);
+        const wrong = await request(`${base()}${path}`, {
+          headers: { authorization: 'Bearer wrong' },
+        });
+        expect(wrong.status).toBe(403);
+        expect(
+          (await request(`${base()}${path}`, { headers: auth() })).status,
+        ).toBe(200);
+      }
+      const res = await request(`${base()}/swagger-api-json`, {
+        headers: auth(),
       });
-      expect(wrong.status).toBe(403);
-      expect(
-        (await request(`${base()}${path}`, { headers: auth() })).status,
-      ).toBe(200);
-    }
-    const res = await request(`${base()}/swagger-api-json`, {
-      headers: auth(),
-    });
-    expect(res.status).toBe(200);
-    const doc = (await res.json()) as { paths?: Record<string, unknown> };
-    expect(Object.keys(doc.paths ?? {}).length).toBeGreaterThan(50);
-  });
+      expect(res.status).toBe(200);
+      const doc = (await res.json()) as { paths?: Record<string, unknown> };
+      expect(Object.keys(doc.paths ?? {}).length).toBeGreaterThan(50);
+    }),
+    Infinity,
+  );
 
   it(
     'runs a gateway message handler for an authenticated socket',

@@ -8,18 +8,17 @@ import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
 import { LibraryGroup } from '../components/library-group';
 import {
+  IMPORT_LABEL,
+  LIBRARY_PAGE_COLUMN,
   LibraryHeader,
   LibraryImportAction,
   LibraryNewButton,
 } from '../components/library-header';
 import { useLiveValue, useOwnLiveValue } from '../components/live-value';
 import { DataState } from '../components/load-state';
-import {
-  PAGE_BODY_SCROLL,
-  PEOPLE_PAGE_COLUMN,
-} from '../components/page-header';
+import { PAGE_BODY_SCROLL } from '../components/page-header';
 import { PersonGrid } from '../components/person-card';
-import { SearchField } from '../components/search-panel';
+import { Button } from '../components/ui/button';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -28,6 +27,7 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjectRefs } from '../projects/use-projects';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { MEMBER_VIEW_BACK_OWNERS } from '../teams/member-sheet';
 import { defaultMemberAgent } from '../teams/team-doc';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
@@ -40,9 +40,6 @@ import { libraryGroups } from './library-groups';
 import { NewAgentDialog } from './new-agent-dialog';
 import { UnreadableAgents } from './unreadable-agents';
 import { useSavedAgents } from './use-saved-agents';
-
-/** The list shows a search field past this many agents. */
-const SEARCH_FROM = 12;
 
 /** Every saved agent, by where it lives, with the open one beside them. */
 export function AgentsPage({
@@ -155,8 +152,7 @@ export function AgentsPage({
     agent.basedOn === null
       ? null
       : (agents.find((entry) => entry.id === agent.basedOn) ?? null);
-  const searching = agents.length > SEARCH_FROM;
-  const needle = searching ? search.trim().toLowerCase() : '';
+  const needle = search.trim().toLowerCase();
   const found =
     needle === ''
       ? agents
@@ -185,15 +181,19 @@ export function AgentsPage({
     />
   );
 
-  const actions = (
+  // A paired phone cannot open the Mac's file dialog, which is all this menu holds.
+  const importHere = !(narrow && isRemoteRuntime());
+  const actions = anything ? (
     <>
-      <LibraryImportAction
-        menuLabel="Agents actions"
-        onImport={() => void pickImport()}
-      />
       {narrow ? null : newButton}
+      {importHere ? (
+        <LibraryImportAction
+          menuLabel="More agent actions"
+          onImport={() => void pickImport()}
+        />
+      ) : null}
     </>
-  );
+  ) : null;
 
   return (
     <div className="flex h-full min-h-0">
@@ -201,17 +201,9 @@ export function AgentsPage({
         <LibraryHeader
           view="agents"
           actions={actions}
-          search={
-            searching ? (
-              <SearchField
-                query={query}
-                label="Search agents"
-                placeholder="Search agents"
-                clearable
-                className="w-[200px] max-sm:w-full"
-              />
-            ) : undefined
-          }
+          {...(agents.length === 0
+            ? {}
+            : { search: { query, label: 'Search agents' } })}
         />
         {anything && !shown ? (
           <CreatePill
@@ -222,8 +214,8 @@ export function AgentsPage({
         <div className={PAGE_BODY_SCROLL}>
           <div
             className={cn(
-              PEOPLE_PAGE_COLUMN,
-              'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:pt-[12px]',
+              LIBRARY_PAGE_COLUMN,
+              'flex flex-col gap-[24px] pt-[20px] pb-[40px] max-sm:pt-[12px]',
               CREATE_PILL_ROOM,
             )}>
             <DataState
@@ -241,9 +233,22 @@ export function AgentsPage({
                 <EmptyState
                   icon={<UserRound aria-hidden="true" />}
                   heading="No agents yet"
-                  actions={newButton}>
-                  An agent is a CLI with a name, a role and instructions. Any
-                  chat can call it.
+                  actions={
+                    <>
+                      {newButton}
+                      {isRemoteRuntime() ? null : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="rounded-control"
+                          onClick={() => void pickImport()}>
+                          {IMPORT_LABEL}
+                        </Button>
+                      )}
+                    </>
+                  }>
+                  An agent is Claude, Codex or another app with a name, a role
+                  and your instructions. Any chat can call it.
                 </EmptyState>
               }>
               {() => (
@@ -256,7 +261,7 @@ export function AgentsPage({
                   {groups.map((group) => (
                     <LibraryGroup key={group.key} project={group.project}>
                       <PersonGrid
-                        label={group.project?.name ?? 'Every project'}>
+                        label={group.project?.heading ?? 'Every project'}>
                         {group.entries.map((agent) => (
                           <AgentCard
                             key={agent.id}
@@ -293,7 +298,6 @@ export function AgentsPage({
             client={client}
             wire={open}
             base={baseOf(open)}
-            agents={agents}
             projects={projects}
             active={active}
             fullScreen={narrow}

@@ -76,11 +76,11 @@ export function TeamsLibrary({
         view="teams"
         actions={
           <>
+            {narrow ? null : newButton}
             <LibraryImportAction
               menuLabel="Teams actions"
               onImport={onImport}
             />
-            {narrow ? null : newButton}
           </>
         }
       />

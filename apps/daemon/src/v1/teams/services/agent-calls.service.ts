@@ -525,7 +525,7 @@ export class AgentCallsService {
       if (!found.callable) {
         return refuse(
           'NOT_CALLABLE',
-          `${found.agent.name} may be called by a chat, not by another agent (its “Can be called by other agents” is off)`,
+          `${found.agent.name} may be called by a chat, not by another agent (its “Other agents can call it” is off)`,
         );
       }
     }

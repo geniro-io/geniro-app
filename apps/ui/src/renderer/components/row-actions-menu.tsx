@@ -23,6 +23,7 @@ export function RowActionsMenu({
   disabled = false,
   variant = 'ghost',
   className,
+  menuClassName = 'w-56',
 }: {
   /** The trigger's accessible name and tooltip, naming the row it belongs to. */
   label: string;
@@ -38,6 +39,8 @@ export function RowActionsMenu({
   /** `secondary` draws the trigger as a filled tile, for a row of filled buttons. */
   variant?: 'ghost' | 'secondary';
   className?: string;
+  /** The open menu's width, for a list whose words need more than the usual. */
+  menuClassName?: string;
 }): React.JSX.Element | null {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -82,7 +85,7 @@ export function RowActionsMenu({
         side="bottom"
         anchor="viewport"
         triggerRef={triggerRef}
-        className="w-56 min-w-0"
+        className={cn('min-w-0', menuClassName)}
         groups={[{ items }]}
         onSelect={(value) => {
           setOpen(false);

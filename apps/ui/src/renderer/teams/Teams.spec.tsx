@@ -762,18 +762,11 @@ async function press(label: string): Promise<void> {
   });
 }
 
-/** Opens the selected member's Account row. */
-async function openAccountRow(): Promise<void> {
-  const row = await vi.waitFor(() => {
-    const found = document.body.querySelector<HTMLButtonElement>(
-      '[data-slot="member-model"] [aria-label="Account"]',
-    );
-    expect(found).not.toBeNull();
-    return found!;
-  });
-  await act(async () => {
-    row.click();
-  });
+/** Opens the accounts in the selected member's Model row. */
+async function openAccounts(): Promise<void> {
+  await vi.waitFor(() => modelChip());
+  openModelChip();
+  pressChipRow(settingRow('Profile'));
 }
 
 /** One edit to the open team: a saved agent added to it. */
@@ -2573,14 +2566,14 @@ describe('Teams — what a member’s panel says about its approvals and backups
     followUps: [],
   });
 
-  it('says so under Approvals when the member’s CLI does not offer its mode', async () => {
+  it('says so under Permissions when the member’s CLI does not offer its mode', async () => {
     getCapabilities.mockImplementation(capabilities(['ask']));
     await openBuilder();
     await selectMember('Lead');
 
     expect(
       document.querySelector('[data-slot="member-approval-note"]')?.textContent,
-    ).toContain('This CLI does not offer');
+    ).toContain('This agent app does not offer');
   });
 
   it('says nothing there while the CLI offers the mode', async () => {
@@ -2669,7 +2662,7 @@ describe('Teams — a member’s profile', () => {
     });
     await openBuilder();
     await selectMember('Lead');
-    await openAccountRow();
+    await openAccounts();
     await pickOption('Choose config directory');
     await selectMember('QA');
     await act(async () => {
@@ -5368,9 +5361,7 @@ describe('the Mac’s file dialogs on a paired phone', () => {
     window.geniro = createPreloadStub({ pickTeamImport });
     await openLibrary();
 
-    const button = [...document.body.querySelectorAll('button')].find(
-      (entry) => entry.textContent === 'Import…',
-    )!;
+    const button = await openImportRow();
     await act(async () => {
       button.click();
     });
@@ -5669,7 +5660,7 @@ describe('Teams — agents a team is made of', () => {
     await act(async () =>
       document
         .querySelector<HTMLButtonElement>(
-          '[role="dialog"] [aria-label="Lives in"]',
+          '[role="dialog"] [aria-label="Available in"]',
         )!
         .click(),
     );

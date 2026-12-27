@@ -188,7 +188,7 @@ export function ImportDialog({
               </ValueRowControl>
             )}
             {added ? (
-              <ValueRowControl label="Approvals">
+              <ValueRowControl label="Permissions">
                 <span className="text-muted-foreground">Ask</span>
               </ValueRowControl>
             ) : null}
@@ -215,7 +215,7 @@ export function ImportDialog({
           ) : null}
           {added ? (
             <p className="m-0 type-description text-muted-foreground">
-              New agents ask before every command until you change Approvals.
+              New agents ask before every command until you change Permissions.
             </p>
           ) : null}
           {preview.notApplied.length === 0 ? null : (

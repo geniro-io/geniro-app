@@ -3125,7 +3125,7 @@ export function Teams({
         }>
         {(open) => (
           <MemberMcpRow
-            title={`MCP servers — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
+            title={`Connections — ${memberLabels(open.members).get(selected.id) ?? selected.id}`}
             mcp={memberMcp}
             open={selection?.mcpOpen === true}
             onOpenChange={(isOpen) => {

@@ -38,9 +38,21 @@ describe('validateMember mirrors the daemon’s member schema', () => {
         name: 'n'.repeat(MAX_MEMBER_NAME_LENGTH + 1),
       }),
     ).toEqual([
-      { field: 'name', message: expect.stringContaining('at most 80') },
+      { field: 'name', message: expect.stringContaining('1 too long') },
     ]);
   });
+
+  it.each([
+    ['name', 'n'.repeat(70), 'j'.repeat(20)],
+    ['job', 'Grace', 'j'.repeat(90)],
+  ])(
+    'blames the longer field, the %s, when both together are too long',
+    (field, name, job) => {
+      expect(
+        validateMember({ ...MEMBER, name: `${name} · ${job}` }, 'agent'),
+      ).toEqual([{ field, message: expect.stringContaining('share 80') }]);
+    },
+  );
 
   it('refuses a commit address past the limit and one with a NUL, on its own field', () => {
     expect(
@@ -54,7 +66,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     expect(validateMember({ ...MEMBER, commitEmail: 'a\u0000@b.c' })).toEqual([
       {
         field: 'commitEmail',
-        message: 'Commit address contains an invisible NUL character.',
+        message: 'Email on commits contains an invisible NUL character.',
       },
     ]);
   });

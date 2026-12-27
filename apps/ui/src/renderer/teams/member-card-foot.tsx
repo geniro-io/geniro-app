@@ -34,8 +34,8 @@ function UnsureMark({ note }: { note: string }): React.JSX.Element {
 const NO_PROFILES: readonly ConfigProfile[] = [];
 
 /**
- * The foot of a member's card: the model it runs on and an account other than
- * the default. What differs from `below` is bold, and `marks` name the rest in
+ * The foot of a member's card: the app and model it runs on and an account
+ * other than the default. What differs from `below` is bold, and `marks` name the rest in
  * a tag at the right. A member that needs setting up says that instead.
  */
 export function MemberCardFoot({
@@ -89,7 +89,7 @@ export function MemberCardFoot({
             own.has('model') && ownClass,
             marks.length > 0 && 'max-sm:hidden',
           )}>
-          <MemberModelName agentsApi={agentsApi} runsOn={member} />
+          <MemberModelName agentsApi={agentsApi} runsOn={member} withAgent />
         </span>
         {member.configDir === undefined && !own.has('account') ? null : (
           <>

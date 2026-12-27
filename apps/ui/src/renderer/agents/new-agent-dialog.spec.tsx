@@ -47,7 +47,7 @@ describe('NewAgentDialog', () => {
 
     act(() => {
       document
-        .querySelector<HTMLButtonElement>('button[aria-label="Lives in"]')!
+        .querySelector<HTMLButtonElement>('button[aria-label="Available in"]')!
         .click();
     });
     expect(

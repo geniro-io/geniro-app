@@ -66,12 +66,12 @@ const LABELS: Record<keyof Facts, string> = {
   role: 'Role',
   character: 'Character',
   instructions: 'Instructions',
-  agent: 'CLI',
+  agent: 'Agent app',
   model: 'Model',
-  effort: 'Effort',
+  effort: 'Thinking',
   approval: 'Permissions',
-  place: 'Lives in',
-  callable: 'Can be called',
+  place: 'Available in',
+  callable: 'Other agents can call it',
 };
 
 function refused(code: string, message: string): ResourceCardPrepared {
@@ -155,8 +155,8 @@ export class SaveAgentCard
         },
         args,
         [
-          { label: 'Based on', value: base.agent.name },
-          { label: 'Lives in', value: await this.placeName(projectId) },
+          { label: 'Follows', value: base.agent.name },
+          { label: 'Available in', value: await this.placeName(projectId) },
           ...(args.extraInstructions === undefined
             ? []
             : [{ label: 'It adds', value: args.extraInstructions }]),
@@ -191,9 +191,9 @@ export class SaveAgentCard
       args,
       [
         { label: 'Role', value: args.role },
-        { label: 'CLI', value: args.agent },
-        { label: 'Model', value: agent.model ?? 'The CLI’s default' },
-        { label: 'Lives in', value: await this.placeName(projectId) },
+        { label: 'Agent app', value: args.agent },
+        { label: 'Model', value: agent.model ?? 'The app’s default' },
+        { label: 'Available in', value: await this.placeName(projectId) },
         ...(agent.instructions === undefined
           ? []
           : [{ label: 'Instructions', value: agent.instructions }]),

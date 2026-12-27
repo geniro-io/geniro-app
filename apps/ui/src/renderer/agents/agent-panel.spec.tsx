@@ -62,7 +62,6 @@ async function open(): Promise<{
           client={null}
           wire={next}
           base={null}
-          agents={[next]}
           projects={[]}
           active
           fullScreen={false}
@@ -126,6 +125,29 @@ describe('an agent’s panel', () => {
         }),
       }),
     });
+  });
+
+  it('writes nothing when an agent whose name has odd spacing is opened, visited and left', async () => {
+    const { save, leave, redraw } = await open();
+    const odd = wire('h1');
+    odd.agent.name = 'Rosa  · Reviewer';
+    await redraw({ ...odd, hash: 'h5' });
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[data-slot="side-sheet-back"]')!
+        .click();
+    });
+    await act(async () => {
+      document.querySelector<HTMLElement>('[data-view="role"]')!.click();
+    });
+    act(() => {
+      const name = document.querySelector<HTMLInputElement>('#member-name')!;
+      name.focus();
+      name.blur();
+    });
+
+    expect(await leave()).toBe(true);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('keeps text still in the field when the agent changes elsewhere', async () => {

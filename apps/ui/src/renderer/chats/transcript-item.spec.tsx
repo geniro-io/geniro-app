@@ -280,11 +280,9 @@ describe('TranscriptItem — late script result that opened a turn', () => {
       '[data-slot="late-result-divider"]',
     );
     expect(divider).not.toBeNull();
-    expect(divider?.textContent).toBe(
-      'The agent continued with the result of geniro.call_agent',
-    );
+    expect(divider?.textContent).toBe('The agent went on with the result');
     expect(divider?.querySelector('[title]')?.getAttribute('title')).toBe(
-      'The agent continued with the result of geniro.call_agent',
+      'The agent went on with the result of geniro.call_agent',
     );
     expect(container.textContent).not.toContain('finished after the script');
   });
@@ -299,8 +297,9 @@ describe('TranscriptItem — late script result that opened a turn', () => {
       />,
     );
 
-    expect(container.textContent).toBe(
-      'The agent continued with the results of geniro.call_agent and geniro.show_chart',
+    expect(container.textContent).toBe('The agent went on with the results');
+    expect(container.querySelector('[title]')?.getAttribute('title')).toBe(
+      'The agent went on with the results of geniro.call_agent and geniro.show_chart',
     );
   });
 
@@ -308,7 +307,7 @@ describe('TranscriptItem — late script result that opened a turn', () => {
     render(<TranscriptItem item={item('system', opened)} />);
 
     expect(container.textContent).toBe(
-      'The agent continued with a script result',
+      'The agent went on with a script result',
     );
   });
 });
@@ -508,7 +507,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(slot('label')?.textContent).toBe('Question from');
     expect(slot('title')?.textContent).toBe('Epilogue');
     expect(slot('face')?.getAttribute('data-face')).toBe('member');
-    expect(slot('handle')?.textContent).toBe('call-1');
+    expect(slot('handle')).toBeNull();
     expect(slot('text')?.textContent).toContain('Which color?');
     const picks = [
       ...container.querySelectorAll<HTMLButtonElement>('[role="group"] button'),
@@ -829,7 +828,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(slot('card')?.getAttribute('data-kind')).toBe('failed');
     expect(slot('label')?.textContent).toBe('Failed');
     expect(slot('title')?.textContent).toBe('Orchestrator');
-    expect(slot('handle')?.textContent).toBe('call-4');
+    expect(slot('handle')).toBeNull();
     expect(container.querySelector('[data-role="note"]')).toBeNull();
 
     render(
@@ -2458,7 +2457,7 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
         nodes={NODES}
       />,
     );
-    expect(tails()).toEqual(['· told Orchestrator mid-turn']);
+    expect(tails()).toEqual(['· told Orchestrator mid-reply']);
   });
 
   it('says on each card of a wake row that the lead was woken', () => {
@@ -2490,7 +2489,10 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
         nodes={NODES}
       />,
     );
-    expect(tails()).toEqual(['· woke Orchestrator', '· woke Orchestrator']);
+    expect(tails()).toEqual([
+      '· Orchestrator went on',
+      '· Orchestrator went on',
+    ]);
   });
 
   it('draws the ending of a call no one was told of as a card with no tail, its reason in words', () => {
@@ -2915,7 +2917,7 @@ describe('TranscriptItem — an ending its caller was told and then woken for', 
     expect(full?.textContent).toContain('REPORT: all green.');
     expect(line?.hasAttribute('data-repeat')).toBe(true);
     expect(line?.textContent).toMatch(
-      /^Donecall-2· woke .+ after Epilogue finished$/,
+      /^Done· .+ went on after Epilogue finished$/,
     );
   });
 
@@ -2981,5 +2983,44 @@ describe('TranscriptItem — what Geniro says about a pull request', () => {
     expect(
       container.querySelector('[data-slot="user-flag"]')?.textContent,
     ).toContain('Geniro');
+  });
+});
+
+describe('TranscriptItem — commands a restart stopped', () => {
+  const stored = (message: string): ChatItem =>
+    item('system', {
+      severity: 'warning',
+      caption: 'commands stopped',
+      message,
+    });
+  const press = (): HTMLButtonElement | null =>
+    container.querySelector('[data-slot="commands-stopped"] button');
+
+  it('says it in one line, a row stored with the daemon’s own words included, and opens on the commands', () => {
+    render(
+      <TranscriptItem
+        item={stored(
+          'The daemon stopped unexpectedly, which stopped 1 background command:\n- pnpm dev\nThey were not started again.',
+        )}
+      />,
+    );
+    expect(container.textContent).toContain(
+      'Geniro restarted and stopped 1 running command',
+    );
+    expect(container.textContent).not.toContain('pnpm dev');
+    act(() => press()!.click());
+    expect(container.textContent).toContain('pnpm dev');
+  });
+
+  it('offers nothing to open when no command is listed', () => {
+    render(
+      <TranscriptItem
+        item={stored(
+          'The daemon was restarted, which stopped 2 background commands:\nThey were not started again.',
+        )}
+      />,
+    );
+    expect(container.textContent).toContain('stopped 2 running commands');
+    expect(press()).toBeNull();
   });
 });

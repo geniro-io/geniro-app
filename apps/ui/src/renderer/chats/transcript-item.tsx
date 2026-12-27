@@ -15,6 +15,11 @@ import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
 import { callErrorOf, callStopReasonOf } from './call-error';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
+import {
+  COMMANDS_STOPPED_CAPTION,
+  readStoppedCommands,
+} from './commands-stopped';
+import { CommandsStoppedRow } from './commands-stopped-row';
 import { compactionDetail } from './compaction-payload';
 import { DisclosureRow } from './disclosure-row';
 import type { ErrorRecovery } from './error-payload';
@@ -746,6 +751,20 @@ export const TranscriptItem = memo(function TranscriptItem({
       // what it is rather than as `system`, which named the WRITER and left the
       // reader to infer the severity from the colour.
       if (view.kind === 'warning') {
+        const stopped =
+          view.caption === COMMANDS_STOPPED_CAPTION
+            ? readStoppedCommands(view.message)
+            : null;
+        if (stopped !== null) {
+          return (
+            <CommandsStoppedRow
+              stopped={stopped}
+              message={view.message}
+              time={formatClockTime(item.createdAt)}
+              memoryKey={`disclosure:${item.id}`}
+            />
+          );
+        }
         return (
           <DisclosureRow
             memoryKey={`disclosure:${item.id}`}

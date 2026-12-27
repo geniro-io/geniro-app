@@ -94,6 +94,8 @@ export function stoppedCommandsText(commands: readonly string[]): string {
 /**
  * The background commands a daemon stop ended in a conversation that is not
  * continued, as `clause` (`the daemon was restarted`) names the stop.
+ * TWIN: the renderer reads the count and command lines off `transcript`
+ * (`chats/commands-stopped.ts`).
  */
 export function shutdownStoppedNote(
   clause: string,

@@ -165,7 +165,7 @@ describe('MemberEventCard', () => {
     ).toBe(label);
   });
 
-  it('heads the event with the member it is about, its face and the call it belongs to', () => {
+  it('heads the event with the member it is about and its face, the call id kept off screen', () => {
     const el = render(
       <MemberEventCard
         kind="finished"
@@ -181,8 +181,11 @@ describe('MemberEventCard', () => {
       el.querySelector<HTMLElement>('[data-slot="agent-event-face"]')?.dataset
         .face,
     ).toBe('member');
+    expect(el.querySelector('[data-slot="agent-event-handle"]')).toBeNull();
     expect(
-      el.querySelector('[data-slot="agent-event-handle"]')?.textContent,
+      el
+        .querySelector('[data-slot="agent-event-card"]')
+        ?.getAttribute('data-call'),
     ).toBe('call-7');
   });
 

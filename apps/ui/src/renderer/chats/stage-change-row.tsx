@@ -67,7 +67,7 @@ const STAGE_ACTION_VIEW: Record<
   },
   reopen: { verb: 'reopened', Icon: RotateCcw, tone: 'primary' },
   nudge: {
-    verb: 'still open — woke the lead',
+    verb: 'still open — the lead went on',
     Icon: BellRing,
     tone: 'warning',
   },

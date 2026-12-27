@@ -12,9 +12,9 @@ export const WRITER_CHOICES: {
   value: SuggestedReplyWriter;
   label: string;
 }[] = [
-  { value: 'chosen', label: 'One model for every thread' },
-  { value: 'thread', label: 'Same model as the thread' },
-  { value: 'light', label: 'Cheapest model of the thread’s agent' },
+  { value: 'chosen', label: 'One model for every chat' },
+  { value: 'thread', label: 'Same model as the chat' },
+  { value: 'light', label: 'Cheapest model of the chat’s agent' },
 ];
 
 const listed = (names: readonly string[], joiner: string): string =>
@@ -22,7 +22,7 @@ const listed = (names: readonly string[], joiner: string): string =>
     ? names.join('')
     : `${names.slice(0, -1).join(', ')} ${joiner} ${names[names.length - 1]}`;
 
-/** What a choice of writer means for the user's threads. */
+/** What a choice of writer means for the user's chats. */
 export function writerNote(
   writer: SuggestedReplyWriter | null,
   agents: readonly AgentIdentityCapability[],
@@ -36,10 +36,10 @@ export function writerNote(
   );
   if (writer === null || writer === 'chosen') {
     return silent === ''
-      ? 'Reads threads of every agent.'
-      : `Reads threads of every agent, ${silent} included.`;
+      ? 'Reads chats of every agent.'
+      : `Reads chats of every agent, ${silent} included.`;
   }
-  const none = silent === '' ? null : `${silent} threads get none.`;
+  const none = silent === '' ? null : `${silent} chats get none.`;
   const light = agents.flatMap(
     ({ agent, answersOneOff, lightModel, shortName }) =>
       answersOneOff && lightModel !== null
@@ -52,12 +52,12 @@ export function writerNote(
       : light.some(({ model }) => model === LOADING_MODELS_TEXT)
         ? null
         : `${light
-            .map(({ shortName, model }) => `${shortName} threads use ${model}`)
+            .map(({ shortName, model }) => `${shortName} chats use ${model}`)
             .join(', ')}.`;
   return [says, none].filter((line) => line !== null).join(' ');
 }
 
-/** What the last days of suggestions came to. */
+/** What the last days of suggestions came to; null when none was shown. */
 export function figuresLine({
   shown,
   used,
@@ -65,13 +65,14 @@ export function figuresLine({
   estimatedCostUsd,
   resting,
   unusedBeforeRest,
-}: SuggestedReplyFiguresDto): string {
+  days,
+}: SuggestedReplyFiguresDto): string | null {
   if (shown === 0 && (costUsd === null || costUsd === 0)) {
-    return 'Nothing shown yet';
+    return null;
   }
   return [
     `${formatCount(shown)} shown`,
-    `${formatCount(used)} used`,
+    `${formatCount(used)} used in the last ${days} days`,
     costUsd === null
       ? null
       : markEstimate(formatUsd(costUsd), estimatedCostUsd),

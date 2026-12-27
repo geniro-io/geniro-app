@@ -27,6 +27,7 @@ import {
   nameTemplateProblem,
 } from './commit-templates';
 import { GitCommitPreview } from './git-commit-preview';
+import { PageBanner } from './page-banner';
 import {
   COMMIT_MARKING_CONSEQUENCES,
   COMMIT_MARKING_OPTIONS,
@@ -44,14 +45,14 @@ const EXAMPLE_FACTS: CommitMemberFacts = {
 };
 
 const AUTHOR_WARNING =
-  'Repositories that check DCO sign-offs, CLAs or commit authors may refuse commits written this way. GitHub’s squash merge also lists every member as a co-author again.';
+  'A repository that checks who wrote a commit may refuse these. GitHub’s squash merge also names every agent as a co-author again.';
 
 function AuthorWarning(): React.JSX.Element {
   return (
     <p
       role="note"
       data-slot="commit-author-warning"
-      className="m-0 flex items-start gap-[8px] px-[14px] py-[10px] text-[12.5px] leading-[1.45] text-foreground">
+      className="m-0 flex items-start gap-[8px] px-[14px] py-[10px] text-[12.5px] leading-[1.45] text-foreground max-sm:text-[13px]">
       <TriangleAlert
         aria-hidden="true"
         className="mt-[2px] size-[14px] shrink-0 text-attention"
@@ -128,7 +129,7 @@ function previewFacts(
 }
 
 /**
- * Settings → Git & commits: how the commits the members of a team make are
+ * Settings → Git and commits: how the commits the members of a team make are
  * marked, the name and address they sign with, the exact lines one member of a
  * library team would write, and whether failed CI and conflicts of the pull
  * requests go back to their agents.
@@ -246,17 +247,19 @@ export function GitCommits({
 
   return (
     <SettingsGroups>
-      {error !== null && stored !== null && (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
-      )}
-      <SettingsGroup title="Commits by team members">
+      <PageBanner>
+        {error === null || stored === null ? null : (
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
+      </PageBanner>
+      <SettingsGroup title="Sign agents’ commits">
         <DataState
-          what="commit marking settings"
+          what="the commit settings"
           data={stored}
           error={error}
           loading={
             <LoadingState className="h-auto">
-              Loading commit marking settings…
+              Loading the commit settings…
             </LoadingState>
           }
           onRetry={() => {
@@ -270,7 +273,7 @@ export function GitCommits({
                 layout="choice"
                 description={COMMIT_MARKING_CONSEQUENCES[current.mode]}>
                 <SegmentedControl
-                  ariaLabel="Commit marking"
+                  ariaLabel={GIT_COMMITS_SETTINGS.mode.label}
                   options={COMMIT_MARKING_OPTIONS}
                   value={current.mode}
                   size={narrow ? 'touch' : 'default'}
@@ -282,11 +285,15 @@ export function GitCommits({
                 />
               </SettingsPanelRow>
               {current.mode === 'author' ? <AuthorWarning /> : null}
+              <GitCommitPreview
+                settings={previewed}
+                facts={sample.facts}
+                example={sample.example}
+              />
               <SettingsPanelRow
                 {...settingRow(GIT_COMMITS_SETTINGS.nameTemplate)}
                 layout="choice"
                 htmlFor="settings-commit-name"
-                description={GIT_COMMITS_SETTINGS.nameTemplate.description}
                 error={nameProblem}>
                 <Input
                   id="settings-commit-name"
@@ -306,7 +313,6 @@ export function GitCommits({
                 {...settingRow(GIT_COMMITS_SETTINGS.addressTemplate)}
                 layout="choice"
                 htmlFor="settings-commit-address"
-                description={GIT_COMMITS_SETTINGS.addressTemplate.description}
                 error={addressProblem}>
                 <Input
                   id="settings-commit-address"
@@ -324,8 +330,7 @@ export function GitCommits({
               </SettingsPanelRow>
               <SettingsPanelRow
                 {...settingRow(GIT_COMMITS_SETTINGS.agentTrailer)}
-                htmlFor="settings-commit-agent-line"
-                description={GIT_COMMITS_SETTINGS.agentTrailer.description}>
+                htmlFor="settings-commit-agent-line">
                 <Switch
                   id="settings-commit-agent-line"
                   checked={current.agentTrailer}
@@ -338,20 +343,12 @@ export function GitCommits({
           )}
         </DataState>
       </SettingsGroup>
-      {stored === null ? null : (
-        <GitCommitPreview
-          settings={previewed}
-          facts={sample.facts}
-          example={sample.example}
-        />
-      )}
       {autoFix === null ? null : (
         <SettingsGroup title="Pull requests">
           <SettingsPanel>
             <SettingsPanelRow
               {...settingRow(GIT_COMMITS_SETTINGS.autoFix)}
-              htmlFor="settings-pull-request-auto-fix"
-              description={GIT_COMMITS_SETTINGS.autoFix.description}>
+              htmlFor="settings-pull-request-auto-fix">
               <Switch
                 id="settings-pull-request-auto-fix"
                 checked={autoFix}

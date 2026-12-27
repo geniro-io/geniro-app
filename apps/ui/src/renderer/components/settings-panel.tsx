@@ -79,7 +79,7 @@ export function SettingsList({
  * The sheet's setting row: at least 44px, padding 10/14, gap 16; the label
  * 13/500 with its "?", the description 12.5 in the secondary text up to
  * 470px, the controls at the right 8 apart. On a phone at least 52px with a
- * 15px label.
+ * 15px label and a 13px description.
  */
 const settingsPanelRow = cva(
   'flex min-h-row px-[14px] py-[10px] transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-info-soft max-sm:min-h-[52px]',
@@ -97,7 +97,7 @@ const settingsPanelRow = cva(
         inline: 'items-center gap-[16px]',
         choice:
           'items-center gap-[16px] max-sm:flex-col max-sm:items-stretch max-sm:gap-[8px]',
-        block: 'flex-col gap-[8px]',
+        block: 'flex-col justify-center gap-[8px]',
       },
     },
     defaultVariants: { layout: 'inline' },
@@ -112,7 +112,10 @@ const settingsPanelHeading = cva('flex min-w-min flex-col gap-[2px]', {
 });
 
 const settingsPanelControl = cva(
-  'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch',
+  [
+    'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=input]]:h-touch',
+    'max-sm:[&_[role=combobox]]:relative max-sm:[&_[role=combobox]]:after:absolute max-sm:[&_[role=combobox]]:after:top-1/2 max-sm:[&_[role=combobox]]:after:left-0 max-sm:[&_[role=combobox]]:after:h-touch max-sm:[&_[role=combobox]]:after:w-full max-sm:[&_[role=combobox]]:after:-translate-y-1/2',
+  ],
   {
     variants: {
       layout: {
@@ -124,6 +127,10 @@ const settingsPanelControl = cva(
     defaultVariants: { layout: 'inline' },
   },
 );
+
+/** The one line under a row's label. */
+const ROW_LINE_CLASS =
+  'max-w-[470px] text-[12.5px] leading-[1.45] wrap-anywhere max-sm:text-[13px]';
 
 /**
  * One setting inside a {@link SettingsPanel}.
@@ -154,11 +161,7 @@ export function SettingsPanelRow({
   description?: React.ReactNode;
   /** A longer explanation behind a "?" after the label, shown on hover or keyboard focus. */
   hint?: React.ReactNode;
-  /**
-   * The row's error line, 12px crimson under the description. Passing the
-   * prop at all (null while fine) reserves the line, so an error never moves
-   * the rows below.
-   */
+  /** What is wrong with the value, in the description's place while it stands. */
   error?: React.ReactNode;
   /**
    * The row's control is an action — a button that does something, not a
@@ -201,21 +204,21 @@ export function SettingsPanelRow({
               </HelpHint>
             )}
           </span>
-          {description === undefined ? null : (
-            <span
-              className={cn(
-                'max-w-[470px] text-[12.5px] leading-[1.45]',
-                attention ? 'text-attention' : 'text-muted-foreground',
-              )}>
-              {description}
-            </span>
-          )}
           {error === undefined ? null : (
             <span
               data-slot="settings-panel-error"
               aria-live="polite"
-              className="min-h-[17px] text-[12px] leading-[17px] text-destructive">
+              className={cn(ROW_LINE_CLASS, 'text-destructive empty:hidden')}>
               {error}
+            </span>
+          )}
+          {description === undefined || (error ?? null) !== null ? null : (
+            <span
+              className={cn(
+                ROW_LINE_CLASS,
+                attention ? 'text-attention' : 'text-muted-foreground',
+              )}>
+              {description}
             </span>
           )}
         </div>

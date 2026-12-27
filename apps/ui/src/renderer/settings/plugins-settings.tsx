@@ -14,26 +14,31 @@ import {
 } from '../chats/plugin-review-dialog';
 import { formatRelativeTime } from '../chats/relative-time';
 import { useShowInFinder } from '../chats/use-show-in-finder';
+import { ActionMenu } from '../components/action-menu';
 import { AttentionBar } from '../components/attention-bar';
+import { ClampedText } from '../components/clamped-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { DataState } from '../components/load-state';
 import { keepIfSame } from '../components/same-read';
-import { SettingsGroup, SettingsGroups } from '../components/settings-group';
+import { SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Menu, type MenuItem } from '../components/ui/menu';
+import type { MenuItem } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { WarnPill } from '../components/warn-pill';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { PLUGINS_SETTINGS } from './catalog/plugins';
+import { PageBanner } from './page-banner';
 
 type PluginsClient = PluginReviewApi &
   Pick<
@@ -47,22 +52,86 @@ interface PluginPatch {
   places?: PluginSummary['places'];
 }
 
-const NOT_CONNECTED = 'Geniro is not connected to its daemon.';
+const NOT_CONNECTED = 'Geniro is still starting. Try again in a moment.';
+
+const ASK_EXAMPLE = '“make a plugin that shows the last deploys”';
 
 function foldersLabel(folders: string[]): string {
   return folders.length === 0
     ? 'Every folder'
-    : folders.map((folder) => shortenPath(folder)).join(', ');
+    : folders
+        .map((folder) => folder.split('/').filter(Boolean).at(-1) ?? folder)
+        .join(', ');
 }
 
-function lastRunLabel(plugin: PluginSummary): string {
+/** The one line under a plugin's name: what waits, what went wrong, or where it shows and when it ran. */
+function stateLine(plugin: PluginSummary): {
+  text: string;
+  tone: 'muted' | 'attention' | 'destructive';
+} {
+  if (plugin.state === 'invalid') {
+    return {
+      text: plugin.error ?? 'Its files could not be read.',
+      tone: 'destructive',
+    };
+  }
+  if (plugin.state === 'changed') {
+    return { text: 'Changed since approval', tone: 'attention' };
+  }
+  if (plugin.state === 'unapproved') {
+    return { text: 'Not approved yet', tone: 'attention' };
+  }
+  if (plugin.error !== null) {
+    return { text: plugin.error, tone: 'destructive' };
+  }
+  const where = foldersLabel(plugin.folders);
   if (plugin.lastRunAt === null) {
-    return 'Not run yet';
+    return { text: `${where} · not run yet`, tone: 'muted' };
   }
   const when = formatRelativeTime(plugin.lastRunAt);
   return plugin.lastRunError === null
-    ? `Last run ${when}`
-    : `Failed ${when}: ${plugin.lastRunError}`;
+    ? { text: `${where} · ran ${when}`, tone: 'muted' }
+    : {
+        text: `${where} · failed ${when}: ${plugin.lastRunError}`,
+        tone: 'destructive',
+      };
+}
+
+const STATE_TEXT = {
+  muted: 'text-muted-foreground',
+  attention: 'text-attention',
+  destructive: 'text-destructive',
+} as const;
+
+/** What a plugin can do, for the foot of its menu. */
+function pluginFacts(plugin: PluginSummary): React.ReactNode {
+  const facts = [
+    plugin.buttons.length === 0
+      ? null
+      : {
+          slot: 'plugin-buttons',
+          text: `Buttons: ${plugin.buttons
+            .map((button) =>
+              button.confirm ? `${button.id} (asks first)` : button.id,
+            )
+            .join(', ')}`,
+        },
+    plugin.sites.length === 0
+      ? null
+      : {
+          slot: 'plugin-sites',
+          text: `Its page loads from: ${plugin.sites.join(', ')}`,
+        },
+  ].filter((fact) => fact !== null);
+  return facts.length === 0 ? undefined : (
+    <span className="flex flex-col gap-[4px]">
+      {facts.map(({ slot, text }) => (
+        <span key={slot} data-slot={slot}>
+          {text}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export function PluginsSettings({
@@ -189,17 +258,21 @@ export function PluginsSettings({
 
   return (
     <SettingsGroups>
-      {error === null || (plugins === null && error === readError) ? null : (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
-      )}
-      {finder.failure === null ? null : (
-        <ErrorBanner message={finder.failure} onDismiss={finder.clearFailure} />
-      )}
+      <PageBanner>
+        {error === null || (plugins === null && error === readError) ? null : (
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
+        {finder.failure === null ? null : (
+          <ErrorBanner
+            message={finder.failure}
+            onDismiss={finder.clearFailure}
+          />
+        )}
+      </PageBanner>
 
-      <SettingsGroup
-        title="Plugins"
-        count={plugins === null ? null : plugins.length}
-        help="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it, here or in that chat’s Plugins block, and only in the folders you pick.">
+      <div
+        data-setting-id={PLUGINS_SETTINGS.plugins.id}
+        className="flex min-w-0 flex-col gap-[8px]">
         <DataState
           what="plugins"
           data={plugins}
@@ -211,8 +284,8 @@ export function PluginsSettings({
               <EmptyState
                 icon={<Puzzle className="size-[18px]" />}
                 heading="No plugins yet">
-                Ask an agent in a chat to make one — for example, “make a plugin
-                that shows the last prod deploys”.
+                Ask in any chat, for example {ASK_EXAMPLE}. It shows in a panel
+                beside the chat, and runs nothing until you approve it.
               </EmptyState>
             </SettingsPanel>
           }>
@@ -244,7 +317,12 @@ export function PluginsSettings({
             </SettingsList>
           )}
         </DataState>
-      </SettingsGroup>
+        {plugins === null || plugins.length === 0 ? null : (
+          <p className="m-0 px-[14px] text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+            Want another one? Ask in any chat: {ASK_EXAMPLE}.
+          </p>
+        )}
+      </div>
 
       {editingNow === null ? null : (
         <FoldersDialog
@@ -302,15 +380,15 @@ export function PluginsSettings({
   );
 }
 
-/** What runs reads first, then what is off, then what waits for approval, then what cannot be read. */
+/** What waits for the user first, then what runs, then what is off, then what cannot be read. */
 function runOrderRank(plugin: PluginSummary): number {
   if (plugin.state === 'invalid') {
     return 3;
   }
   if (plugin.state !== 'approved') {
-    return 2;
+    return 0;
   }
-  return plugin.enabled ? 0 : 1;
+  return plugin.enabled ? 1 : 2;
 }
 
 function sortByRunOrder(plugins: readonly PluginSummary[]): PluginSummary[] {
@@ -346,14 +424,31 @@ function PluginRow({
   const unapproved = plugin.state === 'unapproved';
   const waiting = changed || unapproved;
 
+  const line = stateLine(plugin);
+  const facts = pluginFacts(plugin);
+
   const items: MenuItem[] = [
-    ...(waiting ? [{ value: 'review', label: 'Review…', action: true }] : []),
+    ...(waiting
+      ? [
+          { value: 'review', label: 'Review…', action: true },
+          {
+            value: 'enabled',
+            label: plugin.enabled ? 'Turn off' : 'Turn on',
+            action: true,
+          },
+        ]
+      : []),
     ...(remote
       ? []
       : [{ value: 'finder', label: 'Show in Finder', action: true }]),
-    { value: 'edit', label: 'Edit plugin.yaml', action: true },
-    { value: 'folders', label: 'Edit folders', action: true },
-    { value: 'delete', label: 'Delete', tone: 'destructive', action: true },
+    {
+      value: 'edit',
+      label: 'Edit its file…',
+      title: 'plugin.yaml',
+      action: true,
+    },
+    { value: 'folders', label: 'Where it shows…', action: true },
+    { value: 'delete', label: 'Delete…', tone: 'destructive', action: true },
   ];
 
   const pick = (value: string): void => {
@@ -361,6 +456,9 @@ function PluginRow({
     switch (value) {
       case 'finder':
         onFinder();
+        return;
+      case 'enabled':
+        onToggle(!plugin.enabled);
         return;
       case 'review':
         onReview();
@@ -379,94 +477,53 @@ function PluginRow({
     }
   };
 
-  const pill = invalid ? (
-    <WarnPill tone="destructive">Invalid files</WarnPill>
-  ) : changed ? (
-    <WarnPill>Changed since you approved it</WarnPill>
-  ) : unapproved ? (
-    <WarnPill>Not approved yet</WarnPill>
-  ) : null;
-
   return (
     <li
       data-slot="plugin-row"
       data-plugin-slug={plugin.slug}
       className="relative">
       {waiting ? <AttentionBar /> : null}
-      <Row gap={3} className="min-h-row px-[14px] py-[10px]">
-        <Switch
-          aria-label={`Enable ${name}`}
-          checked={plugin.enabled}
-          disabled={invalid && !plugin.enabled}
-          onCheckedChange={onToggle}
-        />
+      <Row
+        gap={3}
+        className="min-h-[54px] px-[14px] py-[8px] max-sm:min-h-[60px]">
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <span className="flex min-w-0 items-center gap-[8px] max-sm:flex-wrap max-sm:gap-y-[4px] [&>[data-slot=warn-pill]]:shrink-0">
-            <RowText
-              wrapOnPhone
-              title={name}
-              className={cn(
-                'text-[13px] font-medium',
-                plugin.name === null && 'text-muted-foreground',
-              )}>
-              {name}
-            </RowText>
-            {pill}
-          </span>
-          {invalid ? (
-            <RowText className="text-[12.5px] text-muted-foreground">
-              {plugin.error ?? 'The folder could not be read as a plugin.'}
-            </RowText>
-          ) : plugin.buttons.length === 0 ? null : (
-            <span
-              data-slot="plugin-buttons"
-              className="text-[12.5px] break-words text-muted-foreground">
-              {`Buttons: ${plugin.buttons
-                .map((button) =>
-                  button.confirm ? `${button.id} (asks first)` : button.id,
-                )
-                .join(', ')}`}
-            </span>
-          )}
-          {plugin.sites.length === 0 ? null : (
-            <span
-              data-slot="plugin-sites"
-              className="text-[12.5px] break-words text-muted-foreground">
-              {`Sites its page loads from: ${plugin.sites.join(', ')}`}
-            </span>
-          )}
-          <span className="text-[12px] break-words text-hint">
-            {invalid
-              ? shortenPath(plugin.path)
-              : waiting
-                ? `${foldersLabel(plugin.folders)} · nothing runs until you approve it`
-                : `${foldersLabel(plugin.folders)} · `}
-            {invalid || waiting ? null : (
-              <span
-                data-slot="plugin-last-run"
-                className={cn(
-                  plugin.lastRunError !== null && 'text-destructive',
-                )}>
-                {lastRunLabel(plugin)}
-              </span>
+          <RowText
+            wrapOnPhone
+            title={name}
+            className="text-[13px] font-medium max-sm:text-[15px]">
+            {name}
+          </RowText>
+          <ClampedText
+            text={line.text}
+            lines={2}
+            slot="plugin-state"
+            className={cn(
+              'text-[12.5px] max-sm:text-[13px]',
+              STATE_TEXT[line.tone],
             )}
-          </span>
+          />
         </span>
         {waiting ? (
           <Button
             type="button"
-            variant="outline"
             size="sm"
             title={
               changed
                 ? 'See what changed in this plugin and approve it'
                 : 'Read this plugin and approve it'
             }
-            className="shrink-0"
+            className="shrink-0 max-sm:h-touch"
             onClick={onReview}>
-            Review…
+            Review
           </Button>
-        ) : null}
+        ) : (
+          <Switch
+            aria-label={`Enable ${name}`}
+            checked={plugin.enabled}
+            disabled={invalid && !plugin.enabled}
+            onCheckedChange={onToggle}
+          />
+        )}
         <Button
           ref={triggerRef}
           type="button"
@@ -476,19 +533,17 @@ function PluginRow({
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           title="More actions for this plugin"
-          className="shrink-0 text-muted-foreground [&_svg]:size-4"
+          className={cn(
+            'shrink-0 text-muted-foreground [&_svg]:size-4',
+            PHONE_TOUCH_REACH_CLASS,
+          )}
           onClick={() => setMenuOpen((open) => !open)}>
           <MoreHorizontal aria-hidden="true" />
         </Button>
       </Row>
-      {plugin.error === null || invalid ? null : (
-        <ErrorText>{plugin.error}</ErrorText>
-      )}
-      <Menu
+      <ActionMenu
         open={menuOpen}
-        align="end"
-        side="bottom"
-        anchor="viewport"
+        title={name}
         triggerRef={triggerRef}
         className={cn('min-w-0', plugin.hasSummary ? 'w-64' : 'w-56')}
         groups={[
@@ -503,7 +558,7 @@ function PluginRow({
                 },
               ]
             : []),
-          { items: items.slice(-1) },
+          { items: items.slice(-1), note: facts },
         ]}
         onSelect={pick}
         onClose={() => setMenuOpen(false)}

@@ -138,7 +138,7 @@ async function wait(ms: number): Promise<void> {
 function modeButton(label: string): HTMLButtonElement | undefined {
   return [
     ...container.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Commit marking"] button',
+      '[aria-label="Who is named"] button',
     ),
   ].find((button) => button.textContent?.trim() === label);
 }
@@ -146,7 +146,7 @@ function modeButton(label: string): HTMLButtonElement | undefined {
 function pressedMode(): string | undefined {
   return [
     ...container.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Commit marking"] button',
+      '[aria-label="Who is named"] button',
     ),
   ]
     .find((button) => button.getAttribute('aria-pressed') === 'true')
@@ -198,7 +198,7 @@ describe('Git & commits settings', () => {
     await render();
 
     expect(container.textContent).toContain(
-      'Couldn’t load commit marking settings',
+      'Couldn’t load the commit settings',
     );
     await press(
       [...container.querySelectorAll('button')].find(
@@ -215,11 +215,11 @@ describe('Git & commits settings', () => {
 
     await press(modeButton('Off'));
     expect(container.textContent).toContain(
-      'Commits stay as your agents’ CLIs write them.',
+      'Commits stay as the agent apps write them.',
     );
     await press(modeButton('Author'));
     expect(container.textContent).toContain(
-      'The member is the commit’s author; you stay the committer.',
+      'The agent is the commit’s author; you stay the committer.',
     );
 
     expect(writes).toEqual([
@@ -384,7 +384,7 @@ describe('Git & commits settings', () => {
     await render();
 
     expect(
-      container.querySelector('[aria-label="Commit marking"]')?.className,
+      container.querySelector('[aria-label="Who is named"]')?.className,
     ).toContain('w-full');
     expect(
       container.querySelector('#settings-commit-name')?.className,

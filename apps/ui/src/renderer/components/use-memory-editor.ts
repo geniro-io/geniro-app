@@ -128,7 +128,7 @@ export function nearDuplicateHandles(err: unknown): string[] | null {
 /** A write refused because it reads like the entries it names; pressing again may vouch past exactly those. */
 export class NearDuplicateError extends Error {
   constructor(readonly handles: string[]) {
-    super(`Similar entries exist: ${handles.join(', ')}.`);
+    super(`Similar notes exist: ${handles.join(', ')}.`);
   }
 }
 
@@ -149,7 +149,7 @@ export function similarEntriesMessage(
   handles: readonly string[],
   action: string,
 ): string {
-  return `Similar entries exist: ${handles.join(', ')}. ${action} again to keep this one anyway.`;
+  return `Similar notes exist: ${handles.join(', ')}. ${action} again to keep this one anyway.`;
 }
 
 export interface MemoryEditor {
@@ -330,7 +330,7 @@ export function useMemoryEditor(
       refused(
         sent,
         page
-          ? 'This entry was forgotten or deleted while you were editing. Copy your text to keep it.'
+          ? 'This note was forgotten or deleted while you were editing. Copy your text to keep it.'
           : reason,
       );
       return;

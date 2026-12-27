@@ -48,17 +48,17 @@ describe('passLabel and passTitles', () => {
     ];
 
     expect(passLabel(marks)).toMatch(
-      /^Forgot 2 entries in one pass · 2h ago · 2 by agents' marks · deleted for good on [A-Z][a-z]{2} \d{1,2}$/,
+      /^Forgot 2 notes in one go · 2h ago · 2 agents called not useful · deleted for good on [A-Z][a-z]{2} \d{1,2}$/,
     );
   });
 });
 
 describe('batchLabel', () => {
   it('keeps the line a manual and an automatic cleanup always had', () => {
-    expect(batchLabel(batch())).toMatch(/^Forgot 3 entries · /);
+    expect(batchLabel(batch())).toMatch(/^Forgot 3 notes · /);
     expect(
       batchLabel(batch({ kind: 'automatic', automatic: true, count: 1 })),
-    ).toMatch(/^Automatic cleanup · Forgot 1 entry · /);
+    ).toMatch(/^Automatic clean-up · Forgot 1 note · /);
   });
 
   it('appends the day a batch is deleted for good', () => {
@@ -71,7 +71,7 @@ describe('batchLabel', () => {
         }),
       ),
     ).toBe(
-      "Forgotten by agents' marks — Invoice template · deleted for good on Dec 12",
+      'Agents called it not useful · Invoice template · deleted for good on Dec 12',
     );
   });
 });
@@ -82,7 +82,7 @@ describe('a forgotten entry’s long title', () => {
   it('is cut to 120 characters on its batch and on its pass', () => {
     const marks = batch({ kind: 'marks', count: 1, title });
 
-    expect(batchLabel(marks)).toContain(`— ${'a'.repeat(119)}…`);
+    expect(batchLabel(marks)).toContain(`· ${'a'.repeat(119)}…`);
     expect(batchLabel(marks)).not.toContain(title);
     expect(passTitles([marks])).toBe(`${'a'.repeat(119)}…`);
   });
@@ -106,7 +106,7 @@ describe('BatchSummary', () => {
     const reason = container.querySelector('[data-slot="memory-batch-reason"]');
     expect(reason?.textContent).toBe('2 threads marked it not useful');
     expect(container.textContent).toContain(
-      "Forgotten by agents' marks — Invoice template",
+      'Agents called it not useful · Invoice template',
     );
   });
 });

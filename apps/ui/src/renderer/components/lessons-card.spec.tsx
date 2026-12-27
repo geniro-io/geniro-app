@@ -235,8 +235,8 @@ describe('LessonsCard — a lesson saved to memory', () => {
       title: 'Run tests through pnpm',
       rule: LESSON_CORRECTION.rule,
     });
-    expect(shownText(el)).toContain('Saved to memory · project');
-    expect(shownText(el)).not.toContain('Searchable only');
+    expect(shownText(el)).toContain('Saved to memory · this project');
+    expect(shownText(el)).not.toContain('Only when searched');
   });
 
   it('saves a rule-only edit of a 153-character title with emoji, and takes 160 characters but not 161', async () => {
@@ -293,7 +293,7 @@ describe('LessonsCard — a lesson saved to memory', () => {
     await press(buttonNamed(el, 'Save'));
 
     expect(shownText(el)).toContain(
-      'Similar entries exist: m1106. Save again to keep this one anyway.',
+      'Similar notes exist: m1106. Save again to keep this one anyway.',
     );
     await press(buttonNamed(el, 'Save'));
 
@@ -302,7 +302,7 @@ describe('LessonsCard — a lesson saved to memory', () => {
       rule: LESSON_CORRECTION.rule,
       notDuplicateOf: ['m1106'],
     });
-    expect(shownText(el)).toContain('Saved to memory · project');
+    expect(shownText(el)).toContain('Saved to memory · this project');
   });
 });
 
@@ -394,13 +394,13 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     expect(primaryButton(el).disabled).toBe(true);
     expect(onSave).not.toHaveBeenCalled();
     expect(shownText(el)).toContain(
-      'Proposed for Project instructions, which is unavailable: this thread belongs to no project.',
+      'Proposed for Project instructions, which is unavailable: this chat belongs to no project.',
     );
     await press(targetTrigger(el));
     expect(
       (optionNamed('Project instructions') as HTMLButtonElement).disabled,
     ).toBe(true);
-    await press(optionNamed('Memory · global'));
+    await press(optionNamed('Memory · every chat'));
     await press(primaryButton(el));
 
     expect(onSave).toHaveBeenCalledWith(LESSON_PROJECT_RULE.id, {
@@ -505,7 +505,7 @@ describe('LessonsCard — a save refused as like other entries', () => {
     await press(primaryButton(el));
     expect(onSave.mock.calls[0]?.[1]).not.toHaveProperty('notDuplicateOf');
     expect(shownText(el)).toContain(
-      'Similar entries exist: m30, m31. Save again to keep this one anyway.',
+      'Similar notes exist: m30, m31. Save again to keep this one anyway.',
     );
 
     await press(primaryButton(el));
@@ -513,7 +513,7 @@ describe('LessonsCard — a save refused as like other entries', () => {
       notDuplicateOf: ['m30', 'm31'],
     });
     expect(shownText(el)).toContain(
-      'Similar entries exist: m40. Save again to keep this one anyway.',
+      'Similar notes exist: m40. Save again to keep this one anyway.',
     );
 
     await press(primaryButton(el));
@@ -600,7 +600,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       await press(primary);
     }
     expect(shownText(el)).not.toContain('Update m12');
-    expect(shownText(el)).not.toContain('Move up');
+    expect(shownText(el)).not.toContain('every new chat');
     for (const trigger of el.querySelectorAll<HTMLButtonElement>(
       '[aria-label="Choose where it goes"]',
     )) {
@@ -655,7 +655,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'checking' },
       onMoveUp,
     });
-    expect(shownText(container!)).not.toContain('Move up');
+    expect(shownText(container!)).not.toContain('every new chat');
     await rerender({
       lessons,
       moveUps,
@@ -664,7 +664,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     });
 
     expect(primaryButton(container!).textContent).toBe(
-      'Move up to the memory index',
+      'Put it in every new chat',
     );
   });
 
@@ -677,7 +677,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
 
     await press(buttonNamed(el, 'Update m12'));
     expect(shownText(el)).toContain(
-      'Similar entries exist: m1106. Update again to keep this one anyway.',
+      'Similar notes exist: m1106. Update again to keep this one anyway.',
     );
     await press(buttonNamed(el, 'Update m12'));
 
@@ -699,9 +699,9 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
 
     await press(buttonNamed(el, 'Update m12'));
     await press(targetTrigger(el));
-    await press(optionNamed('Memory · project'));
+    await press(optionNamed('Memory · this project'));
 
-    expect(shownText(el)).not.toContain('Similar entries exist');
+    expect(shownText(el)).not.toContain('Similar notes exist');
     await press(primaryButton(el));
     expect(onSave).toHaveBeenCalledWith(LESSON_REFINES.id, {
       target: { kind: 'memory', scope: 'project', type: 'feedback' },
@@ -764,9 +764,9 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
 
     expect(() => buttonNamed(el, 'Save as new')).toThrow();
     await press(targetTrigger(el));
-    await press(optionNamed('Memory · project'));
+    await press(optionNamed('Memory · this project'));
     expect(primaryButton(el).textContent).toBe('Save');
-    expect(shownText(el)).toContain('Memory · project');
+    expect(shownText(el)).toContain('Memory · this project');
     await press(primaryButton(el));
 
     expect(onUpdateRule).not.toHaveBeenCalled();
@@ -784,7 +784,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       onMoveUp,
     });
 
-    await press(buttonNamed(el, 'Move up to the memory index'));
+    await press(buttonNamed(el, 'Put it in every new chat'));
 
     expect(onMoveUp).toHaveBeenCalledWith(LESSON_BROKEN_AGAIN.id);
   });
@@ -798,7 +798,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       onSave,
     });
 
-    expect(primaryButton(el).textContent).toBe('Move up to the memory index');
+    expect(primaryButton(el).textContent).toBe('Put it in every new chat');
 
     await press(targetTrigger(el));
     await press(optionNamed('Project instructions'));

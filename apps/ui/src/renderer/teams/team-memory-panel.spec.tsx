@@ -229,9 +229,7 @@ describe('TeamMemoryPanel', () => {
     await fill(form.querySelector<HTMLInputElement>('input')!, 'Pair up');
     await fill(form.querySelector<HTMLTextAreaElement>('textarea')!, 'Pairs.');
     await press(button(form, 'Add'));
-    expect(document.body.textContent).toContain(
-      'Similar entries exist: m3, m7',
-    );
+    expect(document.body.textContent).toContain('Similar notes exist: m3, m7');
     await press(button(form, 'Add'));
 
     expect(memories.createMemory).toHaveBeenLastCalledWith({
@@ -261,7 +259,7 @@ describe('TeamMemoryPanel', () => {
     await fill(form.querySelector<HTMLTextAreaElement>('textarea')!, 'Pairs.');
     await press(button(form, 'Add'));
     await press(button(form, 'Add'));
-    expect(document.body.textContent).toContain('Similar entries exist: m7');
+    expect(document.body.textContent).toContain('Similar notes exist: m7');
     await press(button(form, 'Add'));
 
     expect(memories.createMemory).toHaveBeenCalledTimes(3);
@@ -323,7 +321,7 @@ describe('TeamMemoryPanel', () => {
     const { apis, memories } = fakeApis([NOTE, savedAtOnce]);
     await render(apis);
 
-    expect(rowOf('m3').textContent).toContain('Search only');
+    expect(rowOf('m3').textContent).toContain('Only when searched');
     expect(() => button(rowOf('m3'), 'Approve')).toThrow();
     expect(rowOf('m1').textContent).toContain('In every chat');
     expect(await memoryRowActions(rowOf('m1'))).toEqual(['Edit', 'Forget…']);

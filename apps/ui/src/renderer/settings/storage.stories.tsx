@@ -104,7 +104,7 @@ function client(usage: StorageUsageDto): StorageClient {
 const meta = {
   title: 'Settings/Storage',
   component: Storage,
-  args: { api: client(USAGE), remote: false },
+  args: { api: client(USAGE) },
   decorators: [
     (story) => {
       forgetStorageReading();
@@ -119,13 +119,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Every row at rest: the total and its bar, then names, actions and figures. */
+/** The total and its three parts, then what can be freed and everything else. */
 export const Default: Story = {};
 
-/** Parts of 1 GB and more: the bar turns caramel, and crimson from 5 GB. */
+/** Parts of 1 GB and more warn Large, and Very large from 5 GB. */
 export const LargeParts: Story = {};
 
-/** A clean-up under way: the card says so below the bar. */
+/** A clean-up under way: the card says so and its bar moves. */
 export const CleanUpRunning: Story = {
   args: {
     api: client({

@@ -203,7 +203,9 @@ describe('RemoteAccess and the public address', () => {
 
     // A tunnel is a FORWARDER: pointed at a port nothing bound, it publishes a
     // URL that answers with a connection error and reads as a broken app.
-    await expect(remoteAccess.startTunnel()).rejects.toThrow(/not listening/i);
+    await expect(remoteAccess.startTunnel()).rejects.toThrow(
+      /Phone access is not on/i,
+    );
   });
 
   it('points the tunnel at the port that actually bound', async () => {

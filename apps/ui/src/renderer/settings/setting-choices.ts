@@ -7,7 +7,7 @@ import type {
 import type { SelectGroup } from '../components/ui/select';
 
 /**
- * The value the `Keep for ever` row carries.
+ * The value the `Never` row carries.
  *
  * A `Select` commits STRINGS, and the setting's off state is `null` — so the
  * absence needs a spelling of its own. A sentinel rather than the empty string,
@@ -21,22 +21,22 @@ export const KEEP_ARCHIVE_FOR_EVER = 'never';
  * Discrete rows rather than a number field, and that is a safety decision as
  * much as a design one: what this setting arms is an irreversible delete on a
  * clock nobody watches, so the values a user can reach are ones somebody chose,
- * and a typo cannot produce `1` where `100` was meant. `Keep for ever` LEADS
+ * and a typo cannot produce `1` where `100` was meant. `Never` LEADS
  * them because it is the default and the only row that destroys nothing.
  */
 export const ARCHIVE_RETENTION_OPTIONS: SelectGroup[] = [
   {
     items: [
-      { value: KEEP_ARCHIVE_FOR_EVER, label: 'Keep for ever' },
-      { value: '1', label: 'Delete after a day' },
-      { value: '3', label: 'Delete after 3 days' },
-      { value: '7', label: 'Delete after a week' },
-      { value: '14', label: 'Delete after 2 weeks' },
-      { value: '30', label: 'Delete after 30 days' },
-      { value: '60', label: 'Delete after 60 days' },
-      { value: '90', label: 'Delete after 90 days' },
-      { value: '180', label: 'Delete after 180 days' },
-      { value: '365', label: 'Delete after a year' },
+      { value: KEEP_ARCHIVE_FOR_EVER, label: 'Never' },
+      { value: '1', label: 'After a day' },
+      { value: '3', label: 'After 3 days' },
+      { value: '7', label: 'After a week' },
+      { value: '14', label: 'After 2 weeks' },
+      { value: '30', label: 'After 30 days' },
+      { value: '60', label: 'After 60 days' },
+      { value: '90', label: 'After 90 days' },
+      { value: '180', label: 'After 180 days' },
+      { value: '365', label: 'After a year' },
     ],
   },
 ];
@@ -57,41 +57,41 @@ export function archiveRetentionDaysOf(
   return Number.isInteger(days) ? days : undefined;
 }
 
-/** Settings → CLIs → Geniro tools, as its segmented control words them. */
+/** Settings → Agent apps → Use Geniro’s tools, as its select words them. */
 export const GENIRO_TOOLS_OPTIONS: readonly {
   id: Settings['geniroTools'];
   label: string;
 }[] = [
-  { id: 'code', label: 'Code mode' },
-  { id: 'classic', label: 'Classic tools' },
+  { id: 'code', label: 'With scripts' },
+  { id: 'classic', label: 'One by one' },
 ];
 
-/** Settings → Memory → Agent notes, as its segmented control words them. */
+/** Settings → Memory → New notes from agents. */
 export const MEMORY_AGENT_WRITES: readonly {
   id: MemorySettings['agentWrites'];
   label: string;
 }[] = [
   { id: 'active', label: 'Saved at once' },
-  { id: 'pending', label: 'Wait for my review' },
+  { id: 'pending', label: 'Ask me first' },
 ];
 
-/** Settings → Knowledge → agents' writes, as its segmented control words them. */
+/** Settings → Knowledge and search → What agents write. */
 export const KNOWLEDGE_AGENT_WRITES: readonly {
   id: KnowledgeAgentWrites;
   label: string;
 }[] = [
   { id: 'direct', label: 'Saved at once' },
-  { id: 'review', label: 'Wait for my review' },
+  { id: 'review', label: 'Ask me first' },
   { id: 'off', label: 'Agents only read' },
 ];
 
-/** Settings → Memory → Lessons, when reflections run, as its select words them. */
+/** Settings → Memory → Learn from finished chats, when a chat is read. */
 export const REFLECTION_MODES = [
   { value: 'off', label: 'Off' },
-  { value: 'auto', label: 'Automatically when a thread is archived' },
+  { value: 'auto', label: 'When I archive a chat' },
 ];
 
-/** Settings → Git & commits → Commit marking, and every page that overrides it, as a segmented control words the modes. */
+/** Settings → Git and commits → Who is named, and every page that overrides it, as a segmented control words the modes. */
 export const COMMIT_MARKING_OPTIONS: readonly {
   id: CommitAttributionMode;
   label: string;
@@ -101,12 +101,11 @@ export const COMMIT_MARKING_OPTIONS: readonly {
   { id: 'author', label: 'Author' },
 ];
 
-/** What each commit marking mode does to a member's commits, in one line. */
+/** What each commit marking mode does to an agent's commits, in one line. */
 export const COMMIT_MARKING_CONSEQUENCES: Readonly<
   Record<CommitAttributionMode, string>
 > = {
-  off: 'Commits stay as your agents’ CLIs write them.',
-  coauthor:
-    'You stay the author; each commit gets a Co-authored-by line naming the member.',
-  author: 'The member is the commit’s author; you stay the committer.',
+  off: 'Commits stay as the agent apps write them.',
+  coauthor: 'You stay the author; the agent is added on a line below.',
+  author: 'The agent is the commit’s author; you stay the committer.',
 };

@@ -24,7 +24,6 @@ import { Button } from '../components/ui/button';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
-import { useTouchDevice } from '../components/use-touch-device';
 import type { DaemonApis } from '../daemon-api';
 import {
   type CliLoginController,
@@ -37,7 +36,7 @@ import {
   blankTriageChoice,
   MemoryTriageSettings,
 } from './memory-triage-settings';
-import { type CatalogEntry, rowDescription } from './settings-catalog';
+import type { CatalogEntry } from './settings-catalog';
 import {
   suggestedRepliesProblem,
   WRITER_CHOICES,
@@ -61,8 +60,8 @@ export interface SuggestedRepliesRowProps {
   htmlFor?: string;
   layout?: 'choice';
   attention?: boolean;
-  /** For a paired device, where the row's screen does not say it itself. */
-  macNote?: string | null;
+  /** The value a paired device reads in place of the control; absent where it is not one. */
+  valueOnPhone?: string;
   children: React.ReactNode;
 }
 
@@ -89,6 +88,7 @@ export function SuggestedRepliesRows({
   profiles,
   onSave,
   remote,
+  figures = null,
   status,
   agentsApi,
   capabilities,
@@ -103,9 +103,10 @@ export function SuggestedRepliesRows({
   profiles: Pick<Settings, 'recentConfigDirs' | 'configProfiles'>;
   onSave: (patch: Partial<SuggestedRepliesSettings>) => void;
   remote: boolean;
+  /** What the last days of suggestions came to, in place of what the setting does. */
+  figures?: string | null;
 }): React.JSX.Element {
   const Row = row;
-  const touch = useTouchDevice();
   const identities = useContext(AgentIdentityContext);
   const nameOf = (agent: string): string => agentShortName(identities, agent);
 
@@ -200,10 +201,8 @@ export function SuggestedRepliesRows({
       <Row
         entry={GENERAL_SETTINGS.suggestedReplies}
         htmlFor={switchId}
-        line={rowDescription(
-          GENERAL_SETTINGS.suggestedReplies,
-          `${touch ? 'Use' : 'Tab'} puts it in the box.`,
-        )}>
+        line={figures ?? GENERAL_SETTINGS.suggestedReplies.description ?? ''}
+        valueOnPhone={remote ? (enabled ? 'On' : 'Off') : undefined}>
         <Switch
           id={switchId}
           checked={enabled}
@@ -213,17 +212,27 @@ export function SuggestedRepliesRows({
       </Row>
       <Row
         entry={GENERAL_SETTINGS.suggestedRepliesWriter}
-        layout="choice"
+        layout={remote ? undefined : 'choice'}
         attention={problem?.needsUser === true}
         line={
           problem?.text ??
           writerNote(writer, capabilities?.agents ?? [], lightNameOf)
         }
-        macNote={remote ? 'Change this on your Mac.' : null}>
-        <div className="flex min-w-0 flex-col items-end gap-2 max-sm:items-start">
+        valueOnPhone={
+          remote
+            ? [
+                WRITER_CHOICES.find(({ value: id }) => id === writer)?.label ??
+                  'Not chosen',
+                writer === 'chosen' ? chosenName : null,
+              ]
+                .filter((part) => part !== null)
+                .join(', ')
+            : undefined
+        }>
+        <div className="flex min-w-0 flex-col items-end gap-2 max-sm:w-full max-sm:items-start">
           <Select
             aria-label="Written by"
-            className="w-[272px] max-w-full max-sm:w-[292px] sm:ml-auto"
+            className="w-[272px] max-w-full max-sm:w-full sm:ml-auto"
             placeholder="Choose a model…"
             groups={[{ items: WRITER_CHOICES }]}
             value={writer}

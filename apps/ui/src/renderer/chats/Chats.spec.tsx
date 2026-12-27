@@ -22178,7 +22178,7 @@ describe('Chats sidebar list', () => {
         document
           .querySelector('[data-slot="archive-extract-lessons"]')!
           .getAttribute('title'),
-      ).toContain('a background agent (Haiku 5.5) reads the thread');
+      ).toContain('a background agent (Haiku 5.5) reads the chat');
 
       await press(container, 'Archive');
 

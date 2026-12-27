@@ -120,7 +120,7 @@ describe('memory check merge — typing redraws the field, not the form', () => 
     expect(field.value).toBe('Res');
     expect(renders.select).toBe(before);
     const save = [...document.body.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === 'Save merged entry',
+      (button) => button.textContent?.trim() === 'Save merged note',
     )!;
     act(() => {
       save.click();

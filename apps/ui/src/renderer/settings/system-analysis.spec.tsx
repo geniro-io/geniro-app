@@ -79,12 +79,13 @@ function scopeOf(
   days: number,
   threadsWithSignals: number,
   threads: DigestThread[] = [],
+  threadsInPeriod = 12,
 ): SystemAnalysisScope {
   return {
     period: { ...PERIOD, days },
     maxThreads: 100,
     totals: {
-      threadsInPeriod: 12,
+      threadsInPeriod,
       threadsWithSignals,
       flags: 3,
       failedToolCalls: 4,
@@ -172,7 +173,7 @@ const OLDER_ROW = analysisRow('d', '2026-11-10T09:00:00.000Z', {
 
 function fakeApi(
   scopeFor: (days: number) => SystemAnalysisScope = (days) =>
-    scopeOf(days, days === 3 ? 5 : 2),
+    scopeOf(days, days === 3 ? 5 : 2, [], days === 3 ? 20 : 12),
   list: (before: string | undefined) => SystemAnalysisListDto = (before) =>
     before === undefined
       ? { analyses: ROWS_NEWEST_FIRST, next: 'cursor-1' }
@@ -322,9 +323,12 @@ function periodCountText(): string | null | undefined {
     ?.textContent;
 }
 
-function totalsText(): string | null | undefined {
-  return container.querySelector('[data-slot="system-analysis-totals"]')
-    ?.textContent;
+async function showChats(): Promise<void> {
+  await press(
+    container.querySelector<HTMLElement>(
+      'button[data-slot="system-analysis-period-count"]',
+    )!,
+  );
 }
 
 function pastRowIds(): string[] {
@@ -372,7 +376,7 @@ describe('SystemAnalysisPage', () => {
     expect(statsApi.readScriptTurns).toHaveBeenCalledWith({ days: 7 });
   });
 
-  it('shows the threads of the period picked, and reads the period again when it changes', async () => {
+  it('says how many chats the period picked holds, and reads the period again when it changes', async () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });
 
@@ -380,15 +384,15 @@ describe('SystemAnalysisPage', () => {
       { days: 7 },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
-    expect(totalsText()).toContain('2 threads with signals');
+    expect(periodCountText()).toBe('12 chats in this period');
 
-    await choose('Period of the threads to analyse', 'Last 3 days');
+    await choose('Period of the chats to analyse', 'Last 3 days');
 
     expect(api.readSystemAnalysisScope).toHaveBeenLastCalledWith(
       { days: 3 },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
-    expect(totalsText()).toContain('5 threads with signals');
+    expect(periodCountText()).toBe('20 chats in this period');
   });
 
   it('goes on waiting for the same reading while the daemon says it still runs, and shows its result', async () => {
@@ -403,7 +407,7 @@ describe('SystemAnalysisPage', () => {
       );
     await renderPage({ api: asApi(api) });
 
-    expect(totalsText()).toBe('Reading the period…');
+    expect(periodCountText()).toBe('Counting…');
     expect(findButton('Start analysis')?.disabled).toBe(true);
     expect(
       api.readSystemAnalysisScope.mock.calls.map(([request]) => request),
@@ -414,7 +418,7 @@ describe('SystemAnalysisPage', () => {
     });
     await settle();
 
-    expect(totalsText()).toContain('2 threads with signals');
+    expect(periodCountText()).toBe('12 chats in this period');
     expect(findButton('Start analysis')?.disabled).toBe(false);
   });
 
@@ -427,7 +431,7 @@ describe('SystemAnalysisPage', () => {
       );
     await renderPage({ api: asApi(api) });
     expect(container.textContent).toContain(
-      'Couldn’t load this period’s threads.',
+      'Couldn’t load this period’s chats.',
     );
 
     await press(button(container, 'Retry'));
@@ -436,7 +440,7 @@ describe('SystemAnalysisPage', () => {
       days: 7,
       readingId: 'slow',
     });
-    expect(totalsText()).toContain('2 threads with signals');
+    expect(periodCountText()).toBe('12 chats in this period');
   });
 
   it('stops asking for a period the user left while it was read', async () => {
@@ -448,7 +452,7 @@ describe('SystemAnalysisPage', () => {
       }),
     );
     await renderPage({ api: asApi(api) });
-    await choose('Period of the threads to analyse', 'Last 3 days');
+    await choose('Period of the chats to analyse', 'Last 3 days');
 
     await act(async () => {
       answer(answerOf(null, 'left'));
@@ -458,9 +462,9 @@ describe('SystemAnalysisPage', () => {
     expect(
       api.readSystemAnalysisScope.mock.calls.map(([request]) => request),
     ).toEqual([{ days: 7 }, { days: 3 }]);
-    expect(totalsText()).toContain('5 threads with signals');
+    expect(periodCountText()).toBe('20 chats in this period');
 
-    await choose('Most threads to analyse', 'Up to 30 threads');
+    await choose('How many chats to analyse', 'Up to 30');
 
     expect(api.readSystemAnalysisScope.mock.calls.at(-1)?.[0]).toEqual({
       days: 3,
@@ -476,14 +480,14 @@ describe('SystemAnalysisPage', () => {
       .mockResolvedValueOnce(answerOf(null, 'renewed'))
       .mockImplementationOnce(() => {
         expect(api.startSystemAnalysis).not.toHaveBeenCalled();
-        return Promise.resolve(answerOf(scopeOf(7, 4), 'renewed'));
+        return Promise.resolve(answerOf(scopeOf(7, 4, [], 40), 'renewed'));
       });
 
     await press(button(container, 'Start analysis'));
 
     expect(api.readSystemAnalysisScope).toHaveBeenCalledTimes(3);
     expect(api.startSystemAnalysis).toHaveBeenCalledTimes(1);
-    expect(totalsText()).toContain('4 threads with signals');
+    expect(periodCountText()).toBe('40 chats in this period');
   });
 
   it('starts with the remembered agent and model for the period picked, saves them, and opens the report it returns', async () => {
@@ -491,7 +495,7 @@ describe('SystemAnalysisPage', () => {
     const onOpenReport = vi.fn(async () => undefined);
     await renderPage({ api: asApi(api), onOpenReport });
 
-    await choose('Period of the threads to analyse', 'Last 3 days');
+    await choose('Period of the chats to analyse', 'Last 3 days');
     await press(button(container, 'Start analysis'));
 
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
@@ -585,9 +589,10 @@ describe('SystemAnalysisPage', () => {
     expect(texts[0]).toContain('$1.84');
     expect(texts[0]).toContain('1 applied');
     expect(texts[1]).toContain('cost not measured');
-    expect(texts[1]).toContain('No proposals');
+    expect(texts[1]).toContain('No ideas');
     expect(texts[2]).toContain('Stopped');
-    expect(texts.join()).not.toContain('Waiting for you');
+    expect(texts.join()).not.toContain('waiting for you');
+    expect(texts.join()).not.toContain('Decide');
   });
 
   it('reads the past analyses again after a lost connection', async () => {
@@ -646,7 +651,7 @@ describe('SystemAnalysisPage', () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });
 
-    await choose('Most threads to analyse', 'Up to 50 threads');
+    await choose('How many chats to analyse', 'Up to 50');
     await press(button(container, 'Start analysis'));
 
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
@@ -667,7 +672,7 @@ describe('SystemAnalysisPage', () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });
 
-    await choose('Agent that runs the analysis', 'codex');
+    await choose('Agent that reads the chats', 'codex');
     await press(button(container, 'Start analysis'));
 
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
@@ -698,7 +703,7 @@ describe('SystemAnalysisPage', () => {
 
     expect(container.textContent).not.toContain('from your Mac');
     expect(
-      container.querySelector('[aria-label="Agent that runs the analysis"]'),
+      container.querySelector('[aria-label="Agent that reads the chats"]'),
     ).not.toBeNull();
     const start = button(container, 'Start analysis');
     expect(start.disabled).toBe(false);
@@ -732,11 +737,11 @@ describe('SystemAnalysisPage', () => {
     );
   });
 
-  it('stacks the agent and model pickers under the Agent row’s words at phone width', async () => {
+  it('stacks the agent and model pickers under the row’s words at phone width', async () => {
     await renderPage({ api: asApi(fakeApi()) });
 
     const row = container
-      .querySelector('[aria-label="Agent that runs the analysis"]')
+      .querySelector('[aria-label="Agent that reads the chats"]')
       ?.closest<HTMLElement>('[data-slot="settings-panel-row"]');
 
     expect(row?.classList.contains('max-sm:flex-col')).toBe(true);
@@ -850,14 +855,14 @@ describe('SystemAnalysisPage', () => {
       }),
     );
     await press(button(container, 'Start analysis'));
-    await choose('Period of the threads to analyse', 'Last 3 days');
-    const shown = totalsText();
+    await choose('Period of the chats to analyse', 'Last 3 days');
+    const shown = periodCountText();
 
     await act(async () => read(answerOf(scopeOf(7, 2))));
     await settle();
 
-    expect(shown).toContain('5 threads with signals');
-    expect(totalsText()).toBe(shown);
+    expect(shown).toBe('20 chats in this period');
+    expect(periodCountText()).toBe(shown);
   });
 
   it('gives the scope read and the start the system-analysis budget, not the 30 s default', async () => {
@@ -918,12 +923,12 @@ describe('SystemAnalysisPage', () => {
     await press(button(container, 'Start analysis'));
 
     expect(container.textContent).toContain(
-      'No thread in this period has anything to analyse.',
+      'No chat in this period has anything to analyse.',
     );
     expect(onOpenReport).not.toHaveBeenCalled();
   });
 
-  it('lists the threads of the period with their signals in words, and filters them by kind', async () => {
+  it('lists the chats of the period with their signals in words, and filters them by kind', async () => {
     const threads = [
       digestThread('t1', 'Fix the parser', 'chat', { corrections: 2 }),
       digestThread('t2', 'Reflect on the build', 'lessons', {
@@ -934,12 +939,16 @@ describe('SystemAnalysisPage', () => {
       api: asApi(fakeApi((days) => scopeOf(days, 2, threads))),
     });
 
-    await press(button(container, 'Show threads'));
+    await showChats();
     const dialog = (): HTMLElement => document.body;
     expect(dialog().textContent).toContain('Fix the parser');
+    expect(
+      dialog().querySelector('[data-slot="system-analysis-totals"]')
+        ?.textContent,
+    ).toContain('2 chats with problems · 3 flags · 4 failed tool calls');
     expect(dialog().textContent).toContain('2 corrections');
 
-    await choose('Kind of thread', 'Lessons', dialog());
+    await choose('Kind of chat', 'Lessons', dialog());
 
     const listed = [
       ...dialog().querySelectorAll<HTMLElement>(
@@ -979,7 +988,7 @@ describe('SystemAnalysisPage', () => {
       }),
     );
     try {
-      await press(button(container, 'Show threads'));
+      await showChats();
       const strip = document.querySelector<HTMLElement>(
         '[role="dialog"] [data-slot="alert-strip"]',
       );
@@ -999,6 +1008,78 @@ describe('SystemAnalysisPage', () => {
     }
   });
 
+  it('says a period holds nothing to analyse, holds Start, and still lists its chats', async () => {
+    await renderPage({ api: asApi(fakeApi((days) => scopeOf(days, 0))) });
+
+    expect(periodCountText()).toBe('12 chats, none to analyse');
+    expect(button(container, 'Start analysis').disabled).toBe(true);
+    await showChats();
+    expect(document.body.textContent).toContain(
+      'No chat of this kind in the period.',
+    );
+  });
+
+  it('gives each past analysis its outcome in words, and marks only the one that waits', async () => {
+    await renderPage({ api: asApi(fakeApi()) });
+    const texts = [
+      ...container.querySelectorAll('[data-slot="system-analysis-row"]'),
+    ].map((row) => row.textContent);
+
+    expect(texts[0]).toContain('1 idea, 1 became a task');
+    expect(texts[0]).toContain('Nov 22, 2 chats');
+    expect(texts[1]).toContain('2 ideas, waiting for you');
+    expect(texts[1]).toContain('Decide');
+    expect(texts[2]).toContain('1 idea, report kept');
+    expect(texts.filter((text) => text?.includes('Decide'))).toHaveLength(1);
+  });
+
+  it('gives the list price of the model picked under who reads the chats', async () => {
+    const agentsApi = agentsApiStub();
+    agentsApi.getModelPrice = vi.fn(async () => ({
+      price: {
+        input: 4,
+        output: 20,
+        cacheRead: null,
+        cacheWrite: null,
+        tiers: [],
+      },
+    })) as unknown as DaemonApis['agents']['getModelPrice'];
+    await renderPage({ agentsApi });
+
+    expect(
+      container.querySelector('[data-slot="model-price"]')?.textContent,
+    ).toContain('List price $4 in / $20 out');
+  });
+
+  it('draws the tool log’s retention on the Mac and leaves it off a paired phone', async () => {
+    const picker = (): Element | null =>
+      container.querySelector(
+        '[aria-label="How long to keep the detailed tool log"]',
+      );
+    await renderPage();
+    expect(picker()).not.toBeNull();
+
+    await renderPage({ remote: true });
+
+    expect(picker()).toBeNull();
+    expect(container.textContent).not.toContain('Keep the detailed log');
+  });
+
+  it('keeps the rows it has when older analyses fail to load, and offers Retry', async () => {
+    const api = fakeApi();
+    await renderPage({ api: asApi(api) });
+    api.listSystemAnalyses.mockRejectedValueOnce(new Error('older rows lost'));
+
+    await press(button(container, 'Show all'));
+
+    expect(pastRowIds()).toEqual(['a', 'b', 'c']);
+    expect(container.textContent).toContain('older rows lost');
+
+    await press(button(container, 'Retry'));
+
+    expect(container.textContent).not.toContain('older rows lost');
+  });
+
   it('keeps a long title on one line and the strength bar on its row', async () => {
     const longTitle =
       'A thread title that runs on far past the width of the dialog '
@@ -1009,7 +1090,7 @@ describe('SystemAnalysisPage', () => {
       api: asApi(fakeApi((days) => scopeOf(days, 1, threads))),
     });
 
-    await press(button(container, 'Show threads'));
+    await showChats();
     const row = document.body.querySelector<HTMLElement>(
       '[data-slot="system-analysis-thread"]',
     );

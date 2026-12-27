@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react';
 
 import { Button } from './button';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -26,7 +27,10 @@ import { cn } from './utils';
  * no role at all.
  */
 const GROUP_HEIGHT = { default: 'h-control', sm: 'h-[24px]' } as const;
-const BUTTON_WIDTH = { default: 'w-[26px]', sm: 'w-[22px]' } as const;
+const BUTTON_WIDTH = {
+  default: 'w-[26px] max-sm:w-touch',
+  sm: 'w-[22px] max-sm:w-touch',
+} as const;
 const VALUE_WIDTH = { default: 'min-w-[30px]', sm: 'min-w-[24px]' } as const;
 
 export function Stepper({
@@ -111,6 +115,7 @@ export function Stepper({
         // the middle stays square — three separately rounded controls in a
         // bordered box read as three controls that happen to be adjacent.
         className={cn(
+          PHONE_TOUCH_REACH_TALL_CLASS,
           'h-full shrink-0 rounded-r-none text-muted-foreground',
           BUTTON_WIDTH[size],
         )}
@@ -133,7 +138,7 @@ export function Stepper({
         // `tabular-nums` so the group does not change width as the value goes
         // from 9 to 10, which on a proportional face nudges both buttons.
         className={cn(
-          'px-[2px] text-center text-[12.5px] font-medium tabular-nums focus-outline',
+          'px-[2px] text-center text-[12.5px] max-sm:text-[15px] font-medium tabular-nums focus-outline',
           VALUE_WIDTH[size],
         )}>
         {current}
@@ -143,6 +148,7 @@ export function Stepper({
         variant="ghost"
         size="icon"
         className={cn(
+          PHONE_TOUCH_REACH_TALL_CLASS,
           'h-full shrink-0 rounded-l-none text-muted-foreground',
           BUTTON_WIDTH[size],
         )}
@@ -161,7 +167,7 @@ export function Stepper({
   return (
     <span className="inline-flex items-center gap-[8px]">
       {control}
-      <span className="text-[12.5px] text-hint">{unit}</span>
+      <span className="text-[12.5px] text-hint max-sm:text-[13px]">{unit}</span>
     </span>
   );
 }

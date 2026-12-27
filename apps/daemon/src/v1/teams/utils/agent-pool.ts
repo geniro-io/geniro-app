@@ -320,7 +320,7 @@ export function poolHandOffNotice(
       : outcome.failureClass === 'auth_expired'
         ? keychainRefused === null
           ? 'is not signed in'
-          : `could not sign in: ${keychainRefusal(keychainRefused)} Restarting your Mac usually fixes it; then press Re-check in Settings → Agent apps`
+          : `could not sign in: ${keychainRefusal(keychainRefused)} Restarting your Mac usually fixes it; then press Check again in Settings → Agent apps`
         : 'failed before doing any work';
   const back =
     from === preferred

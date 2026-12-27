@@ -13,7 +13,7 @@ import {
 import { primaryKeys } from '../../shared/shortcuts';
 import { AttentionBar } from '../components/attention-bar';
 import { ConfirmActionButton } from '../components/confirm-action-button';
-import { ErrorText } from '../components/error-text';
+import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
@@ -37,8 +37,8 @@ import {
   useVoiceInput,
 } from '../dictation/voice-input';
 import { formatBytes } from '../format-bytes';
-import { isRemoteRuntime } from '../remote/remote-session';
 import { VOICE_SETTINGS } from './catalog/voice';
+import { PageBanner } from './page-banner';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 import { forgetStorageReading } from './storage';
@@ -242,28 +242,8 @@ function ModelUpdateRow({
   );
 }
 
-/** What a paired phone reads here: its browser gives no page a microphone over the local network. */
-function PhoneVoice(): React.JSX.Element {
-  return (
-    <SettingsGroups>
-      <SettingsGroup title="Dictating on this device">
-        <SettingsPanel>
-          <SettingsPanelRow
-            label="Your keyboard’s microphone"
-            description="Use the microphone on your keyboard to dictate. Return sends the message.">
-            {null}
-          </SettingsPanelRow>
-        </SettingsPanel>
-      </SettingsGroup>
-    </SettingsGroups>
-  );
-}
-
+/** Settings → Voice. Mac only: a paired device never mounts it. */
 export function VoiceSettings(): React.JSX.Element {
-  return isRemoteRuntime() ? <PhoneVoice /> : <DesktopVoice />;
-}
-
-function DesktopVoice(): React.JSX.Element {
   const { settings, model, readError } = useVoiceInput();
   const microphones = useMicrophones();
   const save = useSettingsSave();
@@ -314,79 +294,106 @@ function DesktopVoice(): React.JSX.Element {
   const wordsText = wordsTyped ?? settings.words.join(', ');
   const problem = wordsTyped === null ? null : wordsProblem(wordsTyped);
 
+  const toggle = (field: 'projectWords' | 'sendAfterPause') => (
+    <SettingsPanelRow
+      {...settingRow(VOICE_SETTINGS[field])}
+      htmlFor={`settings-voice-${field}`}>
+      <Switch
+        id={`settings-voice-${field}`}
+        checked={settings[field]}
+        disabled={!on}
+        onCheckedChange={(next) =>
+          void write({ [field]: next }).catch(() => undefined)
+        }
+      />
+    </SettingsPanelRow>
+  );
+
   return (
     <SettingsGroups>
-      <SettingsGroup title="Dictation">
-        <SettingsPanel>
-          <SettingsPanelRow
-            {...settingRow(VOICE_SETTINGS.voiceInput)}
-            htmlFor="settings-voice-input"
-            description={VOICE_SETTINGS.voiceInput.description}>
-            <Switch
-              id="settings-voice-input"
-              checked={on}
-              onCheckedChange={(next) => act(() => setVoiceInputOn(next))}
-            />
-          </SettingsPanelRow>
-          <SettingsPanelRow
-            {...settingRow(VOICE_SETTINGS.model)}
-            description={
-              model.phase === 'ready' ? (
-                `On this Mac, ${formatBytes(model.modelBytes)}`
-              ) : model.phase === 'failed' && model.reason !== null ? (
-                <span className="text-destructive">
-                  {SPEECH_MODEL_FAILURE_SENTENCES[model.reason]}
-                </span>
-              ) : moving ? (
-                <DownloadProgress
-                  receivedBytes={model.receivedBytes}
-                  totalBytes={model.totalBytes}
-                  checking={model.phase === 'checking'}
-                />
-              ) : (
-                `Not on this Mac. ${size} to download.`
-              )
-            }>
-            {model.phase === 'ready' ? (
-              <ConfirmActionButton
-                variant="destructive"
-                size="sm"
-                title="Delete the speech model from this Mac"
-                question="Delete the speech model?"
-                description={`The model is removed from this Mac and frees ${formatBytes(model.modelBytes + model.leftoverBytes)}. Dictation needs it, and offers to download it again.`}
-                confirmLabel="Delete"
-                busyLabel="Deleting…"
-                onConfirm={async () => {
-                  await deleteSpeechModel();
-                  forgetStorageReading();
-                }}>
-                Delete…
-              </ConfirmActionButton>
+      {actionError === null ? null : (
+        <PageBanner>
+          <ErrorBanner
+            message={actionError}
+            onDismiss={() => setActionError(null)}
+          />
+        </PageBanner>
+      )}
+      <SettingsPanel>
+        <SettingsPanelRow
+          {...settingRow(VOICE_SETTINGS.voiceInput)}
+          htmlFor="settings-voice-input">
+          <Switch
+            id="settings-voice-input"
+            checked={on}
+            onCheckedChange={(next) => act(() => setVoiceInputOn(next))}
+          />
+        </SettingsPanelRow>
+        <SettingsPanelRow
+          {...settingRow(VOICE_SETTINGS.model)}
+          description={
+            model.phase === 'ready' ? (
+              `On this Mac, ${formatBytes(model.modelBytes)}. Nothing leaves the Mac.`
+            ) : model.phase === 'failed' && model.reason !== null ? (
+              <span className="text-destructive">
+                {SPEECH_MODEL_FAILURE_SENTENCES[model.reason]}
+              </span>
             ) : moving ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => act(cancelSpeechModelDownload)}>
-                Cancel
-              </Button>
+              <DownloadProgress
+                receivedBytes={model.receivedBytes}
+                totalBytes={model.totalBytes}
+                checking={model.phase === 'checking'}
+              />
             ) : (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => act(downloadSpeechModel)}>
-                {model.phase === 'failed' ? 'Try again' : 'Download'}
-              </Button>
-            )}
-          </SettingsPanelRow>
-          {model.update === null ? null : (
-            <ModelUpdateRow
-              update={model.update}
-              totalBytes={model.totalBytes}
-              onAct={act}
-            />
+              `Not on this Mac. ${size} to download.`
+            )
+          }>
+          {model.phase === 'ready' ? (
+            <ConfirmActionButton
+              variant="secondary"
+              size="sm"
+              aria-label="Delete speech model"
+              question="Delete the speech model?"
+              description={`The model is removed from this Mac and frees ${formatBytes(model.modelBytes + model.leftoverBytes)}. Dictation needs it, and offers to download it again.`}
+              confirmLabel="Delete"
+              busyLabel="Deleting…"
+              onConfirm={async () => {
+                await deleteSpeechModel();
+                forgetStorageReading();
+              }}>
+              Delete
+            </ConfirmActionButton>
+          ) : moving ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => act(cancelSpeechModelDownload)}>
+              Cancel
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => act(downloadSpeechModel)}>
+              {model.phase === 'failed' ? 'Try again' : 'Download'}
+            </Button>
           )}
+        </SettingsPanelRow>
+        {model.update === null ? null : (
+          <ModelUpdateRow
+            update={model.update}
+            totalBytes={model.totalBytes}
+            onAct={act}
+          />
+        )}
+      </SettingsPanel>
+
+      <SettingsGroup
+        title={VOICE_SETTINGS.listening.label}
+        settingId={VOICE_SETTINGS.listening.id}>
+        <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(VOICE_SETTINGS.microphone)}
             htmlFor="settings-voice-microphone">
@@ -411,8 +418,7 @@ function DesktopVoice(): React.JSX.Element {
           </SettingsPanelRow>
           <SettingsPanelRow
             {...settingRow(VOICE_SETTINGS.access)}
-            layout="choice"
-            description={VOICE_SETTINGS.access.description}>
+            layout="choice">
             <Button
               type="button"
               variant="secondary"
@@ -438,11 +444,25 @@ function DesktopVoice(): React.JSX.Element {
               }
             />
           </SettingsPanelRow>
+          {toggle('sendAfterPause')}
+          <SettingsPanelRow {...settingRow(VOICE_SETTINGS.shortcut)}>
+            <Kbd variant="tone">{primaryKeys('dictate')}</Kbd>
+          </SettingsPanelRow>
+          <SettingsPanelRow {...settingRow(VOICE_SETTINGS.otherDictation)}>
+            {null}
+          </SettingsPanelRow>
+        </SettingsPanel>
+      </SettingsGroup>
+
+      <SettingsGroup
+        title={VOICE_SETTINGS.wordsGroup.label}
+        settingId={VOICE_SETTINGS.wordsGroup.id}>
+        <SettingsPanel>
+          {toggle('projectWords')}
           <SettingsPanelRow
             {...settingRow(VOICE_SETTINGS.words)}
             layout="block"
             htmlFor="settings-voice-words"
-            description={VOICE_SETTINGS.words.description}
             error={problem ?? undefined}>
             <Textarea
               id="settings-voice-words"
@@ -458,37 +478,6 @@ function DesktopVoice(): React.JSX.Element {
                 words.schedule(event.target.value);
               }}
             />
-          </SettingsPanelRow>
-          {(['projectWords', 'sendAfterPause'] as const).map((field) => (
-            <SettingsPanelRow
-              key={field}
-              {...settingRow(VOICE_SETTINGS[field])}
-              htmlFor={`settings-voice-${field}`}
-              description={VOICE_SETTINGS[field].description}>
-              <Switch
-                id={`settings-voice-${field}`}
-                checked={settings[field]}
-                disabled={!on}
-                onCheckedChange={(next) =>
-                  void write({ [field]: next }).catch(() => undefined)
-                }
-              />
-            </SettingsPanelRow>
-          ))}
-        </SettingsPanel>
-        {actionError === null ? null : <ErrorText>{actionError}</ErrorText>}
-      </SettingsGroup>
-      <SettingsGroup title="Keys">
-        <SettingsPanel>
-          <SettingsPanelRow
-            {...settingRow(VOICE_SETTINGS.shortcut)}
-            description={VOICE_SETTINGS.shortcut.description}>
-            <Kbd variant="tone">{primaryKeys('dictate')}</Kbd>
-          </SettingsPanelRow>
-          <SettingsPanelRow
-            {...settingRow(VOICE_SETTINGS.otherDictation)}
-            description={VOICE_SETTINGS.otherDictation.description}>
-            {null}
           </SettingsPanelRow>
         </SettingsPanel>
       </SettingsGroup>

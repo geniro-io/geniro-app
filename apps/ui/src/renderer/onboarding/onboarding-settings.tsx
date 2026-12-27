@@ -30,6 +30,7 @@ import { GENERAL_SETTINGS } from '../settings/catalog/general';
 import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
 import { KNOWLEDGE_SETTINGS } from '../settings/catalog/knowledge';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
+import { NOTIFICATIONS_SETTINGS } from '../settings/catalog/notifications';
 import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
@@ -156,7 +157,7 @@ export function OnboardingSettings({
         <SettingsGroup title="While agents work">
           <SettingsPanel>
             <StepRow
-              entry={GENERAL_SETTINGS.notifications}
+              entry={NOTIFICATIONS_SETTINGS.notifications}
               htmlFor="onboarding-notifications">
               <Switch
                 id="onboarding-notifications"
@@ -178,7 +179,7 @@ export function OnboardingSettings({
               />
             </StepRow>
             <StepRow
-              entry={GENERAL_SETTINGS.resourceAlerts}
+              entry={NOTIFICATIONS_SETTINGS.resourceAlerts}
               htmlFor="onboarding-resource-alerts">
               <Switch
                 id="onboarding-resource-alerts"

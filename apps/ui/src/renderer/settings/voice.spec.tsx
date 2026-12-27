@@ -11,7 +11,6 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { runtime } from '../__tests__/remote-runtime';
 import { readVoiceInput } from '../dictation/voice-input';
 import { formatBytes } from '../format-bytes';
 import {
@@ -21,12 +20,6 @@ import {
   VoiceSettings,
   wordsProblem,
 } from './voice';
-
-vi.mock('../remote/remote-session', async (importOriginal) =>
-  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
-    importOriginal,
-  ),
-);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -40,7 +33,6 @@ const settingsWith = (patch: Partial<VoiceInputSettings>): Settings => ({
 });
 
 beforeEach(() => {
-  runtime.remote = false;
   window.geniro = createPreloadStub();
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
@@ -226,16 +218,36 @@ describe('the page', () => {
     expect(container.textContent).toContain('On this Mac, 592 MB');
     expect(container.textContent).not.toContain('1.2 GB');
     const remove = [...container.querySelectorAll('button')].find(
-      ({ textContent }) => textContent === 'Delete…',
+      ({ textContent }) => textContent === 'Delete',
     )!;
     await act(async () => remove.click());
     expect(document.body.textContent).toContain('frees 1.2 GB');
   });
 
-  it('on a paired phone points at the keyboard’s microphone and offers no setting', () => {
-    runtime.remote = true;
+  it('says why a download did not start, over the page', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      getSpeechModelState: () =>
+        Promise.resolve<SpeechModelState>({
+          phase: 'absent',
+          receivedBytes: 0,
+          totalBytes: 620_869_152,
+          reason: null,
+          modelBytes: 0,
+          leftoverBytes: 0,
+          update: null,
+        }),
+      downloadSpeechModel: () => Promise.reject(new Error('disk is read-only')),
+    });
+    await readVoiceInput();
     const container = mount(<VoiceSettings />);
-    expect(container.textContent).toContain('microphone on your keyboard');
-    expect(container.querySelector('button')).toBeNull();
+    const download = [...container.querySelectorAll('button')].find(
+      ({ textContent }) => textContent === 'Download',
+    )!;
+
+    await act(async () => download.click());
+
+    expect(container.textContent).toContain('disk is read-only');
+    expect(container.textContent).toContain('Not on this Mac.');
   });
 });

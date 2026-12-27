@@ -95,26 +95,12 @@ describe('ConfigProfileList — a new configuration', () => {
     const labels = [...container.querySelectorAll('button')]
       .map((b) => b.textContent)
       .filter((text) => text !== '');
-    expect(labels).toEqual([
-      'Sign in to a new configuration',
-      'Add existing folder',
-    ]);
+    expect(labels).toEqual(['Add account', 'Add from a folder']);
 
-    const create = container.querySelector<HTMLElement>(
-      'button[title^="Makes a new folder"]',
-    )!;
-    expect(create.getAttribute('title')).toBe(
-      "Makes a new folder for Codex in Geniro's data folder and opens the Codex sign-in there, in your browser.",
-    );
-    expect(
-      container
-        .querySelector('button[title^="Choose a folder"]')
-        ?.getAttribute('title'),
-    ).toBe(
-      'Choose a folder Codex already uses as a configuration and add it to this list.',
-    );
     act(() => {
-      create.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      [...container.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Add account')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(onCreateNew).toHaveBeenCalledTimes(1);
   });
@@ -182,44 +168,53 @@ describe('ConfigProfileList', () => {
     expect(changes).toHaveLength(1);
   });
 
-  it('greys Add configuration on a paired phone, saying where it works, and never asks for the Mac’s dialog', () => {
+  it('says on a paired phone that accounts are added on the Mac, offering no add and never asking for the Mac’s dialog', async () => {
     runtime.remote = true;
     const pick = vi.fn(async () => '/Users/x/.claude-new');
     const { el, changes } = render([profile()], pick);
-    const add = [...el.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Add configuration'),
-    )!;
-    expect(add.disabled).toBe(true);
-    expect(add.textContent).toContain('On your Mac');
-    act(() => {
-      add.click();
-    });
+
+    expect(el.textContent).toContain('Add accounts on your Mac');
+    expect(
+      [...el.querySelectorAll('button')].filter((b) =>
+        b.textContent?.startsWith('Add'),
+      ),
+    ).toEqual([]);
+    await pressMemoryRowAction(rowAt(el, 0), 'Change folder…');
     expect(pick).not.toHaveBeenCalled();
     expect(changes).toEqual([]);
   });
 
-  it('shows a row’s directory as text, not a button, on a paired phone, and keeps it a button on the Mac', () => {
+  it('shows a row’s directory and keeps changing it to the Mac, offering it there and greying it on a paired phone', async () => {
+    const changeFolder = async (el: HTMLElement): Promise<HTMLElement> => {
+      await act(async () => {
+        byLabel(el, 'Actions for Work').click();
+      });
+      return [
+        ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find((option) => option.textContent?.includes('Change folder…'))!;
+    };
     runtime.remote = true;
     const { el } = render([profile()]);
     expect(
-      el.querySelector('button[aria-label^="Change the directory"]'),
-    ).toBeNull();
-    const dir = el.querySelector<HTMLElement>(
-      '[data-slot="config-profile-row"] span[title="/Users/x/.claude-work"]',
-    );
-    expect(dir?.textContent).toContain('.claude-work');
+      el.querySelector<HTMLElement>(
+        '[data-slot="config-profile-row"] [title="/Users/x/.claude-work"]',
+      )?.textContent,
+    ).toContain('.claude-work');
+    const onPhone = await changeFolder(el);
+    expect((onPhone as HTMLButtonElement).disabled).toBe(true);
+    expect(onPhone.textContent).toContain('On your Mac');
     act(() => root.unmount());
 
     runtime.remote = false;
     const mac = render([profile()]);
+    const onMac = await changeFolder(mac.el);
+    expect((onMac as HTMLButtonElement).disabled).toBe(false);
+    expect(onMac.textContent).not.toContain('On your Mac');
     expect(
-      mac.el.querySelector('button[aria-label^="Change the directory"]'),
-    ).not.toBeNull();
-    const addOnMac = [...mac.el.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Add configuration'),
-    )!;
-    expect(addOnMac.disabled).toBe(false);
-    expect(addOnMac.textContent).not.toContain('On your Mac');
+      [...mac.el.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Add from a folder',
+      )?.disabled,
+    ).toBe(false);
   });
 
   it('commits a rename on BLUR, not on every keystroke', async () => {
@@ -274,7 +269,7 @@ describe('ConfigProfileList', () => {
 
     await act(async () => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('Add configuration'))!
+        .find((b) => b.textContent === 'Add from a folder')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
@@ -291,7 +286,7 @@ describe('ConfigProfileList', () => {
 
     await act(async () => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('Add configuration'))!
+        .find((b) => b.textContent === 'Add from a folder')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
@@ -308,11 +303,7 @@ describe('ConfigProfileList', () => {
       async () => '/Users/x/.claude-work',
     );
 
-    await act(async () => {
-      byLabel(el, 'Change the directory for Lab').dispatchEvent(
-        new MouseEvent('click', { bubbles: true }),
-      );
-    });
+    await pressMemoryRowAction(rowAt(el, 1), 'Change folder…');
 
     expect(changes).toHaveLength(0);
   });
@@ -426,21 +417,23 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       logins: { '/Users/x/.claude-home': true },
     });
     expect(el.textContent).not.toContain('Sign in');
-    expect(await memoryRowActions(rowAt(el, 1))).toEqual(['Remove']);
+    expect(await memoryRowActions(rowAt(el, 1))).toEqual([
+      'Change folder…',
+      'Remove',
+    ]);
   });
 
-  it('moves a signed-out row’s state under its name on a phone', () => {
+  it('says Signed out under the name of the signed-out row alone, in place of its directory', () => {
     const { el } = renderAuth(two(), {
       logins: { '/Users/x/.claude-home': false },
     });
-    const row = rowAt(el, 1);
-    const inline = row.querySelector('[data-slot="config-login-state"]');
-    const below = row.querySelector('[data-slot="config-login-state-caption"]');
-    expect(inline?.className).toContain('max-sm:hidden');
-    expect(below?.className).toContain('sm:hidden');
-    expect(below?.textContent).toContain('Not signed in');
+    const state = rowAt(el, 1).querySelector(
+      '[data-slot="config-login-state"]',
+    );
+    expect(state?.textContent).toBe('Signed out');
+    expect(rowAt(el, 1).querySelector('[data-slot="config-dir"]')).toBeNull();
     expect(
-      rowAt(el, 0).querySelector('[data-slot="config-login-state-caption"]'),
+      rowAt(el, 0).querySelector('[data-slot="config-login-state"]'),
     ).toBeNull();
   });
 
@@ -452,14 +445,14 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     const refused = rowAt(el, 1);
 
     expect(refused.textContent).toContain('Sign-in unavailable');
-    expect(refused.textContent).not.toContain('Not signed in');
+    expect(refused.textContent).not.toContain('Signed out');
     expect(
       refused.querySelector('[data-slot="keychain-unreadable"]')?.textContent,
     ).toContain("macOS didn't give claude its saved sign-in (Keychain).");
     expect(
       refused.querySelector('[aria-label="Sign in to Personal"]'),
     ).toBeNull();
-    expect(rowAt(el, 0).textContent).toContain('Not signed in');
+    expect(rowAt(el, 0).textContent).toContain('Signed out');
     expect(
       rowAt(el, 0).querySelector('[aria-label="Sign in to Work"]'),
     ).not.toBeNull();
@@ -523,7 +516,7 @@ describe('defaultName', () => {
   it('never returns the empty string the schema would refuse', () => {
     // `min(1)` on the name, so a path with no usable segment has to fall back
     // to a word rather than to a value the very next write would reject.
-    expect(defaultName('/')).toBe('Configuration');
-    expect(defaultName('')).toBe('Configuration');
+    expect(defaultName('/')).toBe('Account');
+    expect(defaultName('')).toBe('Account');
   });
 });

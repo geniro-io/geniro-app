@@ -762,7 +762,7 @@ export function Onboarding({
                         disabled={blocked || clis === null}
                         onClick={() => void recheck()}>
                         <RefreshCw className="size-3.5" />
-                        Re-check
+                        Check again
                       </Button>
                     </div>
                   </>

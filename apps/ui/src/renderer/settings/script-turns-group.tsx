@@ -15,11 +15,12 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
 import { LoadingState } from '../components/load-state';
-import { SettingsGroup } from '../components/settings-group';
 import { Button } from '../components/ui/button';
+import { Dialog } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import {
   formatCount,
@@ -28,22 +29,24 @@ import {
   formatRate,
   NOT_MEASURED,
 } from '../stats/stats-format';
+import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
+import { PANEL_PRESS_ROW_CLASS, PressRow } from './press-row';
 import { useScriptTurns } from './use-script-turns';
 import type { ToolUsageClient } from './use-tool-usage';
 
-/** The block's words, one source for the screen and its specs. */
+/** The dialog's words, one source for the screen and its specs. */
 export const SCRIPT_TURNS_COPY = {
-  title: 'Scripts and turns',
+  line: 'By agent and model',
   description:
-    'Turns are split by what they did: a turn with at least one script call is a script turn. Compared only within one agent and model.',
+    'A reply with a script call is a script reply. Compared within one agent and model only.',
   agentAndModel: 'Agent and model',
   samePeriod: 'same period as the analysis',
   readPerAction:
-    'Script turns do more per model call but are also the longer tasks; read the per-action figures, not only the per-turn ones.',
+    'Script replies do more per model call but are usually longer tasks, so compare the per-action figures too.',
 } as const;
 
 export function tooFewText(minComparedTurns: number): string {
-  return `Fewer than ${minComparedTurns} turns — not compared.`;
+  return `Fewer than ${minComparedTurns} replies, not compared.`;
 }
 
 const GROUP_ORDER: readonly ScriptTurnGroup['group'][] = [
@@ -118,7 +121,7 @@ const FIGURES: readonly {
   value: (row: ScriptTurnGroup) => string;
 }[] = [
   {
-    header: 'Model calls / turn',
+    header: 'Model calls / reply',
     value: (row) =>
       row.modelCallsPerTurn === null
         ? NOT_MEASURED
@@ -132,21 +135,21 @@ const FIGURES: readonly {
         : formatRate(row.actionsPerModelCall),
   },
   {
-    header: 'Tokens / turn',
+    header: 'Tokens / reply',
     value: (row) =>
       row.tokensPerTurn === null
         ? NOT_MEASURED
         : formatCount(Math.round(row.tokensPerTurn)),
   },
   {
-    header: 'Cost / turn',
+    header: 'Cost / reply',
     value: (row) =>
       row.costPerTurnUsd === null
         ? NOT_MEASURED
         : formatUsd(row.costPerTurnUsd),
   },
   {
-    header: 'Time / turn',
+    header: 'Time / reply',
     value: (row) => formatMeasuredDuration(row.workedMsPerTurn),
   },
   {
@@ -171,7 +174,7 @@ function turnColumns(
 ): FigureColumn<ScriptTurnGroup>[] {
   return [
     {
-      header: 'Turns',
+      header: 'Replies',
       cell: (row) => (
         <span className="flex min-w-[96px] flex-col">
           <span
@@ -220,7 +223,7 @@ function TurnCards({
   return (
     <ul
       data-slot="script-turns-cards"
-      aria-label={`Turns of ${block.heading}`}
+      aria-label={`Replies of ${block.heading}`}
       className="m-0 flex list-none flex-col p-0 @[32rem]:hidden">
       {block.groups.map((row) => (
         <li
@@ -235,17 +238,17 @@ function TurnCards({
               {groupLabel(row, block.agent)}
             </RowText>
             <span className="shrink-0 tabular-nums">
-              {`${formatCount(row.turns)} ${row.turns === 1 ? 'turn' : 'turns'}`}
+              {`${formatCount(row.turns)} ${row.turns === 1 ? 'reply' : 'replies'}`}
             </span>
           </Row>
           {row.tooFew ? (
             <p
               data-slot="script-turns-too-few"
-              className="m-0 text-[12px] text-muted-foreground">
+              className="m-0 text-[12px] text-muted-foreground max-sm:text-[13px]">
               {tooFewText(minComparedTurns)}
             </p>
           ) : null}
-          <dl className="m-0 grid grid-cols-2 gap-x-[16px] gap-y-[2px] text-[12px]">
+          <dl className="m-0 grid grid-cols-2 gap-x-[16px] gap-y-[2px] text-[12px] max-sm:text-[13px]">
             {FIGURES.map((spec) => (
               <div
                 key={spec.header}
@@ -263,7 +266,8 @@ function TurnCards({
   );
 }
 
-export function ScriptTurnsGroup({
+/** Scripts and replies: one row that opens the comparison by agent and model. */
+export function ScriptTurnsRow({
   api,
   agentsApi,
   client,
@@ -278,40 +282,86 @@ export function ScriptTurnsGroup({
   paused?: boolean;
 }): React.JSX.Element {
   const { data, error, reload } = useScriptTurns(api, client, days, paused);
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const phone = useNarrowViewport();
+  const entry = SYSTEM_ANALYSIS_SETTINGS.scripts;
   return (
-    <SettingsGroup
-      title={SCRIPT_TURNS_COPY.title}
-      description={SCRIPT_TURNS_COPY.description}
-      help="Turns are compared only within one agent and model. A turn that called a Geniro script is a Geniro script turn, one that ran inside the agent's own code mode is a code mode turn, and the others are turns without a script.">
-      {error !== null ? (
-        <div
-          data-slot="script-turns-error"
-          className="flex min-w-0 flex-wrap items-center gap-2">
-          <ErrorText>{error}</ErrorText>
-          <Button type="button" size="sm" variant="outline" onClick={reload}>
-            Retry
-          </Button>
-        </div>
-      ) : data === null ? (
-        <LoadingState data-slot="script-turns-loading" className="h-auto p-0">
-          Loading script turns…
-        </LoadingState>
-      ) : (
-        <ScriptTurnsBody data={data} agentsApi={agentsApi} />
-      )}
-    </SettingsGroup>
+    <>
+      <PressRow
+        data-slot="script-turns-row"
+        className={PANEL_PRESS_ROW_CLASS}
+        settingId={entry.id}
+        label={entry.label}
+        line={
+          error === null ? (
+            SCRIPT_TURNS_COPY.line
+          ) : (
+            <span className="text-destructive">Couldn’t load</span>
+          )
+        }
+        onClick={() => setOpen(true)}
+      />
+      {open ? (
+        <Dialog
+          open
+          onClose={() => setOpen(false)}
+          fullScreen={phone}
+          title={entry.label}
+          className="max-w-3xl">
+          <div
+            data-slot="script-turns-dialog"
+            className="flex min-w-0 flex-col gap-3 max-sm:px-[16px] max-sm:py-[12px]">
+            <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+              {SCRIPT_TURNS_COPY.description}
+            </p>
+            {error !== null ? (
+              <div
+                data-slot="script-turns-error"
+                className="flex min-w-0 flex-wrap items-center gap-2">
+                <ErrorText>{error}</ErrorText>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="max-sm:text-[13px]"
+                  onClick={reload}>
+                  Retry
+                </Button>
+              </div>
+            ) : data === null ? (
+              <LoadingState
+                data-slot="script-turns-loading"
+                className="h-auto p-0">
+                Loading…
+              </LoadingState>
+            ) : (
+              <ScriptTurnsBody
+                data={data}
+                agentsApi={agentsApi}
+                picked={picked}
+                onPick={setPicked}
+              />
+            )}
+          </div>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
 
 function ScriptTurnsBody({
   data,
   agentsApi,
+  picked,
+  onPick,
 }: {
   data: ScriptTurnsDto;
   agentsApi: DaemonApis['agents'] | null;
+  picked: string | null;
+  onPick: (key: string) => void;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const [picked, setPicked] = useState<string | null>(null);
   const pickerId = useId();
   const modelNameOf = useModelNameLookup(
     agentsApi,
@@ -330,13 +380,13 @@ function ScriptTurnsBody({
       {data.coveredFrom === null ? null : (
         <p
           data-slot="script-turns-covered"
-          className="m-0 text-[12px] text-muted-foreground">
-          {`Turns before ${formatShortDate(data.coveredFrom)} are not counted: the tool log starts there.`}
+          className="m-0 text-[12px] text-muted-foreground max-sm:text-[13px]">
+          {`Replies before ${formatShortDate(data.coveredFrom)} are not counted: the tool log starts there.`}
         </p>
       )}
       {block === null ? (
         <EmptyState data-slot="script-turns-empty">
-          No turn in this period.
+          No reply in this period.
         </EmptyState>
       ) : (
         <section
@@ -345,14 +395,14 @@ function ScriptTurnsBody({
           <Row gap={2} className="flex-wrap gap-y-[6px]">
             <label
               htmlFor={pickerId}
-              className="shrink-0 text-[12px] text-muted-foreground">
+              className="shrink-0 text-[12px] text-muted-foreground max-sm:text-[13px]">
               {SCRIPT_TURNS_COPY.agentAndModel}
             </label>
             <span className="w-[240px] max-w-full min-w-0">
               <Select
                 id={pickerId}
                 aria-label={SCRIPT_TURNS_COPY.agentAndModel}
-                title="The agent and model whose turns are compared"
+                title="The agent and model whose replies are compared"
                 flexible
                 value={block.key}
                 groups={[
@@ -363,14 +413,14 @@ function ScriptTurnsBody({
                     })),
                   },
                 ]}
-                onValueChange={setPicked}
+                onValueChange={onPick}
               />
             </span>
             <span
               data-slot="script-turns-period"
               className="inline-flex shrink-0 items-baseline gap-[6px] whitespace-nowrap">
               <span className="text-[13px]">{periodLabel(data.days)}</span>
-              <span className="text-[12px] text-muted-foreground">
+              <span className="text-[12px] text-muted-foreground max-sm:text-[13px]">
                 {SCRIPT_TURNS_COPY.samePeriod}
               </span>
             </span>
@@ -380,14 +430,14 @@ function ScriptTurnsBody({
             columns={turnColumns(block.agent, data.minComparedTurns)}
             rows={block.groups}
             rowKey={groupKey}
-            emptyLabel="No turn."
-            ariaLabel={`Turns of ${block.heading}`}
+            emptyLabel="No reply."
+            ariaLabel={`Replies of ${block.heading}`}
             wrapHeaders
           />
           <TurnCards block={block} minComparedTurns={data.minComparedTurns} />
           <p
             data-slot="script-turns-read-per-action"
-            className="m-0 text-[12px] text-muted-foreground">
+            className="m-0 text-[12px] text-muted-foreground max-sm:text-[13px]">
             {SCRIPT_TURNS_COPY.readPerAction}
           </p>
         </section>

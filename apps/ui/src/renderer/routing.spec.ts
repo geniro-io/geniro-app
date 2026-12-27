@@ -77,8 +77,8 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
   },
   {
     label: 'one settings section',
-    hash: '#/settings/search',
-    route: { view: 'settings', section: 'search' },
+    hash: '#/settings/knowledge',
+    route: { view: 'settings', section: 'knowledge' },
   },
   {
     label: 'the knowledge list',
@@ -143,6 +143,13 @@ describe('parseRoute', () => {
       view: 'chats',
       runId: null,
       list: true,
+    });
+  });
+
+  it('opens Knowledge and search from a link to the Search section it was', () => {
+    expect(parseRoute('#/settings/search')).toEqual({
+      view: 'settings',
+      section: 'knowledge',
     });
   });
 

@@ -1,5 +1,5 @@
 import { History } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 
 import {
   CHANGELOG_KIND_HEADING,
@@ -10,26 +10,33 @@ import {
 } from '../../shared/changelog';
 import { compareVersions, isPrerelease } from '../../shared/version';
 import {
-  ChangelogVersion,
-  releaseAnchorId,
+  ChangelogEntryLine,
+  ChangelogEntryText,
+  ChangelogKindHeading,
+  ChangelogKindTag,
+  ENTRY_LIST_CLASS,
+  formatReleaseDate,
 } from '../components/changelog-release';
 import { EmptyState } from '../components/empty-state';
 import {
   type LiveValue,
   useLiveValue,
-  useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { ReleaseNote } from '../components/release-note';
 import { SearchField } from '../components/search-panel';
-import { ShowAllButton } from '../components/show-all';
-import { Expand } from '../components/ui/expand';
-import { FoldChevron } from '../components/ui/fold-chevron';
-import { rowVariants } from '../components/ui/row';
+import { Button } from '../components/ui/button';
+import { Dialog } from '../components/ui/dialog';
 import { Select, type SelectGroup } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { CHANGELOG_SETTINGS } from './catalog/changelog';
 
-/** How many of the newest releases show before "Show all". */
-export const CHANGELOG_PAGE = 20;
+/** How many versions show at first, and how many more each "Show older" adds. */
+export const CHANGELOG_PAGE = 10;
+/** The lines a card shows before the rest moves behind its press. */
+export const CARD_LINES = 6;
 
 const ALL_KINDS = 'all';
 const UNRELEASED = 'unreleased';
@@ -83,7 +90,7 @@ export function filterReleases(
   });
 }
 
-/** How Settings → What's new splits the releases: the running beta's changes, the releases with a note, and the older ones. */
+/** How Settings → What’s new splits the releases: the running beta's changes and every release a card stands for. */
 export interface ChangelogParts {
   /** The changes of every beta since the last stable, while this app runs a beta; null otherwise. */
   beta: {
@@ -91,10 +98,8 @@ export interface ChangelogParts {
     since: string | null;
     release: ChangelogRelease;
   } | null;
-  /** Releases shown open: each with a note, and the changes no release carries yet. */
-  noted: ChangelogRelease[];
-  /** Releases without a note, folded under Earlier releases once any release has a note. */
-  earlier: ChangelogRelease[];
+  /** Every release a stable build or a group not released yet carries, newest first. */
+  releases: ChangelogRelease[];
 }
 
 export function changelogParts(
@@ -103,7 +108,6 @@ export function changelogParts(
 ): ChangelogParts {
   const betas = releases.filter((release) => release.prerelease === true);
   const rest = releases.filter((release) => release.prerelease !== true);
-  const anyNote = rest.some((release) => release.notes !== undefined);
   const since =
     rest.find((release) => release.version !== null)?.version ?? null;
   return {
@@ -123,46 +127,8 @@ export function changelogParts(
             },
           }
         : null,
-    noted: anyNote
-      ? rest.filter(
-          (release) => release.notes !== undefined || release.version === null,
-        )
-      : [],
-    earlier: anyNote
-      ? rest.filter(
-          (release) => release.notes === undefined && release.version !== null,
-        )
-      : rest,
+    releases: rest,
   };
-}
-
-function monthOf(date: string | null): string {
-  if (date === null) {
-    return 'Not released yet';
-  }
-  const [year, month] = date.split('-').map(Number);
-  return new Date(year ?? 1970, (month ?? 1) - 1, 1).toLocaleDateString(
-    'en-US',
-    { month: 'long', year: 'numeric' },
-  );
-}
-
-/** The jump menu: every listed version, grouped under its month. */
-function versionGroups(releases: readonly ChangelogRelease[]): SelectGroup[] {
-  const groups: SelectGroup[] = [];
-  for (const release of releases) {
-    const label = monthOf(release.date);
-    let group = groups.at(-1);
-    if (group?.label !== label) {
-      group = { label, items: [] };
-      groups.push(group);
-    }
-    group.items.push({
-      value: release.version ?? UNRELEASED,
-      label: release.version ?? 'Not released yet',
-    });
-  }
-  return groups;
 }
 
 function countEntries(releases: readonly ChangelogRelease[]): number {
@@ -201,7 +167,7 @@ function SeenHairline(): React.JSX.Element {
   return (
     <div
       data-slot="changelog-seen"
-      className="flex items-center gap-[10px] py-[2px] text-[12px] text-hint">
+      className="flex items-center gap-[10px] py-[2px] text-[12px] text-hint max-sm:text-[13px]">
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
       <span>You have seen everything below</span>
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
@@ -209,13 +175,18 @@ function SeenHairline(): React.JSX.Element {
   );
 }
 
+/** A release whose note or full list the user opened. */
+interface Reading {
+  heading: string;
+  release: ChangelogRelease;
+}
+
 /**
- * Settings → What's new: the changelog compiled into this build, newest first,
- * searchable, narrowed by kind of change, with a jump to any version. On a beta,
- * a Beta block on top holds every change since the last stable. Each release
- * with a hand-written note shows it above its changes; the older releases fold
- * under Earlier releases, which opens by itself while a search or a kind
- * narrows them. The rule separates the versions this profile has seen from the
+ * Settings → What’s new: the changelog compiled into this build, newest first,
+ * a card a version, searchable and narrowed by kind of change. A card holds the
+ * version's short lines; its note with the pictures opens on a press, and only
+ * then are they drawn. On a beta, a Beta card on top holds every change since
+ * the last stable. A rule separates the versions this profile has seen from the
  * new ones.
  */
 export function ChangelogPage({
@@ -224,35 +195,19 @@ export function ChangelogPage({
   seenThrough = null,
 }: {
   releases: readonly ChangelogRelease[];
-  /** The running app's version, marked on its release; null until known. */
+  /** The running app's version, marked on its card; null until known. */
   current: string | null;
   /** The newest version this profile has seen; null when none is recorded. */
   seenThrough?: string | null;
 }): React.JSX.Element {
   const query = useOwnLiveValue('');
   const [kind, setKind] = useState<ChangelogKind | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [jumpTo, setJumpTo] = useState<string | null>(null);
-  const [earlierOpen, setEarlierOpen] = useState(false);
+  const [limit, setLimit] = useState(CHANGELOG_PAGE);
+  const [reading, setReading] = useState<Reading | null>(null);
   const parts = useMemo(
     () => changelogParts(releases, current),
     [releases, current],
   );
-  const narrowedByText = useLiveValueFact(query, (text) => text.trim() !== '');
-  const narrowed = narrowedByText || kind !== null;
-
-  useEffect(() => {
-    if (jumpTo === null) {
-      return;
-    }
-    const target = document.getElementById(
-      releaseAnchorId(jumpTo === UNRELEASED ? null : jumpTo),
-    );
-    if (target) {
-      target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-      setJumpTo(null);
-    }
-  }, [jumpTo, earlierOpen, expanded]);
 
   if (releases.length === 0) {
     return (
@@ -262,102 +217,47 @@ export function ChangelogPage({
     );
   }
 
-  const allChangesLabel = (
-    <>
-      <span className="max-sm:hidden">All changes</span>
-      <span className="sm:hidden">All</span>
-    </>
-  );
-  const folded = parts.noted.length > 0;
-  const betaBlock =
-    parts.beta === null ? null : (
-      <BetaBlock beta={parts.beta} query={query} kind={kind} />
-    );
-  const listed = [...parts.noted, ...parts.earlier];
   return (
-    <div className="flex flex-col gap-[14px]">
-      <div data-slot="changelog-filters" className="flex items-center gap-2">
+    <div className="flex flex-col gap-[12px]">
+      <div
+        data-slot="changelog-filters"
+        data-setting-id={CHANGELOG_SETTINGS.versions.id}
+        className="flex items-center gap-2 rounded-lg data-[highlight=true]:bg-info-soft">
         <SearchField
           className="min-w-0 flex-1"
+          inputClassName="max-sm:h-touch"
           query={query}
           label="Search the changelog"
           placeholder="Search changes or a version"
         />
-        <div data-slot="changelog-selects" className="flex shrink-0 gap-2">
-          <div className="w-[120px] max-sm:w-[72px]">
-            <Select
-              groups={KIND_OPTIONS}
-              value={kind ?? ALL_KINDS}
-              triggerLabel={kind === null ? allChangesLabel : undefined}
-              onValueChange={(value) =>
-                setKind(value === ALL_KINDS ? null : (value as ChangelogKind))
-              }
-              aria-label="Kind of change"
-              title="Show only one kind of change"
-            />
-          </div>
-          <ChangelogJump
-            releases={listed}
-            query={query}
-            kind={kind}
-            onJump={(value, index) => {
-              if (
-                folded &&
-                parts.earlier.some(
-                  (release) => (release.version ?? UNRELEASED) === value,
-                )
-              ) {
-                setEarlierOpen(true);
-              }
-              if (index - parts.noted.length >= CHANGELOG_PAGE) {
-                setExpanded(true);
-              }
-              setJumpTo(value);
-            }}
+        <div
+          data-slot="changelog-selects"
+          className="w-[112px] shrink-0 max-sm:w-[104px]">
+          <Select
+            groups={KIND_OPTIONS}
+            value={kind ?? ALL_KINDS}
+            triggerLabel={kind === null ? 'All' : undefined}
+            onValueChange={(value) =>
+              setKind(value === ALL_KINDS ? null : (value as ChangelogKind))
+            }
+            className="max-sm:h-touch"
+            aria-label="Kind of change"
+            title="Show only one kind of change"
           />
         </div>
       </div>
-      {folded ? (
-        <>
-          <ChangelogResults
-            lead={betaBlock}
-            releases={parts.noted}
-            summaryOver={listed}
-            query={query}
-            kind={kind}
-            current={current}
-            seenThrough={seenThrough}
-            expanded
-            setExpanded={setExpanded}
-          />
-          <EarlierReleases
-            count={parts.earlier.length}
-            open={earlierOpen || narrowed}
-            onToggle={() => setEarlierOpen(!earlierOpen)}
-            locked={narrowed}>
-            <ChangelogResults
-              releases={parts.earlier}
-              query={query}
-              kind={kind}
-              current={current}
-              seenThrough={seenThrough}
-              expanded={expanded}
-              setExpanded={setExpanded}
-            />
-          </EarlierReleases>
-        </>
-      ) : (
-        <ChangelogResults
-          lead={betaBlock}
-          releases={parts.earlier}
-          summaryOver={listed}
-          query={query}
-          kind={kind}
-          current={current}
-          seenThrough={seenThrough}
-          expanded={expanded}
-          setExpanded={setExpanded}
-        />
+      <ChangelogResults
+        parts={parts}
+        query={query}
+        kind={kind}
+        current={current}
+        seenThrough={seenThrough}
+        limit={limit}
+        onOlder={() => setLimit((shown) => shown + CHANGELOG_PAGE)}
+        onRead={setReading}
+      />
+      {reading === null ? null : (
+        <FullNote reading={reading} onClose={() => setReading(null)} />
       )}
     </div>
   );
@@ -375,204 +275,271 @@ function useFilteredReleases(
   );
 }
 
-/** The running beta's changes since the last stable, searched and narrowed like the rest. */
-function BetaBlock({
-  beta,
-  query,
-  kind,
-}: {
-  beta: NonNullable<ChangelogParts['beta']>;
-  query: LiveValue<string>;
-  kind: ChangelogKind | null;
-}): React.JSX.Element | null {
-  const [release] = useFilteredReleases([beta.release], query, kind);
-  if (release === undefined) {
-    return null;
-  }
-  return (
-    <div data-slot="changelog-beta" className="border-b border-border">
-      <ChangelogVersion
-        release={release}
-        current
-        heading={`Beta ${beta.version}`}
-        subheading={
-          beta.since === null
-            ? 'Changes not in a stable release yet'
-            : `Changes since ${beta.since}`
-        }
-      />
-    </div>
-  );
-}
-
-/** The fold every release without a note sits under, once a release has one. */
-function EarlierReleases({
-  count,
-  open,
-  locked,
-  onToggle,
-  children,
-}: {
-  count: number;
-  open: boolean;
-  /** Held open while a search or a kind narrows the list. */
-  locked: boolean;
-  onToggle: () => void;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <section
-      data-slot="changelog-earlier"
-      className="flex flex-col border-t border-border pt-[6px]">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls="changelog-earlier-list"
-        disabled={locked}
-        title={
-          locked
-            ? 'Open while a search or a kind of change narrows the list'
-            : open
-              ? 'Hide the earlier releases'
-              : 'Show every earlier release'
-        }
-        onClick={onToggle}
-        className={cn(
-          rowVariants({ gap: 2 }),
-          'h-[36px] w-full rounded-lg px-[4px] text-left transition-colors focus-outline is-hover:bg-accent disabled:cursor-default disabled:is-hover:bg-transparent',
-        )}>
-        <FoldChevron open={open} className="size-[14px] text-hint" />
-        <span className="type-group-title">Earlier releases</span>
-        <span className="text-[12px] text-hint tabular-nums">{count}</span>
-      </button>
-      <Expand open={open} id="changelog-earlier-list">
-        {open ? <div className="pt-[10px]">{children}</div> : null}
-      </Expand>
-    </section>
-  );
-}
-
-/** The jump-to-version list; it reads the search as it is typed, so the page does not. */
-function ChangelogJump({
-  releases,
-  query,
-  kind,
-  onJump,
-}: {
-  releases: readonly ChangelogRelease[];
-  query: LiveValue<string>;
-  kind: ChangelogKind | null;
-  /** The picked version and its place among the filtered releases. */
-  onJump: (value: string, index: number) => void;
-}): React.JSX.Element {
-  const filtered = useFilteredReleases(releases, query, kind);
-  return (
-    <div className="w-[136px] max-sm:hidden">
-      <Select
-        groups={versionGroups(filtered)}
-        value={null}
-        placeholder="Jump to version"
-        searchPlaceholder="Find a version"
-        onValueChange={(value) =>
-          onJump(
-            value,
-            filtered.findIndex(
-              (release) => (release.version ?? UNRELEASED) === value,
-            ),
-          )
-        }
-        disabled={filtered.length === 0}
-        aria-label="Jump to version"
-        title="Scroll to one version’s changes"
-      />
-    </div>
-  );
-}
-
-/** The summary and the versions the search and the kind leave; the page only holds them. */
+/** The cards the search and the kind leave; the page only holds them. */
 function ChangelogResults({
-  lead,
-  releases,
-  summaryOver,
+  parts,
   query,
   kind,
   current,
   seenThrough,
-  expanded,
-  setExpanded,
+  limit,
+  onOlder,
+  onRead,
 }: {
-  /** Drawn under the summary line, above the list: the Beta block. */
-  lead?: React.ReactNode;
-  releases: readonly ChangelogRelease[];
-  /** Draws the summary line, and the empty state, over these releases (this list and any other the page shows). */
-  summaryOver?: readonly ChangelogRelease[];
+  parts: ChangelogParts;
   query: LiveValue<string>;
   kind: ChangelogKind | null;
   current: string | null;
   seenThrough: string | null;
-  expanded: boolean;
-  setExpanded: (next: boolean) => void;
-}): React.JSX.Element | null {
-  const filtered = useFilteredReleases(releases, query, kind);
-  const narrowedByText = useLiveValueFact(query, (text) => text.trim() !== '');
-  const narrowed = narrowedByText || kind !== null;
-  const shown =
-    expanded || filtered.length <= CHANGELOG_PAGE
-      ? filtered
-      : filtered.slice(0, CHANGELOG_PAGE);
+  limit: number;
+  onOlder: () => void;
+  onRead: (reading: Reading) => void;
+}): React.JSX.Element {
+  const searching = useLiveValue(query).trim() !== '';
+  const filtered = useFilteredReleases(parts.releases, query, kind);
+  const betaReleases = useMemo(
+    () => (parts.beta === null ? [] : [parts.beta.release]),
+    [parts.beta],
+  );
+  const [beta] = useFilteredReleases(betaReleases, query, kind);
+  const originals = useMemo(
+    () =>
+      new Map(
+        parts.releases.map((release) => [
+          release.version ?? UNRELEASED,
+          release,
+        ]),
+      ),
+    [parts.releases],
+  );
+  const shown = filtered.slice(0, limit);
   const boundary = seenBoundary(shown, seenThrough);
+  const narrowed = searching || kind !== null;
+  const matches = countEntries(filtered);
 
-  const counted = useFilteredReleases(summaryOver ?? [], query, kind);
-  const entryCount = countEntries(counted);
-  const releasedCount = (summaryOver ?? []).filter(
-    (r) => r.version !== null,
-  ).length;
-  const summary = narrowed
-    ? entryCount.toLocaleString() +
-      ' matching ' +
-      (entryCount === 1 ? 'change' : 'changes') +
-      ' in ' +
-      counted.length.toLocaleString() +
-      ' ' +
-      (counted.length === 1 ? 'version' : 'versions')
-    : releasedCount.toLocaleString() + ' versions';
   return (
     <>
-      {summaryOver === undefined ? null : (
-        <p className="text-[12px] text-hint" data-slot="changelog-summary">
-          {summary}
-          {current === null ? null : ' · this app is ' + current}
+      {narrowed ? (
+        <p
+          data-slot="changelog-summary"
+          className="m-0 text-[12px] text-hint max-sm:text-[13px]">
+          {matches.toLocaleString()} matching{' '}
+          {matches === 1 ? 'change' : 'changes'} in{' '}
+          {filtered.length.toLocaleString()}{' '}
+          {filtered.length === 1 ? 'version' : 'versions'}
         </p>
-      )}
-      {lead}
-      {filtered.length === 0 ? (
-        summaryOver !== undefined && counted.length === 0 ? (
-          <EmptyState icon={<History />}>No changes match.</EmptyState>
-        ) : null
-      ) : (
-        <div className="flex flex-col">
-          {shown.map((release, index) => (
-            <Fragment key={release.version ?? UNRELEASED}>
-              {index === boundary ? <SeenHairline /> : null}
-              <ChangelogVersion
-                release={release}
-                current={
-                  release.version !== null && release.version === current
-                }
-                ruled={index > 0 && index !== boundary}
-              />
-            </Fragment>
-          ))}
-          <ShowAllButton
-            className="mt-[14px] self-center"
-            total={filtered.length}
-            limit={CHANGELOG_PAGE}
-            expanded={expanded}
-            onToggle={() => setExpanded(!expanded)}
-            noun="versions"
+      ) : null}
+      {parts.beta === null || beta === undefined ? null : (
+        <div data-slot="changelog-beta">
+          <ChangelogCard
+            release={beta}
+            original={parts.beta.release}
+            heading={`Beta ${parts.beta.version}`}
+            subheading={
+              parts.beta.since === null
+                ? 'Changes not in a stable release yet'
+                : `Changes since ${parts.beta.since}`
+            }
+            current
+            allLines={searching}
+            onRead={onRead}
           />
         </div>
       )}
+      {filtered.length === 0 && (parts.beta === null || beta === undefined) ? (
+        <EmptyState icon={<History />}>No changes match.</EmptyState>
+      ) : null}
+      {shown.map((release, index) => (
+        <Fragment key={release.version ?? UNRELEASED}>
+          {index === boundary ? <SeenHairline /> : null}
+          <ChangelogCard
+            release={release}
+            original={originals.get(release.version ?? UNRELEASED) ?? release}
+            heading={release.version ?? 'Not released yet'}
+            current={release.version !== null && release.version === current}
+            allLines={searching}
+            onRead={onRead}
+          />
+        </Fragment>
+      ))}
+      {filtered.length > shown.length ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="self-start max-sm:text-[13px]"
+          onClick={onOlder}>
+          Show older
+        </Button>
+      ) : null}
     </>
+  );
+}
+
+/** The words of a card's press; null when the card already says everything. */
+function pressWords(
+  original: ChangelogRelease,
+  linesShown: number,
+): string | null {
+  const total = countEntries([original]);
+  if (original.notes !== undefined) {
+    return 'Read the full note';
+  }
+  if (total > linesShown) {
+    return `Show all ${total.toLocaleString()} changes`;
+  }
+  return original.sections.some((section) =>
+    section.entries.some((entry) => entry.description !== undefined),
+  )
+    ? 'Read more'
+    : null;
+}
+
+function ChangelogCard({
+  release,
+  original,
+  heading,
+  subheading,
+  current,
+  allLines,
+  onRead,
+}: {
+  /** The release as the search and the kind leave it. */
+  release: ChangelogRelease;
+  /** The release with every change, which a press opens. */
+  original: ChangelogRelease;
+  heading: string;
+  subheading?: string;
+  current: boolean;
+  /** Every matching line rather than the first {@link CARD_LINES}. */
+  allLines: boolean;
+  onRead: (reading: Reading) => void;
+}): React.JSX.Element {
+  const lines = release.sections.flatMap((section) =>
+    section.entries.map((entry) => ({ kind: section.kind, entry })),
+  );
+  const shown = allLines ? lines : lines.slice(0, CARD_LINES);
+  const press = pressWords(original, shown.length);
+  const name =
+    release.version === null
+      ? 'Not released yet'
+      : `Version ${release.version}`;
+  return (
+    <article
+      data-slot="changelog-release"
+      aria-label={name}
+      className="flex min-w-0 flex-col gap-[8px] rounded-card bg-card px-[14px] py-[12px]">
+      <header className="flex min-w-0 items-center gap-[8px]">
+        <h3 className="m-0 min-w-0 truncate text-[15px] leading-[1.4] font-semibold tabular-nums">
+          {heading}
+        </h3>
+        {current ? (
+          <Tag hue="neutral" className="max-sm:text-[13px]">
+            This app
+          </Tag>
+        ) : null}
+        {release.date === null ? null : (
+          <time
+            dateTime={release.date}
+            className="ml-auto shrink-0 text-[12px] whitespace-nowrap text-hint max-sm:text-[13px]">
+            {formatReleaseDate(release.date)}
+          </time>
+        )}
+      </header>
+      {subheading === undefined ? null : (
+        <p className="m-0 text-[12px] text-hint max-sm:text-[13px]">
+          {subheading}
+        </p>
+      )}
+      {shown.length === 0 ? null : (
+        <ul className="m-0 flex list-none flex-col gap-[6px] p-0">
+          {shown.map(({ kind, entry }, index) => (
+            <li
+              key={index}
+              data-kind={kind}
+              className="flex min-w-0 items-start gap-[8px]">
+              <span className="flex w-[100px] shrink-0 max-sm:w-[106px] max-sm:[&_[data-slot=tag]]:text-[13px]">
+                <ChangelogKindTag kind={kind} />
+              </span>
+              <span className="min-w-0 flex-1 text-[13px] leading-[22px] wrap-anywhere max-sm:text-[15px]">
+                <ChangelogEntryText text={entry.text} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {press === null ? null : (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="-ml-[8px] self-start max-sm:text-[13px]"
+          onClick={() =>
+            onRead({
+              heading: release.prerelease === true ? heading : name,
+              release: original,
+            })
+          }>
+          {press}
+        </Button>
+      )}
+    </article>
+  );
+}
+
+/** One version in full: its note with the pictures, then every change with its description. */
+function FullNote({
+  reading: { heading, release },
+  onClose,
+}: {
+  reading: Reading;
+  onClose: () => void;
+}): React.JSX.Element {
+  const phone = useNarrowViewport();
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      viewer
+      fullScreen={phone}
+      title={heading}
+      className="max-w-2xl">
+      <div
+        data-slot="changelog-full-note"
+        className="flex min-w-0 flex-col gap-[10px] max-sm:px-[16px] max-sm:py-[12px]">
+        {release.date === null ? null : (
+          <time
+            dateTime={release.date}
+            className="text-[12px] text-hint max-sm:text-[13px]">
+            {formatReleaseDate(release.date)}
+          </time>
+        )}
+        {release.notes === undefined ? null : (
+          <ReleaseNote
+            markdown={release.notes}
+            images={release.noteImages ?? []}
+          />
+        )}
+        {release.sections.map((section) => (
+          <section
+            key={section.kind}
+            data-kind={section.kind}
+            className="flex flex-col gap-[4px]">
+            <ChangelogKindHeading kind={section.kind} />
+            <ul className={cn(ENTRY_LIST_CLASS, 'mt-[2px]')}>
+              {section.entries.map((entry, index) => (
+                <ChangelogEntryLine
+                  key={index}
+                  kind={section.kind}
+                  entry={entry}
+                  marker="quiet"
+                  className="text-[13px] leading-[1.55] max-sm:text-[15px]"
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Dialog>
   );
 }

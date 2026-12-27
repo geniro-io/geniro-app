@@ -160,7 +160,8 @@ export function Stats({
     <div className="flex h-full min-h-0 flex-col">
       {phone ? (
         <SettingsPhoneHeader
-          section="usage"
+          title={SECTION_LABEL.usage}
+          parent="Settings"
           onBack={onBack}
           trailing={periodControl}
         />

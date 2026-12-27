@@ -350,7 +350,7 @@ describe('NotificationService: search model failure', () => {
     ]);
   });
 
-  it('a click opens Settings → Search rather than a chat, and raises the window', () => {
+  it('a click opens Settings → Knowledge and search rather than a chat, and raises the window', () => {
     const notifier = fakeNotifier();
     const service = new NotificationService(switches(), notifier);
     const win = fakeWindow();
@@ -361,7 +361,7 @@ describe('NotificationService: search model failure', () => {
 
     expect(onActivate).toHaveBeenCalledWith({
       kind: 'settings',
-      section: 'search',
+      section: 'knowledge',
     });
     expect(win.calls).toEqual(['show', 'focus']);
   });

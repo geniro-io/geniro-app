@@ -447,7 +447,7 @@ describe('poolHandOffNotice after a failed sign-in', () => {
       "macOS didn't give Claude Code its saved sign-in (Keychain).",
     );
     expect(said).toContain('Restarting your Mac usually fixes it');
-    expect(said).toContain('Re-check');
+    expect(said).toContain('Check again');
     expect(said).not.toContain('not signed in');
   });
 });

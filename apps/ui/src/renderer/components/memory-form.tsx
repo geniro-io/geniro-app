@@ -58,7 +58,7 @@ function typeOfLabel(label: string): MemoryType | undefined {
 }
 
 const SCOPE_HELP =
-  'Who reads the note. Global: every chat. A project: only chats in its folder. A team: only that team’s runs.';
+  'A project: only chats in its folder. A team: only that team’s chats.';
 
 export function memoryScopeGroups(
   projects: readonly { id: string; name: string }[],
@@ -67,7 +67,7 @@ export function memoryScopeGroups(
   return [
     {
       items: [
-        { value: GLOBAL_SCOPE, label: 'Global' },
+        { value: GLOBAL_SCOPE, label: 'Every chat' },
         ...projects.map((project) => ({
           value: project.id,
           label: project.name,
@@ -131,15 +131,15 @@ export function lockedScopeText(
     const name =
       teams.find((team) => team.slug === value.teamSlug)?.name ??
       value.teamSlug;
-    return `This team — only ${name}’s runs read it.`;
+    return `Only chats of ${name}.`;
   }
   if (value.projectId !== null) {
     const name =
       projects.find((project) => project.id === value.projectId)?.name ??
       'this project';
-    return `This project — only chats in ${name} read it.`;
+    return `Only chats in ${name}.`;
   }
-  return 'Global — every chat reads it.';
+  return 'Every chat.';
 }
 
 const encoder = new TextEncoder();
@@ -228,7 +228,7 @@ export function MemoryForm({
   const projectOptions =
     projectId !== null && isRemovedProject(projectId, projects)
       ? [
-          { id: projectId, name: 'A removed project — no chat reads it' },
+          { id: projectId, name: 'A removed project, no chat reads it' },
           ...(projects ?? []),
         ]
       : (projects ?? []);
@@ -297,7 +297,7 @@ export function MemoryForm({
         />
       </Field>
       {scopeLocked ? (
-        <Field label="Scope">
+        <Field label="Who can read it">
           <p
             data-slot="memory-scope-fixed"
             className="m-0 type-description text-muted-foreground">
@@ -309,7 +309,10 @@ export function MemoryForm({
           </p>
         </Field>
       ) : (
-        <Field label="Scope" htmlFor={`${id}-scope`} help={SCOPE_HELP}>
+        <Field
+          label="Who can read it"
+          htmlFor={`${id}-scope`}
+          help={SCOPE_HELP}>
           <Select
             id={`${id}-scope`}
             groups={memoryScopeGroups(projectOptions, teamOptions)}
@@ -331,7 +334,7 @@ export function MemoryForm({
           data-slot="memory-form-changed"
           className="flex min-w-0 flex-col gap-2 rounded-lg bg-attention-soft p-3 text-[12.5px]">
           <p className="m-0">
-            Changed elsewhere. Your text is kept above; the entry now reads:
+            Changed elsewhere. Your text is kept above; the note now reads:
           </p>
           <div className="max-h-[160px] min-w-0 overflow-y-auto">
             <p className="m-0 font-medium break-words">{changed.title}</p>

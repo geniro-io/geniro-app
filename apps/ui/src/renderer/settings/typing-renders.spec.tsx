@@ -69,7 +69,7 @@ describe('fast actions — typing redraws the field, not the list', () => {
       (_draft: FastActionDraft, _id: string | null) => undefined,
     );
     mount(onSave);
-    pressButton('New action');
+    pressButton('New prompt');
     const field = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Prompt name"]',
     )!;
@@ -85,7 +85,7 @@ describe('fast actions — typing redraws the field, not the list', () => {
       'textarea[aria-label="What it says"], textarea',
     )!;
     typeText(description, 'Check it');
-    pressButton('Add action');
+    pressButton('Add');
     expect(onSave).toHaveBeenCalledWith(
       { name: 'Rev', description: 'Check it' },
       null,
@@ -97,7 +97,7 @@ describe('fast actions — typing redraws the field, not the list', () => {
       (_draft: FastActionDraft, _id: string | null) => undefined,
     );
     mount(onSave);
-    pressButton('New action');
+    pressButton('New prompt');
     const name = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Prompt name"]',
     )!;
@@ -106,7 +106,7 @@ describe('fast actions — typing redraws the field, not the list', () => {
       document.body.querySelector<HTMLTextAreaElement>('textarea')!;
     typeText(description, 'x'.repeat(6000));
     expect(description.value.length).toBeLessThanOrEqual(5000);
-    pressButton('Add action');
+    pressButton('Add');
     expect(onSave.mock.calls[0]?.[0].description.length).toBeLessThanOrEqual(
       5000,
     );

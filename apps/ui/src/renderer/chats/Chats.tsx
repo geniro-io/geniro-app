@@ -257,6 +257,7 @@ import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import { savedScreenshotPath } from './browser-screenshot-payload';
 import { pairCallAnswers } from './call-answers';
 import { conversationRowOfBlock } from './call-block';
+import { readCallBrief } from './call-brief';
 import { continueCallClocks } from './call-clock';
 import {
   type CalleeReading,
@@ -12641,6 +12642,9 @@ export function Chats({
           kind: 'call',
           label: head,
           brief: block?.message ?? stateCalls.get(head)?.brief ?? null,
+          ...(block === undefined && activeRun !== null
+            ? { loadBrief: () => readCallBrief(chatApi, activeRun.id, head) }
+            : {}),
           status,
           standing: callThreadStanding(callIds, status, block),
           callIds,

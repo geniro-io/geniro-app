@@ -94,6 +94,7 @@ import {
 } from '../command-center/inbox-store';
 import { ManagerProjects } from '../command-center/manager-projects';
 import { ManagerRow } from '../command-center/manager-row';
+import { groupColorOfFolder } from '../command-center/project-colors';
 import {
   UserItemsSection,
   WaitingSectionLabel,
@@ -1170,29 +1171,6 @@ function PaneRoom({
   return <span ref={anchor} hidden />;
 }
 
-function groupColorOfFolder(
-  groups: readonly RunGroupDto[],
-  folder: string,
-): WhereProject['color'] {
-  const inside = (root: string): boolean =>
-    folder === root ||
-    folder.startsWith(root.endsWith('/') ? root : `${root}/`);
-  let best: RunGroupDto | undefined;
-  for (const group of groups) {
-    if (
-      group.autoCwd !== null &&
-      group.autoCwd !== undefined &&
-      group.color !== null &&
-      group.color !== undefined &&
-      inside(group.autoCwd) &&
-      (best === undefined || group.autoCwd.length > (best.autoCwd ?? '').length)
-    ) {
-      best = group;
-    }
-  }
-  return best?.color ?? undefined;
-}
-
 /**
  * What a new run is told about its project: nothing for the folder's own (the
  * daemon resolves it the same way), else the choice — an explicit none for a
@@ -1700,6 +1678,7 @@ export function Chats({
   const hostedRef = useRef(hosted);
   hostedRef.current = hosted;
   const isHosted = hosted !== null;
+  const readsGroups = !isHosted || hosted.commandCenterManager === true;
   const compactComposer = hosted?.compact === true;
   const drawShelf = !compactComposer || hosted?.shelf === true;
   const phoneViewport = useNarrowViewport();
@@ -4812,6 +4791,8 @@ export function Chats({
     // failed only AFTER a run had been created, as "exited with code 1".
     if (!isHosted) {
       void window.geniro.detectClis().then(setCliDetections);
+    }
+    if (readsGroups) {
       refreshGroups();
     }
   }, [
@@ -4821,6 +4802,7 @@ export function Chats({
     activateRun,
     refreshRuns,
     refreshGroups,
+    readsGroups,
     isHosted,
     composerMemory,
     startPicksRead,
@@ -7019,8 +7001,8 @@ export function Chats({
     [client, refreshGroups],
   );
   useEffect(
-    () => (isHosted ? undefined : client.onReconnect(() => refreshGroups())),
-    [client, isHosted, refreshGroups],
+    () => (readsGroups ? client.onReconnect(() => refreshGroups()) : undefined),
+    [client, readsGroups, refreshGroups],
   );
 
   /**

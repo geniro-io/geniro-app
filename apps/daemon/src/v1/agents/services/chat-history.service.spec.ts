@@ -323,6 +323,59 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       expect(history.items.map((item) => item.seq)).toEqual([4, 5, 7]);
     });
 
+    it('answers with the newest page when a row lands after the count that said they fit', async () => {
+      await teamRun();
+      const count = dao.hasMoreRowsAfter.bind(dao);
+      vi.spyOn(dao, 'hasMoreRowsAfter').mockImplementationOnce(
+        async (...args) => {
+          const more = await count(...args);
+          await dao.create({
+            runId: 'run-a',
+            seq: 9,
+            kind: 'message',
+            memberId: 'manager',
+            payload: JSON.stringify({ text: 'landed meanwhile' }),
+          });
+          return more;
+        },
+      );
+
+      const history = await readingService().read('run-a', 5, {
+        limit: 3,
+        overflow: 'newest',
+      });
+
+      expect(history.newest).toBe(true);
+      expect(history.items.map((item) => item.seq)).toEqual([5, 7, 9]);
+    });
+
+    it("anchors a call's start to a conversation that holds no row yet", async () => {
+      await teamRun();
+      const message = 'x'.repeat(800);
+      await dao.create({
+        runId: 'run-a',
+        seq: 9,
+        kind: 'call_started',
+        memberId: 'manager',
+        payload: JSON.stringify({
+          callId: 'call-4',
+          calleeNodeId: 'eng',
+          message,
+        }),
+      });
+
+      const { items, anchors } = await readingService().read(
+        'run-a',
+        -1,
+        { limit: 1 },
+        { call: 'call-4' },
+      );
+
+      expect(items).toEqual([]);
+      expect(anchors.map((item) => item.seq)).toEqual([9]);
+      expect(anchors[0]!.payload).toMatchObject({ message });
+    });
+
     it("reads a call's conversation, its continuation included, and no other call's", async () => {
       await teamRun();
 

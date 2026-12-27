@@ -6168,6 +6168,10 @@ export const RunCallStateSchema = z
       .string()
       .nullable()
       .describe('the start of what the caller asked — see RUN_CALL_BRIEF_MAX'),
+    briefCut: z
+      .boolean()
+      .optional()
+      .describe('true when `brief` is not the whole of it'),
     mode: z.string().nullable(),
     thread: z
       .string()

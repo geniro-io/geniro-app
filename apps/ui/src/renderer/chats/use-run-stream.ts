@@ -519,6 +519,12 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       }
       return next;
     });
+    undrawnWork().forEach((work) => {
+      work.events = work.events.map((event) => ({
+        ...event,
+        contextTokens: null,
+      }));
+    });
   }, []);
 
   /** Rows into the window, each list written once. */

@@ -5349,6 +5349,54 @@ describe('useChatRun — a team run’s calls', () => {
       expect(words() ?? '').toBe('');
     });
 
+    const contextOf = (harness: Harness): number | null | undefined =>
+      harness.state().liveStore.get().get('eng::call-1')?.contextTokens;
+    const reading = (contextTokens: number): LiveTextEvent => ({
+      ...calleeDelta('working'),
+      contextTokens,
+      contextWindowTokens: 200_000,
+    });
+    const compaction = inCall(
+      {
+        ...msg('r1', 1, 'assistant', ''),
+        kind: 'system',
+        payload: {
+          compaction: { trigger: 'auto', preTokens: 47_200, postTokens: null },
+        },
+      },
+      'call-1',
+    );
+
+    it('drops a context reading that waits to be drawn when its conversation is compacted', async () => {
+      const { client, emitItem, emitLiveText } = makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      await act(async () => {
+        emitLiveText(reading(47_200));
+        emitItem(compaction);
+      });
+      await draw();
+
+      expect(contextOf(harness)).toBeNull();
+      expect(
+        harness.state().liveText.get('eng::call-1')?.contextTokens,
+      ).toBeNull();
+    });
+
+    it('keeps a context reading measured after the compaction', async () => {
+      const { client, emitItem, emitLiveText } = makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      await act(async () => {
+        emitLiveText(reading(47_200));
+        emitItem(compaction);
+        emitLiveText(reading(9_000));
+      });
+      await draw();
+
+      expect(contextOf(harness)).toBe(9_000);
+    });
+
     it('never brings back words a lost connection dropped before they were drawn', async () => {
       const { client, emitItem, emitLiveText, fireDisconnect } = makeClient();
       const harness = await mount(client);
@@ -6175,6 +6223,72 @@ describe('a window that grows while it is open', () => {
       await readOn();
       expect(seqs(harness)).toEqual(range(1, 8));
       expect(harness.state().awayFromTail).toBe(false);
+    });
+
+    it('never cuts back a window a jump brought to the tail while the replay was out', async () => {
+      const rows = [own(1), own(2)];
+      const { harness, reconnect, write } = await openOver(rows, {
+        follows: () => false,
+      });
+      const missed = holdRead(rows, (args) => args.overflow !== undefined);
+      await reconnect(...range(3, 10).map(own));
+      expect(missed.asked()).toBe(true);
+      await act(async () => {
+        await harness.state().loadAround(9);
+      });
+      expect(seqs(harness)).toEqual([9, 10]);
+
+      await missed.land();
+
+      expect(seqs(harness)).toEqual([9, 10]);
+      expect(harness.state().awayFromTail).toBe(false);
+      expect(harness.state().catchUp).toBeNull();
+      await write(own(11));
+      expect(seqs(harness)).toEqual([9, 10, 11]);
+    });
+
+    it('never cuts back a window read on to the tail while the replay was out', async () => {
+      const rows = range(1, 60).map(own);
+      const { harness, reconnect } = await openOver(rows, {
+        follows: () => false,
+      });
+      await act(async () => {
+        await harness.state().loadAround(2);
+      });
+      expect(harness.state().awayFromTail).toBe(true);
+      const missed = holdRead(rows, (args) => args.overflow !== undefined);
+      await reconnect(...range(61, 66).map(own));
+      const readOn = async (): Promise<void> => {
+        await act(async () => {
+          await harness.state().loadNewer();
+        });
+      };
+      while (harness.state().awayFromTail) {
+        await readOn();
+      }
+      const read = seqs(harness);
+      expect(read.at(-1)).toBe(66);
+
+      await missed.land();
+
+      expect(seqs(harness)).toEqual(read);
+      expect(harness.state().awayFromTail).toBe(false);
+    });
+
+    it('answers a second ask for the page below with the read already out', async () => {
+      const { harness, reconnect } = await openOver([own(1), own(2)], {
+        follows: () => false,
+      });
+      await reconnect(...range(3, 9).map(own));
+      const grew: boolean[] = [];
+
+      await act(async () => {
+        const { loadNewer } = harness.state();
+        grew.push(...(await Promise.all([loadNewer(), loadNewer()])));
+      });
+
+      expect(grew).toEqual([true, true]);
+      expect(seqs(harness)).toEqual([1, 2, 3, 4]);
     });
 
     it('adds the page below a reader who scrolled up when only call rows were passed over', async () => {

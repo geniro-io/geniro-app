@@ -17,5 +17,8 @@ export async function readCallBrief(
       row.kind === 'call_started' &&
       payloadString(row.payload, 'callId') === callId,
   );
-  return start === undefined ? null : payloadString(start.payload, 'message');
+  if (start === undefined) {
+    throw new Error(`the start of ${callId} is missing from its rows`);
+  }
+  return payloadString(start.payload, 'message');
 }

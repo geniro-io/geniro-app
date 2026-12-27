@@ -22598,6 +22598,12 @@ export interface RunCallState {
      */
     brief: string | null;
     /**
+     * true when `brief` is not the whole of it
+     * @type {boolean}
+     * @memberof RunCallState
+     */
+    briefCut?: boolean;
+    /**
      * 
      * @type {string}
      * @memberof RunCallState

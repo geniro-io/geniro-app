@@ -1085,7 +1085,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const loadingOlderRef = useRef(false);
   /** {@link loadingOlderRef}'s forward twin, for {@link loadNewer}. */
-  const loadingNewerRef = useRef(false);
+  /** The page after the window being read, shared by whoever asks for it meanwhile. */
+  const loadingNewerRef = useRef<Promise<boolean> | null>(null);
+  /** Windows that read their own way to the tail (`catchUpTail`), and how many there were when the replay began. */
+  const tailReadsRef = useRef(0);
+  const replayTailReadsRef = useRef(0);
   /**
    * Bumped whenever the window is replaced, so a page asked for the window that
    * was there — an older one, or a renewal's — is dropped.
@@ -1646,6 +1650,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
     },
     onReplayStart: (runId) => {
+      replayTailReadsRef.current = tailReadsRef.current;
       // A thread still being opened is settled by its open.
       if (openedRunIdRef.current !== runId && failedOpenRef.current !== runId) {
         return;
@@ -3187,7 +3192,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * The newest page stands in for more missed rows than a page holds. A reader
    * who scrolled up keeps their rows and their place: the page is added below
    * when it reaches back to them, and otherwise the window now ends short of
-   * the tail, and scrolling down reads on.
+   * the tail, and scrolling down reads on. A window that reached the tail by
+   * itself since the replay began is never cut back to the replay's cursor.
    */
   const takeMissedPage = useLatestCallback(
     async (
@@ -3206,24 +3212,28 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         return false;
       }
       const atTail = !awayFromTailRef.current;
-      if (atTail && unread === null && followsTail()) {
+      const moved = replayTailReadsRef.current !== tailReadsRef.current;
+      const held = moved ? (itemsRef.current.at(-1)?.seq ?? cursor) : cursor;
+      if (atTail && !moved && unread === null && followsTail()) {
         swapInNewestPage(page, pageSize, heldThrough, true);
         return true;
       }
-      if (atTail && unread !== null && followsTail()) {
+      if (atTail && !moved && unread !== null && followsTail()) {
         showAround(runId, unread);
       } else if (
         atTail &&
-        (page.items.length < pageSize || page.items[0]!.seq <= cursor)
+        (page.items.length < pageSize || page.items[0]!.seq <= held)
       ) {
         // Only callees' rows were passed over: the page goes on from the window.
         forgetCallPages();
         forgetDelegatePages();
-        ingestAll(page.items.filter((row) => row.seq > cursor));
+        ingestAll(page.items.filter((row) => row.seq > held));
         commitAnchors((prev) => mergeAnchorRows(prev, page.anchors));
-        passOver([]);
+        passOver(
+          page.items.filter((row) => row.seq > cursor && row.seq <= held),
+        );
         return true;
-      } else if (atTail) {
+      } else if (atTail && !moved) {
         commitItems((rows) => rows.filter((row) => row.seq <= cursor));
         awayFromTailRef.current = true;
         setAwayFromTail(true);
@@ -3420,7 +3430,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       setHasOlder(false);
       setLoadingOlder(false);
       loadingOlderRef.current = false;
-      loadingNewerRef.current = false;
+      loadingNewerRef.current = null;
       // The last older page belongs to the window being dropped. Its run check
       // does not cover coming BACK to the same thread: the newest page opens on
       // the same oldest row the last visit paged below, so `loadOlder` took
@@ -4506,6 +4516,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const catchUpTail = useLatestCallback(
     (runId: string, afterSeq: number): void => {
+      tailReadsRef.current += 1;
       if (afterSeq < 0) {
         return;
       }
@@ -4606,21 +4617,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * it, and the flag is cleared only then, so live items resume onto a window
    * that genuinely reaches the tail.
    */
-  const loadNewer = useLatestCallback(
-    async (beforeRows?: () => void): Promise<boolean> => {
-      const runId = activeRunIdRef.current;
-      if (
-        runId === null ||
-        !awayFromTailRef.current ||
-        loadingNewerRef.current
-      ) {
-        return false;
-      }
+  const readNewer = useLatestCallback(
+    async (runId: string, beforeRows?: () => void): Promise<boolean> => {
       const newest = itemsRef.current[itemsRef.current.length - 1];
       if (newest === undefined) {
         return false;
       }
-      loadingNewerRef.current = true;
       const pageSize = pageSizeRef.current;
       const generation = windowGenerationRef.current;
       try {
@@ -4658,11 +4660,27 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // As `loadOlder`: a page that will not load is a transcript that stops
         // growing downward, never a banner. The next scroll asks again.
         return false;
-      } finally {
-        loadingNewerRef.current = false;
       }
     },
     [chatApi, catchUpTail],
+  );
+  const loadNewer = useLatestCallback(
+    (beforeRows?: () => void): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (runId === null || !awayFromTailRef.current) {
+        return Promise.resolve(false);
+      }
+      if (loadingNewerRef.current === null) {
+        const reading = readNewer(runId, beforeRows).finally(() => {
+          if (loadingNewerRef.current === reading) {
+            loadingNewerRef.current = null;
+          }
+        });
+        loadingNewerRef.current = reading;
+      }
+      return loadingNewerRef.current;
+    },
+    [readNewer],
   );
 
   /**

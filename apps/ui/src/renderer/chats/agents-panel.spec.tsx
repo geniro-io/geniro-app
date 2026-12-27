@@ -3383,6 +3383,28 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(text().className).not.toContain('line-clamp');
   });
 
+  it.each([
+    ['fits its three lines', 'A short introduction'],
+    ['is nothing but a link', 'https://example.com/a/very/long/specification'],
+  ])('offers the rest of a brief whose start %s', async (_name, brief) => {
+    const loadBrief = vi.fn().mockResolvedValue('All of it.');
+    const el = panel({
+      ...engineer,
+      threads: [call('call-8', 'x', 'completed', { brief, loadBrief })],
+    });
+    openAllInstances(el);
+    const body = (): Element =>
+      block(el, 'call-8')!.querySelector('[data-slot="agent-instance-brief"]')!;
+    const more = [...body().querySelectorAll('button')].find(
+      (button) => button.textContent === 'Show more',
+    );
+
+    await act(async () => more!.click());
+
+    expect(loadBrief).toHaveBeenCalledOnce();
+    expect(body().textContent).toContain('All of it.');
+  });
+
   it('folds a finished instance to its heading — terminal kept — and opens it on a press', () => {
     const el = panel();
     const done = block(el, 'call-0')!;

@@ -1382,9 +1382,10 @@ function BriefBody({
   const prose = text.join('\n').trim();
   return (
     <div data-slot="agent-instance-brief" className="flex flex-col gap-0.5">
-      {prose.length > 0 ? (
+      {prose.length > 0 || onLoadWhole !== undefined ? (
         <ClampedText
           text={prose}
+          cut={onLoadWhole !== undefined}
           lines={3}
           slot="agent-instance-brief-text"
           className="text-[11px] text-muted-foreground"
@@ -1628,10 +1629,12 @@ function InstanceBlock({
         <div
           data-slot="agent-instance-body"
           className="flex flex-col gap-1.5 border-t border-border/60 py-1.5">
-          {briefLines.length > 0 ? (
+          {briefLines.length > 0 || loadWholeBrief !== undefined ? (
             <BriefBody lines={briefLines} onLoadWhole={loadWholeBrief} />
           ) : null}
-          {briefLines.length === 0 && !content ? (
+          {briefLines.length === 0 &&
+          loadWholeBrief === undefined &&
+          !content ? (
             <p className="m-0 text-[11px] text-muted-foreground">
               Nothing else happened in this conversation.
             </p>

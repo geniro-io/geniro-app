@@ -2257,6 +2257,53 @@ describe('Chats — searching one conversation', () => {
     );
   });
 
+  it('reads page after page below a hit until a window too short to scroll reaches the tail', async () => {
+    openAtSmallestPage();
+    const rows = Array.from({ length: SMALL_PAGE * 4 }, (_, seq) =>
+      msg(seq, 'assistant', `row ${seq}.`),
+    );
+    api.listRunItems.mockImplementation(
+      ({
+        afterSeq = -1,
+        beforeSeq = Number.POSITIVE_INFINITY,
+        limit = rows.length,
+        take,
+      }: {
+        afterSeq?: number;
+        beforeSeq?: number;
+        limit?: number;
+        take?: string;
+      }) => {
+        const range = rows.filter(
+          (row) => row.seq > afterSeq && row.seq < beforeSeq,
+        );
+        return Promise.resolve(
+          take === 'oldest' ? range.slice(0, limit) : range.slice(-limit),
+        );
+      },
+    );
+    api.searchChat.mockResolvedValue({
+      hits: [hit(12, 'row 12.')],
+      partialReason: null,
+    });
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    const hits = await search(container, 'row');
+    const transcript = container.querySelector('[data-slot="transcript"]')!;
+    Object.defineProperties(transcript, {
+      clientHeight: { configurable: true, value: 400 },
+      scrollHeight: { configurable: true, value: 402 },
+    });
+
+    await act(async () => {
+      hits[0]!.click();
+    });
+    await flushChats();
+    await flushChats();
+
+    expect(transcript.textContent).toContain(`row ${rows.length - 1}.`);
+  });
+
   it('fetches the window around a hit the loaded page does not hold', async () => {
     // THE milestone's own criterion. Before the fetch-around-seq path a hit
     // older than the newest 1,000 items was an inert row: clicking it scrolled

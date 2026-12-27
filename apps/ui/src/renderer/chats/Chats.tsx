@@ -12655,7 +12655,9 @@ export function Chats({
           kind: 'call',
           label: head,
           brief: block?.message ?? stateCalls.get(head)?.brief ?? null,
-          ...(block === undefined && activeRun !== null
+          ...(typeof block?.message !== 'string' &&
+          stateCalls.get(head)?.briefCut === true &&
+          activeRun !== null
             ? { loadBrief: () => readCallBrief(chatApi, activeRun.id, head) }
             : {}),
           status,

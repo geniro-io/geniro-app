@@ -77,13 +77,16 @@ const NO_GROUPS: readonly MoveToGroupOption[] = [];
 
 const ROW_ACTION_CLASS = 'size-[22px] rounded-md text-muted-foreground';
 
+/** Tells the parts of a row that the keyboard is in it. */
+const ROW_FOCUS_CLASS = 'has-[:focus-visible]:[--row-focus:1]';
+
 /** Over the marks and the age under a pointer or the keyboard's focus; on a touch screen beside them, always there. */
 const ROW_ACTIONS_CLASS =
-  'absolute inset-y-0 right-[-4px] flex items-center opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 max-sm:static max-sm:opacity-100 pointer-coarse:static pointer-coarse:opacity-100';
+  'absolute inset-y-0 right-[-4px] flex items-center opacity-[var(--row-focus,0)] transition-opacity duration-fast ease-standard group-hover:opacity-100 max-sm:static max-sm:opacity-100 pointer-coarse:static pointer-coarse:opacity-100';
 
 /** At least as wide as the actions that take its place, so the title ends where it did. */
 const ROW_END_CLASS =
-  'flex shrink-0 items-center justify-end gap-[6px] sm:pointer-fine:min-w-[40px] sm:pointer-fine:group-hover:opacity-0 sm:pointer-fine:group-has-[:focus-visible]:opacity-0';
+  'flex shrink-0 items-center justify-end gap-[6px] sm:pointer-fine:min-w-[40px] sm:pointer-fine:opacity-[calc(1-var(--row-focus,0))] sm:pointer-fine:group-hover:opacity-0';
 
 /**
  * One chat-list row on two lines: the state's glyph, the title and the age,
@@ -567,6 +570,7 @@ export const ChatListItem = memo(function ChatListItem({
       active={active}
       className={cn(
         CHAT_ROW_CLASS,
+        ROW_FOCUS_CLASS,
         active && 'bg-accent hover:bg-accent',
         color !== null && !active && GROUP_ROW_TINT_CLASS[color],
         dragging && 'opacity-40',

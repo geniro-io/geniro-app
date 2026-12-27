@@ -25,12 +25,14 @@ import type { RunStatusKind } from './run-status';
 import {
   ArchivedMark,
   isQuietThread,
+  isTeamThread,
   QUIET_TITLE_CLASS,
   runLabel,
   RunStatusGlyph,
   TaskIdentifierMark,
   TeamMark,
   threadAgentLabel,
+  workerLabelOf,
 } from './thread-row-parts';
 import { useDaemonSearch } from './use-chat-search';
 import {
@@ -212,7 +214,7 @@ function SearchHitCard({
   onJump: (hit: GlobalChatSearchHit, thread?: ChatSearchThread) => void;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const isTeam = run?.teamId !== null && run?.teamId !== undefined;
+  const isTeam = run !== undefined && isTeamThread(run);
   const label =
     run === undefined
       ? (hit.title ?? 'Untitled chat')
@@ -225,7 +227,7 @@ function SearchHitCard({
       : threadAgentLabel(
           run.agentKind,
           isTeam,
-          run.teamId ? (teamNames.get(run.teamId) ?? null) : null,
+          workerLabelOf(run, teamNames),
           identities,
           run.chatTeamSize,
         );

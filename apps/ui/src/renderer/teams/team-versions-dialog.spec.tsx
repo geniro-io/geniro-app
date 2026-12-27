@@ -140,6 +140,66 @@ describe('TeamVersionsDialog', () => {
     expect(selectedRow()!.textContent).toContain('#2');
   });
 
+  it.each([
+    [
+      'the other teams and agents it changes',
+      async () => ({
+        teams: ['Docs Desk'],
+        agents: ['Rosa'],
+        unchecked: false,
+      }),
+      'It also changes other teams: Docs Desk. It changes agents used beyond this team: Rosa.',
+    ],
+    [
+      'that it could not be checked',
+      async () => {
+        throw new Error('no daemon');
+      },
+      'could not be checked',
+    ],
+  ])('says before the restore %s', async (_what, readReach, words) => {
+    const onRestore = vi.fn(async () => undefined);
+    render({ data: DEV_TEAM_VERSIONS, onRestore, readReach });
+    press('Show version 5d06e8b7');
+    await act(async () => {});
+
+    press('Restore #1');
+
+    expect(document.body.textContent).toContain(words);
+    expect(onRestore).not.toHaveBeenCalled();
+  });
+
+  it('keeps Restore waiting until it has read what the restore changes, and adds nothing when only this team does', async () => {
+    let answer!: (reach: {
+      teams: string[];
+      agents: string[];
+      unchecked: boolean;
+    }) => void;
+    const readReach = vi.fn(
+      () =>
+        new Promise<{
+          teams: string[];
+          agents: string[];
+          unchecked: boolean;
+        }>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    render({ data: DEV_TEAM_VERSIONS, onRestore: vi.fn(), readReach });
+    press('Show version 5d06e8b7');
+
+    expect(restoreButton('Restore #1')!.disabled).toBe(true);
+
+    await act(async () => answer({ teams: [], agents: [], unchecked: false }));
+    press('Restore #1');
+
+    expect(readReach).toHaveBeenCalledWith(
+      DEV_TEAM_VERSIONS.versions[1]!.version,
+    );
+    expect(document.body.textContent).not.toContain('It also changes');
+    expect(document.body.textContent).not.toContain('could not');
+  });
+
   it('shows why a restore failed and stays on the version', async () => {
     const onRestore = vi.fn(async () => {
       throw new Error('changed since this copy was read');

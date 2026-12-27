@@ -229,6 +229,8 @@ export class RunGroupsService {
   async groupForNewRun(run: {
     cwd: string | null;
     teamId?: string | null;
+    /** The team based on it the run works on, when it does. */
+    teamChild?: string | null;
     chosenProjectGroupId: string | null;
   }): Promise<string | null> {
     if (
@@ -266,14 +268,18 @@ export class RunGroupsService {
     cwd: string | null;
     /** The team slug this run executes, or null for a 1:1 chat. */
     teamId?: string | null;
+    teamChild?: string | null;
   }): Promise<string | null> {
-    const { cwd, teamId = null } = run;
+    const { cwd, teamId = null, teamChild = null } = run;
     if (cwd === null && teamId === null) {
       return null;
     }
     const groups = await this.groupDao.listOrdered(this.em.fork());
     if (teamId !== null) {
-      const claim = groups.find((group) => group.autoTeamId === teamId);
+      const claim =
+        groups.find(
+          (group) => teamChild !== null && group.autoTeamId === teamChild,
+        ) ?? groups.find((group) => group.autoTeamId === teamId);
       if (claim) {
         return claim.id;
       }

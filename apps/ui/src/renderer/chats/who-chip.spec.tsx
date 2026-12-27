@@ -253,6 +253,22 @@ describe('WhoChip', () => {
     expect(chip(el).textContent).toContain('Opus 5·High');
   });
 
+  it('names the model a saved agent’s own file sets while the chat picks none', () => {
+    const el = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        inherited: {
+          label: 'As the agent does',
+          model: 'claude-opus-5',
+          effort: null,
+          parameterValues: {},
+        },
+      },
+    });
+    expect(chip(el).textContent).toContain('Opus 5');
+  });
+
   it('shows no effort the chosen model refuses, as its menu row reads default', () => {
     const el = render({
       defaultOpen: false,
@@ -397,6 +413,18 @@ describe('WhoChip', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(el.textContent).toContain('No matches');
+  });
+
+  it('says how many agents a new chat’s team has, not who takes the first message', () => {
+    const el = render({
+      defaultOpen: false,
+      target: 'team:dev-team',
+      firstMessageOf: 'Mira',
+      settings: undefined,
+    });
+
+    expect(chip(el).textContent).toContain('2 agents');
+    expect(chip(el).textContent).not.toContain('Mira');
   });
 
   it('a chosen team shows its members, roles, first message and stages', async () => {
@@ -610,10 +638,10 @@ describe('WhoChip', () => {
     expect(row(el, 'cursor-agent')).not.toBeNull();
   });
 
-  it('searches agents only where no team can be picked', () => {
+  it('searches the CLIs alone where there is no agent or team to pick', () => {
     const el = render({ teams: [] });
     expect(
-      el.querySelector('input[placeholder="Search agents…"]'),
+      el.querySelector('input[placeholder="Search CLIs…"]'),
     ).not.toBeNull();
   });
 
@@ -688,7 +716,7 @@ describe('WhoChip', () => {
         'axis:approval:',
         'axis:autocompact:',
       ]);
-      expect(row(document.body, 'who').textContent).toContain('Agent');
+      expect(row(document.body, 'who').textContent).toContain('CLI');
       expect(row(document.body, 'who').textContent).toContain(
         agentDisplayName(PUBLISHED_IDENTITIES, 'claude'),
       );
@@ -708,9 +736,9 @@ describe('WhoChip', () => {
         document.querySelector('input[aria-label="Search agents and teams"]'),
       ).not.toBeNull();
       expect(rowKeys()).toEqual([
-        ...CLI_KINDS,
         'team:dev-team',
         'team:figures',
+        ...CLI_KINDS,
       ]);
 
       act(() => {

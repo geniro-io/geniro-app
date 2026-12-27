@@ -25,6 +25,7 @@ import type {
   ScriptTurnsDto,
   TeamFiguresDto,
   TeamStatsDto,
+  TeamVersionReachDto,
   TeamVersionRestoredDto,
   TeamVersionsDto,
   ToolUsageConfigAckDto,
@@ -44,6 +45,11 @@ export interface StatsApiReadTeamFiguresRequest {
 
 export interface StatsApiReadTeamStatsRequest {
     slug: string;
+}
+
+export interface StatsApiReadTeamVersionReachRequest {
+    slug: string;
+    version: string;
 }
 
 export interface StatsApiReadTeamVersionsRequest {
@@ -221,6 +227,65 @@ export class StatsApi extends runtime.BaseAPI {
      */
     async readTeamStats(requestParameters: StatsApiReadTeamStatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamStatsDto> {
         const response = await this.readTeamStatsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readTeamVersionReachRaw(requestParameters: StatsApiReadTeamVersionReachRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamVersionReachDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling readTeamVersionReach().'
+            );
+        }
+
+        if (requestParameters['version'] == null) {
+            throw new runtime.RequiredError(
+                'version',
+                'Required parameter "version" was null or undefined when calling readTeamVersionReach().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['slug'] != null) {
+            queryParameters['slug'] = requestParameters['slug'];
+        }
+
+        if (requestParameters['version'] != null) {
+            queryParameters['version'] = requestParameters['version'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/stats/team-versions/reach`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readTeamVersionReach(requestParameters: StatsApiReadTeamVersionReachRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamVersionReachDto> {
+        const response = await this.readTeamVersionReachRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

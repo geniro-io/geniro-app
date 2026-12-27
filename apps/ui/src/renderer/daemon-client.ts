@@ -1411,6 +1411,27 @@ export function parseTeamsChanged(data: unknown): TeamsChangedEvent | null {
   return typeof slug === 'string' ? { slug } : null;
 }
 
+/** One saved agent created, saved, imported or deleted. */
+export interface SavedAgentsChangedEvent {
+  id: string;
+}
+
+/**
+ * Read a `saved_agents_changed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `SavedAgentsChangedEvent`
+ * (`apps/daemon/src/v1/agent-library/services/agent-library-events.bus.ts`).
+ */
+export function parseSavedAgentsChanged(
+  data: unknown,
+): SavedAgentsChangedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { id } = data as Record<string, unknown>;
+  return typeof id === 'string' ? { id } : null;
+}
+
 /** What a schedule write was. */
 export type ScheduleChangeReason =
   | 'saved'
@@ -1948,6 +1969,10 @@ export class DaemonClient {
   private readonly schedulesChangedListeners = new Set<
     (event: SchedulesChangedEvent) => void
   >();
+  private readonly savedAgentsChangedListeners = new Set<
+    (event: SavedAgentsChangedEvent) => void
+  >();
+
   private readonly teamsChangedListeners = new Set<
     (event: TeamsChangedEvent) => void
   >();
@@ -2198,6 +2223,14 @@ export class DaemonClient {
         if (team) {
           for (const listener of this.teamsChangedListeners) {
             listener(team);
+          }
+        }
+      }
+      if (event === 'saved_agents_changed') {
+        const agent = parseSavedAgentsChanged(data);
+        if (agent) {
+          for (const listener of this.savedAgentsChangedListeners) {
+            listener(agent);
           }
         }
       }
@@ -2553,6 +2586,16 @@ export class DaemonClient {
     this.teamsChangedListeners.add(listener);
     return () => {
       this.teamsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every saved agent's write, client-wide like {@link onProjectsChanged}. */
+  onSavedAgentsChanged(
+    listener: (event: SavedAgentsChangedEvent) => void,
+  ): () => void {
+    this.savedAgentsChangedListeners.add(listener);
+    return () => {
+      this.savedAgentsChangedListeners.delete(listener);
     };
   }
 

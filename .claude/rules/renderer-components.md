@@ -42,7 +42,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 - An agent's run settings: `TargetSelect`, `ChoiceModelSettings`, `ApprovalModeSelect`, never separate pickers. An axis the storage lacks is left out; a value from a level above passes `inherited`.
 - Mutually exclusive options that are the screen's subject: `segmented-control`; a filter with counts: `quick-filters`; answer options: `option-list`, never `chip`.
 - Search box: `SearchField`. Prompt text: `expandable-textarea`. Code: `ui/code-editor.tsx` over `CodeBlock`'s highlighter.
-- An override of an inherited setting: its control always live, `teams/team-value-line.tsx` under it (what the team uses and the reset), never an Override button that unlocks a faded one. Commit marking: `commit-marking-row`.
+- A value that differs from what it is based on: `OwnValue` (`ui/value-row.tsx`), bold with what stands below it, its control always live, and one reset for all of them; never an Override button that unlocks a faded one. Commit marking: `commit-marking-row`.
 
 **Actions**
 

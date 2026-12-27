@@ -20,7 +20,7 @@ import type {
 const TEAM = 'Plan, build, review (sample)';
 
 const FULL: RemovalPlan = {
-  overlays: [{ slug: 'sample-team', teamName: TEAM }],
+  projectTeams: [{ slug: 'shop-team', name: 'Shop team' }],
   team: { slug: 'sample-team', name: TEAM, keptForOtherProjects: false },
   threads: [
     { id: 'r1', title: 'Fix the login bug' },
@@ -38,7 +38,7 @@ const FULL: RemovalPlan = {
 };
 
 const LEFT: RemovalPlan = {
-  overlays: [],
+  projectTeams: [],
   team: null,
   threads: [],
   groups: [],
@@ -170,7 +170,7 @@ describe('removalBlocks', () => {
       [
         'project',
         'Shop website (sample)',
-        'Its board and 3 cards, a saved setup, a team rule',
+        'Its board and 3 cards, a saved setup, a team of its own',
       ],
       ['team', TEAM, 'Made by the practice for step 6'],
       ['threads', '3 sample threads', 'and the group “Billing”'],
@@ -183,7 +183,7 @@ describe('removalBlocks', () => {
       ...FULL,
       project: null,
       configs: [],
-      overlays: [],
+      projectTeams: [],
       team: { ...FULL.team!, keptForOtherProjects: true },
       groups: [{ id: 'g1', name: 'Billing', keptForRealThreads: true }],
       folder: { ...FULL.folder!, keptForRealThreads: true },
@@ -218,7 +218,7 @@ describe('useSampleRemoval', () => {
     });
     expect(states().project).toBe('running');
     await act(async () => {
-      for (const step of ['configs', 'overlays', 'project'] as const) {
+      for (const step of ['configs', 'project'] as const) {
         progress.onStep?.(step, 'done');
       }
       progress.onStep?.('team', 'running');
@@ -247,7 +247,6 @@ describe('useSampleRemoval', () => {
     const controller = controllerWith(FULL, async (_plan, progress) => {
       for (const step of [
         'configs',
-        'overlays',
         'project',
         'team',
         'threads',

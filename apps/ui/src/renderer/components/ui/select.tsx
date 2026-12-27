@@ -74,6 +74,7 @@ export function Select({
   placeholder,
   triggerLabel,
   rowLabel,
+  rowIcon,
   searchPlaceholder,
   leadingIcon,
   disabled = false,
@@ -107,6 +108,8 @@ export function Select({
   triggerLabel?: React.ReactNode;
   /** What a `row` trigger's row is called; the other variants draw none. */
   rowLabel?: React.ReactNode;
+  /** A 16px glyph before `rowLabel`. */
+  rowIcon?: React.ReactNode;
   /** Provided = the menu gets a filter field. */
   searchPlaceholder?: string;
   /** Glyph on the TRIGGER itself (the folder chip's folder icon). */
@@ -185,8 +188,8 @@ export function Select({
         onClick={() => setOpen((current) => !current)}>
         {row ? (
           <ValueRowBody
-            icon={leadingIcon}
             label={rowLabel}
+            icon={rowIcon ?? leadingIcon}
             value={triggerLabel ?? label ?? placeholder ?? ''}
             opens="menu"
           />

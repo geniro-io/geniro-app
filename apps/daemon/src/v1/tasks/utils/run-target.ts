@@ -92,7 +92,7 @@ export function isRunTargetProblem(
  * The levels are read MOST SPECIFIC FIRST — this press, then the card, then the
  * project — and the first level naming a target decides which ARM the run takes
  * and nothing below it can change that. A level "names a target" by setting
- * either a team or an agent; one that sets neither is a level with nothing
+ * a team, a saved agent or a CLI; one that sets none is a level with nothing
  * to say, which is what makes the project's answer a default rather than a law.
  *
  * The trim fields (model, effort, approval, config directory) then fall back
@@ -113,7 +113,9 @@ export function resolveRunTarget(
 ): RunTargetResolution {
   const deciding = levels.find(
     (level) =>
-      nonEmpty(level.teamSlug) !== null || nonEmpty(level.agentKind) !== null,
+      nonEmpty(level.teamSlug) !== null ||
+      nonEmpty(level.agentId) !== null ||
+      nonEmpty(level.agentKind) !== null,
   );
   if (deciding === undefined) {
     return { kind: 'problem', reason: 'no-target' };
@@ -128,8 +130,12 @@ export function resolveRunTarget(
     return { kind: 'team', teamSlug };
   }
 
-  // Non-null by construction — `deciding` named one or the other, and the
-  // team arm returned above.
+  const agentId = nonEmpty(deciding.agentId);
+  if (agentId !== null) {
+    return { kind: 'saved-agent', agentId };
+  }
+
+  // Non-null by construction: the team and saved-agent arms returned above.
   const agentKind = nonEmpty(deciding.agentKind) as AgentKind;
   const compatible = levels.filter((level) => {
     const named = nonEmpty(level.agentKind);

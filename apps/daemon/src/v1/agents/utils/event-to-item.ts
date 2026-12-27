@@ -1,11 +1,13 @@
 import type { ItemKind, RunStatus } from '../../runs/runs.types';
 import type { AgentEvent, ApprovalOption } from '../adapters/adapter.types';
+import { agentGrantOptions } from './host-agent-calls';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
   maskBrowserResult,
   mayEchoBrowserCookies,
 } from './host-browser';
+import { HOST_MCP_SERVER_NAME } from './host-question';
 import { mcpGrantOptions } from './mcp-gateway';
 
 /**
@@ -71,9 +73,13 @@ export function publicApprovalOptions(
  */
 function approvalOptionsOf(event: {
   toolName: string;
+  input?: unknown;
   options?: readonly ApprovalOption[];
 }): readonly ApprovalOption[] {
-  const gateway = mcpGrantOptions(event.toolName);
+  const gateway = [
+    ...mcpGrantOptions(event.toolName),
+    ...agentGrantOptions(HOST_MCP_SERVER_NAME, event.toolName, event.input),
+  ];
   return gateway.length > 0 ? gateway : (event.options ?? []);
 }
 

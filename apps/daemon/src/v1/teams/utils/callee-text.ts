@@ -91,3 +91,14 @@ function poolListing(callee: TeamMember): string {
     .join('; ');
   return `[agent pool — ${members}]`;
 }
+
+/** Who joined a saved team while it ran, told in each message to a member that may call them; null when nobody did. */
+export function joinedCalleesLine(
+  joined: readonly TeamMember[],
+): string | null {
+  return joined.length === 0
+    ? null
+    : `[geniro] Joined this chat since it started, and yours to call with call_agent like any of your team: ${joined
+        .map((callee) => calleeSummary(callee, CALLEE_DESCRIPTION_MAX))
+        .join('; ')}.`;
+}

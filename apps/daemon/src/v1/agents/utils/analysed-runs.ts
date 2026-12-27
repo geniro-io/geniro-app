@@ -202,7 +202,11 @@ export async function overlayProjectIdsOf(
   for (const runId of analysedRunIdsOf(turn)) {
     const run = await readers.runDao.getById(runId, em);
     const project = run ? await readers.projectScope.projectOfRun(run) : null;
-    if (project && run?.teamId && project.teamSlug === run.teamId) {
+    if (
+      project?.teamSlug &&
+      run !== null &&
+      [run.teamId, run.teamChild].includes(project.teamSlug)
+    ) {
       ids.add(project.id);
     }
   }

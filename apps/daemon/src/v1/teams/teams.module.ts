@@ -1,6 +1,8 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
+import { AgentLibraryModule } from '../agent-library/agent-library.module';
+import { AgentLibraryStore } from '../agent-library/services/agent-library-store.service';
 import { AgentsModule } from '../agents/agents.module';
 import { RunDao } from '../agents/dao/run.dao';
 import { AccountSignIns } from '../agents/services/account-sign-ins.service';
@@ -12,12 +14,15 @@ import { ProjectResourceCards } from '../projects/services/project-resource-card
 import { AnswerImagesController } from './controllers/answer-images.controller';
 import { CapabilitiesController } from './controllers/capabilities.controller';
 import { HeldRunsController } from './controllers/held-runs.controller';
+import { LibraryExchangeController } from './controllers/library-exchange.controller';
 import { ProjectChatController } from './controllers/project-chat.controller';
 import { ProjectInstructionSizesController } from './controllers/project-instruction-sizes.controller';
 import { RecommendationsTextController } from './controllers/recommendations-text.controller';
+import { SavedAgentRunsController } from './controllers/saved-agent-runs.controller';
 import { TeamsController } from './controllers/teams.controller';
 import { ThreadMessageDeliveryController } from './controllers/thread-message-delivery.controller';
 import { TeamChangeLogDao } from './dao/team-change-log.dao';
+import { AgentCallsService } from './services/agent-calls.service';
 import { AnalysisJudgeService } from './services/analysis-judge.service';
 import { AnswerImagesService } from './services/answer-images.service';
 import { AvatarStoreService } from './services/avatar-store.service';
@@ -28,6 +33,7 @@ import { CliProfilesService } from './services/cli-profiles.service';
 import { FreshSessionBaseService } from './services/fresh-session-base.service';
 import { HostWakeGraphDelivery } from './services/host-wake-graph-delivery.service';
 import { InstructionSizesService } from './services/instruction-sizes.service';
+import { LibraryExchangeService } from './services/library-exchange.service';
 import { MonitorGraphDelivery } from './services/monitor-graph-delivery.service';
 import {
   daemonPoolCooldowns,
@@ -39,6 +45,7 @@ import { RestartContinuationService } from './services/restart-continuation.serv
 import { RuleMoveCheckService } from './services/rule-move-check.service';
 import { RunMemberSettingsService } from './services/run-member-settings.service';
 import { RunTeamService } from './services/run-team.service';
+import { SaveAgentCard } from './services/saved-agent-card';
 import { StageService } from './services/stage.service';
 import { StageWakeService } from './services/stage-wake.service';
 import { TaskBoardBroker } from './services/task-board.broker';
@@ -51,11 +58,11 @@ import { TeamChatService } from './services/team-chat.service';
 import { TeamExecutorService } from './services/team-executor.service';
 import { TeamHealthService } from './services/team-health.service';
 import { TeamInstructionReviewService } from './services/team-instruction-review.service';
+import { TeamLibraryService } from './services/team-library.service';
 import { TeamLibraryEventBus } from './services/team-library-events.bus';
 import { TeamLibraryWatcher } from './services/team-library-watcher.service';
 import { TeamLiveWorkSources } from './services/team-live-work.service';
 import { TeamOverlayService } from './services/team-overlay.service';
-import { TeamOverlayStoreService } from './services/team-overlay-store.service';
 import { TeamProposalService } from './services/team-proposal.service';
 import {
   DeleteTeamCard,
@@ -78,8 +85,16 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
  * `AgentAdapterRegistry` that {@link AgentsModule} exports.
  */
 @Module({
-  imports: [AgentsModule, MemoryModule, KnowledgeModule, ProjectsModule],
+  imports: [
+    AgentLibraryModule,
+    AgentsModule,
+    MemoryModule,
+    KnowledgeModule,
+    ProjectsModule,
+  ],
   controllers: [
+    SavedAgentRunsController,
+    LibraryExchangeController,
     TeamsController,
     CapabilitiesController,
     ProjectInstructionSizesController,
@@ -94,6 +109,8 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     DeleteTeamCard,
     ImportTeamCard,
     ExportTeamCard,
+    SaveAgentCard,
+    LibraryExchangeService,
     {
       provide: AvatarStoreService,
       useFactory: (runs: RunDao) => new AvatarStoreService(runs),
@@ -102,20 +119,20 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamLibraryEventBus,
     {
       provide: TeamStoreService,
-      useFactory: (avatars: AvatarStoreService, events: TeamLibraryEventBus) =>
-        new TeamStoreService({}, avatars, events),
-      inject: [AvatarStoreService, TeamLibraryEventBus],
+      useFactory: (
+        avatars: AvatarStoreService,
+        events: TeamLibraryEventBus,
+        agents: AgentLibraryStore,
+      ) => new TeamStoreService({}, avatars, events, agents),
+      inject: [AvatarStoreService, TeamLibraryEventBus, AgentLibraryStore],
     },
     {
       provide: TeamLibraryWatcher,
       useFactory: (store: TeamStoreService) => new TeamLibraryWatcher(store),
       inject: [TeamStoreService],
     },
-    {
-      provide: TeamOverlayStoreService,
-      useFactory: () => new TeamOverlayStoreService({}),
-    },
     TeamOverlayService,
+    TeamLibraryService,
     CapabilitiesService,
     InstructionSizesService,
     FreshSessionBaseService,
@@ -154,6 +171,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamProposalService,
     TeamCardsService,
     ChatTeamService,
+    AgentCallsService,
     TeamHealthService,
     CliProfilesService,
   ],
@@ -174,12 +192,13 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
   // restore, which writes the library too, and for its team history read.
   // `RestartContinuationService` for `main.ts`, which starts it on listen.
   exports: [
+    AgentLibraryModule,
+    AgentCallsService,
     AnswerImagesService,
     TeamLibraryEventBus,
     RestartContinuationService,
     ThreadDeliveryService,
     TeamStoreService,
-    TeamOverlayStoreService,
     TeamOverlayService,
     TeamExecutorService,
     CallBroker,
@@ -198,10 +217,12 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
 export class TeamsModule implements OnModuleInit {
   constructor(
     private readonly projectCards: ProjectResourceCards,
-    private readonly teams: TeamStoreService,
+    private readonly overlays: TeamOverlayService,
   ) {}
 
   onModuleInit(): void {
-    this.projectCards.useTeamCheck((slug) => this.teams.has(slug));
+    this.projectCards.useWorkerCheck((worker, projectId) =>
+      this.overlays.workerRefusal(worker, projectId),
+    );
   }
 }

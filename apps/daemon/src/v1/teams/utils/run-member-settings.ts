@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 
 import type { AgentKind } from '../../runs/runs.types';
-import type { TeamMember } from '../teams.types';
+import type { ApprovalMode, TeamMember } from '../teams.types';
 import { poolMemberNode, poolMembersOf, poolSize } from './agent-pool';
 
 /** The CLI settings of a member a run may change for itself. */
@@ -95,6 +95,20 @@ export function withAutoCompact(
   return {
     ...set(member),
     ...(member.pool === undefined ? {} : { pool: member.pool.map(set) }),
+  };
+}
+
+/** `member` asking as `approval` says on every pool slot. */
+export function withApproval(
+  member: TeamMember,
+  approval: ApprovalMode,
+): TeamMember {
+  return {
+    ...member,
+    approval,
+    ...(member.pool === undefined
+      ? {}
+      : { pool: member.pool.map((slot) => ({ ...slot, approval })) }),
   };
 }
 

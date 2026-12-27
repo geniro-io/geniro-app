@@ -91,6 +91,7 @@ export interface DaemonStatus {
  */
 export const MAX_RUN_CONFIGS = 50;
 export const MAX_RUN_CONFIG_NAME = 80;
+export const MAX_RUN_CONFIG_PROMPT = 4000;
 
 /**
  * A saved new-chat setup the user named — a bundle of COMPOSER state and
@@ -122,7 +123,7 @@ export interface RunConfig {
    * applies.
    */
   branch: string | null;
-  /** The composer target — a CLI kind or `team:<slug>`, exactly as `lastChatTarget`. */
+  /** The composer target — a CLI kind, `team:<slug>` or `agent:<id>`, or `project`: whoever works in its project by default. */
   target: string;
   model: string | null;
   effort: string | null;
@@ -143,6 +144,8 @@ export interface RunConfig {
    * null leaves it to the folder; an id naming a deleted project reads as null.
    */
   projectId?: string | null;
+  /** Put into an empty message box when the configuration is picked; never sent by itself. */
+  prompt?: string;
 }
 
 /**

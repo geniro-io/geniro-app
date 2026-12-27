@@ -155,6 +155,18 @@ export class TaskDao extends BaseDao<Task> {
     );
   }
 
+  /** Cards not done yet that name a team or a saved agent. */
+  openNaming(kind: 'team' | 'agent', id: string): Promise<Task[]> {
+    return this.getAll(
+      {
+        ...(kind === 'team' ? { teamSlug: id } : { agentId: id }),
+        status: { $ne: 'done' },
+      },
+      {},
+      this.em.fork(),
+    );
+  }
+
   async listByIds(
     ids: readonly string[],
     txEm?: EntityManager,

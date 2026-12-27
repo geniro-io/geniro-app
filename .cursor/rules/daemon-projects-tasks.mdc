@@ -19,6 +19,12 @@ alwaysApply: false
 - Every create, update, delete and autopilot-breaker move publishes `projects_changed {projectId, textsOnly?}` to every client.
 - **A project's own chats** (`ProjectChatService`) are system chats marked `Run.editsProjectId`, deleted with their project. They hold the same team and project tools as any chat (user decision), their own project being what a call naming none means. Each turn is re-briefed from `utils/project-chat-instructions.ts`, never with the team file's path. Never `save_team_change` or the analysis tools.
 
+## Who works
+
+- A project, a card and a schedule name one worker: `teamSlug`, `agentId` (a saved agent) or `agentKind` (a bare CLI), in that order where several are stored; writing one clears the others (`utils/worker.ts`). The first level that names any of them decides (`resolveRunTarget`).
+- Model (with its window and parameters), approvals and account are fields of a bare CLI only; an agent and a team bring their own. A project holds none: its old columns are read by migration 0009 alone.
+- A card or a schedule with nobody at either level waits with that reason, and no worktree is cut for it.
+
 ## Cards
 
 - `Task.folder` null means INHERIT the project's folder, resolved at read sites. Never snapshot it at create.
@@ -40,7 +46,7 @@ alwaysApply: false
   - What the agent may do there (no worktree or branch, the user's changes left alone, nothing committed on a main branch) is `checkoutInstructions` in `Run.taskInstructions`: an instruction, not a lock. Every start rewrites it, a continued team's too.
 - `Task.runId` and `Run.taskId` are written together or not at all; `abandon` deletes the run it created. Two start guards: `TasksService.claimStart` and `assertNotAlreadyRunning`.
 - **A card's team runs in `auto`** (user decision): every start of a card on a team puts every member of the EFFECTIVE team in `auto` (`everyMemberInAuto`) before the run copies it, and so does whatever continues that run; the library team, the overlay and `teamBaseSnapshot` keep their modes. A team run that is no card's, a chat promoted to a team, and a thread a card was attached to keep their members' own modes.
-- A later press continues the card's own run when it is a settled run of the same agent or team, with the press's own words; else, after an interruption, a continuation note and never the brief; else the brief again, since the card may have changed.
+- A later press continues the card's own run when it is a settled run of the same agent or team (as `Run.teamChild` names it), with the press's own words; else, after an interruption, a continuation note and never the brief; else the brief again, since the card may have changed.
 - Run starters are `user`, `autopilot`, `manager`, `schedule`. Only `autopilot` meets the autopilot's gates; `schedule` keeps the approval its schedule names and takes the fire's id, never a folder. A chat opened by the last two is marked `startedUnattended` for good.
 - **Attached cards** (`TaskLinkService`): a card linked to a run already working, marked `Task.runAttachedAt`; nothing is written to `worktrees.json` and the folder is never moved, committed or removed. `detach_task` undoes only such a link. A Run press continues the attached thread in its own folder: no worktree, no branch.
   - Refused: another project's card, a thread that already holds a card, a card a live thread holds (an archived one's is taken over), a card with a start request, a system chat, and an attach or a detach on an armed board from a chat not in `auto`. Both tools are auto-approved, so these refusals are their only gate; they are called only on the user's own words.

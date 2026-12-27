@@ -288,6 +288,23 @@ describe('TasksService (in-memory sqlite)', () => {
     ).resolves.toMatchObject({ modelParameters: {} });
   });
 
+  it('keeps a card’s context window until its model or who works it changes', async () => {
+    const window = async (patch: Parameters<typeof service.update>[1]) => {
+      const task = await service.create({
+        projectId,
+        title: 'wide',
+        agentKind: 'claude',
+        contextWindow: '1m',
+      });
+      return (await service.update(task.id, patch)).contextWindow;
+    };
+
+    expect(await window({ title: 'renamed' })).toBe('1m');
+    expect(await window({ model: 'haiku' })).toBeNull();
+    expect(await window({ agentKind: 'codex' })).toBeNull();
+    expect(await window({ agentId: 'rosa' })).toBeNull();
+  });
+
   it('emits on the task bus after a delete, naming the status it held and that it was deleted', async () => {
     const task = await service.create({
       projectId,

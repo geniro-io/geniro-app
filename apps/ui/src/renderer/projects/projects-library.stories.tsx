@@ -13,8 +13,7 @@ const PROJECTS = [
     description:
       'Local-first desktop app for composing and running teams of CLI coding agents.',
     instructions: 'Use pnpm only.',
-    agentKind: 'claude',
-    model: 'opus',
+    agentId: 'ada',
     autopilotEnabled: true,
   }),
   aProject({

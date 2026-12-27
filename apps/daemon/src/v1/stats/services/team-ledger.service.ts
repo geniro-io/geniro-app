@@ -5,7 +5,7 @@ import type { RunFacts } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
-import { isChatTeamId } from '../../agents/utils/run-kind';
+import { librarySlugOf } from '../../agents/utils/run-kind';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import {
   parseTeamSnapshot,
@@ -142,7 +142,8 @@ export class TeamLedgerService implements OnModuleInit {
     snapshot: string | null,
     em: EntityManager,
   ): Promise<void> {
-    if (run.teamId === null || isChatTeamId(run.teamId)) {
+    const slug = librarySlugOf(run.teamId);
+    if (slug === null) {
       return;
     }
     const reading = parseTeamSnapshot(snapshot);
@@ -150,7 +151,7 @@ export class TeamLedgerService implements OnModuleInit {
       await this.activityDao.stampThreadVersion(
         run.id,
         run.createdAt,
-        { slug: run.teamId, version: null, inferred: null },
+        { slug, child: run.teamChild, version: null, inferred: null },
         em,
       );
       return;
@@ -159,12 +160,12 @@ export class TeamLedgerService implements OnModuleInit {
     const inferred =
       run.createdAt.getTime() < SNAPSHOT_AT_CREATION_SINCE.getTime();
     if (!inferred && reading.legacy === null) {
-      await this.noteMigration(run.teamId, version, em);
+      await this.noteMigration(slug, version, em);
     }
     if (!inferred) {
       // The team first, so a stamped version always has its team to show.
       await this.versionDao.register(
-        run.teamId,
+        slug,
         version,
         snapshotCanonicalJson(reading),
         run.createdAt,
@@ -174,7 +175,7 @@ export class TeamLedgerService implements OnModuleInit {
     await this.activityDao.stampThreadVersion(
       run.id,
       run.createdAt,
-      { slug: run.teamId, version, inferred },
+      { slug, child: run.teamChild, version, inferred },
       em,
     );
   }

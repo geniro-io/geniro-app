@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AgentLibraryModule } from '../agent-library/agent-library.module';
 import { AgentsModule } from '../agents/agents.module';
 import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { BackgroundJobsModule } from '../background-jobs/background-jobs.module';
@@ -47,6 +48,7 @@ import { WsPresenceService } from './services/ws-presence.service';
   // `AppSettingsModule` for the settings copy's moves. `SuggestedRepliesModule`
   // for its status, which imports nothing of this module.
   imports: [
+    AgentLibraryModule,
     AgentsModule,
     AppSettingsModule,
     DiagnosticsModule,

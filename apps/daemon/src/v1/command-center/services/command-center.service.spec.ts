@@ -42,6 +42,7 @@ function wireOf(run: Run, awaiting: ReadonlySet<string>): RunWire {
     lastActivityAt: null,
     createdAt: run.createdAt.toISOString(),
     taskIdentifier: run.taskIdentifier,
+    teamOrigin: run.teamOrigin,
   } as unknown as RunWire;
 }
 
@@ -151,6 +152,63 @@ describe('CommandCenterService.board', () => {
       'running-old',
       'two-weeks',
     ]);
+  });
+
+  it('refuses Retry on a failed chat an agent leads only where its failed turn held no message of the user’s', async () => {
+    const ledByRosa: Partial<Run> = {
+      status: 'failed',
+      teamId: 'agent:rosa',
+      teamOrigin: 'agent',
+      teamSnapshot: JSON.stringify({
+        name: 'Rosa',
+        members: [
+          {
+            id: 'rosa',
+            name: 'Rosa',
+            role: 'Answers',
+            agent: 'claude',
+            approval: 'ask',
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'rosa' }],
+        instructionBlocks: [],
+      }),
+    };
+    const rosa = { memberId: 'rosa' };
+    const at = new Date(now - MINUTE);
+    await db.seedRun('asked', ledByRosa);
+    await db.seedItem(
+      'asked',
+      1,
+      at,
+      'message',
+      { text: 'go' },
+      {
+        role: 'user',
+      },
+    );
+    await db.seedItem('asked', 2, at, 'error', { message: 'boom' }, rosa);
+    await db.seedRun('woken', ledByRosa);
+    await db.seedItem(
+      'woken',
+      1,
+      at,
+      'message',
+      { text: 'go' },
+      {
+        role: 'user',
+      },
+    );
+    await db.seedItem('woken', 2, at, 'turn_complete', {}, rosa);
+    await db.seedItem('woken', 3, at, 'error', { message: 'boom' }, rosa);
+
+    const board = await service.board();
+
+    expect(
+      Object.fromEntries(
+        board.cards.map((card) => [card.run.id, card.retryRefused ?? false]),
+      ),
+    ).toEqual({ asked: false, woken: true });
   });
 
   it('never shows the manager or an app-own chat, running or not', async () => {
@@ -488,6 +546,7 @@ describe('CommandCenterService.board', () => {
       title: 'Billing cache',
       brief: 'Clear the cache',
       agentKind: null,
+      agentId: null,
       teamSlug: null,
       note: null,
       watch: false,

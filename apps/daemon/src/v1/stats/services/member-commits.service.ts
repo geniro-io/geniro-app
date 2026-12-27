@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
-import { isChatTeamId } from '../../agents/utils/run-kind';
+import { librarySlugOf } from '../../agents/utils/run-kind';
 import { MemberCommitDao } from '../dao/member-commit.dao';
 import type { MemberCommitsInputWire } from '../stats.types';
 
@@ -44,7 +44,8 @@ export class MemberCommitsService {
     if (run === null) {
       throw new NotFoundException('RUN_NOT_FOUND', 'no such run');
     }
-    if (run.teamId === null || isChatTeamId(run.teamId)) {
+    const teamSlug = librarySlugOf(run.teamId);
+    if (teamSlug === null) {
       throw new BadRequestException(
         'NOT_A_LIBRARY_TEAM_RUN',
         'commits are counted for runs of a library team only',
@@ -60,7 +61,6 @@ export class MemberCommitsService {
         `${stranger.memberId} is no member of this run's team`,
       );
     }
-    const teamSlug = run.teamId;
     await this.commits.record(
       input.commits.map((commit) => ({
         runId: run.id,

@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { aSavedAgent } from '../__fixtures__/saved-agents';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import {
@@ -65,6 +66,17 @@ describe('TaskCard', () => {
       reason,
     );
     expect(el.textContent).not.toContain("Can't start");
+  });
+
+  it('draws a saved agent’s face and its name without the job', () => {
+    const el = card(
+      { agentId: 'iris' },
+      { savedAgent: aSavedAgent('iris', { name: 'Iris · Accessibility' }) },
+    );
+
+    expect(el.querySelector('[data-slot="avatar"]')).not.toBeNull();
+    expect(el.textContent).toContain('Iris');
+    expect(el.textContent).not.toContain('Accessibility');
   });
 
   it('says where the agent works', () => {

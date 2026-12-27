@@ -91,6 +91,7 @@ import {
   writeProvenGoals,
 } from './stand-goal-checks';
 import { savePlugins, writePluginThreads } from './stand-plugins';
+import { writeSavedAgents } from './stand-saved-agents';
 import {
   type BoardCard,
   linkRun,
@@ -207,6 +208,7 @@ export const STAND_SCENARIO_NAMES = [
   'agent-authored',
   'team-analysis-runs',
   'changes-by-pr',
+  'saved-agents',
   'plugins',
   'readme',
 ] as const;
@@ -480,6 +482,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'relay-thread': writeRelayThread,
   'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
+  'saved-agents': writeSavedAgents,
   'pinned-cards': writePinnedCards,
   'question-above-page': writeQuestionAbovePage,
   'artifact-looks': writeArtifactLooks,

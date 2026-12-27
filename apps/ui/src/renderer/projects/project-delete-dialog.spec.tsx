@@ -96,6 +96,21 @@ function apisWith(
   forgotten = 0,
 ): DaemonApis {
   return {
+    agentLibrary: {
+      listSavedAgents: vi.fn(async () => ({
+        agents: [
+          { projectId: 'p1', agent: { name: 'Rosa · Reviewer' } },
+          { projectId: null, agent: { name: 'Ada' } },
+        ],
+        unreadable: [],
+      })),
+    },
+    teams: {
+      listTeams: vi.fn(async () => [
+        { projectId: 'p1', name: 'Shop crew' },
+        { projectId: 'p9', name: 'Other crew' },
+      ]),
+    },
     memories: {
       listMemories: vi.fn(async ({ status }: { status?: string }) => ({
         memories: Array.from(
@@ -126,6 +141,17 @@ function apisWith(
     },
   } as unknown as DaemonApis;
 }
+
+describe('ProjectDeleteDialog — the agents and teams the project holds', () => {
+  it('names those that live in the project alone before they go with it', async () => {
+    await mount(apisWith([], []));
+
+    const words = document.body.textContent;
+    expect(words).toContain('Rosa · Reviewer, Shop crew');
+    expect(words).not.toContain('Ada');
+    expect(words).not.toContain('Other crew');
+  });
+});
 
 describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
   it('asks what happens to them, and Move moves them before the project is deleted', async () => {

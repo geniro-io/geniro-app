@@ -45,7 +45,7 @@ export async function schedulesDb() {
     projectDao.create({
       name: 'Board',
       folder: `/tmp/geniro-schedules-${randomUUID()}`,
-      agentKind: 'claude',
+      agentId: 'builder',
       ...over,
     });
 

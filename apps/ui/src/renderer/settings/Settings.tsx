@@ -1623,7 +1623,7 @@ export function Settings({
                     </ErrorText>
                   ) : null}
                   <SettingsGroup
-                    title="Agents"
+                    title="CLIs"
                     actions={
                       <Button
                         type="button"

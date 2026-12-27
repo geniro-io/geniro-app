@@ -664,6 +664,14 @@ export class Run extends TimestampsEntity {
   startedUnattended: boolean | null = null;
 
   /**
+   * Who had the last word here: true once the user wrote into a chat they did
+   * not open, false once the autopilot wrote into one they did. Null follows
+   * how the run was started.
+   */
+  @Property({ type: 'boolean', nullable: true })
+  attended: boolean | null = null;
+
+  /**
    * The run this chat was started to ANALYSE ("Analyze thread"), or null for
    * every other chat.
    *
@@ -1076,6 +1084,44 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'text', nullable: true })
   teamOverlaySnapshot: string | null = null;
+
+  /**
+   * Slug of the team based on {@link teamId}'s that this run works as; null
+   * when it runs the base team itself. Memory, versions and figures stay
+   * filed under the base; this names the thread and its share of them.
+   */
+  @Property({ type: 'string', nullable: true })
+  teamChild: string | null = null;
+
+  /** The name the {@link teamChild} or the saved agent had when this run started; what a deleted one is still called. */
+  @Property({ type: 'string', nullable: true })
+  workerName: string | null = null;
+
+  /** The saved agent this chat works as, or that a card named, when it runs one. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
+
+  /**
+   * JSON `RunJoinedAgent[]`: the saved agents that joined this run while it
+   * ran. They are members of {@link teamSnapshot} too; the saved team is not
+   * changed by them.
+   */
+  @Property({ type: 'text', nullable: true })
+  teamJoined: string | null = null;
+
+  /**
+   * JSON `PendingAgentCall[]`: calls this plain chat's agent made and geniro
+   * accepted, which start once its turn ends and it leads their agents.
+   */
+  @Property({ type: 'text', nullable: true })
+  pendingAgentCalls: string | null = null;
+
+  /**
+   * JSON `CallsPause`: where this chat's count of calls since the user last
+   * spoke starts, when the user let it go on, or that they told it to finish.
+   */
+  @Property({ type: 'text', nullable: true })
+  callsPause: string | null = null;
 
   /**
    * `'chat'` for a chat promoted in place into a team run it leads (a chat

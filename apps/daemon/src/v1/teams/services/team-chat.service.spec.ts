@@ -1,15 +1,8 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-import { NotFoundException } from '@packages/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunWire } from '../../agents/chat.types';
@@ -18,13 +11,14 @@ import type { ThreadAnalysisService } from '../../agents/services/thread-analysi
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
+import { keepInProject } from '../__tests__/based-teams';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { StartTeamChatInput, Team } from '../teams.types';
 import { teamJsonSchema } from '../utils/team-json-schema';
 import { TeamChatService } from './team-chat.service';
 import type { TeamExecutorService } from './team-executor.service';
+import type { TeamLibraryService } from './team-library.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
 
 const WF: Team = teamOf([member('lead')], { name: 'Dev Team' });
@@ -42,7 +36,6 @@ function runWire(id: string): RunWire {
 describe('TeamChatService', () => {
   let dir: string;
   let store: TeamStoreService;
-  let overlays: TeamOverlayStoreService;
   let chats: {
     findTeamChat: ReturnType<typeof vi.fn>;
     createChat: ReturnType<typeof vi.fn>;
@@ -57,14 +50,15 @@ describe('TeamChatService', () => {
   let analyses: { deleteTeamAnalyses: ReturnType<typeof vi.fn> };
   let knowledge: {
     settleDeletedTeam: ReturnType<typeof vi.fn>;
-    useTeamLookup: ReturnType<typeof vi.fn>;
+    useTeamPlace: ReturnType<typeof vi.fn>;
     useTeamTexts: ReturnType<typeof vi.fn>;
   };
   let memory: {
     enabled: boolean;
     settleDeletedTeam: ReturnType<typeof vi.fn>;
-    useTeamLookup: ReturnType<typeof vi.fn>;
+    useTeamPlace: ReturnType<typeof vi.fn>;
   };
+  let library: { refuseDeleteInUse: ReturnType<typeof vi.fn> };
   let service: TeamChatService;
   const executor = { liveFactsOf: vi.fn() };
 
@@ -88,7 +82,7 @@ describe('TeamChatService', () => {
     memory = {
       enabled: true,
       settleDeletedTeam: vi.fn(async () => 0),
-      useTeamLookup: vi.fn(),
+      useTeamPlace: vi.fn(),
     };
     knowledge = {
       settleDeletedTeam: vi.fn(async () => ({
@@ -96,10 +90,10 @@ describe('TeamChatService', () => {
         deleted: 0,
         renamed: [],
       })),
-      useTeamLookup: vi.fn(),
+      useTeamPlace: vi.fn(),
       useTeamTexts: vi.fn(),
     };
-    overlays = new TeamOverlayStoreService({ teamsDir: dir });
+    library = { refuseDeleteInUse: vi.fn(async () => undefined) };
     const projects = {
       getById: async (id: string) =>
         id === 'p1' ? { id, name: 'Geniro', teamSlug: null } : null,
@@ -112,12 +106,12 @@ describe('TeamChatService', () => {
       memory as unknown as MemoryService,
       knowledge as unknown as KnowledgeService,
       new TeamOverlayService(
-        overlays,
         store,
         projects as unknown as ProjectDao,
         { fork: () => ({}) } as never,
       ),
       executor as unknown as TeamExecutorService,
+      library as unknown as TeamLibraryService,
     );
   });
 
@@ -263,7 +257,7 @@ describe('TeamChatService', () => {
 
   it('starts a builder chat bound to no project, and unbinds a reopened one bound before', async () => {
     const { slug } = await store.create(WF);
-    await overlays.save(slug, 'p1', {});
+    await keepInProject(store, slug, 'p1');
 
     await service.start(slug, CHIPS);
 
@@ -453,16 +447,14 @@ describe('TeamChatService', () => {
     expect(chats.deleteTeamChats).toHaveBeenCalledWith('already-deleted');
   });
 
-  it('deletes a team, its project overlays, the chat about it and its analyses, and settles its memories as the user chose', async () => {
+  it('deletes a team, the chat about it and its analyses, and settles its memories as the user chose', async () => {
     const { slug } = await store.create(WF);
-    await overlays.save(slug, 'p1', { members: {} });
 
     const asked = new Date('2026-12-25T10:00:00.000Z');
 
     await service.deleteTeam(slug, 'forget', 'global', asked);
 
     await expect(store.get(slug)).rejects.toThrow(NotFoundException);
-    expect(await overlays.listForTeam(slug)).toEqual([]);
     expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
     expect(analyses.deleteTeamAnalyses).toHaveBeenCalledWith(slug);
     expect(memory.settleDeletedTeam).toHaveBeenCalledWith(
@@ -472,16 +464,45 @@ describe('TeamChatService', () => {
     );
   });
 
+  it('refuses to delete a team others are based on, destroying nothing about it', async () => {
+    const { slug } = await store.create(WF);
+    await keepInProject(store, slug, 'p1');
+
+    await expect(service.deleteTeam(slug, 'forget')).rejects.toMatchObject({
+      errorCode: 'TEAM_HAS_BASED',
+    });
+
+    await expect(store.get(slug)).resolves.toBeDefined();
+    expect(chats.deleteTeamChats).not.toHaveBeenCalled();
+    expect(analyses.deleteTeamAnalyses).not.toHaveBeenCalled();
+    expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
+  });
+
+  it('destroys nothing of a team something still names', async () => {
+    const { slug } = await store.create(WF);
+    library.refuseDeleteInUse.mockRejectedValue(
+      new ConflictException('LIBRARY_IN_USE', 'in use'),
+    );
+
+    await expect(service.deleteTeam(slug, 'forget')).rejects.toMatchObject({
+      errorCode: 'LIBRARY_IN_USE',
+    });
+
+    await expect(store.get(slug)).resolves.toBeDefined();
+    expect(chats.deleteTeamChats).not.toHaveBeenCalled();
+    expect(analyses.deleteTeamAnalyses).not.toHaveBeenCalled();
+    expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
+    expect(knowledge.settleDeletedTeam).not.toHaveBeenCalled();
+  });
+
   it('deletes a team whose file does not load like any other, its file kept in the backups', async () => {
     const { slug } = await store.create(WF);
-    await overlays.save(slug, 'p1', { members: {} });
     const { directory, path } = store.locate(slug);
     await writeFile(path, 'name: [');
 
     await service.deleteTeam(slug, 'keep');
 
     await expect(store.get(slug)).rejects.toThrow(NotFoundException);
-    expect(await overlays.listForTeam(slug)).toEqual([]);
     expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
     const copies = await readdir(join(directory, '.backups'));
     expect(copies).toHaveLength(1);
@@ -490,16 +511,20 @@ describe('TeamChatService', () => {
     ).toBe('name: [');
   });
 
-  it('tells the memory whether a team exists, by the library', async () => {
+  it('files memory and documents under the base of a team, and nowhere for one the library does not hold', async () => {
     const { slug } = await store.create(WF);
+    const { child } = await keepInProject(store, slug, 'p1');
     service.onModuleInit();
-    const lookup = memory.useTeamLookup.mock.calls[0]![0] as (
-      slug: string,
-    ) => Promise<boolean>;
 
-    await expect(lookup(slug)).resolves.toBe(true);
-    await expect(lookup('no-such-team')).resolves.toBe(false);
-    await expect(lookup('../escape')).resolves.toBe(false);
+    for (const { mock } of [memory.useTeamPlace, knowledge.useTeamPlace]) {
+      const placeOf = mock.calls[0]![0] as (
+        slug: string,
+      ) => Promise<string | null>;
+      await expect(placeOf(slug)).resolves.toBe(slug);
+      await expect(placeOf(child)).resolves.toBe(slug);
+      await expect(placeOf('no-such-team')).resolves.toBeNull();
+      await expect(placeOf('../escape')).resolves.toBeNull();
+    }
   });
 
   // The file goes first, so a slug the library never held cannot take a
@@ -545,10 +570,15 @@ describe('TeamChatService', () => {
     });
 
     const broken = join(store.directory, 'broken.team.yaml');
-    const overlay = join(store.directory, 'overlays', slug, 'p1.overlay.yaml');
-    await mkdir(dirname(overlay), { recursive: true });
-    for (const path of [broken, overlay]) {
-      await writeFile(path, 'members: [');
+    const unread = join(store.directory, 'dev-web.team.yaml');
+    for (const [path, content] of [
+      [broken, 'members: ['],
+      [
+        unread,
+        `name: Dev web\nproject: p1\nbasedOn: ${slug}\nchanges: {}\nunread: it did not parse\n`,
+      ],
+    ] as const) {
+      await writeFile(path, content);
       const partly = await source.referencesTo(['release-guide']);
       expect(partly.sources, path).toHaveLength(1);
       expect(partly.unread, path).toEqual([

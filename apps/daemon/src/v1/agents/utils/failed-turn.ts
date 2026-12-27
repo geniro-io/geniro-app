@@ -61,18 +61,31 @@ export function assertNothingWithheld(
   }
 }
 
-function ownFlow(row: { inCall?: string | null; memberId?: string | null }) {
-  return !row.inCall && !row.memberId;
+function ownFlow(
+  row: { inCall?: string | null; memberId?: string | null },
+  lead: string | null = null,
+) {
+  return !row.inCall && (!row.memberId || row.memberId === lead);
 }
 
 function payloadOf(row: { payload: string }) {
   return asRecord(parseJsonColumn(row.payload)) ?? {};
 }
 
+/** A turn of the chat from before it became a team: what it answered is no later turn's request. */
+function endsPlainTurn(row: { memberId?: string | null; payload: string }) {
+  return (
+    !row.memberId &&
+    !String(payloadOf(row).stopReason ?? '').startsWith('team_')
+  );
+}
+
 /**
  * What the turn that failed at the error row `seq` was asked, or, with no seq,
  * the newest turn that ended in an error. Null when that failure belongs to no
  * request: a CLI that died between turns, or a chat with nothing failed.
+ * `lead` names the member whose turns are the chat's own in a chat an agent
+ * leads, where a turn may leave several errors, one for each pool member tried.
  */
 export async function failedTurn(
   itemDao: Pick<
@@ -82,10 +95,17 @@ export async function failedTurn(
   runId: string,
   seq: number | null,
   em: EntityManager,
+  lead: string | null = null,
 ): Promise<FailedTurn | null> {
   // A row geniro carries on by itself ends nothing: the turn goes on.
   const endings = (await itemDao.turnEndingsAfter(runId, -1, em)).filter(
-    (row) => ownFlow(row) && payloadOf(row).continues !== true,
+    (row) =>
+      ownFlow(row, lead) &&
+      payloadOf(row).continues !== true &&
+      (lead === null ||
+        row.memberId === lead ||
+        row.kind === 'error' ||
+        endsPlainTurn(row)),
   );
   const errorSeq =
     seq ?? (endings.at(-1)?.kind === 'error' ? endings.at(-1)!.seq : null);
@@ -93,17 +113,25 @@ export async function failedTurn(
     return null;
   }
   const row = await itemDao.rowAtSeq(runId, errorSeq, em);
-  if (row?.kind !== 'error' || !ownFlow(row)) {
+  if (row?.kind !== 'error' || !ownFlow(row, lead)) {
     return null;
   }
   const end = endings.find((ending) => ending.seq >= errorSeq);
-  if (payloadOf(row).continues === true || end?.kind === 'turn_complete') {
+  if (
+    payloadOf(row).continues === true ||
+    end?.kind === 'turn_complete' ||
+    (lead !== null &&
+      (await answeredAfter(itemDao, runId, errorSeq, endings, em)))
+  ) {
     throw retryStale('finished');
   }
   if (await itemDao.hasRetryOf(runId, errorSeq, em)) {
     throw retryStale('retried');
   }
-  const previous = endings.findLast((ending) => ending.seq < errorSeq);
+  const previous = endings.findLast(
+    (ending) =>
+      ending.seq < errorSeq && (lead === null || ending.kind !== 'error'),
+  );
   const rows = (
     await itemDao.rowsOfKindsBetween(
       runId,
@@ -112,7 +140,7 @@ export async function failedTurn(
       end?.seq ?? errorSeq,
       em,
     )
-  ).filter(ownFlow);
+  ).filter((each) => ownFlow(each, lead));
   const dropped = new Set(
     [
       ...rows.map((each) => payloadOf(each).unsentMessages),
@@ -143,4 +171,33 @@ export async function failedTurn(
   }
   const asked = opener === undefined ? joined : [opener, ...joined];
   return asked.length === 0 ? null : { errorSeq, asked, hostSeq: null };
+}
+
+/** Whether another pool member finished the turn that failed at `errorSeq`. */
+async function answeredAfter(
+  itemDao: Pick<ItemDao, 'rowsOfKindsBetween'>,
+  runId: string,
+  errorSeq: number,
+  endings: readonly { seq: number; kind: string }[],
+  em: EntityManager,
+): Promise<boolean> {
+  const next = endings.find(
+    ({ seq, kind }) => seq > errorSeq && kind !== 'error',
+  );
+  if (next?.kind !== 'turn_complete') {
+    return false;
+  }
+  const between = await itemDao.rowsOfKindsBetween(
+    runId,
+    ['message', 'system'],
+    errorSeq,
+    next.seq,
+    em,
+  );
+  return !between.some(
+    (row) =>
+      ownFlow(row) &&
+      ((row.kind === 'message' && row.role === 'user') ||
+        payloadOf(row).woke === true),
+  );
 }

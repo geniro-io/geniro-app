@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
+import { AGENT_GRANT_OPTION, calledAgentOf } from '../utils/host-agent-calls';
+import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import {
   MCP_GRANT_SERVER_OPTION,
   MCP_GRANT_TOOL_OPTION,
@@ -15,6 +17,8 @@ import {
 } from '../utils/script-action-policy';
 
 interface RunGrants {
+  /** Agents called without a card, by the name the call gave. */
+  agents: Set<string>;
   tools: Set<string>;
   servers: Set<string>;
   /** Command prefixes a script's `sh.run` may run without a card. */
@@ -33,11 +37,18 @@ interface RunGrants {
 export class ChatGrants {
   private readonly runs = new Map<string, RunGrants>();
 
-  /** Whether a gateway call needs no card in this run. */
-  allows(runId: string, toolName: string): boolean {
-    const call = parseGatewayToolName(toolName);
+  /** Whether a gateway call, or a call of an agent, needs no card in this run. */
+  allows(runId: string, toolName: string, input?: unknown): boolean {
     const grants = this.runs.get(runId);
-    if (call === null || grants === undefined) {
+    if (grants === undefined) {
+      return false;
+    }
+    const agent = calledAgentOf(HOST_MCP_SERVER_NAME, toolName, input);
+    if (agent !== null) {
+      return grants.agents.has(agent);
+    }
+    const call = parseGatewayToolName(toolName);
+    if (call === null) {
       return false;
     }
     return grants.servers.has(call.server) || grants.tools.has(toolName);
@@ -75,7 +86,16 @@ export class ChatGrants {
     toolName: string,
     optionId: string | undefined,
     action?: ScriptAction,
+    input?: unknown,
   ): boolean {
+    if (optionId === AGENT_GRANT_OPTION) {
+      const agent = calledAgentOf(HOST_MCP_SERVER_NAME, toolName, input);
+      if (agent === null) {
+        return false;
+      }
+      this.grantsOf(runId).agents.add(agent);
+      return true;
+    }
     if (optionId === EDIT_GRANT_OPTION) {
       if (action?.class !== 'edit' || !editInFolder(action)) {
         return false;
@@ -112,6 +132,7 @@ export class ChatGrants {
   /** This run's grants, kept newest; the oldest run past the limit goes. */
   private grantsOf(runId: string): RunGrants {
     const grants = this.runs.get(runId) ?? {
+      agents: new Set(),
       tools: new Set(),
       servers: new Set(),
       commands: new Set(),

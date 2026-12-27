@@ -105,6 +105,11 @@ export const startTaskRunSchema = z.object({
     .describe(
       'Run this press through a team instead of a single agent; outranks every agent field above',
     ),
+  agentId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Run this press as a saved agent; outranks the CLI fields above'),
   /**
    * The user's own standing instructions, sent by the client because they live
    * in the Electron process's `settings.json` — the same road chat create

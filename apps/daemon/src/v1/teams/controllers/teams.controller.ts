@@ -9,7 +9,6 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -19,8 +18,8 @@ import {
 } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { cameViaRemote } from '../../../auth/remote-marker';
+import type { LibraryPlace } from '../../agent-library/agent-library.types';
 import type {
   ActionPressWire,
   ChangeChatsWire,
@@ -42,6 +41,7 @@ import {
   PressActionDto,
   PressSurfaceDto,
   RetriedDto,
+  RetryChatDto,
   ReviewSendDto,
   RunDto,
   SendMessageDto,
@@ -61,26 +61,27 @@ import {
   AnalysisJudgeQueryDto,
   AnalysisRunsCountDto,
   AnalysisRunsQueryDto,
+  CreateBasedTeamDto,
   CreateTeamDto,
-  DeleteTeamOverlayQueryDto,
+  CreateTeamOfAgentsDto,
   DeleteTeamQueryDto,
-  ExportedDto,
-  ExportTeamDto,
   FreshSessionBasesDto,
-  ImportTeamDto,
   InstructionSizesDto,
   MeasureFreshSessionBasesDto,
   MeasureInstructionSizesDto,
   MemberHealthDto,
   MoveTeamRunStageDto,
   NodeStateDto,
-  ProjectTeamOverlaysDto,
+  PlaceTeamDto,
   ResetWakesCancelledDto,
   RunTeamDto,
   RunTeamSnapshotDto,
+  SaveTeamChangesDto,
+  SaveTeamDefinitionDto,
   SaveTeamDto,
-  SaveTeamOverlayDto,
   SetPoolMemberResultDto,
+  SetRunMemberApprovalDto,
+  SetRunMemberApprovalResultDto,
   SetRunMemberAutoCompactDto,
   SetRunMemberAutoCompactResultDto,
   SetRunMemberSettingsDto,
@@ -96,8 +97,8 @@ import {
   TeamFileDto,
   TeamHealthDto,
   TeamHealthQueryDto,
-  TeamOverlayDto,
-  TeamOverlayScopesDto,
+  TeamLoggedChangesDto,
+  TeamPlacesDto,
   TeamRemovedDto,
   TeamSummaryDto,
   UnreadableTeamDto,
@@ -108,13 +109,13 @@ import { AvatarStoreService } from '../services/avatar-store.service';
 import { FreshSessionBaseService } from '../services/fresh-session-base.service';
 import { InstructionSizesService } from '../services/instruction-sizes.service';
 import { RunMemberSettingsService } from '../services/run-member-settings.service';
-import { RunTeamService } from '../services/run-team.service';
 import { StageWakeService } from '../services/stage-wake.service';
 import { TeamActionsService } from '../services/team-actions.service';
 import { TeamAnalysisService } from '../services/team-analysis.service';
 import { TeamChatService } from '../services/team-chat.service';
 import { TeamExecutorService } from '../services/team-executor.service';
 import { TeamHealthService } from '../services/team-health.service';
+import { TeamLibraryService } from '../services/team-library.service';
 import { TeamOverlayService } from '../services/team-overlay.service';
 import { TeamReviewService } from '../services/team-review.service';
 import { TeamStoreService } from '../services/team-store.service';
@@ -126,16 +127,15 @@ import type {
   MemberHealth,
   NodeStateWire,
   ProjectCliProfiles,
-  ProjectTeamOverlay,
   ResetWakesCancelled,
   RunTeamSnapshotWire,
   SetPoolMemberResult,
+  SetRunMemberApprovalResult,
   SetRunMemberAutoCompactResult,
   SetRunMemberSettingsResult,
   StageMoveResultWire,
   TeamHealth,
-  TeamOverlayScope,
-  TeamOverlayWire,
+  TeamLoggedChanges,
   TeamSummary,
   TeamWire,
   UnreadableTeam,
@@ -157,7 +157,6 @@ export class TeamsController {
   constructor(
     private readonly store: TeamStoreService,
     private readonly executor: TeamExecutorService,
-    private readonly runTeams: RunTeamService,
     private readonly teamChats: TeamChatService,
     private readonly actions: TeamActionsService,
     private readonly instructionSizes: InstructionSizesService,
@@ -167,6 +166,7 @@ export class TeamsController {
     private readonly avatars: AvatarStoreService,
     private readonly health: TeamHealthService,
     private readonly overlays: TeamOverlayService,
+    private readonly library: TeamLibraryService,
     private readonly freshSessionBases: FreshSessionBaseService,
     private readonly reviews: TeamReviewService,
     private readonly pullRequestNews: PullRequestNewsService,
@@ -245,6 +245,21 @@ export class TeamsController {
   }
 
   /**
+   * Whether the agent leading a chat asks first, for this chat only, from its
+   * next turn. Refused for a saved team, whose members keep their own.
+   */
+  @Put('runs/:runId/members/:memberId/approval')
+  @ApiOperation({ operationId: 'setTeamRunMemberApproval' })
+  @ZodResponse({ status: 200, type: SetRunMemberApprovalResultDto })
+  setMemberApproval(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: SetRunMemberApprovalDto,
+  ): Promise<SetRunMemberApprovalResult> {
+    return this.memberSettings.changeApproval(runId, memberId, dto);
+  }
+
+  /**
    * The team THIS run runs — the copy it keeps, never the library's current
    * one, so editing a team changes no run already made from it. A run made
    * before runs kept a copy takes one on this first read.
@@ -253,7 +268,7 @@ export class TeamsController {
   @ApiOperation({ operationId: 'getTeamRunSnapshot' })
   @ZodResponse({ status: 200, type: RunTeamSnapshotDto })
   getRunTeam(@Param('runId') runId: string): Promise<RunTeamSnapshotWire> {
-    return this.runTeams.snapshotOfRun(runId);
+    return this.memberSettings.teamOfRun(runId);
   }
 
   @Post('runs/:runId/cancel')
@@ -442,6 +457,21 @@ export class TeamsController {
   }
 
   /**
+   * Retry in a chat an agent leads: what its failed turn was sent goes out
+   * again. Refused like `retryChat`; a saved team's run is never retried.
+   */
+  @Post('runs/:runId/retry')
+  @ApiOperation({ operationId: 'retryAgentChat' })
+  @ZodResponse({ status: 200, type: RetriedDto })
+  async retryAgentChat(
+    @Param('runId') runId: string,
+    @Body() dto: RetryChatDto,
+  ): Promise<{ retried: boolean }> {
+    await this.executor.retryLead(runId, dto.seq ?? null);
+    return { retried: true };
+  }
+
+  /**
    * The user's consent to the one folder the lead's failed row says its agent
    * CLI refused: the message that turn was answering starts one more pass with
    * that folder trusted. Refused like `trustChatFolder`.
@@ -523,12 +553,12 @@ export class TeamsController {
     return this.store.create(dto.team, dto.slug);
   }
 
-  @Post('import')
-  @UseGuards(DesktopOnlyGuard)
-  @ApiOperation({ operationId: 'importTeam' })
+  /** A team put together from agents the library already holds. */
+  @Post('of-agents')
+  @ApiOperation({ operationId: 'createTeamOfAgents' })
   @ZodResponse({ status: 201, type: TeamFileDto })
-  import(@Body() dto: ImportTeamDto): Promise<TeamWire> {
-    return this.store.importFrom(dto.path);
+  createOfAgents(@Body() dto: CreateTeamOfAgentsDto): Promise<TeamWire> {
+    return this.library.createOf(dto.definition);
   }
 
   @Post('instruction-sizes')
@@ -537,7 +567,7 @@ export class TeamsController {
   measureInstructionSizes(
     @Body() dto: MeasureInstructionSizesDto,
   ): InstructionSizesWire {
-    return this.instructionSizes.measureFor(dto);
+    return this.instructionSizes.measure(dto);
   }
 
   @Post('avatars')
@@ -613,16 +643,6 @@ export class TeamsController {
     );
   }
 
-  /** Every team's overlay one project holds: its default team's, then the ones it kept of teams it no longer defaults to. */
-  @Get('project-overlays/:projectId')
-  @ApiOperation({ operationId: 'listProjectTeamOverlays' })
-  @ZodResponse({ status: 200, type: ProjectTeamOverlaysDto })
-  async listProjectOverlays(
-    @Param('projectId') projectId: string,
-  ): Promise<{ overlays: ProjectTeamOverlay[] }> {
-    return { overlays: await this.overlays.forProject(projectId) };
-  }
-
   /** The CLI profiles a project's runs use: its own, then its default team's members and pool members. */
   @Get('project-cli-profiles/:projectId')
   @ApiOperation({ operationId: 'listProjectCliProfiles' })
@@ -633,53 +653,81 @@ export class TeamsController {
     return this.overlays.cliProfilesForProject(projectId);
   }
 
-  /**
-   * The projects this team serves: every project whose default team it is
-   * (its overlay applies to its runs), then every project still holding an
-   * overlay of it while defaulting to something else (inactive).
-   */
-  @Get(':slug/overlays')
-  @ApiOperation({ operationId: 'listTeamOverlays' })
-  @ZodResponse({ status: 200, type: TeamOverlayScopesDto })
-  async listOverlays(
+  /** A new team based on this one, with nothing of its own yet. */
+  @Post(':slug/based')
+  @ApiOperation({ operationId: 'createBasedTeam' })
+  @ZodResponse({ status: 201, type: TeamFileDto })
+  createBased(
     @Param('slug') slug: string,
-  ): Promise<{ scopes: TeamOverlayScope[] }> {
-    return { scopes: await this.overlays.scopes(slug) };
+    @Body() dto: CreateBasedTeamDto,
+  ): Promise<TeamWire> {
+    return this.library.createBased(slug, dto);
   }
 
-  /** One project's overlay of this team; an empty overlay with a null hash when it has none yet. */
-  @Get(':slug/overlays/:projectId')
-  @ApiOperation({ operationId: 'getTeamOverlay' })
-  @ZodResponse({ status: 200, type: TeamOverlayDto })
-  getOverlay(
+  /** Which agents a team of its own has, how each differs here and the rest of its file. */
+  @Put(':slug/definition')
+  @ApiOperation({ operationId: 'saveTeamDefinition' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  saveDefinition(
     @Param('slug') slug: string,
-    @Param('projectId') projectId: string,
-  ): Promise<TeamOverlayWire> {
-    return this.overlays.get(slug, projectId);
+    @Body() dto: SaveTeamDefinitionDto,
+  ): Promise<TeamWire> {
+    return this.library.saveDefinition(slug, dto.definition, dto.baseHash);
   }
 
-  /** Write one project's overlay; 409 `TEAM_OVERLAY_CHANGED` over a newer file, 400 `TEAM_OVERLAY_INVALID` when the team would not run with it. */
-  @Put(':slug/overlays/:projectId')
-  @ApiOperation({ operationId: 'saveTeamOverlay' })
-  @ZodResponse({ status: 200, type: TeamOverlayDto })
-  saveOverlay(
+  /** Everything a team based on another keeps of its own. */
+  @Put(':slug/changes')
+  @ApiOperation({ operationId: 'saveTeamChanges' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  saveChanges(
     @Param('slug') slug: string,
-    @Param('projectId') projectId: string,
-    @Body() dto: SaveTeamOverlayDto,
-  ): Promise<TeamOverlayWire> {
-    return this.overlays.save(slug, projectId, dto.overlay, dto.baseHash);
+    @Body() dto: SaveTeamChangesDto,
+  ): Promise<TeamWire> {
+    return this.library.saveChanges(slug, dto.changes, dto.baseHash);
   }
 
-  /** Remove one project's overlay of this team, after a backup. */
-  @Delete(':slug/overlays/:projectId')
-  @ApiOperation({ operationId: 'deleteTeamOverlay' })
-  @ZodResponse({ status: 200, type: TeamDeletedDto })
-  deleteOverlay(
+  /** Rename a team, or move it to one project or to every project; 409 `LIBRARY_IN_USE` for a move out of where it is used. */
+  @Put(':slug/place')
+  @ApiOperation({ operationId: 'placeTeam' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  place(
     @Param('slug') slug: string,
-    @Param('projectId') projectId: string,
-    @Query() query: DeleteTeamOverlayQueryDto,
-  ): Promise<{ deleted: boolean }> {
-    return this.overlays.remove(slug, projectId, query.baseHash);
+    @Body() dto: PlaceTeamDto,
+  ): Promise<TeamWire> {
+    const { baseHash, ...next } = dto;
+    return this.library.place(slug, next, baseHash);
+  }
+
+  /** Everything that names the team: teams based on it, projects, open cards, schedules and run configurations. */
+  @Get(':slug/places')
+  @ApiOperation({ operationId: 'listTeamPlaces' })
+  @ZodResponse({ status: 200, type: TeamPlacesDto })
+  places(@Param('slug') slug: string): Promise<{ places: LibraryPlace[] }> {
+    return this.library.placesOf(slug);
+  }
+
+  @Get(':slug/logged-changes')
+  @ApiOperation({ operationId: 'listTeamLoggedChanges' })
+  @ZodResponse({ status: 200, type: TeamLoggedChangesDto })
+  async loggedChanges(@Param('slug') slug: string): Promise<TeamLoggedChanges> {
+    return {
+      changes: (await this.library.changesOf(slug)).map(
+        ({ changedAt, source, summary, reason }) => ({
+          changedAt: changedAt.toISOString(),
+          source,
+          summary,
+          reason,
+        }),
+      ),
+    };
+  }
+
+  /** Give a based team everything it runs with now, a copy of the base's documents and memory included, so it follows it no more. */
+  @Post(':slug/independent')
+  @ApiOperation({ operationId: 'makeTeamIndependent' })
+  @ZodResponse({ status: 200, type: TeamFileDto })
+  makeIndependent(@Param('slug') slug: string): Promise<TeamWire> {
+    return this.teamChats.makeIndependent(slug);
   }
 
   @Put(':slug')
@@ -837,18 +885,6 @@ export class TeamsController {
     @Body() dto: AnalyzeTeamDto,
   ): Promise<RunWire> {
     return this.teamAnalyses.start(slug, dto);
-  }
-
-  @Post(':slug/export')
-  @UseGuards(DesktopOnlyGuard)
-  @ApiOperation({ operationId: 'exportTeam' })
-  @ZodResponse({ status: 200, type: ExportedDto })
-  async export(
-    @Param('slug') slug: string,
-    @Body() dto: ExportTeamDto,
-  ): Promise<{ exported: boolean }> {
-    await this.store.exportTo(slug, dto.path);
-    return { exported: true };
   }
 
   @Post(':slug/runs')

@@ -18,20 +18,28 @@ import { useSectionFocus } from '../components/use-section-focus';
 
 /** A part of a team that opens as a page of its own from its row. */
 export type TeamSection =
-  'stages' | 'instructions' | 'memory' | 'stats' | 'used-by';
+  | 'based'
+  | 'stages'
+  | 'instructions'
+  | 'knowledge'
+  | 'memory'
+  | 'stats'
+  | 'used-by';
 
 export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
+  based: 'Based on it',
   stages: 'Stages',
   instructions: 'Instructions',
+  knowledge: 'Knowledge',
   memory: 'Memory',
   stats: 'Statistics',
-  'used-by': 'Used by',
+  'used-by': 'Works by default in',
 };
 
 /**
- * A team's page: the header (Teams › name, the save state, the actions), any
+ * A team's page: the header (Agents › name, the save state, the actions), any
  * banner, then the people and the settings rows, or the one section a row
- * opened (Teams › name › section). The page scrolls in its own column — never
+ * opened (Agents › name › section). The page scrolls in its own column — never
  * the window — with the member's panel beside it on the right, so the page
  * narrows while the panel is open.
  */
@@ -72,12 +80,18 @@ export function TeamPage({
           parents={
             inSection
               ? [
-                  { label: 'Teams', onPress: onBack },
+                  { label: 'Agents', onPress: onBack },
                   { label: title, onPress: onCloseSection },
                 ]
-              : ['Teams']
+              : ['Agents']
           }
-          title={inSection ? TEAM_SECTION_TITLE[section] : title}
+          title={
+            !inSection
+              ? title
+              : section === 'based'
+                ? `Based on ${title}`
+                : TEAM_SECTION_TITLE[section]
+          }
           saveState={
             saveState === undefined ? undefined : (
               <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-x-clip">
@@ -147,7 +161,7 @@ export function TeamOpening({
   return (
     <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
       <PageHeader
-        parents={['Teams']}
+        parents={['Agents']}
         title={title}
         actions={headerActions}
         column={PEOPLE_PAGE_COLUMN}

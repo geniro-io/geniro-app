@@ -23,6 +23,12 @@ export class MessageAgentTool extends CallMcpTool {
   ): Promise<CallEnvelope> {
     return (
       validateMessageAgentArgs(args) ??
+      (await this.agents.aboutPending(
+        context.runId,
+        'message',
+        args.call_id as string,
+        args.message as string,
+      )) ??
       this.calls.messageAgent(context.runId, context.caller, {
         call_id: args.call_id as string,
         message: args.message as string,

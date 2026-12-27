@@ -43,6 +43,7 @@ function sourcesWith(teams: RunConfigSources['teams']): RunConfigSources {
     runConfigs: [],
     writeRunConfigs: async () => {},
     teams,
+    agents: [],
     cliDetections: null,
     recentFolders: [],
     recentConfigDirs: {},
@@ -80,6 +81,7 @@ function page(
           onErrorCleared={vi.fn()}
           onOpenBoard={vi.fn()}
           onOpenTeam={vi.fn()}
+          onNewAgent={vi.fn()}
           onOpenKnowledge={vi.fn()}
           onBack={vi.fn()}
           onRequestDelete={vi.fn()}
@@ -114,7 +116,14 @@ function apisWith(projects: Record<string, unknown>): DaemonApis {
     projects: namespace(projects),
     knowledge: namespace({ knowledgeCounts: async () => ({ places: [] }) }),
     teams: namespace({
-      listProjectTeamOverlays: async () => ({ overlays: [] }),
+      getTeam: async () => ({
+        slug: 'review-crew',
+        team: { name: 'Review crew', members: [], triggers: [] },
+        memberChanges: {},
+        changes: null,
+        projectId: null,
+        basedOn: null,
+      }),
     }),
     agents: namespace({}),
     capabilities: namespace({}),
@@ -300,8 +309,6 @@ describe('ProjectDetail · a write that was refused', () => {
 
   const DRIFT =
     'daemon PATCH /v1/projects/p1 failed (409): {"statusCode":409,"code":"PROJECT_INSTRUCTIONS_DRIFT","message":"drift"}';
-  const OVERLAY_CHANGED =
-    'daemon PUT /v1/teams/review-crew/overlays/p1 failed (409): {"statusCode":409,"code":"TEAM_OVERLAY_CHANGED","message":"changed"}';
 
   /** Saves a new description from the details dialog, leaves the page with that write out, and returns. */
   async function leaveWithDescription(
@@ -403,297 +410,6 @@ describe('ProjectDetail · a write that was refused', () => {
     await refuse(DRIFT);
 
     expect(state()).toBe('changed-elsewhere');
-  });
-
-  it('does not say saved on return when the overlay left behind was not written', async () => {
-    let flushes = 0;
-    const save = vi.fn(async () => {
-      flushes += 1;
-      throw new Error('disk full');
-    });
-    const api = apisWith({ getProjectChat: async () => ({ chat: null }) });
-    Object.assign(api.teams, {
-      getTeam: async () => ({
-        team: {
-          name: 'Review crew',
-          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
-          triggers: [{ kind: 'first-message', member: 'lead' }],
-          instructionBlocks: [],
-        },
-        hash: 'h1',
-      }),
-      getTeamOverlay: async () => ({
-        overlay: {
-          instructionBlocks: [
-            { id: 'o1', title: 'Tone', text: 'Kind', audience: ['lead'] },
-          ],
-        },
-        hash: 'h2',
-        orphans: [],
-      }),
-      saveTeamOverlay: save,
-      readTeamHealth: async () => ({ members: [] }),
-    });
-    const element = page(aProject({ id: 'p1', teamSlug: 'review-crew' }), api);
-    const drawn = await draw(element);
-    await act(async () =>
-      drawn
-        .querySelector<HTMLElement>('[data-section-row="instructions"]')!
-        .click(),
-    );
-    await vi.waitFor(() =>
-      expect(drawn.querySelector('[data-block-id="o1"]')).not.toBeNull(),
-    );
-    await openBlock(drawn, 'o1');
-    typeIntoField(blockText(drawn, 'o1'), 'Kinder');
-
-    await leaveAndReturn(element);
-
-    await vi.waitFor(() => expect(flushes).toBe(2), AFTER_AUTOSAVE);
-    await vi.waitFor(() => expect(state()).toBe('error'));
-  });
-
-  /** A project run as a team, its overrides one block the fake daemon keeps in `file`. */
-  function teamProject({
-    save,
-    file = { text: 'Kind', hash: 'h2' },
-    chat = () => null,
-    team = 'review-crew',
-  }: {
-    save: ReturnType<typeof vi.fn>;
-    file?: { text: string; hash: string };
-    chat?: () => object | null;
-    team?: string;
-  }): {
-    element: React.JSX.Element;
-    api: DaemonApis;
-    file: { text: string; hash: string };
-  } {
-    const api = apisWith({ getProjectChat: async () => ({ chat: chat() }) });
-    Object.assign(api.teams, {
-      getTeam: async () => ({
-        team: {
-          name: 'Review crew',
-          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
-          triggers: [{ kind: 'first-message', member: 'lead' }],
-          instructionBlocks: [],
-        },
-        hash: 'h1',
-      }),
-      getTeamOverlay: async () => ({
-        overlay: {
-          instructionBlocks: [
-            { id: 'o1', title: 'Tone', text: file.text, audience: ['lead'] },
-          ],
-        },
-        hash: file.hash,
-        orphans: [],
-      }),
-      saveTeamOverlay: save,
-      readTeamHealth: async () => ({ members: [] }),
-    });
-    return {
-      element: page(aProject({ id: 'p1', teamSlug: team }), api),
-      api,
-      file,
-    };
-  }
-
-  async function openTone(drawn: HTMLElement): Promise<void> {
-    await act(async () =>
-      drawn
-        .querySelector<HTMLElement>('[data-section-row="instructions"]')
-        ?.click(),
-    );
-    await vi.waitFor(() =>
-      expect(drawn.querySelector('[data-block-id="o1"]')).not.toBeNull(),
-    );
-    await openBlock(drawn, 'o1');
-  }
-
-  async function typeTone(element: React.JSX.Element): Promise<void> {
-    const drawn = await draw(element);
-    await openTone(drawn);
-    typeIntoField(blockText(drawn, 'o1'), 'Kinder');
-  }
-
-  async function expectTone(text: string): Promise<void> {
-    await openTone(container!);
-    await vi.waitFor(() =>
-      expect(blockText(container!, 'o1').value).toBe(text),
-    );
-  }
-
-  const sentTone = (baseHash: string): unknown =>
-    expect.objectContaining({
-      saveTeamOverlayDto: expect.objectContaining({
-        baseHash,
-        overlay: expect.objectContaining({
-          instructionBlocks: [expect.objectContaining({ text: 'Kinder' })],
-        }),
-      }),
-    });
-
-  const WRITTEN = { hash: 'h4', orphans: [] };
-  const AFTER_AUTOSAVE = { timeout: 3000 };
-
-  function heldSave(): {
-    save: ReturnType<typeof vi.fn>;
-    refuse: (message: string) => Promise<void>;
-  } {
-    let reject: (error: Error) => void = () => undefined;
-    const save = vi.fn(
-      () =>
-        new Promise((_, no) => {
-          reject = no;
-        }),
-    );
-    return {
-      save,
-      refuse: (message) => act(async () => reject(new Error(message))),
-    };
-  }
-
-  it('keeps the typed team text and offers Reload, not a doomed Retry, when the overlay left behind is refused as changed', async () => {
-    const { save, refuse } = heldSave();
-    const { element, file } = teamProject({ save });
-    await typeTone(element);
-    await leaveAndReturn(element);
-
-    Object.assign(file, { text: 'Theirs', hash: 'h3' });
-    await refuse(OVERLAY_CHANGED);
-
-    await vi.waitFor(() => expect(state()).toBe('changed-elsewhere'));
-    await expectTone('Kinder');
-    expect(save).toHaveBeenCalledTimes(1);
-
-    await act(async () =>
-      [...saveState().querySelectorAll('button')]
-        .find((button) => button.textContent === 'Reload')!
-        .click(),
-    );
-
-    await vi.waitFor(() => expect(state()).toBe('saved'));
-    await expectTone('Theirs');
-    await leaveAndReturn(element);
-    expect(state()).toBe('saved');
-    await expectTone('Theirs');
-  });
-
-  it('keeps the typed team text of a page left after it was refused as changed', async () => {
-    const save = vi.fn(async () => {
-      throw new Error(OVERLAY_CHANGED);
-    });
-    const { element } = teamProject({ save });
-    await typeTone(element);
-    await vi.waitFor(
-      () => expect(state()).toBe('changed-elsewhere'),
-      AFTER_AUTOSAVE,
-    );
-
-    await leaveAndReturn(element);
-
-    await vi.waitFor(() => expect(state()).toBe('changed-elsewhere'));
-    await expectTone('Kinder');
-    expect(save).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the refused team text of a page left before Geniro was reloaded', async () => {
-    const save = vi.fn(async () => {
-      throw new Error('disk full');
-    });
-    const { element } = teamProject({ save });
-    await typeTone(element);
-    await leaveAndReturn(<div />);
-    await vi.waitFor(() =>
-      expect(localStorage.getItem('geniro.unsentTeamEdits')).not.toBeNull(),
-    );
-    projectSaves.clear();
-
-    await leaveAndReturn(element);
-
-    await expectTone('Kinder');
-  });
-
-  it('writes, on return, team text typed while the project chat was changing it', async () => {
-    let working = true;
-    const save = vi.fn(async () => WRITTEN);
-    const { element } = teamProject({
-      save,
-      chat: () =>
-        working
-          ? { id: 'c1', status: 'running', awaiting: null, archivedAt: null }
-          : null,
-    });
-    await typeTone(element);
-    working = false;
-
-    await leaveAndReturn(element);
-
-    await expectTone('Kinder');
-    await vi.waitFor(() => expect(save).toHaveBeenCalled(), AFTER_AUTOSAVE);
-    expect(save).toHaveBeenCalledWith(sentTone('h2'));
-    await vi.waitFor(() => expect(state()).toBe('saved'));
-  });
-
-  it('does not write text held back over a team changed while the page was away', async () => {
-    let working = true;
-    const save = vi.fn(async () => WRITTEN);
-    const { element, file } = teamProject({
-      save,
-      chat: () =>
-        working
-          ? { id: 'c1', status: 'running', awaiting: null, archivedAt: null }
-          : null,
-    });
-    await typeTone(element);
-    working = false;
-    Object.assign(file, { text: 'Theirs', hash: 'h3' });
-
-    await leaveAndReturn(element);
-
-    await vi.waitFor(() => expect(state()).toBe('changed-elsewhere'));
-    await expectTone('Kinder');
-    expect(save).not.toHaveBeenCalled();
-  });
-
-  it('writes again, from the page opened since, the text a left page could not write', async () => {
-    const { save, refuse } = heldSave();
-    const { element } = teamProject({ save });
-    await typeTone(element);
-    await leaveAndReturn(element);
-    save.mockResolvedValue(WRITTEN);
-
-    await refuse('disk full');
-
-    expect(state()).toBe('error');
-    await expectTone('Kinder');
-    await vi.waitFor(
-      () => expect(save).toHaveBeenCalledTimes(2),
-      AFTER_AUTOSAVE,
-    );
-    expect(save).toHaveBeenLastCalledWith(sentTone('h2'));
-    await vi.waitFor(() => expect(state()).toBe('saved'));
-  });
-
-  it('says once, and offers no doomed Retry, when the text left behind belongs to a team the project no longer runs as', async () => {
-    const { save, refuse } = heldSave();
-    const { element, api } = teamProject({ save });
-    await typeTone(element);
-    const onError = vi.fn();
-    const other = page(
-      aProject({ id: 'p1', teamSlug: 'docs-crew' }),
-      api,
-      [REVIEW_CREW],
-      { onError },
-    );
-    await leaveAndReturn(other);
-
-    await refuse(OVERLAY_CHANGED);
-
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
-    expect(onError.mock.calls[0]?.[0]).toContain('Review crew');
-    expect(state()).toBe('saved');
   });
 
   type Held = { resolve: () => void; reject: () => void };
@@ -1106,11 +822,14 @@ describe('ProjectDetail · a write that was refused', () => {
 
 describe('ProjectDetail · saving the instructions', () => {
   beforeEach(() => {
+    const listeners = new Set<() => void>();
+    emitSettingsChanged = () => listeners.forEach((listener) => listener());
     window.geniro = createPreloadStub({
       getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
       onSettingsChanged: (listener) => {
-        emitSettingsChanged = () => listener();
-        return () => undefined;
+        const heard = (): void => listener();
+        listeners.add(heard);
+        return () => listeners.delete(heard);
       },
     });
   });
@@ -1167,6 +886,22 @@ describe('ProjectDetail · saving the instructions', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('ProjectDetail · agents of its own', () => {
+  it('asks for a new agent that lives in this project', async () => {
+    const onNewAgent = vi.fn();
+    const project = aProject({ id: 'p7' });
+    const el = await draw(page(project, apisWith({}), [], { onNewAgent }));
+
+    await act(async () => {
+      [...el.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'New agent')!
+        .click();
+    });
+
+    expect(onNewAgent).toHaveBeenCalledExactlyOnceWith('p7');
   });
 });
 
@@ -1272,63 +1007,6 @@ describe('ProjectDetail · project details beside a refused instruction', () => 
         },
       ],
     ]);
-  });
-});
-
-describe('ProjectDetail · a team that did not load', () => {
-  it('never says the project has no instructions, and Retry reads the team and the project’s settings of it', async () => {
-    window.geniro = createPreloadStub({
-      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-    });
-    let connected = false;
-    const answer = <T,>(value: T) =>
-      vi.fn(() =>
-        connected
-          ? Promise.resolve(value)
-          : Promise.reject(new Error('Failed to fetch')),
-      );
-    const api = apisWith({ getProjectChat: async () => ({ chat: null }) });
-    Object.assign(api.teams, {
-      getTeam: answer({
-        team: {
-          name: 'Review crew',
-          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
-          triggers: [{ kind: 'first-message', member: 'lead' }],
-          instructionBlocks: [],
-        },
-        hash: 'h1',
-      }),
-      getTeamOverlay: answer({
-        overlay: {
-          instructionBlocks: [
-            { id: 'b1', title: 'Style', text: 'Short', audience: ['lead'] },
-          ],
-        },
-        hash: 'h2',
-        orphans: [],
-      }),
-    });
-    const drawn = await draw(
-      page(aProject({ id: 'p1', teamSlug: 'review-crew' }), api),
-    );
-    const row = (): HTMLElement =>
-      drawn.querySelector('[data-section-row="instructions"]')!;
-    expect(row().textContent).toBe('Instructions');
-    await act(async () => row().click());
-    expect(drawn.textContent).not.toContain('No instructions');
-
-    connected = true;
-    await act(async () =>
-      [...drawn.querySelectorAll('button')]
-        .find((candidate) => candidate.textContent === 'Retry')!
-        .click(),
-    );
-
-    await vi.waitFor(() =>
-      expect(
-        drawn.querySelector('[data-slot="project-instructions"]')?.textContent,
-      ).toContain('Style'),
-    );
   });
 });
 

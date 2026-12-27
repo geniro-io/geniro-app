@@ -79,12 +79,12 @@ export class TeamHealthService {
     probe: boolean,
     projectId: string | null = null,
   ): Promise<TeamHealth> {
-    const { team } = await this.overlays.effectiveBySlug(slug, projectId);
+    const { team, home } = await this.teamOf(slug, projectId);
     const facts = await this.gather(
       team,
       team.members,
       probe ? 'probe' : 'known',
-      projectId,
+      home,
     );
     return healthOf(team, slug, facts, new Date().toISOString());
   }
@@ -95,7 +95,7 @@ export class TeamHealthService {
     probe: boolean,
     projectId: string | null = null,
   ): Promise<MemberHealth> {
-    const { team } = await this.overlays.effectiveBySlug(slug, projectId);
+    const { team, home } = await this.teamOf(slug, projectId);
     const member = team.members.find((entry) => entry.id === memberId);
     if (member === undefined) {
       throw new NotFoundException(
@@ -107,9 +107,22 @@ export class TeamHealthService {
       team,
       [member],
       probe ? 'probe' : 'known',
-      projectId,
+      home,
     );
     return memberHealthOf(memberId, facts.get(memberId) as MemberFacts, member);
+  }
+
+  /** The team as `projectId` runs it; without one, the library's own copy in the project it lives in. */
+  private async teamOf(
+    slug: string,
+    projectId: string | null,
+  ): Promise<{ team: Team; home: string | null }> {
+    if (projectId === null) {
+      const written = await this.overlays.asWritten(slug);
+      return { team: written.team, home: written.projectId };
+    }
+    const { team } = await this.overlays.effectiveBySlug(slug, projectId);
+    return { team, home: projectId };
   }
 
   /**

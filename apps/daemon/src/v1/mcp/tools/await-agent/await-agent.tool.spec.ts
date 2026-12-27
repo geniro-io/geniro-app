@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CallBroker } from '../../../teams/services/call-broker.service';
 import type { CallEnvelope } from '../../../teams/teams.types';
 import type { McpCallContext } from '../../mcp.types';
+import { brokerOnly } from '../__tests__/agent-calls-double';
 import { AwaitAgentTool } from './await-agent.tool';
 
 function toolAnswering(envelope: CallEnvelope): AwaitAgentTool {
@@ -11,7 +12,7 @@ function toolAnswering(envelope: CallEnvelope): AwaitAgentTool {
     unreadTeamNotes: () => 0,
     currentStage: () => null,
   } as unknown as CallBroker;
-  return new AwaitAgentTool(calls);
+  return new AwaitAgentTool(calls, brokerOnly(calls));
 }
 
 const context = {

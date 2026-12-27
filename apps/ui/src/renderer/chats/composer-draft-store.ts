@@ -55,6 +55,12 @@ export interface ComposerDraftStore {
   /** Null where the unsent chat's project is the folder's own. */
   project: () => NewChatProject | null;
   keepProject: (project: NewChatProject | null) => void;
+  /** The prompt a saved configuration last put into the new-chat box, or null. */
+  inserted: () => string | null;
+  keepInserted: (text: string | null) => void;
+  /** The new chat's worker as picked by hand or by a configuration; while set, no project's default takes its place. */
+  picked: () => string | null;
+  keepPicked: (target: string | null) => void;
 }
 
 const DRAFTS_KEY = 'geniro.composerDrafts';
@@ -63,6 +69,8 @@ const ATTEMPTS_KEY = 'geniro.composerAttempts';
 const KEPT_KEY = 'geniro.composerKept';
 const PROJECT_KEY = 'geniro.composerProject';
 const PROJECT_BOX = 'new-chat';
+const INSERTED_KEY = 'geniro.composerInserted';
+const PICKED_KEY = 'geniro.composerPicked';
 const IMAGES_PREFIX = 'composer:';
 
 export const lostPicturesNotice = (count: number): string =>
@@ -110,6 +118,8 @@ const isKeptApart = (value: unknown): value is KeptApart => {
     typeof kept?.place?.setup?.cwd === 'string' && kept.reason !== undefined
   );
 };
+
+const isText = (value: unknown): value is string => typeof value === 'string';
 
 const isNewChatProject = (value: unknown): value is NewChatProject => {
   const project = value as Partial<NewChatProject> | null;
@@ -290,6 +300,16 @@ export function createComposerDraftStore(
         isNewChatProject,
         project,
       );
+    },
+    inserted: () =>
+      readRunRecords(scoped(INSERTED_KEY, scope), isText)[PROJECT_BOX] ?? null,
+    keepInserted: (text) => {
+      writeBox(scoped(INSERTED_KEY, scope), PROJECT_BOX, isText, text);
+    },
+    picked: () =>
+      readRunRecords(scoped(PICKED_KEY, scope), isText)[PROJECT_BOX] ?? null,
+    keepPicked: (target) => {
+      writeBox(scoped(PICKED_KEY, scope), PROJECT_BOX, isText, target);
     },
   };
 }

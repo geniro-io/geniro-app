@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { RecommendationsPayload } from '../../agents/chat.types';
 import type { ProjectDao } from '../../projects/dao/project.dao';
+import { keepInProject } from '../__tests__/based-teams';
+import { member, teamOf } from '../__tests__/team-builders';
 import { RuleMoveCheckService } from './rule-move-check.service';
 import type { TeamChangeLogService } from './team-change-log.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
+import { TeamOverlayService } from './team-overlay.service';
+import { TeamStoreService } from './team-store.service';
 
 type Item = RecommendationsPayload['items'][number];
 
@@ -24,31 +27,39 @@ const item = (target: 'project' | 'overlay', change: string): Item =>
 
 describe('RuleMoveCheckService', () => {
   let dir: string;
-  let overlays: TeamOverlayStoreService;
+  let store: TeamStoreService;
   let check: ReturnType<RuleMoveCheckService['for']>;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-rule-move-'));
-    overlays = new TeamOverlayStoreService({ teamsDir: dir });
+    store = new TeamStoreService({ teamsDir: dir });
+    await store.create(
+      teamOf([member('reviewer')], { name: 'Dev' }),
+      'dev-team',
+    );
+    const projects = {
+      getById: (id: string) =>
+        Promise.resolve(
+          id === 'p1'
+            ? {
+                id,
+                teamSlug: 'dev-team',
+                instructions: null,
+                instructionBlocks: JSON.stringify([
+                  { id: 'b1', title: 'Checks', text: 'Run the acme checks.' },
+                ]),
+              }
+            : null,
+        ),
+    } as unknown as ProjectDao;
+    const em = { fork: () => ({}) } as unknown as EntityManager;
     check = new RuleMoveCheckService(
-      { fork: () => ({}) } as unknown as EntityManager,
+      em,
       {
         idsWrittenBy: () => Promise.resolve(new Set(['P-1'])),
       } as unknown as TeamChangeLogService,
-      {
-        getById: (id: string) =>
-          Promise.resolve(
-            id === 'p1'
-              ? {
-                  instructions: null,
-                  instructionBlocks: JSON.stringify([
-                    { id: 'b1', title: 'Checks', text: 'Run the acme checks.' },
-                  ]),
-                }
-              : null,
-          ),
-      } as unknown as ProjectDao,
-      overlays,
+      projects,
+      new TeamOverlayService(store, projects, em),
     ).for('analysis');
   });
 
@@ -71,8 +82,8 @@ describe('RuleMoveCheckService', () => {
     ).resolves.toBe(false);
   });
 
-  it("reads an overlay item's values from the card team's overlay for that project", async () => {
-    await overlays.save('dev-team', 'p1', {
+  it("reads an overlay item's values from the project's team based on the card's team", async () => {
+    await keepInProject(store, 'dev-team', 'p1', {
       members: { reviewer: { settings: { effort: 'low' } } },
     });
 
@@ -87,10 +98,12 @@ describe('RuleMoveCheckService', () => {
     ).resolves.toBe(false);
   });
 
-  it('answers not held for an overlay file it cannot read, rather than failing the save', async () => {
-    const path = overlays.pathOf('dev-team', 'p1');
-    await mkdir(join(path, '..'), { recursive: true });
-    await writeFile(path, 'members: [unclosed');
+  it('answers not held for differences it cannot read, rather than failing the save', async () => {
+    const { path } = await keepInProject(store, 'dev-team', 'p1');
+    await writeFile(
+      path,
+      'name: Dev web\nproject: p1\nbasedOn: dev-team\nchanges: {}\nunread: it did not parse\n',
+    );
 
     await expect(
       check.holds(item('overlay', 'effort: low'), 'dev-team'),

@@ -209,6 +209,9 @@ vi.mock('./daemon-client', () => ({
       this.teamsChangedListeners.push(listener);
       return () => {};
     }
+    onSavedAgentsChanged(): () => void {
+      return () => {};
+    }
     // A started practice follows its sample threads.
     onRunsChanged(): () => void {
       return () => {};
@@ -282,6 +285,11 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
     isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
   };
 });
+vi.mock('./agents/agents-page', () => ({
+  AgentsPage: (props: { phoneHomeSignal?: number }) => (
+    <output data-slot="agents-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  ),
+}));
 vi.mock('./teams/Teams', () => ({
   Teams: (props: { phoneHomeSignal?: number; openRequest?: string | null }) => (
     <>
@@ -3384,18 +3392,34 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('More');
   });
 
-  it('bumps only the Teams view’s home signal when its tab is pressed again', async () => {
+  it('bumps only the Agents view’s home signal when its tab is pressed again', async () => {
     const signal = (): string | null | undefined =>
-      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
-    await pressTab('Teams');
+      container.querySelector('[data-slot="agents-home-signal"]')?.textContent;
+    await pressTab('Agents');
+    await waitUntil(() => signal() !== undefined);
     expect(signal()).toBe('0');
 
-    await pressTab('Teams');
+    await pressTab('Agents');
 
     expect(signal()).toBe('1');
     expect(
       container.querySelector('[data-slot="home-signal"]')?.textContent,
     ).toBe('0');
+  });
+
+  it('goes back to the list of teams, not to the agents, when the lit tab is pressed on Teams', async () => {
+    await followLink('#/teams/stand-team');
+    await waitUntil(() => teamRequestShown() !== undefined);
+
+    await pressTab('Agents');
+
+    expect(
+      container.querySelector('[data-slot="teams-home-signal"]')?.textContent,
+    ).toBe('1');
+    expect(location.hash.startsWith('#/teams')).toBe(true);
+    expect(
+      container.querySelector('[data-slot="agents-home-signal"]'),
+    ).toBeNull();
   });
 
   it('caps the transcript page in a browser, which parses and draws every row it holds', async () => {
@@ -3596,7 +3620,7 @@ describe('App — phone pages and the tab bar', () => {
     await waitUntil(() => teamRequestShown() !== undefined);
 
     expect(teamRequestShown()).toBe('stand-team');
-    expect(currentTab()).toBe('Teams');
+    expect(currentTab()).toBe('Agents');
   });
 
   it('selects the project a link names on the board', async () => {
@@ -3962,7 +3986,7 @@ describe('App — the menu counts what waits on you', () => {
     );
     expect(railCount('Settings')).toBeNull();
     expect(railCount('Projects')).toBeNull();
-    expect(railCount('Teams')).toBeNull();
+    expect(railCount('Agents')).toBeNull();
     expect(railCount('Stats')).toBeNull();
   });
 

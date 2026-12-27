@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamStage } from '../teams.types';
-import { calleeMapOf, calleesOf, onDemandMemberIds } from './team-roster';
+import { callMapOf, onDemandMemberIds } from './team-roster';
 
 const MEMBERS = [
   member('ada', { name: 'Ada' }),
@@ -43,22 +43,41 @@ describe('onDemandMemberIds', () => {
   });
 });
 
-describe('calleeMapOf', () => {
+describe('callMapOf', () => {
   const trio = [member('a'), member('b'), member('c')];
+  const idsOf = (map: ReturnType<typeof callMapOf>, caller: string) =>
+    map.get(caller)?.map((callee) => callee.id);
 
-  it('equals calleesOf when no member has departed', () => {
-    expect(calleeMapOf(trio, new Set())).toEqual(calleesOf(trio));
+  it('lets a saved team’s members call each other, and nobody who has departed', () => {
+    const map = callMapOf(trio, new Set(['b']), {
+      kind: 'team',
+      lead: 'a',
+      joined: new Map([['c', { callable: false }]]),
+    });
+    expect(idsOf(map, 'a')).toEqual(['c']);
+    expect(idsOf(map, 'b')).toEqual(['a', 'c']);
   });
 
-  it('calls nobody who has departed, and keeps the departed member’s own callees', () => {
-    const map = calleeMapOf(trio, new Set(['b']));
+  it('lets a chat’s lead call anyone and a called agent only those whose box is ticked', () => {
+    const map = callMapOf(trio, new Set(), {
+      kind: 'chat',
+      lead: 'a',
+      joined: new Map([
+        ['b', { callable: false }],
+        ['c', { callable: true }],
+      ]),
+    });
+    expect(idsOf(map, 'a')).toEqual(['b', 'c']);
+    expect(idsOf(map, 'b')).toEqual(['a', 'c']);
+    expect(idsOf(map, 'c')).toEqual(['a']);
+  });
 
-    for (const [caller, callees] of map) {
-      if (caller !== 'b') {
-        expect(callees.map((callee) => callee.id)).not.toContain('b');
-      }
-    }
-    expect(map.get('b')?.map((callee) => callee.id)).toEqual(['a', 'c']);
-    expect(map.get('a')?.map((callee) => callee.id)).toEqual(['c']);
+  it('keeps a lone agent in the call runtime, since another can join it', () => {
+    const map = callMapOf([member('a')], new Set(), {
+      kind: 'chat',
+      lead: 'a',
+      joined: new Map(),
+    });
+    expect(idsOf(map, 'a')).toEqual([]);
   });
 });

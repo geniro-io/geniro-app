@@ -18,6 +18,7 @@ interface ChangeLogDatabase {
     deleted_at: number | null;
     slug: TeamChangeLogEntry['slug'];
     project_id: TeamChangeLogEntry['projectId'];
+    team_child: TeamChangeLogEntry['teamChild'];
     changed_at: number;
     source: TeamChangeLogEntry['source'];
     from_version: TeamChangeLogEntry['fromVersion'];
@@ -117,6 +118,7 @@ export class TeamChangeLogDao extends BaseDao<TeamChangeLogEntry> {
     return rows.map((row) => ({
       slug: row.slug,
       projectId: row.project_id,
+      teamChild: row.team_child,
       changedAt: new Date(Number(row.changed_at)),
       source: row.source,
       fromVersion: row.from_version,

@@ -35,6 +35,7 @@ const LEDGER_COLUMNS = [
   'run_id',
   'occurred_at',
   'team_slug',
+  'team_child',
   'team_version',
   'team_version_inferred',
   'metrics_ledger',
@@ -50,6 +51,7 @@ function toLedgerRow(row: LedgerColumns): ThreadLedgerRow {
     runId: row.run_id,
     occurredAt: new Date(Number(row.occurred_at)),
     slug: row.team_slug,
+    child: row.team_child,
     version: row.team_version,
     inferred: flagOf(row.team_version_inferred),
     metrics: row.metrics_ledger === 1,
@@ -80,6 +82,7 @@ export interface ActivityDatabase {
     lines_removed: UsageActivity['linesRemoved'];
     partial: number | null;
     team_slug: UsageActivity['teamSlug'];
+    team_child: UsageActivity['teamChild'];
     source_seq: UsageActivity['sourceSeq'];
     outcome_draft: number | null;
     outcome_review_rounds: UsageActivity['outcomeReviewRounds'];
@@ -520,6 +523,7 @@ export class UsageActivityDao extends BaseDao<UsageActivity> {
       .updateTable('usage_activity')
       .set({
         team_slug: stamp.slug,
+        team_child: stamp.child,
         team_version: stamp.version,
         team_version_inferred:
           stamp.inferred === null ? null : stamp.inferred ? 1 : 0,
@@ -529,7 +533,7 @@ export class UsageActivityDao extends BaseDao<UsageActivity> {
       .execute();
   }
 
-  /** Every thread row stamped with this team — its runs, deleted ones included. */
+  /** Every thread row stamped with this team — its runs, those of the teams based on it and deleted ones included. */
   async threadRowsBySlug(
     slug: string,
     txEm?: EntityManager,

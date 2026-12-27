@@ -49,6 +49,9 @@ export interface BoardCard {
   labels?: string[];
   /** `YYYY-MM-DD`, as the card stores it. */
   dueDate?: string;
+  /** Who works on it; neither = the project's. */
+  agentId?: string;
+  teamSlug?: string;
 }
 
 export interface BoardProject {
@@ -91,7 +94,7 @@ export function writeBoardProject(
     instructions: null,
     instructionBlocks: null,
     instructionsRevision: 0,
-    agentKind: AgentKind.Claude,
+    agentKind: spec.teamSlug === undefined ? AgentKind.Claude : null,
     model: null,
     effort: null,
     contextWindow: null,
@@ -182,7 +185,8 @@ export function writeBoardCard(
     modelParameters: null,
     approval: null,
     configDir: null,
-    teamSlug: null,
+    agentId: card.agentId ?? null,
+    teamSlug: card.teamSlug ?? null,
     createWorktree: null,
     branch: null,
     worktreePath: null,

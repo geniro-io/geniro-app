@@ -36,6 +36,32 @@ export interface ValueRowContent {
   opens?: 'page' | 'menu' | 'none';
 }
 
+/** A row's value in words. One set here rather than taken from below is bold, after what it replaced struck through. */
+export function OwnValue({
+  own,
+  below,
+  children,
+}: {
+  own: boolean;
+  below?: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span className="min-w-0 truncate tabular-nums max-sm:line-clamp-2 max-sm:whitespace-normal">
+      {own && below !== undefined ? (
+        <>
+          <s className="text-hint">{below}</s>{' '}
+        </>
+      ) : null}
+      {own ? (
+        <b className="font-semibold text-foreground">{children}</b>
+      ) : (
+        children
+      )}
+    </span>
+  );
+}
+
 /** What stands inside a value row, for a control that is the row itself. */
 export function ValueRowBody({
   label,
@@ -59,7 +85,9 @@ export function ValueRowBody({
       <span
         className={cn(
           'flex min-w-0 flex-col gap-[3px]',
-          hasText ? 'flex-1' : 'max-w-[60%] shrink-0',
+          hasText
+            ? 'flex-1'
+            : value !== undefined && value !== null && 'max-w-[60%] shrink-0',
         )}>
         <span data-slot="value-row-label" className="truncate">
           {label}

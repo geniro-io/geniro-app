@@ -5,7 +5,7 @@ import {
   MAX_UNCROPPED_AVATAR_BYTES,
   TEAM_REASON_MAX,
   TEAM_SUMMARY_MAX,
-  TeamOverlaySchema,
+  TeamChangesSchema,
   TeamSchema,
 } from '../../../teams/teams.types';
 import { CONFIG_DIR_TOKEN_PREFIX } from '../../../teams/utils/config-dir-redaction';
@@ -65,7 +65,7 @@ export function proposeTeamSchema(
             : `With \`edits\`: the slug of the library team they change, as ${HOST_READ_TEAMS_TOOL} names it. Leave it out for a new team.`,
       },
       overlay: {
-        ...jsonSchemaOf(TeamOverlaySchema),
+        ...jsonSchemaOf(TeamChangesSchema),
         description: `A project's WHOLE overlay of its default team as it should stand, the one ${HOST_READ_TEAMS_TOOL} answers with your change made; an empty object removes every override. Alone it leaves the team as it is; beside \`edits\` the same approval writes both, and the project must default to that team.`,
       },
       overlayProjectId: {

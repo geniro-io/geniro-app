@@ -1,13 +1,6 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import {
   defineConfig,
@@ -64,6 +57,7 @@ import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
+import { keepInProject, keptChanges } from '../../teams/__tests__/based-teams';
 import { knownCliProfiles } from '../../teams/__tests__/known-cli-profiles';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamChangeLogDao } from '../../teams/dao/team-change-log.dao';
@@ -75,7 +69,6 @@ import { TeamChangeLogService } from '../../teams/services/team-change-log.servi
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamInstructionReviewService } from '../../teams/services/team-instruction-review.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
-import { TeamOverlayStoreService } from '../../teams/services/team-overlay-store.service';
 import { TeamProposalService } from '../../teams/services/team-proposal.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team, TeamChangeLogRecord } from '../../teams/teams.types';
@@ -250,7 +243,8 @@ describe('team instruction review, end to end', () => {
   let dir: string;
   let orm: MikroORM;
   let store: TeamStoreService;
-  let overlayStore: TeamOverlayStoreService;
+  let childFile: string;
+  let childBefore: string;
   let logged: TeamChangeLogRecord[];
   let itemDao: ItemDao;
   let runDao: RunDao;
@@ -374,10 +368,8 @@ describe('team instruction review, end to end', () => {
 
     store = new TeamStoreService({ teamsDir: dir });
     await store.create(TEAM, 'dev-team');
-    overlayStore = new TeamOverlayStoreService({ teamsDir: dir });
-    const overlayFile = overlayStore.pathOf('dev-team', 'p1');
-    await mkdir(dirname(overlayFile), { recursive: true });
-    await writeFile(overlayFile, 'members: {}\n');
+    ({ path: childFile } = await keepInProject(store, 'dev-team', 'p1'));
+    childBefore = await readFile(childFile, 'utf8');
 
     const em = orm.em.fork();
     itemDao = new ItemDao(em);
@@ -462,14 +454,14 @@ describe('team instruction review, end to end', () => {
       registry,
       sizes,
       changeLog,
-      new TeamOverlayService(overlayStore, store, new ProjectDao(em), em),
+      new TeamOverlayService(store, new ProjectDao(em), em),
       {} as FreshSessionBaseService,
       knownCliProfiles(),
       new RuleMoveCheckService(
         orm.em,
         changeLog,
         new ProjectDao(em),
-        overlayStore,
+        new TeamOverlayService(store, new ProjectDao(em), em),
       ),
     );
     reports = new AnalysisReportsService(
@@ -821,9 +813,7 @@ describe('team instruction review, end to end', () => {
       recommendationIds: APPLIED.ids,
       cardSeq: seq,
     });
-    expect(await readFile(overlayStore.pathOf('dev-team', 'p1'), 'utf8')).toBe(
-      'members: {}\n',
-    );
+    expect(await readFile(childFile, 'utf8')).toBe(childBefore);
     expect(
       (await orm.em.fork().findOneOrFail(Project, { id: 'p1' })).instructions,
     ).toBe('Use pnpm only.');
@@ -831,7 +821,7 @@ describe('team instruction review, end to end', () => {
 
   it('moves a rule out of the team into the overlay of a project that has none yet', async () => {
     const RULE = 'Read the whole diff before judging it.';
-    await rm(overlayStore.pathOf('dev-team', 'p1'));
+    await rm(childFile);
     await orm.em
       .fork()
       .nativeUpdate(
@@ -889,7 +879,7 @@ describe('team instruction review, end to end', () => {
       (await library()).members.find((each) => each.id === 'reviewer')
         ?.instructions,
     ).toBe(BRIEF_REVIEWER);
-    expect((await overlayStore.get('dev-team', 'p1'))?.overlay).toEqual({
+    expect((await keptChanges(store, 'dev-team', 'p1'))?.overlay).toEqual({
       members: { reviewer: { extraInstructions: RULE } },
     });
   });
@@ -1104,14 +1094,14 @@ describe('team instruction review, end to end', () => {
         },
       } as unknown as ChatService,
       changeLog,
-      new TeamOverlayService(overlayStore, store, new ProjectDao(em), em),
+      new TeamOverlayService(store, new ProjectDao(em), em),
       {} as ProjectsService,
       knownCliProfiles(),
       new RuleMoveCheckService(
         orm.em,
         changeLog,
         new ProjectDao(em),
-        overlayStore,
+        new TeamOverlayService(store, new ProjectDao(em), em),
       ),
     );
     const propose = new ProposeTeamTool(

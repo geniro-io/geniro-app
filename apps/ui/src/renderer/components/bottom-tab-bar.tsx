@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
-import { type AppView, MORE_ITEMS, type NavItem, PHONE_TABS } from './nav-rail';
+import {
+  type AppView,
+  MORE_ITEMS,
+  type NavItem,
+  PHONE_TABS,
+  railViewOf,
+} from './nav-rail';
 import {
   closeOverlays,
   overlaysHoldInput,
@@ -82,12 +88,12 @@ export function TabBarScrim({
 
 /** The tab a view belongs to: the views More lists are under More. */
 export function phoneTabOf(view: AppView): AppView {
-  return MORE_VIEWS.has(view) ? 'more' : view;
+  return MORE_VIEWS.has(view) ? 'more' : railViewOf(view);
 }
 
 /**
  * The phone's main navigation: four labelled tabs along the bottom edge —
- * Chats, Tasks, Teams and More, which lists the rest. Drawn only
+ * Chats, Tasks, Agents and More, which lists the rest. Drawn only
  * below `sm`, where the rail has no room, on every page; the shell puts it
  * out of sight while the on-screen keyboard is up.
  */
@@ -144,7 +150,8 @@ export function BottomTabBar({
     closeOverlays();
     forgetSheetSteps();
     afterPhoneBackSettles(() => {
-      if (to !== view) {
+      // A press that goes back to the list of the view on show opens no view over it.
+      if (to !== railViewOf(view)) {
         pushViewOverPage();
       }
       onNavigate(to);

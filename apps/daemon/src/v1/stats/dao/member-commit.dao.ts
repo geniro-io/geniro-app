@@ -5,8 +5,12 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { MemberCommit } from '../entity/member-commit.entity';
+import type { ActivityDatabase } from './usage-activity.dao';
 
-interface MemberCommitDatabase {
+interface MemberCommitDatabase extends Pick<
+  ActivityDatabase,
+  'usage_activity'
+> {
   member_commits: {
     id: string;
     created_at: number;
@@ -64,12 +68,13 @@ export class MemberCommitDao extends BaseDao<MemberCommit> {
       .execute();
   }
 
-  /** How many distinct commits each member of a team made, over every run of it: two runs in one folder list the same commit. */
+  /** How many distinct commits each member of a team made, over every run of it, or of the team based on it named: two runs in one folder list the same commit. */
   async countsBySlug(
     teamSlug: string,
     txEm?: EntityManager,
+    child: string | null = null,
   ): Promise<Map<string, number>> {
-    const rows = await (txEm ?? this.em.fork())
+    let query = (txEm ?? this.em.fork())
       .getKysely<MemberCommitDatabase>({ convertValues: false })
       .selectFrom('member_commits')
       .select((eb) => [
@@ -78,8 +83,18 @@ export class MemberCommitDao extends BaseDao<MemberCommit> {
       ])
       .where('team_slug', '=', teamSlug)
       .where('deleted_at', 'is', null)
-      .groupBy('member_id')
-      .execute();
+      .groupBy('member_id');
+    if (child !== null) {
+      query = query.where('run_id', 'in', (eb) =>
+        eb
+          .selectFrom('usage_activity')
+          .select('usage_activity.run_id')
+          .where('usage_activity.kind', '=', 'thread')
+          .where('usage_activity.team_slug', '=', teamSlug)
+          .where('usage_activity.team_child', '=', child),
+      );
+    }
+    const rows = await query.execute();
     return new Map(rows.map((row) => [row.member_id, Number(row.commits)]));
   }
 }

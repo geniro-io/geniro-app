@@ -1,4 +1,4 @@
-import { EntityManager } from '@mikro-orm/sqlite';
+import { EntityManager, wrap } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 import type { ExpressionBuilder, ExpressionWrapper, SqlBool } from 'kysely';
@@ -428,6 +428,39 @@ export class MemoryDao extends BaseDao<Memory> {
       .where(column, '=', id)
       .executeTakeFirst();
     return Number(result.numUpdatedRows);
+  }
+
+  /** Every entry of a team that is not forgotten, again under another, each with a handle of its own; one that reads the same there is not made twice. */
+  async copyTeam(from: string, to: string, em: EntityManager): Promise<number> {
+    const rows = await em.find(Memory, {
+      teamSlug: from,
+      status: { $ne: 'forgotten' },
+    });
+    const textOf = ({ title, body }: Memory): string => `${title}\0${body}`;
+    const there = new Set(
+      (await em.find(Memory, { teamSlug: to })).map(textOf),
+    );
+    let handle = await this.nextHandle(em);
+    for (const row of rows.filter((entry) => !there.has(textOf(entry)))) {
+      const {
+        id: _id,
+        createdAt: _c,
+        updatedAt: _u,
+        ...fields
+      } = wrap(row).toObject() as Memory;
+      em.persist(
+        em.create(Memory, {
+          ...fields,
+          handle,
+          teamSlug: to,
+          rev: 1,
+          mergedIntoId: null,
+        } as never),
+      );
+      handle += 1;
+    }
+    await em.flush();
+    return rows.length;
   }
 
   /** One page of the cleanup list, sorted and counted over every row. */

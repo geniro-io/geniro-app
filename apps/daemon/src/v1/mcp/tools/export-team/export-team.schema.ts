@@ -5,7 +5,18 @@ import { toolInputSchema } from '../tool-args';
 
 export const exportTeamArgsSchema = z
   .object({
-    slug: z.string().min(1).describe('The library slug of the team to export'),
+    slug: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('The library slug of the team to export'),
+    agent: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Instead of a team: the saved agent to export, by the handle list_agents names',
+      ),
     path: z
       .string()
       .refine(

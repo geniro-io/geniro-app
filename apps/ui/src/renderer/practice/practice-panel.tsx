@@ -15,11 +15,7 @@ import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import {
-  PRACTICE_STEPS,
-  PROJECT_NEEDS_MODEL,
-  STEP_NEEDS_SAMPLE_PROJECT,
-} from './practice-content';
+import { PRACTICE_STEPS, STEP_NEEDS_SAMPLE_PROJECT } from './practice-content';
 import {
   currentStep,
   doneCount,
@@ -274,14 +270,9 @@ function NextStepCard({
   if (step === undefined) {
     return null;
   }
-  const needsModel = step.id === 'project' && controller.sampleProject !== null;
   const needsProject =
     controller.sampleProjectMissing && needsSampleProject(step.id);
-  const instead = needsProject
-    ? STEP_NEEDS_SAMPLE_PROJECT
-    : needsModel
-      ? PROJECT_NEEDS_MODEL
-      : null;
+  const instead = needsProject ? STEP_NEEDS_SAMPLE_PROJECT : null;
   return (
     <>
       <AttentionBar tone="violet" inset="card" />
@@ -323,11 +314,7 @@ function NextStepCard({
       {step.warning === null ? null : (
         <p
           data-slot="practice-step-warning"
-          aria-hidden={needsModel ? true : undefined}
-          className={cn(
-            'mt-[8px] flex items-start gap-[6px] text-[12.5px] leading-[18px] text-foreground',
-            needsModel && 'invisible',
-          )}>
+          className="mt-[8px] flex items-start gap-[6px] text-[12.5px] leading-[18px] text-foreground">
           <TriangleAlert
             aria-hidden="true"
             className="mt-[3px] size-[12px] shrink-0 text-attention"

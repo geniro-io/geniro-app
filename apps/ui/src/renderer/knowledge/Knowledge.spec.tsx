@@ -345,6 +345,7 @@ beforeEach(() => {
     {
       slug: 'delivery',
       name: 'Delivery',
+      basedOn: null,
       portrait: [{ id: 'm1', name: 'Mira' }],
     },
   ]);
@@ -1506,6 +1507,28 @@ describe('Knowledge — the ways in', () => {
       pane(el).querySelector('[data-slot="knowledge-doc-head"]'),
     ).not.toBeNull();
     expect(knowledgeApi.readKnowledge).toHaveBeenCalledWith({ id: 'd1' });
+  });
+
+  it('starts a document in the place a request names', async () => {
+    const el = await mount({
+      request: { place: 'team:release', create: true },
+    });
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+      'Rollback steps',
+    );
+    await type(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
+      'When a release goes wrong.',
+    );
+    await type(formBody(el)!, 'Tag, then watch the alerts.');
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.createKnowledge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createKnowledgeDto: expect.objectContaining({ place: 'team:release' }),
+      }),
+    );
   });
 
   it('says when nothing is filed under the handle a request names', async () => {

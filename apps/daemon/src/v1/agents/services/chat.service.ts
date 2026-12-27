@@ -184,6 +184,7 @@ import { refusedFolderAt } from '../utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../utils/follow-up-background-work';
 import { joinsRunningTurn } from '../utils/follow-up-joins';
 import { isHostActionCall } from '../utils/host-action';
+import { isHostAboutCallsCall } from '../utils/host-agent-calls';
 import {
   isHostAnalysisReadCall,
   isHostLessonsCall,
@@ -2434,9 +2435,27 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ]);
   }
 
+  /** Run `action` at the end of this chat's NEXT turn, never now. Dropped when the chat is archived or deleted first. */
+  atNextTurnEnd(runId: string, action: () => Promise<void>): void {
+    this.heldActions.set(runId, [
+      ...(this.heldActions.get(runId) ?? []),
+      action,
+    ]);
+  }
+
+  /** Take this chat's turn slot without starting a turn, so none begins until {@link releaseTurn}; false while one runs. */
+  claimTurn(runId: string): boolean {
+    return this.registry.tryClaim(runId);
+  }
+
+  releaseTurn(runId: string): void {
+    this.registry.release(runId);
+  }
+
   private releaseHeldActions(runId: string): void {
     const held = this.heldActions.get(runId);
-    if (held === undefined || this.registry.has(runId)) {
+    // One a shutdown finds waiting is picked up by the next launch.
+    if (held === undefined || this.shuttingDown || this.registry.has(runId)) {
       return;
     }
     this.heldActions.delete(runId);
@@ -7492,6 +7511,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (options.hostRow === undefined) {
       this.commandEndWakes?.userSpoke(runId);
     }
+    if (options.byPerson !== undefined) {
+      await this.runDao.noteAttended(run, options.byPerson, em);
+    }
     const { storedText, resends } = options;
     const said =
       resends === undefined
@@ -7835,7 +7857,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ): boolean =>
         isHostQuestionCall(hostServerName, toolName) ||
         // A gateway call the user allowed for the rest of this chat.
-        (this.mcpGrants?.allows(runId, toolName) ?? false) ||
+        (this.mcpGrants?.allows(runId, toolName, input) ?? false) ||
+        isHostAboutCallsCall(hostServerName, toolName) ||
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
         // The run's own outcome, goals and team notes: `isHostRunRecordCall`.
@@ -9943,6 +9966,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                       runId,
                       event.toolName,
                       pickedOptionId,
+                      undefined,
+                      event.input,
                     ) === true
                       ? undefined
                       : pickedOptionId;

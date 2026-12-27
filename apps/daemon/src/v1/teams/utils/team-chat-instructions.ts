@@ -44,7 +44,7 @@ const APPROVAL_MEANING: Record<ApprovalMode, string> = {
     'has the CLI’s own reviewer approve routine tool calls and asks a person about risky ones',
 };
 
-/** What a project overlay may hold, as every chat that writes one is told. */
+/** What a team based on another may change, as every chat that writes one is told. */
 export const OVERLAY_FORMAT = `The overlay is YAML with these optional sections, all keyed by the team's
 own ids:
 - \`allMembers\`: per CLI (\`claude\`, \`cursor-agent\`, \`grok\`, \`codex\`), the Model group
@@ -66,15 +66,23 @@ own ids:
 - \`instructionBlocks\`: blocks only this project's runs carry, shaped like
   the team's (\`id\`, \`title\`, \`text\`, \`audience\`).
 
-Members, stages, the trigger, names, roles and avatars are shared
-and cannot be changed per project.`;
+- \`add\`: agents only this team has, each \`{id, uses}\`, \`uses\` naming a saved
+  agent; \`without\`: ids of the shared team's members this one leaves out;
+  \`lead\`: who takes the first message here.
+- \`blockTexts.<blockId>\`: this team's own version of a shared block (\`title\`,
+  \`text\`, \`audience\`); \`blocksOff\`: ids of shared blocks it does without.
+
+Everything else follows the shared team at once. Stages, description, names,
+roles and avatars are always the shared team's or the agent's own.`;
 
 export interface BuilderOverlayRef {
-  projectId: string;
-  projectName: string;
-  /** Absolute path of `<projectId>.overlay.yaml`, which may not exist yet. */
-  path: string;
-  /** True while the project's default team is this team. */
+  /** The based team's name; null while the project has none. */
+  name: string | null;
+  /** The project it lives in; null for one every project shares. */
+  projectName: string | null;
+  /** Absolute path of its file; null while there is none. */
+  path: string | null;
+  /** Whether the project works on this team or one based on it by default. */
   active: boolean;
 }
 
@@ -86,33 +94,39 @@ function overlaySection(
     others.length === 0
       ? ''
       : `
-Other projects' overlays of this team — read them with ${HOST_READ_TEAMS_TOOL}
-(\`overlays: true\`) before a shared change, so the change does not break
-them:
-${others.map((o) => `  - ${o.projectName}${o.active ? '' : ' (inactive)'}`).join('\n')}
+Other teams based on this one, which every change to it reaches — read what
+each changes with ${HOST_READ_TEAMS_TOOL} (\`overlays: true\`) before a shared
+change:
+${others.map((o) => `  - ${o.name}${o.projectName === null ? '' : ` (project ${o.projectName})`}`).join('\n')}
 `;
   if (overlay === undefined) {
     return listed === ''
       ? ''
       : `
-PROJECT OVERLAYS
-This chat edits the SHARED team, which every project uses. A project whose
-default team this is may add its own overlay on top; what only that project
-needs goes there.
+TEAMS BASED ON IT
+This chat edits the SHARED team. A project may have a team of its own based on
+it, which keeps only what differs there; what only that project needs goes in
+that one.
 ${listed}`;
   }
   return `
-PROJECT OVERLAY — ${overlay.projectName}
+THIS PROJECT'S OWN TEAM — ${overlay.projectName}
 This chat is bound to the project "${overlay.projectName}". The shared team
-serves every project; what only this project needs lives in its overlay:
+serves every project; what only this project needs lives in a team based on
+it, which keeps only what differs (its overlay)${
+    overlay.path === null
+      ? `. The project has none yet: the
+first overlay you propose makes it.`
+      : `:
 
-  ${overlay.path}
+  ${overlay.name}, ${overlay.path}`
+  }
 ${
   overlay.active
     ? ''
     : `
-The project does not default to this team now, so its runs do not apply the
-overlay until it does again.
+The project does not work on this team by default now, so its runs do not use
+that one until it does again.
 `
 }
 ${OVERLAY_FORMAT}
@@ -123,8 +137,8 @@ should get it. To move shared text into the overlay, remove it from the
 team with edits and add it to the overlay on the same card.
 
 Propose an overlay change with ${HOST_PROPOSE_TEAM_TOOL} too: pass the WHOLE
-overlay document as \`overlay\` (read the file first; a missing file is an
-empty overlay), alone or beside team edits. Without \`overlayProjectId\` it is
+overlay as \`overlay\` (read it first with ${HOST_READ_TEAMS_TOOL}; none yet is
+an empty one), alone or beside team edits. Without \`overlayProjectId\` it is
 this project's. One card shows both diffs and one approval writes both.
 ${listed}`;
 }

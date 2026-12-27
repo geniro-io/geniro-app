@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ApprovalModeSchema,
+  BasedTeamDefinitionSchema,
   InstructionBlockSchema,
+  OwnTeamDefinitionSchema,
   TEAM_AGENT_KINDS,
-  TEAM_TRIGGER_KINDS,
   TeamAgentPoolMemberSchema,
-  TeamMemberSchema,
-  TeamSchema,
+  TeamMemberRefSchema,
   TeamStageSchema,
-  TeamTriggerSchema,
 } from '../teams.types';
 import { teamJsonSchema } from './team-json-schema';
 
@@ -18,7 +17,8 @@ interface JsonObjectSchema {
   required?: string[];
 }
 
-const SCHEMA = JSON.parse(teamJsonSchema()) as JsonObjectSchema & {
+const SCHEMA = JSON.parse(teamJsonSchema()) as {
+  anyOf: { $ref: string }[];
   $defs: Record<string, JsonObjectSchema & { enum?: string[] }>;
 };
 
@@ -26,8 +26,9 @@ describe('teamJsonSchema', () => {
   // The reason the file is generated rather than written: every field the
   // validator knows is in it, including ones added after this spec.
   it.each([
-    ['TeamMember', TeamMemberSchema],
-    ['TeamTrigger', TeamTriggerSchema],
+    ['OwnTeamDefinition', OwnTeamDefinitionSchema],
+    ['BasedTeamDefinition', BasedTeamDefinitionSchema],
+    ['TeamMemberRef', TeamMemberRefSchema],
     ['InstructionBlock', InstructionBlockSchema],
     ['TeamAgentPoolMember', TeamAgentPoolMemberSchema],
     ['TeamStage', TeamStageSchema],
@@ -37,8 +38,15 @@ describe('teamJsonSchema', () => {
     );
   });
 
+  it('takes a team of its own or one based on another', () => {
+    expect(SCHEMA.anyOf.map(({ $ref }) => $ref)).toEqual([
+      '#/$defs/OwnTeamDefinition',
+      '#/$defs/BasedTeamDefinition',
+    ]);
+  });
+
   it('bounds mcpRegistryDisabled as a list of at most 500 ids', () => {
-    for (const id of ['TeamMember', 'TeamAgentPoolMember']) {
+    for (const id of ['TeamOverlayMember', 'TeamAgentPoolMember']) {
       expect(SCHEMA.$defs[id]!.properties.mcpRegistryDisabled).toMatchObject({
         type: 'array',
         maxItems: 500,
@@ -46,26 +54,17 @@ describe('teamJsonSchema', () => {
     }
   });
 
-  it('describes every top-level field of a team', () => {
-    expect(Object.keys(SCHEMA.properties).sort()).toEqual(
-      Object.keys(TeamSchema.shape).sort(),
-    );
-  });
-
   it('carries every value of the enums the validator accepts', () => {
     expect(SCHEMA.$defs.AgentKind!.enum).toEqual([...TEAM_AGENT_KINDS]);
     expect(SCHEMA.$defs.ApprovalMode!.enum).toEqual(ApprovalModeSchema.options);
-    expect(SCHEMA.$defs).not.toHaveProperty('TeamMode');
-    expect(SCHEMA.$defs.TeamTrigger!.properties.kind).toMatchObject({
-      enum: [...TEAM_TRIGGER_KINDS],
-    });
   });
 
-  // The STRICT schema: an agent following it writes `approval` itself rather
-  // than leaning on the YAML reader's default.
-  it('requires what the builder always writes', () => {
-    expect(SCHEMA.$defs.TeamMember!.required).toEqual(
-      expect.arrayContaining(['id', 'name', 'agent', 'approval']),
+  it('requires what every team file must name', () => {
+    expect(SCHEMA.$defs.OwnTeamDefinition!.required).toEqual(
+      expect.arrayContaining(['name', 'lead', 'members']),
+    );
+    expect(SCHEMA.$defs.TeamMemberRef!.required).toEqual(
+      expect.arrayContaining(['id', 'uses']),
     );
   });
 });

@@ -36,8 +36,7 @@ describe('composeProjectChatInstructions', () => {
         kind: 'team',
         slug: 'dev',
         team,
-        overlayPath: '/work/overlays/dev/p1.overlay.yaml',
-        overlayYaml: null,
+        own: null,
       },
       inFolder: true,
     });

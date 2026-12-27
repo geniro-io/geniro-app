@@ -40,6 +40,8 @@ export interface ScheduleProposalRequest {
   repeat?: ScheduleRepeat;
   agent?: AgentKind;
   team?: string;
+  /** A saved agent's handle, which brings its own model, account and approval. */
+  saved_agent?: string;
   approval?: ChatApprovalMode;
 }
 
@@ -214,8 +216,12 @@ export class ScheduleProposalsService {
     request: ScheduleProposalRequest,
     chatProjectId: string | null,
   ): Promise<PreparedScheduleProposal> {
-    if (request.agent !== undefined && request.team !== undefined) {
-      throw invalid('name an agent or a team to run it, not both');
+    if (
+      [request.agent, request.team, request.saved_agent].filter(
+        (named) => named !== undefined,
+      ).length > 1
+    ) {
+      throw invalid('name one to run it: a CLI, a saved agent or a team');
     }
     if (request.action === 'create') {
       return this.prepareCreate(request, chatProjectId);
@@ -464,6 +470,7 @@ function hasSettings(request: ScheduleProposalRequest): boolean {
     request.repeat !== undefined ||
     request.agent !== undefined ||
     request.team !== undefined ||
+    request.saved_agent !== undefined ||
     request.approval !== undefined
   );
 }
@@ -479,9 +486,16 @@ function targetPatchOf(
   if (request.agent !== undefined) {
     target.agentKind = request.agent;
     target.teamSlug = null;
+    target.agentId = null;
+  }
+  if (request.saved_agent !== undefined) {
+    target.agentId = request.saved_agent;
+    target.teamSlug = null;
+    target.agentKind = null;
   }
   if (request.team !== undefined) {
     target.teamSlug = request.team;
+    target.agentId = null;
     target.agentKind = null;
   }
   if (request.approval !== undefined) {

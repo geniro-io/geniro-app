@@ -192,17 +192,23 @@ function failedCard(
   runId: string,
   teamId: string | null = null,
   options: BoardCardOptions = {},
+  led: { teamOrigin?: 'agent' | 'chat'; retryRefused?: boolean } = {},
 ): AttentionCard {
   const card = boardCard(runId, {
     status: 'failed',
     title: 'Flaky e2e',
     ...options,
   });
+  const { teamOrigin = null, retryRefused } = led;
   return {
     key: `failed:${runId}`,
     at: null,
     kind: 'failed',
-    card: { ...card, run: { ...card.run, teamId } },
+    card: {
+      ...card,
+      run: { ...card.run, teamId, teamOrigin },
+      ...(retryRefused === undefined ? {} : { retryRefused }),
+    },
   };
 }
 
@@ -421,6 +427,38 @@ describe('the Inbox thread card, as the user meets it', () => {
     await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Dismiss');
     expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
   });
+
+  it.each([
+    ['a saved agent’s chat', 'agent'],
+    ['a chat that became a team', 'chat'],
+  ] as const)(
+    'offers Retry on %s unless the daemon says it would refuse it',
+    async (_what, teamOrigin) => {
+      const onRetry = vi.fn(() => Promise.resolve());
+      const led = await draw(
+        failedCard('l-1', `${teamOrigin}:x`, {}, { teamOrigin }),
+        'l-1',
+        { onRetry },
+      );
+      expect(
+        led.querySelector('[data-slot="inbox-card-retry"]'),
+      ).not.toBeNull();
+
+      const refused = await draw(
+        failedCard(
+          'l-2',
+          `${teamOrigin}:x`,
+          {},
+          { teamOrigin, retryRefused: true },
+        ),
+        'l-2',
+        { onRetry },
+      );
+      expect(
+        refused.querySelector('[data-slot="inbox-card-retry"]'),
+      ).toBeNull();
+    },
+  );
 
   it('a solo failed card leads with Retry and keeps Dismiss apart; a team run has no Retry, leads with Reply and keeps Dismiss apart too', async () => {
     const onRetry = vi.fn(() => Promise.resolve());

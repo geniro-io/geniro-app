@@ -15,11 +15,13 @@ import { ChatService } from '../../agents/services/chat.service';
 import { isAnalysisRun } from '../../agents/utils/analysed-runs';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { isCommandCenterChat } from '../../agents/utils/host-command-center';
+import { readModelParameters } from '../../agents/utils/model-parameters';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { isChatTeamRun } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   type ApprovalMode,
+  CALLS_PER_MESSAGE,
   MAX_CHAT_TEAM_MEMBERS,
   type RunChangeProposal,
   type RunStartProposal,
@@ -468,6 +470,29 @@ export class ChatTeamService {
   ): Promise<void> {
     const note = (answer ?? '').trim().slice(0, MAX_ANSWER_LENGTH);
     const noted = note === '' ? '' : ` The user's note: ${note}`;
+    if (proposal.mode === 'calls-pause') {
+      const from = await this.itemDao.maxSeq(runId, this.em.fork());
+      await this.runDao.updateWithoutActivity(
+        runId,
+        {
+          callsPause: JSON.stringify({
+            from,
+            ...(allow ? {} : { stopped: true }),
+          }),
+        },
+        this.em.fork(),
+      );
+      await cards.deliverOwnedCardVerdict(
+        runId,
+        requestId,
+        allow,
+        allow
+          ? `(The user pressed Go on: you may make ${CALLS_PER_MESSAGE} more calls. Make again the one that was held.${noted})`
+          : `(The user chose to finish without more calls: finish with what you have, and call no agent until they next write.${noted})`,
+        answer,
+      );
+      return;
+    }
     if (proposal.mode === 'run-start') {
       if (!allow) {
         await cards.deliverOwnedCardVerdict(
@@ -677,7 +702,8 @@ function memberApprovalOf(mode: ChatApprovalMode | null): ApprovalMode {
 }
 
 /** The chat's own agent as the team's lead: its id is the chat's own conversation's. */
-function chatLeadOf(run: Run): TeamMember {
+export function chatLeadOf(run: Run): TeamMember {
+  const parameters = readModelParameters(run.modelParameters);
   return {
     id: SINGLE_AGENT_NODE,
     name: CHAT_LEAD_NAME,
@@ -685,6 +711,13 @@ function chatLeadOf(run: Run): TeamMember {
     agent: run.agentKind ?? 'claude',
     ...(run.model === null ? {} : { model: run.model }),
     ...(run.effort === null ? {} : { effort: run.effort }),
+    ...(run.contextWindow === null ? {} : { contextWindow: run.contextWindow }),
+    ...(Object.keys(parameters).length === 0
+      ? {}
+      : { modelParameters: parameters }),
+    ...(run.autoCompactPercent === null
+      ? {}
+      : { autoCompactPercent: run.autoCompactPercent }),
     ...(run.configDir === null ? {} : { configDir: run.configDir }),
     approval: memberApprovalOf(run.approval),
   };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { aSavedAgent } from '../__fixtures__/saved-agents';
 import {
   inheritsProjectRunConfig,
   runConfigSource,
@@ -38,6 +39,7 @@ describe('targetPatch', () => {
     expect(targetPatch('claude')).toEqual({
       agentKind: 'claude',
       teamSlug: null,
+      agentId: null,
     });
   });
 
@@ -45,11 +47,23 @@ describe('targetPatch', () => {
     expect(targetPatch('team:dev-team')).toEqual({
       agentKind: null,
       teamSlug: 'dev-team',
+      agentId: null,
     });
   });
 
+  it('CLEARS both when a saved agent is chosen, and reads it back', () => {
+    const patch = targetPatch('agent:ada');
+
+    expect(patch).toEqual({ agentKind: null, teamSlug: null, agentId: 'ada' });
+    expect(targetOf(patch)).toBe('agent:ada');
+  });
+
   it('clears both for the reset, which is what hands a card back to its project', () => {
-    expect(targetPatch(null)).toEqual({ agentKind: null, teamSlug: null });
+    expect(targetPatch(null)).toEqual({
+      agentKind: null,
+      teamSlug: null,
+      agentId: null,
+    });
   });
 
   it('round-trips a slug carrying a colon of its own', () => {
@@ -64,6 +78,18 @@ describe('targetLabel', () => {
 
   it('names a team by its NAME, not the slug the wire carries', () => {
     expect(targetLabel('team:dev-team', library, [])).toBe('Dev team');
+  });
+
+  it('names a saved agent without its job, and one based on another whole', () => {
+    const agents = [
+      aSavedAgent('ada', { name: 'Ada · Planner' }),
+      aSavedAgent('rosa-web', { name: 'Rosa · acme-web' }, { basedOn: 'rosa' }),
+    ];
+
+    expect(targetLabel('agent:ada', library, [], agents)).toBe('Ada');
+    expect(targetLabel('agent:rosa-web', library, [], agents)).toBe(
+      'Rosa · acme-web',
+    );
   });
 
   it('names an agent by the short name the daemon published, never its wire id', () => {

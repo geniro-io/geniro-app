@@ -369,6 +369,9 @@ export const HOST_MOVE_MCP_SERVERS_TOOL = 'move_mcp_servers';
 /** A knowledge document's lifecycle step — move, rename, archive, restore, delete, index — each behind its card. */
 export const HOST_KNOWLEDGE_MANAGE_TOOL = 'knowledge_manage';
 
+/** Creates a saved agent, or changes one, behind its card. */
+export const HOST_SAVE_AGENT_TOOL = 'save_agent';
+
 /** Every resource tool whose call parks a card. */
 export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_SAVE_PROJECT_TOOL,
@@ -377,6 +380,7 @@ export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_DELETE_LABEL_INSTRUCTIONS_TOOL,
   HOST_SAVE_GROUP_TOOL,
   HOST_DELETE_GROUP_TOOL,
+  HOST_SAVE_AGENT_TOOL,
   HOST_DELETE_TEAM_TOOL,
   HOST_IMPORT_TEAM_TOOL,
   HOST_EXPORT_TEAM_TOOL,
@@ -3581,6 +3585,7 @@ export type ResourceCardResource =
   | 'label_instructions'
   | 'group'
   | 'team'
+  | 'agent'
   | 'plugin'
   | 'settings'
   | 'mcp_server'
@@ -4671,6 +4676,8 @@ export interface SendExtras {
    * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
    */
   resends?: readonly string[];
+  /** The error row this message runs again. */
+  retryOf?: number;
   /** The team member this message answers, on its row; absent when it is for the lead. */
   answerFor?: string;
   /** Called right before the message is recorded or handed to the agent; throws to call it off. */
@@ -10302,12 +10309,13 @@ export interface RunCreatedEvent {
 export interface RunFacts {
   id: string;
   teamId: string | null;
+  teamChild: string | null;
   agentKind: AgentKind | null;
   createdAt: Date;
 }
 
 /** {@link RunFacts} plus what the usage counters key a run by. */
-export interface RunUsageFacts extends RunFacts {
+export interface RunUsageFacts extends Omit<RunFacts, 'teamChild'> {
   projectId: string | null;
   kind: AgentFlagRunKind;
 }
@@ -11623,10 +11631,51 @@ export const RunWireSchema = z.object({
     .nullable()
     .describe('Team slug for a team run; null for a single-agent chat'),
   teamOrigin: z
-    .enum(['chat'])
+    .enum(['chat', 'agent'])
     .nullable()
     .describe(
-      "'chat' for a chat promoted in place into a team run it leads (its team lives only in this run); null otherwise",
+      "'chat' for a chat promoted in place into a team run it leads, 'agent' for a chat with a saved agent (either's team lives only in this run); null otherwise",
+    ),
+  teamChild: z
+    .string()
+    .nullable()
+    .describe(
+      'Slug of the team based on teamId that this run works as; null when it runs the base team itself',
+    ),
+  agentId: z
+    .string()
+    .nullable()
+    .describe('The saved agent this run was started as or for; null otherwise'),
+  workerName: z
+    .string()
+    .nullable()
+    .describe(
+      'The name the based team or the saved agent had when this run started, for one deleted since',
+    ),
+  joinedAgents: z
+    .array(
+      z.object({
+        memberId: z.string(),
+        agentId: z.string(),
+        callable: z.boolean(),
+        by: z.enum(['agent', 'user']),
+      }),
+    )
+    .describe(
+      'Saved agents that joined this run while it ran, by the chat calling them or by the user',
+    ),
+  pendingAgentCalls: z
+    .array(
+      z.object({
+        callId: z.string(),
+        agentId: z.string(),
+        name: z.string(),
+        title: z.string(),
+        waitsFor: z.string().nullable(),
+      }),
+    )
+    .describe(
+      'Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way',
     ),
   chatTeamSize: z
     .number()
@@ -12579,6 +12628,9 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   agentKind: true,
   teamId: true,
   teamOrigin: true,
+  teamChild: true,
+  agentId: true,
+  workerName: true,
   chatTeamSize: true,
   taskIdentifier: true,
   pullRequests: true,
@@ -12953,6 +13005,12 @@ export const StartThreadSchema = z.object({
     .string()
     .optional()
     .describe("A library team's slug to run it with, instead of one agent."),
+  saved_agent: z
+    .string()
+    .optional()
+    .describe(
+      'A saved agent’s handle to run it as (list_agents), with its own model, account and instructions.',
+    ),
   note: z
     .string()
     .max(THREAD_NOTE_MAX_CHARS)

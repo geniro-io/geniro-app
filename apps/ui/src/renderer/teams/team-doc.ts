@@ -53,7 +53,7 @@ export function teamSnapshot(team: Team): string {
   return JSON.stringify(sortedKeys(normalizedTeam(team)));
 }
 
-function sortedKeys(value: unknown): unknown {
+export function sortedKeys(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(sortedKeys);
   }

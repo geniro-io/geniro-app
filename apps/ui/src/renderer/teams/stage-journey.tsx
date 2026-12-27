@@ -250,6 +250,7 @@ export function StageCard({
   nextLabels,
   hasWarning = false,
   hasError = false,
+  based = false,
   onOpen,
 }: {
   placed: PlacedStage;
@@ -260,6 +261,8 @@ export function StageCard({
   hasWarning?: boolean;
   /** The stage holds something a save would refuse. */
   hasError?: boolean;
+  /** The stage is the base team's: one naming only agents this team left out says so. */
+  based?: boolean;
   onOpen: () => void;
 }): React.JSX.Element {
   const { stage } = placed;
@@ -299,7 +302,11 @@ export function StageCard({
           </span>
         ) : null}
         {owners.length === 0 ? (
-          <span className="shrink-0 text-[12.5px] text-hint">Nobody</span>
+          <span className="shrink-0 text-[12.5px] text-hint">
+            {based && stage.responsible !== undefined
+              ? 'No one here gets it'
+              : 'Nobody'}
+          </span>
         ) : (
           <AvatarStack
             size={24}
@@ -478,7 +485,8 @@ export function StageJourney({
   errorStageIds?: ReadonlySet<string>;
   onPickTrigger: (memberId: string) => void;
   onOpenStage: (stageId: string) => void;
-  onAddStage: () => void;
+  /** Absent for a team that takes its stages from another. */
+  onAddStage?: () => void;
   triggerDisabled?: boolean;
 }): React.JSX.Element {
   const columns = layoutStages(stages);
@@ -518,27 +526,30 @@ export function StageJourney({
               nextLabels={nextLabelsOf(entry.stage)}
               hasWarning={warningStageIds?.has(entry.stage.id) ?? false}
               hasError={errorStageIds?.has(entry.stage.id) ?? false}
+              based={onAddStage === undefined}
               onOpen={() => onOpenStage(entry.stage.id)}
             />
           </li>
         ))}
-        <li className="flex">
-          <button
-            type="button"
-            data-slot="add-stage"
-            className={cn(ROW, 'text-[13px] text-muted-foreground')}
-            onClick={onAddStage}>
-            <PathRail first={false} last split="row" />
-            <span className={rowVariants({ gap: 3 })}>
-              <ChainNode>
-                <StageNumber className="relative z-[1] border border-dashed border-border bg-card text-muted-foreground">
-                  <Plus aria-hidden="true" className="size-[12px]" />
-                </StageNumber>
-              </ChainNode>
-              Add stage
-            </span>
-          </button>
-        </li>
+        {onAddStage === undefined ? null : (
+          <li className="flex">
+            <button
+              type="button"
+              data-slot="add-stage"
+              className={cn(ROW, 'text-[13px] text-muted-foreground')}
+              onClick={onAddStage}>
+              <PathRail first={false} last split="row" />
+              <span className={rowVariants({ gap: 3 })}>
+                <ChainNode>
+                  <StageNumber className="relative z-[1] border border-dashed border-border bg-card text-muted-foreground">
+                    <Plus aria-hidden="true" className="size-[12px]" />
+                  </StageNumber>
+                </ChainNode>
+                Add stage
+              </span>
+            </button>
+          </li>
+        )}
       </SettingsList>
     </div>
   );

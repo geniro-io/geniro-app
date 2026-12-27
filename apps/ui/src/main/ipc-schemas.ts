@@ -27,6 +27,7 @@ import {
   MAX_PULL_REQUEST_CHANGES,
   MAX_PULL_REQUEST_REFS,
   MAX_RUN_CONFIG_NAME,
+  MAX_RUN_CONFIG_PROMPT,
   MAX_RUN_CONFIGS,
   MIN_AUTO_COMPACT_PERCENT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
@@ -175,13 +176,13 @@ export const branchNameSchema = z
   .refine((b) => !/[\s~^:?*[\\\u0000-\u001f\u007f]/.test(b), 'invalid refname')
   .refine((b) => !b.includes('..') && !b.includes('@{'), 'invalid refname');
 
-/** The composer target: a CLI kind, or `team:<slug>` for a library team. */
+/** The composer target: a CLI kind, `team:<slug>` for a library team, or `agent:<id>` for a saved agent. */
 const chatTarget = z.union([
   cliKind,
   z
     .string()
     .max(128)
-    .regex(/^team:.+/),
+    .regex(/^(?:team|agent):.+/),
 ]);
 
 /**
@@ -198,7 +199,7 @@ const runConfigSchema = z.strictObject({
   name: z.string().min(1).max(MAX_RUN_CONFIG_NAME),
   cwd: absolutePath,
   branch: branchNameSchema.nullable(),
-  target: chatTarget,
+  target: z.union([chatTarget, z.literal('project')]),
   model: z.string().min(1).max(64).nullable(),
   effort: z.string().min(1).max(64).nullable(),
   contextWindow: z.string().min(1).max(64).nullable(),
@@ -209,6 +210,7 @@ const runConfigSchema = z.strictObject({
   approval: z.string().min(1).max(32).nullable(),
   configDir: absolutePath.nullable(),
   projectId: z.string().min(1).max(64).nullable().optional(),
+  prompt: z.string().min(1).max(MAX_RUN_CONFIG_PROMPT).optional(),
 });
 
 /**

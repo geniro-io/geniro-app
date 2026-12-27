@@ -20,6 +20,7 @@ export class CommandCenterThreadStartDao extends BaseDao<CommandCenterThreadStar
       | 'brief'
       | 'agentKind'
       | 'teamSlug'
+      | 'agentId'
       | 'note'
       | 'watch'
       | 'requestedAt'

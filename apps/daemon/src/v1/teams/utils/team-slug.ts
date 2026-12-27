@@ -19,7 +19,7 @@ export const RESERVED_TEAM_SLUGS: ReadonlySet<string> = new Set([
   'instruction-sizes',
   'avatars',
   'unreadable',
-  'project-overlays',
+  'of-agents',
   'project-cli-profiles',
 ]);
 

@@ -1,5 +1,6 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 
 import {
   HOST_THREAD_QUESTION_CARD,
@@ -13,9 +14,12 @@ import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { failedTurn } from '../../agents/utils/failed-turn';
 import { previewCut } from '../../agents/utils/message-preview';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
+import { triggerMemberId } from '../../teams/utils/team-roster';
+import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import {
   type CommandCenterBoard,
   type CommandCenterCard,
@@ -95,6 +99,44 @@ export class CommandCenterService {
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly approvals?: ApprovalRegistry,
   ) {}
+
+  /** The failed chats an agent leads whose failed turn holds nothing of the user's to send again. */
+  private async unsendableOf(
+    runs: readonly RunWire[],
+    em: EntityManager,
+  ): Promise<Set<string>> {
+    const unsendable = new Set<string>();
+    for (const run of runs) {
+      if (
+        run.status !== 'failed' ||
+        (run.teamOrigin !== 'agent' && run.teamOrigin !== 'chat')
+      ) {
+        continue;
+      }
+      const stored = await this.runDao.getById(run.id, em);
+      const team = readTeamSnapshot(stored?.teamSnapshot ?? null);
+      const lead = team === null ? null : triggerMemberId(team);
+      if (lead === null) {
+        continue;
+      }
+      const failed = await failedTurn(
+        this.itemDao,
+        run.id,
+        null,
+        em,
+        lead,
+      ).catch((error: unknown) => {
+        if (error instanceof ConflictException) {
+          return null;
+        }
+        throw error;
+      });
+      if (failed === null || failed.hostSeq !== null) {
+        unsendable.add(run.id);
+      }
+    }
+    return unsendable;
+  }
 
   /** The manager chat's run id, or null while there is none. */
   async managerRunId(): Promise<string | null> {
@@ -244,6 +286,7 @@ export class CommandCenterService {
     const taskOf = cardsByRun(tasks);
     const columnOf = (run: RunWire): CommandCenterColumn =>
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
+    const unsendable = await this.unsendableOf(runs, em);
     const [answers, failures, afterOutcome] = await Promise.all([
       this.answers.answersOf(
         runs
@@ -297,6 +340,7 @@ export class CommandCenterService {
         ...reported,
         failure:
           run.status === 'failed' ? (failures.get(run.id) ?? null) : null,
+        ...(unsendable.has(run.id) ? { retryRefused: true } : {}),
         contact: {
           lastAt: lastMail === null ? null : new Date(lastMail).toISOString(),
           awaitingReply: awaiting.has(run.id),

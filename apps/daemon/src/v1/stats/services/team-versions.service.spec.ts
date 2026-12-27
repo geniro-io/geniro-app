@@ -35,6 +35,7 @@ import {
   legacyGraphVersionOf,
   teamVersionOf,
 } from '../../teams/utils/team-version';
+import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import { TeamVersionDao } from '../dao/team-version.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao } from '../dao/usage-event.dao';
@@ -107,6 +108,7 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
   ): Promise<void> {
     await activityDao.stampThreadVersion(runId, at, {
       slug: 'dev-team',
+      child: null,
       version,
       inferred: false,
     });
@@ -284,9 +286,8 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       await rm(dir, { recursive: true, force: true });
     });
 
-    it('writes the version’s team, keeping the name and description, and backs the old file up', async () => {
-      const before = await readFile(join(dir, 'dev-team.team.yaml'), 'utf8');
-      const { hash } = await store.get('dev-team');
+    it('writes the version’s team, keeping the name and description, and backs the whole old team up', async () => {
+      const { team: before, hash } = await store.get('dev-team');
 
       const restored = await restoring.restore('dev-team', OLDER, hash);
 
@@ -303,7 +304,9 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       expect(team.maxActiveTurns).toBeUndefined();
       expect(restored.hash).toBe((await store.get('dev-team')).hash);
       expect(restored.backup).toMatch(/^\.backups\/dev-team\..+\.yaml$/);
-      expect(await readFile(join(dir, restored.backup), 'utf8')).toBe(before);
+      expect(
+        parseTeamYaml(await readFile(join(dir, restored.backup), 'utf8')),
+      ).toEqual(before);
     });
 
     it('keeps every member’s current face when restoring, whatever the version recorded', async () => {
@@ -599,6 +602,37 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       });
       expect(read.currentVersion).toBe(teamVersionOf(newer));
       expect(read.versions[0]!.changes!.diff).toContain('+  - id: qa');
+    });
+
+    it('names before a restore the other teams it changes, through a shared agent or as their base, and none when only this team does', async () => {
+      const ONLY_HERE = { teams: [], agents: [], unchecked: false };
+      await expect(restoring.reach('dev-team', OLDER)).resolves.toEqual(
+        ONLY_HERE,
+      );
+
+      const { uses } = await store.get('dev-team');
+      await store.createOf({
+        name: 'Docs Desk',
+        lead: 'lead',
+        members: [{ id: 'lead', uses: uses.lead! }],
+        instructionBlocks: [],
+      });
+      await store.createBased({
+        name: 'Dev Team · web',
+        basedOn: 'dev-team',
+        projectId: null,
+        changes: {},
+      });
+
+      await expect(restoring.reach('dev-team', OLDER)).resolves.toEqual({
+        teams: ['Dev Team · web', 'Docs Desk'],
+        agents: ['lead'],
+        unchecked: false,
+      });
+      expect((await store.get('dev-team')).team).toMatchObject({
+        description: 'Ships things',
+        maxActiveTurns: 2,
+      });
     });
 
     it('refuses a copy read before the file changed, writing nothing', async () => {

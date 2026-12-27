@@ -8,20 +8,62 @@ import {
   type RunStatusKind,
 } from './run-status';
 
+/** A saved team's run or a chat that became a team; a saved agent's chat reads as a chat. */
+export function isTeamThread(
+  run: Pick<RunDto, 'teamId' | 'teamOrigin'>,
+): boolean {
+  return Boolean(run.teamId) && run.teamOrigin !== 'agent';
+}
+
+/** A saved agent's chat or a chat that became a team: its lead's approval can still change. */
+export function takesLeadApproval(
+  run: Pick<RunDto, 'teamOrigin'> | null | undefined,
+): boolean {
+  return run?.teamOrigin === 'agent' || run?.teamOrigin === 'chat';
+}
+
+/** Whether a failed turn of this run can be run again: a plain chat's, or one of a chat an agent leads; never a saved team's. */
+export function canRetryRun(
+  run: Pick<RunDto, 'teamId' | 'teamOrigin'>,
+): boolean {
+  return !run.teamId || takesLeadApproval(run);
+}
+
 /**
- * A thread's name: its own title, else the NAME of the team it ran (the slug
- * once that team is deleted), else the agent driving the chat.
+ * Who runs a thread, by name: the based team or saved agent the daemon names,
+ * else the saved team (its slug once that team is deleted). Null for a chat,
+ * whose team lives only in it.
+ */
+export function workerLabelOf(
+  run: Pick<RunDto, 'teamId' | 'teamOrigin' | 'workerName'>,
+  teamNames: ReadonlyMap<string, string>,
+): string | null {
+  if (!run.teamId || run.teamOrigin === 'chat') {
+    return null;
+  }
+  return run.teamOrigin === 'agent'
+    ? (run.workerName ?? null)
+    : (run.workerName ?? teamNames.get(run.teamId) ?? run.teamId);
+}
+
+/**
+ * A thread's name: its own title, else who runs it, else the agent driving the
+ * chat.
  */
 export function runLabel(
-  run: Pick<RunDto, 'title' | 'teamId' | 'teamOrigin' | 'agentKind'>,
+  run: Pick<
+    RunDto,
+    'title' | 'teamId' | 'teamOrigin' | 'workerName' | 'agentKind'
+  >,
   teamNames: ReadonlyMap<string, string>,
   identities: readonly AgentIdentityCapability[],
 ): string {
   if (run.title) {
     return run.title;
   }
-  if (run.teamId && run.teamOrigin !== 'chat') {
-    return teamNames.get(run.teamId) ?? run.teamId;
+  const worker = workerLabelOf(run, teamNames);
+  if (worker !== null) {
+    return worker;
   }
   return run.agentKind === null || run.agentKind === undefined
     ? 'chat'
@@ -30,8 +72,9 @@ export function runLabel(
 
 /**
  * What KIND of thread it is, in one word or two: the team's size for a chat
- * that became a team, the team's own name for a team run (`graph` once that
- * team is gone), else the CLI's short name, or `agent` when none was recorded.
+ * that became a team, the name of the team or saved agent running it (`graph`
+ * once an unnamed team is gone), else the CLI's short name, or `agent` when
+ * none was recorded.
  */
 export function threadAgentLabel(
   agentKind: string | null,
@@ -45,8 +88,11 @@ export function threadAgentLabel(
       'team · ' + (chatTeamSize === 1 ? '1 agent' : chatTeamSize + ' agents')
     );
   }
+  if (teamName !== null) {
+    return teamName;
+  }
   if (isTeam) {
-    return teamName ?? 'graph';
+    return 'graph';
   }
   return agentKind === null ? 'agent' : agentShortName(identities, agentKind);
 }

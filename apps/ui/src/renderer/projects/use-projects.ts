@@ -5,7 +5,6 @@ import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient, ProjectsChangedEvent } from '../daemon-client';
-import type { ProjectTargetFields } from './project-composer-target';
 import { useAutopilotLimitLapse } from './use-autopilot-limit-lapse';
 
 export interface ProjectsList {
@@ -24,8 +23,9 @@ export interface ProjectsList {
 /** What a picker needs of a project. */
 export type ProjectRef = Pick<ProjectDto, 'id' | 'name' | 'folder'>;
 
-/** A {@link ProjectRef} with the default target a new chat there starts from. */
-export type ProjectTargetRef = ProjectRef & ProjectTargetFields;
+/** A {@link ProjectRef} with who works there by default, which a new chat starts from. */
+export type ProjectTargetRef = ProjectRef &
+  Pick<ProjectDto, 'teamSlug' | 'agentId'>;
 
 /**
  * Every project as the daemon lists them, narrowed by `read`, read again on
@@ -137,33 +137,13 @@ export function useProjects(
 }
 
 const refsOf = (list: ProjectDto[]): ProjectTargetRef[] =>
-  list.map(
-    ({
-      id,
-      name,
-      folder,
-      agentKind,
-      teamSlug,
-      model,
-      effort,
-      contextWindow,
-      modelParameters,
-      approval,
-      configDir,
-    }) => ({
-      id,
-      name,
-      folder,
-      agentKind,
-      teamSlug,
-      model,
-      effort,
-      contextWindow,
-      modelParameters,
-      approval,
-      configDir,
-    }),
-  );
+  list.map(({ id, name, folder, teamSlug, agentId }) => ({
+    id,
+    name,
+    folder,
+    teamSlug,
+    agentId,
+  }));
 /**
  * Each project's id, name, folder and default target, unchanged while those
  * are — so a screen that only picks a project neither re-reads nor re-renders

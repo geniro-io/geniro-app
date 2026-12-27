@@ -30,6 +30,8 @@ import {
   TeamFiguresDto,
   TeamStatsDto,
   TeamStatsParamsDto,
+  TeamVersionReachDto,
+  TeamVersionReachQueryDto,
   TeamVersionRestoredDto,
   TeamVersionsDto,
   TeamVersionsQueryDto,
@@ -52,6 +54,7 @@ import type {
   LineBaselineWire,
   TeamFiguresWire,
   TeamStatsWire,
+  TeamVersionReachWire,
   TeamVersionRestoredWire,
   TeamVersionsWire,
   ToolUsageListWire,
@@ -146,6 +149,15 @@ export class StatsController {
     @Query() query: TeamVersionsQueryDto,
   ): Promise<TeamVersionsWire> {
     return this.versions.read(query.slug);
+  }
+
+  @Get('team-versions/reach')
+  @ApiOperation({ operationId: 'readTeamVersionReach' })
+  @ZodResponse({ status: 200, type: TeamVersionReachDto })
+  readTeamVersionReach(
+    @Query() query: TeamVersionReachQueryDto,
+  ): Promise<TeamVersionReachWire> {
+    return this.versions.reach(query.slug, query.version);
   }
 
   @Post('team-versions/restore')

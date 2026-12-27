@@ -171,6 +171,7 @@ export const TASK_RUN_CONFIG_FIELDS = [
   'approval',
   'configDir',
   'teamSlug',
+  'agentId',
   'createWorktree',
 ] as const;
 
@@ -372,6 +373,7 @@ export const TaskWireSchema = z.object({
   ),
   model: z.string().nullable(),
   effort: z.string().nullable(),
+  contextWindow: z.string().nullable(),
   modelParameters: z
     .record(z.string(), z.string())
     .describe(
@@ -384,6 +386,12 @@ export const TaskWireSchema = z.object({
     .nullable()
     .describe(
       "A team to run this card through instead of a single agent; null means take the project's",
+    ),
+  agentId: z
+    .string()
+    .nullable()
+    .describe(
+      'A saved agent to run this card, with its own model, approval and account',
     ),
   createWorktree: z
     .boolean()
@@ -609,6 +617,7 @@ export interface RunTargetLevel {
   approval?: ChatApprovalMode | null;
   configDir?: string | null;
   teamSlug?: string | null;
+  agentId?: string | null;
 }
 
 /** A thread started in a project's folder with no board card (`TaskRunsService.startProjectRun`). */
@@ -662,6 +671,7 @@ export interface StartTaskRun {
   approval?: ChatApprovalMode;
   configDir?: string;
   teamSlug?: string;
+  agentId?: string;
   customInstructions?: string;
   replyLanguage?: string;
   agentOptions?: AgentOptionsSnapshot;
@@ -671,14 +681,17 @@ export interface StartTaskRun {
  * What a card will actually be run as, once the card's own choices and the
  * project's defaults have been read together.
  *
- * `teamSlug` non-null is the TEAM arm and `agentKind` non-null the
- * AGENT arm; exactly one is set, which is what makes this a resolved answer
- * rather than a merge of two rows. See `resolveRunTarget`.
+ * One arm, which is what makes this a resolved answer rather than a merge of
+ * two rows. See `resolveRunTarget`.
  */
 export type ResolvedRunTarget =
   | {
       kind: 'team';
       teamSlug: string;
+    }
+  | {
+      kind: 'saved-agent';
+      agentId: string;
     }
   | {
       kind: 'agent';
@@ -795,6 +808,14 @@ export interface BoardVocabulary {
     instructionsFor: string[];
   }[];
   teams: { slug: string; name: string; description: string | null }[];
+  savedAgents: {
+    /** The handle a card's `agentId` takes. */
+    id: string;
+    name: string;
+    role: string | null;
+    /** The project it belongs to, or null for every project. */
+    project: string | null;
+  }[];
   agents: {
     agentKind: AgentKind;
     name: string;

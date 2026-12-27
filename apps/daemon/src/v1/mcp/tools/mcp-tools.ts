@@ -51,6 +51,7 @@ import type { ScheduleProposalsService } from '../../schedules/services/schedule
 import type { ShareService } from '../../shares/services/share.service';
 import type { TeamHistoryService } from '../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../system-analysis/services/system-analysis-history.service';
+import type { AgentCallsService } from '../../teams/services/agent-calls.service';
 import type { CallBroker } from '../../teams/services/call-broker.service';
 import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { StageService } from '../../teams/services/stage.service';
@@ -98,6 +99,7 @@ import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
 import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
 import { ListAgentThreadsTool } from './list-agent-threads/list-agent-threads.tool';
+import { ListAgentsTool } from './list-agents/list-agents.tool';
 import { ListMonitorsTool } from './list-monitors/list-monitors.tool';
 import { ListSchedulesTool } from './list-schedules/list-schedules.tool';
 import { ListThreadsTool } from './list-threads/list-threads.tool';
@@ -132,6 +134,7 @@ import { RemoveActionTool } from './remove-action/remove-action.tool';
 import { ReportRecommendationsTool } from './report-recommendations/report-recommendations.tool';
 import { RestoreThreadsTool } from './restore-threads/restore-threads.tool';
 import { RunTeamTool } from './run-team/run-team.tool';
+import { SaveAgentTool } from './save-agent/save-agent.tool';
 import { SaveGroupTool } from './save-group/save-group.tool';
 import { SaveLabelInstructionsTool } from './save-label-instructions/save-label-instructions.tool';
 import { SaveMcpServerTool } from './save-mcp-server/save-mcp-server.tool';
@@ -161,6 +164,7 @@ export const MCP_TOOLS = Symbol('MCP_TOOLS');
 /** What the tools answer through — the brokers they sit in front of. */
 export interface McpToolDeps {
   calls: CallBroker;
+  agentCalls: AgentCallsService;
   questions: UserQuestionBroker;
   charts: ChartBroker;
   metrics: MetricsBroker;
@@ -261,12 +265,13 @@ export function createMcpTools(deps: McpToolDeps): McpTool[] {
 
 function allMcpTools(deps: McpToolDeps): McpTool[] {
   return [
-    new CallAgentTool(deps.calls),
-    new AwaitAgentTool(deps.calls),
-    new AnswerAgentTool(deps.calls),
-    new CancelAgentTool(deps.calls),
-    new MessageAgentTool(deps.calls),
-    new ListAgentThreadsTool(deps.calls),
+    new CallAgentTool(deps.calls, deps.agentCalls),
+    new AwaitAgentTool(deps.calls, deps.agentCalls),
+    new AnswerAgentTool(deps.calls, deps.agentCalls),
+    new CancelAgentTool(deps.calls, deps.agentCalls),
+    new MessageAgentTool(deps.calls, deps.agentCalls),
+    new ListAgentThreadsTool(deps.calls, deps.agentCalls),
+    new ListAgentsTool(deps.agentCalls),
     new TeamNoteTool(deps.teamNotes),
     new TeamNotesTool(deps.teamNotes),
     new RecordOutcomeTool(deps.runOutcomes),
@@ -425,6 +430,7 @@ function resourceTools(deps: McpToolDeps): McpTool[] {
     new DeleteLabelInstructionsTool(cards, resources),
     new SaveGroupTool(cards, resources),
     new DeleteGroupTool(cards, resources),
+    new SaveAgentTool(cards, resources),
     new DeleteTeamTool(cards, resources),
     new ImportTeamTool(cards, resources),
     new ExportTeamTool(cards, resources),

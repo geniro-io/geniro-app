@@ -91,6 +91,7 @@ import {
 } from './recommendations-apply-context';
 import { RetryContext, type RetryOffer } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
+import { RunAgentsContext, type RunAgentsView } from './run-agents-context';
 import {
   type RunCommitMembers,
   RunCommitMembersContext,
@@ -274,8 +275,11 @@ export function ChatProviders({
   runningMonitors = null,
   runCommitMembers = null,
   namesAround = null,
+  runAgents = null,
   children,
 }: {
+  /** What the open run's rows know of its agents — see `RunAgentsContext`. */
+  runAgents?: RunAgentsView | null;
   /**
    * The open run, whose folds every surface below remembers — see
    * `ThreadUiMemoryContext`. Here for the reason this component exists: the
@@ -503,9 +507,14 @@ export function ChatProviders({
                                                                                   value={
                                                                                     namesAround
                                                                                   }>
-                                                                                  {
-                                                                                    children
-                                                                                  }
+                                                                                  <RunAgentsContext.Provider
+                                                                                    value={
+                                                                                      runAgents
+                                                                                    }>
+                                                                                    {
+                                                                                      children
+                                                                                    }
+                                                                                  </RunAgentsContext.Provider>
                                                                                 </NamesAroundContext>
                                                                               </RunCommitMembersContext.Provider>
                                                                             </MemberSettingsContext.Provider>

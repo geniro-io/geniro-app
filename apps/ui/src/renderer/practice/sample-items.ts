@@ -251,8 +251,8 @@ export interface RemovalPlan {
   groups: { id: string; name: string; keptForRealThreads: boolean }[];
   /** The sample project, with its board and the number of cards on it. */
   project: { id: string; name: string; cards: number } | null;
-  /** What the sample project changed of a team for itself. */
-  overlays: { slug: string; teamName: string }[];
+  /** The teams made for the sample project, which go with it. */
+  projectTeams: { slug: string; name: string }[];
   /** The team the practice made; another project defaulting to it keeps it. */
   team: { slug: string; name: string; keptForOtherProjects: boolean } | null;
   configs: { id: string; name: string }[];
@@ -265,7 +265,7 @@ export interface RemovalPlan {
 
 /** One step of a removal, in the order removeSampleItems runs them. */
 export type RemovalStepId =
-  'configs' | 'overlays' | 'project' | 'team' | 'threads' | 'groups' | 'folder';
+  'configs' | 'project' | 'team' | 'threads' | 'groups' | 'folder';
 
 /** What the removal dialog shows as one block: the steps it groups. */
 export type RemovalBlockId = 'project' | 'team' | 'threads' | 'folder';
@@ -273,7 +273,6 @@ export type RemovalBlockId = 'project' | 'team' | 'threads' | 'folder';
 export const REMOVAL_BLOCK_OF: Readonly<Record<RemovalStepId, RemovalBlockId>> =
   {
     configs: 'project',
-    overlays: 'project',
     project: 'project',
     team: 'team',
     threads: 'threads',
@@ -294,9 +293,6 @@ export function removalSteps(plan: RemovalPlan): RemovalStepId[] {
   if (plan.project !== null) {
     if (plan.configs.length > 0) {
       steps.push('configs');
-    }
-    if (plan.overlays.length > 0) {
-      steps.push('overlays');
     }
     steps.push('project');
   }
@@ -322,7 +318,7 @@ export function removalSteps(plan: RemovalPlan): RemovalStepId[] {
 function blockParts(plan: RemovalPlan, block: RemovalBlockId): unknown {
   switch (block) {
     case 'project':
-      return [plan.project, plan.configs, plan.overlays];
+      return [plan.project, plan.configs, plan.projectTeams];
     case 'team':
       return plan.team;
     case 'threads':
@@ -371,24 +367,16 @@ export async function planRemoval(
     sampleProject !== null && sampleProject.id === sample.projectId
       ? sampleProject
       : null;
-  const [cards, overlays] =
+  const cards =
     project === null
-      ? [0, []]
-      : await Promise.all([
-          apis.tasks
-            .listTasks({ projectId: project.id })
-            .then((tasks) => tasks.length),
-          apis.teams
-            .listProjectTeamOverlays({ projectId: project.id })
-            .then(({ overlays: held }) =>
-              held
-                .filter((overlay) => overlay.hasOverlay)
-                .map((overlay) => ({
-                  slug: overlay.slug,
-                  teamName: overlay.teamName,
-                })),
-            ),
-        ]);
+      ? 0
+      : (await apis.tasks.listTasks({ projectId: project.id })).length;
+  const projectTeams =
+    project === null
+      ? []
+      : teams
+          .filter((team) => team.projectId === project.id)
+          .map((team) => ({ slug: team.slug, name: team.name }));
   const sampleTeam =
     sample.teamSlug === null
       ? undefined
@@ -412,17 +400,24 @@ export async function planRemoval(
       })),
     project:
       project === null ? null : { id: project.id, name: project.name, cards },
-    overlays,
+    projectTeams,
     team:
       sampleTeam === undefined
         ? null
         : {
             slug: sampleTeam.slug,
             name: sampleTeam.name,
-            keptForOtherProjects: projects.some(
-              (other) =>
-                other.id !== project?.id && other.teamSlug === sampleTeam.slug,
-            ),
+            keptForOtherProjects:
+              projects.some(
+                (other) =>
+                  other.id !== project?.id &&
+                  other.teamSlug === sampleTeam.slug,
+              ) ||
+              teams.some(
+                (other) =>
+                  other.basedOn === sampleTeam.slug &&
+                  other.projectId !== project?.id,
+              ),
           },
     configs:
       project === null
@@ -522,19 +517,6 @@ export async function removeSampleItems(
       configIds: sample.configIds.filter((id) => !ids.has(id)),
     }));
   });
-  await run('overlays', async () => {
-    if (project === null) {
-      return;
-    }
-    for (const overlay of plan.overlays) {
-      await ignoringMissing(() =>
-        apis.teams.deleteTeamOverlay({
-          slug: overlay.slug,
-          projectId: project.id,
-        }),
-      );
-    }
-  });
   await run('project', async () => {
     if (project === null) {
       return;
@@ -542,6 +524,9 @@ export async function removeSampleItems(
     await ignoringMissing(() =>
       apis.projects.deleteProject({ projectId: project.id }),
     );
+    if (plan.projectTeams.length > 0) {
+      announceTeamsChanged();
+    }
     await forget((sample) =>
       sample.projectId === project.id ? { ...sample, projectId: null } : sample,
     );
@@ -551,9 +536,14 @@ export async function removeSampleItems(
     if (team === null) {
       return;
     }
-    const usedElsewhere = (await apis.projects.listProjects()).some(
-      (other) => other.id !== project?.id && other.teamSlug === team.slug,
-    );
+    const usedElsewhere =
+      (await apis.projects.listProjects()).some(
+        (other) => other.id !== project?.id && other.teamSlug === team.slug,
+      ) ||
+      (await apis.teams.listTeams()).some(
+        (other) =>
+          other.basedOn === team.slug && other.projectId !== project?.id,
+      );
     if (usedElsewhere) {
       return 'kept';
     }

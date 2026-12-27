@@ -77,6 +77,13 @@ export const ProposeScheduleArgsSchema = z.strictObject({
     .describe(
       'create or update: the slug of a library team that runs it, instead of a single agent.',
     ),
+  saved_agent: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'create or update: the handle of a saved agent that runs it (list_agents), with its own model, account and approval mode.',
+    ),
   approval: ChatApprovalModeSchema.optional().describe(
     "create or update: the run's approval mode, ignored for a team. A new schedule defaults to auto, which lets the agent run its tools without asking: choose another only when the user asks.",
   ),

@@ -309,6 +309,8 @@ export interface LineSnapshotRow {
 /** What the team ledger writes on a run's thread row when the run is created. */
 export interface ThreadVersionStamp {
   slug: string;
+  /** The team based on it the run worked as; null for the team itself. */
+  child: string | null;
   /** Null when the run kept no team copy it can read. */
   version: string | null;
   inferred: boolean | null;
@@ -319,6 +321,8 @@ export interface ThreadLedgerRow {
   runId: string;
   occurredAt: Date;
   slug: string | null;
+  /** The team based on it the run worked as; the one mark of a based team's share that outlives the run. */
+  child: string | null;
   version: string | null;
   inferred: boolean | null;
   /** Whether the metric ledgers watched the run from its creation. */
@@ -1653,6 +1657,23 @@ export const TeamFiguresWireSchema = TeamStatsWireSchema.pick({
 });
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
 export type TeamFiguresWire = z.infer<typeof TeamFiguresWireSchema>;
+
+/** What restoring a version changes beside its own team. */
+export const TeamVersionReachSchema = z.object({
+  teams: z
+    .array(z.string())
+    .describe('the other teams that would read differently, by name'),
+  agents: z
+    .array(z.string())
+    .describe("the agents it changes that are not this team's alone, by name"),
+  unchecked: z
+    .boolean()
+    .describe(
+      'a team that could be reached cannot be read, so more may change',
+    ),
+});
+// No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
+export type TeamVersionReachWire = z.infer<typeof TeamVersionReachSchema>;
 
 /** A version written back to the library as the team. */
 export const TeamVersionRestoredSchema = z.object({

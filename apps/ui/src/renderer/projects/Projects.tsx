@@ -64,6 +64,7 @@ export function Projects({
   onProjectShown,
   onOpenBoard,
   onOpenTeam,
+  onNewAgent,
   onOpenKnowledge,
   onOpenThread,
   onBackToMore,
@@ -78,6 +79,8 @@ export function Projects({
   onOpenBoard: (projectId: string) => void;
   /** Open a library team on its own page — the shared team. */
   onOpenTeam: (slug: string) => void;
+  /** Start a new agent that lives in this project. */
+  onNewAgent: (projectId: string) => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — a project's own chat. */
@@ -271,6 +274,7 @@ export function Projects({
           error={listed.error}
           onRetry={listed.reload}
           teams={sources.teams}
+          agents={sources.agents}
           queues={queues}
           onOpen={(projectId) => {
             setDetailsOnOpen(false);
@@ -372,6 +376,7 @@ export function Projects({
                   }
                   onOpenBoard={onOpenBoard}
                   onOpenTeam={onOpenTeam}
+                  onNewAgent={onNewAgent}
                   onOpenKnowledge={onOpenKnowledge}
                   onOpenThread={onOpenThread}
                   onBack={back}
@@ -408,11 +413,9 @@ export function Projects({
       <NewProjectDialog
         open={creating}
         teams={sources.teams}
-        cliDetections={sources.cliDetections}
+        agents={sources.agents}
         agentsApi={apis?.agents ?? null}
-        capabilitiesApi={apis?.capabilities ?? null}
-        recentConfigDirs={sources.recentConfigDirs}
-        configProfiles={sources.configProfiles}
+        teamsApi={apis?.teams ?? null}
         preset={practicePreset}
         onClose={() => setCreating(false)}
         onCreate={(input, fromPreset) =>

@@ -40,6 +40,7 @@ import type { MemberSettingsOffer } from './run-member-settings';
 import type { WorkflowEntry } from './transcript-groups';
 import { mcpScopeKey } from './use-agent-mcp';
 import type { ArtifactSharing } from './use-artifact-sharing';
+import type { ChatAgentsControls } from './use-chat-agents-controls';
 
 const remote = vi.hoisted(() => ({ value: null as boolean | null }));
 
@@ -4301,5 +4302,79 @@ describe('ThreadPullRequestsSection — a thread whose pull requests are all fin
 
     expect(toggle(el).getAttribute('aria-expanded')).toBe('true');
     expect(el.textContent).toContain('Change 6');
+  });
+});
+
+describe('AgentsTab — agents added to a chat', () => {
+  const controls = (over: Partial<ChatAgentsControls>): ChatAgentsControls => ({
+    added: new Set(['worker']),
+    savedTeam: true,
+    choices: [],
+    add: vi.fn(async () => {}),
+    remove: vi.fn(async () => {}),
+    ...over,
+  });
+  const panel = (chatAgents: ChatAgentsControls): HTMLDivElement =>
+    render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[agents[0]!, agents[1]!]}
+        leadId="orchestrator"
+        chatAgents={chatAgents}
+        onOpenThread={vi.fn()}
+      />,
+    );
+  const buttonNamed = (name: string): HTMLButtonElement | null =>
+    [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === name,
+    ) ?? null;
+
+  it('takes an added agent out only once that is confirmed', async () => {
+    const remove = vi.fn(async () => {});
+    const el = panel(controls({ remove }));
+
+    click(
+      el.querySelector('button[aria-label="Take Worker out of this chat"]'),
+    );
+    expect(remove).not.toHaveBeenCalled();
+    click(buttonNamed('Take out'));
+    await act(async () => {});
+
+    expect(remove).toHaveBeenCalledWith('worker');
+  });
+
+  it('says why the daemon refused to add an agent', async () => {
+    const add = vi.fn(async () => {
+      throw new Error('it joins when the chat calls it');
+    });
+    const el = panel(
+      controls({
+        add,
+        choices: [
+          {
+            id: 'grace',
+            hash: 'h',
+            projectId: null,
+            basedOn: null,
+            insteadOf: null,
+            callable: true,
+            agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
+            changes: null,
+            settingsAsleep: false,
+          },
+        ],
+      }),
+    );
+
+    press(el.querySelector('[data-slot="add-agent"]'));
+    press(
+      [...document.body.querySelectorAll('[role="menuitem"], button')].find(
+        (row) => row.textContent?.includes('Grace'),
+      ) ?? null,
+    );
+    await act(async () => {});
+
+    expect(add).toHaveBeenCalledWith('grace');
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
   });
 });

@@ -143,6 +143,9 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   effort: string | null = null;
 
+  @Property({ type: 'string', nullable: true })
+  contextWindow: string | null = null;
+
   /** JSON `{parameterId: value}`, as `Project.modelParameters` stores it. */
   @Property({ type: 'text', nullable: true })
   modelParameters: string | null = null;
@@ -156,6 +159,10 @@ export class Task extends TimestampsEntity {
   /** A team to run this card through, instead of a single agent. */
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
+
+  /** A saved agent (`agents/<id>.agent.yaml`) instead of a team or a bare CLI. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
 
   /** Whether this card gets a worktree of its own; null inherits `Project.createWorktree`. */
   @Property({ type: 'boolean', nullable: true })

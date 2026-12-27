@@ -14,6 +14,7 @@ const run = (over: Partial<PolledSpendRun> = {}): PolledSpendRun => ({
   id: 'run-1',
   polledCostCents: 1000,
   updatedAt: new Date('2026-10-01T10:00:00Z'),
+  teamBaseSnapshot: null,
   agentKind: null,
   model: null,
   cwd: '/repo',

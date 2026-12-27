@@ -1,7 +1,8 @@
 import { ArrowLeft } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type {
+  TeamVersionReachDto,
   TeamVersionRow,
   TeamVersionsDto,
   VersionFigures,
@@ -294,6 +295,59 @@ function Changes({ row }: { row: TeamVersionRow }): React.JSX.Element {
   );
 }
 
+/** What a restore changes beside this team, for its confirmation; null when only this team does. */
+function reachWords(reach: TeamVersionReachDto | null): string | null {
+  if (reach === null) {
+    return 'Whether it changes other teams too could not be checked.';
+  }
+  const words = [
+    ...(reach.teams.length === 0
+      ? []
+      : [`It also changes other teams: ${reach.teams.join(', ')}.`]),
+    ...(reach.agents.length === 0
+      ? []
+      : [
+          `It changes agents used beyond this team: ${reach.agents.join(', ')}.`,
+        ]),
+    ...(reach.unchecked
+      ? ['Some team files could not be read, so more may change.']
+      : []),
+  ];
+  return words.length === 0 ? null : words.join(' ');
+}
+
+/** The reach of restoring `version`, read once it can be restored. */
+function useRestoreReach(
+  read: ((version: string) => Promise<TeamVersionReachDto>) | undefined,
+  version: string | null,
+): { checking: boolean; words: string | null } {
+  const [answer, setAnswer] = useState<{
+    version: string;
+    reach: TeamVersionReachDto | null;
+  } | null>(null);
+  useEffect(() => {
+    if (read === undefined || version === null) {
+      return;
+    }
+    let live = true;
+    const settle = (reach: TeamVersionReachDto | null): void => {
+      if (live) {
+        setAnswer({ version, reach });
+      }
+    };
+    read(version).then(settle, () => settle(null));
+    return () => {
+      live = false;
+    };
+  }, [read, version]);
+  if (read === undefined || version === null) {
+    return { checking: false, words: null };
+  }
+  return answer?.version === version
+    ? { checking: false, words: reachWords(answer.reach) }
+    : { checking: true, words: null };
+}
+
 /** The version's own view: what it changed from the one before, and its restore. */
 function VersionDetail({
   row,
@@ -301,6 +355,7 @@ function VersionDetail({
   previous,
   onBack,
   onRestore,
+  readReach,
   restoreBlockedReason,
 }: {
   row: TeamVersionRow;
@@ -308,6 +363,7 @@ function VersionDetail({
   previous: number | null;
   onBack: (() => void) | null;
   onRestore?: (row: TeamVersionRow) => Promise<void>;
+  readReach?: (version: string) => Promise<TeamVersionReachDto>;
   restoreBlockedReason: string | null;
 }): React.JSX.Element {
   const [failure, setFailure] = useState<string | null>(null);
@@ -321,6 +377,10 @@ function VersionDetail({
   };
   const restorable =
     onRestore !== undefined && !current && row.ordinal !== null;
+  const reach = useRestoreReach(
+    restorable ? readReach : undefined,
+    row.version,
+  );
   return (
     <div data-slot="version-view" className="flex min-w-0 flex-col gap-[11px]">
       {onBack === null ? null : (
@@ -362,9 +422,19 @@ function VersionDetail({
               </span>
             ) : null}
             <ConfirmActionButton
-              disabled={restoreBlockedReason !== null}
+              disabled={restoreBlockedReason !== null || reach.checking}
               question={`Restore version #${row.ordinal}?`}
-              description="The team is replaced with this version. The current one is backed up first, so it can be restored from its own row."
+              description={
+                <>
+                  The team is replaced with this version. The current one is
+                  backed up first, so it can be restored from its own row.
+                  {reach.words === null ? null : (
+                    <span className="mt-2 block break-words">
+                      {reach.words}
+                    </span>
+                  )}
+                </>
+              }
               confirmLabel="Restore"
               busyLabel="Restoring…"
               confirmVariant="default"
@@ -393,6 +463,7 @@ export function TeamVersionsDialog({
   error,
   onRetry,
   onRestore,
+  readReach,
   restoreBlockedReason = null,
 }: {
   open: boolean;
@@ -407,6 +478,8 @@ export function TeamVersionsDialog({
    * it; a rejection's message is shown beside the button. Absent, nothing is offered.
    */
   onRestore?: (row: TeamVersionRow) => Promise<void>;
+  /** What restoring a version changes beside this team; its confirmation says it. */
+  readReach?: (version: string) => Promise<TeamVersionReachDto>;
   /** Why a restore cannot start now (the chat's agent is editing), or null. */
   restoreBlockedReason?: string | null;
 }): React.JSX.Element | null {
@@ -511,6 +584,7 @@ export function TeamVersionsDialog({
                   }
                 : undefined
             }
+            readReach={readReach}
             restoreBlockedReason={restoreBlockedReason}
           />
         );
@@ -537,6 +611,7 @@ export function TeamVersionsDialog({
                       }
                     : undefined
                 }
+                readReach={readReach}
                 restoreBlockedReason={restoreBlockedReason}
               />
             )}

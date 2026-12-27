@@ -1,3 +1,4 @@
+import { isHostAboutCallsCall } from '../../agents/utils/host-agent-calls';
 import { isHostArtifactAnswersCall } from '../../agents/utils/host-artifact';
 import { isHostBrowserCall } from '../../agents/utils/host-browser';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
@@ -27,13 +28,15 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * reading Geniro's MCP list and checking an approved server
  * (`isHostMcpServersCall`); linking a card to a thread or unlinking it, called
  * only on the user's words (`isHostTaskLinkCall`); and `execute`, whose every
- * call is held to this rule on its own.
+ * call is held to this rule on its own; and what reads the saved agents or acts
+ * on a call the user already allowed (`isHostAboutCallsCall`).
  */
 export function teamApprovesHostTool(
   serverName: string,
   toolName: string,
 ): boolean {
   return (
+    isHostAboutCallsCall(serverName, toolName) ||
     isHostMemoryCall(serverName, toolName) ||
     isHostFlagIssueCall(serverName, toolName) ||
     isHostQuestionCall(serverName, toolName) ||

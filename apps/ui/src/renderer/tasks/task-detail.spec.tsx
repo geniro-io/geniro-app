@@ -755,26 +755,31 @@ describe('status', () => {
   describe('the Agent row', () => {
     const agentTrigger = (el: HTMLElement): HTMLButtonElement =>
       el.querySelector<HTMLButtonElement>(
-        '[aria-label="Agent or team for this task"]',
+        '[aria-label="Who works on this task"]',
       )!;
 
-    it('shows the PROJECT’s agent on a card that names none, tagged as inherited', () => {
+    const project = {
+      projectTarget: 'team:review',
+      teams: [{ slug: 'review', name: 'Review crew' }],
+    };
+
+    it('shows the PROJECT’s worker on a card that names none, said as inherited', () => {
       const el = detailWith({
-        projectTarget: 'claude',
+        ...project,
         task: { agentKind: null, teamSlug: null },
       });
 
-      expect(agentTrigger(el).textContent).toContain('claude');
+      expect(agentTrigger(el).textContent).toContain('Review crew');
       // Same rule the Folder row states: a reader deciding whether to override
       // has to see what they would be overriding, and that it is not theirs.
-      expect(el.textContent).toContain('project');
-      expect(buttonNamed(el, 'Use project agent')).toBeUndefined();
+      expect(el.textContent).toContain('as the project does');
+      expect(buttonNamed(el, 'Use the project’s')).toBeUndefined();
     });
 
     it.each([
       [{ agentKind: null, teamSlug: null }, 'from the project'],
       [
-        { agentKind: 'claude' as const, teamSlug: null },
+        { agentKind: null, teamSlug: null, folder: '/own' },
         'partly from the project',
       ],
       [
@@ -782,7 +787,7 @@ describe('status', () => {
         'set on this task',
       ],
     ])('captions the run configuration of %o as %s', (own, hint) => {
-      const el = detailWith({ projectTarget: 'claude', task: own });
+      const el = detailWith({ ...project, task: own });
       const caption = [...el.querySelectorAll('h3')].find(
         (node) => node.textContent === 'Runs as',
       )?.parentElement;
@@ -790,16 +795,16 @@ describe('status', () => {
       expect(caption?.textContent).toBe(`Runs as${hint}`);
     });
 
-    it('offers a way back to the project agent, clearing every CLI-bound field', () => {
+    it('offers a way back to the project’s worker, clearing every CLI-bound field', () => {
       const onSave = saveSpy();
       const el = detailWith({
+        ...project,
         onSave,
-        projectTarget: 'claude',
         task: { agentKind: 'cursor-agent', teamSlug: null },
       });
 
       act(() => {
-        buttonNamed(el, 'Use project agent').click();
+        buttonNamed(el, 'Use the project’s').click();
       });
 
       // Every one of them, always. A reset that cleared only the agent would
@@ -810,8 +815,10 @@ describe('status', () => {
       expect(onSave).toHaveBeenCalledWith({
         agentKind: null,
         teamSlug: null,
+        agentId: null,
         model: null,
         effort: null,
+        contextWindow: null,
         modelParameters: {},
         approval: null,
         configDir: null,
@@ -1417,7 +1424,7 @@ describe('TaskDetail — a card attached to a thread', () => {
     expect(group?.textContent).toContain('Run continues this thread.');
     expect(group?.querySelector('button')).toBeNull();
     expect(
-      document.body.querySelector('[aria-label="Agent or team for this task"]'),
+      document.body.querySelector('[aria-label="Who works on this task"]'),
     ).toBeNull();
   });
 
@@ -1487,7 +1494,7 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
     expect(group?.textContent).not.toContain('from the attached thread');
     expect(group?.textContent).not.toContain('Run continues this thread.');
     expect(
-      document.body.querySelector('[aria-label="Agent or team for this task"]'),
+      document.body.querySelector('[aria-label="Who works on this task"]'),
     ).not.toBeNull();
   });
 

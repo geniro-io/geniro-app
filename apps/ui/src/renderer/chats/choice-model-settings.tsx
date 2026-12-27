@@ -77,6 +77,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onBrowseConfigDir,
   showProfile = false,
   look,
+  own,
   onAgentChange,
 }: {
   value: T;
@@ -104,8 +105,10 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onBrowseConfigDir?: () => void;
   /** Name a non-default profile on the chip itself, as a team member's chip does. */
   showProfile?: boolean;
-  /** See `ModelSettingsSelect`. */
+  /** `row` draws the model and the account as two settings rows; see `ModelSettingsSelect`. */
   look?: 'chip' | 'row';
+  /** What is set here over the values below it, for the `row` look; see `ModelSettingsSelect`'s `own`. */
+  own?: { model?: { below: React.ReactNode } | null; account?: boolean };
   /** Offers the CLI itself in the same menu, for a surface with no `TargetSelect` beside it. */
   onAgentChange?: (agent: CliKind) => void;
 }): React.JSX.Element {
@@ -171,8 +174,10 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       modelParameters: {},
     });
 
-  const chip = (
+  const control = (part: 'model' | 'account'): React.JSX.Element => (
     <ModelSettingsSelect
+      part={part}
+      own={part === 'model' ? (own?.model ?? null) : own?.account ? {} : null}
       flexible={look !== 'row'}
       {...(look === undefined ? {} : { look })}
       {...(onAgentChange === undefined ? {} : { onAgentChange })}
@@ -237,12 +242,23 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       }
     />
   );
+  const account =
+    look === 'row' ? (
+      <div className="border-t border-border empty:hidden">
+        {control('account')}
+      </div>
+    ) : null;
   if (!allowCustom) {
-    return chip;
+    return (
+      <>
+        {control('model')}
+        {account}
+      </>
+    );
   }
   return (
     <>
-      {chip}
+      {control('model')}
       <div
         className={
           look === 'row' && customMode
@@ -257,6 +273,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
           onChange={changeModel}
         />
       </div>
+      {account}
     </>
   );
 }

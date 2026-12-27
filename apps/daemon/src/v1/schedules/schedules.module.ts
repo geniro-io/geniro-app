@@ -1,5 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 
+import { AgentLibraryModule } from '../agent-library/agent-library.module';
+import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { AgentsModule } from '../agents/agents.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { TasksModule } from '../tasks/tasks.module';
@@ -21,7 +23,7 @@ import { SchedulesService } from './services/schedules.service';
  * `SchedulesService` and `ScheduleProposalsService` for the MCP tools.
  */
 @Module({
-  imports: [AgentsModule, TasksModule, ProjectsModule],
+  imports: [AgentLibraryModule, AgentsModule, TasksModule, ProjectsModule],
   controllers: [SchedulesController],
   providers: [
     ScheduleDao,
@@ -35,4 +37,20 @@ import { SchedulesService } from './services/schedules.service';
   ],
   exports: [ScheduleEventBus, SchedulesService, ScheduleProposalsService],
 })
-export class SchedulesModule {}
+export class SchedulesModule implements OnModuleInit {
+  constructor(
+    private readonly places: LibraryPlacesService,
+    private readonly schedules: ScheduleDao,
+  ) {}
+
+  onModuleInit(): void {
+    this.places.addSource(async ({ kind, id }) =>
+      (await this.schedules.naming(kind, id)).map((schedule) => ({
+        kind: 'schedule',
+        id: schedule.id,
+        name: schedule.name,
+        projectId: schedule.projectId,
+      })),
+    );
+  }
+}

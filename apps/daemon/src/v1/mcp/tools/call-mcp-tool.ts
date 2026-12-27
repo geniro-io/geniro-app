@@ -1,3 +1,4 @@
+import type { AgentCallsService } from '../../teams/services/agent-calls.service';
 import type { CallBroker } from '../../teams/services/call-broker.service';
 import {
   ALWAYS_LOADED_TOOL_META,
@@ -15,8 +16,8 @@ import { BaseMcpTool } from './base-mcp-tool';
  * `answer_agent`, `cancel_agent`, `message_agent` and `list_agent_threads`,
  * the MCP face of the call runtime in `CallBroker`.
  *
- * What they share, and the render family does not: they are offered only to a
- * member with teammates to call, they answer with the broker's envelope
+ * What they share, and the render family does not: they are offered to every
+ * chat and every agent of a run, they answer with the broker's envelope
  * (`{status, result?, error?}`) serialized as text — a contract between two
  * AGENTS — and they carry `ALWAYS_LOADED_TOOL_META` so a CLI never defers
  * their schemas.
@@ -25,13 +26,20 @@ export abstract class CallMcpTool extends BaseMcpTool {
   protected readonly meta: Record<string, unknown> | null =
     ALWAYS_LOADED_TOOL_META;
 
-  constructor(protected readonly calls: CallBroker) {
+  constructor(
+    protected readonly calls: CallBroker,
+    protected readonly agents: AgentCallsService,
+  ) {
     super();
   }
 
-  /** The call surface is offered to a member with teammates to call, and only to one. */
-  protected isOffered({ runId, memberId }: McpListContext): boolean {
-    return this.calls.listCallees(runId, memberId).length > 0;
+  /** Offered from a run's first turn, before it has anybody to call: a CLI never reads its tool list again mid-turn. */
+  protected isOffered({
+    runId,
+    memberId,
+    conversationId,
+  }: McpListContext): boolean {
+    return this.agents.offers(runId, memberId, conversationId);
   }
 
   /** The broker's answer to one call. Never throws. */

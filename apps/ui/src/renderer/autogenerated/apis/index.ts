@@ -1,5 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
+export * from './AgentLibraryApi';
 export * from './AgentsApi';
 export * from './AppSettingsApi';
 export * from './AttentionApi';
@@ -15,6 +16,7 @@ export * from './HandoffApi';
 export * from './KnowledgeApi';
 export * from './LabelInstructionsApi';
 export * from './LessonsApi';
+export * from './LibraryExchangeApi';
 export * from './McpRegistryApi';
 export * from './MemoriesApi';
 export * from './PluginsApi';

@@ -11,7 +11,11 @@ import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
-import { type BadRequestException, ConflictException } from '@packages/common';
+import {
+  type BadRequestException,
+  type BaseException,
+  ConflictException,
+} from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -217,6 +221,7 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, type ItemKind } from '../../runs/runs.types';
+import { keepInProject } from '../__tests__/based-teams';
 import { errorOf } from '../__tests__/call-envelope';
 import { member, teamOf } from '../__tests__/team-builders';
 import {
@@ -254,8 +259,7 @@ import { StageService } from './stage.service';
 import { TeamExecutorService } from './team-executor.service';
 import type { TeamHealthService } from './team-health.service';
 import { TeamOverlayService } from './team-overlay.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
-import type { TeamStoreService } from './team-store.service';
+import { TeamStoreService } from './team-store.service';
 
 vi.mock('../utils/call-endpoint-self-check', () => ({
   probeCallEndpoint: vi.fn(async () => null),
@@ -292,6 +296,9 @@ class FakeRunDao {
   private n = 0;
   async getById(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
+  }
+  async noteAttended(run: Run, attended: boolean): Promise<void> {
+    run.attended = attended;
   }
   async outcomeContextOf(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
@@ -736,6 +743,17 @@ class FakeItemDao {
   async rowAtSeq(runId: string, seq: number): Promise<Item | null> {
     return (
       this.items.find((row) => row.runId === runId && row.seq === seq) ?? null
+    );
+  }
+  async turnEndingsAfter(runId: string, afterSeq: number): Promise<Item[]> {
+    return this.ofKinds(runId, ['turn_complete', 'turn_cancelled', 'error'])
+      .filter((row) => row.seq > afterSeq)
+      .sort((a, b) => a.seq - b.seq);
+  }
+  async hasRetryOf(runId: string, seq: number): Promise<boolean> {
+    return this.ofKinds(runId, ['message', 'system']).some(
+      (row) =>
+        (JSON.parse(row.payload) as { retryOf?: number }).retryOf === seq,
     );
   }
   async hasOwnRowAfter(
@@ -1721,7 +1739,7 @@ function setup(
     /** The red setup problems a run start refuses on; none when absent. */
     health?: Pick<TeamHealthService, 'blockingProblems'>;
     /** The project overlays a run start applies; the shared team when absent. */
-    overlays?: Pick<TeamOverlayService, 'effective'>;
+    overlays?: Pick<TeamOverlayService, 'effective' | 'agentAlone'>;
   } = {},
 ): {
   service: TeamExecutorService;
@@ -2244,7 +2262,9 @@ function setup(
       ...opts.projectScope,
     } as unknown as ProjectScopeService,
     (opts.overlays ?? {
-      effective: async (_slug: string, team: Team) => ({
+      effective: async (slug: string, team: Team) => ({
+        slug,
+        base: team,
         team,
         overlay: null,
       }),
@@ -7195,6 +7215,120 @@ function settlementOf(work: Promise<unknown>): {
   );
   return state;
 }
+
+describe('TeamExecutorService — Retry in a chat an agent leads', () => {
+  const chatOf = async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'team',
+      team: teamOf([member('a')]),
+      cwd: dir,
+      prompt: 'ship it',
+    });
+    Object.assign(ctx.runDao.runs.get(run.id)!, {
+      teamId: 'agent:a',
+      teamOrigin: 'agent',
+    });
+    await drain();
+    const fail = async (at: number, message = 'boom'): Promise<void> => {
+      ctx.claude.starts[at]!.emit({ type: 'error', message });
+      ctx.claude.starts[at]!.finish();
+      await drain();
+    };
+    const errors = (): number[] =>
+      ctx.itemDao.items
+        .filter((item) => item.runId === run.id && item.kind === 'error')
+        .map(({ seq }) => seq);
+    return { ...ctx, run, fail, errors };
+  };
+
+  it('sends what the failed turn was asked again, once', async () => {
+    const { service, run, claude, fail, errors, itemDao } = await chatOf();
+    await fail(0);
+    const [seq] = errors();
+
+    await service.retryLead(run.id, seq!);
+    await drain();
+
+    expect(claude.starts[1]!.input.prompt).toContain('ship it');
+    expect(userTexts(itemDao, run.id)).toEqual(['ship it', 'ship it']);
+    await fail(1);
+    await expect(service.retryLead(run.id, seq!)).rejects.toMatchObject({
+      errorCode: 'RETRY_STALE',
+    });
+    expect(claude.starts).toHaveLength(2);
+  });
+
+  it('never sends a message from before the chat became a team, when the failed turn answered a called agent', async () => {
+    const { service, claude, runDao, nodeDao, itemDao, callBroker } = setup();
+    const chat = await runDao.create({
+      teamId: null,
+      status: 'completed',
+      agentKind: 'claude',
+      cwd: dir,
+    });
+    await nodeDao.createPending(chat.id, 'agent');
+    await nodeDao.saveSessionId(chat.id, 'agent', 'sess-chat');
+    for (const [seq, kind, role, payload] of [
+      [0, 'message', 'user', { text: 'deploy to staging' }],
+      [1, 'turn_complete', null, { stopReason: 'end_turn' }],
+    ] as const) {
+      await itemDao.create({
+        runId: chat.id,
+        seq,
+        kind,
+        role,
+        memberId: null,
+        payload: JSON.stringify(payload),
+      });
+    }
+    await service.promoteChat(
+      chat.id,
+      teamOf([member('agent'), member('dev', { name: 'Dev' })]),
+    );
+    await service.openCallPass(
+      chat.id,
+      { severity: 'info', message: 'Dev starts' },
+      () =>
+        void callBroker.callAgent(chat.id, 'agent', {
+          title: 'ask',
+          agent: 'dev',
+          message: 'check it',
+          mode: 'async',
+        }),
+    );
+    await drain();
+    completeTurn(claude.starts[0]!, 'checked');
+    await drain();
+    // The lead is woken with the answer, fails, is woken for it once more and fails again.
+    for (const at of [1, 2]) {
+      claude.starts[at]!.emit({ type: 'error', message: 'boom' });
+      claude.starts[at]!.finish();
+      await drain();
+    }
+    const failed = itemDao.items.findLast(
+      (item) => item.runId === chat.id && item.kind === 'error',
+    )!.seq;
+
+    await expect(service.retryLead(chat.id, failed)).rejects.toMatchObject({
+      errorCode: 'RUN_NOT_RESUMABLE',
+    });
+    expect(claude.starts).toHaveLength(3);
+  });
+
+  it('refuses a saved team, whose lead is told what to do next instead', async () => {
+    const { service, run, runDao, fail, errors } = await chatOf();
+    await fail(0);
+    Object.assign(runDao.runs.get(run.id)!, {
+      teamId: 'team',
+      teamOrigin: null,
+    });
+
+    await expect(service.retryLead(run.id, errors()[0]!)).rejects.toMatchObject(
+      { errorCode: 'NOT_A_CHAT_RUN' },
+    );
+  });
+});
 
 describe('TeamExecutorService — a folder the user trusts from a failed row', () => {
   const TEAM: Team = teamOf([member('a'), member('b', { name: 'Helper' })], {
@@ -17187,6 +17321,8 @@ describe('TeamExecutorService — agent calls', () => {
         await expect(
           service.setOwnPoolMember(run.id, 'orch', 2),
         ).resolves.toEqual({ member: 2, applied: 'next_turn' });
+        const lead = ROOT_POOL_WF.members.find(({ id }) => id === 'orch')!;
+        expect((await service.ownRunner(run.id, lead)).agent).toBe('claude');
         expect(moves(itemDao, run.id)).toEqual([]);
         expect(await orchState(service, run.id)).toMatchObject({
           poolMember: 1,
@@ -17203,6 +17339,9 @@ describe('TeamExecutorService — agent calls', () => {
         expect(cursor.starts).toHaveLength(1);
         expect(cursor.starts[0]!.input.resumeSessionId ?? null).toBeNull();
         expect(cursor.starts[0]!.input.prompt).toContain('first done');
+        expect((await service.ownRunner(run.id, lead)).agent).toBe(
+          'cursor-agent',
+        );
         expect(moves(itemDao, run.id).at(-1)).toMatchObject({
           member: 2,
           fromMember: 1,
@@ -19990,7 +20129,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     await drain();
   });
 
-  it('gives a lone auto member that can call nobody its question tool: ask posture, silent permissions, an answerable card', async () => {
+  it('gives a lone auto member its question tool: ask posture, silent permissions, an answerable card', async () => {
     const { service, claude, approvals, itemDao } = setup();
     const run = await service.startRun({
       slug: 'plain',
@@ -20001,7 +20140,8 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     await drain();
     const lone = claude.starts[0]!;
     expect(lone.input.approvalMode).toBe('ask');
-    expect(lone.input.callSurfacePrompt ?? null).toBeNull();
+    // No teammate to call, but the user’s saved agents from outside the team.
+    expect(lone.input.callSurfacePrompt).toContain('list_agents');
 
     lone.emit({
       type: 'approval_request',
@@ -31097,21 +31237,24 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       { name: 'shared' },
     );
 
-    async function overlaysFor(defaults: Record<string, string | null>) {
-      const overlayStore = new TeamOverlayStoreService({
+    async function overlaysFor(
+      defaults: Record<string, string | null>,
+      base: Team = SHARED,
+    ) {
+      const library = new TeamStoreService({
         teamsDir: mkdtempSync(join(tmpdir(), 'geniro-overlay-run-')),
       });
+      await library.create(base, 'dev');
       const projects = {
         getById: async (id: string) =>
           id in defaults ? { id, name: 'Web', teamSlug: defaults[id] } : null,
       };
       const service = new TeamOverlayService(
-        overlayStore,
-        {} as never,
+        library,
         projects as never,
         { fork: () => ({}) } as never,
       );
-      return { overlayStore, service };
+      return { library, service };
     }
 
     function placedIn(projectId: string | null) {
@@ -31129,11 +31272,50 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     const level = (index: number) =>
       new ClaudeAdapter().listEfforts()[index]!.id;
 
+    it.each([
+      ['asks', { approval: 'ask' as const }, 'NEEDS_PERSON'],
+      [
+        'has a backup that asks',
+        { pool: [{ agent: 'codex' as const, approval: 'ask' as const }] },
+        'NEEDS_PERSON',
+      ],
+      ['works on its own', {}, 'started'],
+    ])(
+      'holds a scheduled start to the agent as the run takes it: one that %s',
+      async (_name, settings, expected) => {
+        const { library, service: overlays } = await overlaysFor({});
+        const { id } = await library.agents.create({
+          agent: {
+            name: 'Grace',
+            agent: 'claude',
+            approval: 'auto',
+            ...settings,
+          },
+        });
+        const { service, runDao } = setup(4869, { overlays });
+
+        const outcome = await service
+          .startAgentRun(id, {
+            cwd: dir,
+            prompt: 'go',
+            startedUnattended: true,
+          })
+          .then(
+            () => 'started',
+            (error: unknown) => (error as BaseException).errorCode,
+          );
+        await drain();
+
+        expect(outcome).toBe(expected);
+        expect(runDao.runs.size).toBe(expected === 'started' ? 1 : 0);
+      },
+    );
+
     it('runs the project’s default team on its overlay, keeping the shared team as the base', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p1', {
         members: {
           a: {
             settings: { effort: level(1) },
@@ -31174,9 +31356,6 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     });
 
     it('runs a board card’s team with every member and pool member in auto, whatever the team or the overlay says, and leaves the base and overlay copies as authored', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
-        p1: 'dev',
-      });
       const asking: Team = teamOf(
         [
           member('a', { approval: 'ask' }),
@@ -31188,7 +31367,11 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
         { name: 'shared' },
       );
       const overlay = { members: { c: { settings: { approval: 'ask' } } } };
-      await overlayStore.save('dev', 'p1', overlay as never);
+      const { library, service: overlays } = await overlaysFor(
+        { p1: 'dev' },
+        asking,
+      );
+      await keepInProject(library, 'dev', 'p1', overlay as never);
       const { service, claude, runDao, approvals } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -31224,10 +31407,10 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
     });
 
     it('hands the lead on to the pool the project’s overlay gives it, not the team’s', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p1', {
         members: { a: { pool: [{ agent: 'cursor-agent' }] } },
       });
       const { service, claude, cursor } = setup(4870, {
@@ -31258,11 +31441,11 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       await drain();
     });
 
-    it('ignores the overlay for a team that is not the project’s default team', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
-        p1: 'other',
+    it('runs the shared team in a project without a team of its own, whatever another project changes', async () => {
+      const { library, service: overlays } = await overlaysFor({
+        p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
+      await keepInProject(library, 'dev', 'p2', {
         members: { a: { settings: { effort: level(1) } } },
       });
       const { service, claude, runDao } = setup(4870, {
@@ -31304,12 +31487,15 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       expect(row.teamOverlaySnapshot).toBeNull();
     });
 
-    it('refuses a run whose default team’s overlay cannot be read, creating no run', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+    it('refuses a run whose project team’s old differences were never read, creating no run', async () => {
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {});
-      writeFileSync(overlayStore.pathOf('dev', 'p1'), 'members: [');
+      const { path } = await keepInProject(library, 'dev', 'p1');
+      writeFileSync(
+        path,
+        'name: Dev web\nproject: p1\nbasedOn: dev\nchanges: {}\nunread: it did not parse\n',
+      );
       const { service, runDao } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -31317,20 +31503,28 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
 
       await expect(
         service.startRun({ slug: 'dev', team: SHARED, cwd: dir, prompt: 'go' }),
-      ).rejects.toMatchObject({ errorCode: 'TEAM_OVERLAY_UNREADABLE' });
+      ).rejects.toMatchObject({ errorCode: 'TEAM_CHANGES_UNREAD' });
       expect(runDao.runs.size).toBe(0);
     });
 
     it('refuses a run whose overlay makes the team invalid', async () => {
-      const { overlayStore, service: overlays } = await overlaysFor({
+      const { library, service: overlays } = await overlaysFor({
         p1: 'dev',
       });
-      await overlayStore.save('dev', 'p1', {
-        instructionBlocks: [
-          { id: 'b', title: 'One', text: 'x', audience: 'everyone' },
-          { id: 'b', title: 'Two', text: 'y', audience: 'everyone' },
-        ],
-      });
+      const { path } = await keepInProject(library, 'dev', 'p1');
+      writeFileSync(
+        path,
+        [
+          'name: Dev web',
+          'project: p1',
+          'basedOn: dev',
+          'changes:',
+          '  instructionBlocks:',
+          '    - { id: b, title: One, text: x, audience: everyone }',
+          '    - { id: b, title: Two, text: y, audience: everyone }',
+          '',
+        ].join('\n'),
+      );
       const { service, runDao } = setup(4870, {
         overlays,
         projectScope: placedIn('p1'),
@@ -33784,6 +33978,53 @@ describe('TeamExecutorService — chat teams', () => {
     expect(resumed.input.prompt.endsWith('\n\ngo on')).toBe(true);
   });
 
+  it('tells a member who joined in its next message, without moving its session key', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a'), member('b')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    await service.changeRunTeam(
+      run.id,
+      teamOf([member('a'), member('b'), member('c', { name: 'Checker' })], {
+        name: 'one',
+      }),
+      runTeamHashOf(runDao.runs.get(run.id)!.teamSnapshot),
+      [],
+      [
+        {
+          memberId: 'c',
+          agentId: 'c',
+          callable: true,
+          joinedAt: '2026-10-01T10:00:00.000Z',
+          by: 'user',
+        },
+      ],
+    );
+    await service.sendMessage(run.id, 'go on');
+    await drain();
+
+    const [first, next] = [
+      claude.starts[0]!.input,
+      claude.starts.at(-1)!.input,
+    ];
+    const keyOf = (input: AgentTurnInput): string =>
+      (
+        new ClaudeAdapter() as unknown as {
+          sessionKey(turn: AgentTurnInput): string;
+        }
+      ).sessionKey(input);
+    expect(next.prompt).toContain('Checker');
+    expect(keyOf(next)).toBe(keyOf(first));
+  });
+
   it('owes the note from what the run row recorded, so a change made before a restart still reaches the resumed conversation', async () => {
     const { service, claude, runDao } = setup();
     const run = await service.startRun({
@@ -33814,8 +34055,8 @@ describe('TeamExecutorService — chat teams', () => {
 
     const resumed = claude.starts[1]!;
     expect(resumed.input.resumeSessionId).toBe('sess-a');
-    expect(resumed.input.prompt).toBe(
-      'Your team instructions have changed. The block below replaces the team instructions you were given earlier in this conversation, if any; follow it from now on:\n<team-instructions>\nYou review.\n</team-instructions>\n\nagain',
+    expect(resumed.input.prompt).toMatch(
+      /^Your team instructions have changed\. The block below replaces the team instructions you were given earlier in this conversation, if any; follow it from now on:\n<team-instructions>\nYou review\.\n[\s\S]*\n<\/team-instructions>\n\nagain$/,
     );
     expect(
       JSON.parse(runDao.runs.get(run.id)!.conversationInstructions!),

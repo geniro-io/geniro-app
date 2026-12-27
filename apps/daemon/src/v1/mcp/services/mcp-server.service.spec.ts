@@ -223,6 +223,7 @@ import type {
   McpToolListing,
   McpToolResult,
 } from '../mcp.types';
+import { brokerOnly } from '../tools/__tests__/agent-calls-double';
 import { attachTaskResultText } from '../tools/attach-task/attach-task.reader';
 import { PAGE_CONTENT_PREFACE } from '../tools/browser-shared/browser-outcome';
 import { createBrowserTools } from '../tools/browser-shared/browser-tools';
@@ -418,6 +419,7 @@ function service(
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks,
       calls: callBroker,
+      agentCalls: brokerOnly(callBroker),
       questions,
       charts,
       metrics,
@@ -1351,7 +1353,7 @@ describe('McpServerService', () => {
     });
   });
 
-  it('lists every call tool, naming the callable agents', async () => {
+  it('lists every call tool, naming no agent in them and keeping private instructions out', async () => {
     const { json } = await post(
       service(),
       'run-1',
@@ -1363,6 +1365,7 @@ describe('McpServerService', () => {
     ).tools;
     expect(tools.map((t) => t.name)).toEqual([
       ...GENIRO_MCP_CALL_TOOLS,
+      'list_agents',
       HOST_GOALS_TOOL,
       HOST_ANSWER_REVIEW_COMMENT_TOOL,
       HOST_SEARCH_CHATS_TOOL,
@@ -1372,13 +1375,10 @@ describe('McpServerService', () => {
       HOST_READ_MCP_SERVERS_TOOL,
       HOST_CHECK_MCP_SERVER_TOOL,
     ]);
-    expect(tools[0]!.description).toContain('Helper');
-    // Each callee's own description is the caller's routing signal — the
-    // caller picks by what an agent says it does.
-    expect(tools[0]!.description).toContain(
-      'Researches a topic and reports what it found.',
-    );
-    // ...and its private instructions stay private. Leaking them is what forced
+    // Names go stale as agents are edited, so the "May call" block and
+    // `list_agents` carry them instead.
+    expect(tools[0]!.description).not.toContain('Helper');
+    // ...and private instructions stay private. Leaking them is what forced
     // every caller's instructions to restate its team's internals.
     expect(tools[0]!.description).not.toContain('SECRET_PLAYBOOK');
     // The question-envelope guidance rides the descriptions: confident-answer
@@ -5506,6 +5506,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -5623,6 +5624,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -5960,6 +5962,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -5992,9 +5995,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
         overlaySources: () =>
           Promise.resolve([
             {
+              slug: 'team-billing',
+              name: 'Team Billing',
               projectId: 'p1',
               projectName: 'Billing',
-              active: true,
               source: 'members:\n  agent:\n    effort: high\n',
             },
           ]),
@@ -6050,7 +6054,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
     expect(overlays.isError).toBe(false);
     expect(overlays.content[0]!.text).toContain(
-      '=== overlay Billing (p1) · its runs apply it ===\nmembers:\n  agent:\n    effort: high',
+      '=== overlay Team Billing (team team-billing, project Billing, id p1) ===\nmembers:\n  agent:\n    effort: high',
     );
     const elsewhere = await tool.call(
       HOST_READ_TEAMS_TOOL,
@@ -6117,6 +6121,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
         attachments: {} as AttachmentStoreService,
         calls: new CallBroker(),
+        agentCalls: brokerOnly(new CallBroker()),
         questions: new UserQuestionBroker(),
         charts: new ChartBroker(),
         metrics: new MetricsBroker(),
@@ -6283,6 +6288,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
+      agentCalls: brokerOnly(new CallBroker()),
       questions: new UserQuestionBroker(),
       charts: new ChartBroker(),
       metrics: new MetricsBroker(),
@@ -6364,6 +6370,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
         attachments: {} as AttachmentStoreService,
         calls: new CallBroker(),
+        agentCalls: brokerOnly(new CallBroker()),
         questions: new UserQuestionBroker(),
         charts: new ChartBroker(),
         metrics: new MetricsBroker(),
@@ -6403,9 +6410,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
           overlaySources: () =>
             Promise.resolve([
               {
+                slug: 'team-billing',
+                name: 'Team Billing',
                 projectId: 'p1',
                 projectName: 'Billing',
-                active: true,
                 source: 'members:\n  agent:\n    effort: high\n',
               },
             ]),
@@ -6461,7 +6469,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       );
       expect(answer.isError).toBe(false);
       expect(answer.content[0]!.text).toContain(
-        '=== overlay Billing (p1) · its runs apply it ===',
+        '=== overlay Team Billing (team team-billing, project Billing, id p1) ===',
       );
       expect(answer.content[0]!.text).not.toContain('read-only');
     });

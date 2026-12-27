@@ -231,7 +231,11 @@ import {
   withCompactionTurnMark,
 } from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
-import { readTeamDepartures } from '../../agents/utils/chat-team';
+import {
+  readJoinedAgents,
+  readTeamDepartures,
+  type RunJoinedAgent,
+} from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
 import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
@@ -244,7 +248,10 @@ import {
   restatesRunAsWorking,
   terminalStatus,
 } from '../../agents/utils/event-to-item';
-import { assertNothingWithheld } from '../../agents/utils/failed-turn';
+import {
+  assertNothingWithheld,
+  failedTurn,
+} from '../../agents/utils/failed-turn';
 import { firstTurnWindow } from '../../agents/utils/first-turn-window';
 import {
   folderNotRefused,
@@ -281,7 +288,10 @@ import {
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../../agents/utils/mcp-gateway';
-import { messageToResend } from '../../agents/utils/message-to-resend';
+import {
+  messageToResend,
+  resendContent,
+} from '../../agents/utils/message-to-resend';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { offersMonitorTools } from '../../agents/utils/monitor-offer';
 import {
@@ -327,9 +337,13 @@ import {
   runBusy,
 } from '../../agents/utils/run-busy';
 import {
+  AGENT_ORIGIN,
+  agentTeamIdOf,
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
   chatTeamIdOf,
+  isChatRun,
+  librarySlugOf,
   type TeamRun,
 } from '../../agents/utils/run-kind';
 import { runPullRequestRows } from '../../agents/utils/run-pull-request-rows';
@@ -445,6 +459,7 @@ import {
   type Team,
   type TeamAgentPoolMember,
   type TeamMember,
+  type TeamOverlayMemberSettings,
   type WakeResults,
 } from '../teams.types';
 import { CALL_START_BRIEF_MAX } from '../teams.types';
@@ -473,6 +488,7 @@ import {
   geniroSideFailure,
   readCalleeFailure,
 } from '../utils/callee-failure';
+import { joinedCalleesLine } from '../utils/callee-text';
 import {
   callerConversationOf,
   callerKey,
@@ -528,7 +544,8 @@ import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
 import { teamApprovesHostTool } from '../utils/team-host-approvals';
 import {
-  calleeMapOf,
+  callMapOf,
+  type CallScope,
   onDemandMemberIds,
   triggerMemberId,
 } from '../utils/team-roster';
@@ -625,12 +642,24 @@ const OFF_TURN_BADGE_REASK_MS = 1_000;
 /** How a team conversation took a monitor's output. */
 export type MonitorWake = 'woken' | 'busy' | 'refused';
 
+/** Stands where a library team would while a saved agent's own is put together. */
+const NOBODY: Team = {
+  name: '',
+  members: [],
+  triggers: [],
+  instructionBlocks: [],
+};
+
 export interface StartTeamRunInput {
   /** The id the run takes; absent, one is generated. */
   runId?: string;
-  /** Library slug — persisted as `Run.teamId`. */
+  /** Library slug — persisted as `Run.teamId`, or its base's when it is based on another. */
   slug: string;
   team: Team;
+  /** The saved agent this chat is with, instead of a library team. */
+  agent?: { id: string; settings?: TeamOverlayMemberSettings };
+  /** The autopilot or a schedule opened it, not the user. See `Run.startedUnattended`. */
+  startedUnattended?: boolean;
   /** Shared working folder every member runs in. */
   cwd: string;
   /** The user's task — seeds every member's prompt. */
@@ -834,6 +863,11 @@ interface TypedCompaction {
   summarised: () => Promise<void>;
 }
 
+interface RunCallScope {
+  kind: CallScope['kind'];
+  joined: readonly RunJoinedAgent[];
+}
+
 interface RunContext {
   /** Shared working folder every member runs in, already canonicalized. */
   cwd: string;
@@ -855,8 +889,8 @@ interface RunContext {
   nativeMemoryOff: boolean;
   /** How the run's members mark their commits (`Run.commitIdentity`). */
   commitIdentity: string | null;
-  /** The library slug the run started from, the team part of a generated commit address. */
-  teamSlug: string;
+  /** The team its commits name (`CommitAttributionService.teamOf`). */
+  commitTeam: { name: string; slug: string } | null;
   /** The card's instructions for a task run; every member composes them too. */
   taskInstructions: string | null;
   /** The run's snapshotted per-CLI switches; each member reads its CLI's slice. */
@@ -1906,6 +1940,30 @@ export class TeamExecutorService
   /** The members removed from each run's team while it ran, read off the run each pass. */
   private readonly departedMembers = new Map<string, readonly string[]>();
 
+  /** Who may call whom in each run, read off the run each pass. */
+  private readonly callScopes = new Map<string, RunCallScope>();
+
+  private scopeOf(runId: string, lead: string | null): CallScope {
+    const held = this.callScopes.get(runId);
+    return {
+      kind: held?.kind ?? 'team',
+      lead,
+      joined: new Map(
+        (held?.joined ?? []).map((agent) => [
+          agent.memberId,
+          { callable: agent.callable },
+        ]),
+      ),
+    };
+  }
+
+  private noteCallScope(run: Run): void {
+    this.callScopes.set(run.id, {
+      kind: isChatRun(run) ? 'chat' : 'team',
+      joined: readJoinedAgents(run.teamJoined ?? null),
+    });
+  }
+
   onModuleInit(): void {
     // Every way a run is destroyed announces it here — this executor's own
     // delete and the archive sweep's shared teardown alike — so the per-key
@@ -1916,6 +1974,7 @@ export class TeamExecutorService
       this.heldRoots.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
+      this.callScopes.delete(runId);
       this.disposeHostPublishers(runId);
       // `deleteRun` forgets these itself; the archive sweep reaches this run
       // only through the shared teardown, so without this line a swept run's
@@ -2612,12 +2671,9 @@ export class TeamExecutorService
     );
   }
 
-  /** A member as its own conversation runs it: its settings, or its pool member's. */
-  private async ownRunner(
-    runId: string,
-    node: TeamMember,
-  ): Promise<TeamMember> {
-    return poolMemberNode(node, await this.ownPoolMember(runId, node)) ?? node;
+  /** A member as its own conversation runs it now: its settings, or its pool member's. A pick for its next turn does not count yet. */
+  async ownRunner(runId: string, node: TeamMember): Promise<TeamMember> {
+    return poolMemberNode(node, await this.heldPoolMember(runId, node)) ?? node;
   }
 
   /**
@@ -2883,6 +2939,30 @@ export class TeamExecutorService
     );
   }
 
+  /** A chat with a saved agent: a run of that one agent, which others may join. */
+  startAgentRun(
+    agentId: string,
+    input: Omit<StartTeamRunInput, 'slug' | 'team' | 'agent'> & {
+      settings?: TeamOverlayMemberSettings;
+    },
+  ): Promise<RunWire> {
+    const { settings, ...rest } = input;
+    return this.messageSends.startRun(
+      input.runId,
+      async (runId) => (await this.listRuns('all', { runId }))[0],
+      () =>
+        this.startRun({
+          ...rest,
+          slug: agentTeamIdOf(agentId),
+          team: NOBODY,
+          agent: {
+            id: agentId,
+            ...(settings === undefined ? {} : { settings }),
+          },
+        }),
+    );
+  }
+
   /**
    * Create the run + pending member states, persist the seed message, kick off
    * the pass, and return immediately — the transcript streams over the
@@ -2896,16 +2976,38 @@ export class TeamExecutorService
       projectId: input.projectId,
     };
     const placement = await this.projectScope.placeNewRun(scopeFacts);
-    // The project's overlay applies only to its DEFAULT team; every check
-    // below and the snapshot read the team as this project runs it.
-    const effective = await this.overlays.effective(
-      input.slug,
-      input.team,
-      placement.projectId,
-    );
+    const alone =
+      input.agent === undefined
+        ? null
+        : await this.overlays.agentAlone(
+            input.agent.id,
+            placement.projectId,
+            input.agent.settings,
+          );
+    const effective =
+      alone === null
+        ? await this.overlays.effective(
+            input.slug,
+            input.team,
+            placement.projectId,
+          )
+        : {
+            slug: agentTeamIdOf(alone.agentId),
+            base: alone.team,
+            team: alone.team,
+            overlay: null,
+          };
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
+    const [asks] =
+      alone !== null && input.startedUnattended ? membersThatAsk(runTeam) : [];
+    if (asks !== undefined) {
+      throw new BadRequestException(
+        'NEEDS_PERSON',
+        `${asks} asks before it acts, and nobody is there to answer a scheduled run. Let it work on its own (Auto), backups included, or pick somebody else`,
+      );
+    }
     this.refuseWithheldCommandIn(teamSnapshotOf(runTeam), input.prompt);
     await this.assertMembersReady(runTeam);
     // Member settings are resolved HERE rather than per turn, for the same two
@@ -2934,11 +3036,12 @@ export class TeamExecutorService
         ? input.groupId
         : await this.groups.groupForNewRun({
             cwd,
-            teamId: input.slug,
+            teamId: librarySlugOf(effective.slug),
+            teamChild: effective.overlay?.child ?? null,
             chosenProjectGroupId: placement.chosenProjectGroupId,
           });
     const placed = placedFacts(
-      { ...scopeFacts, teamSlug: input.slug },
+      { ...scopeFacts, teamSlug: librarySlugOf(effective.slug) },
       placement,
     );
     const { indexIds, ...memory } = await this.memory.runSnapshot(
@@ -2955,12 +3058,21 @@ export class TeamExecutorService
     const run = await this.runDao.create(
       {
         ...(input.runId === undefined ? {} : { id: input.runId }),
-        teamId: input.slug,
+        teamId: effective.slug,
+        teamChild: effective.overlay?.child ?? null,
+        workerName:
+          alone === null
+            ? (effective.overlay?.name ?? null)
+            : (runTeam.members[0]?.name ?? null),
+        ...(alone === null
+          ? {}
+          : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),
+        startedUnattended: input.startedUnattended === true ? true : null,
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
         teamSnapshot: teamSnapshotOf(runTeam),
-        teamBaseSnapshot: teamSnapshotOf(input.team),
+        teamBaseSnapshot: teamSnapshotOf(effective.base),
         teamOverlaySnapshot: effective.overlay
           ? JSON.stringify(effective.overlay)
           : null,
@@ -3023,7 +3135,7 @@ export class TeamExecutorService
     let seed: { stored: AttachmentWire[]; turnImages: TurnImage[] };
     try {
       seed = this.storeImages(run.id, input.images ?? []);
-      for (const member of input.team.members) {
+      for (const member of runTeam.members) {
         await this.nodeStateDao.createPending(run.id, member.id, em);
       }
       await this.setRunStatus(em, run.id, 'running');
@@ -3047,6 +3159,7 @@ export class TeamExecutorService
       );
     }
     this.markRootsStarting(run.id, lead);
+    this.noteCallScope(run);
     this.drive(
       em,
       run.id,
@@ -3062,7 +3175,7 @@ export class TeamExecutorService
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
         commitIdentity: run.commitIdentity,
-        teamSlug: run.teamId ?? '',
+        commitTeam: this.commitAttribution?.teamOf(run) ?? null,
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions: new Map(),
@@ -3410,6 +3523,11 @@ export class TeamExecutorService
     this.startedByCard = check;
   }
 
+  /** Whether every pass of `run` works in `auto` because a board card started it, whatever is picked in it. */
+  worksForCard(run: TeamRun): Promise<boolean> {
+    return this.startedByCard(run);
+  }
+
   /** Installed by the monitor delivery — see {@link monitorOutputHeld}. */
   setMonitorOutputHeld(
     check: (runId: string, caller: string) => boolean,
@@ -3452,12 +3570,15 @@ export class TeamExecutorService
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
     resends?: readonly string[],
-    /** {@link SendExtras.byPerson}. */
-    byPerson = false,
+    /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
+    byPerson?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
+    if (byPerson !== undefined) {
+      await this.runDao.noteAttended(run, byPerson, em);
+    }
     const byPersonActs = byPerson
       ? {
           beforeHandOff: () => {
@@ -3816,7 +3937,11 @@ export class TeamExecutorService
     );
   }
 
-  async promoteChat(runId: string, team: Team): Promise<boolean> {
+  async promoteChat(
+    runId: string,
+    team: Team,
+    joined: readonly RunJoinedAgent[] = [],
+  ): Promise<boolean> {
     const em = this.em.fork();
     const snapshot = teamSnapshotOf(team);
     const flipped = await this.runDao.promoteToTeam(
@@ -3828,6 +3953,7 @@ export class TeamExecutorService
         teamBaseSnapshot: snapshot,
         teamOverlaySnapshot: null,
         teamDeparted: null,
+        teamJoined: joined.length === 0 ? null : JSON.stringify(joined),
         stageProgress: initialStageProgress(team),
         agentKind: null,
         approval: null,
@@ -3844,6 +3970,7 @@ export class TeamExecutorService
       return false;
     }
     this.departedMembers.set(runId, []);
+    this.callScopes.set(runId, { kind: 'chat', joined });
     await this.announceRun(runId);
     return true;
   }
@@ -3886,6 +4013,23 @@ export class TeamExecutorService
     }
   }
 
+  /**
+   * Start a pass of a run whose lead takes no turn, for calls made on its
+   * behalf: `call` runs once the pass can place them.
+   */
+  async openCallPass(
+    runId: string,
+    notice: Record<string, unknown>,
+    call: () => void,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    await this.walkAgain(em, run, '', [], notice, {
+      leadTurn: false,
+      afterRegister: call,
+    });
+  }
+
   /** Write one system row into a team run's own flow, outside any pass. */
   async writeRunNote(
     runId: string,
@@ -3915,6 +4059,7 @@ export class TeamExecutorService
     next: Team,
     baseHash: string,
     removed: readonly string[],
+    joining: readonly RunJoinedAgent[] = [],
   ): Promise<
     | {
         status: 'changed';
@@ -3949,9 +4094,18 @@ export class TeamExecutorService
       };
     }
     const leftAt = new Date().toISOString();
+    const back = new Set(joining.map((agent) => agent.memberId));
     const departures = [
-      ...readTeamDepartures(run.teamDeparted),
+      ...readTeamDepartures(run.teamDeparted).filter(
+        (left) => !back.has(left.memberId),
+      ),
       ...removed.map((memberId) => ({ memberId, leftAt })),
+    ];
+    const joined = [
+      ...readJoinedAgents(run.teamJoined).filter(
+        (agent) => !back.has(agent.memberId),
+      ),
+      ...joining,
     ];
     await this.runDao.updateWithoutActivity(
       runId,
@@ -3959,9 +4113,14 @@ export class TeamExecutorService
         teamSnapshot: teamSnapshotOf(next),
         teamDeparted:
           departures.length === 0 ? null : JSON.stringify(departures),
+        teamJoined: joined.length === 0 ? null : JSON.stringify(joined),
       },
       em,
     );
+    this.callScopes.set(runId, {
+      kind: isChatRun(run) ? 'chat' : 'team',
+      joined,
+    });
     const departedIds = departures.map((left) => left.memberId);
     this.departedMembers.set(runId, departedIds);
     const known = new Set(
@@ -4243,6 +4402,59 @@ export class TeamExecutorService
   }
 
   /**
+   * Retry in a chat an agent leads: what its failed turn was sent goes out
+   * again in one more pass, as `ChatService.retry` does for a plain chat.
+   */
+  async retryLead(runId: string, seq: number | null): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runTakingTrust(runId, em);
+    if (!isChatRun(run)) {
+      throw new BadRequestException(
+        'NOT_A_CHAT_RUN',
+        'a saved team is told what to do next, not retried',
+      );
+    }
+    this.profiles?.assertOwns(run);
+    if (this.registry.has(runId)) {
+      throw new ConflictException(
+        'RUN_BUSY',
+        'this chat is still working — retry is for a turn that has already failed',
+      );
+    }
+    const lead = triggerMemberId(await this.runTeams.teamOf(run, em));
+    const failed = await failedTurn(this.itemDao, runId, seq, em, lead);
+    assertNothingWithheld(failed?.asked ?? []);
+    const words =
+      failed === null || failed.hostSeq !== null || lead === null
+        ? null
+        : resendContent(this.attachments, runId, failed.asked);
+    if (failed === null || words === null) {
+      throw new ConflictException(
+        'RUN_NOT_RESUMABLE',
+        'there is no message to send again — write your next one and the agent continues from where it left off',
+      );
+    }
+    this.sessions.close(nodeSessionKey(runId, lead!), 'its turn was retried');
+    await this.runDao.noteAttended(run, true, em);
+    await this.walkAgain(
+      em,
+      run,
+      words.text,
+      words.images,
+      null,
+      { leadTurn: true },
+      words.storedText,
+      undefined,
+      {
+        retryOf: failed.errorSeq,
+        beforeHandOff: () => {
+          void this.pullRequestNews?.personActed(runId);
+        },
+      },
+    );
+  }
+
+  /**
    * The same press on a failed CALL: the call is made again, under an id of its
    * own and for the same caller, its callee's CLI told to trust that one
    * folder — in the pass that runs, else in one that starts no turn but that
@@ -4499,6 +4711,7 @@ export class TeamExecutorService
       run.id,
       readTeamDepartures(run.teamDeparted).map((left) => left.memberId),
     );
+    this.noteCallScope(run);
     const cwd = await this.turnFolderOf(run.id, run.cwd);
     const resumeSessions = new Map<string, string>();
     const nodePoolMembers = new Map<string, number>();
@@ -4594,6 +4807,7 @@ export class TeamExecutorService
         ...(extras?.answerFor === undefined
           ? {}
           : { answerFor: extras.answerFor }),
+        ...(extras?.retryOf === undefined ? {} : { retryOf: extras.retryOf }),
       },
     );
     if (leadTurn) {
@@ -4615,7 +4829,7 @@ export class TeamExecutorService
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
         commitIdentity: run.commitIdentity,
-        teamSlug: run.teamId ?? '',
+        commitTeam: this.commitAttribution?.teamOf(run) ?? null,
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions,
@@ -5681,10 +5895,10 @@ export class TeamExecutorService
             this.adapterFor(node.agent).getConfig().mcp.toolCallDeadlineMs,
           toolOutputLimitChars: () =>
             this.adapterFor(node.agent).getConfig().mcp.toolOutputLimitChars,
-          decide: (_caller, toolName) =>
+          decide: (_caller, toolName, input) =>
             approvalOf(node) === 'auto' ||
             teamApprovesHostTool(serverName, toolName) ||
-            (this.mcpGrants?.allows(runId, toolName) ?? false)
+            (this.mcpGrants?.allows(runId, toolName, input) ?? false)
               ? true
               : null,
           policy: (caller) => {
@@ -6387,6 +6601,13 @@ export class TeamExecutorService
     if (chosen !== undefined && poolMemberNode(node, chosen) !== null) {
       return chosen;
     }
+    return this.heldPoolMember(runId, node);
+  }
+
+  private async heldPoolMember(
+    runId: string,
+    node: TeamMember,
+  ): Promise<number> {
     const handOffs = await this.itemDao.poolHandOffRows(runId, this.em.fork());
     const recorded = readNodePoolMembers(handOffs).get(node.id) ?? 1;
     return poolMemberNode(node, recorded) === null ? 1 : recorded;
@@ -7069,7 +7290,7 @@ export class TeamExecutorService
       knowledgeIndex,
       nativeMemoryOff,
       commitIdentity,
-      teamSlug,
+      commitTeam,
       taskInstructions,
       agentOptions,
     } = run;
@@ -7099,7 +7320,31 @@ export class TeamExecutorService
     // from the run's team is never a callee again; the broker reads this map
     // live, so a change while the pass runs refills it in place.
     const departed = new Set(this.departedMembers.get(runId) ?? []);
-    const calleesOf = new Map(calleeMapOf(team.members, departed));
+    const calleesOf = callMapOf(
+      team.members,
+      departed,
+      this.scopeOf(runId, run.lead),
+    );
+    // What its instructions name, which an agent joining must not change: that
+    // would restart every member's kept process.
+    const namedCallees = (memberId: string): readonly TeamMember[] => {
+      const { joined } = this.scopeOf(runId, run.lead);
+      return (calleesOf.get(memberId) ?? []).filter(
+        (callee) => !joined.has(callee.id),
+      );
+    };
+
+    // Told in every message instead: who joined a saved team while it ran.
+    const joinedLineOf = (memberId: string): string | null => {
+      const scope = this.scopeOf(runId, run.lead);
+      return scope.kind === 'chat'
+        ? null
+        : joinedCalleesLine(
+            (calleesOf.get(memberId) ?? []).filter((callee) =>
+              scope.joined.has(callee.id),
+            ),
+          );
+    };
 
     const settled = new Map<string, NodeOutcome>();
     const runningHandles = new Map<string, AgentTurnHandle>();
@@ -8855,6 +9100,7 @@ export class TeamExecutorService
         : null;
       const stageLine =
         plainTurn && stageMap !== null ? await this.stageNoticeOf(runId) : null;
+      const joinedLine = plainTurn ? joinedLineOf(node.id) : null;
       // A call's opening notes carry the sheet themselves.
       const notesSheet =
         plainTurn && !callContext?.opening
@@ -9032,8 +9278,13 @@ export class TeamExecutorService
             // A gateway grant is Geniro's to keep, not the CLI's.
             const optionId =
               allow &&
-              this.mcpGrants?.grant(runId, event.toolName, pickedOptionId) ===
-                true
+              this.mcpGrants?.grant(
+                runId,
+                event.toolName,
+                pickedOptionId,
+                undefined,
+                event.input,
+              ) === true
                 ? undefined
                 : pickedOptionId;
             // The card is gone whatever the delivery outcome, so the
@@ -9435,7 +9686,9 @@ export class TeamExecutorService
       const geniroTools = this.geniroToolsMode?.mode ?? 'classic';
       const teamFields = memberInstructionFields(node, {
         blocks: blocksOf.get(node.id),
-        callees: calleesOf.get(node.id),
+        callees: namedCallees(node.id),
+        chat: this.scopeOf(runId, run.lead).kind === 'chat',
+        leads: node.id === run.lead,
         answeringACall: callContext !== undefined,
         config: adapter.getConfig(),
         stageMap,
@@ -9565,6 +9818,7 @@ export class TeamExecutorService
               ? null
               : threadMessagesPrompt(threadMessages),
             pullRequestPrompt,
+            joinedLine,
             stageLine,
           ]
             .filter((part): part is string => part !== null)
@@ -9614,11 +9868,10 @@ export class TeamExecutorService
         nativeMemoryOff,
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
-        env: this.commitAttribution?.envFor(
-          commitIdentity,
-          { name: team.name, slug: teamSlug },
-          node,
-        ),
+        env:
+          commitTeam === null
+            ? undefined
+            : this.commitAttribution?.envFor(commitIdentity, commitTeam, node),
         geniroTools,
         codeModeBridges: this.geniroToolsMode?.bridges,
         // This member's own CLI's slice, the user's current switches first (the
@@ -10348,7 +10601,8 @@ export class TeamExecutorService
             if (
               !isQuestion &&
               (teamApprovesHostTool(HOST_MCP_SERVER_NAME, event.toolName) ||
-                (this.mcpGrants?.allows(runId, event.toolName) ?? false))
+                (this.mcpGrants?.allows(runId, event.toolName, event.input) ??
+                  false))
             ) {
               handle.respondApproval(event.id, true, event.input);
               return;
@@ -10866,6 +11120,7 @@ export class TeamExecutorService
        */
       const onBetweenTurnApproval = (request: {
         toolName: string;
+        input?: unknown;
       }): boolean | null => {
         if (
           (questionCapable &&
@@ -10875,7 +11130,8 @@ export class TeamExecutorService
               request.toolName,
             )) ||
           teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
-          (this.mcpGrants?.allows(runId, request.toolName) ?? false)
+          (this.mcpGrants?.allows(runId, request.toolName, request.input) ??
+            false)
         ) {
           return true;
         }
@@ -14530,7 +14786,11 @@ export class TeamExecutorService
         departed.add(id);
       }
       calleesOf.clear();
-      for (const [caller, callees] of calleeMapOf(nodes, departed)) {
+      for (const [caller, callees] of callMapOf(
+        nodes,
+        departed,
+        this.scopeOf(runId, run.lead),
+      )) {
         calleesOf.set(caller, callees);
       }
       onDemand.clear();

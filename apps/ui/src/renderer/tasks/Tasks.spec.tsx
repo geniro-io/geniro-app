@@ -19,6 +19,7 @@ import {
   PULL_REQUEST_URL,
   pullRequestResult,
 } from '../__fixtures__/pull-request-follows';
+import { aSavedAgent } from '../__fixtures__/saved-agents';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { pastDoubleTap } from '../__tests__/changed-question';
 import { withHistoryPages } from '../__tests__/history-page';
@@ -67,6 +68,7 @@ const mocks = vi.hoisted(() => ({
     blocked: [],
   })),
   listTeams: vi.fn(async () => []),
+  listSavedAgents: vi.fn(),
   listLabelInstructions: vi.fn(
     async (_params: { projectId?: string }): Promise<unknown[]> => [],
   ),
@@ -130,6 +132,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       listTeams: mocks.listTeams,
     },
     labelInstructions: { listLabelInstructions: mocks.listLabelInstructions },
+    agentLibrary: { listSavedAgents: mocks.listSavedAgents },
     agents: {},
     capabilities: mocks.capabilities,
     pullRequests: mocks.pullRequests,
@@ -176,6 +179,7 @@ beforeEach(() => {
     Promise.resolve(card({ status: moveTaskStatusDto.to })),
   );
   mocks.deleteTask.mockResolvedValue(undefined);
+  mocks.listSavedAgents.mockResolvedValue({ agents: [], unreadable: [] });
   mocks.unarchiveChat.mockResolvedValue(undefined);
   mocks.createTask.mockImplementation(({ createTaskDto }) =>
     Promise.resolve(card({ id: 'new', title: createTaskDto.title })),
@@ -1180,7 +1184,7 @@ describe('the column surface', () => {
   });
 
   it('offers the user’s named profiles in New task and creates the card on the one picked', async () => {
-    mocks.listProjects.mockResolvedValue([aProject({ agentKind: 'claude' })]);
+    mocks.listProjects.mockResolvedValue([aProject()]);
     mocks.capabilities = {
       getCapabilities: vi.fn(async () => ({
         configDirs: [{ agent: 'claude', unavailableReason: null }],
@@ -1189,7 +1193,10 @@ describe('the column surface', () => {
         followUps: [],
       })),
     };
+    const detected = await createPreloadStub().detectClis();
     window.geniro = createPreloadStub({
+      detectClis: () =>
+        Promise.resolve(detected.map((cli) => ({ ...cli, found: true }))),
       getSettings: () =>
         Promise.resolve({
           ...DEFAULT_SETTINGS,
@@ -1219,6 +1226,22 @@ describe('the column surface', () => {
           '[aria-label="Runs as"]',
         ) as HTMLButtonElement
       ).click();
+    });
+    await act(async () => {
+      (
+        document.body.querySelector(
+          '[aria-label="Who works on this task"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ]
+        .find((row) => row.textContent?.trim() === 'claude')!
+        .click();
     });
     openModelChip();
     press(settingRow('Profile'));
@@ -2145,6 +2168,46 @@ describe('deleting a working card from the board', () => {
 
     expect(cardNode(container!)).not.toBeNull();
     expect(document.body.textContent).toContain('cannot stop');
+  });
+});
+
+describe('a project whose worker is a saved agent', () => {
+  const agentLed = aProject({
+    name: 'Led',
+    agentId: 'ada',
+    autopilotEnabled: true,
+    autopilotFailureStreak: 5,
+  });
+  beforeEach(() => {
+    mocks.listProjects.mockResolvedValue([agentLed]);
+    mocks.listSavedAgents.mockResolvedValue({
+      agents: [aSavedAgent('ada')],
+      unreadable: [],
+    });
+  });
+
+  it('has the agent named on a card it is working, never a team', async () => {
+    queueWith(null);
+    onTestFinished(queueIdle);
+
+    const el = await board();
+
+    expect(cardNode(el).textContent).toContain('Ada');
+    expect(cardNode(el).textContent).not.toContain('Team');
+  });
+
+  it('has the agent named in its paused autopilot’s popover', async () => {
+    const el = await board();
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        '[aria-label="Autopilot settings for Led"]',
+      )!.click();
+    });
+
+    expect(
+      document.body.querySelector('[role="dialog"]')?.textContent,
+    ).toContain('Ada');
   });
 });
 

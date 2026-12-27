@@ -85,6 +85,7 @@ import { resolveRunTarget } from '../utils/run-target';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
+import { projectLevel } from '../utils/worker';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
 import { TaskRunsService } from './task-runs.service';
@@ -545,6 +546,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       throw invalid(zodReason(parsed.error));
     }
     await this.requireTeam(parsed.data.teamSlug);
+    await this.requireAgent(parsed.data.agentId);
     await this.refuseUnattended(runId, em, {
       project,
       landing: parsed.data.status ?? 'backlog',
@@ -611,6 +613,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       }
       patch = parsed.data;
       await this.requireTeam(patch.teamSlug ?? undefined);
+      await this.requireAgent(patch.agentId ?? undefined);
     }
 
     const status = readStatus(args.status, 'status');
@@ -1050,6 +1053,20 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** A team slug must name a team the library holds. */
+  private async requireAgent(id: string | undefined): Promise<void> {
+    if (id === undefined) {
+      return;
+    }
+    const known = this.teams.agents
+      .entriesOf(await this.teams.agents.files())
+      .map((entry) => entry.id);
+    if (!known.includes(id)) {
+      throw invalid(
+        `'agentId': no saved agent "${id}" — ${known.length === 0 ? 'there are none' : `they are ${known.join(', ')}`}`,
+      );
+    }
+  }
+
   private async requireTeam(slug: string | undefined): Promise<void> {
     if (slug === undefined) {
       return;
@@ -1450,12 +1467,12 @@ function runTargetNote(card: TaskWire, project: Project): string {
     card.folder === null ? `${project.folder} (from the project)` : card.folder;
   const target = resolveRunTarget([
     { ...card, modelParameters: writeModelParameters(card.modelParameters) },
-    project,
+    projectLevel(project),
   ]);
   if (target.kind === 'problem') {
     return (
       `Folder: ${folder}. Neither this card nor its project names an agent or a team, so it cannot be ` +
-      'started until one is set (agentKind or teamSlug).'
+      'started until one is set (agentId, teamSlug or agentKind).'
     );
   }
   const from = (
@@ -1463,6 +1480,9 @@ function runTargetNote(card: TaskWire, project: Project): string {
   ) => (card[field] === null ? ' (from the project)' : '');
   if (target.kind === 'team') {
     return `It runs through team \`${target.teamSlug}\`${from('teamSlug')}, every member in \`auto\` approval, in folder ${folder}.`;
+  }
+  if (target.kind === 'saved-agent') {
+    return `It runs as the saved agent \`${target.agentId}\`${from('agentId')} in \`auto\` approval, in folder ${folder}.`;
   }
   const trims = (['model', 'effort', 'approval', 'configDir'] as const).map(
     (field) =>

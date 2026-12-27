@@ -13,6 +13,7 @@ import { budgetedReads } from '../../agents/utils/before-deadline';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
+import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team } from '../../teams/teams.types';
 import { teamOfCanonical } from '../../teams/utils/team-version';
 import { MemberAssessmentDao } from '../dao/member-assessment.dao';
@@ -77,6 +78,7 @@ export class TeamStatsService {
     private versionDao: TeamVersionDao,
     private changeLog: TeamChangeLogService,
     private commits: MemberCommitDao,
+    private readonly store: TeamStoreService,
   ) {
     this.activityDao = budgetedReads(activityDao);
     this.usageDao = budgetedReads(usageDao);
@@ -92,24 +94,50 @@ export class TeamStatsService {
     this.commits = budgetedReads(commits);
   }
 
-  async read(slug: string): Promise<TeamStatsWire> {
+  /** The team `slug` names in the ledgers, and the team based on it whose share alone is asked for. */
+  private async placeOf(
+    slug: string,
+  ): Promise<{ team: string; child: string | null }> {
+    const base = await this.store.baseSlugOf(slug).catch(() => null);
+    return base === null || base === slug
+      ? { team: slug, child: null }
+      : { team: base, child: slug };
+  }
+
+  /** The runs of a team, or a based team's share of its base's. */
+  private async threadsOf(
+    { team, child }: { team: string; child: string | null },
+    em: EntityManager,
+  ): Promise<ThreadLedgerRow[]> {
+    const threads = await this.activityDao.threadRowsBySlug(team, em);
+    return child === null
+      ? threads
+      : threads.filter((thread) => thread.child === child);
+  }
+
+  async read(asked: string): Promise<TeamStatsWire> {
     const em = this.em.fork();
-    const threads = await this.activityDao.threadRowsBySlug(slug, em);
+    const place = await this.placeOf(asked);
+    const slug = place.team;
+    const threads = await this.threadsOf(place, em);
     const adapters = this.adapters.all();
     const polledKinds = [...adapters.keys()].filter((kind) =>
       pollsSpendFor(adapters, kind),
     );
     const scope = { teamSlug: slug };
+    const runIds = threads.map((thread) => thread.runId);
+    const own = new Set(runIds);
+    const ofThese = <T extends { runId: string }>(rows: T[]): T[] =>
+      place.child === null ? rows : rows.filter(({ runId }) => own.has(runId));
     const [goals, threadOutcomes, toolCalls, stages, calls] = await Promise.all(
       [
-        this.goals.statusesOf(scope, em),
-        this.ledger.threadOutcomes(scope, em),
-        this.ledger.toolCallTallies(scope, em),
-        this.ledger.stages(scope, em),
-        this.ledger.calls(scope, em),
+        this.goals.statusesOf(scope, em).then(ofThese),
+        this.ledger.threadOutcomes(scope, em).then(ofThese),
+        this.ledger.toolCallTallies(scope, em).then(ofThese),
+        this.ledger.stages(scope, em).then(ofThese),
+        this.ledger.calls(scope, em).then(ofThese),
       ],
     );
-    const runIds = threads.map((thread) => thread.runId);
     const usage = await this.usageDao.rowsByRuns(runIds, em);
     const wallTurns = await this.wallTurns.turnsOfRuns(runIds, em);
     const slice = eventLoopSlicer();
@@ -142,15 +170,17 @@ export class TeamStatsService {
     });
     await slice();
     const figures = foldTeamStats({
-      slug,
+      slug: asked,
       threads,
       usage,
       wallTurns,
       polledKinds,
-      outcomes: await this.activityDao.runOutcomes({ teamSlug: slug }, em),
+      outcomes: ofThese(
+        await this.activityDao.runOutcomes({ teamSlug: slug }, em),
+      ),
       memberWork,
       changes,
-      commits: await this.commits.countsBySlug(slug, em),
+      commits: await this.commits.countsBySlug(slug, em, place.child),
       assessments: await this.assessmentsOf(
         slug,
         rows,
@@ -177,7 +207,7 @@ export class TeamStatsService {
   /** The same runs, spend and worked time as {@link read}, for a page that shows only those. */
   async figures(slug: string): Promise<TeamFiguresWire> {
     const em = this.em.fork();
-    const threads = await this.activityDao.threadRowsBySlug(slug, em);
+    const threads = await this.threadsOf(await this.placeOf(slug), em);
     const { costUsd, workedMs } = sumRunTotals(
       (
         await this.totalsOf(

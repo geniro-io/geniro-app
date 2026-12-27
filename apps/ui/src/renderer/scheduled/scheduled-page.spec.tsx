@@ -50,6 +50,7 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
     target: {
       agentKind: null,
       teamSlug: null,
+      agentId: null,
       model: null,
       effort: null,
       contextWindow: null,

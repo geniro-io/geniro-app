@@ -1097,7 +1097,10 @@ describe('Memory', () => {
     const api = fakeApi([ACTIVE, teamEntry]);
     const teams = {
       listTeams: vi.fn(() =>
-        Promise.resolve([{ slug: 'review-crew', name: 'Review crew' }]),
+        Promise.resolve([
+          { slug: 'review-crew', name: 'Review crew', basedOn: null },
+          { slug: 'atlas-crew', name: 'Atlas crew', basedOn: 'review-crew' },
+        ]),
       ),
       getTeam: vi.fn(),
     };
@@ -1115,11 +1118,34 @@ describe('Memory', () => {
     );
   });
 
+  it('offers no team based on another, whose memories are the base’s', async () => {
+    const teams = {
+      listTeams: vi.fn(() =>
+        Promise.resolve([
+          { slug: 'review-crew', name: 'Review crew', basedOn: null },
+          { slug: 'atlas-crew', name: 'Atlas crew', basedOn: 'review-crew' },
+        ]),
+      ),
+      getTeam: vi.fn(),
+    };
+    await render({
+      api: fakeApi([ACTIVE]),
+      teams: teams as unknown as React.ComponentProps<typeof Memory>['teams'],
+    });
+
+    await expect(choose('Scope', 'Atlas crew')).rejects.toThrow(
+      'no option Atlas crew',
+    );
+  });
+
   it('files a new entry under a library team', async () => {
     const api = fakeApi();
     const teams = {
       listTeams: vi.fn(() =>
-        Promise.resolve([{ slug: 'review-crew', name: 'Review crew' }]),
+        Promise.resolve([
+          { slug: 'review-crew', name: 'Review crew', basedOn: null },
+          { slug: 'atlas-crew', name: 'Atlas crew', basedOn: 'review-crew' },
+        ]),
       ),
       getTeam: vi.fn(),
     };

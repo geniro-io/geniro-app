@@ -7,7 +7,7 @@ import { ProjectDao } from '../../projects/dao/project.dao';
 import { projectBlocksOf } from '../../projects/utils/project-instruction-blocks';
 import { ruleTextHeld } from '../utils/rule-move-text';
 import { TeamChangeLogService } from './team-change-log.service';
-import { TeamOverlayStoreService } from './team-overlay-store.service';
+import { TeamOverlayService } from './team-overlay.service';
 
 /**
  * What a W- item's save asks before it takes a rule out of the team: whether
@@ -22,7 +22,7 @@ export class RuleMoveCheckService {
     private readonly em: EntityManager,
     private readonly changeLog: TeamChangeLogService,
     private readonly projects: ProjectDao,
-    private readonly overlays: TeamOverlayStoreService,
+    private readonly overlays: TeamOverlayService,
   ) {}
 
   for(caller: MovedRuleCheck['caller']): MovedRuleCheck {
@@ -52,7 +52,7 @@ export class RuleMoveCheckService {
       return false;
     }
     try {
-      const stored = await this.overlays.get(teamSlug, item.location);
+      const stored = await this.overlays.storedOverlay(teamSlug, item.location);
       return stored !== null && ruleTextHeld(item, { overlay: stored.overlay });
     } catch (error) {
       this.logger.warn(

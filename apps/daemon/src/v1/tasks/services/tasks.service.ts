@@ -49,6 +49,7 @@ import { resolveTaskFolder } from '../utils/task-folder';
 import { parseLabels } from '../utils/task-labels';
 import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
 import { isWorkFinished } from '../utils/work-finished';
+import { namedWorker, settleWorker, type WorkerFields } from '../utils/worker';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 
@@ -74,10 +75,12 @@ export type TaskUpdatePatch = {
   agentKind?: AgentKind | null;
   model?: string | null;
   effort?: string | null;
+  contextWindow?: string | null;
   modelParameters?: Record<string, string> | null;
   approval?: ChatApprovalMode | null;
   configDir?: string | null;
   teamSlug?: string | null;
+  agentId?: string | null;
   createWorktree?: boolean | null;
   branch?: string | null;
   worktreePath?: string | null;
@@ -673,10 +676,12 @@ export class TasksService implements OnModuleInit {
     agentKind?: AgentKind;
     model?: string;
     effort?: string;
+    contextWindow?: string;
     modelParameters?: Record<string, string>;
     approval?: ChatApprovalMode;
     configDir?: string;
     teamSlug?: string;
+    agentId?: string;
     createWorktree?: boolean;
     source?: TaskSource;
     sourceRef?: string;
@@ -713,19 +718,7 @@ export class TasksService implements OnModuleInit {
           dueDate: input.dueDate ?? null,
           folder:
             input.folder === undefined ? null : resolveTaskFolder(input.folder),
-          agentKind: input.agentKind ?? null,
-          model: input.model ?? null,
-          effort: input.effort ?? null,
-          modelParameters: writeModelParameters(input.modelParameters),
-          approval: input.approval ?? null,
-          // Checked to exist for `Project.configDir`'s reason: a card pointing
-          // at a profile that is not there starts a brand-new signed-out one,
-          // since the CLI creates whatever directory it is handed.
-          configDir:
-            input.configDir === undefined
-              ? null
-              : resolveTaskConfigDir(input.configDir),
-          teamSlug: input.teamSlug ?? null,
+          ...workerFieldsOf(input),
           createWorktree: input.createWorktree ?? null,
           source: input.source ?? 'geniro',
           sourceRef: input.sourceRef ?? null,
@@ -828,15 +821,20 @@ export class TasksService implements OnModuleInit {
     }
     // The run configuration, each on `folder`'s contract above: `null` hands
     // the field back to the project's default, absent leaves it alone.
-    if (patch.modelParameters !== undefined) {
-      task.modelParameters = writeModelParameters(patch.modelParameters);
-    } else if (
+    // A parameter and a window are only valid for the CLI and model they were picked under.
+    const repointed =
       (patch.agentKind !== undefined && patch.agentKind !== task.agentKind) ||
       (patch.teamSlug !== undefined && patch.teamSlug !== task.teamSlug) ||
-      (patch.model !== undefined && patch.model !== task.model)
-    ) {
-      // A parameter is only valid for the CLI and model it was picked under.
+      (patch.model !== undefined && patch.model !== task.model);
+    if (patch.modelParameters !== undefined) {
+      task.modelParameters = writeModelParameters(patch.modelParameters);
+    } else if (repointed) {
       task.modelParameters = null;
+    }
+    if (patch.contextWindow !== undefined) {
+      task.contextWindow = patch.contextWindow;
+    } else if (repointed) {
+      task.contextWindow = null;
     }
     if (patch.agentKind !== undefined) {
       task.agentKind = patch.agentKind;
@@ -856,6 +854,13 @@ export class TasksService implements OnModuleInit {
     }
     if (patch.teamSlug !== undefined) {
       task.teamSlug = patch.teamSlug;
+    }
+    if (patch.agentId !== undefined) {
+      task.agentId = patch.agentId;
+    }
+    const named = namedWorker(patch);
+    if (named !== null) {
+      settleWorker(task, named);
     }
     if (patch.createWorktree !== undefined) {
       task.createWorktree = patch.createWorktree;
@@ -1172,10 +1177,12 @@ function toWire(
     agentKind: task.agentKind,
     model: task.model,
     effort: task.effort,
+    contextWindow: task.contextWindow,
     modelParameters: readModelParameters(task.modelParameters),
     approval: task.approval,
     configDir: task.configDir,
     teamSlug: task.teamSlug,
+    agentId: task.agentId,
     createWorktree: task.createWorktree,
     branch: task.branch,
     worktreePath: task.worktreePath,
@@ -1239,4 +1246,37 @@ function resolveTaskConfigDir(configDir: string): string {
     errorCode: 'INVALID_CONFIG_DIR',
     noun: 'config directory',
   });
+}
+
+/** Who a new card names, with the settings only a bare CLI takes. */
+function workerFieldsOf(input: {
+  teamSlug?: string;
+  agentId?: string;
+  agentKind?: AgentKind;
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: ChatApprovalMode;
+  configDir?: string;
+}): WorkerFields {
+  const fields: WorkerFields = {
+    teamSlug: input.teamSlug ?? null,
+    agentId: input.agentId ?? null,
+    agentKind: input.agentKind ?? null,
+    model: input.model ?? null,
+    effort: input.effort ?? null,
+    contextWindow: input.contextWindow ?? null,
+    modelParameters: writeModelParameters(input.modelParameters),
+    approval: input.approval ?? null,
+    configDir:
+      input.configDir === undefined
+        ? null
+        : resolveTaskConfigDir(input.configDir),
+  };
+  const named = namedWorker(input);
+  if (named !== null) {
+    settleWorker(fields, named);
+  }
+  return fields;
 }

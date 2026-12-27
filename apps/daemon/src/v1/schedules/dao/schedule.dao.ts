@@ -33,6 +33,13 @@ export class ScheduleDao extends BaseDao<Schedule> {
     });
   }
 
+  naming(kind: 'team' | 'agent', id: string): Promise<Schedule[]> {
+    return this.getRepo(this.em.fork()).find(
+      kind === 'team' ? { teamSlug: id } : { agentId: id },
+      { disableIdentityMap: true },
+    );
+  }
+
   /** Schedules a clock can fire: switched on and not Manual. */
   listTimed(em: EntityManager): Promise<Schedule[]> {
     return this.getRepo(em).find({

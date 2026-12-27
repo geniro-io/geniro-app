@@ -1,5 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 
+import { AgentLibraryModule } from '../agent-library/agent-library.module';
+import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { AgentsModule } from '../agents/agents.module';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
 import { ProjectsModule } from '../projects/projects.module';
@@ -63,7 +65,7 @@ import { TasksService } from './services/tasks.service';
  * URL it has always answered on; see its own doc for why it lives here.
  */
 @Module({
-  imports: [ProjectsModule, AgentsModule, TeamsModule],
+  imports: [ProjectsModule, AgentsModule, TeamsModule, AgentLibraryModule],
   controllers: [
     TasksController,
     TaskQueueController,
@@ -100,4 +102,20 @@ import { TasksService } from './services/tasks.service';
     TaskWorkplaceService,
   ],
 })
-export class TasksModule {}
+export class TasksModule implements OnModuleInit {
+  constructor(
+    private readonly places: LibraryPlacesService,
+    private readonly tasks: TaskDao,
+  ) {}
+
+  onModuleInit(): void {
+    this.places.addSource(async ({ kind, id }) =>
+      (await this.tasks.openNaming(kind, id)).map((task) => ({
+        kind: 'task',
+        id: task.id,
+        name: task.title,
+        projectId: task.projectId,
+      })),
+    );
+  }
+}

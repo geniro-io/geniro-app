@@ -1,9 +1,9 @@
 import { BadRequestException } from '@packages/common';
-import { Document, parseDocument } from 'yaml';
+import { parseDocument } from 'yaml';
 
 import { type TeamOverlay, TeamOverlaySchema } from '../teams.types';
 
-/** `<userData>/teams/` subfolder overlays live in — the library listing reads no subfolder. */
+/** `<userData>/teams/` subfolder that held each project's differences before teams could be based on one another; read by the migration only. */
 export const TEAM_OVERLAYS_DIR_NAME = 'overlays';
 
 export const TEAM_OVERLAY_SUFFIX = '.overlay.yaml';
@@ -28,56 +28,4 @@ export function parseTeamOverlayYaml(source: string): TeamOverlay {
     );
   }
   return parsed.data;
-}
-
-/** An overlay with its empty sections dropped, so a cleared override leaves no key behind. */
-export function compactTeamOverlay(overlay: TeamOverlay): TeamOverlay {
-  const plain = JSON.parse(JSON.stringify(overlay)) as TeamOverlay;
-  const out: TeamOverlay = {};
-  const allMembers = Object.fromEntries(
-    Object.entries(plain.allMembers ?? {}).filter(
-      ([, value]) => value !== undefined && Object.keys(value).length > 0,
-    ),
-  );
-  if (Object.keys(allMembers).length > 0) {
-    out.allMembers = allMembers;
-  }
-  const members = Object.fromEntries(
-    Object.entries(plain.members ?? {}).flatMap(([id, member]) => {
-      const kept: NonNullable<TeamOverlay['members']>[string] = {};
-      if (member.settings && Object.keys(member.settings).length > 0) {
-        kept.settings = member.settings;
-      }
-      if (
-        member.extraInstructions !== undefined &&
-        member.extraInstructions.trim() !== ''
-      ) {
-        kept.extraInstructions = member.extraInstructions;
-      }
-      if (member.pool !== undefined) {
-        kept.pool = member.pool;
-      }
-      if (member.mcpDisabled !== undefined) {
-        kept.mcpDisabled = member.mcpDisabled;
-      }
-      if (member.mcpAllowed !== undefined) {
-        kept.mcpAllowed = member.mcpAllowed;
-      }
-      if (member.mcpRegistryDisabled !== undefined) {
-        kept.mcpRegistryDisabled = member.mcpRegistryDisabled;
-      }
-      return Object.keys(kept).length > 0 ? [[id, kept]] : [];
-    }),
-  );
-  if (Object.keys(members).length > 0) {
-    out.members = members;
-  }
-  if (plain.instructionBlocks && plain.instructionBlocks.length > 0) {
-    out.instructionBlocks = plain.instructionBlocks;
-  }
-  return out;
-}
-
-export function serializeTeamOverlayYaml(overlay: TeamOverlay): string {
-  return new Document(compactTeamOverlay(overlay)).toString();
 }

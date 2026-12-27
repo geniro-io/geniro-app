@@ -261,7 +261,9 @@ function NewChatScreen({
           configurations={
             <SavedConfigurations
               configs={CONFIGS}
+              agents={[]}
               teams={TEAMS}
+              projects={[]}
               colorOf={(id) =>
                 PROJECTS.find((project) => project.id === id)?.color
               }

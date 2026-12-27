@@ -863,12 +863,13 @@ export class RunDao extends BaseDao<Run> {
     const read = async (where: FilterQuery<Run>): Promise<RunFacts[]> =>
       (
         await this.getRepo(txEm).find(where, {
-          fields: ['id', 'teamId', 'agentKind', 'createdAt'],
+          fields: ['id', 'teamId', 'teamChild', 'agentKind', 'createdAt'],
           disableIdentityMap: true,
         })
       ).map((run) => ({
         id: run.id,
         teamId: run.teamId,
+        teamChild: run.teamChild,
         agentKind: run.agentKind,
         createdAt: run.createdAt,
       }));
@@ -2002,6 +2003,14 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** Every run with a call accepted and not started yet — read once after listen. */
+  async listRunsWithPendingAgentCalls(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { pendingAgentCalls: { $ne: null } },
+      { disableIdentityMap: true },
+    );
+  }
+
   /** Every run standing on a team proposal card — the boot rehydration's read. */
   async listRunsWithPendingTeamProposal(txEm?: EntityManager): Promise<Run[]> {
     return this.getRepo(txEm).find(
@@ -2247,6 +2256,20 @@ export class RunDao extends BaseDao<Run> {
       em.getUnitOfWork().merge(managed);
     }
     return true;
+  }
+
+  /** Keep who had the last word (`Run.attended`), only when it is not what the run says already. */
+  async noteAttended(
+    run: Pick<Run, 'id' | 'attended' | 'startedUnattended' | 'scheduleId'>,
+    byPerson: boolean,
+    em: EntityManager,
+  ): Promise<void> {
+    const now =
+      run.attended ??
+      (run.startedUnattended !== true && run.scheduleId === null);
+    if (now !== byPerson) {
+      await this.updateWithoutActivity(run.id, { attended: byPerson }, em);
+    }
   }
 
   /**

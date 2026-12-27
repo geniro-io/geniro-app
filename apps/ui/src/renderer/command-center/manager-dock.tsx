@@ -1,4 +1,4 @@
-import { SquarePen } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import type {
@@ -30,17 +30,16 @@ import { managerStartRequest } from './manager-start-request';
 export const MANAGER_QUEUE_SCOPE = 'command-center';
 
 const CONFIRM_START_OVER = {
-  title: 'Start a new manager chat?',
-  body: 'Its conversation and its roster — the threads it manages and its notes on them — are deleted. The threads themselves are not touched. This cannot be undone.',
-  confirmLabel: 'New chat',
+  title: 'Start over with the Manager?',
+  body: 'This conversation and the Manager’s notes on your chats are deleted, and this cannot be undone. The chats themselves stay.',
+  confirmLabel: 'Start over',
 };
 
 const START_OVER_PRESS: StartOverPress = {
-  icon: SquarePen,
-  label: 'New chat',
-  ariaLabel: 'New chat with the manager',
-  title:
-    'Start a fresh manager conversation — the current one and its roster are deleted',
+  icon: RotateCcw,
+  label: 'Start over',
+  ariaLabel: 'Start over with the Manager',
+  title: 'Delete this conversation and start a new one; your chats stay',
 };
 
 /**
@@ -156,9 +155,9 @@ export function ManagerDock({
       shelfRoster,
       queueScope: MANAGER_QUEUE_SCOPE,
       emptyText:
-        'Tell the manager what you want in plain words — "ask billing and cache to rebase on main", "start a thread to fix the login redirect in Web". It works out which threads you mean, and asks back when it cannot tell.',
+        'Say what you want in plain words: "ask billing and cache to rebase on main", "start a chat to fix the login redirect in Web". The Manager works out which chats you mean, and asks when it cannot tell.',
       composerLabel: 'Message the manager',
-      composerPlaceholder: 'What should your threads do?',
+      composerPlaceholder: 'Ask about your chats, or start a new one',
       onTurnSettled,
       threadIdentities,
       threadReports,

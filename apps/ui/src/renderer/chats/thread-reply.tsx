@@ -376,7 +376,7 @@ export function useThreadReplyParts({
       role="status"
       data-slot={`${slot}-reply-sent`}
       className="text-xs text-muted-foreground">
-      Sent — the thread picks it up from here.
+      Sent. The chat picks it up from here.
     </p>
   ) : null;
   return { button, box, open };
@@ -420,7 +420,7 @@ export function ThreadReplyButton({
     <ThreadActionButton
       slot={`${slot}-reply`}
       label={`Reply to ${title}`}
-      title={open ? 'Close the reply field' : 'Write to this thread from here'}
+      title={open ? 'Close the reply field' : 'Write to this chat from here'}
       icon={<Reply aria-hidden="true" />}
       emphasis={emphasis}
       form={form}
@@ -643,7 +643,7 @@ export function ThreadReplyComposer({
             rows: 2,
             autoFocus: true,
             'aria-label': `Reply to ${title}`,
-            placeholder: 'Write to this thread…',
+            placeholder: 'Write to this chat…',
             onBlur: () => setFocused(false),
             onFocus: (event) => {
               setFocused(true);
@@ -670,7 +670,7 @@ export function ThreadReplyComposer({
                   busy
                     ? 'Waiting for the attachments to finish'
                     : sending
-                      ? 'Sending — waits while the thread finishes its turn'
+                      ? 'Sending — waits while the chat finishes its turn'
                       : 'Send (Enter)'
                 }
                 disabled={!hasContent || sending}

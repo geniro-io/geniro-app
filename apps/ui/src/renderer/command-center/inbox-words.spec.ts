@@ -73,7 +73,7 @@ describe('threadNeedsOf', () => {
     expect([...needs]).toEqual([
       ['a', { count: 1, word: 'Approve', text: 'ls' }],
       ['d', { count: 1, word: 'Decide', text: 'Add the ship label.' }],
-      ['f', { count: 1, word: 'Retry', text: 'Timed out' }],
+      ['f', { count: 1, word: 'Try again', text: 'Timed out' }],
     ]);
   });
 

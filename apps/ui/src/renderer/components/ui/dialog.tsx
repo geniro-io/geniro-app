@@ -400,7 +400,7 @@ export function Dialog({
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"
       />
-      {dismissible ? <TabBarScrim /> : null}
+      {dismissible && !bare ? <TabBarScrim /> : null}
       {leaving ? (
         <div
           role="status"

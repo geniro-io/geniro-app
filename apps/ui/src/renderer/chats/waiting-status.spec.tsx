@@ -100,7 +100,7 @@ describe('WaitingStatus', () => {
     expect(total(view)).toBe('2');
     expect(button(view)?.querySelector('kbd')).toBeNull();
     expect(button(view)?.getAttribute('aria-label')).toBe(
-      '2 need you: 1 question · 1 finished · 3 later: 1 finished, 2 reviews. Open the most urgent',
+      '2 need you: 1 question · 1 finished · 3 can wait: 1 finished, 2 reviews. Open the most urgent',
     );
   });
 });

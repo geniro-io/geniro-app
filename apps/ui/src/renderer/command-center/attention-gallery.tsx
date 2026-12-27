@@ -13,19 +13,11 @@ import { CoveredAlertStrip } from '../components/alert-strip';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import {
-  CARD_SCROLLER_CLASS,
-  CardLayoutProvider,
-} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { focusOnNothing } from '../components/ui/return-focus';
-import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
-import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { prefersReducedMotion } from '../components/use-prefers-reduced-motion';
-import { useSoftKeyboardOpen } from '../components/use-soft-keyboard-open';
-import { attentionKindTint } from './attention-kinds';
 import {
   type AttentionCard,
   type AttentionCounts,
@@ -119,16 +111,9 @@ export interface AttentionGalleryProps {
   renderCard: (card: AttentionCard) => React.ReactNode;
 }
 
-const CARD_CLASS =
-  'relative w-full bg-card shadow-[0_0_0_1px_var(--border),var(--shadow-lg)] rounded-dialog';
-
-/** The card's scroller. Its action row stands at its foot, so the inner edge is the row's own. */
-const CARD_BODY = cn(
-  CARD_SCROLLER_CLASS,
-  'max-h-full rounded-dialog px-[12px] pt-[10px] max-sm:px-[4px] max-sm:pt-[6px] [&_[data-slot=transcript-card-footer]]:pb-[18px] max-sm:[&_[data-slot=transcript-card-footer]]:pb-[14px]',
-);
-
-const EDGES = ['top-[-12px] inset-x-[18px]', 'top-[-24px] inset-x-[36px]'];
+/** One height for every card, so the buttons at its foot never move from one card to the next. */
+const WINDOW_CLASS =
+  'relative flex w-full flex-col overflow-hidden bg-card sm:h-[min(600px,100%)] sm:max-w-[600px] sm:rounded-dialog sm:shadow-[0_0_0_1px_var(--border),var(--shadow-lg)] max-sm:h-full';
 
 const FOCUS_FIRST =
   '[role="radio"][aria-checked="true"], [role="checkbox"][aria-checked="true"], [role="radio"], [role="checkbox"]';
@@ -155,17 +140,19 @@ function play(
     : Promise.resolve();
 }
 
-/** "1 of 7 · 1 later" over what needs the user, "Later 1 of 2" past it. */
+/** "1 of 7" over what needs the user, "Can wait · 1 of 2" past it. */
 export function galleryPosition(
   index: number,
   { needsYou, later }: Pick<AttentionCounts, 'needsYou' | 'later'>,
 ): string {
   return index < needsYou
-    ? `${index + 1} of ${needsYou}${later === 0 ? '' : ` · ${later} later`}`
-    : `Later ${index - needsYou + 1} of ${later}`;
+    ? `${index + 1} of ${needsYou}`
+    : `Can wait · ${index - needsYou + 1} of ${later}`;
 }
 
-function CloseButton({ className }: { className?: string }): React.JSX.Element {
+const HEAD_BUTTON_CLASS = 'size-[32px] max-sm:size-touch [&_svg]:size-[18px]';
+
+function CloseButton(): React.JSX.Element {
   const close = useContext(ViewerCloseContext);
   return (
     <Button
@@ -174,25 +161,23 @@ function CloseButton({ className }: { className?: string }): React.JSX.Element {
       size="icon"
       data-slot="attention-gallery-close"
       aria-label="Close"
+      title="Close"
       onClick={() => close?.()}
-      className={cn(
-        'text-muted-foreground max-sm:size-[44px]',
-        PHONE_TOUCH_REACH_CLASS,
-        className,
-      )}>
-      <X aria-hidden="true" className="size-[17px]" />
+      className={HEAD_BUTTON_CLASS}>
+      <X aria-hidden="true" />
     </Button>
   );
 }
 
 /**
- * Everything that waits on the user, one card at a time over the dimmed page,
- * the edges of the next ones above it. The cards lie on each other in one
- * horizontal scroller, each held at its right edge, so a swipe, a drag, an
- * arrow or the pager takes the top one off the next; moving never changes a
- * card. A card that arrives keeps the card in view where it is; a card whose
- * thing is done leaves, and the next takes its place. The card in view is held
- * only while the gallery is open.
+ * Everything that waits on the user, one card at a time: a window over the
+ * dimmed page, the whole page on a phone. Its head holds the name, the place
+ * among the cards, the arrows and the close; every card has the same box under
+ * it, its buttons at the foot. The cards stand side by side in one horizontal
+ * scroller, so a swipe, a drag, an arrow key or the head's arrows go from one
+ * to the next; moving never changes a card. A card that arrives keeps the card
+ * in view where it is; a card whose thing is done leaves, and the next takes
+ * its place. The card in view is held only while the window is open.
  */
 export function AttentionGallery({
   open,
@@ -209,10 +194,9 @@ export function AttentionGallery({
   renderCard,
 }: AttentionGalleryProps): React.JSX.Element | null {
   const regionRef = useRef<HTMLDivElement | null>(null);
+  const windowRef = useRef<HTMLDivElement | null>(null);
   const keepFieldInView = useKeepFieldInView();
-  const keyboard = useSoftKeyboardOpen();
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const pagerRef = useRef<HTMLDivElement | null>(null);
   const [currentKey, setCurrentKey] = useState<string | null>(null);
   const [openedAs, setOpenedAs] = useState(false);
   const seenKeys = useRef<readonly string[]>([]);
@@ -249,60 +233,13 @@ export function AttentionGallery({
       .find((slide) => slide.dataset.cardKey === key)
       ?.querySelector<HTMLElement>('[data-slot="attention-card-box"]') ?? null;
 
-  /** Where the current card stands, for the pager under it and for the flight of one that left. */
-  const last = useRef<{
-    key: string;
-    box: HTMLElement;
-    spot: { left: number; top: number; width: number; height: number };
-  } | null>(null);
-  const place = useLatestCallback((): void => {
+  /** The current card, for the mark left on one that is dealt with. */
+  const last = useRef<{ key: string; box: HTMLElement } | null>(null);
+  const place = (): void => {
     const box = cardOf(shownKey);
-    if (box === null || shownKey === null) {
-      return;
+    if (box !== null && shownKey !== null) {
+      last.current = { key: shownKey, box };
     }
-    // Laid-out places, which an opening or a tilt under way does not bend.
-    const stack = box.parentElement!;
-    const spot = {
-      left: stack.offsetLeft + box.offsetLeft,
-      top: stack.offsetTop + box.offsetTop,
-      width: box.offsetWidth,
-      height: box.offsetHeight,
-    };
-    last.current = { key: shownKey, box, spot };
-    if (pagerRef.current !== null) {
-      pagerRef.current.style.top = phone
-        ? ''
-        : `${spot.top + spot.height + 16}px`;
-    }
-  }, []);
-
-  /** What a scroll under way makes of the cards: the top one tilts off, the next comes up. */
-  const paint = (): void => {
-    const track = trackRef.current;
-    if (track === null || track.clientWidth === 0) {
-      return;
-    }
-    const still = prefersReducedMotion();
-    const at = track.scrollLeft / track.clientWidth;
-    const under = Math.floor(at + ON_CARD / 2);
-    const part = Math.max(0, at - under);
-    slides().forEach((slide, position) => {
-      const stack = slide.firstElementChild as HTMLElement | null;
-      if (stack === null) {
-        return;
-      }
-      const top = position === under;
-      const next = position === under + 1;
-      stack.style.opacity = String(top ? 1 : next ? Math.min(1, part * 8) : 0);
-      stack.style.transform = still
-        ? ''
-        : top && part > 0
-          ? `rotate(${-part * 5}deg)`
-          : next
-            ? `scale(${0.94 + 0.06 * part}) translateY(${-10 * (1 - part)}px)`
-            : '';
-      stack.toggleAttribute('data-moving', part > ON_CARD);
-    });
   };
 
   /** The card a scroll of our own is on its way to; its passing over others picks none of them. */
@@ -322,7 +259,6 @@ export function AttentionGallery({
     track.style.scrollSnapType = 'none';
     track.scrollLeft = left;
     track.style.scrollSnapType = '';
-    paint();
   };
 
   const since = useRef(0);
@@ -362,10 +298,9 @@ export function AttentionGallery({
       return;
     }
     pressed.current = null;
-    const { left, top, width, height } = gone.spot;
     const ghost = gone.box.cloneNode(true) as HTMLElement;
     ghost.inert = true;
-    ghost.style.cssText = `position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+    ghost.classList.add('absolute', 'inset-0', 'bg-card');
     const mark = layer.querySelector('[data-slot="attention-gallery-done"]');
     const done = mark?.cloneNode(true) as HTMLElement | undefined;
     if (done !== undefined) {
@@ -387,9 +322,9 @@ export function AttentionGallery({
           ghost,
           [
             { transform: 'none', opacity: 1 },
-            { transform: 'translate(42%, -90px) rotate(9deg)', opacity: 0 },
+            { transform: 'translateX(-32px)', opacity: 0 },
           ],
-          { duration: 260, fill: 'both' },
+          { duration: 200, fill: 'both' },
         ),
       )
       .then(() => ghost.remove());
@@ -417,18 +352,8 @@ export function AttentionGallery({
     bring(index, false);
     place();
     since.current = Date.now();
-    if (left) {
-      void play(
-        cardOf(shownKey),
-        [
-          { transform: 'translateY(-12px) scale(.94)', opacity: 0.4 },
-          { transform: 'none', opacity: 1 },
-        ],
-        { duration: 220 },
-      );
-    }
     if (drawnFor.current === null) {
-      const box = cardOf(shownKey);
+      const box = windowRef.current;
       const from = openedFrom?.() ?? null;
       const to = box?.getBoundingClientRect();
       if (from !== null && to !== undefined && to.width > 0 && !phone) {
@@ -464,20 +389,10 @@ export function AttentionGallery({
   }, [open, cards.length, loaded, error, cleared]);
 
   useEffect(() => {
-    if (!open || shownKey === null) {
-      return undefined;
+    if (open) {
+      place();
     }
-    place();
-    const box = cardOf(shownKey);
-    const observer =
-      typeof ResizeObserver === 'undefined' || box === null
-        ? null
-        : new ResizeObserver(() => place());
-    if (box !== null) {
-      observer?.observe(box);
-    }
-    return () => observer?.disconnect();
-  }, [open, shownKey, keysKey, phone, place]);
+  });
 
   useEffect(() => {
     if (!open) {
@@ -535,7 +450,6 @@ export function AttentionGallery({
     if (track === null || track.clientWidth === 0) {
       return;
     }
-    paint();
     const at = track.scrollLeft / track.clientWidth;
     const nearest = Math.round(at);
     if (Math.abs(at - nearest) > ON_CARD || drag.current?.moving === true) {
@@ -626,7 +540,7 @@ export function AttentionGallery({
     }
     const target = event.target instanceof Element ? event.target : null;
     if (
-      target?.closest('[data-slot="transcript-card-footer"]') &&
+      target?.closest('[data-slot="attention-card-foot"]') &&
       Date.now() - since.current < ACTION_GUARD_MS
     ) {
       stop();
@@ -658,10 +572,10 @@ export function AttentionGallery({
 
   const note =
     cards.length > 0 ? null : !loaded && error === null ? (
-      <LoadingState>Loading your inbox…</LoadingState>
+      <LoadingState>Loading what needs you…</LoadingState>
     ) : error !== null ? (
       <LoadFailed
-        what="your inbox"
+        what="what needs you"
         message={error}
         {...(onRetry === undefined ? {} : { onRetry })}
       />
@@ -670,7 +584,7 @@ export function AttentionGallery({
         data-slot="attention-gallery-empty"
         className="m-auto"
         icon={<CircleCheck />}>
-        All caught up
+        All done. Nothing waits for you.
       </EmptyState>
     );
   const step = (
@@ -688,11 +602,11 @@ export function AttentionGallery({
         title={prev ? 'Previous card (←)' : 'Next card (→)'}
         disabled={disabled}
         onClick={() => go(prev ? -1 : 1)}
-        className="size-[30px] disabled:opacity-35 max-sm:size-[44px]">
+        className={HEAD_BUTTON_CLASS}>
         {prev ? (
-          <ChevronLeft aria-hidden="true" className="size-[17px]" />
+          <ChevronLeft aria-hidden="true" />
         ) : (
-          <ChevronRight aria-hidden="true" className="size-[17px]" />
+          <ChevronRight aria-hidden="true" />
         )}
       </Button>
     );
@@ -705,27 +619,64 @@ export function AttentionGallery({
         data-slot="attention-gallery"
         role="region"
         aria-roledescription="carousel"
-        aria-label="Cards waiting on you"
+        aria-label="What needs you"
         onKeyDown={onKeyDown}
-        className={cn(
-          'relative isolate h-full min-h-0 overflow-hidden outline-none',
-          phone && 'bg-sidebar',
-        )}>
-        {phone ? (
-          <div className="absolute inset-x-0 top-0">
-            <CoveredAlertStrip modal />
-            <h2
-              className={cn(
-                'mt-[env(safe-area-inset-top)] flex h-[52px] items-center pl-[18px] type-phone-title text-foreground',
-                keyboard && 'invisible',
-              )}>
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            onClose();
+          }
+        }}
+        className="relative isolate flex h-full min-h-0 items-center justify-center outline-none sm:px-[16px] sm:py-[64px]">
+        <div
+          ref={windowRef}
+          data-slot="attention-gallery-window"
+          className={WINDOW_CLASS}>
+          {phone ? <CoveredAlertStrip modal /> : null}
+          <header
+            data-slot="attention-gallery-head"
+            className="flex h-[52px] shrink-0 items-center gap-[4px] border-b border-border pr-[12px] pl-[24px] max-sm:mt-[env(safe-area-inset-top)] max-sm:h-[56px] max-sm:pr-[4px] max-sm:pl-[16px]">
+            <h2 className="shrink-0 type-page-header text-foreground">
               Needs you
             </h2>
-          </div>
-        ) : null}
-        {note === null ? (
-          <div ref={keepFieldInView} className="absolute inset-0">
-            <CardLayoutProvider value="gallery">
+            {cards.length === 0 ? null : (
+              <span
+                data-slot="attention-gallery-position"
+                aria-live="polite"
+                title={attentionSplitText(counts)}
+                className="min-w-0 truncate pl-[6px] text-[13px] text-muted-foreground tabular-nums">
+                {galleryPosition(index, counts)}
+              </span>
+            )}
+            <span className="ml-auto flex shrink-0 items-center gap-[4px] max-sm:gap-0">
+              {cards.length < 2 ? null : (
+                <>
+                  {step('prev', index <= 0)}
+                  {step('next', index >= cards.length - 1)}
+                </>
+              )}
+              <CloseButton />
+            </span>
+          </header>
+          {error === null || cards.length === 0 ? null : (
+            <div className="shrink-0 px-[24px] pt-[12px] max-sm:px-[16px]">
+              <ErrorBanner
+                message={error}
+                action={
+                  onRetry === undefined ? null : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={onRetry}>
+                      Retry
+                    </Button>
+                  )
+                }
+              />
+            </div>
+          )}
+          <div ref={keepFieldInView} className="relative min-h-0 flex-1">
+            {note === null ? (
               <div
                 ref={trackRef}
                 data-slot="attention-gallery-track"
@@ -737,16 +688,6 @@ export function AttentionGallery({
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
                 onClickCapture={onClickCapture}
-                onClick={(event) => {
-                  if (
-                    !phone &&
-                    event.target instanceof Element &&
-                    event.target.closest('[data-slot="attention-card-box"]') ===
-                      null
-                  ) {
-                    onClose();
-                  }
-                }}
                 onDragStart={onDragStart}
                 className="absolute inset-0 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
                 {cards.map((card, at) => (
@@ -755,146 +696,38 @@ export function AttentionGallery({
                     data-slot="attention-card"
                     data-kind={card.kind}
                     data-card-key={card.key}
+                    role="group"
                     aria-roledescription="slide"
                     aria-label={`${at + 1} of ${cards.length}`}
                     aria-current={at === index ? 'true' : undefined}
-                    style={{ zIndex: cards.length - at }}
-                    className={cn(
-                      'sticky right-0 flex h-full w-full shrink-0 justify-center',
-                      phone
-                        ? cn(
-                            'items-start px-[14px] pt-[calc(env(safe-area-inset-top)+84px)] pb-[calc(env(safe-area-inset-bottom)+78px)]',
-                            keyboard && 'pt-[12px] pb-[12px]',
-                          )
-                        : 'items-center px-[14px] py-[64px]',
-                      at !== index && 'pointer-events-none',
-                    )}>
-                    <div
-                      data-slot="attention-card-stack"
-                      inert={at !== index}
-                      className={cn(
-                        'group/stack relative flex max-h-full w-full max-w-[600px] origin-bottom',
-                        phone && 'max-w-none',
-                      )}>
-                      {cards
-                        .slice(at + 1, at + 3)
-                        .map((behind, depth) => (
-                          <span
-                            key={behind.key}
-                            aria-hidden="true"
-                            data-slot="attention-card-edge"
-                            className={cn(
-                              'absolute h-[90px] rounded-dialog shadow-[0_0_0_1px_var(--border)] transition-opacity duration-fast ease-standard group-data-moving/stack:opacity-0',
-                              attentionKindTint(behind.kind),
-                              depth === 0
-                                ? 'bg-[color-mix(in_srgb,var(--tint)_10%,var(--card))]'
-                                : 'bg-[color-mix(in_srgb,var(--tint)_14%,var(--card))]',
-                              EDGES[depth],
-                            )}
-                          />
-                        ))
-                        .reverse()}
-                      <div
-                        data-slot="attention-card-box"
-                        className={cn(CARD_CLASS, 'flex max-h-full min-h-0')}>
-                        <div
-                          data-slot="attention-card-body"
-                          className={cn(CARD_BODY, 'w-full')}>
-                          {renderCard(card)}
-                        </div>
-                        <CloseButton className="absolute top-[17px] right-[14px] z-20 max-sm:top-[5px] max-sm:right-[4px]" />
-                      </div>
-                    </div>
+                    inert={at !== index}
+                    className="h-full w-full shrink-0 snap-start snap-always">
+                    {renderCard(card)}
                   </div>
                 ))}
-                {cards.map((card, at) => (
-                  <span
-                    key={`stop:${card.key}`}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-0 h-px w-full snap-start snap-always"
-                    style={{ left: `${at * 100}%` }}
-                  />
-                ))}
               </div>
-            </CardLayoutProvider>
-          </div>
-        ) : (
-          <div
-            className="absolute inset-0 flex items-center justify-center p-[14px]"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) {
-                onClose();
-              }
-            }}>
+            ) : (
+              <div className="absolute inset-0 flex flex-col justify-center p-[24px]">
+                {note}
+              </div>
+            )}
             <div
-              className={cn(
-                CARD_CLASS,
-                'flex h-[220px] max-w-[600px] flex-col justify-center',
-              )}>
-              {note}
-              <CloseButton className="absolute top-[13px] right-[14px]" />
+              ref={flight}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+              <div
+                hidden
+                data-slot="attention-gallery-done"
+                className="absolute inset-0 flex items-center justify-center bg-[color-mix(in_srgb,var(--card)_70%,transparent)] [&[hidden]]:hidden">
+                <Check className="size-[56px] text-success" strokeWidth={2.6} />
+              </div>
             </div>
           </div>
-        )}
-        {error === null || cards.length === 0 ? null : (
-          <div className="absolute inset-x-[14px] top-[14px] z-30 mx-auto max-w-[600px]">
-            <ErrorBanner
-              message={error}
-              action={
-                onRetry === undefined ? null : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={onRetry}>
-                    Retry
-                  </Button>
-                )
-              }
-            />
-          </div>
-        )}
-        <div
-          ref={flight}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-          <div
-            hidden
-            data-slot="attention-gallery-done"
-            className="absolute inset-0 flex items-center justify-center rounded-dialog bg-[color-mix(in_srgb,var(--card)_70%,transparent)] [&[hidden]]:hidden">
-            <Check className="size-[56px] text-success" strokeWidth={2.6} />
-          </div>
         </div>
-        {cards.length === 0 ? null : (
-          <div
-            ref={pagerRef}
-            data-slot="attention-gallery-pager"
-            title={attentionSplitText(counts)}
-            className={cn(
-              'absolute left-1/2 z-30 flex h-[40px] -translate-x-1/2 items-center gap-[4px] rounded-[12px] bg-card px-[5px] whitespace-nowrap shadow-[0_0_0_1px_var(--border)]',
-              phone &&
-                'bottom-[calc(env(safe-area-inset-bottom)+18px)] h-[48px]',
-              phone && keyboard && 'hidden',
-            )}>
-            {step('prev', index <= 0)}
-            <span
-              data-slot="attention-gallery-position"
-              aria-live="polite"
-              className="px-[6px] text-[12.5px] text-muted-foreground tabular-nums">
-              {galleryPosition(index, counts)}
-            </span>
-            {step('next', index >= cards.length - 1)}
-          </div>
-        )}
         <div
           data-slot="attention-gallery-notice"
-          className={cn(
-            'pointer-events-none absolute z-40',
-            phone
-              ? 'inset-x-0 top-[env(safe-area-inset-top)] h-[82px]'
-              : 'right-[16px] bottom-[16px] left-[16px] h-[50px]',
-          )}>
-          <CoveringNoticeHost className="inset-y-0 items-center sm:items-end sm:justify-end" />
+          className="pointer-events-none absolute z-40 h-[50px] max-sm:inset-x-0 max-sm:bottom-[76px] sm:right-[16px] sm:bottom-[16px] sm:left-[16px]">
+          <CoveringNoticeHost className="inset-y-0 items-end sm:justify-end" />
         </div>
       </div>
     </Dialog>

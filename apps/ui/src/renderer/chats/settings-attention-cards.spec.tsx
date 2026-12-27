@@ -419,7 +419,7 @@ describe('SettingsNoticeCard', () => {
     expect(card.textContent).toContain('Sign in on the Mac.');
     expect(
       [...card.querySelectorAll('button')].map((node) => node.textContent),
-    ).toEqual(['Dismiss']);
+    ).toEqual(['Hide']);
   });
 
   it('sums every undecided memory conflict in one card whose button opens Clean up', async () => {
@@ -525,7 +525,7 @@ describe('SettingsNoticeCard in the gallery', () => {
     )!;
     expect(
       [...footer.querySelectorAll('button')].map((b) => b.textContent),
-    ).toEqual(['Sign in to Claude', 'Dismiss']);
+    ).toEqual(['Sign in to Claude', 'Hide']);
   });
 });
 
@@ -553,7 +553,7 @@ describe('a paired device', () => {
 
 async function dismissCard(kind: string): Promise<void> {
   await act(async () => {
-    button(cards(kind)[0] as HTMLElement, 'Dismiss')?.click();
+    button(cards(kind)[0] as HTMLElement, 'Hide')?.click();
   });
 }
 

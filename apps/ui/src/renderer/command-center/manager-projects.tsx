@@ -105,7 +105,7 @@ export function ManagerProjects({
         title="Open a project’s own chat"
         className={cn(
           PHONE_TOUCH_REACH_CLASS,
-          'inline-flex min-w-0 cursor-pointer items-center gap-[6px] rounded-sm text-[12px] whitespace-nowrap text-muted-foreground transition-colors duration-fast focus-outline is-hover:text-foreground max-sm:gap-[3px]',
+          'inline-flex min-w-0 cursor-pointer items-center gap-[6px] rounded-sm text-[12px] whitespace-nowrap text-muted-foreground max-sm:text-[13px] transition-colors duration-fast focus-outline is-hover:text-foreground max-sm:gap-[3px]',
         )}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         <span aria-hidden="true" className="inline-flex shrink-0 max-sm:hidden">
@@ -135,7 +135,11 @@ export function ManagerProjects({
                   value: `project:${project.id}`,
                   label: project.name,
                   icon: <ProjectDot color={project.color} />,
-                  ...(waiting === 0 ? {} : { hint: `${waiting} waiting` }),
+                  ...(waiting === 0
+                    ? {}
+                    : {
+                        hint: `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`,
+                      }),
                 };
               }),
             ],

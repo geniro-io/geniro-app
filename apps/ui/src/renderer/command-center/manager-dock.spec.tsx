@@ -251,12 +251,12 @@ describe('ManagerDock', () => {
 
     await click(
       container.querySelector<HTMLButtonElement>(
-        '[aria-label="New chat with the manager"]',
+        '[aria-label="Start over with the Manager"]',
       )!,
     );
-    expect(dialog().textContent).toContain('Start a new manager chat?');
+    expect(dialog().textContent).toContain('Start over with the Manager?');
 
-    await click(buttonIn(dialog(), 'New chat'));
+    await click(buttonIn(dialog(), 'Start over'));
 
     expect(discardCommandCenterChat).toHaveBeenCalledTimes(1);
     expect(onDiscarded).toHaveBeenCalledTimes(1);
@@ -268,7 +268,7 @@ describe('ManagerDock', () => {
 
     await click(
       container.querySelector<HTMLButtonElement>(
-        '[aria-label="New chat with the manager"]',
+        '[aria-label="Start over with the Manager"]',
       )!,
     );
     await click(buttonIn(dialog(), 'Cancel'));

@@ -66,9 +66,9 @@ alwaysApply: false
 ## Events and thread cards (the manager's chat)
 
 - Every agent-interaction event is ONE card, `AgentEventCard`, routed in `transcript-item.tsx` from structured rows (`agent-event-payload.ts`). One card per question: its answer is drawn on it (`pairCallAnswers`). A monitor's row with no end says running only while run state's `monitors` lists it, and states nothing otherwise.
-- A Done or failure row and the Inbox card are drawn from one record, the board's live card (user decision 2026-12-07). A row's fate line is decided only in `chats/thread-row-fate.ts`, from the row's own facts, and a row keeps its own outcome through later acts on its thread. A plain finish waits on the user too. A Done card whose thread works, asks or failed since says that instead of Done and offers no Dismiss or Archive (`reopenedKindOf`).
+- A Done or failure row and the Inbox card are drawn from one record, the board's live card (user decision 2026-12-07). A row's fate line is decided only in `chats/thread-row-fate.ts`, from the row's own facts, and a row keeps its own outcome through later acts on its thread. A plain finish waits on the user too. A Done card whose thread works, asks or failed since says that instead of Done and offers no Hide or Archive (`reopenedKindOf`).
 - A thread's report is the board's (`CommandCenterCard.report`), never `RunDto.lastMessage`, which may be the user's.
-- A card's one way into its thread is Go to thread, drawn by `ThreadCardActions`, never a button of the card's own.
+- A card's one way into its thread is Open chat, drawn by `ThreadCardActions` in a transcript and by `OpenChatButton` in the Needs you window, never a button of the card's own.
 - `answer_question` draws `ThreadAnswerCard`: what was answered for the user, or why nothing was sent. In the thread the answered card names the manager and the user's own words (`userWords`).
 - Reply is a card's message box with its own per-device draft, never a second chat. Its staged pictures and failed-send reason live by run id outside the component, so neither a closed card nor a reload loses them.
 - Settings notices (`settingsNotice` rows) are drawn from the readings Settings itself uses and disappear once resolved or dismissed on any device. A destination's sign-in is never offered on a paired device.

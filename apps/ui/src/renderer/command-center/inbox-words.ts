@@ -25,9 +25,9 @@ const NEED_WORD: Partial<Record<AttentionKind, string>> = {
   question: 'Answer',
   approval: 'Approve',
   decision: 'Decide',
-  failed: 'Retry',
-  unsent: 'Resend',
-  'unsent-reply': 'Resend',
+  failed: 'Try again',
+  unsent: 'Send again',
+  'unsent-reply': 'Send again',
 };
 
 const ACTION_WORD: Record<AskAction, string> = {
@@ -177,12 +177,13 @@ export interface InboxStackView {
   options: readonly string[];
 }
 
-const VERB: Record<AttentionKind, string> = {
+/** What the chat did, after who works it: "Claude asks". */
+export const CARD_VERB: Record<AttentionKind, string> = {
   question: 'asks',
-  approval: 'needs approval',
-  unsent: 'not sent',
-  'unsent-reply': 'not sent',
-  decision: 'needs a decision',
+  approval: 'asks permission',
+  unsent: 'did not get your answer',
+  'unsent-reply': 'did not get your reply',
+  decision: 'needs your decision',
   failed: 'failed',
   item: 'to do',
   finished: 'finished',
@@ -214,12 +215,12 @@ export function inboxStackOf(
     who:
       runId === null
         ? first.kind === 'item'
-          ? 'Yours'
+          ? 'My to-dos'
           : 'Geniro'
         : identity?.face.kind === 'manager'
           ? identity.title
           : (identity?.agentLabel ?? 'Agent'),
-    verb: VERB[first.kind],
+    verb: CARD_VERB[first.kind],
     at: first.at,
     line: plainPreview(cardLineOf(first)),
     title:

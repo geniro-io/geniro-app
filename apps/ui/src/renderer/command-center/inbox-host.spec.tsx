@@ -646,7 +646,7 @@ describe('InboxHost — what the cards’ presses reach', () => {
     );
   });
 
-  it('goes to a card’s thread from Go to thread, and to the manager for its own question, closing the Inbox', async () => {
+  it('goes to a card’s thread from Open chat, and to the manager for its own question, closing the Inbox', async () => {
     fakes.board = boardOf([finishedCard('run-b')], {
       manager: managerRun({ awaiting: 'question' }),
       managerAwaiting: 'question',

@@ -8,6 +8,9 @@ import { Spinner } from './ui/spinner';
 export type SaveStateKind =
   'saved' | 'saving' | 'error' | 'changed-elsewhere' | 'chat-working';
 
+/** How long Saved stays in sight on a page that `fades` it. */
+export const SAVED_SHOWN_MS = 2000;
+
 const wordVariants = cva(
   'col-start-1 row-start-1 flex min-w-0 items-center gap-[5px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
   {
@@ -34,6 +37,8 @@ const wordVariants = cva(
  * mounted only while it is the state, so it takes width only while shown; in a
  * row too narrow for it, its words give way with an ellipsis and its button keeps
  * its width. `errorReason` follows Not saved after a dash when the page knows why.
+ * With `fades`, Saved answers a save for two seconds and then leaves its place
+ * empty; every other state stays as long as it is true.
  */
 export function SaveState({
   state,
@@ -45,6 +50,7 @@ export function SaveState({
   reloadLabel = 'Reload',
   reloading = false,
   errorReason,
+  fades = false,
 }: {
   state: SaveStateKind;
   onRetry?: () => void;
@@ -56,14 +62,16 @@ export function SaveState({
   /** The `onReload` press is still being answered. */
   reloading?: boolean;
   errorReason?: string;
+  fades?: boolean;
 }): React.JSX.Element {
+  const justSaved = useJustSaved(state);
   return (
     <span
       data-slot="save-state"
       data-state={state}
       aria-live="polite"
       className="inline-grid min-w-0 grid-cols-[minmax(0,auto)] items-center">
-      <Cell active={state === 'saved'} tone="hint">
+      <Cell active={state === 'saved' && (justSaved || !fades)} tone="hint">
         <Check aria-hidden="true" className="size-[12px] shrink-0" />
         Saved
       </Cell>
@@ -126,6 +134,26 @@ export function SaveState({
       ) : null}
     </span>
   );
+}
+
+/** True for {@link SAVED_SHOWN_MS} after the state came back to saved. */
+function useJustSaved(state: SaveStateKind): boolean {
+  const before = React.useRef(state);
+  const [fresh, setFresh] = React.useState(false);
+  React.useEffect(() => {
+    const was = before.current;
+    before.current = state;
+    if (state !== 'saved' || was === 'saved') {
+      return undefined;
+    }
+    setFresh(true);
+    const timer = setTimeout(() => setFresh(false), SAVED_SHOWN_MS);
+    return () => {
+      clearTimeout(timer);
+      setFresh(false);
+    };
+  }, [state]);
+  return fresh;
 }
 
 function Cell({

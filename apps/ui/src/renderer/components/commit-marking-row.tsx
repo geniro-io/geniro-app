@@ -10,8 +10,20 @@ import { Select } from './ui/select';
 /** A scope's choice: its own mode, or whatever the scope above it resolves to. */
 export type CommitMarkingChoice = 'inherit' | CommitAttributionMode;
 
-/** What an Inherit choice reads its value from: the app, or the team's own choice and then the app. */
+/** What an inheriting choice reads its value from: the app, or the team's own choice and then the app. */
 export type CommitMarkingInheritsFrom = 'app' | 'team';
+
+const LABEL = 'Sign agents’ commits';
+
+const SAME_AS: Record<CommitMarkingInheritsFrom, string> = {
+  app: 'Same as Settings',
+  team: 'Same as team',
+};
+
+const INHERIT_LABEL: Record<CommitMarkingInheritsFrom, string> = {
+  app: SAME_AS.app,
+  team: 'Same as team or Settings',
+};
 
 /** A scope's stored commit marking for a choice: null when it inherits. */
 export function ownCommitMarking(
@@ -24,46 +36,49 @@ const labelOf = (mode: CommitAttributionMode): string =>
   COMMIT_MARKING_OPTIONS.find((option) => option.id === mode)?.label ?? mode;
 
 const FROM: Record<CommitMarkingInheritsFrom, string> = {
-  app: 'The app setting',
-  team: 'Each team’s own choice, then the app setting',
+  app: 'Settings → Git & commits',
+  team: 'Each team’s own choice, then Settings → Git & commits',
 };
 
 /**
  * A project's or a team's own commit marking as a value row: its choice, and
- * behind it Inherit, Off, Co-author and Author with what each does.
+ * behind it the inherited one, Off, Co-author and Author with what each does.
  */
 export function CommitMarkingRow({
   value,
   onChange,
   inherited,
   inheritsFrom,
+  resolvedBy = inheritsFrom,
 }: {
   value: CommitMarkingChoice;
   onChange: (next: CommitMarkingChoice) => void;
   /** What an inheriting scope resolves to; null until it is read. */
   inherited: CommitAttributionMode | null;
   inheritsFrom: CommitMarkingInheritsFrom;
+  /** Whose choice `inherited` is; `app` where a team made none of its own. */
+  resolvedBy?: CommitMarkingInheritsFrom;
 }): React.JSX.Element {
   return (
     <Select
       variant="row"
-      rowLabel="Commit marking"
+      rowLabel={LABEL}
       leadingIcon={<GitCommitHorizontal />}
-      aria-label="Commit marking"
+      aria-label={LABEL}
       value={value}
       triggerLabel={
         value !== 'inherit'
           ? labelOf(value)
           : inherited === null
-            ? 'Inherit'
-            : labelOf(inherited)
+            ? SAME_AS[resolvedBy]
+            : `${SAME_AS[resolvedBy]} · ${labelOf(inherited)}`
       }
       groups={[
         {
           items: [
             {
               value: 'inherit',
-              label: 'Inherit',
+              label: INHERIT_LABEL[inheritsFrom],
               subLabel: FROM[inheritsFrom],
             },
             ...COMMIT_MARKING_OPTIONS.map((option) => ({

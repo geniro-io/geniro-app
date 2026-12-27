@@ -77,13 +77,13 @@ export function runConfigRefusal(
 ): string | null {
   const name = draft.name.trim();
   if (name === '') {
-    return 'Give the configuration a name.';
+    return 'Give the setup a name.';
   }
   if (draft.cwd === '') {
-    return 'Choose the folder this configuration opens in.';
+    return 'Choose the folder this setup opens in.';
   }
   if (!projects.some((project) => project.id === draft.projectId)) {
-    return 'Choose the project this configuration belongs to.';
+    return 'Choose the project this setup belongs to.';
   }
   if (name.length > MAX_RUN_CONFIG_NAME) {
     return `That name is ${name.length} characters — keep it to ${MAX_RUN_CONFIG_NAME}.`;
@@ -93,7 +93,7 @@ export function runConfigRefusal(
     return `That prompt is ${prompt.length} characters — keep it to ${MAX_RUN_CONFIG_PROMPT}.`;
   }
   if (isNew && count >= MAX_RUN_CONFIGS) {
-    return `You already have ${MAX_RUN_CONFIGS} configurations — delete one before adding another.`;
+    return `You already have ${MAX_RUN_CONFIGS} saved setups — delete one before adding another.`;
   }
   return null;
 }

@@ -109,7 +109,7 @@ export function ProjectTeamPeople({
   const open = openTeamOf(team);
   const added = addedHere(open);
   return (
-    <PersonGrid label={`${team.team.name} members`}>
+    <PersonGrid label={`${team.team.name} agents`}>
       {team.team.members.map((member) => {
         const person = personOf(member.name, member.role, member.id === lead);
         return (
@@ -182,7 +182,7 @@ export function ProjectAgentPeople({
         />
       ))}
       {onAdd === undefined ? null : (
-        <AddPersonCard label="New agent" onAdd={onAdd} />
+        <AddPersonCard label="New agent only here" onAdd={onAdd} />
       )}
     </PersonGrid>
   );
@@ -246,14 +246,16 @@ export function MakeProjectTeamDialog({
           }
         }}>
         <label className="flex flex-col gap-[4px]">
-          <span className="text-[12px] font-medium">Name</span>
+          <span className="text-[12px] font-medium max-sm:text-[13px]">
+            Name
+          </span>
           <Input
             value={name}
             maxLength={80}
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <p className="text-[12px] text-muted-foreground">
+        <p className="text-[12px] text-muted-foreground max-sm:text-[13px]">
           {`It lives in ${projectName}, keeps only what differs and follows every other change to ${base.name}.`}
         </p>
         {failed === null ? null : <ErrorText>{failed}</ErrorText>}

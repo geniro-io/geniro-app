@@ -47,7 +47,7 @@ type ListChange = {
 type Field = [label: string, value: string];
 
 const LABELS: Record<AppSettingsField, string> = {
-  runConfigs: 'Run configurations',
+  runConfigs: 'Saved setups',
   fastActions: 'Saved prompts',
   configProfiles: 'CLI profiles',
   customInstructions: 'Custom instructions',
@@ -342,7 +342,7 @@ function changeRowsOf(
   switch (field) {
     case 'runConfigs':
       return itemRows(
-        'Run configuration',
+        'Saved setup',
         current.runConfigs,
         values.runConfigs,
         (config, profiles) => runConfigFields(config, profiles, projects),

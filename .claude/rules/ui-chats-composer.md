@@ -63,9 +63,9 @@ paths:
 - The editor refuses locally whatever `settingsPatchSchema` would, because that boundary throws on the whole patch.
 - The desktop new-chat screen is laid out only once `Chats`' first `getSettings` settles, so the centred composer does not jump.
 
-## Run configurations (`Settings.runConfigs`)
+## Saved setups (`Settings.runConfigs`, `RunConfig` in code)
 
-- An edit rewrites the list as settings.json holds it at that moment (`rewriteSetting`), never a screen's copy: that erases what another device saved.
+- An edit rewrites the list as settings.json holds it at that moment (`rewriteSetting`), never a screen's copy: that erases what another device saved. Its order is the order of every menu that lists it, moved by dragging or by **Move up** and **Move down**.
 - Named new-chat setups: applying one seeds the new-chat screen, switches the branch and, when it carries a default prompt, puts it into an empty message box; it sends nothing. Never fold them together with fast actions: doing so once deleted users' saved configurations.
 - A box holding the person's own text keeps it and offers `Use the prompt of <name>`. A prompt put in and left untouched is replaced by another configuration's and cleared by New chat, across a reload (`inserted` in `composer-draft-store.ts`).
 - A configuration's target is a CLI, a team, a saved agent or `project` (the project's worker, whatever it is then). Only a bare CLI carries per-CLI choices; a saved agent carries at most a model and approvals for the one chat.

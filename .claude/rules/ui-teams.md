@@ -59,7 +59,7 @@ paths:
 
 ## A project's people
 
-- The project's page shows who works there: its default agent or team, each member with what differs there in bold, then the agents and teams that live in it (`projects/project-people.tsx`). It edits none of them: a press opens the agent's or the team's own page, and **the project's own version** is a new team based on the shared one.
+- The project's page shows who works there: its default agent or team, each member with what differs there in bold, then the agents and teams that live in it (`projects/project-workers.tsx`). It edits none of them: a press opens the agent's or the team's own page, and **the project's own version** is a new team based on the shared one.
 - Its default is picked from what the project may run (`project-worker-picker.tsx`), never by a rule of its own.
 - What belongs to a project is marked by `ProjectDot`, with words beside it or for a screen reader, never a coloured edge.
 - A project's own instruction blocks reach every run there; a based team's reach only that team. Before every turn in the project's chat the page writes what is typed and unsaved.

@@ -20,6 +20,7 @@ import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
 import { PracticeSampleContext } from '../practice/practice-sample-context';
+import { isClosed } from '../tasks/task-status';
 import { targetLabel, targetOf } from '../tasks/task-target';
 import { ProjectDot } from '../teams/project-mark';
 import type { ProjectQueueReading } from './use-project-queues';
@@ -60,8 +61,8 @@ export function RunsAs({
 }
 
 /**
- * One project in the gallery: its colour and name, who runs it, and what its
- * board holds now. The whole card opens the project.
+ * One project in the gallery: its colour and name, who does its work, and what
+ * needs the user or works there now. The whole card opens the project.
  */
 export const ProjectCard = memo(function ProjectCard({
   project,
@@ -91,15 +92,17 @@ export const ProjectCard = memo(function ProjectCard({
       onOpen={open}
       top={
         <>
-          <ProjectDot color={color} />
-          <LibraryCardName>{project.name}</LibraryCardName>
+          <span className="flex h-[20px] shrink-0 items-center self-start max-sm:h-[23px]">
+            <ProjectDot color={color} />
+          </span>
+          <LibraryCardName whole>{project.name}</LibraryCardName>
           {sample ? (
             <Tag data-slot="practice-sample">{PRACTICE_SAMPLE_TAG}</Tag>
           ) : null}
         </>
       }
-      aside={<WhoRuns project={project} teams={teams} agents={agents} />}
       menu={menu}
+      sub={<WhoRuns project={project} teams={teams} agents={agents} />}
       line={<BoardNow project={project} queue={queue} />}
     />
   );
@@ -118,16 +121,13 @@ function WhoRuns({
   const label = targetLabel(targetOf(project), teams, identities, agents);
   return (
     <span
-      className={cn(
-        'max-w-[160px] truncate text-[13px] max-sm:text-[15px]',
-        label === null ? 'text-attention' : 'text-hint',
-      )}>
-      {label ?? 'Choose who runs'}
+      className={cn('min-w-0 truncate', label === null && 'text-attention')}>
+      {label ?? 'Choose who does the work'}
     </span>
   );
 }
 
-/** What waits on the user first, then what works, then the rest of what is open; blank until the board is read. */
+/** What needs the user first, then what works; blank until the tasks are read. */
 function BoardNow({
   project,
   queue,
@@ -138,30 +138,28 @@ function BoardNow({
   const paused =
     autopilotPauseSentence(project) === null ? null : autopilotWords(project);
   const counts = queue?.statusCounts;
-  const inReview = counts?.[TaskStatus.InReview] ?? 0;
+  const needYou = counts?.[TaskStatus.InReview] ?? 0;
   const working = queue?.running ?? 0;
-  const total = Object.values(TaskStatus).reduce(
-    (sum, status) => sum + (counts?.[status] ?? 0),
-    0,
-  );
-  const open = Math.max(
-    0,
-    total - (counts?.[TaskStatus.Done] ?? 0) - inReview - working,
+  const open = Object.values(TaskStatus).some(
+    (status) => !isClosed(status) && (counts?.[status] ?? 0) > 0,
   );
   return (
     <>
       {paused === null ? null : (
         <span className="truncate text-attention">{paused}</span>
       )}
-      {inReview === 0 ? null : (
-        <span className="shrink-0 text-attention">{inReview} in review</span>
+      {needYou === 0 ? null : (
+        <span className="shrink-0 text-attention">
+          {needYou === 1 ? '1 needs you' : `${needYou} need you`}
+        </span>
       )}
       {working === 0 ? null : (
         <span className="shrink-0 text-foreground">{working} working</span>
       )}
-      {open === 0 ? null : <span className="shrink-0">{open} open</span>}
-      {queue === null || inReview + working + open > 0 ? null : (
-        <span className="truncate">Nothing open</span>
+      {queue === null || needYou + working > 0 || paused !== null ? null : (
+        <span className="truncate">
+          {open ? 'Nothing needs you' : 'Nothing open'}
+        </span>
       )}
     </>
   );

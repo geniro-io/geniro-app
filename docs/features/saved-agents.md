@@ -6,7 +6,7 @@ An **agent** is a person you keep: a name and a face, a role, instructions, a CL
 - **Change it once.** An agent's name, role, instructions and character are the same everywhere it works, so an edit reaches every team that has it, from their next run. A running thread keeps what it started with.
 - **Different in one team.** A team can give an agent another model, account, backups, approvals or tools, and extra text after its instructions, for that team only. Open the agent on the team's page to do it. What the team set stands in bold with the agent's own value under it, and one reset puts everything back.
 - **Based on another agent.** **New agent based on this…** makes one that follows the first and keeps only what you change: another account for one project, say. What you never touched keeps following. **Make independent** cuts the tie.
-- **Lives in a project.** An agent that lives in one project is offered and can be called only there. An agent or a team still in use cannot be deleted or moved into a project: Geniro lists the teams, projects, cards, schedules and run configurations that name it.
+- **Lives in a project.** An agent that lives in one project is offered and can be called only there. An agent or a team still in use cannot be deleted or moved into a project: Geniro lists the teams, projects, cards, schedules and saved setups that name it.
 
 ## Agents in a chat
 

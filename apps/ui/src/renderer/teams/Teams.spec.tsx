@@ -2985,13 +2985,13 @@ describe('Teams — commit marking', () => {
     opens(undefined);
     await openBuilder();
 
-    await press('Commit marking');
+    await press('Sign agents’ commits');
     await pickOption('Off');
     await wait(900);
     expect(lastDefinition().commitAttribution).toBe('off');
 
-    await press('Commit marking');
-    await pickOption('Inherit');
+    await press('Sign agents’ commits');
+    await pickOption('Same as Settings');
     await wait(900);
     expect('commitAttribution' in lastDefinition()).toBe(false);
   });
@@ -5689,11 +5689,11 @@ describe('Teams — agents a team is made of', () => {
     );
     await openBuilder();
 
-    await press('Commit marking');
+    await press('Sign agents’ commits');
     await pickOption('Off');
     await wait(900);
-    await press('Commit marking');
-    await pickOption('Inherit');
+    await press('Sign agents’ commits');
+    await pickOption('Same as Settings');
     await wait(900);
 
     expect(saveTeam).toHaveBeenCalledTimes(1);

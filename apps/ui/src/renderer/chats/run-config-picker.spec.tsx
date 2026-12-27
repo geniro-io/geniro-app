@@ -203,16 +203,23 @@ function render(
 }
 
 /** The one button whose accessible name matches, or a failure naming what was found. */
-/** The row's ⋯ menu, opened on its own: Edit or Delete. */
-function rowAction(name: string, action: 'Edit' | 'Delete'): void {
+/** One row of the ⋯ menu of a setup, opened on its own. */
+function menuItem(
+  name: string,
+  action: 'Edit' | 'Delete' | 'Move up' | 'Move down',
+): HTMLButtonElement {
   click(button(`Actions for ${name}`));
   const item = [
-    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
   ].find((el) => el.textContent?.trim() === action);
   if (item === undefined) {
     throw new Error(`no ${action} in the row menu of ${name}`);
   }
-  click(item);
+  return item;
+}
+
+function rowAction(...args: Parameters<typeof menuItem>): void {
+  click(menuItem(...args));
 }
 
 function button(name: string): HTMLButtonElement {
@@ -277,7 +284,7 @@ describe('RunConfigPicker — editor', () => {
     // Cleared to whitespace through the real field, so the guard is exercised
     // on a value the user could actually produce.
     const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
+      'input[aria-label="Setup name"]',
     );
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -290,9 +297,7 @@ describe('RunConfigPicker — editor', () => {
     click(button('Done'));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain(
-      'Give the configuration a name',
-    );
+    expect(document.body.textContent).toContain('Give the setup a name');
   });
 
   it('a new configuration saves against a null id', () => {
@@ -311,9 +316,9 @@ describe('RunConfigPicker — editor', () => {
     };
     const { onSave } = render({ captureCurrent: () => captured });
 
-    click(button('New configuration'));
+    click(button('New setup'));
     const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
+      'input[aria-label="Setup name"]',
     );
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -339,9 +344,9 @@ describe('RunConfigPicker — editor', () => {
   it('refuses a configuration with no folder', () => {
     const { onSave } = render({ captureCurrent: () => null });
 
-    click(button('New configuration'));
+    click(button('New setup'));
     const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
+      'input[aria-label="Setup name"]',
     );
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -360,7 +365,7 @@ describe('RunConfigPicker — editor', () => {
 
 function typeName(value: string): void {
   const input = document.body.querySelector<HTMLInputElement>(
-    'input[aria-label="Configuration name"]',
+    'input[aria-label="Setup name"]',
   );
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(
@@ -389,13 +394,13 @@ describe('RunConfigPicker — a configuration belongs to a project', () => {
         projectId: null,
       }),
     });
-    click(button('New configuration'));
+    click(button('New setup'));
     typeName('Projectless');
     click(button('Done'));
 
     expect(onSave).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
-      'Choose the project this configuration belongs to.',
+      'Choose the project this setup belongs to.',
     );
   });
 });
@@ -463,7 +468,7 @@ describe('RunConfigPicker — editor guards', () => {
         projectId: 'p-billing',
       }),
     });
-    click(button('New configuration'));
+    click(button('New setup'));
     typeName('One too many');
     click(button('Done'));
 
@@ -563,7 +568,7 @@ describe('RunConfigPicker — editor guards', () => {
     });
     rowAction('Geniro app', 'Edit');
 
-    click(button('What this configuration starts'));
+    click(button('Who this setup starts'));
     const row = [
       ...document.body.querySelectorAll<HTMLElement>(
         '[data-slot="composer-panel-row"]',
@@ -680,6 +685,26 @@ describe('RunConfigPicker — reordering', () => {
     ]);
   });
 
+  it('moves a row one place from its menu, for a finger that cannot drag', () => {
+    const onReorder = vi.fn<(configs: RunConfig[]) => void>();
+    render({ configs: three, onReorder });
+
+    rowAction('Beta', 'Move down');
+    expect(onReorder.mock.calls[0]![0].map((c: RunConfig) => c.id)).toEqual([
+      'a',
+      'c',
+      'b',
+    ]);
+  });
+
+  it('offers no move past either end', () => {
+    render({ configs: three, onReorder: vi.fn() });
+
+    expect(menuItem('Alpha', 'Move up').disabled).toBe(true);
+    click(button('Actions for Alpha'));
+    expect(menuItem('Gamma', 'Move down').disabled).toBe(true);
+  });
+
   it('an arrow key past either end does nothing', () => {
     const onReorder = vi.fn();
     render({ configs: three, onReorder });
@@ -702,7 +727,7 @@ describe('RunConfigPicker — typing the name redraws the field, not the editor 
     const { onSave } = render();
     rowAction('Geniro app', 'Edit');
     const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Configuration name"]',
+      'input[aria-label="Setup name"]',
     )!;
     const before = renderCounts.rows;
 

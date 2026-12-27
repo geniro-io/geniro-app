@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
-import { type LessonsChoice, LessonsGroup } from './lessons-group';
+import { LessonsGroup } from './lessons-group';
+import type { LessonsChoice } from './lessons-row';
 
 const meta = {
   title: 'Components/LessonsGroup',

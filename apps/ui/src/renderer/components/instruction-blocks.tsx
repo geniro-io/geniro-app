@@ -28,6 +28,9 @@ export interface InstructionBlockMeasure {
 const FLAT_FIELD =
   'border-transparent bg-muted/40 shadow-none hover:border-field-border focus-visible:border-field-border';
 
+/** How much of a text one line of a row can show. */
+const PREVIEW_CHARS = 200;
+
 const REMOVE_CLASS = 'ml-auto shrink-0 text-destructive';
 
 const TITLE_BOX =
@@ -42,11 +45,13 @@ const oneLine = (text: string): string => text.replaceAll(/\r\n|\r|\n/g, ' ');
  */
 function TitleField({
   id,
+  noun,
   value,
   invalid,
   onChange,
 }: {
   id: string;
+  noun: string;
   value: string;
   invalid: boolean;
   onChange: (title: string) => void;
@@ -60,9 +65,9 @@ function TitleField({
       <Textarea
         id={id}
         rows={1}
-        aria-label="Block title"
+        aria-label={noun === 'block' ? 'Block title' : 'Title'}
         value={shown}
-        placeholder="Untitled block"
+        placeholder={`Untitled ${noun}`}
         aria-invalid={invalid || undefined}
         enterKeyHint="done"
         className={cn(TITLE_BOX, 'overflow-hidden', FLAT_FIELD)}
@@ -101,6 +106,8 @@ function firstLineOf(text: string): string {
  * is the title field, `headerExtra` (the audience pick), the text, the size
  * with `carriedBy` and Delete block in the destructive text, which asks first
  * unless the block holds nothing. A block that is still empty opens by itself.
+ * `noun` is what the page calls a block, and `preview` puts the first line of
+ * the text under the title of a shut row.
  */
 export function InstructionBlockCard({
   id,
@@ -120,7 +127,9 @@ export function InstructionBlockCard({
   onTextChange,
   onRemove,
   fixedTitle = false,
-  removeLabel = 'Delete block',
+  noun = 'block',
+  preview = false,
+  removeLabel = `Delete ${noun}`,
   tag,
   actions,
 }: {
@@ -128,6 +137,8 @@ export function InstructionBlockCard({
   title: string;
   /** The title names what the block is (a member's extra text) and is not edited here. */
   fixedTitle?: boolean;
+  noun?: string;
+  preview?: boolean;
   removeLabel?: string;
   text: string;
   issues?: readonly InstructionBlockIssue[];
@@ -175,7 +186,7 @@ export function InstructionBlockCard({
       (isOpen ? shutRef : rowRef).current?.focus({ preventScroll: true });
     }
   }, [isOpen]);
-  const name = title.trim() || 'Untitled block';
+  const name = title.trim() || `Untitled ${noun}`;
   const at = (field: InstructionBlockIssue['field']): InstructionBlockIssue[] =>
     issues.filter((issue) => issue.field === field);
   const sizeText =
@@ -185,6 +196,9 @@ export function InstructionBlockCard({
 
   if (!isOpen) {
     const problem = issues[0]?.message ?? null;
+    const firstLine = firstLineOf(text);
+    const under =
+      preview && problem === null && title.trim() !== '' && firstLine !== '';
     return (
       <li
         data-slot="block-card"
@@ -199,8 +213,15 @@ export function InstructionBlockCard({
           onClick={() => toggle(true)}>
           <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
             <span className="truncate">
-              {title.trim() || firstLineOf(text) || name}
+              {title.trim() || firstLine || name}
             </span>
+            {under ? (
+              <span
+                data-slot="block-preview"
+                className="truncate text-muted-foreground max-sm:text-[13px]">
+                {firstLine.slice(0, PREVIEW_CHARS)}
+              </span>
+            ) : null}
             {problem === null ? null : (
               <span
                 data-slot="block-problem"
@@ -253,6 +274,7 @@ export function InstructionBlockCard({
         ) : (
           <TitleField
             id={`block-${id}-title`}
+            noun={noun}
             value={title}
             invalid={at('title').length > 0}
             onChange={onTitleChange}
@@ -263,8 +285,8 @@ export function InstructionBlockCard({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Shut block"
-          title="Shut block"
+          aria-label={`Shut ${noun}`}
+          title={`Shut ${noun}`}
           onClick={() => toggle(false)}>
           <FoldChevron open />
         </Button>
@@ -284,7 +306,7 @@ export function InstructionBlockCard({
         <ExpandableTextarea
           id={`block-${id}-text`}
           title={name}
-          ariaLabel="Block text"
+          ariaLabel={noun === 'block' ? 'Block text' : 'Text'}
           value={text}
           rows={3}
           invalid={at('text').length > 0 || undefined}
@@ -297,7 +319,7 @@ export function InstructionBlockCard({
           {issue.message}
         </ErrorText>
       ))}
-      <div className="flex items-center gap-[12px] text-[12px] text-hint tabular-nums">
+      <div className="flex items-center gap-[12px] text-[12px] text-hint tabular-nums max-sm:text-[13px]">
         <span
           data-slot="block-footnote"
           title={sizeTitle}

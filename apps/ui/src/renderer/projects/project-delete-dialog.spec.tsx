@@ -65,10 +65,19 @@ function buttonWith(text: string): HTMLButtonElement | undefined {
   );
 }
 
-function optionWith(text: string): HTMLElement | undefined {
-  return [
-    ...document.body.querySelectorAll<HTMLElement>('button, [role="radio"]'),
-  ].find((el) => el.textContent?.includes(text));
+/** The menu of one row, which reads the chosen fate. */
+const fateOf = (label: string): HTMLButtonElement =>
+  document.body.querySelector<HTMLButtonElement>(
+    `button[aria-label="${label}"]`,
+  )!;
+
+async function pickFate(label: string, fate: string): Promise<void> {
+  await press(fateOf(label));
+  await press(
+    [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent?.startsWith(fate),
+    ),
+  );
 }
 
 async function press(el: HTMLElement | undefined): Promise<void> {
@@ -153,8 +162,8 @@ describe('ProjectDeleteDialog — the agents and teams the project holds', () =>
   });
 });
 
-describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
-  it('asks what happens to them, and Move moves them before the project is deleted', async () => {
+describe('ProjectDeleteDialog — the connections the project holds', () => {
+  it('shows the chosen fate, and keeping them moves them before the project is deleted', async () => {
     const calls: string[] = [];
     const apis = apisWith(
       [projectServer('linear'), projectServer('sentry')],
@@ -162,12 +171,11 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     );
     await mount(apis);
 
-    expect(document.body.textContent).toContain(
-      'Its 2 MCP servers: linear, sentry',
-    );
-    expect(document.body.textContent).toContain('Delete them');
+    expect(document.body.textContent).toContain('2 connections');
+    expect(document.body.textContent).toContain('linear, sentry');
+    expect(fateOf('Connections').textContent).toBe('Delete');
     expect(document.body.textContent).toContain('They go with the project.');
-    await press(optionWith('Move them to the global list'));
+    await pickFate('Connections', 'Keep for every project');
     await press(buttonWith('Delete project'));
 
     expect(apis.mcpRegistry.moveProjectMcpServersToGlobal).toHaveBeenCalledWith(
@@ -196,17 +204,17 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     );
     await mount(apis);
 
-    await press(optionWith('Move them to the global list'));
+    await pickFate('Connections', 'Keep for every project');
     await press(buttonWith('Delete project'));
 
     expect(calls).toEqual(['move']);
     expect(apis.projects.deleteProject).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
-      'Not deleted — these servers could not move to the global list: its keys could not be read from the Keychain: the login keychain is locked',
+      'Not deleted — these connections could not be kept for every project: its keys could not be read from the Keychain: the login keychain is locked',
     );
   });
 
-  it('names the server the global list already has and moves nothing while it is there', async () => {
+  it('names the connection every project already has and moves nothing while it is there', async () => {
     const calls: string[] = [];
     const apis = apisWith(
       [
@@ -223,10 +231,10 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     );
     await mount(apis);
 
-    await press(optionWith('Move them to the global list'));
+    await pickFate('Connections', 'Keep for every project');
 
     expect(document.body.textContent).toContain(
-      'The global list already has linear, so none of them can move.',
+      'linear is a name every project already has, so none of them can be kept.',
     );
     const confirm = buttonWith('Delete project') as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
@@ -245,7 +253,7 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
 });
 
 describe('ProjectDeleteDialog — the memories the project holds', () => {
-  it('asks what happens to them, moves them to Global by default and forgets them only when picked', async () => {
+  it('says how many there are, keeps them by default and forgets them only when picked', async () => {
     const apis = apisWith([], [], undefined, async () => 3);
     await mount(apis);
 
@@ -254,7 +262,7 @@ describe('ProjectDeleteDialog — the memories the project holds', () => {
       projectId: 'p1',
       limit: 200,
     });
-    expect(document.body.textContent).toContain('Its 3 memories:');
+    expect(document.body.textContent).toContain('3 memories');
     await press(buttonWith('Delete project'));
     expect(apis.projects.deleteProject).toHaveBeenLastCalledWith({
       projectId: 'p1',
@@ -262,7 +270,7 @@ describe('ProjectDeleteDialog — the memories the project holds', () => {
       memories: 'global',
     });
 
-    await press(optionWith('Forget them'));
+    await pickFate('Memories', 'Forget');
     await press(buttonWith('Delete project'));
     expect(apis.projects.deleteProject).toHaveBeenLastCalledWith({
       projectId: 'p1',
@@ -271,14 +279,14 @@ describe('ProjectDeleteDialog — the memories the project holds', () => {
     });
   });
 
-  it('says so when they could not be counted, and still moves them to Global', async () => {
+  it('says so when they could not be counted, and still keeps them', async () => {
     const apis = apisWith([], [], undefined, () =>
       Promise.reject(new Error('daemon GET /v1/memories failed (500): boom')),
     );
     await mount(apis);
 
     expect(document.body.textContent).toContain(
-      'Its memories could not be counted. Any it holds move to Global.',
+      'Its memories could not be counted. Any it holds are kept for every project.',
     );
     await press(buttonWith('Delete project'));
     expect(apis.projects.deleteProject).toHaveBeenCalledWith({
@@ -299,12 +307,11 @@ describe('ProjectDeleteDialog — the memories the project holds', () => {
     await mount(apis);
     await press(buttonWith('Delete project'));
 
-    await press(optionWith('Forget it'));
-    expect(optionWith('Forget it')?.matches(':disabled')).toBe(true);
-    expect(optionWith('Move it to Global')?.ariaPressed).toBe('true');
+    expect(fateOf('Memories').matches(':disabled')).toBe(true);
+    expect(fateOf('Memories').textContent).toBe('Keep for every project');
 
     await act(async () => refuse(new Error('daemon failed (409): busy')));
-    await press(optionWith('Forget it'));
+    await pickFate('Memories', 'Forget');
     await press(buttonWith('Delete project'));
 
     expect(

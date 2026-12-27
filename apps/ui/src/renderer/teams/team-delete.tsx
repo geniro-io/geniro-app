@@ -31,7 +31,7 @@ export const PLACE_WORDS: Record<LibraryPlace['kind'], string> = {
   project: 'Project',
   task: 'Card',
   schedule: 'Scheduled task',
-  'run-config': 'Run configuration',
+  'run-config': 'Saved setup',
 };
 
 /** The delete question of one team, with every answer it is drawn from. */

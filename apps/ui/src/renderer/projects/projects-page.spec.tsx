@@ -368,6 +368,19 @@ const buttonNamed = (name: string): HTMLButtonElement =>
     `button[aria-label="${name}"]`,
   )!;
 
+/** The menu of a delete row, which reads the chosen fate. */
+const fateOf = (label: string): string | null | undefined =>
+  buttonNamed(label).textContent;
+
+async function pickFate(label: string, fate: string): Promise<void> {
+  await act(async () => buttonNamed(label).click());
+  await act(async () => {
+    [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent?.startsWith(fate))!
+      .click();
+  });
+}
+
 const buttonReading = (text: string): HTMLButtonElement =>
   [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
     (node) => (node.textContent ?? '').trim() === text,
@@ -376,7 +389,7 @@ const buttonReading = (text: string): HTMLButtonElement =>
 /** Presses Add instruction and picks who reads it: Every run, or one member. */
 async function addInstruction(): Promise<void> {
   await act(async () => {
-    buttonNamed('Add instruction').click();
+    buttonReading('Add instruction').click();
   });
 }
 
@@ -615,11 +628,11 @@ describe('Projects page', () => {
       ),
     ][1]!;
     type(
-      added.querySelector<HTMLTextAreaElement>('[aria-label="Block title"]')!,
+      added.querySelector<HTMLTextAreaElement>('[aria-label="Title"]')!,
       'Tests',
     );
     type(
-      added.querySelector<HTMLTextAreaElement>('[aria-label="Block text"]')!,
+      added.querySelector<HTMLTextAreaElement>('[aria-label="Text"]')!,
       'Run pnpm test:unit.',
     );
     await afterDebounce();
@@ -640,10 +653,10 @@ describe('Projects page', () => {
           '[data-block-id="b1"] button',
         ),
       ]
-        .find((button) => button.textContent?.trim() === 'Delete block')!
+        .find((button) => button.textContent?.trim() === 'Delete instruction')!
         .click();
     });
-    await act(async () => confirmInDialog('Delete block').click());
+    await act(async () => confirmInDialog('Delete instruction').click());
     await afterDebounce();
 
     expect(
@@ -934,7 +947,7 @@ describe('Projects page', () => {
     expect(buttonNamed('More project actions')).not.toBeNull();
   });
 
-  it('asks what happens to the project’s documents, moves them to Global by default and sends the choice', async () => {
+  it('asks what happens to the project’s documents, keeps them for every project by default and sends the choice', async () => {
     knowledgeApi.knowledgeCounts.mockResolvedValue({
       places: [{ place: 'project:p1', active: 2, waiting: 1, documents: 3 }],
       active: 2,
@@ -956,14 +969,11 @@ describe('Projects page', () => {
     await pressMore('Delete project');
     await settle();
     const dialog = document.body.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain('Its 3 knowledge documents');
-    expect(dialog.textContent).toContain('Move them to Global');
+    expect(dialog.textContent).toContain('3 documents');
+    expect(fateOf('Documents')).toBe('Keep for every project');
 
-    await act(async () => {
-      [...dialog.querySelectorAll('button')]
-        .find((node) => node.textContent?.includes('Delete them too'))
-        ?.click();
-    });
+    await pickFate('Documents', 'Delete');
+    expect(fateOf('Documents')).toBe('Delete');
     await act(async () => {
       buttonReading('Delete project').click();
     });
@@ -1015,7 +1025,7 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).not.toHaveBeenCalled();
   });
 
-  it('says the count of its documents failed, and lets the delete go ahead on Global', async () => {
+  it('says the count of its documents failed, and lets the delete go ahead keeping them', async () => {
     knowledgeApi.knowledgeCounts.mockRejectedValue(
       new Error('daemon GET /v1/knowledge/counts failed (500): boom'),
     );
@@ -1034,7 +1044,7 @@ describe('Projects page', () => {
     expect(
       document.body.querySelector('[role="dialog"]')?.textContent,
     ).toContain(
-      'Its knowledge documents could not be counted. Any it holds move to Global.',
+      'Its documents could not be counted. Any it holds are kept for every project.',
     );
     expect(buttonReading('Delete project').disabled).toBe(false);
 
@@ -1050,7 +1060,7 @@ describe('Projects page', () => {
     });
   });
 
-  it('takes the choice back to Move them to Global when the dialog opens again', async () => {
+  it('takes the choice back to keeping them when the dialog opens again', async () => {
     knowledgeApi.knowledgeCounts.mockResolvedValue({
       places: [{ place: 'project:p1', active: 2, waiting: 0, documents: 2 }],
       active: 2,
@@ -1067,15 +1077,7 @@ describe('Projects page', () => {
     await mountOpen();
     await pressMore('Delete project');
     await settle();
-    await act(async () => {
-      [
-        ...document.body.querySelectorAll<HTMLButtonElement>(
-          '[role="dialog"] button',
-        ),
-      ]
-        .find((node) => node.textContent?.includes('Delete them too'))
-        ?.click();
-    });
+    await pickFate('Documents', 'Delete');
     await act(async () => {
       [
         ...document.body.querySelectorAll<HTMLButtonElement>(
@@ -1100,7 +1102,7 @@ describe('Projects page', () => {
     });
   });
 
-  it('deletes only on confirm, keeping the project’s run configurations unbound', async () => {
+  it('deletes only on confirm, keeping the project’s saved setups unbound', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
       aProject({ id: 'p2', name: 'Two' }),
@@ -1123,7 +1125,7 @@ describe('Projects page', () => {
 
     expect(dialog.textContent).toContain('Delete One?');
     expect(dialog.textContent).toContain(
-      'Its 2 run configurations stay on the Projects page',
+      'Its 2 saved setups stay on the Projects page',
     );
     expect(projectsApi.deleteProject).not.toHaveBeenCalled();
 
@@ -1154,7 +1156,7 @@ describe('Projects page', () => {
     );
   });
 
-  it('leaves the run configurations linked when the delete is refused', async () => {
+  it('leaves the saved setups linked when the delete is refused', async () => {
     projectsApi.deleteProject.mockRejectedValue(
       new Error(
         'daemon DELETE /v1/projects/p1 failed (500): {"code":"BOOM","message":"the disk is full"}',
@@ -1176,7 +1178,7 @@ describe('Projects page', () => {
     ).toContain('the disk is full');
   });
 
-  it('deletes one run configuration from its project page and keeps the rest', async () => {
+  it('deletes one saved setup from its project page and keeps the rest', async () => {
     await seedRunConfigs([
       aRunConfig({ id: 'a', name: 'Main', projectId: 'p1' }),
       aRunConfig({ id: 'b', name: 'Review', projectId: 'p1' }),
@@ -1214,7 +1216,7 @@ describe('Projects page', () => {
     expect(pageTitle(view)).toBe('One');
 
     await ask({ projectId: 'p1', section: 'tools' });
-    expect(pageTitle(view)).toBe('Tools');
+    expect(pageTitle(view)).toBe('Connections');
 
     await ask({ projectId: 'p1', section: 'autopilot' });
     expect(pageTitle(view)).toBe('Autopilot');
@@ -1251,7 +1253,7 @@ describe('Projects page', () => {
     ]);
   });
 
-  it('lists the configurations no project owns and moves one into a project', async () => {
+  it('counts the setups no project owns in one line, and moves one into a project from the list it opens', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
       aProject({ id: 'p2', name: 'Two' }),
@@ -1262,6 +1264,8 @@ describe('Projects page', () => {
     ]);
     const el = await mount();
     const unbound = el.querySelector('[data-slot="unbound-run-configs"]');
+    expect(unbound?.textContent).toBe('1 saved setup has no project');
+    await act(async () => unbound!.querySelector('button')!.click());
     expect(unbound?.textContent).toContain('Loose');
     expect(unbound?.textContent).not.toContain('Placed');
 
@@ -1317,11 +1321,11 @@ describe('Projects page', () => {
     });
   });
 
-  async function pressChangeWithChat(): Promise<void> {
+  async function pressEditByChatting(): Promise<void> {
     await act(async () => {
       document.body
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Change with chat"]',
+          'button[aria-label="Edit by chatting"]',
         )!
         .click();
     });
@@ -1343,7 +1347,7 @@ describe('Projects page', () => {
     const onOpenThread = vi.fn();
     await mountOpen({ onOpenThread });
 
-    await pressChangeWithChat();
+    await pressEditByChatting();
     expect(projectsApi.listProjectChats).toHaveBeenCalledWith({
       projectId: 'p1',
     });
@@ -1379,7 +1383,7 @@ describe('Projects page', () => {
     const onOpenThread = vi.fn();
     await mountOpen({ onOpenThread });
 
-    await pressChangeWithChat();
+    await pressEditByChatting();
     expect(chatsApi.unarchiveChat).not.toHaveBeenCalled();
     expect(
       document.body.querySelector('[data-slot="change-chat-chooser"]'),

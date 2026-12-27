@@ -89,7 +89,9 @@ export function ValueRowBody({
             ? 'flex-1'
             : value !== undefined && value !== null && 'max-w-[60%] shrink-0',
         )}>
-        <span data-slot="value-row-label" className="truncate">
+        <span
+          data-slot="value-row-label"
+          className="truncate max-sm:line-clamp-2 max-sm:whitespace-normal">
           {label}
         </span>
         {hasText ? (

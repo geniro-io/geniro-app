@@ -94,7 +94,7 @@ import {
 } from '../command-center/inbox-store';
 import { ManagerProjects } from '../command-center/manager-projects';
 import { ManagerRow } from '../command-center/manager-row';
-import { groupColorOfFolder } from '../command-center/project-colors';
+import { groupColorOfProject } from '../command-center/project-colors';
 import {
   UserItemsSection,
   WaitingSectionLabel,
@@ -158,7 +158,7 @@ import {
 import { createPluginQueue } from '../project-plugins/plugin-queue';
 import { useThreadPlugins } from '../project-plugins/use-thread-plugins';
 import {
-  type ProjectTargetRef,
+  type ListedProjectRef,
   useProjectRefs,
 } from '../projects/use-projects';
 import { randomId } from '../random-id';
@@ -984,7 +984,7 @@ const noFolderRefusal = (missing: StripFailure): NewChatRefusal => ({
 });
 /** The strip that tells of an unsent message away from the new-chat page. */
 const UNSENT_SOURCE = 'unsent-message';
-const NO_PROJECTS: ProjectTargetRef[] = [];
+const NO_PROJECTS: ListedProjectRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_RUN_ROWS: readonly ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
@@ -15054,7 +15054,7 @@ export function Chats({
     () =>
       projects.map((project) => ({
         ...project,
-        color: groupColorOfFolder(groups, project.folder),
+        color: groupColorOfProject(groups, project),
       })),
     [projects, groups],
   );

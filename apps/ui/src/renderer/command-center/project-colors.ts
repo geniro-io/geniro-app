@@ -37,11 +37,15 @@ export function projectColorsOf(
     }));
 }
 
-/** The colour of the chat group that files the chats of `folder`, if one does. */
-export function groupColorOfFolder(
-  groups: readonly Pick<RunGroupDto, 'autoCwd' | 'color'>[],
-  folder: string,
+/** The colour of the chat group a project's chats go to: the one it names, else the one that files its folder. */
+export function groupColorOfProject(
+  groups: readonly Pick<RunGroupDto, 'id' | 'autoCwd' | 'color'>[],
+  { groupId, folder }: { groupId: string | null; folder: string },
 ): ProfileColor | undefined {
+  const named = groups.find(({ id }) => id === groupId)?.color;
+  if (named !== null && named !== undefined) {
+    return named;
+  }
   const inside = (root: string): boolean =>
     folder === root ||
     folder.startsWith(root.endsWith('/') ? root : `${root}/`);
@@ -65,7 +69,8 @@ export function groupColorOfFolder(
 export function useProjectGroupColors(
   apis: { groups: Pick<DaemonApis['groups'], 'listRunGroups'> },
   client: Pick<DaemonClient, 'onGroupsChanged' | 'onReconnect'>,
-  projects: readonly { id: string; folder: string }[] | null,
+  projects:
+    readonly { id: string; groupId: string | null; folder: string }[] | null,
 ): ReadonlyMap<string, ProfileColor> {
   const [groups, setGroups] = useState<readonly RunGroupDto[]>([]);
   useEffect(() => {
@@ -94,9 +99,9 @@ export function useProjectGroupColors(
   return useMemo(
     () =>
       new Map(
-        (projects ?? []).flatMap(({ id, folder }): [string, ProfileColor][] => {
-          const color = groupColorOfFolder(groups, folder);
-          return color === undefined ? [] : [[id, color]];
+        (projects ?? []).flatMap((project): [string, ProfileColor][] => {
+          const color = groupColorOfProject(groups, project);
+          return color === undefined ? [] : [[project.id, color]];
         }),
       ),
     [groups, projects],

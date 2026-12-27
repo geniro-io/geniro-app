@@ -762,13 +762,15 @@ describe('InboxHost — what the cards’ presses reach', () => {
     const at = '2026-11-27T09:00:00.000Z';
     fakes.projects = {
       projects: [
-        { id: 'shop', name: 'Shop', folder: '/work/shop' },
-        { id: 'api', name: 'Api', folder: '/work/api' },
+        { id: 'shop', name: 'Shop', folder: '/work/shop', groupId: null },
+        { id: 'api', name: 'Api', folder: '/work/api', groupId: null },
       ],
     };
     const apis = {
       groups: {
-        listRunGroups: async () => [{ autoCwd: '/work/shop', color: 'orange' }],
+        listRunGroups: async () => [
+          { id: 'g-shop', autoCwd: '/work/shop', color: 'orange' },
+        ],
       },
     };
     const colorOf = async (id: string, name: string): Promise<unknown> => {

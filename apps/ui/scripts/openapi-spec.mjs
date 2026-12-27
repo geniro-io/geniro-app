@@ -22,10 +22,17 @@
  * Usage: node scripts/openapi-spec.mjs <output-file>
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const UI_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,11 +42,14 @@ const ELECTRON_BIN = join(REPO_ROOT, 'node_modules', '.bin', 'electron');
 
 /** Give a cold boot room for the schema sync; a warm one is ~1s. */
 const BOOT_TIMEOUT_MS = 60_000;
+/** The daemon builds the document on this first request. */
+const SPEC_TIMEOUT_MS = 120_000;
+const STOP_TIMEOUT_MS = 10_000;
 
 const fetchSpec = async (baseUrl, token) => {
   const res = await fetch(`${baseUrl}/swagger-api-json`, {
     headers: token ? { authorization: `Bearer ${token}` } : {},
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(SPEC_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(`GET ${baseUrl}/swagger-api-json → ${res.status}`);
@@ -65,8 +75,14 @@ const fromThrowawayDaemon = async () => {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
+  const stdout = [];
   const stderr = [];
+  child.stdout.on('data', (chunk) => stdout.push(String(chunk)));
   child.stderr.on('data', (chunk) => stderr.push(String(chunk)));
+  // `close`, not `exit`: only then has every line the daemon wrote been read.
+  const closed = new Promise((resolveClosed) => {
+    child.on('close', resolveClosed);
+  });
 
   try {
     const port = await new Promise((resolveReady, rejectReady) => {
@@ -96,7 +112,23 @@ const fromThrowawayDaemon = async () => {
     const { token } = JSON.parse(
       readFileSync(join(userData, 'daemon.json'), 'utf8'),
     );
-    const spec = await fetchSpec(`http://127.0.0.1:${port}`, token);
+    const spec = await fetchSpec(`http://127.0.0.1:${port}`, token).catch(
+      async (error) => {
+        child.kill('SIGTERM');
+        await Promise.race([
+          closed,
+          sleep(STOP_TIMEOUT_MS, null, { ref: false }),
+        ]);
+        // The daemon answers a bare 500; its logger writes why to stdout.
+        throw new Error(
+          [
+            error.message,
+            stdout.join('').slice(-8000),
+            stderr.join('').slice(-2000),
+          ].join('\n'),
+        );
+      },
+    );
     console.log(`openapi: read from a throwaway daemon on port ${port}`);
     return spec;
   } finally {
@@ -134,6 +166,8 @@ try {
   );
 } catch (err) {
   console.error(`openapi: could not resolve the daemon spec — ${String(err)}`);
-  console.error('Build the daemon first (`pnpm build`), then retry.');
+  if (!existsSync(DAEMON_ENTRY)) {
+    console.error('Build the daemon first (`pnpm build`), then retry.');
+  }
   process.exit(1);
 }

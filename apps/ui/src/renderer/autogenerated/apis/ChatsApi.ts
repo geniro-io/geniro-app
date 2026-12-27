@@ -233,6 +233,7 @@ export interface ChatsApiListRunItemsRequest {
     beforeSeq?: number;
     take?: ListRunItemsTakeEnum;
     probe?: ListRunItemsProbeEnum;
+    overflow?: ListRunItemsOverflowEnum;
     conversation?: ListRunItemsConversationEnum;
     call?: string;
     delegate?: string;
@@ -1906,6 +1907,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         if (requestParameters['probe'] != null) {
             queryParameters['probe'] = requestParameters['probe'];
+        }
+
+        if (requestParameters['overflow'] != null) {
+            queryParameters['overflow'] = requestParameters['overflow'];
         }
 
         if (requestParameters['conversation'] != null) {
@@ -4773,6 +4778,13 @@ export const ListRunItemsProbeEnum = {
     False: 'false'
 } as const;
 export type ListRunItemsProbeEnum = typeof ListRunItemsProbeEnum[keyof typeof ListRunItemsProbeEnum];
+/**
+ * @export
+ */
+export const ListRunItemsOverflowEnum = {
+    Newest: 'newest'
+} as const;
+export type ListRunItemsOverflowEnum = typeof ListRunItemsOverflowEnum[keyof typeof ListRunItemsOverflowEnum];
 /**
  * @export
  */

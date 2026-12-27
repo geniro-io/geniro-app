@@ -1349,7 +1349,26 @@ function InstanceSummary({
  * The brief an instance was given, with a line that is nothing but a web link
  * drawn as one short link rather than a URL wrapping over three lines.
  */
-function BriefBody({ lines }: { lines: readonly string[] }): React.JSX.Element {
+function BriefBody({
+  lines,
+  onLoadWhole,
+}: {
+  lines: readonly string[];
+  /** Reads the rest of a brief of which only the start is held. */
+  onLoadWhole?: () => Promise<void>;
+}): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const expand = (next: boolean): void => {
+    setExpanded(next);
+    setFailed(false);
+    if (next) {
+      onLoadWhole?.().catch(() => {
+        setExpanded(false);
+        setFailed(true);
+      });
+    }
+  };
   const text: string[] = [];
   const links: URL[] = [];
   for (const line of lines) {
@@ -1363,13 +1382,19 @@ function BriefBody({ lines }: { lines: readonly string[] }): React.JSX.Element {
   const prose = text.join('\n').trim();
   return (
     <div data-slot="agent-instance-brief" className="flex flex-col gap-0.5">
-      {prose.length > 0 ? (
+      {prose.length > 0 || onLoadWhole !== undefined ? (
         <ClampedText
           text={prose}
+          cut={onLoadWhole !== undefined}
           lines={3}
           slot="agent-instance-brief-text"
           className="text-[11px] text-muted-foreground"
           toggleClassName="text-[11px]"
+          expanded={expanded}
+          onExpandedChange={expand}
+          toggleLabel={
+            failed ? () => "Couldn't load the rest. Try again" : undefined
+          }
         />
       ) : null}
       {/* An inline link inside the brief rather than a `PanelLinkRow`: that
@@ -1519,7 +1544,14 @@ function InstanceBlock({
   const identities = useContext(AgentIdentityContext);
   const { thread } = instance;
   const content = hasInstanceContent(instance);
-  const rawBrief = thread.kind === 'call' ? (thread.brief ?? null) : null;
+  const [wholeBrief, setWholeBrief] = useState<string | null>(null);
+  const rawBrief =
+    thread.kind === 'call' ? (wholeBrief ?? thread.brief ?? null) : null;
+  const { loadBrief } = thread;
+  const loadWholeBrief =
+    loadBrief === undefined || wholeBrief !== null
+      ? undefined
+      : async () => setWholeBrief(await loadBrief());
   const brief = useMemo(
     () => (rawBrief === null ? null : briefParts(rawBrief)),
     [rawBrief],
@@ -1597,8 +1629,12 @@ function InstanceBlock({
         <div
           data-slot="agent-instance-body"
           className="flex flex-col gap-1.5 border-t border-border/60 py-1.5">
-          {briefLines.length > 0 ? <BriefBody lines={briefLines} /> : null}
-          {briefLines.length === 0 && !content ? (
+          {briefLines.length > 0 || loadWholeBrief !== undefined ? (
+            <BriefBody lines={briefLines} onLoadWhole={loadWholeBrief} />
+          ) : null}
+          {briefLines.length === 0 &&
+          loadWholeBrief === undefined &&
+          !content ? (
             <p className="m-0 text-[11px] text-muted-foreground">
               Nothing else happened in this conversation.
             </p>

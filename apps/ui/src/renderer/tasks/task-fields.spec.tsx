@@ -245,7 +245,7 @@ describe('TaskRunConfigRows', () => {
       { ...noProject, target: 'team:review-team' },
     ],
   ])(
-    'says every member of the team a card %s runs in auto-approve',
+    'says every member of the team a card %s runs without asking',
     (_, value, project) => {
       renderRunConfig({
         value,
@@ -257,7 +257,9 @@ describe('TaskRunConfigRows', () => {
         },
       });
 
-      expect(el().textContent).toContain('auto-approve for every member');
+      expect(el().textContent).toContain(
+        "PermissionsDon't ask, for every member",
+      );
     },
   );
 

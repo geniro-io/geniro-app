@@ -11,6 +11,14 @@ export function formatMemory(bytes: number): string {
   return formatBytes(Math.max(0, bytes)) ?? '0 B';
 }
 
+/** Resident memory in GB whatever its size, so a figure keeps its unit from one reading to the next. */
+export function formatGigabytes(bytes: number): string {
+  const gigabytes = Math.max(0, bytes) / 1024 ** 3;
+  return gigabytes > 0 && gigabytes < 0.05
+    ? '<0.1 GB'
+    : `${gigabytes.toFixed(1)} GB`;
+}
+
 /** Percent of one core, as `ps` and Activity Monitor both state it. */
 export function formatCpu(percent: number): string {
   return `${percent.toFixed(1)}%`;
@@ -27,11 +35,13 @@ export function ProcessFigureCells({
   cpuPercent,
   rssBytes,
   strong = false,
+  memoryText = formatMemory,
 }: {
   cpuPercent: number;
   rssBytes: number;
   /** A total rather than one process — drawn at full weight. */
   strong?: boolean;
+  memoryText?: (bytes: number) => string;
 }): React.JSX.Element {
   return (
     <>
@@ -53,7 +63,7 @@ export function ProcessFigureCells({
           'w-16 shrink-0 text-right tabular-nums text-foreground',
           strong && 'font-medium',
         )}>
-        {formatMemory(rssBytes)}
+        {memoryText(rssBytes)}
       </span>
     </>
   );

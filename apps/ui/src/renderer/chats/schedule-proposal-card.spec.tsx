@@ -115,7 +115,7 @@ describe('ScheduleProposalCard', () => {
     const text = container.textContent ?? '';
     expect(text).toContain('Weekdays at 09:00');
     expect(text).toContain('Every day at 07:30');
-    expect(text).not.toContain('Accept edits');
+    expect(text).not.toContain('Edit files without asking');
     expect(text).not.toContain('Look at new issues');
   });
 

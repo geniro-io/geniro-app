@@ -911,7 +911,7 @@ export function RunConfigEditor({
                 onChange={(model) => set({ model })}
               />
             </SettingsPanelRow>
-            <SettingsPanelRow label="Approvals">
+            <SettingsPanelRow label="Permissions">
               <ApprovalModeSelect
                 capability={approvalCapabilityFor(agent.agent.agent)}
                 value={
@@ -930,7 +930,7 @@ export function RunConfigEditor({
         )}
         {!cli ? null : (
           <>
-            <SettingsPanelRow label="Approvals">
+            <SettingsPanelRow label="Permissions">
               <ApprovalModeSelect
                 capability={approvalCapabilityFor(kind)}
                 // Guarded against the CURRENT kind's own modes, unlike a

@@ -15,7 +15,7 @@ import {
 import { AgentsAtWork, AgentsOnStandby } from './agent-slots-section';
 import { BackgroundJobRow } from './background-job-row';
 import { DataState, LoadFailed, LoadingState } from './load-state';
-import { formatCpu, formatMemory } from './process-figures';
+import { formatCpu, formatGigabytes } from './process-figures';
 import { TITLE_BAR_CONTROL } from './title-bar';
 import { Button } from './ui/button';
 import { Popover } from './ui/popover';
@@ -260,7 +260,7 @@ export function ActivityButton({
                     'mac',
                     reading === null || reading.geniro === null
                       ? undefined
-                      : `${formatMemory(reading.total.rssBytes)} · ${formatCpu(reading.total.cpuPercent)} CPU`,
+                      : `${formatGigabytes(reading.total.rssBytes)} · ${formatCpu(reading.total.cpuPercent)} CPU`,
                   )}
                   {navRow('work', atWorkValue(agentSlots))}
                   {navRow(

@@ -4,7 +4,12 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { formatMemory, formatShare, ShareStack } from './process-figures';
+import {
+  formatGigabytes,
+  formatMemory,
+  formatShare,
+  ShareStack,
+} from './process-figures';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -28,6 +33,17 @@ describe('formatMemory', () => {
     [3 * 1024 * 1024 * 1024, '3.0 GB'],
   ])('%d bytes reads %s', (bytes, text) => {
     expect(formatMemory(bytes)).toBe(text);
+  });
+});
+
+describe('formatGigabytes', () => {
+  it.each([
+    [0, '0.0 GB'],
+    [40 * 1024 * 1024, '<0.1 GB'],
+    [937 * 1024 * 1024, '0.9 GB'],
+    [1126 * 1024 * 1024, '1.1 GB'],
+  ])('%d bytes keeps the unit: %s', (bytes, text) => {
+    expect(formatGigabytes(bytes)).toBe(text);
   });
 });
 

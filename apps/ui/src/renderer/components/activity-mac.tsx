@@ -11,7 +11,7 @@ import { PROCESS_POLL_MS } from '../use-polled-read';
 import { HelpHint } from './help-hint';
 import {
   formatCpu,
-  formatMemory,
+  formatGigabytes,
   formatShare,
   NEUTRAL_SEGMENT_CLASS,
   ProcessFigureCells,
@@ -202,6 +202,7 @@ export function ActivityMac({
             cpuPercent={row.figures.cpuPercent}
             rssBytes={row.figures.rssBytes}
             strong
+            memoryText={formatGigabytes}
           />
         </span>
         <span className="flex w-full items-baseline gap-1.5 pl-3.5 text-[11px] text-muted-foreground">
@@ -249,7 +250,7 @@ export function ActivityMac({
           {data.total.processes} processes · {formatCpu(data.total.cpuPercent)}{' '}
           CPU ·{' '}
           <span className="font-medium text-foreground">
-            {formatMemory(data.total.rssBytes)}
+            {formatGigabytes(data.total.rssBytes)}
           </span>
         </p>
       )}

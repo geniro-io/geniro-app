@@ -197,7 +197,7 @@ export function ScheduleDetail({
                 {repeatSummary(schedule.repeat)}
               </Setting>
               <Setting label="Runs as">{who}</Setting>
-              <Setting label="Approval">
+              <Setting label="Permissions">
                 {approvalWord(schedule.target)}
               </Setting>
               <Setting label="Prompt">

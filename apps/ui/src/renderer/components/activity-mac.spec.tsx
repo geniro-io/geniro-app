@@ -127,7 +127,7 @@ describe('ActivityMac', () => {
     ).toContain('2 agents · 6 processes');
     expect(
       document.querySelector('[data-slot="app-usage-geniro"]')?.textContent,
-    ).toContain('300 MB');
+    ).toContain('0.3 GB');
     expect(
       document.querySelector('[data-slot="app-usage-total"]')?.textContent,
     ).toMatch(/processes · [\d.]+% CPU · 1\.0 GB/);

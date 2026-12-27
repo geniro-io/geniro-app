@@ -87,9 +87,9 @@ export function targetLabel(
   return teams.find((wf) => wf.slug === slug)?.name ?? slug;
 }
 
-/** What the Approval row of a board's run settings says while a team runs the card. */
-export const TEAM_APPROVAL_TEXT = 'auto-approve for every member';
-export const AGENT_APPROVAL_TEXT = 'auto-approve';
+/** What the Permissions row of a board's run settings says while a team runs the card. */
+export const TEAM_APPROVAL_TEXT = "Don't ask, for every member";
+export const AGENT_APPROVAL_TEXT = "Don't ask";
 
 /** Whether this card works as the project does: it names nobody, or the same one. */
 export function inheritsProjectRunConfig(

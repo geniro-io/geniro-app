@@ -4384,6 +4384,26 @@ describe('App — the menu bar’s Claude Code commands', () => {
     expect(railCurrent()).toBe('Settings');
   });
 
+  for (const [address, column] of [
+    ['#/tasks', 'tasks'],
+    ['#/scheduled', 'tasks'],
+    ['#/settings/general', 'settings'],
+  ] as const) {
+    it(`puts the left column of ${address} away on ⌘B and brings it back`, async () => {
+      window.location.hash = address;
+      const { send } = await boot();
+      const hidden = (): string | null =>
+        localStorage.getItem(`geniro:column-hidden:${column}`);
+
+      await send('toggle-sidebar');
+      expect(hidden()).toBe('1');
+
+      await send('toggle-sidebar');
+      expect(hidden()).toBe('0');
+      expect(chatCommand()).toBe('none');
+    });
+  }
+
   it('does nothing while a modal dialog holds the focus', async () => {
     const { send, closeWindow } = await boot();
     const dialog = document.createElement('div');

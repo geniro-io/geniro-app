@@ -96,7 +96,11 @@ const fromThrowawayDaemon = async () => {
     const { token } = JSON.parse(
       readFileSync(join(userData, 'daemon.json'), 'utf8'),
     );
-    const spec = await fetchSpec(`http://127.0.0.1:${port}`, token);
+    const spec = await fetchSpec(`http://127.0.0.1:${port}`, token).catch(
+      (error) => {
+        throw new Error(`${error.message}\n${stderr.join('').slice(-2000)}`);
+      },
+    );
     console.log(`openapi: read from a throwaway daemon on port ${port}`);
     return spec;
   } finally {

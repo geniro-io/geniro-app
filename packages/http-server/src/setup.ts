@@ -1,3 +1,5 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
 import compress, { type FastifyCompressOptions } from '@fastify/compress';
 import multipart from '@fastify/multipart';
 import {
@@ -53,13 +55,10 @@ const HTTP_VERBS = [
 ] as const;
 
 /**
- * Throws at swagger-setup time if any two operations share the same operationId.
- * The default operationIdFactory uses only the method name, so two controllers
- * with e.g. `getAll()` produce identical IDs. openapi-generator-cli (used by
+ * Throws if any two operations share the same operationId. The default
+ * operationIdFactory uses only the method name, so two controllers with e.g.
+ * `getAll()` produce identical IDs. openapi-generator-cli (used by
  * `pnpm generate:api` in apps/web) requires globally unique operationIds.
- *
- * This guard runs only during setupSwagger (dev/test). Production skips swagger
- * entirely, so this has zero runtime cost in prod.
  */
 /**
  * The slice of an OpenAPI document the operationId check reads.
@@ -211,41 +210,48 @@ export const setupSwagger = (
 
   const openapiDocumentBase = builder.build();
 
-  const openapiDocument = SwaggerModule.createDocument(
-    app,
-    openapiDocumentBase,
-    {
-      operationIdFactory: (controllerKey: string, methodKey: string) =>
-        methodKey,
-    },
-  );
-  validateOperationIdUniqueness(openapiDocument);
-  openapiDocument.openapi = '3.1.0';
-
-  // One document for every consumer — the JSON endpoint, the Scalar reference,
-  // and `pnpm generate:api`. `cleanupOpenApiDoc` resolves the zod DTOs into
-  // real component schemas; `canonicalizeOpenApiSchemas` then collapses the
-  // per-direction duplicates nestjs-zod names `<Id>_Output` and
-  // `<DtoName><Property>` so a generated client gets ONE type per domain shape.
-  const publicDocument = canonicalizeOpenApiSchemas(
-    cleanupOpenApiDoc(openapiDocument),
-  );
-
-  // A ref that resolves to nothing degrades the corresponding client type to
-  // `any` without any other symptom, so it fails the boot instead. The one
-  // known producer is a DTO used as an ARRAY response whose schema carries a
-  // zod `.meta({ id })`: nestjs-zod registers the component under the id but
-  // leaves the response pointing at the DTO class name.
-  const dangling = findDanglingSchemaRefs(publicDocument);
-  if (dangling.length > 0) {
-    throw new Error(
-      `OpenAPI document references undefined schemas: ${dangling.join(', ')}.\n` +
-        `This happens when a DTO used as an array response (@ZodResponse({ ` +
-        `type: [SomeDto] })) was built from a zod schema carrying ` +
-        `.meta({ id: '…' }). Move the id onto the nested/shared schemas and ` +
-        `leave the DTO's ROOT schema without one.`,
+  const buildDocument = () => {
+    const openapiDocument = SwaggerModule.createDocument(
+      app,
+      openapiDocumentBase,
+      {
+        operationIdFactory: (controllerKey: string, methodKey: string) =>
+          methodKey,
+      },
     );
-  }
+    validateOperationIdUniqueness(openapiDocument);
+    openapiDocument.openapi = '3.1.0';
+
+    // One document for every consumer — the JSON endpoint, the Scalar reference,
+    // and `pnpm generate:api`. `cleanupOpenApiDoc` resolves the zod DTOs into
+    // real component schemas; `canonicalizeOpenApiSchemas` then collapses the
+    // per-direction duplicates nestjs-zod names `<Id>_Output` and
+    // `<DtoName><Property>` so a generated client gets ONE type per domain shape.
+    const publicDocument = canonicalizeOpenApiSchemas(
+      cleanupOpenApiDoc(openapiDocument),
+    );
+
+    // A ref that resolves to nothing degrades the corresponding client type to
+    // `any` without any other symptom, so the document fails to build instead. The one
+    // known producer is a DTO used as an ARRAY response whose schema carries a
+    // zod `.meta({ id })`: nestjs-zod registers the component under the id but
+    // leaves the response pointing at the DTO class name.
+    const dangling = findDanglingSchemaRefs(publicDocument);
+    if (dangling.length > 0) {
+      throw new Error(
+        `OpenAPI document references undefined schemas: ${dangling.join(', ')}.\n` +
+          `This happens when a DTO used as an array response (@ZodResponse({ ` +
+          `type: [SomeDto] })) was built from a zod schema carrying ` +
+          `.meta({ id: '…' }). Move the id onto the nested/shared schemas and ` +
+          `leave the DTO's ROOT schema without one.`,
+      );
+    }
+
+    return publicDocument;
+  };
+  let built: ReturnType<typeof buildDocument> | undefined;
+  // On first request, not here: building it costs half of the daemon's boot CPU.
+  const documentOnDemand = () => (built ??= buildDocument());
 
   const swp = [path].join('/').replace(/\/{1,}/g, '/');
 
@@ -259,18 +265,23 @@ export const setupSwagger = (
     }
   }
 
-  SwaggerModule.setup(swp, app, publicDocument, options);
+  SwaggerModule.setup(swp, app, documentOnDemand, options);
 
-  app.use(
-    `${swp}/reference`,
-    apiReference({
-      content: publicDocument,
-      layout: 'modern',
-      withFastify: true,
-      showSidebar: true,
-      darkMode: true,
-    }),
-  );
+  // With `withFastify` the handler takes node's own response; its declared
+  // union also names express types this repo does not install.
+  const reference = apiReference({
+    content: documentOnDemand,
+    layout: 'modern',
+    withFastify: true,
+    showSidebar: true,
+    darkMode: true,
+  }) as (req: IncomingMessage, res: ServerResponse) => void;
+  app.use(`${swp}/reference`, (req: IncomingMessage, res: ServerResponse) => {
+    // Scalar writes its 200 header before it reads the content, so a
+    // document that fails to build must throw ahead of it.
+    documentOnDemand();
+    reference(req, res);
+  });
 };
 
 /**

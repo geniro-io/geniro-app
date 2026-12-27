@@ -262,7 +262,7 @@ describe('WorkingRow', () => {
     const held = render(
       <WorkingRow waitingForAgents held={2} heldUnit="subagent" />,
     );
-    expect(held.textContent).toContain('Waiting on 2 sub-agents');
+    expect(held.textContent).toContain('Waiting on 2 helpers');
     expect(held.textContent).not.toContain('Waiting for agents');
   });
 });

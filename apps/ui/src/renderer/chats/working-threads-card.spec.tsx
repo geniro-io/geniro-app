@@ -419,7 +419,7 @@ describe('WorkingThreadsCard', () => {
     const [busy, plain] = rowsOf(el);
     expect(slot(busy!, 'working-thread-held')).not.toBeNull();
     expect(slot(busy!, 'working-thread-subagents')!.textContent).toBe(
-      '2 sub-agents',
+      '2 helpers',
     );
     expect(slot(busy!, 'working-thread-commands')!.textContent).toBe(
       '1 command',

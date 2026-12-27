@@ -1,0 +1,22 @@
+### New
+
+- **Chat list:** Move up and Move down for pinned chats and groups
+
+  They stand in the menu of a pinned chat and of a group, so you can set the order from the keyboard and on a phone, not only by dragging.
+
+- **Phone:** hold a finger on a chat or a group to open its menu
+
+  The same menu the ⋯ button opens, without aiming at a small button.
+
+### Improved
+
+- **Chat list:** one button beside the title does all the narrowing — Needs you, Working, Archive, dates, project — says in words what is picked and clears it with one press
+- **Chat list:** quieter rows: a chat shows its state, its name, when it last moved and what it says or asks of you
+- **Needs you:** one card above your chats instead of a stack, with the question, who asks and how long it has waited
+- **New chat:** the folder, project and branch are a chip in the message box; files, saved prompts and skills are under one +, and up to three saved setups stand under the box
+- **Archive:** groups with nothing archived in them are left out of the list
+- Plainer names: Saved setups (was Run configurations in Chats), Save lessons now (Reflect now), Continue a chat from terminal (Continue a session) and Waiting on a monitor (on a monitor)
+
+### Fixed
+
+- **Chat list:** how long ago a chat last moved keeps counting while the list stays open

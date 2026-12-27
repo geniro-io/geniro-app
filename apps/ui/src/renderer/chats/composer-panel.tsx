@@ -12,6 +12,7 @@ import {
 import { Popover } from '../components/ui/popover';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { Row, rowHintInk, RowText } from '../components/ui/row';
+import { SwitchMark } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
@@ -38,6 +39,9 @@ export interface PanelItem {
   /** The right-hand value: a word, or a node such as a coloured dot and a name. */
   hint?: React.ReactNode;
   checked?: boolean;
+  /** An on/off row, drawn with a switch; a press turns it and leaves the panel open. */
+  switched?: boolean;
+  tone?: 'destructive';
   disabled?: boolean;
   title?: string;
   /** A command rather than a value ("Choose folder…"): it closes the panel even where picks keep it open. */
@@ -117,6 +121,7 @@ export function menuGroupsToSections(
           : { checked: item.action !== true && item.value === value }
         : { checked: item.checked }),
       ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+      ...(item.tone === undefined ? {} : { tone: item.tone }),
       ...(item.title === undefined ? {} : { title: item.title }),
       ...(item.action === true || item.closesMenu === true
         ? { action: true }
@@ -146,12 +151,13 @@ function closesPanel(groups: MenuGroup[], value: string): boolean {
 }
 
 export const PANEL_HEADING_CLASS =
-  'px-[9px] pt-[6px] pb-[4px] text-[12px]/[16px] text-hint';
+  'px-[9px] pt-[6px] pb-[4px] text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]';
 
-const NOTE_CLASS = 'px-[9px] pb-[6px] text-[12px]/[16px] text-hint';
+const NOTE_CLASS =
+  'px-[9px] pb-[6px] text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]';
 
 const ROW_CLASS = cn(
-  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none max-sm:min-h-touch',
+  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none max-sm:min-h-touch max-sm:text-[15px]',
   'transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent',
   'disabled:cursor-not-allowed disabled:text-hint [&>svg]:shrink-0',
 );
@@ -198,17 +204,18 @@ function PanelRowView({
       <button
         ref={ref}
         type="button"
-        role="menuitem"
+        role={item.switched === undefined ? 'menuitem' : 'menuitemcheckbox'}
         data-slot="composer-panel-row"
         data-key={item.key}
         title={item.title}
         disabled={item.disabled}
-        aria-checked={item.checked}
+        aria-checked={item.switched ?? item.checked}
         aria-haspopup={opens ? 'menu' : undefined}
         aria-expanded={opens ? open : undefined}
         className={cn(
           ROW_CLASS,
           open && 'bg-accent',
+          item.tone === 'destructive' && 'text-destructive',
           item.subLabel !== undefined && 'py-[5px]',
         )}
         onPointerEnter={(event) => {
@@ -241,21 +248,27 @@ function PanelRowView({
             return;
           }
           item.onSelect?.();
-          onPicked();
+          if (item.switched === undefined) {
+            onPicked();
+          }
         }}>
         <Row gap={2} className="w-full">
           {item.face === undefined ? null : (
             <span className="flex shrink-0 items-center">{item.face}</span>
           )}
           {item.icon === undefined ? null : (
-            <span className="flex size-[14px] shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-[14px]">
+            <span
+              className={cn(
+                'flex size-[14px] shrink-0 items-center justify-center text-muted-foreground max-sm:size-[18px] [&>svg]:size-[14px] max-sm:[&>svg]:size-[18px]',
+                item.tone === 'destructive' && 'text-destructive',
+              )}>
               {item.icon}
             </span>
           )}
           <span className="flex min-w-0 flex-1 flex-col">
             <RowText>{item.label}</RowText>
             {item.subLabel === undefined ? null : (
-              <RowText className="text-[12px]/[16px] text-hint">
+              <RowText className="text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]">
                 {item.subLabel}
               </RowText>
             )}
@@ -264,11 +277,14 @@ function PanelRowView({
             <span
               data-slot="composer-panel-row-hint"
               className={cn(
-                'max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px]',
+                'max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px] tabular-nums max-sm:text-[13px]/[18px]',
                 rowHintInk(item.disabled),
               )}>
               {item.hint}
             </span>
+          )}
+          {item.switched === undefined ? null : (
+            <SwitchMark checked={item.switched} />
           )}
           {item.checked === true ? (
             <Check
@@ -404,6 +420,7 @@ export function ComposerPanel({
   panes,
   side = 'bottom',
   align = 'start',
+  focusInside = false,
   failure = null,
 }: {
   open: boolean;
@@ -414,6 +431,8 @@ export function ComposerPanel({
   panes: PanelPane[];
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
+  /** See `Popover`'s: only for a panel whose first row merely changes a view. */
+  focusInside?: boolean;
   /** Why the last pick was refused, under the last pane's rows and at every level of a phone's sheet. */
   failure?: string | null;
 }): React.JSX.Element | null {
@@ -558,6 +577,7 @@ export function ComposerPanel({
       side={side}
       align={align}
       anchor="viewport"
+      focusInside={focusInside}
       label={label}
       className="flex items-stretch">
       <div ref={body} onKeyDown={onKeyDown} className="flex">

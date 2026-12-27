@@ -107,10 +107,10 @@ describe('GroupHeader options menu', () => {
     expect(dot.className.split(/\s+/)).toEqual(
       expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
     );
-    expect(options.className.split(/\s+/)).toContain('max-sm:size-touch');
+    expect(options.className.split(/\s+/)).toContain('max-sm:h-touch');
     expect(
       el.querySelector('[data-slot="group-header"]')!.className.split(/\s+/),
-    ).toContain('max-sm:min-h-touch');
+    ).toContain('max-sm:h-touch');
 
     act(() => {
       options.click();

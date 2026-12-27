@@ -107,6 +107,7 @@ export function MessageComposer({
   attachments,
   onRemoveAttachment,
   onAttachFiles,
+  add,
   onPasteImages,
   text,
   textareaProps,
@@ -125,6 +126,8 @@ export function MessageComposer({
   attachments: StagedAttachment[];
   onRemoveAttachment: (key: string) => void;
   onAttachFiles: (files: File[]) => void;
+  /** Stands in the paperclip's place: a "+" that also picks files. */
+  add?: ReactNode;
   onPasteImages: (data: DataTransfer | null) => boolean;
   text?: ComposerText;
   textareaProps: TextareaProps;
@@ -228,7 +231,7 @@ export function MessageComposer({
       )}
     </div>
   );
-  const attach = (
+  const attach = add ?? (
     <AttachFilesButton
       onFiles={onAttachFiles}
       disabled={textareaProps.disabled}

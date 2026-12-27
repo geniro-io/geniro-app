@@ -133,7 +133,7 @@ describe('WherePill', () => {
     const name = [...pill(el).querySelectorAll('span')].find(
       (node) => node.textContent === 'Atlas',
     )!;
-    expect(pill(el).textContent).toBe('inAtlas·geniro-app·main');
+    expect(pill(el).textContent).toBe('Atlas·geniro-app·main');
     expect(name.className.split(' ')).toContain('max-sm:max-w-[80px]');
   });
 

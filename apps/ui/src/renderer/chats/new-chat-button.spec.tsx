@@ -78,9 +78,7 @@ const rows = (): HTMLElement[] => [
 ];
 
 const arrow = (): HTMLButtonElement =>
-  container.querySelector<HTMLButtonElement>(
-    '[aria-label="Saved configurations"]',
-  )!;
+  container.querySelector<HTMLButtonElement>('[aria-label="Saved setups"]')!;
 
 /** The arrow is the menu's one way in. */
 function openMenu(): void {
@@ -160,7 +158,7 @@ describe('NewChatButton', () => {
     const { onCreate, onApply } = render();
 
     openMenu();
-    click(rows().find((r) => r.textContent?.includes('New configuration'))!);
+    click(rows().find((r) => r.textContent?.includes('New setup'))!);
 
     expect(onCreate).toHaveBeenCalledTimes(1);
     expect(onApply).not.toHaveBeenCalled();
@@ -169,9 +167,7 @@ describe('NewChatButton', () => {
   it('offers managing them, but only once there is one to manage', () => {
     const { onManage } = render();
     openMenu();
-    click(
-      rows().find((r) => r.textContent?.includes('Manage configurations'))!,
-    );
+    click(rows().find((r) => r.textContent?.includes('All saved setups'))!);
     expect(onManage).toHaveBeenCalledTimes(1);
 
     act(() => root.unmount());
@@ -183,10 +179,8 @@ describe('NewChatButton', () => {
     const labels = rows().map((row) => row.textContent);
     // Nothing to manage yet, so the row that would open an empty list is gone —
     // while creating the first one stays offered.
-    expect(labels.some((l) => l?.includes('Manage configurations'))).toBe(
-      false,
-    );
-    expect(labels.some((l) => l?.includes('New configuration'))).toBe(true);
+    expect(labels.some((l) => l?.includes('All saved setups'))).toBe(false);
+    expect(labels.some((l) => l?.includes('New setup'))).toBe(true);
   });
 
   it('the keyboard can reach the configurations too', () => {

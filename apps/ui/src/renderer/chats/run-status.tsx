@@ -748,6 +748,31 @@ export function threadRowPhrase(reading: ThreadStatusReading): string | null {
   }
 }
 
+/**
+ * A chat row's state as its word and one sentence, or null for a settled chat,
+ * whose glyph and last message say enough. A wait keeps the header's words,
+ * its first one standing as the word.
+ */
+export function rowStateOf(
+  reading: ThreadStatusReading,
+): { word: string; text: string | null } | null {
+  const phrase = threadRowPhrase(reading);
+  if (phrase === null) {
+    return null;
+  }
+  const sentence = capitalised(
+    phrase.startsWith('on ') ? `waiting ${phrase}` : phrase,
+  );
+  const [first = ''] = sentence.split(/\s/);
+  if (reading.status !== 'running' || first === 'Waiting') {
+    return { word: first.replace(/…$/, ''), text: sentence };
+  }
+  return {
+    word: 'Working',
+    text: phrase === STANDING_ACTIVITY ? null : phrase,
+  };
+}
+
 function uncapitalised(text: string): string {
   return text.length === 0 ? text : text[0]!.toLowerCase() + text.slice(1);
 }

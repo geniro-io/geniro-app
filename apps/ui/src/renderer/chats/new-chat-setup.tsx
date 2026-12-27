@@ -5,18 +5,16 @@ import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 /**
- * The new-chat screen's layout: the heading, the where pill under it, the
- * composer box, then the fast actions and the saved configurations. On a phone
- * the heading and the rows above scroll and the composer docks at the bottom,
- * with the notice just above it.
+ * The new-chat screen's layout: the question, the composer box, then the saved
+ * setups. On a phone the question and the setups scroll and the composer docks
+ * at the bottom, the place the chat starts in just above it.
  */
 export function NewChatSetup({
   phone = false,
   onBack,
-  where,
+  where = null,
   composer,
-  fastActions,
-  configurations,
+  setups,
   notice,
   unsent = null,
   className,
@@ -24,15 +22,13 @@ export function NewChatSetup({
   phone?: boolean;
   /** Phone: the way back to the chat list, from the page's own header. */
   onBack?: () => void;
-  /** The where pill. */
-  where: React.ReactNode;
+  /** Phone: the where pill, over the composer; a Mac has it inside. */
+  where?: React.ReactNode;
   /** The composer box. */
   composer: React.ReactNode;
-  /** The fast-action bar. */
-  fastActions: React.ReactNode;
-  /** The saved configurations. */
-  configurations: React.ReactNode;
-  /** A refusal or a note: drawn over the rows under the composer, which go out of sight meanwhile, so the centred column does not move (above the composer on a phone, where it docks). */
+  /** The saved setups. */
+  setups: React.ReactNode;
+  /** A refusal or a note, right above the composer; on a Mac it stands over the question, so the centred column does not move. */
   notice?: React.ReactNode;
   /** The new chats that were not made, for as long as the user keeps them: in the free half above the centred column, which moves down only when they need more room than that (above the composer on a phone). */
   unsent?: React.ReactNode;
@@ -59,13 +55,13 @@ export function NewChatSetup({
           )}
           <span className="text-[16px] font-semibold">New chat</span>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[16px] pt-[8px]">
-          <h2 className="mx-[4px] mt-[8px] mb-[14px] text-[24px] font-semibold tracking-[-0.015em]">
-            What are we building?
-          </h2>
-          <div className="mx-[4px] flex">{where}</div>
-          <div className="mt-[16px]">{fastActions}</div>
-          {configurations}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[16px] py-[8px]">
+          <div className="my-auto flex flex-col gap-[24px]">
+            <h2 className="m-0 text-center text-[24px] font-semibold tracking-[-0.015em]">
+              What are we building?
+            </h2>
+            {setups}
+          </div>
         </div>
         <div className="mx-[10px] mb-[6px] shrink-0">
           {unsent === null ? null : <div className="pb-[8px]">{unsent}</div>}
@@ -74,6 +70,7 @@ export function NewChatSetup({
               {notice}
             </div>
           ) : null}
+          <div className="flex pb-[8px]">{where}</div>
           {composer}
         </div>
       </div>
@@ -90,20 +87,20 @@ export function NewChatSetup({
         {unsent === null ? null : <div className="py-[16px]">{unsent}</div>}
       </div>
       <div className="w-[680px] max-w-full shrink-0">
-        <h2 className="mb-[10px] text-center text-[22px] font-semibold tracking-[-0.015em]">
+        <h2
+          className={cn(
+            'mb-[18px] text-center text-[22px] font-semibold tracking-[-0.015em]',
+            hasNotice && 'invisible',
+          )}>
           What are we building?
         </h2>
-        <div className="mb-[18px] flex justify-center">{where}</div>
-        {composer}
         {hasNotice ? (
           <div data-slot="new-chat-notice" className="relative h-0">
-            <div className="absolute inset-x-0 top-0">{notice}</div>
+            <div className="absolute inset-x-0 bottom-0 pb-[8px]">{notice}</div>
           </div>
         ) : null}
-        <div className={cn(hasNotice && 'invisible')}>
-          <div className="mt-[12px]">{fastActions}</div>
-          {configurations}
-        </div>
+        {composer}
+        <div className="mt-[14px]">{setups}</div>
       </div>
       <div className="flex-1 basis-0" />
     </div>

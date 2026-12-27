@@ -6,6 +6,7 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { ChipChevron, chipVariants } from '../components/ui/chip';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
 import { branchMenuGroups } from './branch-select';
@@ -27,7 +28,7 @@ export interface WhereProject extends ProjectRef {
 }
 
 /**
- * The new-chat screen's "in ● Project · ⎇ branch" pill, under the heading.
+ * The new-chat composer's "Project · ⎇ branch" chip; a pill over the box on a phone.
  *
  * It names where the run starts — the project, or the folder when no project
  * applies, and both when the folder is not the project's own — and opens three
@@ -73,6 +74,7 @@ export function WherePill({
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(defaultOpen);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const phone = useNarrowViewport();
   const project = projects.find((entry) => entry.id === projectId) ?? null;
   const colours = React.useMemo(
     () =>
@@ -85,7 +87,7 @@ export function WherePill({
     project === null ? undefined : (project.color ?? colours.get(project.id));
   const branch = git?.isRepo === true ? (git.branch ?? 'detached HEAD') : null;
   const placeName =
-    project?.name ?? (folder === null ? 'No folder' : folderName(folder));
+    project?.name ?? (folder === null ? 'Choose a folder' : folderName(folder));
   const formatPath = homeRelative(homeFolder);
   const otherFolder =
     project !== null && folder !== null && folder !== project.folder
@@ -186,12 +188,19 @@ export function WherePill({
         aria-label="Where new chats run"
         title={`Where new chats run — ${place}`}
         className={cn(
-          chipVariants({ interactive: true, look: 'pill', tone: 'active' }),
+          chipVariants({
+            interactive: true,
+            look: phone ? 'pill' : 'flat',
+            tone: 'active',
+          }),
           'max-w-full shrink',
         )}
         onClick={() => setOpen((current) => !current)}>
-        <span className="text-hint">in</span>
-        {projectColour === undefined ? null : dot(projectColour)}
+        {projectColour === undefined ? (
+          <Folder className="size-[14px] shrink-0 text-muted-foreground" />
+        ) : (
+          dot(projectColour)
+        )}
         {/* On a phone the place keeps its width, so a short name is never cut
           to make room for a long branch. */}
         <span

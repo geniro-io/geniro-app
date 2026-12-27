@@ -12,7 +12,9 @@ paths:
   - "apps/ui/src/renderer/chats/waiting-messages-strip*"
   - "apps/ui/src/renderer/chats/plugin-strip*"
   - "apps/ui/src/renderer/chats/thread-inspector*"
-  - "apps/ui/src/renderer/chats/chat-list-item*"
+  - "apps/ui/src/renderer/chats/chat-list-*"
+  - "apps/ui/src/renderer/chats/chat-row-look*"
+  - "apps/ui/src/renderer/chats/group-header*"
   - "apps/ui/src/renderer/chats/subagent-block*"
   - "apps/ui/src/renderer/chats/task-list*"
   - "apps/ui/src/renderer/chats/scroll-follow*"
@@ -49,7 +51,9 @@ A line marked (user decision) is not reopened without asking the user.
 ## Looks redundant, is not
 
 - The task list in both the transcript and the inspector (the user wants both). The shelf's Tasks, Sub-agents and Terminals chips restate panel counts on purpose.
-- The chat-list row is two lines (owner decision); do not add a third. Every row keeps its state glyph; the attention bar and the open row's bar stand at the left edge and move no content. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
+- The chat-list row is two lines (owner decision); do not add a third. Every row keeps its state glyph, and only the open row has a bar at its left edge (user decision 2026-12-27). Classes shared by a chat, the Manager and the section headers: `chats/chat-row-look.ts`. Marks stand at the right end of the second line; who runs the chat is not on the row. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
+- The ⋯ of a row and of a group stays on a phone beside the long press (`components/use-long-press.ts`), which is only a second way to it.
+- One button beside the list's title holds everything that narrows it (`chats/chat-list-menu.tsx`): what is shown, dates, project, the Needs you card's switch, New group. Never a row of filters under the header (user decision 2026-12-27). Move up and Move down stand only where the user's own order holds: pinned chats and groups.
 - The tail `ResizeObserver` watches the scroller itself as well as its children, because a shrinking viewport fires nothing else.
 - The composer shelf reserves its height and is one line holding every chip (user decision 2026-12-23, no "N more"): when their words do not fit, the pull request chip drops its words first, so it never folds a neighbour, and only then all fold to glyph and figure (`useShelfFit` sets `data-shelf-compact`; words take `SHELF_LABEL_CLASS`), a folded chip that would act unseen opens its data first (`ShelfFoldable`; Pause excepted), and only glyphs that still do not fit scroll sideways, under an edge arrow (a button that scrolls, over the fade; a phone has none and swipes, its fade washed amber while a chip past it needs the user — user decision 2026-12-23), the Agents chip pinned past them. A new chip has a glyph no other chip shows and an accessible name. Anything thread-produced worth reaching is another chip there, never a new band; the two exceptions are `waiting-messages-strip.tsx` and the plugins' line `plugin-strip.tsx` above the shelf (user decisions; the second 2026-12-26). Every item is one chip look (`shelfChip`): a reading is a counter, a press is an action.
 
@@ -74,11 +78,11 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## The Inbox
 
-- **One reading** (`InboxHost`, in the shell): `use-attention-cards.ts` over the board, the open requests, the reviews, the notices and the user's items, held in `InboxStore`. The stack, the rows' words, Waiting, Chats, the title bar, a phone's thread header and the Dock all show its `needsYou`; never count again beside it. Cards are counted, not threads. While a source is unread or failed the number is not shown, never 0.
+- **One reading** (`InboxHost`, in the shell): `use-attention-cards.ts` over the board, the open requests, the reviews, the notices and the user's items, held in `InboxStore`. The card, the rows' words, the Needs you filter, Chats, the title bar, a phone's thread header and the Dock all show its `needsYou`; never count again beside it. Cards are counted, not threads. While a source is unread or failed the number is not shown, never 0.
 - `needsYou` holds questions, approvals, replies not sent, decisions, failures, the user's items and finished threads nobody opened. Reviews and notices are `later`, and so is a finished thread the daemon holds no mark of (`isUnmarked`: it finished before the marks were kept, or was stopped after its outcome): nothing says it is unread, so it stays a card, in no number, until it is read or dismissed. Opening a finished thread takes it out, on every device; a decision and a failure stay until dealt with. A thread that only replied stands under New replies with a dot and in no number.
-- **The stack** (`inbox-stack.tsx`) is the first item inside the list's own scroller (user decision). It gets no handler that answers anything: a press only opens a card, with the pressed option marked when no answer was begun. The two-line card of the All filter is one line under Waiting and Working.
+- **The stack** (`inbox-stack.tsx`) is the first item inside the list's own scroller (user decision). It gets no handler that answers anything: a press only opens a card, with the pressed option marked when no answer was begun. It is one card, the first one, whatever the list shows: no edges of the next, no one-line form (user decision 2026-12-27).
 - Its height depends only on whether there are none, one or more cards, never on scrolling (user decision). When it changes: at the top of a resting list it moves once; scrolled past, it changes at once and the rows in sight stay; otherwise it waits (`use-stack-motion.ts`). Rows move by `transform` after one layout, never by an animated height. A list still rolling is stopped first, or Safari loses the scroll correction. The end of a touch is heard on the element it began on, which may have left the list meanwhile.
-- The cards button in the list's header hides the stack on this device alone and then carries the number.
+- The Needs you card switch in the list's button hides it on this device alone, and the button then carries the number.
 - **The open card** (`attention-gallery.tsx`) is one card at a time over the page; the next lies under it. The track's snap points are empty marks, never the sticky cards, or Safari returns to the first card after any layout. No `touch-action` on the track or a card: it kills the tablet swipe. Action buttons ignore presses for the first 300 ms after a card comes up.
 - Whatever leaves a card for another page closes the Inbox, which stands over every page: a thread, Memory, Knowledge, a link in a card's words, a notification.
 - Cards are drawn by the manager chat's own components. Kinds, icons and hues come from the one map `attention-kinds.ts`.

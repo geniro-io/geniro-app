@@ -431,7 +431,7 @@ export function ExportChatButton({
 }
 
 /**
- * "Reflect now": a hidden reflection that proposes lessons from this thread,
+ * "Save lessons now": a hidden reflection that proposes lessons from this thread,
  * which land as a card in it. Disabled with nothing new since the last one,
  * and while one is working (a pulsing dot).
  */

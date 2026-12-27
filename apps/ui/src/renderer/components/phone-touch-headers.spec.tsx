@@ -5,9 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunConfig } from '../../shared/contracts';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
-import { ChatListHeader } from '../chats/chat-list-header';
+import { ChatListMenu } from '../chats/chat-list-menu';
 import {
-  NewChatButton,
   pickSavedConfiguration,
   savedConfigurationGroups,
 } from '../chats/new-chat-button';
@@ -34,32 +33,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function header(onPick = vi.fn()): HTMLElement {
+function menu(onPick = vi.fn()): HTMLElement {
   return render(
-    <ChatListHeader
-      archived={false}
-      onLeaveArchive={() => {}}
-      filterControl={null}
-      newChat={
-        <NewChatButton
-          configs={[CONFIG]}
-          projects={[]}
-          onNewChat={() => {}}
-          onApply={() => {}}
-          onCreate={() => {}}
-          onManage={() => {}}
-        />
-      }
+    <ChatListMenu
+      show="all"
+      onShow={() => {}}
+      waitingCount={0}
+      waitingFailed={false}
+      workingCount={0}
+      preset="any"
+      onWindowChange={() => {}}
+      projects={[]}
+      projectId={null}
+      onProjectChange={() => {}}
+      onReset={() => {}}
+      card={null}
       onNewGroup={() => {}}
       onContinueSession={() => {}}
-      savedConfigurations={{
-        groups: savedConfigurationGroups([CONFIG], []),
-        onPick,
-      }}
-      filter="all"
-      onFilter={() => {}}
-      waitingCount={0}
-      workingCount={0}
+      savedSetups={{ groups: savedConfigurationGroups([CONFIG], []), onPick }}
     />,
   );
 }
@@ -86,28 +77,24 @@ describe('the phone header actions', () => {
     );
   });
 
-  it('lists the saved configurations in the chat list ⋯ sheet on a phone and runs the pick', () => {
+  it('lists the saved setups in the chat list’s sheet on a phone and runs the pick', () => {
     stubPhoneViewport();
     const onPick = vi.fn();
-    const el = header(onPick);
+    const el = menu(onPick);
+    const rowOf = (text: string): HTMLElement | undefined =>
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ].find((row) => textOf(row).startsWith(text));
     act(() => {
       el.querySelector<HTMLButtonElement>(
-        'button[aria-label="More list actions"]',
+        'button[aria-label="Filter chats"]',
       )!.click();
     });
-    const rows = [
-      ...document.body.querySelectorAll(
-        '[role="option"], [role="menuitem"], button',
-      ),
-    ];
-    const row = rows.find((item) => textOf(item).startsWith('Review on main'));
-    expect(row, 'the configuration row').toBeTruthy();
-    expect(
-      rows.some((item) => textOf(item).startsWith('New configuration…')),
-    ).toBe(true);
-    act(() => {
-      (row as HTMLElement).click();
-    });
+    act(() => rowOf('Saved setups')!.click());
+    expect(rowOf('New setup…')).toBeDefined();
+    act(() => rowOf('Review on main')!.click());
     expect(onPick).toHaveBeenCalledWith(CONFIG.id);
   });
 

@@ -6,6 +6,8 @@
 - The left column of Chats, Tasks and Settings can be put away; each project in Tasks folds its big tasks.
 - Names on screen: Needs you (Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Big task (Epic), Later (Backlog), Phone access (Remote access).
 - Phone: a press is at least 44, the create button is a labelled pill over the tabs, and a page covers the whole screen inside the safe area.
+- Chat list: one button beside the title narrows it (it was All / Waiting / Working and a filter icon), one Needs you card without edges, rows without the agent's or team's name, group controls in one ⋯.
+- New chat: the place is a chip in the message box, not a pill under the heading; saved prompts, files and skills are under **+**; under the box at most three saved setups (it was both saved prompts and configurations).
 - Hint text: `#686868` light, `#929292` dark, for 4.5:1 on every surface; the mocks draw `#6e6e6e` and `#8f8f8f`.
 
 Card GEN-363. The redesign is agreed screen by screen with the user, then implemented in one go after the last screen. This file is the running record: what was shown, what was decided, what the implementation must do. **Repository copy:** start from `README.md`. `references.md` labels every reference screenshot under `shots/`; rejected and alternative drawings, and the screenshots of the app before the redesign (`shots/current*`), are not in the repository. The section "Open questions resolved" near the end overrides earlier steps where they disagree.

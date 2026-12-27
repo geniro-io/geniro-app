@@ -784,7 +784,8 @@ describe('InboxHost — what the cards’ presses reach', () => {
       ]);
       listRead(['run-b']);
       await draw({ apis });
-      return store.view.get().stack?.projectColor;
+      await openInbox('finished:run-b');
+      return inGallery<HTMLElement>('[data-color]').dataset.color;
     };
 
     expect(await colorOf('shop', 'Shop')).toBe('orange');

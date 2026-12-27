@@ -11,6 +11,8 @@ import { runConfigMenuGroups } from './run-config-picker';
  * cannot collide with a configuration id, which is a UUID and holds no colon.
  */
 const NEW_CONFIG = 'action:new-configuration';
+/** The practice points at this row by its label. */
+export const NEW_SETUP_LABEL = 'New setup…';
 const MANAGE_CONFIGS = 'action:manage-configurations';
 
 export interface SavedConfigurationActions {
@@ -19,7 +21,7 @@ export interface SavedConfigurationActions {
   onManage: () => void;
 }
 
-/** The saved configurations grouped by project, then New configuration… and Manage configurations…. */
+/** The saved setups grouped by project, then the two rows that make and manage them. */
 export function savedConfigurationGroups(
   configs: readonly RunConfig[],
   projects: readonly ProjectRef[],
@@ -28,7 +30,7 @@ export function savedConfigurationGroups(
     items: [
       {
         value: NEW_CONFIG,
-        label: 'New configuration…',
+        label: NEW_SETUP_LABEL,
         icon: <Plus />,
         action: true,
       },
@@ -36,7 +38,7 @@ export function savedConfigurationGroups(
         ? [
             {
               value: MANAGE_CONFIGS,
-              label: 'Manage configurations…',
+              label: 'All saved setups…',
               icon: <SlidersHorizontal />,
               action: true,
             },
@@ -71,9 +73,8 @@ export function pickSavedConfiguration(
 
 /**
  * The list header's new-chat split button: the left half starts a new thread,
- * the arrow opens the saved configurations grouped by project, with New
- * configuration… and Manage configurations… after them. A phone's list has the
- * New chat pill instead.
+ * the arrow opens the saved setups grouped by project. A phone's list has the
+ * New chat pill instead, and its setups in the list's menu.
  */
 export function NewChatButton({
   configs,
@@ -118,11 +119,11 @@ export function NewChatButton({
         ref={triggerRef}
         type="button"
         data-menu-trigger
-        aria-label="Saved configurations"
+        aria-label="Saved setups"
         data-tour="new-chat-menu"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Saved configurations"
+        title="Saved setups"
         onClick={() => setOpen((current) => !current)}
         className="flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
         <ChevronDown aria-hidden="true" className="size-[12px] shrink-0" />

@@ -965,11 +965,11 @@ const HELD_AGAINST_PHONE = {
 };
 
 async function clickRun(container: HTMLElement, title: string): Promise<void> {
-  // `li[draggable]` is the ROW. Every section — a group, or the loose list — is
+  // `chat-row` is the ROW. Every section — a group, or the loose list — is
   // itself an `li` wrapping its rows, so a plain `li` search finds the SECTION
   // first and clicks whichever row happens to be at the top of it.
   const findRow = (): HTMLElement | undefined =>
-    [...container.querySelectorAll<HTMLElement>('li[draggable="true"]')].find(
+    [...container.querySelectorAll<HTMLElement>('[data-slot="chat-row"]')].find(
       (el) => el.textContent?.includes(title),
     );
   // The System section is folded until its label is pressed.
@@ -1088,18 +1088,32 @@ async function startRowRename(
   await clickEl(rename);
 }
 
-/** An action of the chat list header's ⋯ menu. */
+const listButton = (container: HTMLElement): HTMLButtonElement =>
+  container.querySelector<HTMLButtonElement>(
+    '[data-slot="chat-list-menu"] > button[data-menu-trigger]',
+  )!;
+
+/** The rows of the list button's menu, opened, by their label. */
+async function openListMenu(
+  container: HTMLElement,
+): Promise<(label: string) => HTMLElement | undefined> {
+  if (listButton(container).getAttribute('aria-expanded') !== 'true') {
+    await clickEl(listButton(container));
+  }
+  return (label) =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="composer-panel-row"]',
+      ),
+    ].find((row) => rowLabel(row) === label);
+}
+
+/** An action of the chat list button's menu. */
 async function pickListAction(
   container: HTMLElement,
   label: string,
 ): Promise<void> {
-  await clickEl(
-    container.querySelector('button[aria-label="More list actions"]')!,
-  );
-  const option = [...document.querySelectorAll('[role="option"]')].find(
-    (o) => o.textContent?.trim() === label,
-  )!;
-  await clickEl(option);
+  await clickEl((await openListMenu(container))(label)!);
 }
 
 /** An action of the thread header's ⋯ menu, by its label. */
@@ -1781,29 +1795,30 @@ function typeInto(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-/**
- * Pick a scope from the sidebar header's filter icon.
- *
- * Two `act`s, not one: the rows do not exist until the trigger's press has
- * been flushed, and a single `act` batches both so the query would run against
- * a panel that is not there yet.
- */
+/** Narrow the chat list from its button: what it shows, or the days. */
 async function pickScope(
   container: HTMLElement,
-  label: 'Active chats' | 'Show all' | 'Archived only' | 'Today',
+  label:
+    | 'All chats'
+    | 'All chats and archive'
+    | 'Archive'
+    | 'Needs you'
+    | 'Working'
+    | 'Today',
 ): Promise<void> {
-  const trigger = container.querySelector<HTMLButtonElement>(
-    'aside button[aria-label="Filter chats"]',
-  )!;
-  await act(async () => {
-    trigger.click();
-  });
-  const row = [
-    ...trigger.parentElement!.querySelectorAll<HTMLElement>('[role="option"]'),
-  ].find((el) => el.textContent?.includes(label))!;
-  await act(async () => {
-    row.click();
-  });
+  if (label !== 'Today') {
+    await pickListAction(container, label);
+    return;
+  }
+  await pickListAction(container, 'Dates');
+  await clickEl(
+    [...document.querySelectorAll('[role="option"]')].find(
+      (option) => optionLabel(option) === label,
+    )!,
+  );
+  if (listButton(container).getAttribute('aria-expanded') === 'true') {
+    await clickEl(listButton(container));
+  }
 }
 
 describe('Chats transcript — no sideways scroll', () => {
@@ -5956,7 +5971,7 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     expect(rowStatus(secondRow())).toBe('needs-input');
     expect(rowStatus(secondRow())).not.toBe('running');
     // …and which kind of answer is wanted, which the label alone cannot say.
-    expect(secondRow().textContent).toContain('needs your answer');
+    expect(secondRow().textContent).toContain('Needs your answer');
 
     // Answered: the daemon clears it explicitly, and the badge goes back to the
     // row's own status rather than staying blamed on the user.
@@ -6003,7 +6018,7 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     // phrase comes with it, which is the half that used to be missing: it was
     // published as an activity string, and the activity plane is events-only.
     expect(rowStatus(secondRow())).toBe('needs-input');
-    expect(secondRow().textContent).toContain('needs your answer');
+    expect(secondRow().textContent).toContain('Needs your answer');
 
     await act(async () => {
       emitRunStatus({ runId: 'r2', status: null, activity: 'running Bash' });
@@ -6034,7 +6049,7 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
       ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
     ].find((el) => el.textContent?.includes('Second chat'))!;
     expect(rowStatus(secondRow)).toBe('needs-input');
-    expect(secondRow.textContent).toContain('waiting for you to continue it');
+    expect(secondRow.textContent).toContain('Waiting for you to continue it');
     expect(rowStatus(secondRow)).not.toBe('running');
     expect(secondRow.textContent).not.toContain('Working…');
     expect(onWaitingChange).toHaveBeenLastCalledWith(
@@ -6332,7 +6347,7 @@ describe('Chats — the system notifications a thread earns', () => {
 
     expect(rowStatus(rowEl())).toContain('held');
     expect(rowEl()?.textContent).toContain(
-      'waiting for the result of geniro.read_analyzed_thread',
+      'Waiting for the result of geniro.read_analyzed_thread',
     );
     await clickRun(container, 'Second chat');
     expect(header()).toContain(
@@ -13465,12 +13480,12 @@ describe('Chats composer memory & suggestions', () => {
     await settle();
     await click(
       container.querySelector<HTMLElement>(
-        'button[aria-label="Saved configurations"]',
+        'button[aria-label="Saved setups"]',
       )!,
     );
     expect(byText('[role="option"]', 'From the card')).toBeDefined();
 
-    await click(byText('[role="option"]', 'Manage configurations'));
+    await click(byText('[role="option"]', 'All saved setups'));
     store.elsewhere(
       { runConfigs: [...store.get().runConfigs, saved('c4', 'Unheard')] },
       { announced: false },
@@ -13528,9 +13543,7 @@ describe('Chats composer memory & suggestions', () => {
 
     await act(async () => {
       container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Saved configurations"]',
-        )!
+        .querySelector<HTMLButtonElement>('button[aria-label="Saved setups"]')!
         .click();
     });
     const row = [
@@ -13611,7 +13624,7 @@ describe('Chats composer memory & suggestions', () => {
     await pickSetting(container, 'Auto-compact', 'at 80%');
     await pickSetting(container, 'Context window', '1M');
 
-    await pickListAction(container, 'Continue a session…');
+    await pickListAction(container, 'Continue a chat from terminal');
     const row = [
       ...document.querySelectorAll<HTMLButtonElement>('button'),
     ].find((button) => button.textContent?.includes('Old conversation'));
@@ -14472,7 +14485,7 @@ describe('Chats composer memory & suggestions', () => {
     const container = await mount(client);
     await sendTask(container);
     expect(container.textContent).toContain('Choose a folder for this chat');
-    expect(wherePill(container).textContent).toContain('No folder');
+    expect(wherePill(container).textContent).toContain('Choose a folder');
 
     stubSettings({ projectFolder: '/mac', recentFolders: ['/mac', '/beta'] });
     await settingsChanged();
@@ -14716,7 +14729,7 @@ describe('Chats — where a new chat starts, and with what', () => {
     name: string,
   ): Promise<void> => {
     await clickEl(
-      container.querySelector('button[aria-label="Saved configurations"]')!,
+      container.querySelector('button[aria-label="Saved setups"]')!,
     );
     await clickEl(
       [...container.querySelectorAll('[role="option"]')].find((option) =>
@@ -14734,8 +14747,8 @@ describe('Chats — where a new chat starts, and with what', () => {
   }
 
   it.each([
-    ['the folder it was picked for', '/billing', 'inBilling·main'],
-    ['a folder chosen since elsewhere', '/elsewhere', 'inelsewhere·main'],
+    ['the folder it was picked for', '/billing', 'Billing·main'],
+    ['a folder chosen since elsewhere', '/elsewhere', 'elsewhere·main'],
   ])(
     'after a reload, keeps the project picked for an unsent chat only on %s',
     async (_case, folderNow, shown) => {
@@ -14752,7 +14765,7 @@ describe('Chats — where a new chat starts, and with what', () => {
       await settle();
       await pickWhere(container, 'Project', 'Billing');
       await settle();
-      expect(pillText(container)).toBe('inBilling·main');
+      expect(pillText(container)).toBe('Billing·main');
 
       const settings = await window.geniro.getSettings();
       window.geniro.getSettings = vi
@@ -14804,11 +14817,11 @@ describe('Chats — where a new chat starts, and with what', () => {
       // A phone lands on the list after a reload and returns by this press.
       await pressNewChat();
       expect(boxText(again)).toBe(typed);
-      expect(pillText(again)).toBe('inBilling·main');
+      expect(pillText(again)).toBe('Billing·main');
 
       // A later one is a new chat asked for on purpose.
       await pressNewChat();
-      expect(pillText(again)).toBe('inbilling·main');
+      expect(pillText(again)).toBe('billing·main');
     },
   );
 
@@ -14822,11 +14835,11 @@ describe('Chats — where a new chat starts, and with what', () => {
 
     await pickWhere(container, 'Project', 'Billing');
     await settle();
-    expect(pillText(container)).toBe('inBilling·main');
+    expect(pillText(container)).toBe('Billing·main');
 
     await pickWhere(container, 'Folder', '/second');
     await settle();
-    expect(pillText(container)).toBe('inBilling·second·main');
+    expect(pillText(container)).toBe('Billing·second·main');
 
     await pickWhere(container, 'Project', 'Billing');
     await settle();
@@ -14857,7 +14870,7 @@ describe('Chats — where a new chat starts, and with what', () => {
     });
     await settle();
     await clickEl(
-      container.querySelector('button[aria-label="Saved configurations"]')!,
+      container.querySelector('button[aria-label="Saved setups"]')!,
     );
     const options = [...container.querySelectorAll('[role="option"]')];
     expect(
@@ -14865,7 +14878,9 @@ describe('Chats — where a new chat starts, and with what', () => {
     ).toBe(true);
 
     await clickEl(
-      options.find((option) => option.textContent?.includes('Manage'))!,
+      options.find((option) =>
+        option.textContent?.includes('All saved setups'),
+      )!,
     );
     // Saved elsewhere, and its news has not reached this window yet.
     stored.runConfigs = [
@@ -15165,13 +15180,13 @@ describe('Chats — where a new chat starts, and with what', () => {
       await pressEnter(container);
       expect(startedWith(startElsewhere())).toMatchObject({ cwd: '/billing' });
       await pressNewChat(container);
-      expect(pillText(container)).toBe('inBilling·trunk');
+      expect(pillText(container)).toBe('Billing·trunk');
       expect(boxText(container)).toBe('');
       await pressEnter(container);
       expect(start()).toHaveBeenCalledTimes(1);
 
       await press(kept(container)[0]!, 'Open');
-      expect(pillText(container)).toBe('inShop·main');
+      expect(pillText(container)).toBe('Shop·main');
       expect(boxText(container)).toBe(SENT);
       expect(kept(container)).toEqual([]);
 
@@ -15212,7 +15227,7 @@ describe('Chats — where a new chat starts, and with what', () => {
       // Opening the draft leaves the message with its own place again.
       await press(kept(container)[0]!, 'Open');
       expect(boxText(container)).toBe('for Billing');
-      expect(pillText(container)).toBe('inBilling·trunk');
+      expect(pillText(container)).toBe('Billing·trunk');
       expect(kept(container).map((row) => row.textContent)).toEqual([
         expect.stringContaining(REFUSED),
       ]);
@@ -15337,12 +15352,12 @@ describe('Chats — where a new chat starts, and with what', () => {
       const read = window.geniro.getGitInfo;
       window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn('main')));
       await pressNewChat(container);
-      expect(pillText(container)).toBe('inShop·main');
+      expect(pillText(container)).toBe('Shop·main');
       window.geniro.getGitInfo = read;
 
       await press(kept(container)[0]!, 'Open');
       expect(noticeText(container)).toContain('can only be done on your Mac');
-      expect(pillText(container)).toBe('inShop·dev');
+      expect(pillText(container)).toBe('Shop·dev');
 
       // The message keeps the branch it was written for.
       await pressNewChat(container);
@@ -15481,7 +15496,7 @@ describe('Chats — where a new chat starts, and with what', () => {
         }
       });
       await settle();
-      expect(pillText(container)).toBe('inBilling·trunk');
+      expect(pillText(container)).toBe('Billing·trunk');
       expect(boxText(container)).toBe('');
       expect(kept(container)[0]?.textContent).toContain(REFUSED);
     });
@@ -15496,7 +15511,7 @@ describe('Chats — where a new chat starts, and with what', () => {
       await answer();
       expect(opened).not.toContain('r-new');
       expect(boxText(container)).toBe('for Billing');
-      expect(pillText(container)).toBe('inBilling·trunk');
+      expect(pillText(container)).toBe('Billing·trunk');
     });
 
     it('keeps a refused message the user has written over', async () => {
@@ -16013,7 +16028,7 @@ describe('Chats — where a new chat starts, and with what', () => {
     });
     await settle();
 
-    expect(pillText(container)).toBe('insecond·trunk');
+    expect(pillText(container)).toBe('second·trunk');
     expect(noticeText(container)).toBe('');
     // And that refusal holds back nothing sent to the folder on screen.
     await typeTask(container, 'go');
@@ -16808,7 +16823,7 @@ describe('Chats queued messages', () => {
     });
   });
 
-  it('puts where the run happens ABOVE the card and who answers INSIDE it, beside Send', async () => {
+  it('puts where the run happens at the start of the message box and who answers beside Send', async () => {
     const { client } = makeClient();
     const container = await mount(client);
 
@@ -16817,12 +16832,12 @@ describe('Chats queued messages', () => {
     const pill = wherePill(container);
     const who = targetTrigger(container);
 
-    expect(card.contains(pill)).toBe(false);
+    expect(card.contains(pill)).toBe(true);
     expect(
-      pill.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+      pill.compareDocumentPosition(who) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(card.contains(who)).toBe(true);
-    expect(card.querySelector('[data-slot="composer-attach"]')).not.toBeNull();
+    expect(card.querySelector('[data-slot="composer-add"]')).not.toBeNull();
     expect(
       who.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -18000,7 +18015,7 @@ describe('Chats queued messages', () => {
     // And the sentence stays: the badge says nobody is being waited for, the
     // line under it says what the process is still waiting on. Neither alone
     // is the answer.
-    expect(container.textContent).toContain('waiting on 2 sub-agents');
+    expect(container.textContent).toContain('Waiting on 2 sub-agents');
   });
 
   /** The turn ending because the user pressed Stop. */
@@ -20975,23 +20990,6 @@ describe('Chats sidebar list', () => {
     expect(container.textContent).not.toContain('No chats yet');
   });
 
-  it('shows the board card’s identifier as a label on its sidebar row', async () => {
-    // Every run fixture in this file carries `taskIdentifier: null`, which
-    // renders the same whether or not the prop is still wired through — this
-    // is the one case that tells a working badge from a silently dropped one.
-    api.listChats.mockResolvedValue([{ ...run1, taskIdentifier: 'GEN-12' }]);
-    const { client } = makeClient();
-    const container = await mount(client);
-
-    const row = [
-      ...container.querySelectorAll<HTMLElement>('aside li[draggable="true"]'),
-    ].find((el) => el.textContent?.includes('My chat'));
-    const badge = row?.querySelector('[data-slot="task-identifier"]');
-
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toBe('GEN-12');
-  });
-
   it('renames a run INLINE in the row — no dialog — and updates the label', async () => {
     api.renameRun.mockResolvedValue({ ...run1, title: 'Auth deep-dive' });
     const { client } = makeClient();
@@ -21479,9 +21477,7 @@ describe('Chats sidebar list', () => {
    * hover title, which is where a collapsed control states its state.
    */
   function scopeTitle(container: HTMLElement): string {
-    return container
-      .querySelector('aside button[aria-label="Filter chats"]')!
-      .getAttribute('title')!;
+    return listButton(container).getAttribute('title')!;
   }
 
   /**
@@ -21498,7 +21494,7 @@ describe('Chats sidebar list', () => {
         ),
     );
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     return container;
   }
 
@@ -21602,7 +21598,7 @@ describe('Chats sidebar list', () => {
     expect(container.textContent).toContain('My chat');
     expect(container.textContent).not.toContain('Shelved chat');
 
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
 
     // Asserting BOTH directions: an archive that merely appended its rows to
     // the desk's would satisfy the first expectation on its own.
@@ -21617,7 +21613,7 @@ describe('Chats sidebar list', () => {
       includeSystem: 'true',
     });
 
-    await pickScope(container, 'Active chats');
+    await pickScope(container, 'All chats');
     expect(container.textContent).toContain('My chat');
     expect(container.textContent).not.toContain('Shelved chat');
   });
@@ -21652,7 +21648,7 @@ describe('Chats sidebar list', () => {
       container.querySelector('[data-slot="older-runs-load"]');
     expect(loadOlder()).toBeNull();
 
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     expect(loadOlder()?.textContent).toBe('Load older chats');
 
     await act(async () => {
@@ -21699,7 +21695,7 @@ describe('Chats sidebar list', () => {
     const container = await mount(client);
     expect(container.textContent).not.toContain('Call Demo');
 
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
 
     expect(teamApi.listTeamRuns).toHaveBeenCalledWith({
       scope: 'archived',
@@ -21734,7 +21730,7 @@ describe('Chats sidebar list', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickScope(container, 'Show all');
+    await pickScope(container, 'All chats and archive');
 
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'all',
@@ -21785,7 +21781,7 @@ describe('Chats sidebar list', () => {
     );
     const { client } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Show all');
+    await pickScope(container, 'All chats and archive');
 
     await archiveRow(container);
 
@@ -21853,7 +21849,7 @@ describe('Chats sidebar list', () => {
     );
     const { client, emitRunsChanged } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Show all');
+    await pickScope(container, 'All chats and archive');
     await act(async () => {
       rowAction(container, 'Unarchive My chat')!.click();
     });
@@ -21886,7 +21882,7 @@ describe('Chats sidebar list', () => {
     api.archiveChat.mockImplementation(held);
     const { client, emitRunsChanged } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Show all');
+    await pickScope(container, 'All chats and archive');
     await act(async () => {
       rowAction(container, 'Unarchive My chat')!.click();
     });
@@ -22011,7 +22007,7 @@ describe('Chats sidebar list', () => {
     );
     const { client, emitRunsChanged } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     await clickRun(container, 'My chat');
     await act(async () => {
       container
@@ -22039,7 +22035,7 @@ describe('Chats sidebar list', () => {
     await clickRun(container, 'My chat');
     expect(container.textContent).not.toContain('What are we building?');
 
-    await pickScope(container, 'Show all');
+    await pickScope(container, 'All chats and archive');
 
     // Still the thread, not the landing composer — and the room was never
     // left, which is what a close actually does.
@@ -22065,7 +22061,7 @@ describe('Chats sidebar list', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
 
     expect(api.listChats).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'archived' }),
@@ -22391,7 +22387,7 @@ describe('Chats sidebar list', () => {
     );
     const { client } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     await clickRun(container, 'My chat');
 
     // A bar stands where the composer would, and no message box is drawn.
@@ -22579,13 +22575,13 @@ describe('Chats sidebar list', () => {
     );
     const { client } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     await clickRun(container, 'My chat');
     expect(
       container.querySelector('[data-slot="archived-bar"]'),
     ).not.toBeNull();
 
-    await pickScope(container, 'Active chats');
+    await pickScope(container, 'All chats');
 
     expect(client.leaveRun).not.toHaveBeenCalled();
     expect(
@@ -22678,8 +22674,8 @@ describe('Chats sidebar list', () => {
     api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
     const { client } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
-    expect(scopeTitle(container)).toContain('Archived only');
+    await pickScope(container, 'Archive');
+    expect(scopeTitle(container)).toBe('Archive');
 
     // Type into the landing composer and send — the path that creates a run.
     const textarea = container.querySelector('textarea')!;
@@ -22700,7 +22696,7 @@ describe('Chats sidebar list', () => {
     expect(api.createChat).toHaveBeenCalled();
     // The view moved to the side the new run belongs on. This is the assertion
     // that fails if `addRun` drops its guard and prepends into the archive.
-    expect(scopeTitle(container)).toContain('Active chats');
+    expect(scopeTitle(container)).toBe('Filter chats');
     expect(container.textContent).not.toContain('Shelved chat');
   });
 
@@ -22715,7 +22711,7 @@ describe('Chats sidebar list', () => {
     );
     const { client } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
 
     await act(async () => {
       rowAction(container, 'Unarchive My chat')!.dispatchEvent(
@@ -23032,7 +23028,7 @@ describe('Chats sidebar list', () => {
     );
     const { client } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
 
     await clickRowMenu(container, 'Unarchive Call Demo', 'Delete permanently');
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -29710,7 +29706,7 @@ describe('Chats — background sub-agents', () => {
     hasFocus.mockRestore();
   });
 
-  it('starts a lessons reflection from the Reflect now button, re-reads the thread’s state, and shows the daemon’s refusal', async () => {
+  it('starts a lessons reflection from Save lessons now, re-reads the thread’s state, and shows the daemon’s refusal', async () => {
     api.listChats.mockResolvedValue([run1]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'find the bug')]);
     lessonsApi.getThreadLessonsState.mockResolvedValue({
@@ -29727,17 +29723,17 @@ describe('Chats — background sub-agents', () => {
       return rows.find((row) =>
         (
           row.querySelector('[data-slot="menu-item-label"]')?.textContent ?? ''
-        ).startsWith('Reflect'),
+        ).startsWith('Save lessons'),
       );
     };
     const ready = await reflectRow();
     expect(
       ready?.querySelector('[data-slot="menu-item-label"]')?.textContent,
-    ).toBe('Reflect now');
+    ).toBe('Save lessons now');
     await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
 
     const readsBefore = lessonsApi.getThreadLessonsState.mock.calls.length;
-    await pickHeaderAction(container, 'Reflect now');
+    await pickHeaderAction(container, 'Save lessons now');
 
     expect(lessonsApi.reflectLessons).toHaveBeenCalledWith({
       runId: 'r1',
@@ -29752,7 +29748,7 @@ describe('Chats — background sub-agents', () => {
         'daemon POST /v1/chats/r1/lessons/reflect failed (409): {"message":"a reflection on this thread is still working"}',
       ),
     );
-    await pickHeaderAction(container, 'Reflect now');
+    await pickHeaderAction(container, 'Save lessons now');
 
     expect(container.textContent).toContain(
       'a reflection on this thread is still working',
@@ -30326,7 +30322,7 @@ describe('Chats — the sidebar groups threads into folders', () => {
     groupApi.listRunGroups.mockResolvedValue([work]);
     const { client, emitRunsChanged, fireGroupsChanged } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Show all');
+    await pickScope(container, 'All chats and archive');
     await act(async () => {
       emitRunsChanged([{ ...waiting, archivedAt: null, pinnedPosition: 0 }]);
     });
@@ -30441,6 +30437,72 @@ describe('Chats — the sidebar groups threads into folders', () => {
       expect(order()).toEqual([0, 1]);
       expect(api.reorderPinnedRuns).not.toHaveBeenCalled();
     });
+  });
+
+  it('moves a group down from its menu, and puts it back when the daemon refuses', async () => {
+    groupApi.listRunGroups.mockResolvedValue([
+      work,
+      { ...work, id: 'g2', name: 'Personal', position: 1 },
+    ]);
+    let refuse!: (error: Error) => void;
+    groupApi.reorderRunGroups.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const container = await mount(makeClient().client);
+    const order = (): (string | null)[] =>
+      [...container.querySelectorAll('[data-slot="group-header"]')].map((el) =>
+        el.getAttribute('data-group-id'),
+      );
+
+    await openMenu(container, 'Group options for Work');
+    await clickText(container, 'Move down');
+
+    expect(order()).toEqual(['g2', 'g1']);
+    expect(groupApi.reorderRunGroups).toHaveBeenCalledWith({
+      reorderRunGroupsDto: { ids: ['g2', 'g1'] },
+    });
+
+    await act(async () => refuse(new Error('daemon gone')));
+    expect(order()).toEqual(['g1', 'g2']);
+    expect(container.textContent).toContain('reorder your chat groups');
+  });
+
+  it('moves a pinned chat down from its menu, and puts it back when the daemon refuses', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'p0', title: 'Pinned zero', pinnedPosition: 0 },
+      { ...run1, id: 'p1', title: 'Pinned one', pinnedPosition: 1 },
+    ]);
+    let refuse!: (error: Error) => void;
+    api.reorderPinnedRuns.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const container = await mount(makeClient().client);
+    const order = (): (string | null)[] =>
+      [...container.querySelectorAll('[data-slot="chat-row-label"]')].map(
+        (label) => label.textContent,
+      );
+
+    await clickEl(
+      container.querySelector('[aria-label="More actions for Pinned zero"]')!,
+    );
+    await clickEl(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (option) => optionLabel(option) === 'Move down',
+      )!,
+    );
+
+    expect(order()).toEqual(['Pinned one', 'Pinned zero']);
+    expect(api.reorderPinnedRuns).toHaveBeenCalledWith({
+      reorderPinnedDto: { groupId: null, ids: ['p1', 'p0'] },
+    });
+
+    await act(async () => refuse(new Error('daemon gone')));
+    expect(order()).toEqual(['Pinned zero', 'Pinned one']);
+    expect(container.textContent).toContain('reorder your pinned chats');
   });
 
   it('cancelling the delete leaves the group alone', async () => {
@@ -31682,8 +31744,8 @@ describe('Chats — the archive filter does not hide a thread from its notificat
 
     // The listing now says what the announce did.
     listByScope([run1, { ...run2, status: 'completed', attentionAt: STAMP }]);
-    await pickScope(container, 'Archived only');
-    await pickScope(container, 'Active chats');
+    await pickScope(container, 'Archive');
+    await pickScope(container, 'All chats');
 
     expect(marked(container, 'Second chat')).toBe(true);
   });
@@ -31692,7 +31754,7 @@ describe('Chats — the archive filter does not hide a thread from its notificat
     listByScope([run1, run2]);
     const { client, emitRunStatus } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     notify.mockClear();
     const listingsBefore = api.listChats.mock.calls.length;
 
@@ -31716,7 +31778,7 @@ describe('Chats — the archive filter does not hide a thread from its notificat
 
     // Back on the desk the listing agrees, and nothing is announced again.
     listByScope([run1, { ...run2, status: 'completed', attentionAt: STAMP }]);
-    await pickScope(container, 'Active chats');
+    await pickScope(container, 'All chats');
     expect(notify).toHaveBeenCalledTimes(1);
     // …and the thread comes back marked, the lasting half of the same signal.
     expect(marked(container, 'Second chat')).toBe(true);
@@ -31735,7 +31797,7 @@ describe('Chats — the archive filter does not hide a thread from its notificat
     listByScope([run1, busy]);
     const { client, emitRunStatus } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     // The listing that brings it back is the one read BEFORE the announce: it
     // is still in flight when the announce lands. One asked afterwards would
     // carry the daemon's own count, and is taken over the kept copy's.
@@ -31748,7 +31810,7 @@ describe('Chats — the archive filter does not hide a thread from its notificat
               list = resolve;
             }),
     );
-    await pickScope(container, 'Active chats');
+    await pickScope(container, 'All chats');
 
     await act(async () => {
       emitRunStatus({
@@ -31776,7 +31838,7 @@ describe('Chats — the archive filter does not hide a thread from its notificat
     listByScope([run1, run2]);
     const { client, emitRunStatus, emitRunDeleted } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     await act(async () => {
       emitRunDeleted('r2');
     });
@@ -32021,7 +32083,7 @@ describe('Chats — the sidebar reorders on activity, never on a click', () => {
   });
 });
 
-describe('Chats — a fast action writes into the composer', () => {
+describe('Chats — a saved prompt writes into the composer', () => {
   const action = {
     id: 'fa-1',
     name: 'Review',
@@ -32042,11 +32104,14 @@ describe('Chats — a fast action writes into the composer', () => {
     });
   }
 
-  const actionButtons = (container: HTMLElement): HTMLButtonElement[] => [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="fast-action"]',
-    ),
-  ];
+  const pickPrompt = async (container: HTMLElement): Promise<void> => {
+    await pickMenuRow(
+      container,
+      container.querySelector<HTMLButtonElement>('[data-slot="composer-add"]')!,
+      'Saved prompts',
+    );
+    await clickEl(document.querySelector('[role="option"]')!);
+  };
 
   const composer = (container: HTMLElement): HTMLTextAreaElement => {
     const field = container.querySelector<HTMLTextAreaElement>(
@@ -32078,9 +32143,7 @@ describe('Chats — a fast action writes into the composer', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await act(async () => {
-      actionButtons(container)[0]?.click();
-    });
+    await pickPrompt(container);
 
     expect(composer(container).value).toBe(
       'Review what changed and report findings.',
@@ -32099,9 +32162,7 @@ describe('Chats — a fast action writes into the composer', () => {
     const container = await mount(client);
     typeInto(composer(container), 'In apps/ui:');
 
-    await act(async () => {
-      actionButtons(container)[0]?.click();
-    });
+    await pickPrompt(container);
 
     expect(composer(container).value).toBe(
       'In apps/ui:\n\nReview what changed and report findings.',
@@ -32228,7 +32289,7 @@ describe('Chats — the new-chat screen is drawn once the settings are read', ()
     vi.unstubAllGlobals();
   });
 
-  it('keeps the screen out of the layout while the read is pending, then draws it with the rows it read', async () => {
+  it('keeps the screen out of the layout while the read is pending, then draws it', async () => {
     let answer!: (value: unknown) => void;
     window.geniro.getSettings = vi.fn().mockReturnValue(
       new Promise((resolve) => {
@@ -32242,9 +32303,6 @@ describe('Chats — the new-chat screen is drawn once the settings are read', ()
       answer(settings);
     });
     expect(held(container)).toBe(false);
-    expect(
-      container.querySelectorAll('[data-slot="fast-action"]'),
-    ).toHaveLength(1);
   });
 
   it('draws the screen with its defaults when the read fails', async () => {
@@ -32259,9 +32317,6 @@ describe('Chats — the new-chat screen is drawn once the settings are read', ()
       await flushChats();
 
       expect(held(container)).toBe(false);
-      expect(
-        container.querySelector('[data-slot="fast-action-add"]'),
-      ).not.toBeNull();
     } finally {
       process.removeAllListeners('unhandledRejection');
       for (const listener of framework) {
@@ -32814,19 +32869,12 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="More list actions"]',
-        )!
-        .click();
-    });
-    const row = [
-      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((el) => el.textContent?.includes('Phone setup'))!;
-    await act(async () => {
-      row.click();
-    });
+    await pickListAction(container, 'Saved setups');
+    await clickEl(
+      [...document.querySelectorAll('[data-slot="composer-panel-row"]')].find(
+        (row) => row.textContent?.includes('Phone setup'),
+      )!,
+    );
     await act(async () => {
       await new Promise((resolve) => {
         setTimeout(resolve, 0);
@@ -33347,7 +33395,7 @@ describe('Chats — system chats', () => {
     const container = await mount(client);
 
     const label = container.querySelector('[data-slot="system-label"]')!;
-    expect(label.querySelector('span')?.textContent).toBe('System');
+    expect(label.textContent).toContain('System');
     await act(async () => {
       (label as HTMLElement).click();
     });
@@ -33419,7 +33467,7 @@ describe('Chats — system chats', () => {
     expect(onManagerOpenChange).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it('offers a system chat no Analyze thread and no Reflect, where an ordinary chat offers both', async () => {
+  it('offers a system chat no Analyze chat and no Save lessons, where an ordinary chat offers both', async () => {
     api.listChats.mockResolvedValue([LOOSE, BUILDER]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -33427,16 +33475,12 @@ describe('Chats — system chats', () => {
     await openSystemSection(container);
     const system = await openRowMenu(container, 'Dev Team change');
     expect(system.length).toBeGreaterThan(0);
-    expect(system.some((item) => item.startsWith('Analyze thread'))).toBe(
-      false,
-    );
-    expect(system.some((item) => item.startsWith('Reflect'))).toBe(false);
+    expect(system.some((item) => item.startsWith('Analyze chat'))).toBe(false);
+    expect(system.some((item) => item.startsWith('Save lessons'))).toBe(false);
 
     const ordinary = await openRowMenu(container, 'Second chat');
-    expect(ordinary.some((item) => item.startsWith('Analyze thread'))).toBe(
-      true,
-    );
-    expect(ordinary.some((item) => item.startsWith('Reflect'))).toBe(true);
+    expect(ordinary.some((item) => item.startsWith('Analyze chat'))).toBe(true);
+    expect(ordinary.some((item) => item.startsWith('Save lessons'))).toBe(true);
   });
 
   it('offers Fix pull requests in the header menu of an ordinary chat and not of a system chat', async () => {
@@ -34063,7 +34107,7 @@ describe('Chats — reporting what waits on the user', () => {
     ).toEqual(['approval:asking', 'reply:unseen']);
   });
 
-  it('wears the Inbox’s number on Waiting and lists the asking threads, system chats included, never a working one', async () => {
+  it('wears the Inbox’s number on Needs you and lists the asking threads, system chats included, never a working one', async () => {
     api.listChats.mockResolvedValue([
       {
         ...run1,
@@ -34095,15 +34139,9 @@ describe('Chats — reporting what waits on the user', () => {
     const container = await mount(client, undefined, {
       inbox: inboxStoreOf({ counts: { needsYou: 2, approvals: 2 } }),
     });
-    const waiting = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="quick-filters"] button',
-      ),
-    ].find((button) => button.textContent?.includes('Waiting'))!;
+    const waiting = (await openListMenu(container))('Needs you')!;
 
-    expect(
-      waiting.querySelector('[data-slot="quick-filter-count"]')?.textContent,
-    ).toBe('2');
+    expect(waiting.textContent).toBe('Needs you2');
     await clickEl(waiting);
 
     const titles = [
@@ -34112,25 +34150,10 @@ describe('Chats — reporting what waits on the user', () => {
     // The filter opens the System section, so the asking system chat it
     // counts is on show too, and the working thread is not.
     expect(titles).toEqual(['Approval', 'Analysis: Planning notes']);
-    await clickEl(
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[data-slot="quick-filters"] button',
-        ),
-      ].find((button) => button.textContent?.trim() === 'All')!,
-    );
-    const barOn = (title: string): boolean =>
-      [...container.querySelectorAll('li')]
-        .find(
-          (row) =>
-            row.querySelector('[data-slot="chat-row-label"]')?.textContent ===
-            title,
-        )
-        ?.querySelector('[data-slot="attention-bar"]') !== null;
-    // Only what waits on the user draws the bar; an unread thread that asks
-    // for nothing keeps its dot alone.
-    expect(barOn('Approval')).toBe(true);
-    expect(barOn('Busy')).toBe(false);
+    await clickEl(container.querySelector('[aria-label="Show all chats"]')!);
+    expect(
+      container.querySelectorAll('[data-slot="chat-row-label"]'),
+    ).toHaveLength(2);
   });
 
   it('lists a thread that answered and asks for nothing under New replies, out of the number', async () => {
@@ -34159,14 +34182,9 @@ describe('Chats — reporting what waits on the user', () => {
       [...scope.querySelectorAll('[data-slot="chat-row-label"]')].map(
         (label) => label.textContent,
       );
-    const waiting = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="quick-filters"] button',
-      ),
-    ].find((button) => button.textContent?.includes('Waiting'))!;
     expect(container.querySelector('[data-slot="new-replies"]')).toBeNull();
 
-    await clickEl(waiting);
+    await pickScope(container, 'Needs you');
 
     const replies = container.querySelector('[data-slot="new-replies"]')!;
     expect(titlesIn(replies)).toEqual(['Replied']);
@@ -34174,11 +34192,10 @@ describe('Chats — reporting what waits on the user', () => {
       'Asks',
       'Replied',
     ]);
-    expect(replies.querySelector('[data-slot="attention-bar"]')).toBeNull();
     expect(replies.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
-    expect(
-      waiting.querySelector('[data-slot="quick-filter-count"]')?.textContent,
-    ).toBe('1');
+    expect((await openListMenu(container))('Needs you')?.textContent).toBe(
+      'Needs you1',
+    );
   });
 
   it('tells the Inbox which threads are unread and which system chats ask', async () => {
@@ -34253,15 +34270,9 @@ describe('Chats — reporting what waits on the user', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
-    const working = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="quick-filters"] button',
-      ),
-    ].find((button) => button.textContent?.includes('Working'))!;
+    const working = (await openListMenu(container))('Working')!;
 
-    expect(
-      working.querySelector('[data-slot="quick-filter-count"]')?.textContent,
-    ).toBe('2');
+    expect(working.textContent).toBe('Working2');
     await clickEl(working);
 
     const titles = [
@@ -34874,12 +34885,6 @@ describe('Chats — what the list on show leaves out', () => {
   };
   const listOf = (container: HTMLElement): HTMLElement =>
     container.querySelector('[data-slot="chat-list"] > ul')!;
-  const filterBy = (container: HTMLElement, name: string): Promise<void> =>
-    clickEl(
-      [...container.querySelectorAll('[data-slot="chat-list"] button')].find(
-        (button) => button.textContent?.startsWith(name),
-      )!,
-    );
   const renameField = (): Element | null =>
     document.querySelector('[data-inline-rename]');
 
@@ -34895,7 +34900,7 @@ describe('Chats — what the list on show leaves out', () => {
     );
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     const field = await openThreadNotes(container);
     await act(async () => {
       field.focus();
@@ -34939,7 +34944,7 @@ describe('Chats — what the list on show leaves out', () => {
     );
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Archive');
     expect(listOf(container).textContent).not.toContain('My chat');
 
     await pickHeaderAction(container, 'Rename');
@@ -34955,10 +34960,10 @@ describe('Chats — what the list on show leaves out', () => {
     const container = await mount(makeClient().client);
     expect(listOf(container).textContent).not.toContain('My chat');
 
-    await filterBy(container, 'Waiting');
+    await pickScope(container, 'Needs you');
     expect(listOf(container).textContent).toContain('My chat');
 
-    await filterBy(container, 'All');
+    await clickEl(container.querySelector('[aria-label="Show all chats"]')!);
     expect(listOf(container).textContent).not.toContain('My chat');
     expect(groupApi.updateRunGroup).not.toHaveBeenCalled();
   });
@@ -34973,7 +34978,7 @@ describe('Chats — what the list on show leaves out', () => {
         '[data-slot="empty-chat-list"] button',
       )!;
 
-    await filterBy(container, 'Waiting');
+    await pickScope(container, 'Needs you');
     expect(listOf(container).textContent).not.toContain('My chat');
     await clickEl(reset());
     expect(listOf(container).textContent).toContain('My chat');
@@ -34982,6 +34987,44 @@ describe('Chats — what the list on show leaves out', () => {
     expect(listOf(container).textContent).not.toContain('No chats yet');
     await clickEl(reset());
     expect(listOf(container).textContent).toContain('My chat');
+  });
+
+  it('keeps the age of a row moving while the list stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-24T12:05:00.000Z'));
+    api.listChats.mockResolvedValue([
+      { ...done, lastMessageAt: null, updatedAt: '2026-12-24T12:00:00.000Z' },
+    ]);
+    const container = await mount(makeClient().client);
+    const age = (): string | null | undefined =>
+      container.querySelector('[data-slot="chat-row"] time')?.textContent;
+    const before = age();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+
+    expect(before).toMatch(/^\d+m$/);
+    expect(age()).toMatch(/^\d+m$/);
+    expect(age()).not.toBe(before);
+  });
+
+  it('leaves the groups with nothing archived out of the archive', async () => {
+    groupApi.listRunGroups.mockResolvedValue([{ ...work, collapsed: false }]);
+    api.listChats.mockImplementation((query?: { scope?: string }) =>
+      Promise.resolve(
+        query?.scope === 'archived'
+          ? [{ ...done, archivedAt: '2026-12-24T12:00:00.000Z' }]
+          : [done],
+      ),
+    );
+    const container = await mount(makeClient().client);
+    expect(container.querySelector('[data-group-id="g1"]')).not.toBeNull();
+
+    await pickScope(container, 'Archive');
+
+    expect(listOf(container).textContent).toContain('My chat');
+    expect(container.querySelector('[data-group-id="g1"]')).toBeNull();
   });
 
   it('moves Today to the new day while the app stays open', async () => {
@@ -37357,7 +37400,7 @@ describe('Chats — the Needs your decision strip', () => {
     });
 
     expect(statusText(container)).toContain('Needs your answer');
-    expect(rowText(container)).toContain('needs your answer');
+    expect(rowText(container)).toContain('Needs your answer');
     expectNothingAsked(container);
   });
 

@@ -37,6 +37,32 @@ export function projectColorsOf(
     }));
 }
 
+/**
+ * The colour of every project at the manager and in the Inbox: its chat group's,
+ * else its own from the palette, the cards' projects first and the rest in what
+ * those leave free. A group never moves another project's own colour.
+ */
+export function managerColorsOf(
+  cards: Parameters<typeof projectColorsOf>[0],
+  projects: readonly { id: string; name: string }[],
+  groups: ReadonlyMap<string, ProfileColor>,
+): ReadonlyMap<string, ProfileColor> {
+  const colors = new Map(
+    projectColorsOf(cards).map(({ id, color }) => [id, color]),
+  );
+  const taken = new Set(colors.values());
+  const free = PROFILE_COLORS.filter((color) => !taken.has(color));
+  const rest = projectColorsOf(projects.filter(({ id }) => !colors.has(id)));
+  return new Map([
+    ...colors,
+    ...rest.map(({ id, color }, index): [string, ProfileColor] => [
+      id,
+      free.length === 0 ? color : free[index % free.length]!,
+    ]),
+    ...groups,
+  ]);
+}
+
 /** The colour of the chat group a project's chats go to: the one it names, else the one that files its folder. */
 export function groupColorOfProject(
   groups: readonly Pick<RunGroupDto, 'id' | 'autoCwd' | 'color'>[],

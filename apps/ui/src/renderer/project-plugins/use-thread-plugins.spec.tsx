@@ -71,7 +71,7 @@ const ignore = (): void => undefined;
 describe('useThreadPlugins at the manager', () => {
   let answers: Record<string, PluginProjectBlocksDto | Error>;
   let own: PluginBlock[];
-  let cards: ReadonlyMap<string, ProfileColor> | null;
+  let colors: ReadonlyMap<string, ProfileColor> | null;
   let container: HTMLDivElement;
   let notices: (string | null)[];
   let awaited: boolean;
@@ -99,7 +99,7 @@ describe('useThreadPlugins at the manager', () => {
     runPlugin.mockReset().mockResolvedValue(answerOf('ok'));
     opened.mockReset();
     own = [];
-    cards = null;
+    colors = null;
     offline = false;
     notices = [];
     const listeners = new Set<() => void>();
@@ -148,7 +148,7 @@ describe('useThreadPlugins at the manager', () => {
         own: { blocks, known: true, failed: false, runs, refresh: ignore },
         everywhere: true,
         projects,
-        colors: cards,
+        colors,
         api,
         client,
         active,
@@ -279,12 +279,15 @@ describe('useThreadPlugins at the manager', () => {
     expect(runPlugin).toHaveBeenCalledTimes(5);
   });
 
-  it('draws a project no card knows in a colour the cards leave free', async () => {
+  it('draws each project in the colour the manager gives it', async () => {
     answers = {
       a: project('a', [plugin('one')]),
       b: project('b', [plugin('two')]),
     };
-    cards = new Map([['b', 'blue']]);
+    colors = new Map([
+      ['a', 'purple'],
+      ['b', 'blue'],
+    ]);
     await draw(true);
 
     expect(

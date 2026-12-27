@@ -125,8 +125,10 @@ vi.mock('./manager-dock', async (importOriginal) => {
       hidden,
       showMessage,
       onMessageTaken,
+      projectColors,
     }: {
       hidden: boolean;
+      projectColors: ReadonlyMap<string, string>;
       showMessage?: ThreadMessage | null;
       onMessageTaken?: () => void;
     }) => {
@@ -135,6 +137,9 @@ vi.mock('./manager-dock', async (importOriginal) => {
         <div data-slot="stub-manager-dock" data-hidden={hidden}>
           <output data-slot="stub-manager-message">
             {showMessage ? `${showMessage.runId}:${showMessage.seq}` : 'none'}
+          </output>
+          <output data-slot="stub-manager-colors">
+            {[...projectColors].map((entry) => entry.join(':')).join(' ')}
           </output>
           <button type="button" onClick={onMessageTaken}>
             the message was brought on show
@@ -784,6 +789,31 @@ describe('InboxHost — what the cards’ presses reach', () => {
 
     expect(await colorOf('shop', 'Shop')).toBe('orange');
     expect(await colorOf('api', 'Api')).toBe('blue');
+  });
+
+  it('keeps the colour of a project with neither card nor group at the manager when another project gets a group', async () => {
+    fakes.board = boardOf([], { manager: managerRun() });
+    fakes.projects = {
+      projects: ['Alpha', 'Beta'].map((name) => ({
+        id: name.toLowerCase(),
+        name,
+        folder: `/work/${name}`,
+        groupId: null,
+      })),
+    };
+    listRead([]);
+    const colors = (): string | null | undefined =>
+      document.body.querySelector('[data-slot="stub-manager-colors"]')
+        ?.textContent;
+
+    await draw({ open: true });
+    expect(colors()).toBe('alpha:blue beta:purple');
+
+    const listRunGroups = async () => [
+      { id: 'g', autoCwd: '/work/Alpha', color: 'indigo' },
+    ];
+    await draw({ open: true, apis: { groups: { listRunGroups } } });
+    expect(colors()).toBe('alpha:indigo beta:purple');
   });
 
   it('closes the Inbox once its last card is dealt with', async () => {

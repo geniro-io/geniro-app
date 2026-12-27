@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { groupColorOfProject, projectColorsOf } from './project-colors';
+import type { ProfileColor } from '../../shared/contracts';
+import {
+  groupColorOfProject,
+  managerColorsOf,
+  projectColorsOf,
+} from './project-colors';
 
 describe('projectColorsOf', () => {
   it('gives each project on the graph its own colour, in the order of their names', () => {
@@ -29,6 +34,32 @@ describe('projectColorsOf', () => {
     expect(projectColorsOf(projects)).toEqual(
       projectColorsOf([...projects].reverse()),
     );
+  });
+});
+
+describe('managerColorsOf', () => {
+  const alpha = { id: 'alpha', name: 'Alpha' };
+  const beta = { id: 'beta', name: 'Beta' };
+  const colorsOf = (
+    cards: Parameters<typeof managerColorsOf>[0],
+    groups: [string, ProfileColor][] = [],
+  ) =>
+    Object.fromEntries(managerColorsOf(cards, [alpha, beta], new Map(groups)));
+
+  it('keeps the colour of a project without a group when another project gets one, with a card or without', () => {
+    expect(colorsOf([])).toEqual({ alpha: 'blue', beta: 'purple' });
+    expect(colorsOf([], [['alpha', 'indigo']])).toEqual({
+      alpha: 'indigo',
+      beta: 'purple',
+    });
+    expect(colorsOf([alpha], [['alpha', 'indigo']])).toEqual({
+      alpha: 'indigo',
+      beta: 'purple',
+    });
+  });
+
+  it('gives a project no card knows a colour the cards leave free', () => {
+    expect(colorsOf([beta])).toEqual({ alpha: 'purple', beta: 'blue' });
   });
 });
 

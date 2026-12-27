@@ -105,7 +105,7 @@ export const taskTypes: DatabaseMigration = {
           keyOf(label) !== type ||
           instructed.some(
             (row) =>
-              row.label === label &&
+              keyOf(row.label) === keyOf(label) &&
               (row.project_id === null || row.project_id === card.project_id),
           ),
       );

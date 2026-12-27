@@ -167,15 +167,14 @@ export class LabelInstructionsService {
     task: Pick<Task, 'projectId' | 'type' | 'labels'>,
   ): Promise<LabelInstructionWire[]> {
     const labels = parseLabels(task.labels);
-    const rows = await this.dao.matching(
-      task.projectId,
-      task.type,
-      labels,
-      this.em.fork(),
-    );
+    const names = labels.map((label) => label.toLowerCase());
     const placeOf = (row: LabelInstruction): number =>
-      row.kind === 'type' ? -1 : labels.indexOf(row.label);
-    return [...rows]
+      row.kind === 'type' ? -1 : names.indexOf(row.label.toLowerCase());
+    const rows = await this.dao.listForScope(task.projectId, this.em.fork());
+    return rows
+      .filter((row) =>
+        row.kind === 'type' ? row.label === task.type : placeOf(row) !== -1,
+      )
       .sort((a, b) => placeOf(a) - placeOf(b) || scopeRank(a) - scopeRank(b))
       .map(toWire);
   }

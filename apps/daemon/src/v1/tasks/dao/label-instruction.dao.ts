@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { LabelInstruction } from '../entity/label-instruction.entity';
-import type { InstructionKind, TaskType } from '../tasks.types';
+import type { InstructionKind } from '../tasks.types';
 
 @Injectable()
 export class LabelInstructionDao extends BaseDao<LabelInstruction> {
@@ -34,36 +34,6 @@ export class LabelInstructionDao extends BaseDao<LabelInstruction> {
     txEm?: EntityManager,
   ): Promise<LabelInstruction | null> {
     return this.getOne({ projectId, kind, label }, {}, txEm);
-  }
-
-  /**
-   * Every row a task carrying these labels should see: global rows, plus this
-   * one project's own. Never another project's.
-   *
-   * The board's label suggestions mirror this rule (`labelsFor` in
-   * apps/ui/src/renderer/tasks/Tasks.tsx); a change here is mirrored there.
-   */
-  async matching(
-    projectId: string,
-    type: TaskType,
-    labels: readonly string[],
-    txEm?: EntityManager,
-  ): Promise<LabelInstruction[]> {
-    return this.getAll(
-      {
-        $and: [
-          {
-            $or: [
-              { kind: 'type', label: type },
-              { kind: 'label', label: { $in: [...labels] } },
-            ],
-          },
-          { $or: [{ projectId: null }, { projectId }] },
-        ],
-      },
-      {},
-      txEm,
-    );
   }
 
   /**

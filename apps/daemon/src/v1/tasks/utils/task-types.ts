@@ -1,4 +1,8 @@
-import { TASK_TYPES, type TaskType } from '../tasks.types';
+import {
+  type InstructionKind,
+  TASK_TYPES,
+  type TaskType,
+} from '../tasks.types';
 import { labelKey } from './label-match';
 
 export interface TaskTypeFacts {
@@ -44,6 +48,20 @@ export const TASK_TYPE_FACTS: Record<TaskType, TaskTypeFacts> = {
 export function typeNamedBy(label: string): TaskType | null {
   const key = labelKey(label);
   return TASK_TYPES.find((type) => type === key) ?? null;
+}
+
+/** The labels with instructions among a project's rows, its own spelling after every project's. */
+export function instructedLabelsOf(
+  rows: readonly {
+    kind: InstructionKind;
+    label: string;
+    projectId: string | null;
+  }[],
+): string[] {
+  return rows
+    .filter(({ kind }) => kind === 'label')
+    .sort((a, b) => Number(a.projectId !== null) - Number(b.projectId !== null))
+    .map(({ label }) => label);
 }
 
 export function expectedResultLine(type: TaskType): string {

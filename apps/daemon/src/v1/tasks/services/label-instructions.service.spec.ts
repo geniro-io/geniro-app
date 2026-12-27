@@ -322,6 +322,21 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
       ]);
     });
 
+    it('reads the instructions of a label whatever case the card wrote it in', async () => {
+      await service.create({
+        label: 'Improvement',
+        instructions: 'Ask first.',
+      });
+
+      const rows = await service.rowsFor({
+        projectId,
+        type: 'improvement',
+        labels: JSON.stringify(['ui', 'improvement']),
+      });
+
+      expect(rows.map((row) => row.instructions)).toEqual(['Ask first.']);
+    });
+
     it('ignores a label with no attached instruction, and another project’s row for the same label', async () => {
       await service.create({
         label: 'bug',

@@ -1957,6 +1957,53 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       });
     });
 
+    it.each([
+      ['improvement', 'Improvement'],
+      ['FEATURES', 'Feature'],
+    ])(
+      'writes %s as the label "%s" the instructions are for, on a card nobody labelled so before',
+      async (asked, label) => {
+        await new LabelInstructionDao(em).create({
+          projectId: project.id,
+          label,
+          instructions: 'Ask first.',
+        });
+        const answer = await call('create_task', {
+          type: 'task',
+          project: 'GEN',
+          title: 'x',
+          labels: [asked, 'ui'],
+        });
+        const { id } = jsonOf(answer.text) as { id: string };
+        expect((await tasks.get(id)).labels).toEqual([label, 'ui']);
+
+        await tasks.update(id, { labels: [asked] });
+        await call('update_task', { task: id, labels: [asked, 'ui'] });
+        expect((await tasks.get(id)).labels).toEqual([label, 'ui']);
+      },
+    );
+
+    it('leaves out a type whose instructions belong to another project', async () => {
+      const other = await projectDao.create({
+        name: 'Other',
+        folder: '/tmp/geniro-task-board-tool-elsewhere',
+        taskKey: 'ELS',
+      });
+      await new LabelInstructionDao(em).create({
+        projectId: other.id,
+        label: 'Improvement',
+        instructions: 'Ask first.',
+      });
+      const answer = await call('create_task', {
+        type: 'task',
+        project: 'GEN',
+        title: 'x',
+        labels: ['improvement', 'ui'],
+      });
+      const { id } = jsonOf(answer.text) as { id: string };
+      expect((await tasks.get(id)).labels).toEqual(['ui']);
+    });
+
     it('lists the board of the project the conversation belongs to, narrowed by type and by epic', async () => {
       const other = await projectDao.create({
         name: 'Other',

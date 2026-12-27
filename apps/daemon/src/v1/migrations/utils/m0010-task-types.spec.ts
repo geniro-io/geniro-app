@@ -146,6 +146,7 @@ describe('0010-task-types', () => {
   it('keeps a repeating label whose instructions would stop reaching the agent, and drops one whose instructions were deleted', async () => {
     await buildBefore([
       ['here', ['Bug']],
+      ['spelled', ['bugs']],
       ['feature', ['Feature']],
     ]);
     await db()
@@ -159,7 +160,11 @@ describe('0010-task-types', () => {
 
     await runner().run();
 
-    expect((await rows()).map((row) => row.labels)).toEqual(['["Bug"]', '[]']);
+    expect((await rows()).map((row) => row.labels)).toEqual([
+      '["Bug"]',
+      '["bugs"]',
+      '[]',
+    ]);
   });
 
   it('revert puts every list of labels back word for word', async () => {

@@ -27,7 +27,7 @@ const read = (
   readEpicPlan({
     asked,
     held: tasks,
-    instructedLabels: new Set(instructed),
+    instructedLabels: instructed,
     workerNamed: (name) =>
       name === 'rosa' ? { ...NO_WORKER, agentId: name } : null,
   });
@@ -119,6 +119,9 @@ describe('readEpicPlan', () => {
   it('refuses a label that names a type, unless the label carries instructions', () => {
     const asked = [{ type: 'task' as const, title: 'A', labels: ['Bugs'] }];
     expect(refusal(read(asked))).toContain('type "bug"');
-    expect(read(asked, [], ['Bugs']).ok).toBe(true);
+    expect(read(asked, [], ['Bug'])).toMatchObject({
+      ok: true,
+      items: [{ labels: ['Bug'] }],
+    });
   });
 });

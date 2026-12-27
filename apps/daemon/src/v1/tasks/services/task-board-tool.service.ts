@@ -85,7 +85,7 @@ import {
   HandoffArgsSchema,
 } from '../utils/board-tools';
 import { cardFileRoots } from '../utils/card-file-roots';
-import { toExistingLabels } from '../utils/label-match';
+import { labelKey, toExistingLabels } from '../utils/label-match';
 import {
   MAX_REPORT_IMAGES,
   reportImagePaths,
@@ -95,7 +95,7 @@ import { resolveRunTarget } from '../utils/run-target';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
-import { typeNamedBy } from '../utils/task-types';
+import { instructedLabelsOf, typeNamedBy } from '../utils/task-types';
 import { epicLevel, projectLevel } from '../utils/worker';
 import type { EpicWireFacts } from './epic-reader.service';
 import { EpicsService } from './epics.service';
@@ -577,8 +577,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       );
     }
     fields.type = readType(args.type);
-    const taken = await this.reuseLabels(fields, em);
-    const typeLabels = await this.dropTypeLabels(fields, project.id, em);
+    const labelNotes = await this.settleLabels(fields, project.id, em);
     refuseLongBrief(fields.description);
     const parsed = createTaskSchema.safeParse({
       ...fields,
@@ -618,7 +617,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (copies !== null) {
       notes.push(...copyNotes(copies, 'file'));
     }
-    notes.push(...takenLabelNotes(taken), ...typeLabelNotes(typeLabels));
+    notes.push(...labelNotes);
     if (created.type === 'epic') {
       notes.push(
         `It is an epic: a goal with no tasks yet. Propose them with \`${HOST_PLAN_EPIC_TOOL}\`; the user approves the plan.`,
@@ -654,8 +653,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (fields.type !== undefined) {
       fields.type = readType(fields.type);
     }
-    const taken = await this.reuseLabels(fields, em);
-    const typeLabels = await this.dropTypeLabels(fields, task.projectId, em);
+    const labelNotes = await this.settleLabels(fields, task.projectId, em);
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
       refuseLongBrief(fields.description);
@@ -836,7 +834,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       done.push(`it was already in \`${status}\``);
     }
     const lead = `Updated ${label}: ${done.join('; ')}`;
-    notes.push(...takenLabelNotes(taken), ...typeLabelNotes(typeLabels));
+    notes.push(...labelNotes);
     notes.push(...startNotes(project, moved?.status ?? task.status));
     const view = await this.cardView(task.id, em, own);
     return withJson([`${lead}.`, ...notes].join(' '), view);
@@ -1078,31 +1076,6 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       : (projects.find((project) => project.id === run.projectId) ?? null);
   }
 
-  /** Take out of `fields` each label that names a type and carries no instructions, and say which. */
-  private async dropTypeLabels(
-    fields: Record<string, unknown>,
-    projectId: string,
-    em: EntityManager,
-  ): Promise<string[]> {
-    const asked: readonly unknown[] = Array.isArray(fields.labels)
-      ? fields.labels
-      : [];
-    const namesType = (label: unknown): label is string =>
-      typeof label === 'string' && typeNamedBy(label) !== null;
-    if (!asked.some(namesType)) {
-      return [];
-    }
-    const instructed = new Set(
-      (await this.labelInstructions.listForScope(projectId, em)).flatMap(
-        (row) => (row.kind === 'label' ? [row.label] : []),
-      ),
-    );
-    const drops = (label: unknown): label is string =>
-      namesType(label) && !instructed.has(label);
-    fields.labels = asked.filter((label) => !drops(label));
-    return asked.filter(drops);
-  }
-
   /**
    * The card a call is about: the one named, or — when none is — the card this
    * run works. `own` says whether the target IS that card, which is what
@@ -1257,16 +1230,19 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
    * this same call gives the card, says that folder counts from the next call.
    */
   /**
-   * Write each label an agent asked for that matches one on the board as that
-   * label, in place in `fields`, and say which were taken.
+   * Settle the labels an agent asked for, in place in `fields`, and say what
+   * changed: one that matches a label on the board is written as that label, and
+   * one that only names a type is left out, unless it carries instructions here.
    */
-  private async reuseLabels(
+  private async settleLabels(
     fields: Record<string, unknown>,
+    projectId: string,
     em: EntityManager,
-  ): Promise<{ asked: string; existing: string }[]> {
+  ): Promise<string[]> {
+    const asked: unknown = fields.labels;
     if (
-      !Array.isArray(fields.labels) ||
-      !fields.labels.every((label) => typeof label === 'string')
+      !Array.isArray(asked) ||
+      !asked.every((label): label is string => typeof label === 'string')
     ) {
       return [];
     }
@@ -1276,9 +1252,18 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         inUse.set(label, (inUse.get(label) ?? 0) + 1);
       }
     }
-    const { labels, taken } = toExistingLabels(fields.labels, inUse);
-    fields.labels = labels;
-    return taken;
+    const instructed = instructedLabelsOf(
+      await this.labelInstructions.listForScope(projectId, em),
+    );
+    const { labels, taken } = toExistingLabels(asked, inUse, instructed);
+    const instructedKeys = new Set(instructed.map(labelKey));
+    const onlyNamesType = (label: string): boolean =>
+      typeNamedBy(label) !== null && !instructedKeys.has(labelKey(label));
+    fields.labels = labels.filter((label) => !onlyNamesType(label));
+    return [
+      ...takenLabelNotes(taken),
+      ...typeLabelNotes(labels.filter(onlyNamesType)),
+    ];
   }
 
   /**

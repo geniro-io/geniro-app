@@ -71,6 +71,7 @@ import { parseTaskFiles } from '../utils/task-files';
 import { readHandoff } from '../utils/task-handoff';
 import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef } from '../utils/task-refs';
+import { instructedLabelsOf } from '../utils/task-types';
 import {
   checkResults,
   EpicReaderService,
@@ -421,10 +422,8 @@ export class EpicsService
       );
     }
     const held = await this.taskDao.listOfEpics([epicId], em);
-    const instructed = new Set(
-      (await this.labelDao.listForScope(epic.projectId, em)).flatMap((row) =>
-        row.kind === 'label' ? [row.label] : [],
-      ),
+    const instructed = instructedLabelsOf(
+      await this.labelDao.listForScope(epic.projectId, em),
     );
     const reading = readEpicPlan({
       asked: args.tasks,

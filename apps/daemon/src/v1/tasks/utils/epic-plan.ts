@@ -4,6 +4,7 @@ import {
   type PlanEpicArgs,
 } from '../epics.types';
 import { isClosedStatus, type TaskStatus, type TaskType } from '../tasks.types';
+import { labelKey, toExistingLabels } from './label-match';
 import { typeNamedBy } from './task-types';
 
 export type PlanWorker = Pick<
@@ -45,7 +46,7 @@ export function readEpicPlan(input: {
   asked: PlanEpicArgs['tasks'];
   held: readonly EpicTaskFacts[];
   /** Labels that carry instructions, which may stand beside a type of the same name. */
-  instructedLabels: ReadonlySet<string>;
+  instructedLabels: readonly string[];
   /** Who `works_on_it` names; null for nobody. */
   workerNamed: (name: string) => PlanWorker | null;
 }): PlanReading {
@@ -56,6 +57,7 @@ export function readEpicPlan(input: {
         task.id === name || task.key?.toLowerCase() === name.toLowerCase(),
     );
   const no = (reason: string): PlanReading => ({ ok: false, reason });
+  const instructed = new Set(instructedLabels.map(labelKey));
   const refs = new Set<string>();
   const kept = new Set<string>();
   const items: EpicPlanItem[] = [];
@@ -109,8 +111,14 @@ export function readEpicPlan(input: {
     if (refs.has(key) || heldBy(key) !== undefined) {
       return no(`${at}: ref "${key}" is already taken`);
     }
-    const named = (line.labels ?? []).find(
-      (label) => typeNamedBy(label) !== null && !instructedLabels.has(label),
+    const { labels } = toExistingLabels(
+      line.labels ?? [],
+      new Map(),
+      instructedLabels,
+    );
+    const named = labels.find(
+      (label) =>
+        typeNamedBy(label) !== null && !instructed.has(labelKey(label)),
     );
     if (named !== undefined) {
       return no(
@@ -132,7 +140,7 @@ export function readEpicPlan(input: {
       type: line.type,
       title: line.title,
       description: line.description === undefined ? null : line.description,
-      labels: [...new Set(line.labels ?? [])],
+      labels,
       waitsFor: line.waits_for ?? [],
       ...worker,
       changed: false,

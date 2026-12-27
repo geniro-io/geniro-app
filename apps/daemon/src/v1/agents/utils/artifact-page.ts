@@ -278,7 +278,7 @@ const QUIRKS_CONTENT_HEIGHT = `(function () {
 
 /** How a published page measures itself: its content, and the frame only when it has none. */
 const ROOT_HEIGHT = `Math.max(
-      !body ? 0 : document.compatMode === 'BackCompat' ? ${QUIRKS_CONTENT_HEIGHT} : Math.max(body.scrollHeight, body.offsetHeight),
+      !body ? 0 : document.compatMode === 'BackCompat' ? ${QUIRKS_CONTENT_HEIGHT} : Math.max(body.scrollHeight, body.offsetHeight, Math.ceil(root.getBoundingClientRect().height)),
       root.scrollHeight > root.clientHeight ? root.scrollHeight : 0
     ) || root.scrollHeight`;
 
@@ -464,8 +464,7 @@ export function artifactWrapperScript({
   function report() {
     var body = document.body;
     var height = ${measure};
-    var viewport = (document.scrollingElement || root).clientHeight;
-    if (height === last || (height < last && height === viewport)) return;
+    if (height === last) return;
     last = height;
     post({ type: 'height', height: height });
   }

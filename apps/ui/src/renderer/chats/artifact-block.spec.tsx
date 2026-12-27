@@ -346,6 +346,26 @@ describe('ArtifactCard — on a touch screen', () => {
 
     expect(document.querySelectorAll('iframe')).toHaveLength(2);
   });
+
+  it.each([
+    [300, '302px', 'false'],
+    [518, '520px', 'false'],
+    [2400, '520px', 'true'],
+  ])(
+    'makes room for its border around a %i px page',
+    async (reported, height, cutOff) => {
+      stubTouch(true);
+      await render();
+      await reportHeight(reported);
+
+      expect(inlineFrame()?.style.height).toBe(height);
+      expect(
+        container
+          .querySelector('[data-slot="artifact-frame-clip"]')
+          ?.getAttribute('data-cut-off'),
+      ).toBe(cutOff);
+    },
+  );
 });
 
 describe('ArtifactCard — preview', () => {

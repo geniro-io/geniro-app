@@ -70,6 +70,8 @@ const INITIAL_HEIGHT = 240;
  */
 export const MAX_INLINE_HEIGHT = 520;
 
+export const ARTIFACT_FRAME_BORDER_PX = 2;
+
 /**
  * One published artifact, rendered in a sandbox.
  *
@@ -224,7 +226,10 @@ export function ArtifactFrame({
     },
     onMessage,
   });
-  const height = page.height ?? INITIAL_HEIGHT;
+  const height =
+    page.height === null
+      ? INITIAL_HEIGHT
+      : page.height + ARTIFACT_FRAME_BORDER_PX;
   const { unloaded, retry } = page;
 
   useEffect(

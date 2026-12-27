@@ -1,7 +1,7 @@
 import { type ComponentType, useEffect, useState } from 'react';
 
 import type { ArtifactPreviewRoute } from '../../shared/artifact-preview-route';
-import { ArtifactFrame } from './artifact-frame';
+import { ARTIFACT_FRAME_BORDER_PX, ArtifactFrame } from './artifact-frame';
 import {
   ArtifactUrlContext,
   type PublishedArtifact,
@@ -73,7 +73,8 @@ export function ArtifactPreviewRoot({
         message.height > 0
       ) {
         const root = document.documentElement;
-        const reported = String(Math.ceil(message.height));
+        const framed = Math.ceil(message.height) + ARTIFACT_FRAME_BORDER_PX;
+        const reported = String(framed);
         const before = root.dataset.previewReported;
         if (before !== undefined && before !== reported) {
           root.dataset.previewChanges = String(
@@ -81,7 +82,7 @@ export function ArtifactPreviewRoot({
           );
         }
         root.dataset.previewReported = reported;
-        setHeight(Math.ceil(message.height));
+        setHeight(framed);
       }
     };
     window.addEventListener('message', onMessage);

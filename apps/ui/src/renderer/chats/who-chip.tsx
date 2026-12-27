@@ -294,7 +294,7 @@ export function WhoChip({
     onTargetChange === undefined || target === undefined
       ? null
       : {
-          width: searchable ? 300 : 216,
+          width: searchable ? 320 : 216,
           search: {
             label: searchable ? 'Search agents and teams' : 'Search CLIs',
             placeholder: searchable ? 'Search agents, teams…' : 'Search CLIs…',

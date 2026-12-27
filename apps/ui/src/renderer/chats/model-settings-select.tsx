@@ -47,7 +47,7 @@ import {
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { macDialogRow } from '../remote/on-your-mac';
 import { formatTokens } from './agent-activity';
-import { approvalOptions, DEFAULT_MODE_LABEL } from './approval-mode-select';
+import { approvalOptions } from './approval-mode-select';
 import {
   AUTO_COMPACT_OFF_LABEL,
   AUTO_COMPACT_PERCENTS,
@@ -485,7 +485,7 @@ export function modelSettingsRows(
       // accounts routinely both live in a directory called `.claude`.
       hint:
         configDir === null
-          ? 'Default'
+          ? 'default'
           : configDirName(configDir, configProfiles),
       submenu: [
         // FIRST, and unconditional on the recents. Rows here used to come from
@@ -579,8 +579,7 @@ export function modelSettingsRows(
       // before the selector existed runs on whatever the CLI defaults to, and
       // naming one of the modes would state a posture nobody chose.
       hint:
-        options.find((option) => option.value === approval)?.label ??
-        DEFAULT_MODE_LABEL,
+        options.find((option) => option.value === approval)?.label ?? 'default',
       submenu: [
         {
           items: options.map((option) => ({

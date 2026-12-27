@@ -247,7 +247,7 @@ export function ActivityMac({
           data-slot="app-usage-total"
           className="m-0 text-xs text-muted-foreground tabular-nums">
           {data.total.processes} processes · {formatCpu(data.total.cpuPercent)}{' '}
-          ·{' '}
+          CPU ·{' '}
           <span className="font-medium text-foreground">
             {formatMemory(data.total.rssBytes)}
           </span>

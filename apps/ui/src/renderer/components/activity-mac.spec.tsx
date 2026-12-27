@@ -130,7 +130,7 @@ describe('ActivityMac', () => {
     ).toContain('300 MB');
     expect(
       document.querySelector('[data-slot="app-usage-total"]')?.textContent,
-    ).toContain('1.0 GB');
+    ).toMatch(/processes · [\d.]+% CPU · 1\.0 GB/);
   });
 
   it('lists the ten heaviest chats and unfolds the rest on Show all', () => {

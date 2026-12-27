@@ -185,7 +185,7 @@ export function GlobalChatSearchDialog({
       placeholder="Search all chats"
       query={queryText}
       autoFocus
-      className="min-w-0 flex-1"
+      className={cn('min-w-0 flex-1', !phone && '-ml-[11px]')}
       inputClassName={
         phone
           ? 'h-touch text-[16px]'

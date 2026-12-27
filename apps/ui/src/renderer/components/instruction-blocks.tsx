@@ -212,7 +212,7 @@ export function InstructionBlockCard({
           className={cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS)}
           onClick={() => toggle(true)}>
           <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-            <span className="truncate">
+            <span className="truncate max-sm:line-clamp-2 max-sm:whitespace-normal">
               {title.trim() || firstLine || name}
             </span>
             {under ? (

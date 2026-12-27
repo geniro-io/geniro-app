@@ -63,6 +63,7 @@ export function CommitMarkingRow({
     <Select
       variant="row"
       rowLabel={LABEL}
+      rowValueUnder
       leadingIcon={<GitCommitHorizontal />}
       aria-label={LABEL}
       value={value}

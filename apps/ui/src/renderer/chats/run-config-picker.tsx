@@ -417,7 +417,8 @@ export function RunConfigPicker({
           )}
         </SettingsPanel>
       ) : (
-        <SettingsList className="overflow-hidden">
+        <SettingsList
+          className={cn('overflow-hidden', !asDialog && 'shadow-panel-sm')}>
           {newEditor === null ? null : renderEditor(null, newEditor.draft)}
           {shown.map((config, index) =>
             editing?.id === config.id ? (
@@ -594,7 +595,7 @@ export function RunConfigSummary({
     approval,
     config.branch,
     projectName,
-    config.prompt ? 'with a prompt' : null,
+    config.prompt ? 'with a first message' : null,
   ].filter((part): part is string => part !== null);
   return (
     <span
@@ -664,7 +665,7 @@ function RunConfigRow({
         reorder?.onDragEnd(event.dataTransfer?.dropEffect === 'none')
       }
       className={cn(
-        'flex items-center gap-1 pr-2 is-hover:bg-sidebar-accent max-sm:min-h-[60px]',
+        'flex items-center gap-1 pr-2 is-hover:bg-accent/50 max-sm:min-h-[60px]',
         // The row being carried, not the row it is over: the arrangement under
         // the cursor is already the answer.
         reorder?.dragging && 'opacity-40',
@@ -1215,7 +1216,7 @@ export function SavedConfigurations({
               : colorOf?.(config.projectId);
           const sub = [
             whoOfConfig(config, { agents, teams, projects }, identities),
-            config.prompt ? 'with a prompt' : null,
+            config.prompt ? 'with a first message' : null,
             folderName(config.cwd),
             config.branch,
           ]

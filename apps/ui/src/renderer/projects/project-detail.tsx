@@ -728,7 +728,7 @@ export function ProjectDetail({
           project={project}
           api={apis?.projects ?? null}
           sizes={instructionSizes}
-          addSlot={addSlot}
+          addSlot={section === 'instructions' ? addSlot : null}
           flushRef={instructionsFlush}
           actionsRef={instructionsActions}
           onStatus={formStatus}

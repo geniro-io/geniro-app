@@ -17,6 +17,7 @@ import {
   type PracticeSampleItems,
 } from '../practice/practice-sample-context';
 import { ProjectDetail } from './project-detail';
+import { MAX_PROJECT_INSTRUCTION_BLOCKS } from './project-instruction-blocks';
 import { projectTextDrafts } from './project-instructions-form';
 import { projectSaves } from './project-saves';
 import { ProjectsLibrary } from './projects-library';
@@ -1011,6 +1012,48 @@ describe('ProjectDetail · who does the work', () => {
     expect(
       document.body.querySelector('[role="dialog"]')?.textContent,
     ).toContain('New team based on Review crew');
+  });
+});
+
+describe('ProjectDetail · what each section adds', () => {
+  const adds = (el: HTMLElement): (string | null)[] =>
+    [...el.querySelectorAll('button')]
+      .map((button) => button.textContent)
+      .filter((text) => /^(Add|New) /.test(text ?? ''));
+
+  it.each([
+    ['instructions', 'Add instruction'],
+    ['run-configurations', 'New setup'],
+  ] as const)('offers in %s only its own press', async (section, label) => {
+    const el = await draw(
+      page(aProject({ id: 'p1' }), apisWith({}), [], {
+        sectionAsk: { section },
+      }),
+    );
+    expect(adds(el)).toEqual([label]);
+  });
+
+  it('says a project full of instructions can hold no more, and offers no press', async () => {
+    const el = await draw(
+      page(
+        aProject({
+          id: 'p1',
+          instructionBlocks: Array.from(
+            { length: MAX_PROJECT_INSTRUCTION_BLOCKS },
+            (_, index) => ({
+              id: `b${index}`,
+              title: `Rule ${index}`,
+              text: `Text ${index}`,
+            }),
+          ),
+        }),
+        apisWith({}),
+        [],
+        { sectionAsk: { section: 'instructions' } },
+      ),
+    );
+    expect(adds(el)).toEqual([]);
+    expect(el.textContent).toContain('is the most a project can hold');
   });
 });
 

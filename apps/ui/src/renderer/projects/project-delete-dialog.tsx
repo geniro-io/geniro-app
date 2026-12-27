@@ -317,7 +317,7 @@ export function ProjectDeleteDialog({
       onCancel={onClose}
       onConfirm={() => void confirmDelete()}>
       {question === null ? null : (
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-[10px]">
           <ConfirmLead error={deleteError}>
             Its tasks, {ownLibraryWords(question.ownLibrary)} are deleted for
             good: there is no trash. The folder and its chats stay.
@@ -326,23 +326,25 @@ export function ProjectDeleteDialog({
               : null}
           </ConfirmLead>
           <ConfirmChoices busy={deleting}>
-            <ProjectMemoryFatePick
-              total={question.memories}
-              value={question.memoryFate}
-              onChange={(memoryFate) => onPick({ memoryFate })}
-            />
-            <KnowledgeFatePick
-              row
-              count={question.documents}
-              value={question.knowledgeFate}
-              onChange={(knowledgeFate) => onPick({ knowledgeFate })}
-            />
-            <ProjectMcpServersPick
-              servers={question.servers}
-              value={question.serverFate}
-              onChange={(serverFate) => onPick({ serverFate })}
-            />
-            <ForgottenMemoriesNote total={question.forgotten} />
+            <div className="flex flex-col">
+              <ProjectMemoryFatePick
+                total={question.memories}
+                value={question.memoryFate}
+                onChange={(memoryFate) => onPick({ memoryFate })}
+              />
+              <KnowledgeFatePick
+                row
+                count={question.documents}
+                value={question.knowledgeFate}
+                onChange={(knowledgeFate) => onPick({ knowledgeFate })}
+              />
+              <ProjectMcpServersPick
+                servers={question.servers}
+                value={question.serverFate}
+                onChange={(serverFate) => onPick({ serverFate })}
+              />
+              <ForgottenMemoriesNote total={question.forgotten} />
+            </div>
           </ConfirmChoices>
         </div>
       )}

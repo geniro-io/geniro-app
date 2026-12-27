@@ -53,6 +53,7 @@ export function LessonsRow({
     <Select
       variant="row"
       rowLabel={LABEL}
+      rowValueUnder
       leadingIcon={<Sparkles />}
       aria-label={LABEL}
       title={off ? LESSONS_APP_OFF_REASON : undefined}

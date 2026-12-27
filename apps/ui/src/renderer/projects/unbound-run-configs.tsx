@@ -45,7 +45,7 @@ export function UnboundRunConfigs({
         type="button"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        className="flex min-h-control max-w-full min-w-0 cursor-pointer items-center gap-[10px] self-start rounded-sm px-[4px] text-left text-[13px] text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:min-h-touch max-sm:text-[15px]"
+        className="flex min-h-control max-w-full min-w-0 cursor-pointer items-center gap-[10px] self-start rounded-sm text-left text-[13px] text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:min-h-touch max-sm:text-[15px]"
         onClick={() => setOpen((shown) => !shown)}>
         <Bookmark aria-hidden="true" className="size-[16px] shrink-0" />
         <span className="min-w-0 tabular-nums">
@@ -56,7 +56,10 @@ export function UnboundRunConfigs({
         <FoldChevron open={open} className="size-[14px] text-hint" />
       </button>
       {!open ? null : (
-        <SettingsList id={listId} aria-label="Saved setups with no project">
+        <SettingsList
+          id={listId}
+          className="shadow-panel-sm"
+          aria-label="Saved setups with no project">
           {unbound.map((config) => (
             <SettingsPanelRow
               key={config.id}

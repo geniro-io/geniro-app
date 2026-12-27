@@ -243,7 +243,10 @@ export function ProjectWorkers({
   };
   const newAgent = (
     <>
-      <Plus aria-hidden="true" className="size-[14px] shrink-0" />
+      <Plus
+        aria-hidden="true"
+        className={cn('shrink-0', phone ? 'size-[16px]' : 'size-[14px]')}
+      />
       New agent only here
     </>
   );
@@ -321,7 +324,7 @@ export function ProjectWorkers({
           />
         ) : (
           <div data-slot="project-own-agents">
-            <h3 className="m-0 px-[14px] pt-[8px] text-[12px] leading-[16px] font-normal text-muted-foreground">
+            <h3 className="m-0 border-b border-border px-[14px] py-[7px] text-[12px] leading-[16px] font-normal text-muted-foreground">
               Agents only here
             </h3>
             <PeopleCells

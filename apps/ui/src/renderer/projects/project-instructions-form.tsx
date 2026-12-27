@@ -485,6 +485,7 @@ export function ProjectInstructionsForm({
       editBlocks([...blocks, newProjectBlock()]);
     }
   };
+  const full = ids.length >= MAX_PROJECT_INSTRUCTION_BLOCKS;
   return (
     <div className="flex flex-col gap-[12px]">
       {drift ? (
@@ -504,15 +505,17 @@ export function ProjectInstructionsForm({
         />
       ) : null}
       <PageAddAction
-        slot={addSlot}
+        slot={full ? null : addSlot}
         label="Add instruction"
         tour="project-add-instruction"
-        disabled={ids.length >= MAX_PROJECT_INSTRUCTION_BLOCKS}
         onPress={addProjectBlock}
       />
       {ids.length === 0 ? null : (
         <p className="m-0 text-[13px] leading-[18px] text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
           {`Every agent in ${project.name} reads this before it starts.`}
+          {full
+            ? ` ${MAX_PROJECT_INSTRUCTION_BLOCKS} is the most a project can hold.`
+            : null}
         </p>
       )}
       <InstructionBlockList

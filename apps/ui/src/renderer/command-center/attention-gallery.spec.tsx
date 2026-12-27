@@ -182,10 +182,10 @@ function dragMouse(from: Element, by: number): void {
 const viewerOpen = (): boolean =>
   document.body.querySelector('[data-slot="image-viewer-image"]') !== null;
 
-const key = (target: Element, name: string): void =>
+const key = (target: Element, name: string, shiftKey = false): void =>
   act(() => {
     target.dispatchEvent(
-      new KeyboardEvent('keydown', { key: name, bubbles: true }),
+      new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true }),
     );
   });
 
@@ -248,6 +248,27 @@ describe('AttentionGallery', () => {
         ),
       ].map((stack) => stack.hasAttribute('inert')),
     ).toEqual([false, true]);
+  });
+
+  it('keeps Tab and Shift+Tab in the Inbox, going round the card in view and the pager', () => {
+    paint([QUESTION, APPROVAL, FINISHED], vi.fn(), false, true, undefined, {
+      startKey: APPROVAL.key,
+    });
+    const at = (selector: string): HTMLElement =>
+      document.body.querySelector<HTMLElement>(selector)!;
+    const first = at(`[data-card-key="${APPROVAL.key}"] button`);
+    const last = at('[data-slot="attention-gallery-next"]');
+
+    act(() => last.focus());
+    key(last, 'Tab');
+    expect(document.activeElement).toBe(first);
+    key(first, 'Tab', true);
+    expect(document.activeElement).toBe(last);
+
+    const gallery = at('[data-slot="attention-gallery"]');
+    act(() => gallery.focus());
+    key(gallery, 'Tab', true);
+    expect(document.activeElement).toBe(last);
   });
 
   it('opens on the card it was asked for, not the first', () => {

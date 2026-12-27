@@ -27,20 +27,17 @@ export function AgentJoinedRow({
       data-slot="agent-joined-row"
       data-phase={joined.phase}
       wraps
-      className="items-start"
       icon={
-        <span className="flex h-[19px] items-center">
-          {name === null ? (
-            <Bot aria-hidden="true" />
-          ) : (
-            <MemberAvatar
-              name={name}
-              avatar={member?.avatar ?? agent?.agent.avatar}
-              colorKey={member?.id ?? agent?.id}
-              size={20}
-            />
-          )}
-        </span>
+        name === null ? (
+          <Bot aria-hidden="true" />
+        ) : (
+          <MemberAvatar
+            name={name}
+            avatar={member?.avatar ?? agent?.agent.avatar}
+            colorKey={member?.id ?? agent?.id}
+            size={20}
+          />
+        )
       }>
       {name !== null && message.startsWith(name) ? (
         <>

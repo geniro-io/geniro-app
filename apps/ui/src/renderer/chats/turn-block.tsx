@@ -462,7 +462,7 @@ export const TurnBlock = memo(function TurnBlock({
             <button
               type="button"
               data-slot="turn-block-continues"
-              title="Show where this turn goes on"
+              title="Show where this reply goes on"
               onClick={() => revealTurnBlock(continuesIn)}
               className="shrink-0 rounded-md px-1 text-[12px] font-normal tracking-normal normal-case transition-colors duration-fast hover:bg-accent focus-outline">
               <ContinuedBelowMark slot="turn-block-continued-where" />

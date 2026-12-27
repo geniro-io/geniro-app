@@ -1,5 +1,12 @@
 import { matchesShortcut } from '../../shared/shortcuts';
 
+export function isImeKey(event: {
+  keyCode?: number;
+  nativeEvent?: { isComposing?: boolean };
+}): boolean {
+  return event.nativeEvent?.isComposing === true || event.keyCode === 229;
+}
+
 /**
  * Whether a composer keystroke means "send this message".
  *
@@ -56,8 +63,7 @@ export function isSuggestionKey(event: {
   nativeEvent?: { isComposing?: boolean };
 }): boolean {
   return (
-    event.nativeEvent?.isComposing !== true &&
-    event.keyCode !== 229 &&
+    !isImeKey(event) &&
     event.repeat !== true &&
     matchesShortcut(event, 'accept-suggestion')
   );
@@ -72,7 +78,7 @@ export function isComposerSendKey(event: {
   if (event.key !== 'Enter') {
     return false;
   }
-  if (event.nativeEvent?.isComposing === true || event.keyCode === 229) {
+  if (isImeKey(event)) {
     return false;
   }
   return !event.shiftKey;

@@ -45,6 +45,7 @@ export function SkillMenu({
           ref={index === highlightIndex ? highlightedRef : null}
           type="button"
           role="option"
+          tabIndex={-1}
           aria-selected={index === highlightIndex}
           className={cn(
             'flex w-full cursor-pointer items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm',

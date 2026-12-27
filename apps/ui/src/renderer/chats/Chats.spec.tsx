@@ -36640,8 +36640,8 @@ describe('Chats — Claude Code shortcuts', () => {
     });
   });
 
-  describe('Esc in the composer with the skill menu open', () => {
-    it('closes the menu and leaves the working run alone', async () => {
+  describe('keys in the composer with the skill menu open', () => {
+    async function openSkillMenu() {
       Element.prototype.scrollIntoView = vi.fn();
       agentsApi.listAgentSkills.mockResolvedValue([
         {
@@ -36663,11 +36663,61 @@ describe('Chats — Claude Code shortcuts', () => {
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
       });
       expect(container.querySelector('[role="listbox"]')).not.toBeNull();
+      return { container, textarea };
+    }
+
+    async function keyIn(
+      textarea: HTMLTextAreaElement,
+      init: KeyboardEventInit,
+    ): Promise<KeyboardEvent> {
+      const event = new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      await act(async () => {
+        textarea.dispatchEvent(event);
+      });
+      return event;
+    }
+
+    it('closes the menu on Esc and leaves the working run alone', async () => {
+      const { container, textarea } = await openSkillMenu();
 
       await chord({ key: 'Escape', code: 'Escape' }, textarea);
 
       expect(container.querySelector('[role="listbox"]')).toBeNull();
       expect(api.cancelChat).not.toHaveBeenCalled();
+    });
+
+    it.each(['Enter', 'Tab'])('picks the skill on %s', async (key) => {
+      const { textarea } = await openSkillMenu();
+
+      await keyIn(textarea, { key });
+
+      expect(textarea.value).toBe('/deploy ');
+    });
+
+    it.each([
+      ['the Enter that confirms an input method', { isComposing: true }],
+      ['the Enter Safari sends after an input method ends', { keyCode: 229 }],
+    ])('picks nothing on %s', async (_name, init) => {
+      const { container, textarea } = await openSkillMenu();
+
+      const event = await keyIn(textarea, { key: 'Enter', ...init });
+
+      expect(textarea.value).toBe('/');
+      expect(event.defaultPrevented).toBe(false);
+      expect(container.querySelector('[role="listbox"]')).not.toBeNull();
+    });
+
+    it('lets Shift+Tab move focus back instead of picking', async () => {
+      const { textarea } = await openSkillMenu();
+
+      const event = await keyIn(textarea, { key: 'Tab', shiftKey: true });
+
+      expect(textarea.value).toBe('/');
+      expect(event.defaultPrevented).toBe(false);
     });
   });
 });

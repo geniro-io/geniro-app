@@ -1477,6 +1477,34 @@ describe('Every place on one page', () => {
     });
   });
 
+  it.each([
+    [
+      'its keys and sign-in',
+      { signedIn: true, secretNames: { env: [], headers: ['Authorization'] } },
+      'Its keys and sign-in go from your Mac’s Keychain too.',
+    ],
+    ['nothing it does not hold', { signedIn: false }, null],
+  ])(
+    'names what leaves the Keychain with a deleted connection: %s',
+    async (_what, holds, words) => {
+      show([{ ...LINEAR, ...holds }]);
+      await renderPage();
+      await press(tileOf('linear').querySelector('button'));
+      await fromMenu('Delete…', sheet());
+
+      const asked = document.body.textContent ?? '';
+      expect(asked).toContain(
+        'Agents in every project stop getting it through Geniro.',
+      );
+      if (words === null) {
+        expect(asked).not.toContain('Keychain');
+      } else {
+        expect(asked).toContain(words);
+      }
+      expect(api.removeMcpRegistryServer).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps a moved server’s details open on it in its new place', async () => {
     show([LINEAR]);
     const moved = ownOf('p-web', 'linear');

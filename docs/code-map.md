@@ -83,7 +83,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |
 | Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `mcp/` (the page), `settings/mcp-*`, `settings/use-*mcp*` |
 | Share links | `shares/` | `shares.md` | |
-| Custom plugins: the folder, its page and network, approval | `plugins/services/plugin-store.service.ts`, `plugins/utils/plugin-page-html.ts`, `plugins/services/plugin-runner.service.ts` | `plugins.md`, `network-constraints.md` item 11 | ui `chats/use-plugin-runs.ts`, `chats/plugin-body.tsx`, `chats/plugin-strip.tsx`, `project-plugins/` (a project's plugins, no screen of their own yet); main `plugin-site-admission.ts`, `browser/egress-proxy.ts` |
+| Custom plugins: the folder, its page and network, approval | `plugins/services/plugin-store.service.ts`, `plugins/utils/plugin-page-html.ts`, `plugins/services/plugin-runner.service.ts` | `plugins.md`, `network-constraints.md` item 11 | ui `chats/use-plugin-runs.ts`, `chats/plugin-body.tsx`, `chats/plugin-strip.tsx`, `project-plugins/` (every project's plugins, in the manager's chat); main `plugin-site-admission.ts`, `browser/egress-proxy.ts` |
 | Where new data is stored | `../db/`, `migrations/` | `storage-split.md`, `apps/daemon/AGENTS.md` → Migrations | `pnpm generate:api` |
 
 ## Repository

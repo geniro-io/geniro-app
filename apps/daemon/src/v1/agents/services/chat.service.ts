@@ -204,6 +204,7 @@ import {
 } from '../utils/host-command-center';
 import { isHostComparisonCall } from '../utils/host-comparison';
 import { hostEndpointPath } from '../utils/host-endpoint';
+import { isHostEpicCall } from '../utils/host-epic';
 import { isHostExecuteCall } from '../utils/host-execute';
 import { isHostFlagIssueCall } from '../utils/host-flag-issue';
 import { hostGalleryDownloads, isHostGalleryCall } from '../utils/host-gallery';
@@ -7866,6 +7867,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // Called only on the user's own words; the link service refuses what
         // this chat's mode may not do: `isHostTaskLinkCall`.
         isHostTaskLinkCall(hostServerName, toolName) ||
+        isHostEpicCall(hostServerName, toolName) ||
         isHostChartCall(hostServerName, toolName) ||
         // Running a script decides nothing: each Geniro call it makes is held
         // to this same rule on its own (`CodeModeService`).

@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 import {
+  AgentAskActionSchema,
   type AnswerMarkOutcome,
   type AnswerMessage,
   AnswerMessageSchema,
-  AskActionSchema,
   COMPACTION_RECORDS_NOTHING,
   RunOutcomeAcceptanceSchema,
   type RunOutcomeInput,
@@ -113,7 +113,7 @@ const ThreadOutcomeArgsSchema = z
         'needs_you holds a control or format character',
       )
       .optional(),
-    action: AskActionSchema.optional().catch(undefined),
+    action: AgentAskActionSchema.optional().catch(undefined),
     main_page: z.preprocess(
       (page) =>
         typeof page === 'string' && page.trim() === '' ? undefined : page,

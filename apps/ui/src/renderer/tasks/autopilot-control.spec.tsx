@@ -51,7 +51,6 @@ function control(
     onRearm?: () => void;
     blocked?: BlockedTask[];
     waiting?: number | null;
-    named?: boolean;
     onOpenTask?: (taskId: string) => void;
     onFixBlocked?: () => void;
     teams?: { slug: string; name: string }[];
@@ -65,7 +64,6 @@ function control(
         project={project(over)}
         blocked={handlers.blocked ?? []}
         waiting={handlers.waiting ?? null}
-        named={handlers.named ?? false}
         {...(handlers.onOpenTask === undefined
           ? {}
           : { onOpenTask: handlers.onOpenTask })}
@@ -174,7 +172,7 @@ describe('AutopilotControl', () => {
     act(() => root!.unmount());
 
     openPanel(control({ autopilotEnabled: true }, { waiting: 2 }));
-    expect(panelText().replace('Autopilot · To do', 'Autopilot off')).toBe(off);
+    expect(panelText().replace('Autopilot on', 'Autopilot off')).toBe(off);
   });
 
   it('breaks a path with no spaces in a reason instead of widening the list', () => {
@@ -376,31 +374,6 @@ describe('AutopilotControl — keyboard', () => {
 
   afterEach(() => {
     focusVisible.restore();
-  });
-
-  const pressEscape = (): void => {
-    act(() => {
-      document.activeElement?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-  };
-
-  it('moves focus onto the Autopilot switch when the chip is pressed from the keyboard, and gives it back to the chip on Escape', () => {
-    const el = control({ autopilotEnabled: true });
-    trigger(el).focus();
-    focusVisible.afterKey(true);
-
-    openPanel(el);
-
-    expect(document.activeElement).toBe(byLabel('Autopilot'));
-    expect(document.activeElement?.getAttribute('role')).toBe('switch');
-    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
-
-    pressEscape();
-
-    expect(byLabel('Autopilot')).toBeNull();
-    expect(document.activeElement).toBe(trigger(el));
   });
 
   it('does not press the switch a held opening key reaches', () => {

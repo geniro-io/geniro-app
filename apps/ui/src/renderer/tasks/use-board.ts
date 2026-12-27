@@ -1,5 +1,5 @@
 import { FolderGit2 } from 'lucide-react';
-import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 
 import {
   type ActiveTask,
@@ -20,7 +20,6 @@ import type { DaemonApis } from '../daemon-api';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useAutopilotLimitLapse } from '../projects/use-autopilot-limit-lapse';
-import { useProjectQueues } from '../projects/use-project-queues';
 import { failureCause } from '../strip-failure';
 import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
@@ -38,7 +37,8 @@ const NOTHING_STAGED: NewTaskAttachments = {
   uploads: [],
 };
 
-const NO_PROJECT_IDS: readonly string[] = [];
+/** The project the board was last left on, so it opens there again. */
+const LAST_PROJECT_KEY = 'geniro:board:project';
 
 /** Bind files on this machine to a card; every answer is the whole card. */
 function bindPaths(
@@ -186,12 +186,19 @@ interface EditInFlight {
  * looked up among `cards` and the blockers those already carry.
  */
 function editedFields(
-  { blockedBy, ...dto }: UpdateTaskDto,
+  { blockedBy, parentId, ...dto }: UpdateTaskDto,
   cards: readonly TaskDto[],
 ): Partial<TaskDto> {
   const fields: Partial<TaskDto> = Object.fromEntries(
     Object.entries(dto).filter(([, value]) => value !== undefined),
   );
+  if (parentId !== undefined) {
+    const epic = cards.find((card) => card.id === parentId);
+    fields.parent =
+      epic === undefined
+        ? null
+        : { id: epic.id, number: epic.number, title: epic.title };
+  }
   if (blockedBy === undefined) {
     return fields;
   }
@@ -253,7 +260,7 @@ interface BoardFailure {
   projectId: string | null;
   /** The card whose own action failed, or null for a failure of the board's. */
   taskId: string | null;
-  /** The card's fields a refused edit named: saving one of them again settles it. */
+  /** What failed: the fields of a refused edit, or `status`, `files`, `board`, `projects`, `autopilot`. The same going through settles it. */
   fields: readonly string[];
   /** The refused edit was typed over a text someone else has replaced. */
   conflict: boolean;
@@ -300,7 +307,7 @@ export interface BoardApi {
   errorTaskId: string | null;
   /** `error` is a conflict the card's open description editor shows itself. */
   errorIsConflict: boolean;
-  selectProject: (projectId: string | null) => void;
+  selectProject: (projectId: string) => void;
   /** Rejects when the daemon refused it: the form that asked shows why and keeps its text. */
   createProject: (dto: CreateProjectDto) => Promise<ProjectDto>;
   /**
@@ -424,7 +431,6 @@ export interface BoardApi {
 export function useBoard(
   apis: DaemonApis | null,
   client: DaemonClient | null,
-  sharedQueues?: ReadonlyMap<string, ProjectQueueDto>,
 ): BoardApi {
   const [heldQueue, setHeldQueue] = useState<{
     projectId: string;
@@ -480,7 +486,26 @@ export function useBoard(
     },
     [],
   );
-  const selectProject = useLatestCallback((projectId: string | null) => {
+  /** Something went through: a failure of the same is over. */
+  const settleFailure = useLatestCallback(
+    (
+      fields: readonly string[],
+      projectId: string | null,
+      taskId: string | null = null,
+    ): void => {
+      setFailure((current) =>
+        current !== null &&
+        current.taskId === taskId &&
+        (taskId !== null || current.projectId === projectId) &&
+        current.fields.some((field) => fields.includes(field))
+          ? null
+          : current,
+      );
+    },
+    [],
+  );
+  const selectProject = useLatestCallback((projectId: string) => {
+    localStorage.setItem(LAST_PROJECT_KEY, projectId);
     setSelectedProjectId(projectId);
     setFailure((current) => (current?.projectId === null ? null : current));
   }, []);
@@ -522,28 +547,6 @@ export function useBoard(
 
   useAutopilotLimitLapse(projects, refreshProjects);
 
-  // Sorted, so a re-ordered project list reads nothing again.
-  const everyProjectIds = useMemo(
-    () => projects.map((row) => row.id).sort(),
-    [projects],
-  );
-  const ownQueues = useProjectQueues(
-    apis,
-    client,
-    selectedProjectId === null && sharedQueues === undefined
-      ? everyProjectIds
-      : NO_PROJECT_IDS,
-  );
-  const projectQueues = sharedQueues ?? ownQueues;
-  const everyProjectBlocked = useMemo(
-    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.blocked ?? []),
-    [everyProjectIds, projectQueues],
-  );
-  const everyProjectWorking = useMemo(
-    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.working ?? []),
-    [everyProjectIds, projectQueues],
-  );
-
   useEffect(() => {
     if (!client) {
       return;
@@ -577,22 +580,27 @@ export function useBoard(
         setProjects(rows);
         setProjectsLoaded(true);
         setProjectsError(null);
+        settleFailure(['projects'], null);
         // A selection pointing at a project that is no longer here has to GO:
         // the Projects page can delete the project this board is showing, and the
-        // screen is latch-mounted so it never remounts to notice. Null is the
-        // every-project board, which is also where the board opens.
-        setSelectedProjectId((current) =>
-          current !== null && !rows.some((row) => row.id === current)
-            ? null
-            : current,
-        );
+        // screen is latch-mounted so it never remounts to notice.
+        setSelectedProjectId((current) => {
+          const standing = (id: string | null): boolean =>
+            rows.some((row) => row.id === id);
+          const last = localStorage.getItem(LAST_PROJECT_KEY);
+          return standing(current)
+            ? current
+            : standing(last)
+              ? last
+              : (rows[0]?.id ?? null);
+        });
       })
       .catch((err: unknown) => {
         if (cancelled) {
           return;
         }
         if (projectsLoaded) {
-          setError(describeDaemonError(err), null);
+          setError(describeDaemonError(err), null, null, null, ['projects']);
         } else {
           setProjectsError(describeDaemonError(err));
         }
@@ -608,7 +616,7 @@ export function useBoard(
   // answers. Another board, or a new connection, starts a read of its own at
   // once and lets the old one go.
   useEffect(() => {
-    if (!apis) {
+    if (!apis || selectedProjectId === null) {
       setHeldCards(null);
       setHeldQueue(null);
       setTasksFailure(null);
@@ -625,8 +633,7 @@ export function useBoard(
     const readCards = async (): Promise<void> => {
       try {
         const rows = await apis.tasks.reconcileTasks({
-          reconcileTasksDto:
-            selectedProjectId === null ? {} : { projectId: selectedProjectId },
+          reconcileTasksDto: { projectId: selectedProjectId },
         });
         if (!current) {
           return;
@@ -636,6 +643,7 @@ export function useBoard(
           return;
         }
         setTasksFailure(null);
+        settleFailure(['board'], selectedProjectId);
         setHeldCards({
           projectId: selectedProjectId,
           rows: rows.map((row) =>
@@ -649,7 +657,9 @@ export function useBoard(
         }
         setReading(false);
         if (answeredBoard.current?.projectId === selectedProjectId) {
-          setError(describeDaemonError(err), selectedProjectId);
+          setError(describeDaemonError(err), selectedProjectId, null, null, [
+            'board',
+          ]);
         } else {
           setTasksFailure({
             projectId: selectedProjectId,
@@ -663,9 +673,6 @@ export function useBoard(
     // line of it. A failed read keeps the last one, or every working card
     // would read as free until the next.
     const readQueue = async (): Promise<void> => {
-      if (selectedProjectId === null) {
-        return;
-      }
       const read = await apis.projects
         .readProjectQueue({ projectId: selectedProjectId })
         .catch(() => null);
@@ -1023,12 +1030,7 @@ export function useBoard(
         // Every edit sent before this one has been handled by the daemon too,
         // so none of them is laid over its answer any more.
         settle((edit) => edit.id <= id);
-        setFailure((current) =>
-          current?.taskId === taskId &&
-          current.fields.some((field) => field in dto)
-            ? null
-            : current,
-        );
+        settleFailure(Object.keys(dto), cardsProject, taskId);
         if ((answeredEdit.current.get(taskId) ?? 0) < id) {
           answeredEdit.current.set(taskId, id);
           setTasks((current) =>
@@ -1091,7 +1093,11 @@ export function useBoard(
         );
       });
       if (refused !== null) {
-        setError(`Not attached: ${refused}`, cardsProject, null, taskId);
+        setError(`Not attached: ${refused}`, cardsProject, null, taskId, [
+          'files',
+        ]);
+      } else {
+        settleFailure(['files'], cardsProject, taskId);
       }
     },
     [apis],
@@ -1126,6 +1132,7 @@ export function useBoard(
       const cardsProject = projectOfCard(taskId);
       try {
         const task = await apis.tasks.detachTaskFile({ taskId, attachmentId });
+        settleFailure(['files'], cardsProject, taskId);
         setTasks((current) =>
           current.map((row) =>
             row.id === taskId
@@ -1134,7 +1141,9 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject, null, taskId);
+        setError(describeDaemonError(err), cardsProject, null, taskId, [
+          'files',
+        ]);
       }
     },
     [apis],
@@ -1162,6 +1171,7 @@ export function useBoard(
           // column carries — including one this build does not know.
           moveTaskStatusDto: { from: before.status, to: to as TaskStatus },
         });
+        settleFailure(['status'], before.projectId, taskId);
         setTasks((current) =>
           current.map((row) =>
             row.id === taskId
@@ -1182,7 +1192,9 @@ export function useBoard(
             row.id === taskId && row.status === to ? before : row,
           ),
         );
-        setError(describeDaemonError(err), before.projectId, null, taskId);
+        setError(describeDaemonError(err), before.projectId, null, taskId, [
+          'status',
+        ]);
       }
     },
     [apis, tasks],
@@ -1220,6 +1232,7 @@ export function useBoard(
         return 'refused';
       }
       setTasks((current) => current.filter((row) => row.id !== taskId));
+      setFailure((current) => (current?.taskId === taskId ? null : current));
       await window.geniro.pruneTaskWorktree(taskId).catch(() => false);
       return 'deleted';
     },
@@ -1256,6 +1269,7 @@ export function useBoard(
         const saved = await apis.tasks.reorderTasks({
           reorderTasksDto: { status, ids },
         });
+        settleFailure(['status'], before.projectId, taskId);
         const byId = new Map(saved.map((row) => [row.id, row]));
         // Re-arranged rather than merged in place: the move's own broadcast
         // can reload the board between the two writes, putting the card back
@@ -1270,7 +1284,9 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err), before.projectId, null, taskId);
+        setError(describeDaemonError(err), before.projectId, null, taskId, [
+          'status',
+        ]);
         reload();
       }
     },
@@ -1382,8 +1398,11 @@ export function useBoard(
         setProjects((current) =>
           current.map((row) => (row.id === saved.id ? saved : row)),
         );
+        settleFailure(['autopilot'], projectId);
       } catch (err: unknown) {
-        setError(describeDaemonError(err), projectId);
+        setError(describeDaemonError(err), projectId, null, null, [
+          'autopilot',
+        ]);
       }
     },
     [apis],
@@ -1404,8 +1423,11 @@ export function useBoard(
         setProjects((current) =>
           current.map((row) => (row.id === saved.id ? saved : row)),
         );
+        settleFailure(['autopilot'], projectId);
       } catch (err: unknown) {
-        setError(describeDaemonError(err), projectId);
+        setError(describeDaemonError(err), projectId, null, null, [
+          'autopilot',
+        ]);
       }
     },
     [apis],
@@ -1421,18 +1443,13 @@ export function useBoard(
         : null,
     selectedProjectId,
     tasks,
-    activeTasks:
-      selectedProjectId === null
-        ? everyProjectWorking
-        : (queue?.working ?? NO_WORKING),
-    blocked:
-      selectedProjectId === null
-        ? everyProjectBlocked
-        : (queue?.blocked ?? NO_BLOCKED),
+    activeTasks: queue?.working ?? NO_WORKING,
+    blocked: queue?.blocked ?? NO_BLOCKED,
     loading:
       reading ||
       (apis !== null &&
         !answered &&
+        (selectedProjectId !== null || !projectsLoaded) &&
         tasksFailure?.projectId !== selectedProjectId),
     error: shownFailure?.message ?? null,
     errorDetail: shownFailure?.detail ?? null,

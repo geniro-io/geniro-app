@@ -9,6 +9,7 @@ import type { ChatArtifactsService } from '../../agents/services/chat-artifacts.
 import type { CommandCenterBroker } from '../../agents/services/command-center.broker';
 import type { CommandCenterOpsBroker } from '../../agents/services/command-center-ops.broker';
 import type { ComparisonBroker } from '../../agents/services/comparison.broker';
+import type { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { GalleryBroker } from '../../agents/services/gallery.broker';
 import type { GalleryImageService } from '../../agents/services/gallery-image.service';
@@ -117,6 +118,7 @@ import { MoveMcpServersTool } from './move-mcp-servers/move-mcp-servers.tool';
 import { MoveStageTool } from './move-stage/move-stage.tool';
 import { NoteThreadTool } from './note-thread/note-thread.tool';
 import { NotifyUserTool } from './notify-user/notify-user.tool';
+import { PlanEpicTool } from './plan-epic/plan-epic.tool';
 import { ProposeLessonsTool } from './propose-lessons/propose-lessons.tool';
 import { ProposePlanTool } from './propose-plan/propose-plan.tool';
 import { ProposeScheduleTool } from './propose-schedule/propose-schedule.tool';
@@ -131,6 +133,7 @@ import { ReadSettingsTool } from './read-settings/read-settings.tool';
 import { ReadTeamsTool } from './read-teams/read-teams.tool';
 import { RecordOutcomeTool } from './record-outcome/record-outcome.tool';
 import { RemoveActionTool } from './remove-action/remove-action.tool';
+import { ReportEpicCheckTool } from './report-epic-check/report-epic-check.tool';
 import { ReportRecommendationsTool } from './report-recommendations/report-recommendations.tool';
 import { RestoreThreadsTool } from './restore-threads/restore-threads.tool';
 import { RunTeamTool } from './run-team/run-team.tool';
@@ -195,6 +198,8 @@ export interface McpToolDeps {
   notices: NotifyBroker;
   board: TaskBoardBroker;
   taskLinks: TaskLinkBroker;
+  /** Optional for the positional specs. */
+  epics?: EpicToolsBroker;
   history: GlobalChatSearchService;
   memory: MemoryService;
   knowledge: KnowledgeService;
@@ -309,6 +314,9 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new BoardTools(deps.board),
     new AttachTaskTool(deps.taskLinks),
     new DetachTaskTool(deps.taskLinks),
+    ...(deps.epics === undefined
+      ? []
+      : [new PlanEpicTool(deps.epics), new ReportEpicCheckTool(deps.epics)]),
     new SearchChatsTool(deps.history),
     new ReadChatContextTool(deps.history),
     new ListThreadsTool(deps.threadDelivery, deps),

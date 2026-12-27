@@ -35,6 +35,7 @@ const NEED_WORD: Partial<Record<AttentionKind, string>> = {
 const ACTION_WORD: Record<AskAction, string> = {
   [AskAction.Check]: 'Check',
   [AskAction.Merge]: 'Merge',
+  [AskAction.Approve]: 'Approve',
 };
 
 /** What the user does with an item of their own, in one word. */
@@ -147,6 +148,22 @@ export function projectWaitsOf(
 }
 
 /** The first card as the chat list draws it, and the kinds of those whose edges show under it. */
+/** Which projects' boards hold something that waits: a card's thread, or an epic's plan. */
+export function projectBoardsWaitingOf(
+  threads: readonly Pick<BoardThread, 'run'>[] | null,
+  needs: ReadonlyMap<string, ThreadNeed>,
+): ReadonlySet<string> {
+  return new Set(
+    (threads ?? []).flatMap(({ run }) =>
+      run.project &&
+      needs.has(run.id) &&
+      (run.taskId !== null || run.flag?.action === AskAction.Approve)
+        ? [run.project.id]
+        : [],
+    ),
+  );
+}
+
 export interface InboxStackView {
   key: string;
   kind: AttentionKind;

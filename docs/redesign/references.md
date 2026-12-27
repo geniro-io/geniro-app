@@ -232,6 +232,8 @@ Left out:
 
 Folder `shots/step-7/`, mock page `step-7-tasks.html`.
 
+Since 2026-12-26 the board is list-first, of one project, and a task is a page on a Mac (`spec.md` → Step 7, follow-up 2026-12-26). The images of the board, its columns, cards and header, and of the task panel beside it show the design before that; those of the phone's task page, New task, the Autopilot popover and Run task still hold for what the follow-up does not name.
+
 | File | Shows | Device · theme | Status | Except (and its final drawing) |
 | --- | --- | --- | --- | --- |
 | `desk-board-dark.png` | Tasks project board, desktop 1280x800, dark: 46px header (Atlas picker, Dev Team runs-as chip, "Autopilot · To do", "2 running", Labels, primary New task); frameless 236px columns Backlog/To do/In progress/In review/Done scrolling sideways; compact tonal cards in all states | desktop · dark | partial | Intake caption line "Autopilot starts tasks here" under the To do column head — rejected (step-7 user note); final is the "⚡ Autopilot" tag in the head row (intake-mark = tag) → step-8/sp-intake-tag.png |

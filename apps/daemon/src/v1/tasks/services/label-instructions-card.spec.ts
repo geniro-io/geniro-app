@@ -15,6 +15,7 @@ import {
 const ROW: LabelInstructionWire = {
   id: 'li-1',
   projectId: 'p-1',
+  kind: 'label',
   label: 'bug',
   instructions: 'Check the logs first.',
   createdAt: '2026-12-01T00:00:00.000Z',
@@ -65,7 +66,11 @@ describe('SaveLabelInstructionsCard', () => {
     f.labels.assertSavable.mockRejectedValueOnce(
       new ConflictException('LABEL_INSTRUCTION_EXISTS', 'already exists'),
     );
-    const result = await f.save.prepare({ label: 'bug', instructions: 'x' });
+    const result = await f.save.prepare({
+      kind: 'label',
+      label: 'bug',
+      instructions: 'x',
+    });
     expect(result).toEqual({
       ok: false,
       code: 'LABEL_INSTRUCTION_EXISTS',
@@ -76,6 +81,7 @@ describe('SaveLabelInstructionsCard', () => {
   it('refuses a change that changes nothing', async () => {
     const f = fakes();
     const result = await f.save.prepare({
+      kind: 'label',
       id: 'li-1',
       label: 'bug',
       projectId: 'p-1',
@@ -91,6 +97,7 @@ describe('SaveLabelInstructionsCard', () => {
       new NotFoundException('LABEL_INSTRUCTION_NOT_FOUND', 'no such row'),
     );
     const result = await f.save.prepare({
+      kind: 'label',
       id: 'li-9',
       label: 'bug',
       instructions: 'x',
@@ -107,10 +114,12 @@ describe('SaveLabelInstructionsCard', () => {
       12,
     );
     const created = await f.save.prepare({
+      kind: 'label',
       label: 'urgent',
       instructions: long,
     });
     const changed = await f.save.prepare({
+      kind: 'label',
       id: 'li-1',
       label: 'bug',
       projectId: 'p-1',
@@ -135,6 +144,7 @@ describe('SaveLabelInstructionsCard', () => {
   it('saves a change to the row the card showed', async () => {
     const f = fakes();
     const prepared = await f.save.prepare({
+      kind: 'label',
       id: 'li-1',
       label: 'bug',
       projectId: null,
@@ -149,6 +159,7 @@ describe('SaveLabelInstructionsCard', () => {
       requestId: 'q',
     });
     expect(f.labels.update).toHaveBeenCalledWith('li-1', {
+      kind: 'label',
       label: 'bug',
       projectId: null,
       instructions: 'Check the logs and the queue.',
@@ -159,6 +170,7 @@ describe('SaveLabelInstructionsCard', () => {
   it('answers not-saved when the row moved after the card was shown', async () => {
     const f = fakes();
     const prepared = await f.save.prepare({
+      kind: 'label',
       id: 'li-1',
       label: 'bug',
       projectId: null,
@@ -183,6 +195,7 @@ describe('SaveLabelInstructionsCard', () => {
   it('creates through the service when no id is given', async () => {
     const f = fakes();
     const prepared = await f.save.prepare({
+      kind: 'label',
       label: 'deploy',
       projectId: 'p-1',
       instructions: 'Ask before a deploy.',
@@ -196,6 +209,7 @@ describe('SaveLabelInstructionsCard', () => {
       requestId: 'q',
     });
     expect(f.labels.create).toHaveBeenCalledWith({
+      kind: 'label',
       label: 'deploy',
       projectId: 'p-1',
       instructions: 'Ask before a deploy.',

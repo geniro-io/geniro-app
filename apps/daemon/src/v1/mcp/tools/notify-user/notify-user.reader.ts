@@ -1,6 +1,6 @@
 import {
+  AgentAskActionSchema,
   type AskAction,
-  AskActionSchema,
   type HostNotifyOutcome,
   MAX_NOTIFY_MESSAGE_LENGTH,
 } from '../../../agents/chat.types';
@@ -26,7 +26,7 @@ export function readHostNotify(args: unknown): string | null {
 export function readHostNotifyAction(
   args: Record<string, unknown>,
 ): AskAction | null {
-  const read = AskActionSchema.safeParse(args.action);
+  const read = AgentAskActionSchema.safeParse(args.action);
   return read.success ? read.data : null;
 }
 

@@ -30,6 +30,8 @@ export interface InboxView {
   needs: ReadonlyMap<string, ThreadNeed>;
   /** How many threads of each project wait, by project id. */
   projectWaits: Readonly<Record<string, number>>;
+  /** The projects whose board holds something that waits. */
+  boardsWaiting: ReadonlySet<string>;
   /** The user's own open items, oldest first; null until they were read. */
   items: readonly UserItem[] | null;
   /** Null while there is no manager or the board was not read. */
@@ -106,6 +108,7 @@ export const EMPTY_INBOX: InboxView = {
   stack: null,
   needs: new Map(),
   projectWaits: {},
+  boardsWaiting: new Set(),
   items: null,
   manager: null,
 };

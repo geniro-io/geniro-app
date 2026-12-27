@@ -224,8 +224,6 @@ const turn = (card) => [
   '[data-slot="turn-end"]',
 ];
 
-const unscroll = `document.querySelectorAll('main *').forEach((e) => { if (e.scrollLeft > 0) e.scrollLeft = 0; })`;
-
 const sidePanel = [
   {
     eval: `(() => { const b = document.querySelector('button[aria-label="Side panel"]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); })()`,
@@ -422,11 +420,7 @@ const SLIDE_SHOTS = [
       scale: SLIDE_SPEC.shotScale,
       mobile: true,
     },
-    steps: [
-      { go: '#/chats' },
-      { waitText: 'Manager' },
-      { pause: 2000 },
-    ],
+    steps: [{ go: '#/chats' }, { waitText: 'Manager' }, { pause: 2000 }],
   },
 ];
 
@@ -456,10 +450,10 @@ export const SHOTS = [
     name: 'tasks-board',
     out: `${DOCS}/tasks-board.png`,
     steps: [
+      { eval: `localStorage.setItem('geniro:board:types-notice', '1')` },
       { go: `#/tasks/${WEB_PROJECT}` },
       { waitText: 'Release dashboard for v2.4' },
-      { text: 'Release dashboard for v2.4' },
-      { eval: unscroll },
+      { waitText: 'Checkout never loses an order' },
     ],
   },
   {

@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { LabelInstruction } from '../entity/label-instruction.entity';
+import type { InstructionKind } from '../tasks.types';
 
 @Injectable()
 export class LabelInstructionDao extends BaseDao<LabelInstruction> {
@@ -28,35 +29,11 @@ export class LabelInstructionDao extends BaseDao<LabelInstruction> {
   /** Exact scope match — the duplicate check, which cares about ONE row's scope. */
   async findByScopeAndLabel(
     projectId: string | null,
+    kind: InstructionKind,
     label: string,
     txEm?: EntityManager,
   ): Promise<LabelInstruction | null> {
-    return this.getOne({ projectId, label }, {}, txEm);
-  }
-
-  /**
-   * Every row a task carrying these labels should see: global rows, plus this
-   * one project's own. Never another project's.
-   *
-   * The board's label suggestions mirror this rule (`labelsFor` in
-   * apps/ui/src/renderer/tasks/Tasks.tsx); a change here is mirrored there.
-   */
-  async matching(
-    projectId: string,
-    labels: readonly string[],
-    txEm?: EntityManager,
-  ): Promise<LabelInstruction[]> {
-    if (labels.length === 0) {
-      return [];
-    }
-    return this.getAll(
-      {
-        label: { $in: [...labels] },
-        $or: [{ projectId: null }, { projectId }],
-      },
-      {},
-      txEm,
-    );
+    return this.getOne({ projectId, kind, label }, {}, txEm);
   }
 
   /**

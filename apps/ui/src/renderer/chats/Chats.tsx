@@ -176,6 +176,7 @@ import {
   type StripMessage,
   stripMessageOf,
 } from '../strip-failure';
+import { EpicThreadAsk } from '../tasks/epic-thread-ask';
 import { targetOf } from '../tasks/task-target';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
@@ -17519,16 +17520,22 @@ export function Chats({
                             {activeRun !== null &&
                             activeDecision !== null &&
                             decisionShown ? (
-                              <DecisionStrip
-                                needsYou={activeDecision.text}
-                                onDismiss={
-                                  onDismissDecision === undefined
-                                    ? undefined
-                                    : () =>
-                                        onDismissDecision(
-                                          activeRun.id,
-                                          activeDecision.finishKey,
-                                        )
+                              <EpicThreadAsk
+                                runId={activeRun.id}
+                                flag={activeRun.flag}
+                                fallback={
+                                  <DecisionStrip
+                                    needsYou={activeDecision.text}
+                                    onDismiss={
+                                      onDismissDecision === undefined
+                                        ? undefined
+                                        : () =>
+                                            onDismissDecision(
+                                              activeRun.id,
+                                              activeDecision.finishKey,
+                                            )
+                                    }
+                                  />
                                 }
                               />
                             ) : null}

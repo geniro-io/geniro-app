@@ -115,16 +115,31 @@ export type RunConfigFields = RunTargetFields &
     modelParameters?: Readonly<Record<string, unknown>>;
   };
 
-/** Where a card's run configuration comes from, as the panel's "Runs as" hint says it. */
+/** Where a card's run configuration comes from, as the New task dialog says it. */
 export type RunConfigSource = 'project' | 'partly' | 'task';
 
-export const RUN_CONFIG_SOURCE_HINT: Record<RunConfigSource, string> = {
-  project: 'from the project',
-  partly: 'partly from the project',
-  task: 'set on this task',
-};
+/** What a card that names nobody inherits who works it from. */
+export type WorkerLevel = 'project' | 'epic';
 
-export const ATTACHED_RUN_HINT = 'from the attached thread';
+export function runConfigHint(
+  source: RunConfigSource,
+  from: WorkerLevel,
+): string {
+  return source === 'task'
+    ? 'set on this task'
+    : `${source === 'partly' ? 'partly ' : ''}from the ${from}`;
+}
+
+/** Who works a card that names nobody: its epic's worker where the epic names one, else the project's. */
+export function workerAbove(
+  epic: RunTargetFields | null,
+  projectTarget: string | null,
+): { target: string | null; from: WorkerLevel } {
+  const target = epic === null ? null : targetOf(epic);
+  return target === null
+    ? { target: projectTarget, from: 'project' }
+    : { target, from: 'epic' };
+}
 
 export function runConfigSource(
   row: RunConfigFields,

@@ -49,6 +49,12 @@ Instructions and schemas are `.ts`, never `.md` or `.json`: swc copies nothing e
 - `mcp.<name>.<tool>()`: a deny or ask rule reaches a call by the registry's name or the one the CLI lists, an allow rule only by the registry's exact name.
 - A script's calls to one server go `SERVER_CALLS_AT_ONCE` at a time (`ServerCalls`). A refused read is given up after a repeat per wait in which the server let none of the script's other calls through (`ServerCalls.answered`: a tool call, a prompt or a resource it answered, or a call it took as a task, counted once, when taken), so one that only lost its place to them is not. Reading the tools keeps its fixed waits whatever else gets through, since a call that may write waits for it before it first goes out. A rate-limit answer (`rateLimitOf`) is sent again only when the tool's `readOnlyHint` was read, past the SDK's list cache, right before the call went out AND again right before the repeat; never on a hint read for an earlier call, never once the tool was seen without the hint (or could not be looked up) in the script, never once the server took the call as a task. A rate limit leaves a call that may write `unknown`, since part of its work may be done. A call that is not out when the script ends or is handed back never goes out, whatever it waits for: it is in `ScriptCall.unsent` from the moment the script made it, before any `await`. The hand-back names it; only a call the user is being asked about goes out later, once they allow it. A call the server answered with a failure names the closest tools when the name is not there, or appends the signature once per tool per script when its arguments were refused (`tool-refusal.ts`); nothing is guessed or called for the agent.
 
+## The epic tools
+
+- `plan_epic` and `report_epic_check` reach the tasks module through `EpicToolsBroker` and are auto-approved (`isHostEpicCall`), because neither decides anything: the first writes a proposal only a person approves, the second is refused `CHECK_ONLY` from any run but the check's own. Never give an agent a tool that approves a plan or closes an epic.
+- A refusal is an outcome with its code and saves nothing; the rules themselves are `daemon-projects-tasks.md` → _Epics_.
+- `save_label_instructions` writes a type's instructions too: exactly one of `label` and `type`. A new kind of card text goes through it, never through a tool of its own.
+
 ## Adding or changing a tool
 
 1. Name it `HOST_<NAME>_TOOL` in `agents/chat.types.ts` if anything outside `v1/mcp` must recognise it.

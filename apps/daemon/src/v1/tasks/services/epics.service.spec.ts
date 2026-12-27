@@ -1,0 +1,554 @@
+import {
+  defineConfig,
+  type EntityManager,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
+import { Subject } from 'rxjs';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import { RunDao } from '../../agents/dao/run.dao';
+import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { ChatService } from '../../agents/services/chat.service';
+import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
+import type { NotifyBroker } from '../../agents/services/notify.broker';
+import { readReportEpicCheckArgs } from '../../mcp/tools/report-epic-check/report-epic-check.reader';
+import { ProjectDao } from '../../projects/dao/project.dao';
+import { Project } from '../../projects/entity/project.entity';
+import { Run } from '../../runs/entity/run.entity';
+import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type { TeamStoreService } from '../../teams/services/team-store.service';
+import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { EpicCheckDao } from '../dao/epic-check.dao';
+import { EpicPlanDao } from '../dao/epic-plan.dao';
+import { LabelInstructionDao } from '../dao/label-instruction.dao';
+import { TaskDao } from '../dao/task.dao';
+import { EpicCheck } from '../entity/epic-check.entity';
+import { EpicPlan } from '../entity/epic-plan.entity';
+import { LabelInstruction } from '../entity/label-instruction.entity';
+import { Task } from '../entity/task.entity';
+import type { PlanEpicArgs, ReportEpicCheckArgs } from '../epics.types';
+import type { ProjectRunStart, TaskWire } from '../tasks.types';
+import { EpicReaderService } from './epic-reader.service';
+import { EpicsService } from './epics.service';
+import { LabelInstructionsService } from './label-instructions.service';
+import type { TaskAttachmentService } from './task-attachment.service';
+import { TaskEventBus } from './task-events.bus';
+import type { TaskQueueService } from './task-queue.service';
+import type { TaskRunsService } from './task-runs.service';
+import { TasksService } from './tasks.service';
+
+const PLANNER = 'planner-run';
+
+describe('EpicsService (in-memory sqlite)', () => {
+  let orm: MikroORM;
+  let em: EntityManager;
+  let taskDao: TaskDao;
+  let projectDao: ProjectDao;
+  let runDao: RunDao;
+  let planDao: EpicPlanDao;
+  let checkDao: EpicCheckDao;
+  let tasks: TasksService;
+  let epics: EpicsService;
+  let broker: EpicToolsBroker;
+  let project: Project;
+  let statuses: Subject<{ runId: string; status: string }>;
+  let started: ProjectRunStart[];
+  let said: [string, string][];
+  let flags: { runId: string; action: string }[];
+  let lowered: number[];
+  let queue: {
+    enabled: boolean;
+    breakerOpen: boolean;
+    cap: number;
+    running: number;
+  };
+
+  beforeAll(async () => {
+    orm = await MikroORM.init(
+      defineConfig({
+        ...GENIRO_ORM_RUNTIME,
+        dbName: ':memory:',
+        entities: [Project, Task, Run, EpicPlan, EpicCheck, LabelInstruction],
+        ignoreUndefinedInQuery: true,
+        allowGlobalContext: true,
+        namingStrategy: UnderscoreNamingStrategy,
+        discovery: { checkDuplicateFieldNames: false },
+      }),
+    );
+    await orm.schema.create();
+  });
+
+  afterAll(() => orm.close(true));
+
+  beforeEach(async () => {
+    await orm.schema.clear();
+    em = orm.em.fork();
+    taskDao = new TaskDao(em);
+    projectDao = new ProjectDao(em);
+    runDao = new RunDao(em);
+    planDao = new EpicPlanDao(em);
+    checkDao = new EpicCheckDao(em);
+    const labelDao = new LabelInstructionDao(em);
+    const reader = new EpicReaderService(taskDao, planDao, checkDao, runDao);
+    tasks = new TasksService(
+      em,
+      taskDao,
+      projectDao,
+      new TaskEventBus(),
+      { removeTask: async () => undefined } as unknown as TaskAttachmentService,
+      runDao,
+      fakeLiveWork().liveWork,
+      reader,
+    );
+    statuses = new Subject();
+    started = [];
+    said = [];
+    flags = [];
+    lowered = [];
+    queue = { enabled: true, breakerOpen: false, cap: 2, running: 1 };
+    broker = new EpicToolsBroker();
+    epics = new EpicsService(
+      em,
+      taskDao,
+      planDao,
+      checkDao,
+      projectDao,
+      runDao,
+      reader,
+      tasks,
+      {
+        startProjectRun: async (input: ProjectRunStart) => {
+          started.push(input);
+          const runId = `run-${started.length}`;
+          await aRun(runId, 'running');
+          return { runId };
+        },
+      } as unknown as TaskRunsService,
+      { read: async () => queue } as unknown as TaskQueueService,
+      new LabelInstructionsService(em, labelDao, projectDao),
+      labelDao,
+      {
+        sendMessage: async (runId: string, text: string) => {
+          said.push([runId, text]);
+        },
+      } as unknown as ChatService,
+      {} as TeamExecutorService,
+      {
+        list: async () => [
+          { slug: 'dev-team', projectId: null },
+          { slug: 'elsewhere', projectId: 'another' },
+        ],
+      } as unknown as TeamStoreService,
+      {
+        list: async () => ({ agents: [{ id: 'rosa', projectId: null }] }),
+      } as unknown as AgentLibraryStore,
+      {
+        raiseByGeniro: async (
+          runId: string,
+          _message: string,
+          { action }: { action: string },
+        ) => flags.push({ runId, action }),
+        clear: async (_runId: string, seq: number) => {
+          lowered.push(seq);
+        },
+      } as unknown as NotifyBroker,
+      {
+        allStatuses: () => statuses,
+      } as unknown as AgentEventBus,
+      broker,
+    );
+    epics.onModuleInit();
+    project = await projectDao.create({
+      name: 'Web',
+      folder: '/tmp/geniro-epics-spec',
+      taskKey: 'WEB',
+      autopilotEnabled: true,
+    });
+    await aRun(PLANNER, 'running');
+  });
+
+  async function aRun(id: string, status: Run['status']): Promise<void> {
+    await runDao.create(
+      { id, status, projectId: project?.id ?? null, agentKind: 'claude' },
+      em.fork(),
+    );
+  }
+
+  async function anEpic(): Promise<TaskWire> {
+    return tasks.create({
+      projectId: project.id,
+      type: 'epic',
+      title: 'Checkout on one page',
+      description: 'A customer pays without leaving the page.',
+    });
+  }
+
+  const plan = (
+    epic: TaskWire,
+    over: Partial<PlanEpicArgs> = {},
+  ): PlanEpicArgs => ({
+    epic: epic.id,
+    base_revision: 0,
+    done_when: ['The order goes through', 'Old links still open'],
+    tasks: [
+      { ref: 'one', type: 'research', title: 'One' },
+      { ref: 'two', type: 'feature', title: 'Two', waits_for: ['one'] },
+    ],
+    ...over,
+  });
+
+  const children = (epic: TaskWire): Promise<Task[]> =>
+    taskDao.listOfEpics([epic.id], em.fork());
+
+  const settledChecks = (): Promise<EpicCheck[]> =>
+    vi.waitFor(async () => {
+      const rows = await checkDao.getAll({}, {}, em.fork());
+      expect(rows.length).toBeGreaterThan(0);
+      return rows;
+    });
+
+  async function approvedEpic(): Promise<TaskWire> {
+    const epic = await anEpic();
+    await broker.propose(PLANNER, plan(epic));
+    await epics.approve(epic.id, 1);
+    return epic;
+  }
+
+  async function closeAll(epic: TaskWire): Promise<void> {
+    for (const task of await children(epic)) {
+      if (task.status !== 'done') {
+        await tasks.moveStatus(task.id, { from: task.status, to: 'done' });
+      }
+    }
+  }
+
+  it('creates nothing until the plan is approved, then exactly its tasks, waiting as planned', async () => {
+    const epic = await anEpic();
+
+    expect(await broker.propose(PLANNER, plan(epic))).toMatchObject({
+      status: 'proposed',
+      revision: 1,
+      adds: 2,
+    });
+    expect(await children(epic)).toEqual([]);
+    expect(flags).toEqual([{ runId: PLANNER, action: 'approve' }]);
+    expect((await tasks.get(epic.id)).epic).toMatchObject({
+      phase: 'plan_ready',
+      needs: 'approve',
+    });
+
+    await epics.approve(epic.id, 1);
+
+    const [one, two] = await children(epic);
+    expect(one).toMatchObject({
+      title: 'One',
+      type: 'research',
+      status: 'todo',
+    });
+    expect(JSON.parse(two!.blockedBy)).toEqual([one!.id]);
+    expect(lowered).toEqual([1]);
+    expect((await tasks.get(two!.id)).step).toBe(2);
+  });
+
+  it('two approvals pressed at once make one set of cards', async () => {
+    const epic = await anEpic();
+    await broker.propose(PLANNER, plan(epic));
+
+    await Promise.all([epics.approve(epic.id, 1), epics.approve(epic.id, 1)]);
+
+    expect(await children(epic)).toHaveLength(2);
+  });
+
+  it('refuses a change made from an older plan and saves nothing', async () => {
+    const epic = await approvedEpic();
+
+    expect(await broker.propose(PLANNER, plan(epic))).toMatchObject({
+      status: 'refused',
+      code: 'PLAN_CHANGED',
+    });
+    expect(await planDao.listOf([epic.id], em.fork())).toHaveLength(1);
+  });
+
+  it('a change adds its task, keeps the rest and cancels the one it leaves out', async () => {
+    const epic = await approvedEpic();
+    const [one] = await children(epic);
+
+    await broker.propose(
+      PLANNER,
+      plan(epic, {
+        base_revision: 1,
+        done_when: undefined,
+        tasks: [
+          { task: one!.id },
+          { type: 'bug', title: 'Three', waits_for: [one!.id] },
+        ],
+      }),
+    );
+    await epics.approve(epic.id, 2);
+
+    expect(
+      (await children(epic)).map(({ title, status }) => [title, status]),
+    ).toEqual([
+      ['One', 'todo'],
+      ['Two', 'canceled'],
+      ['Three', 'todo'],
+    ]);
+    expect((await epics.read(epic.id)).doneWhen).toHaveLength(2);
+  });
+
+  it('refuses an approval that would cancel a task started since, changing nothing', async () => {
+    const epic = await approvedEpic();
+    const [one, two] = await children(epic);
+    await broker.propose(
+      PLANNER,
+      plan(epic, { base_revision: 1, tasks: [{ task: one!.id }] }),
+    );
+    await tasks.moveStatus(two!.id, { from: 'todo', to: 'in_progress' });
+
+    await expect(epics.approve(epic.id, 2)).rejects.toMatchObject({
+      errorCode: 'PLAN_CHANGED',
+    });
+    expect((await children(epic))[1]!.status).toBe('in_progress');
+    expect((await epics.read(epic.id)).proposal?.revision).toBe(2);
+  });
+
+  it('sends the words of a refusal into the thread that planned, and hands them to the next one', async () => {
+    const epic = await anEpic();
+    await broker.propose(PLANNER, plan(epic));
+
+    await epics.decline(epic.id, 1, 'Fewer tasks');
+    await epics.startRun(epic.id, { kind: 'plan' });
+
+    expect(said).toEqual([[PLANNER, 'Fewer tasks']]);
+    expect(started[0]!.prompt).toContain('Fewer tasks');
+    expect(await children(epic)).toEqual([]);
+  });
+
+  it('keeps an approval possible once the planning thread is deleted', async () => {
+    const epic = await anEpic();
+    await broker.propose(PLANNER, plan(epic));
+    await runDao.deleteById(PLANNER, em.fork());
+
+    await epics.approve(epic.id, 1);
+
+    expect(await children(epic)).toHaveLength(2);
+  });
+
+  it('asks for one check once the last task closes, whatever closed it', async () => {
+    const epic = await approvedEpic();
+    const [one, two] = await children(epic);
+    await tasks.moveStatus(one!.id, { from: 'todo', to: 'done' });
+    await tasks.moveStatus(two!.id, { from: 'todo', to: 'canceled' });
+    await settledChecks();
+    await epics.onApplicationBootstrap();
+    await epics.approve(epic.id, 1);
+
+    expect(await settledChecks()).toHaveLength(1);
+    expect((await tasks.get(epic.id)).epic!.phase).toBe('check_waiting');
+  });
+
+  it('offers the armed autopilot a check only while a slot is free', async () => {
+    const epic = await approvedEpic();
+    for (const task of await children(epic)) {
+      await tasks.moveStatus(task.id, { from: 'todo', to: 'done' });
+    }
+    await settledChecks();
+
+    expect(await epics.dueChecks(project.id)).toEqual([epic.id]);
+    queue.running = 2;
+    expect(await epics.dueChecks(project.id)).toEqual([]);
+    queue = { ...queue, running: 0, enabled: false };
+    expect(await epics.dueChecks(project.id)).toEqual([]);
+  });
+
+  it('takes the answers of the checking thread alone, and waits for the user to close the epic', async () => {
+    const epic = await approvedEpic();
+    await closeAll(epic);
+    await settledChecks();
+    await epics.startRun(epic.id, { kind: 'check', startedBy: 'autopilot' });
+    const results = [
+      { criterion: 1, verdict: 'met' as const, evidence: 'paid' },
+      { criterion: 2, verdict: 'not_met' as const, evidence: '404' },
+    ];
+
+    expect(
+      await broker.reportCheck(PLANNER, { epic: epic.id, results }),
+    ).toMatchObject({ status: 'refused', code: 'CHECK_ONLY' });
+    expect(
+      await broker.reportCheck('run-1', {
+        epic: epic.id,
+        results: results.slice(1),
+      }),
+    ).toMatchObject({ status: 'refused', code: 'CHECK_INCOMPLETE' });
+    expect(
+      await broker.reportCheck('run-1', { epic: epic.id, results }),
+    ).toEqual({ status: 'reported', unmet: 1, unchecked: 0 });
+
+    const wire = await tasks.get(epic.id);
+    expect(wire.status).toBe('in_review');
+    expect(wire.epic).toMatchObject({
+      phase: 'checked',
+      needs: 'check',
+      unmet: 1,
+    });
+    expect((await epics.read(epic.id)).doneWhen[1]).toMatchObject({
+      verdict: 'not_met',
+      evidence: '404',
+    });
+  });
+
+  it('takes at the first try the call the checking agent is shown, naming each condition by its number', async () => {
+    const epic = await approvedEpic();
+    await closeAll(epic);
+    await settledChecks();
+    await epics.startRun(epic.id, { kind: 'check', startedBy: 'autopilot' });
+    const { prompt } = started.at(-1)!;
+    const shown = /report_epic_check\((\{.*?\})\)`/.exec(prompt)![1]!;
+    const read = readReportEpicCheckArgs(
+      JSON.parse(shown) as Record<string, unknown>,
+    );
+    expect(read.ok).toBe(true);
+    const args = (read as { query: ReportEpicCheckArgs }).query;
+
+    expect(args.results.map(({ criterion }) => criterion)).toEqual([1, 2]);
+    expect(prompt).toContain('1. The order goes through');
+    expect(prompt).toContain('2. Old links still open');
+    expect(
+      await broker.reportCheck('run-1', { ...args, epic: epic.id }),
+    ).toMatchObject({ status: 'reported' });
+  });
+
+  it('checks again after a task added for what was not met', async () => {
+    const epic = await approvedEpic();
+    await closeAll(epic);
+    await settledChecks();
+    await epics.startRun(epic.id, { kind: 'check' });
+    await broker.reportCheck('run-1', {
+      epic: epic.id,
+      results: [1, 2].map((criterion) => ({
+        criterion,
+        verdict: 'not_met',
+        evidence: '',
+      })),
+    });
+    await broker.propose(
+      'run-1',
+      plan(epic, {
+        base_revision: 1,
+        tasks: [
+          ...(await children(epic)).map((task) => ({ task: task.id })),
+          { type: 'bug', title: 'Fix the link' },
+        ],
+      }),
+    );
+    await epics.approve(epic.id, 2);
+    expect((await tasks.get(epic.id)).epic!.phase).toBe('working');
+
+    await closeAll(epic);
+
+    await vi.waitFor(async () => {
+      expect(
+        (await checkDao.getAll({}, {}, em.fork())).map((row) => row.state),
+      ).toEqual(['superseded', 'queued']);
+    });
+  });
+
+  it('closing an epic takes its unanswered plan off what waits for the user', async () => {
+    const epic = await anEpic();
+    await broker.propose(PLANNER, plan(epic));
+    expect(flags).toEqual([{ runId: PLANNER, action: 'approve' }]);
+
+    await tasks.moveStatus(epic.id, { from: 'backlog', to: 'canceled' });
+
+    await vi.waitFor(() => expect(lowered).toEqual([1]));
+  });
+
+  it('asks nothing about an epic the user closed while it was being checked', async () => {
+    const epic = await approvedEpic();
+    await closeAll(epic);
+    await settledChecks();
+    await epics.startRun(epic.id, { kind: 'check' });
+    await tasks.moveStatus(epic.id, { from: 'in_progress', to: 'done' });
+    flags = [];
+
+    await broker.reportCheck('run-1', {
+      epic: epic.id,
+      results: [1, 2].map((criterion) => ({
+        criterion,
+        verdict: 'met',
+        evidence: '',
+      })),
+    });
+
+    expect(flags).toEqual([]);
+    expect((await tasks.get(epic.id)).status).toBe('done');
+  });
+
+  it('a check whose thread ended without an answer is offered again', async () => {
+    const epic = await approvedEpic();
+    await closeAll(epic);
+    await settledChecks();
+    await epics.startRun(epic.id, { kind: 'check' });
+
+    statuses.next({ runId: 'run-1', status: 'completed' });
+
+    await vi.waitFor(async () => {
+      expect((await tasks.get(epic.id)).epic).toMatchObject({
+        phase: 'check_waiting',
+        needs: 'check',
+      });
+    });
+  });
+
+  it('never hands an epic out as work, holds no slot with it and keeps it off waiting lists', async () => {
+    const epic = await anEpic();
+    await tasks.moveStatus(epic.id, { from: 'backlog', to: 'todo' });
+    const task = await tasks.create({ projectId: project.id, title: 'T' });
+
+    expect(
+      (await taskDao.listForProject(project.id, em.fork())).map(({ id }) => id),
+    ).toEqual([task.id]);
+    await expect(
+      tasks.update(task.id, { blockedBy: [epic.id] }),
+    ).rejects.toMatchObject({ errorCode: 'EPIC_CANNOT_WAIT' });
+  });
+
+  it('refuses an epic inside an epic, and a task turned into an epic while something waits for it', async () => {
+    const epic = await anEpic();
+    await expect(
+      tasks.create({
+        projectId: project.id,
+        type: 'epic',
+        parentId: epic.id,
+        title: 'inner',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'EPIC_NO_PARENT' });
+    const first = await tasks.create({ projectId: project.id, title: 'a' });
+    await tasks.create({
+      projectId: project.id,
+      title: 'b',
+      blockedBy: [first.id],
+    });
+    await expect(
+      tasks.update(first.id, { type: 'epic' }),
+    ).rejects.toMatchObject({ errorCode: 'EPIC_CANNOT_WAIT' });
+  });
+
+  it('a deleted epic leaves its tasks on the board', async () => {
+    const epic = await approvedEpic();
+    await tasks.remove(epic.id);
+    const left = await taskDao.listForProject(project.id, em.fork());
+    expect(left.map(({ parentId }) => parentId)).toEqual([null, null]);
+  });
+});

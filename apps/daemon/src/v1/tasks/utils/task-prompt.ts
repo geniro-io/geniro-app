@@ -4,6 +4,7 @@ import {
 } from '../../agents/utils/repository-root';
 import type { Task } from '../entity/task.entity';
 import { TASK_PROMPT_FILES_SHOWN, type TaskFileWire } from '../tasks.types';
+import { EPIC_TASK_FINISH_EXAMPLE } from './task-handoff';
 
 /** What the agent is told it is doing, in the same words for both engines. */
 const REPORT_OPENING =
@@ -118,6 +119,9 @@ export const TASK_REPORT_INSTRUCTIONS_TEAM = [
   REPORT_FALLBACK,
 ].join('\n');
 
+/** Last of all, since the ask above shows the call without the note and would be followed as it stands. */
+const EPIC_FINISH_ASK = `This card is a task of an epic, so the \`update_task\` call that moves it to \`in_review\` or \`done\` carries \`handoff\` as well, or it is refused and nothing is saved. Send the whole call at once: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`;
+
 /** A card as an attached thread is told about it: its key, when it has one, and its title. */
 export interface AttachedCardRef {
   identifier: string | null;
@@ -195,6 +199,7 @@ export function composeTaskInstructions(
   kind: 'agent' | 'team',
   attached: AttachedCardRef | null = null,
   checkout: string | null = null,
+  ofEpic = false,
 ): string {
   const ask =
     kind === 'team' ? TASK_REPORT_INSTRUCTIONS_TEAM : TASK_REPORT_INSTRUCTIONS;
@@ -203,6 +208,7 @@ export function composeTaskInstructions(
     labelInstructions,
     checkout,
     ask,
+    ofEpic ? EPIC_FINISH_ASK : null,
   ]
     .filter((part): part is string => part !== null)
     .join('\n\n');

@@ -28,7 +28,7 @@ import {
 import { resetInstantFrom } from '../../teams/utils/reset-instant';
 import { TaskDao } from '../dao/task.dao';
 import type { Task } from '../entity/task.entity';
-import type { TaskStatus, TaskWire } from '../tasks.types';
+import { isClosedStatus, type TaskStatus, type TaskWire } from '../tasks.types';
 import { WAITING_COLUMNS } from '../utils/armed-intake';
 import { TaskEventBus } from './task-events.bus';
 import { TasksService } from './tasks.service';
@@ -299,7 +299,7 @@ export class TaskSettleService implements OnModuleInit {
       return;
     }
     await this.tasks.update(task.id, { runId: null });
-    if (task.status === 'in_progress') {
+    if (task.status === 'in_progress' && task.type !== 'epic') {
       await this.tasks.moveStatus(task.id, {
         from: 'in_progress',
         to: 'todo',
@@ -405,7 +405,7 @@ export class TaskSettleService implements OnModuleInit {
     // A card in Done — the user's drag, or the agent's own `update_task` —
     // becomes FINISHED now, or once the run's live work outside a turn ends:
     // the move could not release the worktree while the agent still worked.
-    if (task.status === 'done') {
+    if (isClosedStatus(task.status)) {
       const finished = await this.tasks.finishWhenFree(task);
       if (!finished && from === 'event') {
         this.tasks.announceInPlace(task);

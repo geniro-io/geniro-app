@@ -181,7 +181,7 @@ const FIELDS: Record<string, DictatedField> = {
     element: newTask,
     selector: '#new-task-description',
     before: '',
-    submit: 'Add task',
+    submit: 'Create task',
   },
   'a card’s description': {
     element: (

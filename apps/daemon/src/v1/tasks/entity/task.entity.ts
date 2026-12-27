@@ -18,6 +18,7 @@ import type {
   TaskSource,
   TaskStartRequestKind,
   TaskStatus,
+  TaskType,
 } from '../tasks.types';
 
 /**
@@ -36,12 +37,20 @@ import type {
 // anything sitting in an intake column", asked across every project on each
 // sweep. Without this it is a full scan of the table on a timer.
 @Index({ properties: ['status'] })
+@Index({ properties: ['parentId'] })
 export class Task extends TimestampsEntity {
   @PrimaryKey({ type: 'string' })
   id: string = randomUUID();
 
   @Property({ type: 'string' })
   projectId!: string;
+
+  @Property({ type: 'string', default: 'task' })
+  type: TaskType = 'task';
+
+  /** The epic this card belongs to: a card of the same project whose type is `epic`. */
+  @Property({ type: 'string', nullable: true })
+  parentId: string | null = null;
 
   @Property({ type: 'text' })
   title!: string;
@@ -177,7 +186,8 @@ export class Task extends TimestampsEntity {
   worktreePath: string | null = null;
 
   /**
-   * The chat run currently serving this task. A plain id with no FK, matching
+   * The chat run currently serving this task; for an epic, the thread that
+   * plans it, which carries no `Run.taskId`. A plain id with no FK, matching
    * `Run.groupId`: a run deleted from the sidebar must not take the task with
    * it, so this is cleared rather than cascaded.
    */
@@ -211,6 +221,10 @@ export class Task extends TimestampsEntity {
    */
   @Property({ type: 'text', nullable: true })
   report: string | null = null;
+
+  /** JSON `TaskHandoff`: the note this card's agent leaves for the later cards of its epic. */
+  @Property({ type: 'text', nullable: true })
+  handoff: string | null = null;
 
   /** When {@link report} was last written — null while there is none. */
   @Property({ type: DateTimeType, nullable: true })

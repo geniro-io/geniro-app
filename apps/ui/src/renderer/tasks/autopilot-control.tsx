@@ -18,12 +18,10 @@ import {
 } from '../components/autopilot-mark';
 import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import { Button } from '../components/ui/button';
-import { Chip, ChipChevron } from '../components/ui/chip';
 import { Popover } from '../components/ui/popover';
 import { Row } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
-import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { RunsAs } from '../projects/project-card';
 import { taskStatusMeta } from './task-status';
@@ -161,7 +159,7 @@ export function AutopilotControl({
   project,
   blocked = [],
   waiting = null,
-  named = false,
+  running = null,
   open: openProp,
   onOpenChange,
   onOpenTask,
@@ -178,8 +176,8 @@ export function AutopilotControl({
   agents?: readonly SavedAgentWire[];
   /** Opens the project's settings, where who runs its cards is chosen; absent, no link. */
   onOpenProjectSettings?: () => void;
-  /** Say whose autopilot this is, on a surface holding several projects. */
-  named?: boolean;
+  /** Cards an agent works on now; null while unread. */
+  running?: number | null;
   /** Cards in the intake column the daemon will not hand out, with its own sentence each. */
   blocked?: readonly BlockedTask[];
   /** Cards in the intake column the daemon will hand out; null while unread. */
@@ -207,58 +205,44 @@ export function AutopilotControl({
   const armed = project.autopilotEnabled;
   const resumesAt = autopilotResumesAt(project);
   const paused = !closed && (stopped || resumesAt !== null);
-  const settingsLabel = named
-    ? `Autopilot settings for ${project.name}`
-    : 'Autopilot settings';
+  const settingsLabel = 'Autopilot settings';
+  const words = stopped
+    ? 'Autopilot stopped'
+    : armed && closed
+      ? 'Autopilot needs a column'
+      : resumesAt !== null
+        ? `Autopilot waits · ${resumesAt}`
+        : armed
+          ? 'Autopilot on'
+          : 'Autopilot off';
   const fixable = (task: BlockedTask): boolean =>
     onFixBlocked !== undefined && FIXED_IN_RUN_SETTINGS.has(task.kind);
   const queue = closed ? null : queueLine(waiting, blocked.length);
 
   return (
     <div className="relative max-w-full min-w-0">
-      <Chip
-        asChild
-        interactive
-        tone={armed ? 'active' : 'muted'}
+      <Button
+        ref={triggerRef}
+        variant="ghost"
+        size="bar-label"
+        data-menu-trigger
+        // Not "Autopilot": the switch inside this panel is the autopilot, and
+        // two controls answering to one accessible name are ambiguous.
+        aria-label={settingsLabel}
+        aria-expanded={open}
+        title={words}
         className={cn(
-          'max-w-full',
-          !named && 'max-sm:justify-center max-sm:rounded-full max-sm:px-0',
-          !named && PHONE_TOUCH_TILE_CLASS,
+          'max-w-full text-foreground max-sm:min-w-touch',
           (stopped || (armed && closed)) && 'text-attention',
         )}
-        data-menu-trigger>
-        <button
-          type="button"
-          ref={triggerRef}
-          // NOT "Autopilot": the switch inside this panel is the autopilot,
-          // and two controls in one view answering to the same accessible
-          // name is a real ambiguity for anyone navigating by name. This chip
-          // OPENS the settings; the switch is the setting.
-          aria-label={settingsLabel}
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-          }}>
-          <Zap aria-hidden className="size-[14px] max-sm:size-[18px]" />
-          {/* The STATE, not the word alone: a chip reading only "Autopilot"
-              makes the reader open it to learn the one thing they wanted. */}
-          <span className={cn('min-w-0 truncate', !named && 'max-sm:sr-only')}>
-            {named ? `${project.name} · ` : ''}
-            {stopped
-              ? 'Autopilot stopped'
-              : armed && closed
-                ? 'Autopilot needs a column'
-                : resumesAt !== null
-                  ? `Autopilot waits · ${resumesAt}`
-                  : armed
-                    ? `Autopilot · ${taskStatusMeta(project.autopilotIntakeStatus).label}`
-                    : 'Autopilot off'}
-          </span>
-          <span className={cn(!named && 'max-sm:hidden')}>
-            <ChipChevron />
-          </span>
-        </button>
-      </Chip>
+        onClick={() => {
+          setOpen(!open);
+        }}>
+        <Zap aria-hidden className="size-[14px] max-sm:size-[18px]" />
+        <span className="min-w-0 truncate max-sm:sr-only @max-[860px]/board:sr-only">
+          {words}
+        </span>
+      </Button>
       <Popover
         open={open}
         onClose={() => {
@@ -266,7 +250,7 @@ export function AutopilotControl({
         }}
         triggerRef={triggerRef}
         side="bottom"
-        align="start"
+        align="end"
         anchor="viewport"
         focusInside
         label={settingsLabel}
@@ -343,8 +327,12 @@ export function AutopilotControl({
             </div>
           </div>
 
-          {queue === null ? null : (
-            <span className="text-[12px] text-muted-foreground">{queue}</span>
+          {queue === null && !running ? null : (
+            <span className="text-[12px] text-muted-foreground">
+              {[running ? `${running} running now` : null, queue]
+                .filter((part) => part !== null)
+                .join(' · ')}
+            </span>
           )}
 
           {closed ? (

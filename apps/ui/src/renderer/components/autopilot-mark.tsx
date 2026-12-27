@@ -77,6 +77,36 @@ export function autopilotPauseSentence(project: ProjectDto): string | null {
     : `Autopilot hit your usage limit, so it starts nothing here until ${resumesAt}, then goes on by itself.`;
 }
 
+/** Whether a project's tasks start by themselves now, and what a paused one waits for. */
+export type AutopilotState =
+  | { state: 'off' }
+  | { state: 'on' }
+  | {
+      state: 'paused';
+      why: string;
+      /** The words of the press that ends the pause; null where none does. */
+      resume: string | null;
+    };
+
+export function autopilotStateOf(project: ProjectDto): AutopilotState {
+  if (!project.autopilotEnabled) {
+    return { state: 'off' };
+  }
+  const why = autopilotPauseSentence(project);
+  if (why === null) {
+    return { state: 'on' };
+  }
+  return {
+    state: 'paused',
+    why,
+    resume: autopilotIntakeClosed(project)
+      ? null
+      : project.autopilotFailureStreak >= FAILURE_BREAKER_THRESHOLD
+        ? 'Start it again'
+        : 'Start it now',
+  };
+}
+
 /**
  * The ambient state of one project's autopilot, or nothing at all.
  *

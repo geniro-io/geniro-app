@@ -196,10 +196,17 @@ export class NotifyBroker
 
   /**
    * Raise a flag of geniro's own, with no agent behind it. Answers its row's
-   * seq, or null when another flag stands, which is never replaced, or when it
-   * could not be written.
+   * seq, or null when another flag stands (unless `replaces`), or when it could
+   * not be written.
    */
-  async raiseByGeniro(runId: string, message: string): Promise<number | null> {
+  async raiseByGeniro(
+    runId: string,
+    message: string,
+    {
+      action = null,
+      replaces = false,
+    }: { action?: AskAction | null; replaces?: boolean } = {},
+  ): Promise<number | null> {
     const { itemDao, calls, seqs } = this;
     if (!itemDao || !calls || !seqs) {
       return null;
@@ -207,7 +214,8 @@ export class NotifyBroker
     try {
       return await this.writes.run(runId, async () => {
         const em = this.em.fork();
-        if (readUserFlag(await this.runDao.userFlagOf(runId, em)) !== null) {
+        const standing = readUserFlag(await this.runDao.userFlagOf(runId, em));
+        if (standing !== null && !replaces) {
           return null;
         }
         const payload: UserFlagPayload = { message, conversationId: null };
@@ -223,7 +231,10 @@ export class NotifyBroker
             payload,
           },
         );
-        await this.stand(runId, message, null, item);
+        await this.stand(runId, message, action, item);
+        if (standing !== null) {
+          this.tellLowered({ runId, seq: standing.seq, by: 'replaced' });
+        }
         return item.seq;
       });
     } catch (err) {

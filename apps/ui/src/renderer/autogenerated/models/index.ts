@@ -3117,7 +3117,8 @@ export type ArtifactKind = typeof ArtifactKind[keyof typeof ArtifactKind];
  */
 export const AskAction = {
     Check: 'check',
-    Merge: 'merge'
+    Merge: 'merge',
+    Approve: 'approve'
 } as const;
 export type AskAction = typeof AskAction[keyof typeof AskAction];
 
@@ -6600,6 +6601,12 @@ export interface CreateKnowledgeDto {
  */
 export interface CreateLabelInstructionDto {
     /**
+     * What `label` names; absent is a label
+     * @type {InstructionKind}
+     * @memberof CreateLabelInstructionDto
+     */
+    kind?: InstructionKind;
+    /**
      * 
      * @type {string}
      * @memberof CreateLabelInstructionDto
@@ -6618,6 +6625,8 @@ export interface CreateLabelInstructionDto {
      */
     instructions: string;
 }
+
+
 /**
  * 
  * @export
@@ -7110,6 +7119,18 @@ export interface CreateTaskDto {
      */
     projectId: string;
     /**
+     * Absent is `task`
+     * @type {TaskType}
+     * @memberof CreateTaskDto
+     */
+    type?: TaskType;
+    /**
+     * The epic of the same project the card belongs to
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    parentId?: string;
+    /**
      * 
      * @type {string}
      * @memberof CreateTaskDto
@@ -7232,6 +7253,31 @@ export interface CreateTaskDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface CreateTaskViewDto
+ */
+export interface CreateTaskViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTaskViewDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTaskViewDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {TaskViewFilter}
+     * @memberof CreateTaskViewDto
+     */
+    filter: TaskViewFilter;
+}
 /**
  * 
  * @export
@@ -7378,10 +7424,10 @@ export interface CreateUserItemDto {
     text: string;
     /**
      * 
-     * @type {AskAction}
+     * @type {UserItemAction}
      * @memberof CreateUserItemDto
      */
-    action?: AskAction | null;
+    action?: UserItemAction | null;
     /**
      * 
      * @type {string}
@@ -7537,6 +7583,19 @@ export interface DebugSettingsDto {
      * @memberof DebugSettingsDto
      */
     channels: Array<DebugChannel>;
+}
+/**
+ * 
+ * @export
+ * @interface DeclineEpicPlanDto
+ */
+export interface DeclineEpicPlanDto {
+    /**
+     * What should change, sent into the thread that made the plan
+     * @type {string}
+     * @memberof DeclineEpicPlanDto
+     */
+    answer?: string;
 }
 /**
  * 
@@ -8081,6 +8140,19 @@ export const DisplayedPullRequestKindEnum = {
 } as const;
 export type DisplayedPullRequestKindEnum = typeof DisplayedPullRequestKindEnum[keyof typeof DisplayedPullRequestKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface DueEpicChecksDto
+ */
+export interface DueEpicChecksDto {
+    /**
+     * Epics whose tasks are all closed and that the armed autopilot may check as a whole now
+     * @type {Array<string>}
+     * @memberof DueEpicChecksDto
+     */
+    epicIds: Array<string>;
+}
 /**
  * 
  * @export
@@ -8682,6 +8754,484 @@ export interface EmbeddingStatusDtoPendingModel {
      */
     complete: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface EpicCheck
+ */
+export interface EpicCheck {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCheck
+     */
+    state: EpicCheckStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCheck
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCheck
+     */
+    commit: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCheck
+     */
+    finishedAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const EpicCheckStateEnum = {
+    Queued: 'queued',
+    Running: 'running',
+    Finished: 'finished',
+    Failed: 'failed',
+    Superseded: 'superseded'
+} as const;
+export type EpicCheckStateEnum = typeof EpicCheckStateEnum[keyof typeof EpicCheckStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface EpicCriterion
+ */
+export interface EpicCriterion {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCriterion
+     */
+    text: string;
+    /**
+     * 
+     * @type {EpicVerdict}
+     * @memberof EpicCriterion
+     */
+    verdict: EpicVerdict | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCriterion
+     */
+    evidence: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface EpicDto
+ */
+export interface EpicDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicDto
+     */
+    taskId: string;
+    /**
+     * The approved revision a change is based on; 0 before one
+     * @type {number}
+     * @memberof EpicDto
+     */
+    revision: number;
+    /**
+     * 
+     * @type {Array<EpicCriterion>}
+     * @memberof EpicDto
+     */
+    doneWhen: Array<EpicCriterion>;
+    /**
+     * 
+     * @type {EpicPlan}
+     * @memberof EpicDto
+     */
+    proposal: EpicPlan | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicDto
+     */
+    lastDeclined: string | null;
+    /**
+     * 
+     * @type {EpicCheck}
+     * @memberof EpicDto
+     */
+    check: EpicCheck | null;
+}
+
+/**
+ * 
+ * @export
+ */
+export const EpicNeed = {
+    Approve: 'approve',
+    Check: 'check'
+} as const;
+export type EpicNeed = typeof EpicNeed[keyof typeof EpicNeed];
+
+/**
+ * 
+ * @export
+ * @interface EpicOfThreadDto
+ */
+export interface EpicOfThreadDto {
+    /**
+     * 
+     * @type {EpicOfThreadDtoEpic}
+     * @memberof EpicOfThreadDto
+     */
+    epic: EpicOfThreadDtoEpic | null;
+}
+/**
+ * 
+ * @export
+ * @interface EpicOfThreadDtoEpic
+ */
+export interface EpicOfThreadDtoEpic {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicOfThreadDtoEpic
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicOfThreadDtoEpic
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicOfThreadDtoEpic
+     */
+    title: string;
+    /**
+     * 
+     * @type {EpicPhase}
+     * @memberof EpicOfThreadDtoEpic
+     */
+    phase: EpicPhase;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const EpicPhase = {
+    Draft: 'draft',
+    Planning: 'planning',
+    PlanReady: 'plan_ready',
+    Working: 'working',
+    CheckWaiting: 'check_waiting',
+    Checking: 'checking',
+    Checked: 'checked',
+    Done: 'done',
+    Canceled: 'canceled'
+} as const;
+export type EpicPhase = typeof EpicPhase[keyof typeof EpicPhase];
+
+/**
+ * 
+ * @export
+ * @interface EpicPlan
+ */
+export interface EpicPlan {
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlan
+     */
+    revision: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    state: EpicPlanStateEnum;
+    /**
+     * Whether a plan was approved before this one
+     * @type {boolean}
+     * @memberof EpicPlan
+     */
+    change: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof EpicPlan
+     */
+    doneWhen: Array<string>;
+    /**
+     * 
+     * @type {Array<EpicPlanItem>}
+     * @memberof EpicPlan
+     */
+    items: Array<EpicPlanItem>;
+    /**
+     * The open tasks the approval cancels
+     * @type {Array<EpicPlanCancel>}
+     * @memberof EpicPlan
+     */
+    cancels: Array<EpicPlanCancel>;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    createdAt: string;
+}
+
+
+/**
+ * @export
+ */
+export const EpicPlanStateEnum = {
+    Proposed: 'proposed',
+    Approved: 'approved',
+    Declined: 'declined',
+    Replaced: 'replaced'
+} as const;
+export type EpicPlanStateEnum = typeof EpicPlanStateEnum[keyof typeof EpicPlanStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface EpicPlanCancel
+ */
+export interface EpicPlanCancel {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanCancel
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlanCancel
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanCancel
+     */
+    title: string;
+}
+/**
+ * 
+ * @export
+ * @interface EpicPlanItem
+ */
+export interface EpicPlanItem {
+    /**
+     * What waitsFor names it by: the task id, or the ref of a new one
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    key: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    taskId: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlanItem
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {EpicPlanTaskType}
+     * @memberof EpicPlanItem
+     */
+    type: EpicPlanTaskType;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    description: string | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof EpicPlanItem
+     */
+    labels: Array<string>;
+    /**
+     * Keys of the lines it waits for
+     * @type {Array<string>}
+     * @memberof EpicPlanItem
+     */
+    waitsFor: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    teamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof EpicPlanItem
+     */
+    agentKind: AgentKind | null;
+    /**
+     * Whether the approval changes what an existing task waits for
+     * @type {boolean}
+     * @memberof EpicPlanItem
+     */
+    changed: boolean;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const EpicPlanTaskType = {
+    Feature: 'feature',
+    Improvement: 'improvement',
+    Bug: 'bug',
+    Task: 'task',
+    Research: 'research'
+} as const;
+export type EpicPlanTaskType = typeof EpicPlanTaskType[keyof typeof EpicPlanTaskType];
+
+/**
+ * 
+ * @export
+ * @interface EpicSummary
+ */
+export interface EpicSummary {
+    /**
+     * 
+     * @type {EpicPhase}
+     * @memberof EpicSummary
+     */
+    phase: EpicPhase;
+    /**
+     * 
+     * @type {EpicNeed}
+     * @memberof EpicSummary
+     */
+    needs: EpicNeed | null;
+    /**
+     * Its tasks that are done
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    done: number;
+    /**
+     * Its tasks that were not canceled
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    total: number;
+    /**
+     * 
+     * @type {EpicSummaryProposal}
+     * @memberof EpicSummary
+     */
+    proposal: EpicSummaryProposal | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    unmet: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    unchecked: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicSummary
+     */
+    runId: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface EpicSummaryProposal
+ */
+export interface EpicSummaryProposal {
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicSummaryProposal
+     */
+    revision: number;
+    /**
+     * The tasks it would create
+     * @type {number}
+     * @memberof EpicSummaryProposal
+     */
+    tasks: number;
+    /**
+     * Whether a plan was approved before this one
+     * @type {boolean}
+     * @memberof EpicSummaryProposal
+     */
+    change: boolean;
+}
+
+/**
+ * 
+ * @export
+ */
+export const EpicVerdict = {
+    Met: 'met',
+    NotMet: 'not_met',
+    NotChecked: 'not_checked'
+} as const;
+export type EpicVerdict = typeof EpicVerdict[keyof typeof EpicVerdict];
+
 /**
  * 
  * @export
@@ -10264,6 +10814,17 @@ export interface InstructionBlockSize {
      */
     reaches: number;
 }
+
+/**
+ * 
+ * @export
+ */
+export const InstructionKind = {
+    Label: 'label',
+    Type: 'type'
+} as const;
+export type InstructionKind = typeof InstructionKind[keyof typeof InstructionKind];
+
 /**
  * 
  * @export
@@ -11677,6 +12238,12 @@ export interface LabelInstructionDto {
      */
     projectId: string | null;
     /**
+     * Whether `label` names a label or a task type
+     * @type {InstructionKind}
+     * @memberof LabelInstructionDto
+     */
+    kind: InstructionKind;
+    /**
      * 
      * @type {string}
      * @memberof LabelInstructionDto
@@ -11701,6 +12268,8 @@ export interface LabelInstructionDto {
      */
     updatedAt: string;
 }
+
+
 /**
  * 
  * @export
@@ -20793,6 +21362,19 @@ export interface RenameRunDto {
 /**
  * 
  * @export
+ * @interface RenameTaskViewDto
+ */
+export interface RenameTaskViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof RenameTaskViewDto
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
  * @interface ReorderPinnedDto
  */
 export interface ReorderPinnedDto {
@@ -27845,6 +28427,81 @@ export interface StartCommandCenterChatDto {
 /**
  * 
  * @export
+ * @interface StartEpicRunDto
+ */
+export interface StartEpicRunDto {
+    /**
+     * Plan the epic, or check it as a whole
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    kind: StartEpicRunDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    startedBy?: StartEpicRunDtoStartedByEnum;
+    /**
+     * The id main cut this check’s own worktree under; absent, it works in the project’s folder
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    worktree?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof StartEpicRunDto
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof StartEpicRunDto
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+}
+
+
+/**
+ * @export
+ */
+export const StartEpicRunDtoKindEnum = {
+    Plan: 'plan',
+    Check: 'check'
+} as const;
+export type StartEpicRunDtoKindEnum = typeof StartEpicRunDtoKindEnum[keyof typeof StartEpicRunDtoKindEnum];
+
+/**
+ * @export
+ */
+export const StartEpicRunDtoStartedByEnum = {
+    User: 'user',
+    Autopilot: 'autopilot'
+} as const;
+export type StartEpicRunDtoStartedByEnum = typeof StartEpicRunDtoStartedByEnum[keyof typeof StartEpicRunDtoStartedByEnum];
+
+/**
+ * 
+ * @export
  * @interface StartProjectChatDto
  */
 export interface StartProjectChatDto {
@@ -29770,6 +30427,36 @@ export interface TaskDto {
     projectId: string;
     /**
      * 
+     * @type {TaskType}
+     * @memberof TaskDto
+     */
+    type: TaskType;
+    /**
+     * 
+     * @type {TaskParent}
+     * @memberof TaskDto
+     */
+    parent: TaskParent | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TaskDto
+     */
+    step: number | null;
+    /**
+     * 
+     * @type {TaskHandoff}
+     * @memberof TaskDto
+     */
+    handoff: TaskHandoff | null;
+    /**
+     * 
+     * @type {EpicSummary}
+     * @memberof TaskDto
+     */
+    epic: EpicSummary | null;
+    /**
+     * 
      * @type {string}
      * @memberof TaskDto
      */
@@ -29805,7 +30492,7 @@ export interface TaskDto {
      */
     labels: Array<string>;
     /**
-     * The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done — a Run press still does
+     * The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done or canceled — a Run press still does
      * @type {Array<TaskBlocker>}
      * @memberof TaskDto
      */
@@ -30043,6 +30730,56 @@ export interface TaskFile {
      */
     bytes: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface TaskHandoff
+ */
+export interface TaskHandoff {
+    /**
+     * What this task changed
+     * @type {string}
+     * @memberof TaskHandoff
+     */
+    changed: string;
+    /**
+     * What the next tasks must follow
+     * @type {string}
+     * @memberof TaskHandoff
+     */
+    follow: string;
+    /**
+     * Where the work left the plan; empty when it did not
+     * @type {string}
+     * @memberof TaskHandoff
+     */
+    leftPlan: string;
+}
+/**
+ * 
+ * @export
+ * @interface TaskParent
+ */
+export interface TaskParent {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskParent
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TaskParent
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskParent
+     */
+    title: string;
+}
 
 /**
  * 
@@ -30116,10 +30853,95 @@ export const TaskStatus = {
     InProgress: 'in_progress',
     InReview: 'in_review',
     Done: 'done',
-    Failed: 'failed'
+    Failed: 'failed',
+    Canceled: 'canceled'
 } as const;
 export type TaskStatus = typeof TaskStatus[keyof typeof TaskStatus];
 
+
+/**
+ * 
+ * @export
+ */
+export const TaskType = {
+    Feature: 'feature',
+    Improvement: 'improvement',
+    Bug: 'bug',
+    Task: 'task',
+    Research: 'research',
+    Epic: 'epic'
+} as const;
+export type TaskType = typeof TaskType[keyof typeof TaskType];
+
+/**
+ * 
+ * @export
+ * @interface TaskViewDeletedDto
+ */
+export interface TaskViewDeletedDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof TaskViewDeletedDto
+     */
+    deleted: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface TaskViewDto
+ */
+export interface TaskViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskViewDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskViewDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskViewDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {TaskViewFilter}
+     * @memberof TaskViewDto
+     */
+    filter: TaskViewFilter;
+}
+/**
+ * 
+ * @export
+ * @interface TaskViewFilter
+ */
+export interface TaskViewFilter {
+    /**
+     * 
+     * @type {Array<TaskType>}
+     * @memberof TaskViewFilter
+     */
+    types: Array<TaskType>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TaskViewFilter
+     */
+    labels: Array<string>;
+    /**
+     * Only what waits for the user
+     * @type {boolean}
+     * @memberof TaskViewFilter
+     */
+    waiting: boolean;
+}
 /**
  * 
  * @export
@@ -34189,6 +35011,24 @@ export interface UpdateScheduleDto {
  * @interface UpdateTaskDto
  */
 export interface UpdateTaskDto {
+    /**
+     * 
+     * @type {TaskType}
+     * @memberof UpdateTaskDto
+     */
+    type?: TaskType;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    parentId?: string | null;
+    /**
+     * 
+     * @type {TaskHandoff}
+     * @memberof UpdateTaskDto
+     */
+    handoff?: TaskHandoff;
     /**
      * 
      * @type {string}

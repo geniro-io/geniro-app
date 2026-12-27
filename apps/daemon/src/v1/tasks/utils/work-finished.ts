@@ -1,5 +1,5 @@
 import { isTerminalRunStatus, type RunStatus } from '../../runs/runs.types';
-import type { TaskStatus } from '../tasks.types';
+import { isClosedStatus, type TaskStatus } from '../tasks.types';
 
 /**
  * Whether the work on a card is FINISHED — the one moment its worktree may be
@@ -30,7 +30,7 @@ export function isWorkFinished(
   holdsLiveWork: boolean,
 ): boolean {
   return (
-    status === 'done' &&
+    isClosedStatus(status) &&
     (runStatus === null || isTerminalRunStatus(runStatus)) &&
     !holdsLiveWork
   );

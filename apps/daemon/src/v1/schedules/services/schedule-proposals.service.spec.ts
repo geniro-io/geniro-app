@@ -660,7 +660,9 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       await vi.waitFor(() =>
         expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(4),
       );
-      const cards = deliverOwnedCardVerdict.mock.calls.map((call) => call[1]);
+      const cards = deliverOwnedCardVerdict.mock.calls.map(
+        (call) => call[1] as string,
+      );
       expect(cards.slice(2)).toEqual(cards.slice(0, 2));
     });
 

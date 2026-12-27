@@ -257,7 +257,6 @@ export function OnboardingSettings({
               profiles={settings}
               onSave={(patch) => void write({ suggestedReplies: patch })}
               remote={isRemoteRuntime()}
-              dimmedByRow={isRemoteRuntime()}
             />
           </SettingsPanel>
         </SettingsGroup>
@@ -336,7 +335,8 @@ function OnboardingRepliesRow({
       htmlFor={htmlFor}
       layout={layout}
       attention={attention}
-      macOnly>
+      macOnly
+      selfLocked>
       {children}
     </StepRow>
   );

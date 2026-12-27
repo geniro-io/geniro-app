@@ -139,18 +139,6 @@ describe('FeatureTour', () => {
     expect(shownCues().every((shown) => shown === 'true')).toBe(true);
   });
 
-  it('takes the suggested reply at the end of the Chats scene', async () => {
-    await mount();
-    const suggestion = (): string | undefined =>
-      container.querySelector<HTMLElement>('[data-slot="tour-suggestion"]')
-        ?.dataset.taken;
-
-    await advance(CHATS_CUES[CHATS_CUES.length - 1]! - 1);
-    expect(suggestion()).toBe('false');
-    await advance(1);
-    expect(suggestion()).toBe('true');
-  });
-
   it('under reduced motion shows the last frame at once', async () => {
     stubMatchMedia(true);
     await mount();

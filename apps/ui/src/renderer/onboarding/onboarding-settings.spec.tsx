@@ -146,7 +146,7 @@ async function pickModel(label: string): Promise<void> {
 }
 
 const HAIKU_PICKED = {
-  agent: 'claude',
+  agent: 'claude' as const,
   model: 'haiku',
   modelName: 'Haiku 5.5',
   configDir: null,
@@ -451,19 +451,34 @@ describe('OnboardingSettings', () => {
 
   it('lets a paired phone read the suggested reply rows and change neither', async () => {
     device.paired = true;
-    await mount();
+    settings = {
+      ...settings,
+      suggestedReplies: {
+        enabled: null,
+        writer: 'chosen',
+        chosen: HAIKU_PICKED,
+      },
+    };
+    await mount({ apis: APIS, capabilities: CAPABILITIES });
 
     for (const id of [
       GENERAL_SETTINGS.suggestedReplies.id,
       GENERAL_SETTINGS.suggestedRepliesWriter.id,
     ]) {
       expect(rowOf(id).textContent).toContain('Change this on your Mac.');
+      // Only the controls are dimmed: why nothing is suggested has to be read.
+      expect(rowOf(id).className).not.toContain('opacity-45');
     }
     expect(switchById('onboarding-suggested-replies').disabled).toBe(true);
     expect(
       container.querySelector<HTMLButtonElement>('[aria-label="Written by"]')!
         .disabled,
     ).toBe(true);
+    const picker = container.querySelector(
+      '[data-slot="memory-triage-settings"]',
+    )!.parentElement!;
+    expect(picker.hasAttribute('inert')).toBe(true);
+    expect(picker.className).toContain('opacity-45');
   });
 
   it('writes Agent notes as a memory patch', async () => {

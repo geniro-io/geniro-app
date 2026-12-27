@@ -89,7 +89,6 @@ export function SuggestedRepliesRows({
   profiles,
   onSave,
   remote,
-  dimmedByRow = false,
   status,
   agentsApi,
   capabilities,
@@ -104,8 +103,6 @@ export function SuggestedRepliesRows({
   profiles: Pick<Settings, 'recentConfigDirs' | 'configProfiles'>;
   onSave: (patch: Partial<SuggestedRepliesSettings>) => void;
   remote: boolean;
-  /** The screen already dims a whole row the user cannot change here. */
-  dimmedByRow?: boolean;
 }): React.JSX.Element {
   const Row = row;
   const touch = useTouchDevice();
@@ -236,10 +233,7 @@ export function SuggestedRepliesRows({
           {writer !== 'chosen' || picked === null ? null : (
             <div
               inert={held || !enabled}
-              className={cn(
-                'max-w-full',
-                (held || !enabled) && !dimmedByRow && 'opacity-45',
-              )}>
+              className={cn('max-w-full', (held || !enabled) && 'opacity-45')}>
               <MemoryTriageSettings
                 modelOnly
                 modelName={chosenName}

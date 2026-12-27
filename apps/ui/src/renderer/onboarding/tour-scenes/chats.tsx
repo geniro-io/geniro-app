@@ -2,7 +2,6 @@ import { CircleCheck } from 'lucide-react';
 
 import { primaryKeys } from '../../../shared/shortcuts';
 import { Spinner } from '../../components/ui/spinner';
-import { cn } from '../../components/ui/utils';
 import { useTouchDevice } from '../../components/use-touch-device';
 import {
   Cue,
@@ -79,19 +78,12 @@ export function ChatsScene(): React.JSX.Element {
   );
 }
 
-/** The message field with a suggested reply, taken at the last cue. */
+/** The message field with a suggested reply waiting; the last cue lights its key. */
 function SuggestedReplyField(): React.JSX.Element {
-  const taken = useCueReached(9);
   const touch = useTouchDevice();
   return (
     <SceneLine className="my-0 h-[26px] justify-between rounded-lg border border-border bg-background pr-[3px] pl-[9px]">
-      <span
-        data-slot="tour-suggestion"
-        data-taken={taken}
-        className={cn(
-          'truncate',
-          taken ? 'text-foreground' : 'text-muted-foreground',
-        )}>
+      <span className="truncate text-muted-foreground">
         Add a test for the toggle
       </span>
       <ScenePress at={9}>

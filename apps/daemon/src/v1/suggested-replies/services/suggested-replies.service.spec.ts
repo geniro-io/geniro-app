@@ -386,6 +386,51 @@ describe('suggested replies (in-memory sqlite)', () => {
     },
   );
 
+  it('keeps a held reply back while its writer cannot be asked, and serves it again once it can', async () => {
+    const first = await replies.suggest('run-1');
+    await expect(replies.suggest('run-1')).resolves.toEqual(first);
+
+    signIns.lapsedOn(AgentKind.Claude, '/p/work');
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'none',
+      text: null,
+      reason: 'signed_out',
+    });
+    signIns.signedIn(AgentKind.Claude, '/p/work');
+    await expect(replies.suggest('run-1')).resolves.toEqual(first);
+
+    config.set({ ...HAIKU, chosen: null });
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'none',
+      text: null,
+      reason: 'no_model',
+    });
+    config.set(HAIKU);
+    await expect(replies.suggest('run-1')).resolves.toEqual(first);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('asks the model chosen since, never serving what another one wrote', async () => {
+    models = [
+      { id: 'haiku', label: 'Haiku 5.5' },
+      { id: 'sonnet', label: 'Sonnet 5.6' },
+    ];
+    const first = await replies.suggest('run-1');
+    config.set({
+      ...HAIKU,
+      chosen: { ...HAIKU.chosen!, model: 'sonnet' },
+    });
+    reply = async () => answer('ship it | 70');
+    const [mac, phone] = await Promise.all([
+      replies.suggest('run-1'),
+      replies.suggest('run-1'),
+    ]);
+    expect(mac).toMatchObject({ status: 'ready', text: 'ship it' });
+    expect(mac.id).not.toBe(first.id);
+    expect(phone).toEqual(mac);
+    expect(asked.map(({ model }) => model)).toEqual(['haiku', 'sonnet']);
+  });
+
   it('takes back a dismissed or used reply on every device, and counts each outcome once', async () => {
     const { id } = await replies.suggest('run-1');
     const tell = (outcome: 'shown' | 'used' | 'sent_as_is') =>

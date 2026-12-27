@@ -34,7 +34,10 @@ import {
   type AnsweredThread,
   SuggestedReplyThreadService,
 } from './suggested-reply-thread.service';
-import { SuggestedReplyWriterService } from './suggested-reply-writer.service';
+import {
+  SuggestedReplyWriterService,
+  writerKey,
+} from './suggested-reply-writer.service';
 
 const THREADS_HELD = 200;
 const ASKS_AT_ONCE = 2;
@@ -99,7 +102,8 @@ export class SuggestedRepliesService implements OnModuleInit {
       return this.none(runId, before, null);
     }
     const { afterSeq } = before;
-    const held = await this.heldFor(before);
+    const pending = this.heldFor(before);
+    const held = await pending;
     // The thread may have moved on while the model was asked.
     const now = await this.readThread(runId);
     if (typeof now === 'string' || now.afterSeq !== afterSeq) {
@@ -112,15 +116,27 @@ export class SuggestedRepliesService implements OnModuleInit {
     if ('none' in held) {
       return this.none(runId, held.none, afterSeq);
     }
-    return held.reported.has('used') || held.reported.has('dismissed')
-      ? this.none(runId, 'dismissed', afterSeq)
-      : {
-          status: 'ready',
-          id: held.id,
-          text: held.text,
-          reason: null,
-          afterSeq,
-        };
+    if (held.reported.has('used') || held.reported.has('dismissed')) {
+      return this.none(runId, 'dismissed', afterSeq);
+    }
+    // Who writes may have changed since the reply was written.
+    const writer = await this.writers.writerFor(now.run, now.memberId);
+    if (typeof writer === 'string') {
+      return this.none(runId, writer, afterSeq);
+    }
+    if (writerKey(writer) !== writerKey(held.writer)) {
+      if (this.threads.get(runId)?.held === pending) {
+        this.threads.delete(runId);
+      }
+      return this.suggest(runId);
+    }
+    return {
+      status: 'ready',
+      id: held.id,
+      text: held.text,
+      reason: null,
+      afterSeq,
+    };
   }
 
   /** Count what became of a reply, each outcome of it once, whichever device tells. */

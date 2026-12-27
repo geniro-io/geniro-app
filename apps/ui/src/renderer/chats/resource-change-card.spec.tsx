@@ -318,6 +318,8 @@ describe('a settled card', () => {
       outcome: 'saved',
     });
     expect(settledLineOf(el)).toContain('Deleted');
+    // The line also names what was deleted, not only how it went.
+    expect(settledLineOf(el)).toContain('wants to delete');
     openFold(el);
     expect(verdictOf(el).textContent).toContain('Deleted');
     expect(verdictOf(el).textContent).not.toContain('Saved');

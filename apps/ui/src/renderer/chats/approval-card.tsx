@@ -1955,7 +1955,9 @@ function PermissionCard({
           verdictVerb,
           verdictDetail,
           resource !== null
-            ? null
+            ? settledFold.collapsed && typeof headerTitle === 'string'
+              ? headerTitle
+              : null
             : changeCard
               ? proposal
               : permissionReceiptDetail,

@@ -945,7 +945,7 @@ function RunTeamCard({
   const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
   const what =
     proposal.mode === 'run-start'
-      ? plural(proposal.members.length, 'agent', 'agents')
+      ? `a team of ${plural(proposal.members.length, 'agent', 'agents')}`
       : changes.list.map((change) => chipText(change)).join(', ');
   const rowOf = (
     key: string,

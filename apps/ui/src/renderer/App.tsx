@@ -78,7 +78,10 @@ import {
   usePhoneBackEntry,
 } from './components/use-phone-back-entry';
 import { ReconnectContext } from './components/use-retried-read';
-import { useVisibleViewport } from './components/use-visible-viewport';
+import {
+  useVisiblePage,
+  useVisibleViewport,
+} from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
 import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
@@ -454,6 +457,7 @@ export function App(): React.JSX.Element {
   const narrowViewport = useNarrowViewport();
   const heldTabBar = useHeldTabBar();
   useVisibleViewport();
+  const visiblePage = useVisiblePage(heldTabBar);
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
@@ -1670,7 +1674,11 @@ export function App(): React.JSX.Element {
               <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
                 <NoticeHostProvider>
                   <div
-                    className="flex h-full flex-col bg-window"
+                    style={visiblePage.style}
+                    className={cn(
+                      'flex h-full flex-col bg-window',
+                      visiblePage.className,
+                    )}
                     inert={onboarding !== null}>
                     {remote ? null : (
                       <TitleBar

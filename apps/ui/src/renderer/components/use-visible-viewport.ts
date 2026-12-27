@@ -1,7 +1,13 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
+import { isIosBrowser } from '../keyboard-shrinks-page';
+import { focusRaisesKeyboard } from './hardware-keyboard';
 import { useNarrowViewport } from './use-narrow-viewport';
-import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import {
+  takesTyping,
+  useSoftKeyboardOpen,
+  useTypedUnderKeyboard,
+} from './use-soft-keyboard-open';
 
 export const VISIBLE_VIEWPORT_TOP = '--visible-viewport-top';
 export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
@@ -38,6 +44,38 @@ export const DOCKED_ACTIONS_ROOT = 'data-keyboard-actions-docked';
  */
 export const VISIBLE_VIEWPORT_BOX =
   'max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(var(--visible-viewport-height,100%),calc(100%-var(--visible-viewport-top,0px)-max(0px,var(--tab-bar-height)-var(--keyboard-taken,var(--tab-bar-height)))))]';
+
+/**
+ * The app's own page on a phone while a chat's field is typed in, over the same
+ * visible part, so the chat's header stays on screen on iOS too. What is left
+ * of the tab bar at its foot falls under the keyboard. A finger scrolls what is
+ * in the page, never the page.
+ */
+const VISIBLE_VIEWPORT_PAGE =
+  'max-sm:relative max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(100%,calc(var(--visible-viewport-height,100%)+max(0px,var(--tab-bar-height)-var(--page-taken,0px))))] max-sm:touch-pinch-zoom';
+
+const CHAT_FIELD =
+  '[data-slot="composer-field"], [data-slot="pinned-request-cards"] *';
+
+/** A field typed in on a chat's page, not in a surface that is placed by itself. */
+const onChatPage = (field: Element): boolean =>
+  field.matches(CHAT_FIELD) &&
+  field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`) === null;
+
+/** The class and style that keep the app's page over the visible part; `held` is the tab bar's (`useHeldTabBar`). */
+export function useVisiblePage(held: number | null): {
+  className: string;
+  style: React.CSSProperties | undefined;
+} {
+  const phone = useNarrowViewport();
+  const typing = useTypedUnderKeyboard((field) => onChatPage(field) || null);
+  return phone && typing === true
+    ? {
+        className: VISIBLE_VIEWPORT_PAGE,
+        style: { '--page-taken': `${held ?? 0}px` } as React.CSSProperties,
+      }
+    : { className: '', style: undefined };
+}
 
 function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
   for (
@@ -191,6 +229,27 @@ export function keepTypedFieldInView(): void {
 }
 
 /**
+ * Keeps iOS from scrolling the document to a tapped chat field: its page is
+ * about to be cut to the visible part, and the header would drop to the middle
+ * of the screen and glide back up. iOS scrolls to no field it finds fully
+ * transparent as the focus lands, one painted frame.
+ */
+function holdPageStill({ target }: MouseEvent): void {
+  if (
+    !(target instanceof HTMLElement) ||
+    target === document.activeElement ||
+    !focusRaisesKeyboard(target) ||
+    !onChatPage(target)
+  ) {
+    return;
+  }
+  target.style.opacity = '0';
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => target.style.removeProperty('opacity')),
+  );
+}
+
+/**
  * Publishes the visible part of the window (`visualViewport`) on the root as
  * {@link VISIBLE_VIEWPORT_TOP} and {@link VISIBLE_VIEWPORT_HEIGHT} while the
  * on-screen keyboard is up on a phone, for {@link VISIBLE_VIEWPORT_BOX}.
@@ -201,6 +260,14 @@ export function useVisibleViewport(): void {
   const keyboard = useSoftKeyboardOpen();
   const phone = useNarrowViewport();
   const active = keyboard && phone;
+
+  useEffect(() => {
+    if (!phone || !isIosBrowser()) {
+      return;
+    }
+    document.addEventListener('mousedown', holdPageStill, true);
+    return () => document.removeEventListener('mousedown', holdPageStill, true);
+  }, [phone]);
 
   useLayoutEffect(() => {
     const viewport = window.visualViewport;

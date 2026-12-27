@@ -23,7 +23,7 @@ export interface SuggestedReplySource {
   >;
 }
 
-interface HeldReply {
+export interface HeldReply {
   runId: string;
   id: string;
   text: string;
@@ -49,8 +49,10 @@ export function useSuggestedReply({
   runId,
   answered,
   watched,
+  visible = watched,
   empty,
   insert,
+  kept,
 }: {
   /** Null, with `client`, where the surface has no way to ask. */
   api: SuggestedReplySource['api'] | null;
@@ -61,9 +63,13 @@ export function useSuggestedReply({
   answered: boolean;
   /** The thread is on screen, in the window the user is at. */
   watched: boolean;
+  /** The box is on screen, focused or not: what it already shows is read again there. */
+  visible?: boolean;
   /** The message field holds nothing, and nothing is on its way into it. */
   empty: boolean;
   insert: (text: string) => void;
+  /** For a box that can close before it sends: its thread, and where what was taken waits. */
+  kept?: { runId: string; taken: Map<string, HeldReply> };
 }): SuggestedReplyController {
   const [held, setHeld] = useState<HeldReply | null>(null);
   const [visit, setVisit] = useState(0);
@@ -73,7 +79,9 @@ export function useSuggestedReply({
   const answer = useRef<object | null>(null);
   const shown = useRef(new Set<string>());
   const closed = useRef(new Set<string>());
-  const used = useRef(new Map<string, HeldReply>());
+  const own = useRef(new Map<string, HeldReply>());
+  const used = kept?.taken ?? own.current;
+  const sendsTo = kept?.runId ?? runId;
   const open = runId !== null && answered;
 
   const report = useLatestCallback(
@@ -134,7 +142,8 @@ export function useSuggestedReply({
     };
   }, [client]);
 
-  const wanted = open && watched && empty && connected;
+  const wanted =
+    open && empty && connected && (watched || (visible && held !== null));
   useEffect(() => {
     if (
       !wanted ||
@@ -190,7 +199,7 @@ export function useSuggestedReply({
         : {
             text: drawn.text,
             take: () => {
-              used.current.set(drawn.runId, drawn);
+              used.set(drawn.runId, drawn);
               insert(drawn.text);
               close(drawn, 'used');
             },
@@ -204,17 +213,17 @@ export function useSuggestedReply({
                 }
               : null,
           },
-    [drawn, watched, insert, close, report],
+    [drawn, watched, insert, close, report, used],
   );
 
   const sending = useLatestCallback(
     (text: string): (() => void) => {
       setHeld(null);
       askedAt.current = visit;
-      const taken = runId === null ? undefined : used.current.get(runId);
+      const taken = sendsTo === null ? undefined : used.get(sendsTo);
       return () => {
-        if (taken !== undefined && used.current.get(taken.runId) === taken) {
-          used.current.delete(taken.runId);
+        if (taken !== undefined && used.get(taken.runId) === taken) {
+          used.delete(taken.runId);
           void report(
             taken,
             text.trim() === taken.text ? 'sent_as_is' : 'sent_edited',
@@ -222,7 +231,7 @@ export function useSuggestedReply({
         }
       };
     },
-    [runId, visit, report],
+    [sendsTo, used, visit, report],
   );
 
   return { suggestion, sending };

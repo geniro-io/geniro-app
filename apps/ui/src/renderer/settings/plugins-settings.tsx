@@ -512,7 +512,7 @@ function PluginRow({
                 ? 'See what changed in this plugin and approve it'
                 : 'Read this plugin and approve it'
             }
-            className="shrink-0 max-sm:h-touch"
+            className="shrink-0 max-sm:h-touch max-sm:text-[13px]"
             onClick={onReview}>
             Review
           </Button>

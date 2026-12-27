@@ -98,7 +98,7 @@ export function SettingsGroup({
         )}
       </header>
       {description === undefined ? null : (
-        <p className="-mt-[4px] type-description text-muted-foreground">
+        <p className="-mt-[4px] type-description text-muted-foreground max-sm:text-[13px]">
           {description}
         </p>
       )}

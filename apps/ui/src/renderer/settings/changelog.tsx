@@ -228,7 +228,7 @@ export function ChangelogPage({
           inputClassName="max-sm:h-touch"
           query={query}
           label="Search the changelog"
-          placeholder="Search changes or a version"
+          placeholder="Search changes"
         />
         <div
           data-slot="changelog-selects"

@@ -358,6 +358,7 @@ function FastActionEditor({
           </span>
           <LiveInput
             text={name}
+            className="max-sm:h-touch"
             placeholder="Name"
             aria-label="Prompt name"
             aria-invalid={nameError !== null}

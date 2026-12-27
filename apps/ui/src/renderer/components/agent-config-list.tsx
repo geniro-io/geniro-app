@@ -706,6 +706,7 @@ function AgentRowGroup({
       ) : null}
       <RowActionsMenu
         label={`Actions for ${defaultName}`}
+        className={PHONE_TOUCH_REACH_CLASS}
         items={defaultMenu}
         onSelect={(value) => {
           if (value === SIGN_IN_AGAIN) {

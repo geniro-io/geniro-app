@@ -232,7 +232,7 @@ function SearchResults({
                   <span className="truncate text-[13px] text-foreground max-sm:text-[15px]">
                     {entry.label}
                   </span>
-                  <span className="truncate text-[11.5px] text-hint max-sm:text-[13px]">
+                  <span className="truncate text-[11.5px] font-normal text-hint max-sm:text-[13px]">
                     {settingPath(entry)}
                   </span>
                 </span>

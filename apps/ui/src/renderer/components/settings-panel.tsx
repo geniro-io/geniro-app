@@ -113,7 +113,7 @@ const settingsPanelHeading = cva('flex min-w-min flex-col gap-[2px]', {
 
 const settingsPanelControl = cva(
   [
-    'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=input]]:h-touch',
+    'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=input]]:h-touch max-sm:[&_[data-slot=button]]:text-[13px]',
     'max-sm:[&_[role=combobox]]:relative max-sm:[&_[role=combobox]]:after:absolute max-sm:[&_[role=combobox]]:after:top-1/2 max-sm:[&_[role=combobox]]:after:left-0 max-sm:[&_[role=combobox]]:after:h-touch max-sm:[&_[role=combobox]]:after:w-full max-sm:[&_[role=combobox]]:after:-translate-y-1/2',
   ],
   {

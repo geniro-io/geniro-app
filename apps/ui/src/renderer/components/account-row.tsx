@@ -27,7 +27,7 @@ export function AccountRow({
           </span>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-[4px] max-sm:[&_[data-slot=button][data-size=sm]]:h-touch">
+      <div className="flex shrink-0 items-center gap-[4px] max-sm:gap-[12px] max-sm:[&_[data-slot=button][data-size=sm]]:h-touch">
         {children}
       </div>
     </div>

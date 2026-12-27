@@ -43,7 +43,7 @@ export function PressRow({
         {line === undefined || line === null ? null : (
           <span
             className={cn(
-              'text-[12.5px] leading-[1.45] wrap-anywhere tabular-nums max-sm:text-[13px]',
+              'text-[12.5px] leading-[1.45] font-normal wrap-anywhere tabular-nums max-sm:text-[13px]',
               attention ? 'text-attention' : 'text-muted-foreground',
             )}>
             {line}

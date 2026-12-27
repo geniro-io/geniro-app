@@ -318,6 +318,7 @@ export function ConfigProfileList({
                   )}
                   <RowActionsMenu
                     label={`Actions for ${profile.name}`}
+                    className={PHONE_TOUCH_REACH_CLASS}
                     items={menu}
                     onSelect={(value) => {
                       if (value === SIGN_IN_AGAIN) {

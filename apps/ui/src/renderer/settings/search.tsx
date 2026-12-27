@@ -415,6 +415,7 @@ export function SearchSettings({
         <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(SEARCH_SETTINGS.searchByMeaning)}
+            {...(remote ? { hint: undefined } : {})}
             settingId={
               meaningOn
                 ? SEARCH_SETTINGS.searchByMeaning.id

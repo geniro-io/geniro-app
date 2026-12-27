@@ -332,6 +332,42 @@ describe('Stats', () => {
     );
   });
 
+  it('keeps what the suggested replies cost on screen when nothing ran, and says nothing of it when they cost nothing', async () => {
+    const idle = {
+      totals: totals({ turns: 0, costUsd: null }),
+      activity: activity({ threadsCreated: 0, pullRequests: 0 }),
+    };
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        ...idle,
+        byPurpose: [
+          {
+            key: 'suggested_reply',
+            totals: totals({
+              turns: 0,
+              costUsd: 0.21,
+              estimatedCostUsd: 0.21,
+            }),
+          },
+        ],
+      }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+
+    expect(el.textContent).toContain('Nothing ran in this period');
+    expect(
+      el.querySelector('[data-slot="suggested-replies-spend"]')!.textContent,
+    ).toBe('Suggested replies — drafts spent ≈$0.21 in this period.');
+
+    mocks.readUsageStats.mockResolvedValue(stats(idle));
+    const free = await render(<Stats handle={HANDLE} />);
+
+    expect(free.textContent).toContain('Nothing ran in this period');
+    expect(
+      free.querySelector('[data-slot="suggested-replies-spend"]'),
+    ).toBeNull();
+  });
+
   it('draws Spend first and re-plots the chart from the picked tile without refetching', async () => {
     const el = await render(<Stats handle={HANDLE} />);
     expect(el.querySelector('[data-slot="figure-block"] h3')!.textContent).toBe(

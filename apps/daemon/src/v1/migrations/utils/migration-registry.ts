@@ -6,7 +6,8 @@ import { teamMemberColumns } from './m0004-team-member-columns';
 import { teamShapeFiles } from './m0005-team-shape-files';
 import { teamModeKey } from './m0006-team-mode-key';
 import { knowledgeSearchOnly } from './m0007-knowledge-search-only';
-import { savedAgentsAndBasedOnTeams } from './m0008-saved-agents-and-based-on-teams';
+import { pluginFolders } from './m0008-plugin-folders';
+import { savedAgentsAndBasedOnTeams } from './m0009-saved-agents-and-based-on-teams';
 
 /** Every migration, in the order a profile applies them. Append only. */
 export const MIGRATIONS: readonly Migration[] = [
@@ -17,5 +18,6 @@ export const MIGRATIONS: readonly Migration[] = [
   teamShapeFiles,
   teamModeKey,
   knowledgeSearchOnly,
+  pluginFolders,
   savedAgentsAndBasedOnTeams,
 ];

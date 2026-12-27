@@ -43,7 +43,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
   pnpm --filter @geniro/daemon seed
 ```
 
-No list writes the default fixtures; `all` is every scenario but `readme` and `team-analysis-runs`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
 
 | Scenario                                                                         | For                                                                                                                            |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -61,6 +61,8 @@ No list writes the default fixtures; `all` is every scenario but `readme` and `t
 | `saved-agents`                                                                   | saved agents, teams made of them and two projects, each on a team of its own based on the shared one                           |
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh` |
 
+- `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review. Their commands really run.
+- `node scripts/stand/plugin-probe.mjs <stand launch id> [--phone <phone launch id>]` lists what a plugin's page reaches, open and shut, on the desktop and the phone, beside a control browser that must reach every target. Run it after an Electron upgrade.
 - Live states need a running daemon. `command-center` writes a stub claude into the profile that plays one behaviour per prompt (`STAND_STUB_PROMPTS` in `apps/daemon/src/db/seeders/stand-scenarios.seeder.ts`: sub-agents, team calls in each state, monitors, outcomes, a usage limit, a streaming thread): start one with `POST /v1/chats` or `POST /v1/teams/:slug/runs` and that message, or with `--seed command-center,working-subagents`, `working-team` or `working-terminals`.
 - `working-threads` starts real turns, so it needs `--real-agents` unless a seed stubs that agent.
 

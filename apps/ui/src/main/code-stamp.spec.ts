@@ -94,6 +94,8 @@ function newRepository(top: string, name: string): string {
   const dir = join(top, name);
   mkdirSync(join(dir, 'src'), { recursive: true });
   git(dir, 'init', '-q');
+  // A commit would start it in the background, writing in `.git` as a test reads it.
+  git(dir, 'config', 'maintenance.auto', 'false');
   writeFileSync(join(dir, '.gitignore'), 'ignored.txt\n');
   writeFileSync(join(dir, 'src', 'a.txt'), 'one\n');
   git(dir, 'add', '-A');

@@ -9266,7 +9266,12 @@ describe('show_ui description', () => {
 
 describe("execute's function index", () => {
   const ON_OFF = [false, true] as const;
-  const HINTED_TOOLS = ['goals', 'memory_save', 'team_note'] as const;
+  const HINTED_TOOLS = [
+    'goals',
+    'memory_save',
+    'save_plugin',
+    'team_note',
+  ] as const;
 
   /** The call tools a member with callees is listed, as this endpoint lists them. */
   async function callTools(): Promise<ToolListing[]> {

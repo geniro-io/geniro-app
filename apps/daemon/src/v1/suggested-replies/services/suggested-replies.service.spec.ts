@@ -24,6 +24,7 @@ import type {
   AgentPlainAnswer,
   AgentPlainAskInput,
 } from '../../agents/adapters/adapter.types';
+import { readCodexExecAnswer } from '../../agents/adapters/codex/utils/codex-exec.utils';
 import type { RunAwaiting, SideSpend } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
@@ -44,6 +45,8 @@ import { Run } from '../../runs/entity/run.entity';
 import { AgentKind, type ItemKind } from '../../runs/runs.types';
 import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import { UsageEvent } from '../../stats/entity/usage-event.entity';
+import { UsageEventBus } from '../../stats/services/usage-events.bus';
+import { UsageRecorderService } from '../../stats/services/usage-recorder.service';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
@@ -383,6 +386,51 @@ describe('suggested replies (in-memory sqlite)', () => {
     },
   );
 
+  it('keeps a held reply back while its writer cannot be asked, and serves it again once it can', async () => {
+    const first = await replies.suggest('run-1');
+    await expect(replies.suggest('run-1')).resolves.toEqual(first);
+
+    signIns.lapsedOn(AgentKind.Claude, '/p/work');
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'none',
+      text: null,
+      reason: 'signed_out',
+    });
+    signIns.signedIn(AgentKind.Claude, '/p/work');
+    await expect(replies.suggest('run-1')).resolves.toEqual(first);
+
+    config.set({ ...HAIKU, chosen: null });
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'none',
+      text: null,
+      reason: 'no_model',
+    });
+    config.set(HAIKU);
+    await expect(replies.suggest('run-1')).resolves.toEqual(first);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('asks the model chosen since, never serving what another one wrote', async () => {
+    models = [
+      { id: 'haiku', label: 'Haiku 5.5' },
+      { id: 'sonnet', label: 'Sonnet 5.6' },
+    ];
+    const first = await replies.suggest('run-1');
+    config.set({
+      ...HAIKU,
+      chosen: { ...HAIKU.chosen!, model: 'sonnet' },
+    });
+    reply = async () => answer('ship it | 70');
+    const [mac, phone] = await Promise.all([
+      replies.suggest('run-1'),
+      replies.suggest('run-1'),
+    ]);
+    expect(mac).toMatchObject({ status: 'ready', text: 'ship it' });
+    expect(mac.id).not.toBe(first.id);
+    expect(phone).toEqual(mac);
+    expect(asked.map(({ model }) => model)).toEqual(['haiku', 'sonnet']);
+  });
+
   it('takes back a dismissed or used reply on every device, and counts each outcome once', async () => {
     const { id } = await replies.suggest('run-1');
     const tell = (outcome: 'shown' | 'used' | 'sent_as_is') =>
@@ -412,7 +460,9 @@ describe('suggested replies (in-memory sqlite)', () => {
       used: 1,
       sentAsIs: 1,
       costUsd: 0.0012,
+      estimatedCostUsd: null,
       resting: false,
+      unusedBeforeRest: UNUSED_BEFORE_REST,
     });
     expect(await orm.em.fork().find(SuggestedReplyDay, {})).toEqual([
       expect.objectContaining({
@@ -426,6 +476,46 @@ describe('suggested replies (in-memory sqlite)', () => {
         none: 0,
       }),
     ]);
+  });
+
+  it('states the part of the cost Geniro priced from the catalog', async () => {
+    models = [{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }];
+    config.set({
+      ...HAIKU,
+      chosen: { agent: AgentKind.Codex, model: 'gpt-6-luna', configDir: null },
+    });
+    reply = async () =>
+      readCodexExecAnswer(
+        [
+          '{"type":"item.completed","item":{"type":"agent_message","text":"write the tests | 62"}}',
+          '{"type":"turn.completed","usage":{"input_tokens":1000,"output_tokens":100}}',
+        ].join('\n'),
+        'gpt-6-luna',
+        {
+          input: 1,
+          output: 6,
+          cacheRead: null,
+          cacheWrite: null,
+          tiers: [],
+          contextTokens: null,
+        },
+        () => 'refused',
+      );
+    new UsageRecorderService(
+      orm.em.fork(),
+      bus,
+      runs,
+      nodes,
+      new UsageEventDao(orm.em.fork()),
+      new UsageEventBus(),
+    ).onModuleInit();
+    await replies.suggest('run-1');
+    await vi.waitFor(async () =>
+      expect(await replies.figures()).toMatchObject({
+        costUsd: 0.0016,
+        estimatedCostUsd: 0.0016,
+      }),
+    );
   });
 
   it('asks once about an answer that suggests nothing, and never keeps its words', async () => {

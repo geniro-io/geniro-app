@@ -7,8 +7,10 @@ import { stringify } from 'yaml';
 
 import {
   pluginFileText,
+  pluginPlaces,
   readPluginText,
   resolvePluginFolder,
+  withoutPluginPlaces,
   withPluginSettings,
 } from './plugin-file';
 
@@ -224,6 +226,105 @@ describe('readPluginText', () => {
   });
 });
 
+describe('readPluginText: a plugin with a page', () => {
+  const PAGE = { name: 'Deploys', command: 'echo {}', page: 'index.html' };
+  const button = (env: Record<string, string>, confirm?: boolean) => ({
+    buttons: [{ id: 'rollback', command: 'rollback', env, confirm }],
+  });
+
+  it('reads the page, its sites, a row button and typed text that is asked about', () => {
+    expect(
+      readPluginText(
+        stringify({
+          ...PAGE,
+          format: 1,
+          sites: ['api.github.com'],
+          ...button(
+            { PLUGIN_ID: '/deploys/*/id', PLUGIN_NOTE: 'input:reason' },
+            true,
+          ),
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      plugin: { page: 'index.html', sites: ['api.github.com'] },
+    });
+  });
+
+  it.each([
+    ['a format of a newer build', { format: 2 }, /^\/format: .*newer Geniro/],
+    ['both a page and a view', { view: VIEW }, /not both$/],
+    ['neither a page nor a view', { page: undefined }, /either view or page$/],
+    ['a page that is no .html file', { page: 'page.js' }, /^\/page: /],
+    ['a page out of the folder', { page: '../index.html' }, /^\/page: /],
+    ['a page by a whole path', { page: '/tmp/index.html' }, /^\/page: /],
+    ['a site that is every site', { sites: ['*'] }, /^\/sites\/0: /],
+    [
+      'this Mac as a site',
+      { sites: ['api.github.com', 'localhost'] },
+      /^\/sites\/1: /,
+    ],
+    [
+      'more than 30 sites',
+      { sites: Array.from({ length: 31 }, (_, i) => `s${i}.example.com`) },
+      /^\/sites: /,
+    ],
+    [
+      'typed text in a button that does not ask',
+      button({ PLUGIN_NOTE: 'input:reason' }),
+      /^\/buttons\/0\/env\/PLUGIN_NOTE: .*confirm: true/,
+    ],
+    [
+      'two rows in one pointer',
+      button({ PLUGIN_ID: '/a/*/b/*' }),
+      /^\/buttons\/0\/env\/PLUGIN_ID: /,
+    ],
+    ['places with no summary', { places: ['strip'] }, /^\/places: /],
+    [
+      'a place there is none of',
+      { summary: { value: '/n' }, places: ['dock'] },
+      /^\/places\/0: /,
+    ],
+    [
+      'a summary value that is no pointer',
+      { summary: { value: 'rate' } },
+      /^\/summary\/value: /,
+    ],
+  ])('refuses %s, at its place', (_what, change, error) => {
+    expect(refusalOf({ ...PAGE, ...change })).toMatch(error);
+  });
+
+  it.each([
+    ['sites', { sites: ['api.github.com'] }, /^\/sites: /],
+    [
+      'a row',
+      button({ PLUGIN_ID: '/deploys/*/id' }),
+      /^\/buttons\/0\/env\/PLUGIN_ID: /,
+    ],
+    [
+      'typed text',
+      button({ PLUGIN_NOTE: 'input:reason' }, true),
+      /^\/buttons\/0\/env\/PLUGIN_NOTE: /,
+    ],
+  ])(
+    'refuses %s in a plugin with a view, which cannot use it',
+    (_what, change, error) => {
+      expect(refusalOf({ ...BASE, ...change })).toMatch(error);
+    },
+  );
+});
+
+describe('pluginPlaces', () => {
+  const summary = { value: '/n' };
+
+  it('is both places for a summary that names none, and exactly the ones named otherwise', () => {
+    expect(pluginPlaces({ summary })).toEqual(['strip', 'project']);
+    expect(pluginPlaces({ summary, places: ['strip'] })).toEqual(['strip']);
+    expect(pluginPlaces({ summary, places: [] })).toEqual([]);
+    expect(pluginPlaces({})).toEqual([]);
+  });
+});
+
 describe('resolvePluginFolder', () => {
   let root: string;
 
@@ -338,5 +439,23 @@ describe('withPluginSettings', () => {
       ok: true,
       plugin: { enabled: false, folders: ['/tmp/deploys'] },
     });
+  });
+});
+
+describe('withoutPluginPlaces', () => {
+  it('is one text whatever places a manifest names, and still tells any other change', () => {
+    const text = pluginFileText({
+      name: 'Deploys',
+      command: 'echo {}',
+      view: VIEW,
+      summary: { value: '/n' },
+    });
+    const switched = withPluginSettings(text, { places: ['strip'] });
+
+    expect(switched).not.toBe(text);
+    expect(withoutPluginPlaces(switched)).toBe(withoutPluginPlaces(text));
+    expect(
+      withoutPluginPlaces(switched.replace('echo {}', 'echo []')),
+    ).not.toBe(withoutPluginPlaces(text));
   });
 });

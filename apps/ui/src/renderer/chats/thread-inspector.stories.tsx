@@ -2,6 +2,11 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps } from 'react';
 
 import {
+  pluginBlock,
+  pluginPart,
+  pluginResult,
+} from '../__fixtures__/plugin-blocks';
+import {
   type AgentMcpListingDto,
   AgentMcpServerScopeEnum,
   AgentMcpServerStatusEnum,
@@ -12,7 +17,6 @@ import {
   GoalSource,
   GoalStatus,
   type PluginBlock,
-  type PluginRunResult,
   type RunGoal,
   type RunProcessesDto,
   RunProcessLinkEnum,
@@ -24,12 +28,12 @@ import type { AgentDisplay } from './agent-activity';
 import { AgentsTab } from './agents-panel';
 import type { RunGoals } from './goals-section';
 import { NotesBody } from './notes-dialog';
-import type { PluginBlocksApi } from './plugin-blocks';
 import { ThreadInspector } from './thread-inspector';
 import { TimelineTab } from './timeline-tab';
 import type { TranscriptNodeMeta } from './transcript-payload';
 import type { OpenTurn } from './turn-duration';
 import { mcpScopeKey } from './use-agent-mcp';
+import { type PluginRunsApi, usePluginRuns } from './use-plugin-runs';
 import type { RunProcessesState } from './use-run-processes';
 
 const NAMES: Record<string, string> = {
@@ -601,56 +605,43 @@ const PLUGIN_VIEW = [
   { id: 'title', component: 'Text', text: { '@path': '/title' } },
 ];
 
-function pluginBlock(
+const block = (
   slug: string,
   name: string,
   over: Partial<PluginBlock> = {},
-): PluginBlock {
-  return {
+): PluginBlock =>
+  pluginBlock({
     slug,
     name,
-    state: 'approved',
-    hash: slug,
     folder: '/Users/me/checkout',
     folderName: 'checkout',
     view: PLUGIN_VIEW,
-    refreshMinutes: 5,
-    buttons: [],
-    result: null,
-    presses: [],
     ...over,
-  };
-}
+  });
 
 const PLUGIN_BLOCKS: PluginBlock[] = [
-  pluginBlock('service-health', 'Service health'),
-  pluginBlock('nightly-backup-check', 'Nightly backup check'),
-  pluginBlock('recent-deploys', 'Recent deploys', { state: 'changed' }),
+  block('service-health', 'Service health'),
+  block('nightly-backup-check', 'Nightly backup check'),
+  block('recent-deploys', 'Recent deploys', { state: 'changed' }),
 ];
+const NO_PLUGIN_BLOCKS: PluginBlock[] = [];
 
-const pluginResult = (slug: string): PluginRunResult =>
-  slug === 'nightly-backup-check'
-    ? {
-        at: minutesAgo(1),
-        data: null,
-        error: 'exit 3',
-        exitCode: 3,
-        stderrTail: 'backup-check: manifest not found for 2026-12-01',
-      }
-    : {
-        at: minutesAgo(1),
-        data: { title: 'All 3 services answer' },
-        error: null,
-        exitCode: 0,
-        stderrTail: '',
-      };
-
-const PLUGIN_API = {
-  runPlugin: async ({ slug }: { slug: string }) => pluginResult(slug),
+const PLUGIN_RUNS_API: PluginRunsApi = {
+  runPlugin: async ({ slug }) =>
+    slug === 'nightly-backup-check'
+      ? pluginResult(null, {
+          at: minutesAgo(1),
+          error: 'exit 3',
+          exitCode: 3,
+          stderrTail: 'backup-check: manifest not found for 2026-12-01',
+        })
+      : pluginResult({ title: 'All 3 services answer' }, { at: minutesAgo(1) }),
   pressPluginButton: async () => {
     throw new Error('Not run in the catalog');
   },
-} as unknown as PluginBlocksApi;
+};
+
+const noop = (): void => undefined;
 
 function DeskInspector({
   tab,
@@ -659,6 +650,14 @@ function DeskInspector({
   tab: ComponentProps<typeof ThreadInspector>['tab'];
   withPlugins?: boolean;
 }): React.JSX.Element {
+  const blocks = withPlugins ? PLUGIN_BLOCKS : NO_PLUGIN_BLOCKS;
+  const runs = usePluginRuns({
+    place: { runId: 'run-plugins' },
+    blocks,
+    api: PLUGIN_RUNS_API,
+    active: true,
+    onStale: noop,
+  });
   return (
     <div className="fixed inset-0 flex justify-end bg-background">
       <ThreadInspector
@@ -696,12 +695,11 @@ function DeskInspector({
           agentName: (memberId) => NAMES[memberId] ?? memberId,
         }}
         plugins={{
-          blocks: withPlugins ? PLUGIN_BLOCKS : [],
-          api: PLUGIN_API,
-          runId: 'run-plugins',
-          onOpenFile: () => {},
-          onStale: () => {},
-          onOpenSettings: () => {},
+          parts: [pluginPart({ blocks, runs })],
+          api: null,
+          onOpenFile: noop,
+          onOpenLarge: noop,
+          onOpenSettings: noop,
         }}
       />
     </div>

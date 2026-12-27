@@ -8,7 +8,9 @@ import {
   type ServerResponse,
 } from 'node:http';
 import {
+  BlockList,
   connect,
+  isIP,
   type LookupFunction,
   type Server,
   type Socket,
@@ -21,6 +23,21 @@ export interface EgressProxy {
   tunnelFailure(url: string): string | null;
   close(): Promise<void>;
 }
+
+/**
+ * Whether a connection to a host and port may be opened. A rejection is a
+ * refusal, and so is no answer once `signal` trips.
+ */
+export type AdmitTarget = (
+  host: string,
+  port: number,
+  signal: AbortSignal,
+) => Promise<boolean>;
+
+/** How long an admission may take before it counts as a refusal. */
+export const ADMIT_TIMEOUT_MS = 2_000;
+/** How often the targets of open connections are asked about again. */
+export const ADMIT_RECHECK_MS = 10_000;
 
 const LOOPBACK_ADDRESS = '127.0.0.1';
 const LOOPBACK_ADDRESS_V6 = '::1';
@@ -109,6 +126,7 @@ class TunnelFailures {
 
 const BAD_GATEWAY = 'HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n';
 const BAD_REQUEST = 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n';
+const FORBIDDEN = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n';
 const TUNNEL_ESTABLISHED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
 
 const isLocalhostName = (hostname: string): boolean => {
@@ -129,6 +147,37 @@ const resolveName: LookupFunction = (hostname, options, callback) => {
     return;
   }
   dnsLookup(hostname, options, callback);
+};
+
+/** Loopback and the unspecified addresses, which reach this Mac; an IPv4 rule holds for its IPv4-mapped form too. */
+const thisMac = new BlockList();
+thisMac.addSubnet('127.0.0.0', 8, 'ipv4');
+thisMac.addSubnet('0.0.0.0', 8, 'ipv4');
+thisMac.addSubnet('::', 96, 'ipv6');
+
+/** Whether `address` reaches this Mac itself; text that is no address counts as one that does. */
+export function reachesThisMac(address: string): boolean {
+  const bare = address.split('%', 1)[0] ?? '';
+  const version = isIP(bare);
+  return version === 0 || thisMac.check(bare, version === 6 ? 'ipv6' : 'ipv4');
+}
+
+/**
+ * {@link resolveName} for a gated proxy: a name with any address on this Mac is
+ * refused. `connect` dials the very answer judged here, so a name cannot be
+ * resolved to something else between the check and the connection.
+ */
+const resolveOutside: LookupFunction = (hostname, options, callback) => {
+  resolveName(hostname, options, (error, address, family) => {
+    const addresses = Array.isArray(address)
+      ? address.map((entry) => entry.address)
+      : [address];
+    if (error === null && addresses.some(reachesThisMac)) {
+      callback(new Error(`${hostname} resolves to this Mac`), address, family);
+      return;
+    }
+    callback(error, address, family);
+  });
 };
 
 const bareHost = (hostname: string): string =>
@@ -183,14 +232,105 @@ function refuseSocket(socket: Duplex, response: string): void {
   }
 }
 
+interface HeldConnection {
+  target: ConnectTarget;
+  cut: () => void;
+}
+
+/** Admits each connection of a gated proxy, and cuts the open ones whose target is no longer admitted. */
+class AdmissionGate {
+  private readonly held = new Set<HeldConnection>();
+  private recheck: NodeJS.Timeout | null = null;
+
+  constructor(private readonly admit: AdmitTarget) {}
+
+  /** The release of an admitted connection, or null when it is refused. */
+  async enter(
+    target: ConnectTarget,
+    cut: () => void,
+  ): Promise<(() => void) | null> {
+    if (isIP(target.host) !== 0 && reachesThisMac(target.host)) {
+      return null;
+    }
+    if (!(await this.admits(target))) {
+      return null;
+    }
+    const connection: HeldConnection = { target, cut };
+    this.held.add(connection);
+    this.recheck ??= setInterval(
+      () => void this.cutRefused(),
+      ADMIT_RECHECK_MS,
+    ).unref();
+    return () => {
+      this.held.delete(connection);
+      if (this.held.size === 0) {
+        this.stop();
+      }
+    };
+  }
+
+  stop(): void {
+    if (this.recheck !== null) {
+      clearInterval(this.recheck);
+      this.recheck = null;
+    }
+  }
+
+  private async cutRefused(): Promise<void> {
+    const byTarget = new Map<string, HeldConnection[]>();
+    for (const connection of this.held) {
+      const { host, port } = connection.target;
+      const key = `${host}:${port}`;
+      byTarget.set(key, [...(byTarget.get(key) ?? []), connection]);
+    }
+    await Promise.all(
+      [...byTarget.values()].map(async (connections) => {
+        if (!(await this.admits(connections[0]!.target))) {
+          for (const connection of connections) {
+            connection.cut();
+          }
+        }
+      }),
+    );
+  }
+
+  private async admits({ host, port }: ConnectTarget): Promise<boolean> {
+    const asking = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.admit(host.toLowerCase().replace(/\.$/, ''), port, asking.signal),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => {
+            resolve(false);
+            asking.abort();
+          }, ADMIT_TIMEOUT_MS);
+        }),
+      ]);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /**
  * The only way a browser tab's traffic leaves the process: a loopback HTTP
  * proxy that tunnels CONNECT and forwards absolute-form `http://` requests.
  * Origin-form requests are refused so a page cannot use the proxy as a relay
  * to loopback services by naming a path.
+ *
+ * With `admit` it is the app window's allow-list proxy instead: every
+ * connection is asked about before its name is resolved and again while it
+ * stands, an address on this Mac is refused, and so is a CONNECT without a
+ * `User-Agent`. That last one is WebRTC's (TURN over TCP), which no page policy
+ * stops; a page's own requests and WebSockets carry the header.
  */
-export function startEgressProxy(): Promise<EgressProxy> {
+export function startEgressProxy(admit?: AdmitTarget): Promise<EgressProxy> {
   const open = new Set<Socket>();
+  const gate = admit === undefined ? null : new AdmissionGate(admit);
+  const lookup = gate === null ? resolveName : resolveOutside;
   const failures = new TunnelFailures();
   const track = (socket: Socket): Socket => {
     open.add(socket);
@@ -201,12 +341,60 @@ export function startEgressProxy(): Promise<EgressProxy> {
 
   const server: Server = createServer(
     (req: IncomingMessage, res: ServerResponse) => {
-      forward(req, res, track);
+      const target = parseForwardTarget(req.url);
+      if (target === null) {
+        refuse(res, 400);
+        return;
+      }
+      if (gate === null) {
+        forward(target, req, res, track, lookup);
+        return;
+      }
+      void gate
+        .enter(
+          { host: bareHost(target.hostname), port: forwardPort(target) },
+          () => res.destroy(),
+        )
+        .then((release) => {
+          if (release === null) {
+            refuse(res, 403);
+          } else if (res.destroyed) {
+            release();
+          } else {
+            res.once('close', release);
+            forward(target, req, res, track, lookup);
+          }
+        });
     },
   );
   server.on('connection', track);
   server.on('connect', (req: IncomingMessage, client: Duplex, head: Buffer) => {
-    tunnel(req, client, head, track, failures);
+    client.on('error', () => client.destroy());
+    const target = parseConnectTarget(req.url);
+    if (target === null) {
+      refuseSocket(client, BAD_REQUEST);
+      return;
+    }
+    if (gate === null) {
+      tunnel(target, client, head, track, failures, lookup);
+      return;
+    }
+    if (!req.headers['user-agent']) {
+      refuseSocket(client, FORBIDDEN);
+      return;
+    }
+    void gate
+      .enter(target, () => client.destroy())
+      .then((release) => {
+        if (release === null) {
+          refuseSocket(client, FORBIDDEN);
+        } else if (client.destroyed) {
+          release();
+        } else {
+          client.once('close', release);
+          tunnel(target, client, head, track, failures, lookup);
+        }
+      });
   });
   server.on('clientError', (_error: Error, socket: Duplex) => {
     refuseSocket(socket, BAD_REQUEST);
@@ -226,6 +414,7 @@ export function startEgressProxy(): Promise<EgressProxy> {
         tunnelFailure: (url) => failures.of(url),
         close: () =>
           new Promise<void>((done) => {
+            gate?.stop();
             server.close(() => done());
             for (const socket of open) {
               socket.destroy();
@@ -237,20 +426,15 @@ export function startEgressProxy(): Promise<EgressProxy> {
 }
 
 function tunnel(
-  req: IncomingMessage,
+  target: ConnectTarget,
   client: Duplex,
   head: Buffer,
   track: (socket: Socket) => Socket,
   failures: TunnelFailures,
+  lookup: LookupFunction,
 ): void {
-  client.on('error', () => client.destroy());
-  const target = parseConnectTarget(req.url);
-  if (target === null) {
-    refuseSocket(client, BAD_REQUEST);
-    return;
-  }
   const upstream = track(
-    connect({ host: target.host, port: target.port, lookup: resolveName }),
+    connect({ host: target.host, port: target.port, lookup }),
   );
   let established = false;
   upstream.once('connect', () => {
@@ -274,29 +458,32 @@ function tunnel(
   client.on('close', () => upstream.destroy());
 }
 
+function parseForwardTarget(address: string | undefined): URL | null {
+  try {
+    const target = new URL(address ?? '');
+    return target.protocol === 'http:' ? target : null;
+  } catch {
+    return null;
+  }
+}
+
+const forwardPort = (target: URL): number =>
+  target.port === '' ? 80 : Number(target.port);
+
 function forward(
+  target: URL,
   req: IncomingMessage,
   res: ServerResponse,
   track: (socket: Socket) => Socket,
+  lookup: LookupFunction,
 ): void {
-  let target: URL;
-  try {
-    target = new URL(req.url ?? '');
-  } catch {
-    refuse(res, 400);
-    return;
-  }
-  if (target.protocol !== 'http:') {
-    refuse(res, 400);
-    return;
-  }
   const upstream = request({
     host: bareHost(target.hostname),
-    port: target.port === '' ? 80 : Number(target.port),
+    port: forwardPort(target),
     path: `${target.pathname}${target.search}`,
     method: req.method,
     headers: forwardedHeaders(req.headers),
-    lookup: resolveName,
+    lookup,
     agent: false,
   });
   upstream.on('socket', track);
@@ -327,7 +514,11 @@ function forward(
   req.pipe(upstream);
 }
 
-function refuse(res: ServerResponse, status: 400 | 502, reason?: string): void {
+function refuse(
+  res: ServerResponse,
+  status: 400 | 403 | 502,
+  reason?: string,
+): void {
   res.writeHead(status, reason, { Connection: 'close' });
   res.end();
 }

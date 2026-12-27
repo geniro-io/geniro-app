@@ -33,7 +33,7 @@ import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import type { Migration } from '../migrations.types';
 import { MigrationRunnerService } from '../services/migration-runner.service';
 import { appMigrationsJournal } from './m0001-app-migrations-journal';
-import { savedAgentsAndBasedOnTeams } from './m0008-saved-agents-and-based-on-teams';
+import { savedAgentsAndBasedOnTeams } from './m0009-saved-agents-and-based-on-teams';
 
 const NAMES = ['Nora', 'Otis', 'Pia', 'Quinn', 'Rosa', 'Sven', 'Tara'];
 const IDS = NAMES.map((name) => name.toLowerCase());
@@ -113,13 +113,13 @@ const OVERLAYS: Record<string, TeamOverlay> = {
   },
 };
 
-describe('0008-saved-agents-and-based-on-teams', () => {
+describe('0009-saved-agents-and-based-on-teams', () => {
   let orm: MikroORM;
   let dir: string;
   const logged: string[] = [];
 
   beforeEach(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'geniro-m0008-'));
+    dir = mkdtempSync(join(tmpdir(), 'geniro-m0009-'));
     logged.length = 0;
     orm = await Orm.init(
       defineConfig({

@@ -89,6 +89,24 @@ describe('LoopbackTokenGuard', () => {
       ).toBe(true);
     });
 
+    it('lets a plugin page through under its own key, and no other plugin route nor a sibling', () => {
+      const allowed = (url: string): boolean =>
+        guard().canActivate(httpContext(url));
+
+      expect(allowed(`/v1/plugin-pages/some-id?key=${'a'.repeat(64)}`)).toBe(
+        true,
+      );
+      for (const url of [
+        '/v1/plugins',
+        '/v1/plugins/deploys/run',
+        '/v1/plugins/sites/admits?host=a.b&port=443',
+        '/v1/plugins/previews/some-id/picture',
+        '/v1/plugin-pagesx/some-id',
+      ]) {
+        expect(allowed(url)).toBe(false);
+      }
+    });
+
     it('does NOT let a sibling of the artifact route inherit the allowlist', () => {
       // `/v1/artifactsomething` must not ride in on a bare startsWith — the
       // whole point of the segment-boundary match.

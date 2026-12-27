@@ -1,18 +1,23 @@
 /** What a model reads about `save_plugin`. */
 export function savePluginInstructions(answersAtOnce: boolean): string {
   return (
-    'Make or change a Geniro Plugin — a block in the right panel of this app’s chats that runs a shell command in the chat’s folder and draws its JSON output; it is NOT a Claude Code, cursor or codex plugin. ' +
+    'Make or change a Geniro Plugin — a block in the right panel of this app’s chats that runs a shell command in the chat’s folder and draws its JSON output; it is NOT a Claude Code, cursor or codex plugin, whose skills (plugin-authoring) and files (.claude-plugin, hooks) make nothing this app shows. ' +
     'Use it when the user asks for a block, panel or widget that shows something live, such as the last prod deploys or open incidents. ' +
-    'First run the command yourself and check it prints JSON; pass what it printed as `sample`, which the card previews. ' +
-    'Pass `name`; `command` — ONE shell line run with /bin/sh -c in the chat’s folder that prints JSON to stdout (30 s timeout by default, 1 MB at most); ' +
-    '`view` — A2UI v1.0 basic-catalog components (show_ui’s vocabulary), one with id "root", bound to the output with {"@path": "/data/…"} where /data is the parsed output, List templates over arrays included; links are a Button whose functionCall is openUrl, and only http(s) links open. ' +
-    'No input components (TextField, CheckBox, ChoicePicker, Slider, DateTimeInput), no Modal and no Image, Video or AudioPlayer. A block shows at most 100 rows of each list. ' +
-    'Optional `buttons` — {id, command, confirm, env}, pressed by a view Button with action {"event": {"name": "<id>"}}: a button’s command receives data ONLY as environment variables named PLUGIN_*, each mapped to a JSON pointer into the data in `env` — never put data into a command line, and always write them double-quoted ("$PLUGIN_ID") so a value is one word — never put such a Button inside a List template: a press does not say which row it came from, so it is refused — and set confirm: true on every button that deploys, deletes, writes or costs money (unmarked buttons run at once on a press). ' +
-    '`folders` — absolute folders the block shows in, subfolders included; leave it out for this chat’s folder (the repository when it is a worktree), [] for every folder. `refresh_minutes` defaults to 5. ' +
-    'To change a plugin, pass its `slug`; the card shows what changes. ' +
+    'First run the command yourself and check it prints JSON. `sample` is that JSON value itself, exactly what geniro.onData or "/data" will receive, and the card previews it: when the command prints {"deploys":[…]}, pass sample: {"deploys":[…]}. In a script that is JSON.parse((await sh.run(command)).stdout) or JSON.parse((await fs.read(path)).content), never the answer of sh.run or fs.read itself. ' +
+    'Two ways to draw it. A plain list or a status: `view`, A2UI v1.0 basic-catalog components (show_ui’s vocabulary) with one of id "root", bound with {"@path": "/data/…"}; no input components, Modal, Image, Video or AudioPlayer, 100 rows of a list at most, and no plugin Button inside a List template. Pass name, command and view as fields. ' +
+    'A chart, a filter, a button on each row or a look of its own: a page. Write a folder and pass it as `dir`: plugin.yaml (name, command, page: index.html, and the keys below) with the HTML, CSS, JS and pictures beside it. ' +
+    'The page’s rules: draw in geniro.onData(({data, at, error, stale, presses}) => …), redrawing before it returns; geniro.theme() and var(--geniro-fg | muted | bg | surface | border | primary | success | warning | danger) follow the app; it is framed 336 px wide in the panel, as tall as its content, and wider in Open large, so it must reflow. ' +
+    'Put handlers in the script file (onclick="…" is refused), bundle a library as one file of the folder (no script or stylesheet from an address, no import, no fetch of a local file, no embedded site), at most 50 files, 2 MB each, 5 MB in all. ' +
+    'Data, pictures and fonts may come from the hosts `sites` names (api.github.com, "*.example.com", quoted in YAML); one that refuses foreign pages (CORS) is fetched by the command instead. ' +
+    'A press is <button data-press="rollback" data-item="3" data-input="reason">: the button of `buttons`, the row counted from 0, and the id of a text field. ' +
+    '`buttons`: {id, command, confirm, env}. Data reaches a command ONLY as PLUGIN_* variables named in `env`: a JSON pointer into the data ("/latest/id"; on a page "/deploys/*/id" is the pressed row) or "input:<field id>", which needs confirm: true. Write them double-quoted ("$PLUGIN_ID"). Set confirm: true on every button that deploys, deletes, writes or costs money; the others run at once. ' +
+    'A command runs its own files as "$GENIRO_PLUGIN_DIR/collect.mjs"; that folder is read-only, so caches go to $TMPDIR. ' +
+    'When one figure says how things stand, give a `summary` {value, label, state, bars, text} of pointers into the command’s output: Geniro draws it in a line above the message box and, for a project in its folders, in the manager’s chat; the command then also runs there with the panel closed, so pick `refresh_minutes` by what it costs; `places: []` leaves it out of both. ' +
+    '`folders` left out is this chat’s folder (the repository when it is a worktree), [] every folder. ' +
+    'To change a plugin, call read_plugin, edit the copy it gives, and pass that folder as `dir` with its `slug` and `base`. ' +
     (answersAtOnce
-      ? 'A plugin that passes is put on a card showing its command, folders and buttons, and this call returns at once: END YOUR TURN, and the user’s Approve or Reject arrives as your next message. '
-      : 'A plugin that passes is put on a card showing its command, folders and buttons, and this call waits until the user presses Approve or Reject; nothing is saved without Approve. ') +
-    'Create and change plugins ONLY through this tool — never write files under Geniro’s plugins folder yourself. To delete a plugin, use delete_plugin. Do NOT use it for a one-off answer the user will read once — show_metrics or show_ui draw that in your reply.'
+      ? 'What passes is put on a card, and this call returns at once: END YOUR TURN, and the user’s Approve or Reject arrives as your next message. '
+      : 'What passes is put on a card, and this call waits until the user presses Approve or Reject; nothing is saved without Approve. ') +
+    'Change plugins ONLY through this tool — never write under Geniro’s plugins folder. To delete one, use delete_plugin. Not for a one-off answer: show_metrics or show_ui draw that in your reply.'
   );
 }

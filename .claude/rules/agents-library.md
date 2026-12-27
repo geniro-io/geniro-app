@@ -11,7 +11,7 @@ paths:
   - "apps/daemon/src/v1/teams/utils/team-resolve*"
   - "apps/daemon/src/v1/teams/utils/team-split*"
   - "apps/daemon/src/v1/teams/utils/library-exchange*"
-  - "apps/daemon/src/v1/migrations/utils/m0008-*"
+  - "apps/daemon/src/v1/migrations/utils/m0009-*"
   - "apps/ui/src/renderer/agents/**"
   - "apps/ui/src/renderer/teams/team-file*"
 ---
@@ -63,7 +63,7 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - An exported file carries the agents, the differences, the ticked documents and, for a based team, its base. Never an account folder, a commit address, a project id or a comment (`library-exchange.ts`).
 - Import writes nothing until Approve, never changes what the library holds, starts every imported agent in `ask` with the tick off, and puts its documents up for review.
 
-## Migration 0008
+## Migration 0009
 
 - Turns each inline member into an agent and each project overlay that applied into a team based on the shared one, compared field by field with what ran before, before anything is written. `teams/overlays/` and the project's old run columns stay for this release: never delete them.
 - A `library` step runs right after the schema sync, before listen. Its files land first, the rows and the journal in one transaction after; one cut off between them puts the files back on the next launch and starts over.

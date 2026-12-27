@@ -28,6 +28,8 @@ export const SHELF_LABEL_CLASS = 'in-data-shelf-compact:sr-only';
 export const SHELF_FIRST_TO_GO_CLASS = 'in-data-shelf-brief:sr-only';
 /** What only the wide shelf draws. */
 export const SHELF_WIDE_ONLY_CLASS = 'in-data-shelf-compact:hidden';
+/** What goes from a row that does not fit even folded, before it scrolls. */
+export const SHELF_LAST_TO_GO_CLASS = 'in-data-shelf-tight:hidden';
 /** What only the folded shelf draws. */
 export const SHELF_COMPACT_ONLY_CLASS =
   'hidden in-data-shelf-compact:inline-block';
@@ -45,9 +47,10 @@ const NEEDS_USER_FILL = {
 } as const;
 
 /** Matches a chip whose fill says its subject needs the user. */
-export const SHELF_NEEDS_USER_SELECTOR = Object.values(NEEDS_USER_FILL)
-  .map((fill) => `.${fill}`)
-  .join(', ');
+export const SHELF_NEEDS_USER_SELECTOR = [
+  ...Object.values(NEEDS_USER_FILL).map((fill) => `.${fill}`),
+  '[data-shelf-needs-user]',
+].join(', ');
 
 /**
  * COUNTER — a reading (what the thread produced or runs): the card ground and

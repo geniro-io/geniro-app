@@ -30,7 +30,7 @@ const reservedDownloadPaths = new Set<string>();
 
 /**
  * Applies the egress proxy and the page policy to one browser session. The
- * app's default session keeps its black-hole proxy and is never passed here.
+ * app's default session has a proxy of its own and is never passed here.
  */
 export function configureBrowserSession(
   session: Session,

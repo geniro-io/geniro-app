@@ -107,6 +107,14 @@ export type BrowserOp =
       pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string[]>;
     }
   | {
+      /** A plugin's page as the window draws it on `sample`: its answer is `png` and `pictureHeight`. */
+      kind: 'pluginPicture';
+      src: string;
+      width: number;
+      theme: string;
+      sample: unknown;
+    }
+  | {
       /**
        * Which code a folder holds now, read by Electron main since the daemon
        * runs no git. It answers `CodeStampReading` as the reply's text.
@@ -199,6 +207,7 @@ export const BrowserReplySchema = z.union([
     viewPng: z.string().optional(),
     tab: z.string().optional(),
     shots: z.array(PreviewShotSchema).max(2).optional(),
+    pictureHeight: z.number().int().nonnegative().optional(),
   }),
   z.strictObject({
     id: z.string().min(1),
@@ -220,6 +229,7 @@ export type BrowserOutcome =
       viewPng?: string;
       tab?: string;
       shots?: PreviewShot[];
+      pictureHeight?: number;
     }
   | {
       status: 'failed';

@@ -5,7 +5,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { openFold, verdictOf } from '../__tests__/receipt';
+import type { DaemonApis } from '../daemon-api';
 import { SAVE_PLUGIN } from './geniro-tool';
+import {
+  type PluginPageUrl,
+  PluginPageUrlContext,
+  PluginsApiContext,
+} from './plugin-page-url';
 import {
   type PluginCard,
   pluginCardOf,
@@ -51,6 +57,13 @@ const CARD: PluginCard = {
     { id: 'publish', command: 'node publish.js', confirm: true },
   ],
   view: VIEW,
+  page: null,
+  sites: [],
+  files: [],
+  summaryReading: null,
+  places: [],
+  placesKeptOff: [],
+  proposalId: null,
   sample: { title: 'Rain at noon' },
   oldText: null,
   newText: 'name: Weather\n',
@@ -96,20 +109,33 @@ interface RenderProps {
   answer?: string | null;
   outcome?: unknown;
   onRespond?: (allow: boolean) => void;
+  api?: unknown;
+  /** Null on a client that may not frame an unapproved page. */
+  pageUrl?: PluginPageUrl | null;
 }
 
 function renderCard(card: PluginCard, props: RenderProps = {}): HTMLDivElement {
   ({ root, container } = openRoot());
   act(() => {
     root?.render(
-      <PluginProposalCard
-        card={card}
-        verdict={props.verdict ?? null}
-        answer={props.answer ?? null}
-        outcome={props.outcome ?? null}
-        expired={false}
-        onRespond={props.onRespond ?? vi.fn()}
-      />,
+      <PluginsApiContext.Provider
+        value={(props.api ?? null) as DaemonApis['plugins'] | null}>
+        <PluginPageUrlContext.Provider
+          value={
+            props.pageUrl === undefined
+              ? ({ id }) => `http://127.0.0.1:1/${id}`
+              : props.pageUrl
+          }>
+          <PluginProposalCard
+            card={card}
+            verdict={props.verdict ?? null}
+            answer={props.answer ?? null}
+            outcome={props.outcome ?? null}
+            expired={false}
+            onRespond={props.onRespond ?? vi.fn()}
+          />
+        </PluginPageUrlContext.Provider>
+      </PluginsApiContext.Provider>,
     );
   });
   return container;
@@ -165,5 +191,136 @@ describe('PluginProposalCard', () => {
     expect(verdictOf(el).textContent).toContain(
       'Not saved — the folder is gone',
     );
+  });
+});
+
+const FOLDER_CARD: PluginCard = {
+  ...CARD,
+  folders: ['/Users/me/work/acme-web'],
+  view: null,
+  page: 'index.html',
+  sites: [
+    { site: 'api.github.com', isNew: false, plain: false },
+    { site: 'http://metrics.acme.dev', isNew: true, plain: true },
+  ],
+  files: [
+    {
+      path: 'app.js',
+      size: 2048,
+      change: 'changed',
+      kind: 'text',
+      hidden: [],
+    },
+    {
+      path: 'index.html',
+      size: 300,
+      change: 'unchanged',
+      kind: 'text',
+      hidden: [],
+    },
+  ],
+  places: ['strip', 'project'],
+  proposalId: 'p-1',
+  oldText: 'name: Weather\n',
+};
+
+function folderApi(key: string | null) {
+  return {
+    previewPluginProposal: vi.fn(async () => ({
+      id: 'page-1',
+      key,
+      sample: { ok: true },
+    })),
+    picturePluginPreview: vi.fn(async () => ({ png: 'AAAA', height: 200 })),
+    readPluginProposalFile: vi.fn(async () => ({
+      path: 'app.js',
+      text: 'draw(2)',
+      approvedText: 'draw(1)',
+      picture: null,
+      approvedPicture: null,
+    })),
+  };
+}
+
+const settle = (): Promise<void> => act(async () => undefined);
+
+describe('PluginProposalCard for a plugin with a page', () => {
+  it('names every site, marking the new and the unencrypted one, and every place it will stand in', () => {
+    const el = renderCard(FOLDER_CARD, { api: folderApi('k') });
+
+    const sites = [...el.querySelectorAll('li')]
+      .map((item) => item.textContent ?? '')
+      .filter((text) => text.includes('.com') || text.includes('.dev'));
+    expect(sites).toEqual([
+      'api.github.com',
+      'http://metrics.acme.devNewnot encrypted',
+    ]);
+    expect(el.textContent).toContain('the line above the message box');
+  });
+
+  it('opens a changed file as its diff against the approved one', async () => {
+    const api = folderApi('k');
+    const el = renderCard(FOLDER_CARD, { api });
+
+    const row = [...el.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.includes('app.js'),
+    );
+    click(row!);
+    await settle();
+
+    expect(api.readPluginProposalFile).toHaveBeenCalledWith({
+      proposalId: 'p-1',
+      slug: 'weather',
+      path: 'app.js',
+    });
+    expect(el.textContent).toContain('draw(1)');
+    expect(el.textContent).toContain('draw(2)');
+  });
+
+  it('holds Approve while a file hides characters, until the user ticks them', () => {
+    const onRespond = vi.fn<(allow: boolean) => void>();
+    const el = renderCard(
+      {
+        ...FOLDER_CARD,
+        files: [{ ...FOLDER_CARD.files[0]!, hidden: ['U+202E'] }],
+      },
+      { api: folderApi('k'), onRespond },
+    );
+
+    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+    expect(el.textContent).toContain('U+202E');
+    click(el.querySelector<HTMLElement>('[role="switch"]')!);
+    click(buttonNamed(el, 'Approve'));
+    expect(onRespond).toHaveBeenCalledWith(true);
+  });
+
+  it('shows a paired device a picture and never frames the page', async () => {
+    const api = folderApi(null);
+    const el = renderCard(FOLDER_CARD, { api });
+    await settle();
+
+    expect(el.querySelector('iframe')).toBeNull();
+    expect(api.picturePluginPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ previewId: 'page-1' }),
+    );
+    expect(
+      el.querySelector<HTMLImageElement>('[data-slot="plugin-preview"] img')
+        ?.src,
+    ).toBe('data:image/png;base64,AAAA');
+  });
+
+  it('asks for neither a preview nor a file once it is answered: the copy is gone', async () => {
+    const api = folderApi('k');
+    const el = renderCard(FOLDER_CARD, { api, verdict: true });
+    openFold(el);
+    await settle();
+
+    expect(api.previewPluginProposal).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('app.js');
+    expect(
+      [...el.querySelectorAll('button')].some((button) =>
+        button.textContent?.includes('app.js'),
+      ),
+    ).toBe(false);
   });
 });

@@ -899,6 +899,12 @@ export function Onboarding({
                   <OnboardingSettings
                     enqueue={queueSettings}
                     onError={setError}
+                    apis={apis}
+                    client={client}
+                    capabilities={capabilities}
+                    capabilitiesLoading={loading}
+                    cliDetections={clis}
+                    login={login}
                   />
                 ) : null}
                 {progress.step === 'start' ? (

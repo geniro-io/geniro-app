@@ -25,13 +25,20 @@ const readBlocks = async (
  * daemon on open, on every `plugins_changed`, after a reconnect and on
  * `refresh`, which a block asks for when the daemon refuses it for its file's
  * state: an edit made by hand raises no event. A list that cannot be read
- * draws no blocks.
+ * draws no blocks and is not `known`.
  */
 export function usePluginBlocks(
   api: Api | null,
   events: PluginBlocksEvents | null,
   runId: string | null,
-): { blocks: readonly PluginBlock[]; refresh: () => void } {
+): {
+  blocks: readonly PluginBlock[];
+  /** Whether `blocks` is what the daemon answered for this run. */
+  known: boolean;
+  /** The daemon could not be asked, so nothing is known yet. */
+  failed: boolean;
+  refresh: () => void;
+} {
   const [trigger, setTrigger] = useState(0);
   const refresh = useLatestCallback(
     (): void => setTrigger((current) => current + 1),
@@ -48,8 +55,17 @@ export function usePluginBlocks(
       offReconnect();
     };
   }, [events, refresh]);
+  const { value, loaded, error } = useRunDaemonRead(
+    api,
+    runId,
+    trigger,
+    readBlocks,
+    NONE,
+  );
   return {
-    blocks: useRunDaemonRead(api, runId, trigger, readBlocks, NONE).value,
+    blocks: value,
+    known: loaded && error === null,
+    failed: loaded && error !== null,
     refresh,
   };
 }

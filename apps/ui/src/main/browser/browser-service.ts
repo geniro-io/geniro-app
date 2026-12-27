@@ -32,7 +32,12 @@ import {
 import { installContextMenu } from '../context-menu';
 import { raiseWindow } from '../headless';
 import { type AgentOp } from './browser-agent-op';
-import type { ArtifactPreviewPages, PreviewShot } from './browser-agent-wire';
+import type {
+  ArtifactPreviewPages,
+  PluginPicture,
+  PluginPictureInput,
+  PreviewShot,
+} from './browser-agent-wire';
 import {
   type BrowserDownload,
   chatPartition,
@@ -164,6 +169,11 @@ export interface BrowserServiceOptions {
     pages: ArtifactPreviewPages,
     signal: AbortSignal,
   ) => Promise<PreviewShot[]>;
+  /** Pictures a plugin's page on its sample; absent where no window can be made. */
+  picturePlugin?: (
+    page: PluginPictureInput,
+    signal: AbortSignal,
+  ) => Promise<PluginPicture>;
 }
 
 export interface OpenTabOptions {
@@ -610,6 +620,16 @@ export class BrowserService {
     return preview === undefined
       ? Promise.reject(new Error('pages cannot be previewed in this launch'))
       : preview(pages, signal);
+  }
+
+  picturePlugin(
+    page: PluginPictureInput,
+    signal: AbortSignal,
+  ): Promise<PluginPicture> {
+    const picture = this.options.picturePlugin;
+    return picture === undefined
+      ? Promise.reject(new Error('pages cannot be pictured in this launch'))
+      : picture(page, signal);
   }
 
   history(runId: string, tabId: string, action: BrowserHistoryAction): void {

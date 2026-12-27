@@ -31,6 +31,8 @@ export function StepRow({
   layout,
   disabled = false,
   macOnly = false,
+  selfLocked = false,
+  attention,
   children,
 }: {
   entry: CatalogEntry;
@@ -44,6 +46,10 @@ export function StepRow({
   disabled?: boolean;
   /** A setting a paired phone may not change; a catalog `desktopOnly` entry is one already. */
   macOnly?: boolean;
+  /** The control locks and dims itself, so a locked row's text stays readable. */
+  selfLocked?: boolean;
+  /** See `SettingsPanelRow`. */
+  attention?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const [why, setWhy] = useState(false);
@@ -54,11 +60,14 @@ export function StepRow({
       data-slot="onboarding-setting"
       data-setting-id={entry.id}
       data-locked={locked ? 'true' : undefined}
-      className={disabled || locked ? 'opacity-45' : undefined}>
+      className={
+        disabled || (locked && !selfLocked) ? 'opacity-45' : undefined
+      }>
       <SettingsPanelRow
         label={label ?? entry.label}
         htmlFor={htmlFor}
         layout={layout}
+        attention={attention}
         error={error}
         description={
           <>
@@ -82,7 +91,7 @@ export function StepRow({
             </span>
           </>
         }>
-        {locked ? (
+        {locked && !selfLocked ? (
           <fieldset disabled className="contents">
             {children}
           </fieldset>

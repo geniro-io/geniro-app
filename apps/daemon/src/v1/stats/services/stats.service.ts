@@ -197,28 +197,55 @@ export class StatsService {
         continue;
       }
       const { turns, agentTurns } = credit.next(event);
-      addPolledSpend(totals, costUsd, turns);
+      const { estimatedCostUsd } = event;
+      addPolledSpend(totals, costUsd, turns, estimatedCostUsd);
       addPolledSpend(
         bucket(byDay, localDateKey(event.occurredAt)),
         costUsd,
         turns,
+        estimatedCostUsd,
       );
       // The agent's own divisor is that agent's unpriced turns alone: the row
       // names the one CLI whose money this is, so a team's other agents'
       // turns are not part of what it is spread over.
-      addPolledSpend(bucket(byAgent, event.agentKind), costUsd, agentTurns);
-      addPolledSpend(bucket(byModel, event.model), costUsd, turns);
+      addPolledSpend(
+        bucket(byAgent, event.agentKind),
+        costUsd,
+        agentTurns,
+        estimatedCostUsd,
+      );
+      addPolledSpend(
+        bucket(byModel, event.model),
+        costUsd,
+        turns,
+        estimatedCostUsd,
+      );
       noteModelAgent(modelAgents, event);
-      addPolledSpend(bucket(byProject, projectOf(event.cwd)), costUsd, turns);
+      addPolledSpend(
+        bucket(byProject, projectOf(event.cwd)),
+        costUsd,
+        turns,
+        estimatedCostUsd,
+      );
       // The polled row is keyed by its own run, so a run's bill lands on that
       // thread's row with the turns it was spread over.
-      addPolledSpend(bucket(byThread, event.runId), costUsd, turns);
+      addPolledSpend(
+        bucket(byThread, event.runId),
+        costUsd,
+        turns,
+        estimatedCostUsd,
+      );
       const team = teamOf(event.runId);
       if (team !== null) {
-        addPolledSpend(bucket(byTeam, team), costUsd, turns);
+        addPolledSpend(bucket(byTeam, team), costUsd, turns, estimatedCostUsd);
       }
       if (event.purpose !== null && event.purpose !== undefined) {
-        addPolledSpend(bucket(byPurpose, event.purpose), costUsd, turns);
+        addPolledSpend(
+          bucket(byPurpose, event.purpose),
+          costUsd,
+          turns,
+          estimatedCostUsd,
+        );
       }
     }
 

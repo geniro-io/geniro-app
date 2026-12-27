@@ -21,6 +21,11 @@ import {
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
 import type { ThreadMessage } from './chats/hosted-thread';
+import {
+  PluginPageUrlContext,
+  pluginPageUrlOf,
+  PluginsApiContext,
+} from './chats/plugin-page-url';
 import { announcePullRequestMerged } from './chats/pull-request-merges';
 import {
   SavedAgentsContext,
@@ -494,6 +499,10 @@ export function App(): React.JSX.Element {
   // reporter below can share them.
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
+    [handle],
+  );
+  const pluginPageUrl = useMemo(
+    () => (handle ? pluginPageUrlOf(handle) : null),
     [handle],
   );
   const heldRuns = useHeldRuns(apis, clientRef.current, readDaemonLaunch);
@@ -2363,24 +2372,28 @@ export function App(): React.JSX.Element {
   return (
     <ReconnectContext.Provider value={clientRef.current}>
       <HeldRunIdsContext.Provider value={heldRuns.runIds}>
-        <AgentsApiContext.Provider value={apis?.agents ?? null}>
-          <SavedAgentsContext.Provider value={savedAgents.agents}>
-            <SavedAgentsUnreadContext.Provider
-              value={savedAgentsUnreadOf(savedAgents)}>
-              {shell}
-            </SavedAgentsUnreadContext.Provider>
-          </SavedAgentsContext.Provider>
-          {onboarding === null ? null : (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Set up Geniro"
-              tabIndex={-1}
-              className="fixed inset-0 z-40 bg-background outline-none">
-              {onboarding}
-            </div>
-          )}
-        </AgentsApiContext.Provider>
+        <PluginPageUrlContext.Provider value={pluginPageUrl}>
+          <PluginsApiContext.Provider value={apis?.plugins ?? null}>
+            <AgentsApiContext.Provider value={apis?.agents ?? null}>
+              <SavedAgentsContext.Provider value={savedAgents.agents}>
+                <SavedAgentsUnreadContext.Provider
+                  value={savedAgentsUnreadOf(savedAgents)}>
+                  {shell}
+                </SavedAgentsUnreadContext.Provider>
+              </SavedAgentsContext.Provider>
+              {onboarding === null ? null : (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Set up Geniro"
+                  tabIndex={-1}
+                  className="fixed inset-0 z-40 bg-background outline-none">
+                  {onboarding}
+                </div>
+              )}
+            </AgentsApiContext.Provider>
+          </PluginsApiContext.Provider>
+        </PluginPageUrlContext.Provider>
       </HeldRunIdsContext.Provider>
     </ReconnectContext.Provider>
   );

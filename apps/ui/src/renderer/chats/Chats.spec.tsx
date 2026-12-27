@@ -27,6 +27,11 @@ import {
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { inboxStoreOf } from '../__fixtures__/inbox-store';
+import {
+  pluginBlock,
+  pluginReading,
+  pluginResult,
+} from '../__fixtures__/plugin-blocks';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import {
@@ -52,6 +57,8 @@ import type {
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
+  PluginBlockListDto,
+  PluginProjectBlocksDto,
   ProjectDto,
   RunDto as ChatRun,
   RunGroupDto,
@@ -101,6 +108,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
 import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
+import { pluginOpenFlag } from './plugin-blocks';
 import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { forgetReviewSends } from './review-sends';
@@ -312,6 +320,15 @@ const sharesApi = vi.hoisted(() => ({
   listShares: vi.fn(() => Promise.resolve({ shares: [] })),
 }));
 const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
+const pluginsApi = vi.hoisted(() => ({
+  listPluginBlocksForRun: vi.fn((): Promise<PluginBlockListDto> =>
+    Promise.resolve({ blocks: [] }),
+  ),
+  listPluginBlocksForProject: vi.fn((): Promise<PluginProjectBlocksDto> =>
+    Promise.resolve({ blocks: [], folder: '', folderFound: true }),
+  ),
+  runPlugin: vi.fn<DaemonApis['plugins']['runPlugin']>(),
+}));
 const suggestedRepliesApi = vi.hoisted(() => ({
   suggestReply: vi.fn(),
   reportSuggestedReply:
@@ -348,6 +365,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     commandCenter: commandCenterApi,
     mcpRegistry: mcpRegistryApi,
     tasks: tasksApi,
+    plugins: pluginsApi,
     pullRequests: pullRequestsApi.current,
     agentLibrary: agentLibraryApi,
     suggestedReplies: suggestedRepliesApi,
@@ -37423,5 +37441,180 @@ describe('Chats — export', () => {
       [{ runId: 'r1' }, { signal: expect.any(AbortSignal) }],
     ]);
     expect(document.body.textContent).toContain('Exporting the thread…');
+  });
+});
+
+describe('Chats — the plugins above the composer', () => {
+  beforeEach(() => {
+    const summary = pluginReading({ value: '79%', state: 'ok' });
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({
+      blocks: [
+        pluginBlock({
+          slug: 'deploys',
+          name: 'Deploys',
+          view: [{ id: 'root', component: 'Text', text: 'Every deploy' }],
+          summary,
+          places: ['strip'],
+          placesOn: ['strip'],
+        }),
+      ],
+    });
+    pluginsApi.runPlugin.mockResolvedValue(pluginResult({}, { summary }));
+  });
+
+  afterEach(() => {
+    pluginsApi.listPluginBlocksForRun
+      .mockReset()
+      .mockResolvedValue({ blocks: [] });
+    pluginsApi.runPlugin.mockReset();
+  });
+
+  const segment = (container: HTMLElement): HTMLElement | null =>
+    container.querySelector('[data-slot="plugin-strip-segment"]');
+
+  it('shows the figure with the panel closed, and a press opens the plugin’s folded block, all from one run', async () => {
+    const container = await mount(makeClient().client);
+    writeThreadFlag('r1', pluginOpenFlag('deploys'), false);
+    await clickRun(container, 'My chat');
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+    expect(segment(container)?.textContent).toContain('79%');
+
+    await clickEl(segment(container)!);
+
+    expect(
+      container.querySelector(
+        '[data-tab="plugins"]:not([hidden]) [data-plugin-key="deploys"]',
+      )?.textContent,
+    ).toContain('Every deploy');
+    expect(pluginsApi.runPlugin).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a plugin again once the connection is back, so a run lost with it never stays shown as failed', async () => {
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    pluginsApi.runPlugin.mockRejectedValueOnce(new Error('Failed to fetch'));
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(segment(container)?.textContent).toContain('failed');
+
+    await act(async () => fireDisconnect());
+    await act(async () => fireReconnect());
+
+    expect(segment(container)?.textContent).not.toContain('failed');
+  });
+
+  it('closes a plugin opened large when its menu opens Settings, which it would cover', async () => {
+    const [block] = (await pluginsApi.listPluginBlocksForRun()).blocks;
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({
+      blocks: [
+        {
+          ...block!,
+          view: null,
+          page: { id: 'page-1', key: 'k', open: true },
+        },
+      ],
+    });
+    const onOpenSettings = vi.fn();
+    const container = await mount(makeClient().client, onOpenSettings);
+    await clickRun(container, 'My chat');
+    await clickEl(segment(container)!);
+    await clickEl(
+      container.querySelector('button[aria-label="Open Deploys large"]')!,
+    );
+    const large = document.querySelector(
+      '[role="dialog"][aria-label="Deploys"]',
+    );
+    await clickEl(
+      large!.querySelector('button[aria-label="More for Deploys"]')!,
+    );
+    await clickEl(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (item) => item.textContent === 'Open settings',
+      )!,
+    );
+
+    expect(onOpenSettings).toHaveBeenCalledWith('plugins');
+    expect(
+      document.querySelector('[role="dialog"][aria-label="Deploys"]'),
+    ).toBeNull();
+  });
+
+  it('shows the manager every project’s plugins, and a press opens that project’s block', async () => {
+    const summary = pluginReading({ value: '79%', state: 'ok' });
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'Shop', folder: '/work/shop' }),
+    ]);
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({ blocks: [] });
+    pluginsApi.listPluginBlocksForProject.mockResolvedValue({
+      folder: '/work/shop',
+      folderFound: true,
+      blocks: [
+        pluginBlock({
+          slug: 'deploys',
+          name: 'Deploys',
+          folder: '/work/shop',
+          view: [{ id: 'root', component: 'Text', text: 'Every deploy' }],
+          summary,
+          places: ['project'],
+          placesOn: ['project'],
+        }),
+      ],
+    });
+    const { client } = makeClient();
+    const quiet = (): (() => void) => () => undefined;
+    for (const name of [
+      'onMemoryChanged',
+      'onLessonsChanged',
+      'onKnowledgeChanged',
+      'onSharesChanged',
+    ] as const) {
+      Object.assign(client, { [name]: quiet });
+    }
+    const container = await mount(client, undefined, {
+      hosted: {
+        open: async () => run1,
+        queueScope: 'command-center',
+        emptyText: '',
+        composerLabel: 'Message the manager',
+        composerPlaceholder: '',
+        shelf: true,
+        commandCenterManager: true,
+      },
+    });
+    projectsApi.listProjects.mockResolvedValue([]);
+    expect(segment(container)?.getAttribute('aria-label')).toContain(
+      'Shop, Deploys',
+    );
+
+    await clickEl(segment(container)!);
+
+    expect(
+      container.querySelector(
+        '[data-tab="plugins"]:not([hidden]) [aria-label="Shop"] [data-plugin-key="p1/deploys"]',
+      )?.textContent,
+    ).toContain('Every deploy');
+    expect(
+      pluginsApi.runPlugin.mock.calls.map(
+        ([{ pluginRunRequestDto }]) => pluginRunRequestDto,
+      ),
+    ).toContainEqual({ projectId: 'p1', folder: '/work/shop', force: false });
+  });
+
+  it('runs nothing for a thread shown on the command center', async () => {
+    const container = await mount(makeClient().client, undefined, {
+      hosted: {
+        open: async () => run1,
+        queueScope: 'command-center-thread:r1',
+        emptyText: '',
+        composerLabel: 'Message this thread',
+        composerPlaceholder: '',
+        shelf: true,
+      },
+    });
+
+    expect(pluginsApi.listPluginBlocksForRun).toHaveBeenCalled();
+    expect(segment(container)).toBeNull();
+    expect(pluginsApi.runPlugin).not.toHaveBeenCalled();
   });
 });

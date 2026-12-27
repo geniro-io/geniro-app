@@ -20,7 +20,8 @@ interface Opened {
 type SaveError = { kind: 'moved' } | { kind: 'refused'; text: string };
 
 /**
- * A plugin's YAML file, edited in place. Save writes the file only — never
+ * A plugin's `plugin.yaml`, edited in place: the one file of a plugin a person
+ * edits in the app; an agent changes the others. Save writes the file only — never
  * the approved copy — so a changed plugin runs nothing until it is reviewed;
  * `onSaved` hands the caller what the file now is. A file that does not read
  * as a plugin is refused and left as it was, and so is one that changed on
@@ -136,10 +137,13 @@ export function PluginFileDialog({
         className="max-w-[900px]">
         <div className="flex flex-col gap-3">
           <p className="type-description text-muted-foreground">
-            {opened === null ? `${slug}.plugin.yaml` : opened.path}
+            {opened === null ? 'plugin.yaml' : opened.path}
             {' · '}
             Saving does not approve it: a changed plugin runs nothing until you
             review it.
+          </p>
+          <p className="type-description text-muted-foreground">
+            Ask an agent to change the page’s files.
           </p>
           {opened === null ? (
             readError === null ? (
@@ -151,7 +155,7 @@ export function PluginFileDialog({
             )
           ) : (
             <LiveTextarea
-              aria-label={`Plugin file ${slug}.plugin.yaml`}
+              aria-label={`plugin.yaml of ${slug}`}
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"

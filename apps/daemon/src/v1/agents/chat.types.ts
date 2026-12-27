@@ -338,6 +338,9 @@ export const HOST_PROJECT_INSTRUCTIONS_TOOL = 'save_project_instructions';
 /** geniro's own tool that creates or updates a Geniro Plugin through an approval card. */
 export const HOST_PLUGIN_TOOL = 'save_plugin';
 
+/** geniro's own tool that hands an agent a plugin's files to change. */
+export const HOST_READ_PLUGIN_TOOL = 'read_plugin';
+
 /**
  * geniro's own resource tools: each write parks a card the user presses, in
  * every approval mode, and only that card's primary button writes — through
@@ -3522,13 +3525,35 @@ export interface HostPluginButton {
   confirm: boolean;
 }
 
+/** A site a proposed plugin's page may reach, as its card lists it. */
+export interface HostPluginSite {
+  site: string;
+  isNew: boolean;
+  plain: boolean;
+}
+
+/** A file of a proposed plugin, against the copy the user approved. */
+export interface HostPluginFile {
+  path: string;
+  size: number;
+  change: 'new' | 'changed' | 'removed' | 'unchanged';
+  kind: 'text' | 'picture' | 'other';
+  /** The invisible or bidirectional characters it holds, as `U+202E`. */
+  hidden: string[];
+}
+
 /**
- * A plugin `save_plugin` puts on a card. `text` is the file Approve writes,
- * the rest is what the card shows of it; `baseHash` is the version an update
- * was read at (null for a new plugin), so an Approve over a file edited since
+ * A plugin `save_plugin` puts on a card. `id` names the copy of its folder
+ * Approve writes, `text` is that copy's `plugin.yaml`, and the rest is what the
+ * card shows of it against the approved copy; `baseHash` is the version an update
+ * was read at (null for a new plugin), so an Approve over a plugin edited since
  * is refused rather than overwriting it.
  */
 export interface HostPluginProposal {
+  /** Geniro's own copy of the folder Approve writes; null on a card from before plugins were folders. */
+  id: string | null;
+  /** The version of that copy: another one is never written. */
+  filesHash: string | null;
   slug: string;
   name: string;
   text: string;
@@ -3539,7 +3564,17 @@ export interface HostPluginProposal {
   refreshMinutes: number;
   timeoutSeconds: number;
   buttons: HostPluginButton[];
-  view: Record<string, unknown>[];
+  /** Null for a plugin with a page of its own. */
+  view: Record<string, unknown>[] | null;
+  page: string | null;
+  sites: HostPluginSite[];
+  files: HostPluginFile[];
+  /** The short reading drawn from the sample, or null for a plugin without one. */
+  summary: Record<string, unknown> | null;
+  /** Where it will stand besides the Plugins tab. */
+  places: string[];
+  /** The places the call named that the user's own switches keep it off. */
+  placesKeptOff: string[];
   /** JSON the agent got by running the command itself; the card's preview. */
   sample: unknown;
 }

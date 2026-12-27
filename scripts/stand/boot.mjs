@@ -197,6 +197,10 @@ export function prepareProfile(worktree, slot, values) {
     if (!isScratchProfile(profile)) {
       fail(`--fresh only wipes profiles under ${STANDS_ROOT}`);
     }
+    const approved = join(profile, 'plugins', '.approved');
+    if (existsSync(approved)) {
+      execFileSync('/bin/chmod', ['-R', 'u+w', approved]);
+    }
     rmSync(profile, { recursive: true, force: true });
   }
   mkdirSync(profile, { recursive: true });

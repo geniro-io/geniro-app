@@ -10,7 +10,35 @@ const DAEMON_ORIGIN = 'http://127.0.0.1:47615';
 
 const ARTIFACT_PAGE = `${DAEMON_ORIGIN}/v1/artifacts/run-1/revenue-plan?key=k3Yw9&v=2`;
 
+const PLUGIN_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const PLUGIN_KEY = 'a'.repeat(64);
+const PLUGIN_PAGE = `${DAEMON_ORIGIN}/v1/plugin-pages/${PLUGIN_ID}?key=${PLUGIN_KEY}`;
+
 const REFUSED = [
+  {
+    why: 'a plugin page on another origin',
+    url: PLUGIN_PAGE.replace(DAEMON_ORIGIN, 'http://127.0.0.1:47999'),
+  },
+  {
+    why: 'a plugin page without its key',
+    url: `${DAEMON_ORIGIN}/v1/plugin-pages/${PLUGIN_ID}`,
+  },
+  {
+    why: 'a plugin page with more than its key',
+    url: `${PLUGIN_PAGE}&then=x`,
+  },
+  {
+    why: 'a plugin page whose id is not one',
+    url: `${DAEMON_ORIGIN}/v1/plugin-pages/all?key=${PLUGIN_KEY}`,
+  },
+  {
+    why: 'a route under a plugin page',
+    url: `${DAEMON_ORIGIN}/v1/plugin-pages/${PLUGIN_ID}/x?key=${PLUGIN_KEY}`,
+  },
+  {
+    why: 'the plugins route',
+    url: `${DAEMON_ORIGIN}/v1/plugins/${PLUGIN_ID}?key=${PLUGIN_KEY}`,
+  },
   {
     why: 'another site',
     url: 'https://example.com/x',
@@ -59,12 +87,19 @@ const REFUSED = [
 
 const ALL_URLS = [
   { why: 'an artifact page it would admit', url: ARTIFACT_PAGE },
+  { why: 'a plugin page it would admit', url: PLUGIN_PAGE },
   ...REFUSED,
 ];
 
 describe('isAllowedArtifactFrameNavigation', () => {
   it('admits an artifact page on the daemon origin', () => {
     expect(isAllowedArtifactFrameNavigation(ARTIFACT_PAGE, DAEMON_ORIGIN)).toBe(
+      true,
+    );
+  });
+
+  it('admits a plugin’s page under its key on the daemon origin', () => {
+    expect(isAllowedArtifactFrameNavigation(PLUGIN_PAGE, DAEMON_ORIGIN)).toBe(
       true,
     );
   });

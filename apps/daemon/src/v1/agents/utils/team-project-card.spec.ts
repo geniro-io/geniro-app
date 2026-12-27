@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type {
-  HostPluginProposal,
-  HostProjectInstructions,
-} from '../chat.types';
+import { pluginProposal } from '../__tests__/plugin-proposal';
+import type { HostProjectInstructions } from '../chat.types';
 import {
   readTeamProjectCard,
   serializeTeamProjectCard,
@@ -22,20 +20,7 @@ const CHANGE: HostProjectInstructions = {
   cardSeq: 9,
 };
 
-const PROPOSAL: HostPluginProposal = {
-  slug: 'prod-deploys',
-  name: 'Prod deploys',
-  text: 'name: Prod deploys\ncommand: echo 2\n',
-  previousText: null,
-  baseHash: null,
-  command: 'echo 2',
-  folders: ['/srv/deploys'],
-  refreshMinutes: 5,
-  timeoutSeconds: 30,
-  buttons: [],
-  view: [{ id: 'root', component: 'Column', children: [] }],
-  sample: null,
-};
+const PROPOSAL = pluginProposal();
 
 describe('team project card', () => {
   it('reads a row written before plugin cards as a project card', () => {

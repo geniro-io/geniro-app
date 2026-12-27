@@ -90,6 +90,7 @@ import {
   writeGoalChecks,
   writeProvenGoals,
 } from './stand-goal-checks';
+import { savePlugins, writePluginThreads } from './stand-plugins';
 import { writeSavedAgents } from './stand-saved-agents';
 import {
   type BoardCard,
@@ -208,6 +209,7 @@ export const STAND_SCENARIO_NAMES = [
   'team-analysis-runs',
   'changes-by-pr',
   'saved-agents',
+  'plugins',
   'readme',
 ] as const;
 
@@ -215,11 +217,12 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
 /**
  * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
- * and the analysis team's runs would crowd the chat list.
+ * the analysis team's runs would crowd the chat list, and the plugins stand above every composer.
  */
 const NOT_IN_ALL: readonly StandScenarioName[] = [
   'readme',
   'team-analysis-runs',
+  'plugins',
 ];
 
 /** `teamsDir` is the team library the scenarios write to; unset, it is the profile's own. */
@@ -340,6 +343,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('agent-authored')
     ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
+    }
+    if (context.scenarios.includes('plugins')) {
+      await savePlugins(userDataDir);
     }
     if (context.scenarios.includes('readme')) {
       await finishReadme(em, { teamsDir: context.teamsDir, userDataDir });
@@ -484,6 +490,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'long-lists': writeLongLists,
   'agent-authored': writeAgentAuthored,
   'changes-by-pr': writeChangesByPullRequest,
+  plugins: writePluginThreads,
   readme: writeReadme,
 };
 

@@ -50,6 +50,18 @@ export function withoutHiddenText(value: string, lineBreaks: boolean): string {
   return kept + clean(value.slice(from));
 }
 
+/** Each hidden character of a text of several lines once, as `U+202E`. */
+export function hiddenCharactersOf(value: string): string[] {
+  const visible = value
+    .replace(EMOJI_JOINER, '')
+    .replace(EMOJI_PRESENTATION, '')
+    .replace(/[\t\n\r]/g, '');
+  return [...new Set(visible.match(HIDDEN_TEXT_EVERYWHERE) ?? [])].map(
+    (character) =>
+      `U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`,
+  );
+}
+
 /** `value` with every hidden character (see {@link hasHiddenText}) turned into a space. */
 export function hiddenTextAsSpaces(value: string): string {
   return value.replace(HIDDEN_TEXT_EVERYWHERE, ' ');

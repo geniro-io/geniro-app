@@ -81,6 +81,7 @@ const CASES: Case[] = [
       } as unknown as PluginProposalBroker;
       const proposals = {
         prepare: async () => ({ ok: true, proposal: { slug: 'prod' } }),
+        settled: async () => undefined,
       } as unknown as PluginProposalService;
       return { tool: new SavePluginTool(cards, proposals), raise: propose };
     },

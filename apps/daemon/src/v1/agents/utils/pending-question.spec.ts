@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { pluginProposal } from '../__tests__/plugin-proposal';
 import {
   pendingCardRequestId,
   readPendingQuestion,
@@ -19,20 +20,7 @@ describe('pending question snapshots', () => {
     ],
   };
 
-  const PLUGIN_PROPOSAL = {
-    slug: 'prod-deploys',
-    name: 'Prod deploys',
-    text: 'name: Prod deploys\ncommand: echo 2\n',
-    previousText: null,
-    baseHash: null,
-    command: 'echo 2',
-    folders: ['/srv/deploys'],
-    refreshMinutes: 5,
-    timeoutSeconds: 30,
-    buttons: [],
-    view: [{ id: 'root', component: 'Column', children: [] }],
-    sample: null,
-  };
+  const PLUGIN_PROPOSAL = pluginProposal();
 
   it('round-trips what re-tracking a standing card needs', () => {
     expect(readPendingQuestion(serializePendingQuestion(SNAPSHOT))).toEqual(

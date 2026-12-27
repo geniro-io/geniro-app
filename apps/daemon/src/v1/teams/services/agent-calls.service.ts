@@ -471,13 +471,7 @@ export class AgentCallsService {
         : await this.projects.getById(run.projectId, this.em.fork());
     // A name leads where a start by it would: to the project's own agent in its place.
     const reached = matches.map(({ id }) =>
-      lookUp(
-        entries,
-        id,
-        run.projectId,
-        project?.agentId ?? null,
-        files.unplaced,
-      ),
+      lookUp(entries, id, run.projectId, project?.agentId ?? null),
     );
     const several = reached.find((found) => found.kind === 'several');
     const ids = new Set(
@@ -487,13 +481,6 @@ export class AgentCallsService {
       return refuse(
         'UNKNOWN_AGENT',
         `'${named}' could be any of ${several === undefined ? [...ids].join(', ') : namesOf(several.entries)} here — name one by its handle`,
-      );
-    }
-    const unknown = reached.find((found) => found.kind === 'unknown');
-    if (unknown !== undefined) {
-      return refuse(
-        'AGENT_CANNOT_RUN',
-        `the file of the agent '${unknown.file}' cannot be opened, so nothing says whether it stands in for '${named}' here — tell the user`,
       );
     }
     const [id] = ids;

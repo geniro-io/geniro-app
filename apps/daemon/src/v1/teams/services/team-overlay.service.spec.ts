@@ -324,14 +324,17 @@ describe('TeamOverlayService', () => {
     }
   });
 
-  it('refuses a shared team in every project while nobody ever read a file that may stand in for it', async () => {
+  it('lists a file that never said what it is, opened or not, and lets every other team work', async () => {
     await mkdir(store.locate('strange').path);
+    await writeFile(store.locate('torn').path, '{{ not yaml');
 
-    await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject({
-      errorCode: 'TEAM_OVERLAY_UNREADABLE',
-      message: expect.stringContaining('strange'),
-    });
-    expect((await service.effectiveBySlug('dev', null)).team.name).toBe('Dev');
+    expect((await service.effectiveBySlug('dev', 'p1')).team.name).toBe('Dev');
+    expect((await store.listUnreadable()).map(({ slug }) => slug)).toEqual(
+      expect.arrayContaining(['torn']),
+    );
+    for (const slug of ['strange', 'torn']) {
+      await expect(service.effectiveBySlug(slug, 'p1')).rejects.toThrow();
+    }
   });
 
   it('refuses a team and a base edited by hand into another project', async () => {

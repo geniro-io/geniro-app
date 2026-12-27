@@ -33,23 +33,18 @@ export class KnownPlaces {
 
   constructor(private readonly path: string) {}
 
-  /** The broken files as far as anything is known of them; `unplaced` are those nothing is. */
+  /** The broken files as far as anything is known of them. One that never said anything stands in for nothing. */
   async settle(
     loaded: readonly LibraryEntry[],
     broken: readonly BrokenFile[],
-  ): Promise<{ broken: LibraryEntry[]; unplaced: string[] }> {
+  ): Promise<LibraryEntry[]> {
     const known = await (this.known ??= this.read());
-    const unplaced: string[] = [];
     const entries: LibraryEntry[] = [];
     const kept: LibraryEntry[] = [];
     for (const { id, said } of broken) {
       const before = known.get(id);
       if (before !== undefined) {
         kept.push(before);
-      }
-      if (before === undefined && said === null) {
-        unplaced.push(id);
-        continue;
       }
       entries.push({
         id,
@@ -61,7 +56,7 @@ export class KnownPlaces {
       });
     }
     await this.keep([...loaded, ...kept]);
-    return { broken: entries, unplaced };
+    return entries;
   }
 
   private async read(): Promise<Map<string, LibraryEntry>> {

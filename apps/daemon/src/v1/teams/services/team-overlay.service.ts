@@ -682,16 +682,6 @@ export class TeamOverlayService
     if (found.kind === 'missing') {
       return { slug, base: team, team, overlay: null };
     }
-    if (found.kind === 'unknown') {
-      throw new BaseException('TEAM_OVERLAY_UNREADABLE', 400, {
-        description: `The file of the team ‘${found.file}’ cannot be opened, so nothing says whether it stands in for ${clipCardText(team.name, SENTENCE_NAME_MAX)} here.`,
-        fields: [
-          detailField(
-            `${underHome(this.store.locate(found.file).path)}\n${files.unreadable.get(found.file)}`,
-          ),
-        ],
-      });
-    }
     if (found.kind === 'elsewhere') {
       throw new BadRequestException(
         'TEAM_NOT_HERE',
@@ -753,17 +743,6 @@ export class TeamOverlayService
       projectId,
       project?.agentId ?? null,
     );
-    if (found.kind === 'unknown') {
-      const { file } = found;
-      throw new BaseException('AGENT_UNREADABLE', 400, {
-        description: `The file of the agent ‘${file}’ cannot be opened, so nothing says whether it stands in for this one here.`,
-        fields: [
-          detailField(
-            `${underHome(this.store.agents.pathOf(file))}\n${files.agents.unreadable.find(({ id }) => id === file)?.reason ?? ''}`,
-          ),
-        ],
-      });
-    }
     if (found.kind === 'missing') {
       throw new NotFoundException(
         'AGENT_NOT_FOUND',

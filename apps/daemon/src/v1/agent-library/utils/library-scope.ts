@@ -41,9 +41,7 @@ export type LibraryLookup =
   | { kind: 'found'; id: string }
   | { kind: 'missing' }
   | { kind: 'elsewhere'; id: string }
-  | { kind: 'several'; entries: LibraryEntry[] }
-  /** A file nobody could ever open may stand in for it here. */
-  | { kind: 'unknown'; file: string };
+  | { kind: 'several'; entries: LibraryEntry[] };
 
 export function basedOnIt(
   entries: readonly LibraryEntry[],
@@ -147,14 +145,13 @@ export function standInsOf(
 /**
  * What the name `id` means in `projectId`: the project's own entry based on
  * it, else itself. Several of those: `preferred` (the project's own worker)
- * when it is one of them. `unplaced` are files nothing is known of.
+ * when it is one of them.
  */
 export function lookUp(
   entries: readonly LibraryEntry[],
   id: string,
   projectId: string | null,
   preferred: string | null,
-  unplaced: readonly string[] = [],
 ): LibraryLookup {
   const standIns = standInsOf(entries, id, projectId);
   const chosen =
@@ -174,10 +171,7 @@ export function lookUp(
   if (named.projectId !== null && named.projectId !== projectId) {
     return { kind: 'elsewhere', id };
   }
-  const standsInItself = named.basedOn !== null || named.insteadOf !== null;
-  return projectId !== null && !standsInItself && unplaced.length > 0
-    ? { kind: 'unknown', file: unplaced[0]! }
-    : { kind: 'found', id };
+  return { kind: 'found', id };
 }
 
 /** What a list drawn in `projectId` offers: shared entries and its own, without a shared one its own stands in for. */

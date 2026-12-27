@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
@@ -15,6 +14,10 @@ import {
 import { z } from 'zod';
 
 import { atomicWrite } from '../../../utils/atomic-file';
+import type {
+  KnowledgeList,
+  KnowledgeListQuery,
+} from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { placeKeyOf } from '../../knowledge/utils/knowledge-text';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -40,7 +43,7 @@ import { teamFileHash } from '../utils/team-hash';
 import { slugifyTeamName } from '../utils/team-slug';
 import { type TeamFiles, TeamStoreService } from './team-store.service';
 
-const DOCUMENTS_A_PLACE = 200;
+const DOCUMENTS_A_PAGE = 200;
 
 /** What an import that never finished may have filed, by where and since when. */
 const InterruptedImportSchema = z.object({
@@ -62,29 +65,47 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
 
   /** An import a stop cut off leaves no agents or teams, so its documents go too. */
   async onApplicationBootstrap(): Promise<void> {
-    await this.store.agents.recover().catch(() => undefined);
-    for (const note of this.store.agents.takeInterrupted()) {
-      const cut = InterruptedImportSchema.safeParse(JSON.parse(note));
-      if (cut.success) {
-        await this.takeBack(await this.importedSince(cut.data));
-      }
-    }
+    await this.store.agents
+      .settleInterrupted(async (note) => {
+        const cut = InterruptedImportSchema.safeParse(JSON.parse(note));
+        if (cut.success) {
+          await this.takeBack(await this.importedSince(cut.data));
+        }
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `documents of an unfinished import stay until the next launch: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
   }
 
   private async importedSince({
     place,
     since,
   }: z.infer<typeof InterruptedImportSchema>): Promise<string[]> {
-    const { documents } = await this.knowledge.list({
-      place,
-      status: 'waiting',
-      limit: DOCUMENTS_A_PLACE,
-    });
+    const documents = await this.documentsIn({ place, status: 'waiting' });
     return documents.flatMap(({ id, status, createdAt, source }) =>
       status === 'proposed' && source.actor === 'import' && createdAt >= since
         ? [id]
         : [],
     );
+  }
+
+  private async documentsIn(
+    query: Pick<KnowledgeListQuery, 'place' | 'status'>,
+  ): Promise<KnowledgeList['documents']> {
+    const documents: KnowledgeList['documents'] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.knowledge.list({
+        ...query,
+        limit: DOCUMENTS_A_PAGE,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      documents.push(...page.documents);
+      cursor = page.next ?? undefined;
+    } while (cursor !== undefined);
+    return documents;
   }
 
   async options(
@@ -189,37 +210,28 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
       );
     }
     let plan: ImportPlan | null = null;
-    let kept: string[] = [];
-    try {
-      await this.store.landNew(
-        (files) => {
-          plan = planImport(file, files, new Set(input.use));
-          return plan.entries;
+    await this.store.landNew(
+      (files) => {
+        plan = planImport(file, files, new Set(input.use));
+        return plan.entries;
+      },
+      {
+        note: () =>
+          file.documents.length === 0
+            ? undefined
+            : JSON.stringify({
+                place: this.documentsPlaceOf(plan!),
+                since: new Date().toISOString(),
+              }),
+        first: async () => {
+          const made = await this.fileDocuments(
+            file,
+            this.documentsPlaceOf(plan!),
+          );
+          return () => this.takeBack(made);
         },
-        {
-          note: () =>
-            file.documents.length === 0
-              ? undefined
-              : JSON.stringify({
-                  place: this.documentsPlaceOf(plan!),
-                  since: new Date().toISOString(),
-                }),
-          alongside: () =>
-            this.fileDocuments(file, this.documentsPlaceOf(plan!)),
-          onKept: (paths) => {
-            kept = paths;
-          },
-        },
-      );
-    } catch (error) {
-      if (kept.length === 0) {
-        throw error;
-      }
-      throw new BadRequestException(
-        'LIBRARY_IMPORT_LEFT',
-        `${error instanceof Error ? error.message : String(error)}. These were changed meanwhile and stay: ${kept.map((path) => basename(path)).join(', ')}`,
-      );
-    }
+      },
+    );
     const { main, entries } = plan!;
     return {
       kind: file.kind,
@@ -240,7 +252,7 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
   private async fileDocuments(
     file: ExchangeFile,
     place: string,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const made: string[] = [];
     try {
       for (const text of file.documents) {
@@ -258,6 +270,7 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
           made.push(outcome.document.id);
         }
       }
+      return made;
     } catch (error) {
       await this.takeBack(made);
       throw error;
@@ -392,26 +405,17 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
     ];
     const documents: LibraryExportOptions['documents'] = [];
     for (const { key, place, name } of places) {
-      let cursor: string | undefined;
-      do {
-        const page = await this.knowledge.list({
-          place: key,
-          limit: DOCUMENTS_A_PLACE,
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-        documents.push(
-          ...page.documents.map((document) => ({
-            id: document.id,
-            title: document.title,
-            bodyBytes: document.bodyBytes,
-            place,
-            placeName: name,
-            reviewed: document.approvedAt !== null,
-            ticked: place === 'team',
-          })),
-        );
-        cursor = page.next ?? undefined;
-      } while (cursor !== undefined);
+      documents.push(
+        ...(await this.documentsIn({ place: key })).map((document) => ({
+          id: document.id,
+          title: document.title,
+          bodyBytes: document.bodyBytes,
+          place,
+          placeName: name,
+          reviewed: document.approvedAt !== null,
+          ticked: place === 'team',
+        })),
+      );
     }
     return documents;
   }

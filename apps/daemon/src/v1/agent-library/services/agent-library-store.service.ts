@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
@@ -63,8 +63,6 @@ export interface AgentFiles {
   unreadable: UnreadableAgent[];
   /** The unreadable ones, as far as their files still say or said when they last loaded. */
   broken: LibraryEntry[];
-  /** The unreadable ones nothing is known of. */
-  unplaced: string[];
 }
 
 export interface AgentLibraryOptions {
@@ -85,8 +83,8 @@ export class AgentLibraryStore {
   private readonly places: KnownPlaces;
   private seen = new Map<string, string>();
   private recovery: Promise<void> | null = null;
-  /** Notes of the changes taken back because the daemon stopped in the middle of them. */
-  private interrupted: string[] = [];
+  /** The note of the change {@link recover} took the files of back. */
+  private interrupted: string | null = null;
 
   constructor(
     options: AgentLibraryOptions = {},
@@ -117,9 +115,16 @@ export class AgentLibraryStore {
     return this.recovery;
   }
 
-  /** What {@link recover} took back, told once. */
-  takeInterrupted(): string[] {
-    return this.interrupted.splice(0);
+  /** Clean up what a change a stop cut off did beside its files. Cut off itself, it is done again on the next launch. */
+  async settleInterrupted(
+    cleanUp: (note: string) => Promise<void>,
+  ): Promise<void> {
+    await this.recover();
+    if (this.interrupted !== null) {
+      await cleanUp(this.interrupted);
+      await rm(this.journal, { force: true });
+      this.interrupted = null;
+    }
   }
 
   private async takeBackInterrupted(): Promise<void> {
@@ -130,9 +135,7 @@ export class AgentLibraryStore {
     this.logger.warn(
       `took back a change of the library a stop cut off${taken.kept.length === 0 ? '' : `, all but what was written since: ${taken.kept.join(', ')}`}`,
     );
-    if (taken.note !== null) {
-      this.interrupted.push(taken.note);
-    }
+    this.interrupted = taken.note;
   }
 
   pathOf(id: string): string {
@@ -173,12 +176,12 @@ export class AgentLibraryStore {
     return {
       agents,
       unreadable,
-      ...(await this.places.settle(
+      broken: await this.places.settle(
         [...agents.values()].map(({ id, definition }) =>
           entryOf(id, definition),
         ),
         broken,
-      )),
+      ),
     };
   }
 
@@ -289,13 +292,7 @@ export class AgentLibraryStore {
     preferred: string | null,
   ): Promise<LibraryLookup> {
     const files = await this.files();
-    return lookUp(
-      this.entriesOf(files),
-      id,
-      projectId,
-      preferred,
-      files.unplaced,
-    );
+    return lookUp(this.entriesOf(files), id, projectId, preferred);
   }
 
   create(input: CreateSavedAgent): Promise<SavedAgentWire> {

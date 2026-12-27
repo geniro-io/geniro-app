@@ -819,7 +819,9 @@ export class KnowledgeService implements OnModuleInit {
       if (place === null) {
         return refused('INVALID_DOCUMENT', `no place ${input.place}`);
       }
-      const unknown = await this.refuseUnknownPlace(place, em);
+      // An import files its documents before the team they come with.
+      const unknown =
+        origin === 'import' ? null : await this.refuseUnknownPlace(place, em);
       if (unknown) {
         return unknown;
       }

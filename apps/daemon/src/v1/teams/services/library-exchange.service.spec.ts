@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -39,7 +40,8 @@ function mac(dir: string, real?: KnowledgeService) {
     undefined,
     agents,
   );
-  let refuse: (() => void) | null = null;
+  let refuse = false;
+  let listsLeft = Infinity;
   let stopped: Promise<void> | null = null;
   const knowledge = {
     get: (id: string) => {
@@ -48,23 +50,27 @@ function mac(dir: string, real?: KnowledgeService) {
         found === undefined ? null : { ...found, handle: found.id },
       );
     },
-    list: ({ place }: { place: string }) =>
-      Promise.resolve({
-        documents: documents
-          .filter((entry) => entry.place === place)
-          .map((entry) => ({
-            ...entry,
-            bodyBytes: 1,
-            approvedAt: null,
-            status: 'proposed',
-            createdAt: new Date().toISOString(),
-            source: { actor: 'import' },
-          })),
-        next: null,
-      }),
+    list: (query: { place: string; limit: number; cursor?: string }) => {
+      if (listsLeft-- <= 0) {
+        return Promise.reject(new Error('stopped'));
+      }
+      const found = documents.filter((entry) => entry.place === query.place);
+      const from = Number(query.cursor ?? 0);
+      const to = from + query.limit;
+      return Promise.resolve({
+        documents: found.slice(from, to).map((entry) => ({
+          ...entry,
+          bodyBytes: 1,
+          approvedAt: null,
+          status: 'proposed',
+          createdAt: new Date().toISOString(),
+          source: { actor: 'import' },
+        })),
+        next: to < found.length ? String(to) : null,
+      });
+    },
     create: (input: Omit<FiledDocument, 'id'>) => {
-      if (refuse !== null) {
-        refuse();
+      if (refuse) {
         return Promise.resolve({ kind: 'refused' });
       }
       const made = { ...input, id: `d${documents.length + 1}` };
@@ -99,8 +105,12 @@ function mac(dir: string, real?: KnowledgeService) {
     store,
     exchange,
     documents,
-    refuseDocuments: (meanwhile = () => undefined as void) => {
-      refuse = meanwhile;
+    refuseDocuments: () => {
+      refuse = true;
+    },
+    /** The documents can be listed `times` times more before a stop. */
+    stopAfterLists: (times: number) => {
+      listsLeft = times;
     },
     /** Holds an import where a stop would end it; the answer lets it go. */
     stopAfterDocuments: () => {
@@ -422,32 +432,71 @@ describe('LibraryExchangeService', () => {
     expect(iris.agent.instructions).toContain('Only the web.');
   });
 
-  it('keeps nothing new from the others until its documents are filed, nor after a refusal but what was written meanwhile', async () => {
-    await here.exchange.exportTo({
+  const exportDocsDesk = () =>
+    here.exchange.exportTo({
       kind: 'team',
       id: 'docs-desk',
       path: file,
       documentIds: ['style'],
     });
-    const edited = join(there.dir, 'agents', 'grace.agent.yaml');
-    there.refuseDocuments(() => writeFileSync(edited, 'name: Mine\n'));
 
-    await expect(
-      there.exchange.importFrom({ path: file, use: [] }),
-    ).rejects.toThrow('grace.agent.yaml');
+  it('shows none of its agents and teams until its documents are filed', async () => {
+    await exportDocsDesk();
+    const letGo = there.stopAfterDocuments();
+    const importing = there.exchange.importFrom({ path: file, use: [] });
+    await vi.waitFor(() => expect(there.documents).toHaveLength(1));
 
-    expect(readFileSync(edited, 'utf8')).toBe('name: Mine\n');
-    expect(filesIn(join(there.dir, 'agents'))).toEqual(['grace.agent.yaml']);
-    expect(filesIn(join(there.dir, 'teams'))).toEqual([]);
+    const during = {
+      teams: (await there.store.list()).length,
+      agents: (await there.agents.list()).agents.length,
+    };
+    letGo();
+    await importing;
+
+    expect(during).toEqual({ teams: 0, agents: 0 });
+    expect(await there.store.has('docs-desk')).toBe(true);
+  });
+
+  it('takes its documents back when a file then cannot be written', async () => {
+    await exportDocsDesk();
+    const teams = join(there.dir, 'teams');
+    mkdirSync(teams, { recursive: true });
+    chmodSync(teams, 0o500);
+    try {
+      await expect(
+        there.exchange.importFrom({ path: file, use: [] }),
+      ).rejects.toThrow();
+    } finally {
+      chmodSync(teams, 0o700);
+    }
+
+    expect(there.documents).toEqual([]);
+    expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
+    expect(filesIn(teams)).toEqual([]);
+  });
+
+  it('takes back every document of an interrupted import, over a second stop while it does', async () => {
+    await exportDocsDesk();
+    const letGo = there.stopAfterDocuments();
+    const cut = there.exchange.importFrom({ path: file, use: [] });
+    await vi.waitFor(() => expect(there.documents).toHaveLength(1));
+    for (let at = 0; at < 250; at += 1) {
+      there.documents.push({ ...there.documents[0]!, id: `more-${at}` });
+    }
+
+    there.stopAfterLists(1);
+    await there.restarted().onApplicationBootstrap();
+    there.stopAfterLists(Infinity);
+    await there.restarted().onApplicationBootstrap();
+
+    const left = there.documents.length;
+    letGo();
+    await cut;
+    expect(left).toBe(0);
   });
 
   it('leaves neither files nor documents of an import the daemon was stopped in', async () => {
-    await here.exchange.exportTo({
-      kind: 'team',
-      id: 'docs-desk',
-      path: file,
-      documentIds: ['style'],
-    });
+    await exportDocsDesk();
     const letGo = there.stopAfterDocuments();
     const cut = there.exchange.importFrom({ path: file, use: [] });
     await vi.waitFor(() => expect(there.documents).toHaveLength(1));
@@ -486,6 +535,7 @@ describe('LibraryExchangeService', () => {
     const { orm, service } = await knowledgeDb();
     try {
       const mine = mac(join(root, 'mine'), service);
+      service.useTeamPlace((slug) => mine.store.baseSlugOf(slug));
       await exportDeploySteps();
 
       await mine.exchange.importFrom({ path: file, use: [] });

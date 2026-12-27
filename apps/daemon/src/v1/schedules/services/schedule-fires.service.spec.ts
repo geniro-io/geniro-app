@@ -743,32 +743,14 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         return { outcome, fire: (await db.fireDao.read(fire.id))! };
       };
 
-      it.each([
-        ['asks', { approval: 'ask' as const }],
-        [
-          'has a backup that asks',
-          { pool: [{ agent: 'codex' as const, approval: 'ask' as const }] },
-        ],
-      ])(
-        'makes no thread for one that %s, and says why in the history',
-        async (_name, agent) => {
-          const { outcome, fire } = await fired(agent);
-
-          expect(outcome).toBe('NEEDS_PERSON');
-          expect(startAgentRun).not.toHaveBeenCalled();
-          expect(fire).toMatchObject({
-            state: 'failed',
-            runId: null,
-            reason: expect.stringContaining('Grace asks before it acts'),
-          });
-        },
-      );
-
-      it('starts one that works on its own', async () => {
+      it('starts it as a run nobody watches', async () => {
         const { outcome, fire } = await fired({});
 
         expect(outcome).toBe('started');
-        expect(startAgentRun).toHaveBeenCalledTimes(1);
+        expect(startAgentRun).toHaveBeenCalledExactlyOnceWith(
+          'grace',
+          expect.objectContaining({ startedUnattended: true }),
+        );
         expect(fire.runId).toBe('agent-run');
       });
     });

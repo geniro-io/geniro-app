@@ -11,7 +11,11 @@ import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
-import { type BadRequestException, ConflictException } from '@packages/common';
+import {
+  type BadRequestException,
+  type BaseException,
+  ConflictException,
+} from '@packages/common';
 import {
   afterAll,
   afterEach,
@@ -1735,7 +1739,7 @@ function setup(
     /** The red setup problems a run start refuses on; none when absent. */
     health?: Pick<TeamHealthService, 'blockingProblems'>;
     /** The project overlays a run start applies; the shared team when absent. */
-    overlays?: Pick<TeamOverlayService, 'effective'>;
+    overlays?: Pick<TeamOverlayService, 'effective' | 'agentAlone'>;
   } = {},
 ): {
   service: TeamExecutorService;
@@ -17317,6 +17321,8 @@ describe('TeamExecutorService — agent calls', () => {
         await expect(
           service.setOwnPoolMember(run.id, 'orch', 2),
         ).resolves.toEqual({ member: 2, applied: 'next_turn' });
+        const lead = ROOT_POOL_WF.members.find(({ id }) => id === 'orch')!;
+        expect((await service.ownRunner(run.id, lead)).agent).toBe('claude');
         expect(moves(itemDao, run.id)).toEqual([]);
         expect(await orchState(service, run.id)).toMatchObject({
           poolMember: 1,
@@ -17333,6 +17339,9 @@ describe('TeamExecutorService — agent calls', () => {
         expect(cursor.starts).toHaveLength(1);
         expect(cursor.starts[0]!.input.resumeSessionId ?? null).toBeNull();
         expect(cursor.starts[0]!.input.prompt).toContain('first done');
+        expect((await service.ownRunner(run.id, lead)).agent).toBe(
+          'cursor-agent',
+        );
         expect(moves(itemDao, run.id).at(-1)).toMatchObject({
           member: 2,
           fromMember: 1,
@@ -31262,6 +31271,45 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
 
     const level = (index: number) =>
       new ClaudeAdapter().listEfforts()[index]!.id;
+
+    it.each([
+      ['asks', { approval: 'ask' as const }, 'NEEDS_PERSON'],
+      [
+        'has a backup that asks',
+        { pool: [{ agent: 'codex' as const, approval: 'ask' as const }] },
+        'NEEDS_PERSON',
+      ],
+      ['works on its own', {}, 'started'],
+    ])(
+      'holds a scheduled start to the agent as the run takes it: one that %s',
+      async (_name, settings, expected) => {
+        const { library, service: overlays } = await overlaysFor({});
+        const { id } = await library.agents.create({
+          agent: {
+            name: 'Grace',
+            agent: 'claude',
+            approval: 'auto',
+            ...settings,
+          },
+        });
+        const { service, runDao } = setup(4869, { overlays });
+
+        const outcome = await service
+          .startAgentRun(id, {
+            cwd: dir,
+            prompt: 'go',
+            startedUnattended: true,
+          })
+          .then(
+            () => 'started',
+            (error: unknown) => (error as BaseException).errorCode,
+          );
+        await drain();
+
+        expect(outcome).toBe(expected);
+        expect(runDao.runs.size).toBe(expected === 'started' ? 1 : 0);
+      },
+    );
 
     it('runs the project’s default team on its overlay, keeping the shared team as the base', async () => {
       const { library, service: overlays } = await overlaysFor({

@@ -2671,9 +2671,9 @@ export class TeamExecutorService
     );
   }
 
-  /** A member as its own conversation runs it: its settings, or its pool member's. */
+  /** A member as its own conversation runs it now: its settings, or its pool member's. A pick for its next turn does not count yet. */
   async ownRunner(runId: string, node: TeamMember): Promise<TeamMember> {
-    return poolMemberNode(node, await this.ownPoolMember(runId, node)) ?? node;
+    return poolMemberNode(node, await this.heldPoolMember(runId, node)) ?? node;
   }
 
   /**
@@ -3000,6 +3000,14 @@ export class TeamExecutorService
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
+    const [asks] =
+      alone !== null && input.startedUnattended ? membersThatAsk(runTeam) : [];
+    if (asks !== undefined) {
+      throw new BadRequestException(
+        'NEEDS_PERSON',
+        `${asks} asks before it acts, and nobody is there to answer a scheduled run. Let it work on its own (Auto), backups included, or pick somebody else`,
+      );
+    }
     this.refuseWithheldCommandIn(teamSnapshotOf(runTeam), input.prompt);
     await this.assertMembersReady(runTeam);
     // Member settings are resolved HERE rather than per turn, for the same two
@@ -6593,6 +6601,13 @@ export class TeamExecutorService
     if (chosen !== undefined && poolMemberNode(node, chosen) !== null) {
       return chosen;
     }
+    return this.heldPoolMember(runId, node);
+  }
+
+  private async heldPoolMember(
+    runId: string,
+    node: TeamMember,
+  ): Promise<number> {
     const handOffs = await this.itemDao.poolHandOffRows(runId, this.em.fork());
     const recorded = readNodePoolMembers(handOffs).get(node.id) ?? 1;
     return poolMemberNode(node, recorded) === null ? 1 : recorded;

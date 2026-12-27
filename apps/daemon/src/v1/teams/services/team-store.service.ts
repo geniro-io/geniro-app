@@ -133,8 +133,6 @@ export interface TeamFiles {
   unreadable: Map<string, string>;
   /** The unreadable ones, as far as their files still say or said when they last loaded. */
   broken: LibraryEntry[];
-  /** The unreadable ones nothing is known of. */
-  unplaced: string[];
   agents: AgentFiles;
 }
 
@@ -432,10 +430,10 @@ export class TeamStoreService {
     return {
       teams,
       unreadable,
-      ...(await this.places.settle(
+      broken: await this.places.settle(
         [...teams].map(([slug, { document }]) => entryOfTeam(slug, document)),
         broken,
-      )),
+      ),
       agents,
     };
   }
@@ -674,13 +672,7 @@ export class TeamStoreService {
     preferred: string | null,
   ): Promise<LibraryLookup> {
     const files = await this.files();
-    return lookUp(
-      this.entriesOf(files),
-      slug,
-      projectId,
-      preferred,
-      files.unplaced,
-    );
+    return lookUp(this.entriesOf(files), slug, projectId, preferred);
   }
 
   /** The team `slug` files its documents and memory with: the one it is based on, else itself; null when there is no such team. */
@@ -753,14 +745,14 @@ export class TeamStoreService {
 
   /**
    * Write agents and teams that came with a file, all or none. `plan` works
-   * out from the library as it stands what is written. `alongside` is part of
-   * the same change: while it runs nothing else writes or hears of the new
-   * entries, and its failure takes them back.
+   * out from the library as it stands what is written. `first` is part of
+   * the same change: nobody can read or start the new entries before it is
+   * done, and its failure leaves nothing of them.
    */
   async landNew(
     plan: (files: TeamFiles) => NewLibraryEntries,
-    options: Pick<TogetherOptions, 'alongside' | 'onKept'> & {
-      /** Told after the plan; see `AgentLibraryStore.takeInterrupted`. */
+    options: Pick<TogetherOptions, 'first'> & {
+      /** Told after the plan; see `AgentLibraryStore.settleInterrupted`. */
       note?: () => string | undefined;
     } = {},
   ): Promise<void> {

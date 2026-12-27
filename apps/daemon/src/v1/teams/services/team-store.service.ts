@@ -751,7 +751,7 @@ export class TeamStoreService {
    */
   async landNew(
     plan: (files: TeamFiles) => NewLibraryEntries,
-    options: Pick<TogetherOptions, 'first'> & {
+    options: Pick<TogetherOptions, 'first' | 'undoFirst'> & {
       /** Told after the plan; see `AgentLibraryStore.settleInterrupted`. */
       note?: () => string | undefined;
     } = {},

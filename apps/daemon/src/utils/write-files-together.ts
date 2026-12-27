@@ -15,8 +15,10 @@ export interface TogetherOptions {
   journal?: string;
   /** Kept in the journal, for whoever cleans up after an interrupted `first`. */
   note?: string;
-  /** What belongs to the same change and is done before any file lands; answers how to undo it when a file then fails. */
-  first?: () => Promise<() => Promise<void>>;
+  /** What belongs to the same change and is done before any file lands. */
+  first?: () => Promise<void>;
+  /** Takes `first` back, however far it came; answers whether nothing of it is left. The note stays in the journal until it is. */
+  undoFirst?: () => Promise<boolean>;
 }
 
 const JournalSchema = z.object({
@@ -101,6 +103,17 @@ async function takeBack(
   return { kept, failed };
 }
 
+/** What is still to take back, and nothing already settled: a file written there later is somebody's own. */
+async function leaveInJournal(
+  journal: string,
+  left: z.infer<typeof JournalSchema>,
+): Promise<void> {
+  await put(
+    journal,
+    left.note === null && left.files.length === 0 ? null : JSON.stringify(left),
+  );
+}
+
 /**
  * Write several files as one change: when one fails, those already written are
  * put back and the error is thrown. With a journal, a change cut off by a stop
@@ -108,7 +121,7 @@ async function takeBack(
  */
 export async function writeFilesTogether(
   writes: readonly FileWrite[],
-  { journal, note, first }: TogetherOptions = {},
+  { journal, note, first, undoFirst }: TogetherOptions = {},
 ): Promise<void> {
   const files: JournaledFile[] = [];
   for (const { path, content } of writes) {
@@ -122,9 +135,8 @@ export async function writeFilesTogether(
     await put(journal, JSON.stringify({ note: note ?? null, files }));
   }
   const written: JournaledFile[] = [];
-  let undoFirst: (() => Promise<void>) | undefined;
   try {
-    undoFirst = await first?.();
+    await first?.();
     for (const file of files) {
       const { path, before, wrote } = file;
       await mkdir(dirname(path), { recursive: true });
@@ -135,9 +147,13 @@ export async function writeFilesTogether(
     }
   } catch (error) {
     const { failed } = await takeBack(written);
-    await undoFirst?.();
-    if (journal !== undefined && failed.length === 0) {
-      await rm(journal, { force: true });
+    const undone = (await undoFirst?.()) ?? true;
+    if (journal !== undefined) {
+      // Should this not be written, the journal still tells of the whole change.
+      await leaveInJournal(journal, {
+        note: undone ? null : (note ?? null),
+        files: written.filter(({ path }) => failed.includes(path)),
+      }).catch(() => undefined);
     }
     throw error;
   }
@@ -163,8 +179,6 @@ export async function recoverFilesTogether(
   if (failed.length > 0) {
     throw new Error(`these could not be put back: ${failed.join(', ')}`);
   }
-  if (note === null) {
-    await rm(journal, { force: true });
-  }
+  await leaveInJournal(journal, { note, files: [] });
   return { note, kept };
 }

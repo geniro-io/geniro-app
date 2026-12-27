@@ -40,7 +40,7 @@ function mac(dir: string, real?: KnowledgeService) {
     undefined,
     agents,
   );
-  let refuse = false;
+  let accepted = Infinity;
   let rejectionsRefused = 0;
   let listsLeft = Infinity;
   let stopped: Promise<void> | null = null;
@@ -71,7 +71,7 @@ function mac(dir: string, real?: KnowledgeService) {
       });
     },
     create: (input: Omit<FiledDocument, 'id'>) => {
-      if (refuse) {
+      if (accepted-- <= 0) {
         return Promise.resolve({ kind: 'refused' });
       }
       const made = { ...input, id: `d${documents.length + 1}` };
@@ -110,8 +110,8 @@ function mac(dir: string, real?: KnowledgeService) {
     store,
     exchange,
     documents,
-    refuseDocuments: () => {
-      refuse = true;
+    refuseDocuments: (after = 0) => {
+      accepted = after;
     },
     refuseRejections: (times: number) => {
       rejectionsRefused = times;
@@ -504,6 +504,54 @@ describe('LibraryExchangeService', () => {
     ]);
     expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
     expect(there.documents).toEqual([]);
+  });
+
+  it('takes back on the next launch a document a refused import left', async () => {
+    here.documents.push({ ...here.documents[0]!, id: 'tone', title: 'Tone' });
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'docs-desk',
+      path: file,
+      documentIds: ['style', 'tone'],
+    });
+    there.refuseDocuments(1);
+    there.refuseRejections(1);
+
+    await expect(
+      there.exchange.importFrom({ path: file, use: [] }),
+    ).rejects.toMatchObject({ errorCode: 'LIBRARY_DOCUMENT_REFUSED' });
+    const left = there.documents.length;
+    await there.restarted().onApplicationBootstrap();
+
+    expect([left, there.documents.length]).toEqual([1, 0]);
+  });
+
+  it('takes back on the next launch a document left when a file’s place was taken, and never that file', async () => {
+    await exportDocsDesk();
+    const other = mac(join(root, 'other'));
+    await other.exchange.importFrom({ path: file, use: [] });
+    const same = readFileSync(
+      join(other.dir, 'teams', 'docs-desk.team.yaml'),
+      'utf8',
+    );
+    const letGo = there.stopAfterDocuments();
+    const importing = there.exchange.importFrom({ path: file, use: [] });
+    await vi.waitFor(() => expect(there.documents).toHaveLength(1));
+    const theirs = join(there.dir, 'teams', 'docs-desk.team.yaml');
+    mkdirSync(join(there.dir, 'teams'), { recursive: true });
+    writeFileSync(theirs, same);
+    there.refuseRejections(1);
+
+    letGo();
+    await expect(importing).rejects.toMatchObject({
+      errorCode: 'FILE_APPEARED',
+    });
+    const left = there.documents.length;
+    await there.restarted().onApplicationBootstrap();
+
+    expect([left, there.documents.length]).toEqual([1, 0]);
+    expect(readFileSync(theirs, 'utf8')).toBe(same);
+    expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
   });
 
   it('takes back on the next launch a document it could not on this one', async () => {

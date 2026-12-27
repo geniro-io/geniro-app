@@ -133,7 +133,7 @@ export class AgentLibraryStore {
       return;
     }
     this.logger.warn(
-      `took back a change of the library a stop cut off${taken.kept.length === 0 ? '' : `, all but what was written since: ${taken.kept.join(', ')}`}`,
+      `took back an unfinished change of the library${taken.kept.length === 0 ? '' : `, all but what was written since: ${taken.kept.join(', ')}`}`,
     );
     this.interrupted = taken.note;
   }

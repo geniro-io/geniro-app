@@ -213,6 +213,7 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
       );
     }
     let plan: ImportPlan | null = null;
+    const made: string[] = [];
     await this.store.landNew(
       (files) => {
         plan = planImport(file, files, new Set(input.use));
@@ -226,15 +227,9 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
                 place: this.documentsPlaceOf(plan!),
                 since: new Date().toISOString(),
               }),
-        first: async () => {
-          const made = await this.fileDocuments(
-            file,
-            this.documentsPlaceOf(plan!),
-          );
-          return async () => {
-            await this.takeBack(made);
-          };
-        },
+        first: () =>
+          this.fileDocuments(file, this.documentsPlaceOf(plan!), made),
+        undoFirst: () => this.takeBack(made),
       },
     );
     const { main, entries } = plan!;
@@ -253,32 +248,23 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
     });
   }
 
-  /** The documents of a file as proposals in `place`, all or none. */
+  /** The documents of a file as proposals in `place`, each added to `made` once it is there. */
   private async fileDocuments(
     file: ExchangeFile,
     place: string,
-  ): Promise<string[]> {
-    const made: string[] = [];
-    try {
-      for (const text of file.documents) {
-        const outcome = await this.knowledge.create(
-          { ...text, place },
-          'import',
+    made: string[],
+  ): Promise<void> {
+    for (const text of file.documents) {
+      const outcome = await this.knowledge.create({ ...text, place }, 'import');
+      if (outcome.kind !== 'applied' && outcome.kind !== 'proposed') {
+        throw new BadRequestException(
+          'LIBRARY_DOCUMENT_REFUSED',
+          `The document “${text.title}” cannot be added, so nothing was imported`,
         );
-        if (outcome.kind !== 'applied' && outcome.kind !== 'proposed') {
-          throw new BadRequestException(
-            'LIBRARY_DOCUMENT_REFUSED',
-            `The document “${text.title}” cannot be added, so nothing was imported`,
-          );
-        }
-        if (outcome.created) {
-          made.push(outcome.document.id);
-        }
       }
-      return made;
-    } catch (error) {
-      await this.takeBack(made);
-      throw error;
+      if (outcome.created) {
+        made.push(outcome.document.id);
+      }
     }
   }
 

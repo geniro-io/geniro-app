@@ -90,7 +90,7 @@ const FIELD_CHIP_CLASS =
   'h-control w-full rounded-control bg-accent pr-[9px] pl-[10px] font-medium max-sm:h-touch max-sm:text-[14px] [&>svg:last-child]:ml-auto';
 
 const PHONE_FIELD_HEIGHT_CLASS =
-  'max-sm:[&_:is([data-slot=select],[data-slot=time-field],[data-slot=date-field],[data-slot=input])]:h-touch';
+  'max-sm:[&_:is([data-slot=select]>button,[data-slot=time-field],[data-slot=date-field],[data-slot=input],[data-slot=stepper])]:h-touch max-sm:[&_[data-slot=stepper]>button]:w-touch';
 
 const NOTE_CLASS =
   'm-0 text-[12px]/[17px] text-muted-foreground max-sm:text-[13px]/[18px]';
@@ -607,13 +607,19 @@ function HourlyNote({
 /** A word of the sentence and the control it leads to, never parted by a line end. */
 function Clause({
   word,
+  className,
   children,
 }: {
   word: string;
+  className?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <span className="flex min-w-[128px] flex-1 items-center gap-[8px]">
+    <span
+      className={cn(
+        'flex min-w-[128px] flex-1 items-center gap-[8px]',
+        className,
+      )}>
       <span className="shrink-0 text-[13px] text-muted-foreground max-sm:text-[15px]">
         {word}
       </span>
@@ -672,7 +678,7 @@ function ScheduleWhen({
           </Clause>
         ) : null}
         {hourly ? (
-          <Clause word="every">
+          <Clause word="every" className="max-sm:min-w-[212px]">
             <Stepper
               aria-label="Hours between runs"
               unit={everyHours === 1 ? 'hour' : 'hours'}

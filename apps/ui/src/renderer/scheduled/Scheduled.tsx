@@ -193,15 +193,20 @@ export function Scheduled({
   );
   useEffect(() => {
     if (shown !== null) {
+      if (
+        lastShown.current?.id !== shown.id &&
+        shown.projectId !== openProjectId
+      ) {
+        unfold(shown.projectId, true);
+      }
       lastShown.current = shown;
-      unfold(shown.projectId, true);
     } else if (openId !== null && schedules !== null) {
       setOpenId(null);
       if (lastShown.current?.id === openId) {
         goneNotice(lastShown.current.name);
       }
     }
-  }, [shown, openId, schedules, goneNotice]);
+  }, [shown, openId, schedules, openProjectId, goneNotice]);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const closePage = (): void => {
@@ -266,7 +271,7 @@ export function Scheduled({
       id: 'schedule-run-active',
       icon: <Clock />,
       title: RUN_ACTIVE_TITLE,
-      detail: `${name} is still running, so no second run was started.`,
+      detail: `No second run of ${name} was started.`,
     });
 
   const runNow = async (schedule: Schedule): Promise<void> => {

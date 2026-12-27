@@ -357,6 +357,27 @@ describe('the Scheduled list', () => {
     expect(rowNamed(el, 'Digest')).toBeDefined();
   });
 
+  it('leaves the open project folded for the next one after its schedule was open', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule(), aSchedule({ id: 's2', projectId: 'p2' })],
+    });
+    const el = await mount();
+    press(byLabel('Dependency check', el));
+    await settle();
+
+    act(() => {
+      root!.render(<Harness place={{ projectId: 'p2', projectPresses: 1 }} />);
+    });
+    await settle();
+
+    expect(page()).toBeNull();
+    expect(
+      el
+        .querySelector('[data-slot="other-projects"] [aria-expanded]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('false');
+  });
+
   it('names who works in the project for a schedule that names nobody', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'Alpha', agentId: 'ada' }),
@@ -576,7 +597,7 @@ describe('Run now and Pause', () => {
   });
 
   it('deletes a schedule after the confirm and reads the list again', async () => {
-    const el = await mount();
+    await mount();
     const reads = api.listSchedules.mock.calls.length;
 
     choose('Dependency check', 'Delete…');
@@ -598,7 +619,7 @@ describe('Run now and Pause', () => {
         'daemon DELETE /v1/schedules/s1 failed (404): {"code":"SCHEDULE_NOT_FOUND","message":"no schedule s1"}',
       ),
     );
-    const el = await mount();
+    await mount();
 
     choose('Dependency check', 'Delete…');
     press(
@@ -937,7 +958,7 @@ describe('the editor', () => {
   });
 
   it('opens a duplicate pre-filled with the name and a copy suffix', async () => {
-    const el = await mount();
+    await mount();
 
     choose('Dependency check', 'Duplicate');
 

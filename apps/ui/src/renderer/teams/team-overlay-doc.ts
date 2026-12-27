@@ -459,7 +459,7 @@ export function ownPartsOf(
   member: TeamMember,
 ): ReadonlySet<MemberPart> {
   return new Set(
-    below == null
+    below === null || below === undefined
       ? []
       : MEMBER_PARTS.filter(
           (part) =>

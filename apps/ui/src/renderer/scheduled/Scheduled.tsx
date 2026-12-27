@@ -452,7 +452,8 @@ export function Scheduled({
   const listError =
     schedules !== null &&
     list.error !== null &&
-    list.error !== dismissedListError
+    list.error !== dismissedListError &&
+    list.error !== actionError
       ? list.error
       : null;
   const banner =

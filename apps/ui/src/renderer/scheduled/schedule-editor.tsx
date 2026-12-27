@@ -765,18 +765,20 @@ function SchedulePermissions({
         {loading ? (
           <LoadingChip noun="permissions" />
         ) : (
-          <ApprovalModeSelect
-            capability={capability}
-            value={target.approval ?? ChatApprovalMode.Auto}
-            ariaLabel="Permissions"
-            className="rounded-control bg-accent max-sm:h-touch max-sm:text-[14px]"
-            onChange={(next) =>
-              draft.set((current) => ({
-                ...current,
-                target: { ...current.target, approval: next },
-              }))
-            }
-          />
+          <div className="flex *:w-full">
+            <ApprovalModeSelect
+              capability={capability}
+              value={target.approval ?? ChatApprovalMode.Auto}
+              ariaLabel="Permissions"
+              className={FIELD_CHIP_CLASS}
+              onChange={(next) =>
+                draft.set((current) => ({
+                  ...current,
+                  target: { ...current.target, approval: next },
+                }))
+              }
+            />
+          </div>
         )}
       </Field>
     </Part>

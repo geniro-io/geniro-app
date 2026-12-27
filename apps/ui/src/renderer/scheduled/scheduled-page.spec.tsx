@@ -550,6 +550,18 @@ describe('Run now and Pause', () => {
     expect(window.geniro.nudgeSchedules).not.toHaveBeenCalled();
   });
 
+  it('says one failure once when the press and the read after it fail alike', async () => {
+    await mount();
+    const down = new Error('daemon down');
+    api.runScheduleNow.mockRejectedValue(down);
+    api.listSchedules.mockRejectedValue(down);
+
+    choose('Dependency check', 'Run now');
+    await settle();
+
+    expect(document.body.textContent.split('daemon down')).toHaveLength(2);
+  });
+
   it('says so without asking the daemon while the row already shows the run at work', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [aSchedule({ busy: 'working' })],

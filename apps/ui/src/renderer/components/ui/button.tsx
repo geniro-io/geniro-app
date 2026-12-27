@@ -76,6 +76,7 @@ function Button({
   disabled,
   children,
   onClick,
+  onBusyPress,
   'aria-disabled': ariaDisabled,
   reach = true,
   ...props
@@ -95,6 +96,8 @@ function Button({
      * the two and never narrower than at rest.
      */
     busyLabel?: React.ReactNode;
+    /** Answers a press while busy, for a button that can say why it is held. */
+    onBusyPress?: () => void;
     /**
      * Muted words after the label that say why the button is withheld ("On
      * your Mac"). A disabled button dims as a whole, which would take the
@@ -118,8 +121,10 @@ function Button({
       disabled={disabled === true || (busy && asChild)}
       onClick={
         holdsPress
-          ? (event: React.MouseEvent<HTMLButtonElement>) =>
-              event.preventDefault()
+          ? (event: React.MouseEvent<HTMLButtonElement>) => {
+              event.preventDefault();
+              onBusyPress?.();
+            }
           : onClick
       }
       className={cn(

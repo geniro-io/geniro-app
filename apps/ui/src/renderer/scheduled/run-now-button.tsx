@@ -6,7 +6,8 @@ import { runNowState } from './schedule-model';
 
 /**
  * Run now wherever it stands: spinning from the press while a run is on its way
- * or at work, held while that run waits on the user.
+ * or at work, dimmed while that run waits on the user. A press while another
+ * run holds the schedule still reaches `onRunNow`, which says why it is refused.
  */
 export function RunNowButton({
   schedule,
@@ -32,7 +33,9 @@ export function RunNowButton({
       type="button"
       {...(main ? {} : { variant: 'secondary', size: 'sm' })}
       busy={state === 'loading'}
-      disabled={pending || state === 'held'}
+      disabled={pending}
+      aria-disabled={state === 'held' || undefined}
+      onBusyPress={pressed ? undefined : onRunNow}
       aria-label={label}
       onClick={onRunNow}>
       {main ? <Play aria-hidden="true" className="size-[14px]" /> : null}

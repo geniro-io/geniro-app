@@ -73,7 +73,7 @@ export function ScheduleFireRow({
     <li
       data-slot="schedule-fire"
       data-state={fire.state}
-      className="grid grid-cols-[92px_minmax(0,1fr)_auto] gap-x-[12px] gap-y-[4px] py-[9px] text-[13px]/[20px] max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:py-[12px] max-sm:text-[16px]/[22px]">
+      className="grid grid-cols-[112px_minmax(0,1fr)_auto] gap-x-[12px] gap-y-[4px] py-[9px] text-[13px]/[20px] max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:py-[12px] max-sm:text-[16px]/[22px]">
       <span className="flex h-control items-center max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-end">
         <ScheduleMark mark={mark} />
       </span>

@@ -41,7 +41,9 @@ function nextRunSentence(schedule: Schedule): string {
     case 'paused':
       return 'Paused until you resume it';
     case 'done':
-      return 'Done: it ran at its time';
+      return 'Done: it has run';
+    case 'not-run':
+      return 'It did not run at its time';
     case 'manual':
       return 'Runs only when you press Run now';
     case 'none':
@@ -49,7 +51,7 @@ function nextRunSentence(schedule: Schedule): string {
   }
 }
 
-/** A fact whose press opens the editor where it is set. */
+/** A fact whose press opens the editor where it is set; a long one takes more lines. */
 function EditedValue({
   name,
   onPress,
@@ -67,7 +69,7 @@ function EditedValue({
       onClick={onPress}
       className={cn(
         chipVariants({ interactive: true, tone: 'active' }),
-        'max-w-full min-w-0 shrink',
+        'h-auto min-h-control max-w-full min-w-0 shrink self-start py-[4px] text-left whitespace-normal',
       )}>
       {children}
       <ChevronRight className="size-[14px] shrink-0 text-hint" aria-hidden />
@@ -242,19 +244,19 @@ export function ScheduleDetail({
   );
   const details = (
     <PropertyGroup>
-      <PropertyRow name="Repeats">
+      <PropertyRow name="Repeats" align="top">
         <EditedValue name="when it runs" onPress={edit('when')}>
-          <span className="min-w-0 truncate">
+          <span className="min-w-0 wrap-anywhere">
             {repeatSummary(schedule.repeat)}
           </span>
         </EditedValue>
       </PropertyRow>
-      <PropertyRow name="Agent">
+      <PropertyRow name="Agent" align="top">
         <EditedValue name="who runs it" onPress={edit('agent')}>
           {whoFace}
           <span
             className={cn(
-              'min-w-0 truncate',
+              'min-w-0 wrap-anywhere',
               who === null && 'text-attention',
             )}>
             {who ?? 'Choose an agent'}
@@ -262,17 +264,17 @@ export function ScheduleDetail({
         </EditedValue>
       </PropertyRow>
       {permissions === null ? null : (
-        <PropertyRow name="Permissions">
+        <PropertyRow name="Permissions" align="top">
           {runsAsCli(schedule.target) === null ? (
             <span className={VALUE_INSET}>{permissions}</span>
           ) : (
             <EditedValue name="permissions" onPress={edit('permissions')}>
-              <span className="min-w-0 truncate">{permissions}</span>
+              <span className="min-w-0 wrap-anywhere">{permissions}</span>
             </EditedValue>
           )}
         </PropertyRow>
       )}
-      <PropertyRow name="Works in">
+      <PropertyRow name="Works in" align="top">
         <span className={cn('flex items-center gap-[6px]', VALUE_INSET)}>
           {WORKPLACE_META.worktree.shortLabel}
           <HelpHint subject="where it works" reach="words">
@@ -280,10 +282,10 @@ export function ScheduleDetail({
           </HelpHint>
         </span>
       </PropertyRow>
-      <PropertyRow name="Project">
+      <PropertyRow name="Project" align="top">
         <EditedValue name="the project" onPress={edit('project')}>
           {projectDot}
-          <span className="min-w-0 truncate">{projectName}</span>
+          <span className="min-w-0 wrap-anywhere">{projectName}</span>
         </EditedValue>
       </PropertyRow>
     </PropertyGroup>

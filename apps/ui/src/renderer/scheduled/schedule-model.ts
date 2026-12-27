@@ -51,8 +51,8 @@ export function attentionCount(schedules: readonly Schedule[] | null): number {
     .length;
 }
 
-/** A once schedule that has fired and switched itself off. */
-export function isDone(schedule: Schedule): boolean {
+/** A once schedule that switched itself off at its time, whether it ran then or not. */
+function isSpent(schedule: Schedule): boolean {
   return (
     schedule.repeat.kind === ScheduleRepeatKind.Once &&
     !schedule.enabled &&
@@ -192,6 +192,7 @@ export function approvalWord(
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
+/** A repeat in full. An hourly one names the day its series counts from. */
 export function repeatSummary(repeat: ScheduleRepeat): string {
   const at = clockWord(repeat.time ?? '');
   switch (repeat.kind) {
@@ -204,12 +205,21 @@ export function repeatSummary(repeat: ScheduleRepeat): string {
     case ScheduleRepeatKind.Weekly:
       return `Every ${WEEKDAYS[repeat.weekday ?? 0] ?? ''} at ${at}`;
     case ScheduleRepeatKind.Hourly:
-      return repeat.everyHours === 1
-        ? `Every hour from ${at}`
-        : `Every ${repeat.everyHours ?? 1} hours from ${at}`;
+      return `${hourlyStep(repeat)} from ${repeatDay(repeat.date)} at ${at}`;
     case ScheduleRepeatKind.Manual:
       return MANUAL_WORDS;
   }
+}
+
+/** A repeat in a row of the list, which names the next run beside it. */
+export function repeatInRow(repeat: ScheduleRepeat): string {
+  return repeat.kind === ScheduleRepeatKind.Hourly
+    ? `${hourlyStep(repeat)} from ${clockWord(repeat.time ?? '')}`
+    : repeatSummary(repeat);
+}
+
+function hourlyStep({ everyHours }: ScheduleRepeat): string {
+  return everyHours === 1 ? 'Every hour' : `Every ${everyHours ?? 1} hours`;
 }
 
 function repeatDay(date: string | null): string {
@@ -305,21 +315,28 @@ function fireMark(
 
 /**
  * The one state a schedule is in, in a mark: what needs the user first, then
- * the run at work; null when it simply waits for its time.
+ * the run at work; null when it simply waits for its time. One paused by hand
+ * says so too, since nothing will start it.
  */
 export function standingMark(
   schedule: Schedule,
   now: Date = new Date(),
 ): FireMark | null {
   const { missed, busy, lastRun } = schedule;
+  const marked = (hue: TagHue, word: string): FireMark => ({
+    hue,
+    word:
+      nextRunOf(schedule, now).kind === 'paused'
+        ? `Paused, ${word}`
+        : word.charAt(0).toUpperCase() + word.slice(1),
+  });
   if (missed !== null) {
-    return {
-      hue: 'caramel',
-      word:
-        missed.count > 1
-          ? `Missed ${missed.count} times`
-          : `Missed ${dayWords(new Date(missed.dueAt), now)}`,
-    };
+    return marked(
+      'caramel',
+      missed.count > 1
+        ? `missed ${missed.count} times`
+        : `missed ${dayWords(new Date(missed.dueAt), now)}`,
+    );
   }
   if (attentionOf(schedule) === 'paused') {
     return { hue: 'crimson', word: 'Paused, failed 3 times' };
@@ -330,21 +347,18 @@ export function standingMark(
       : runMark(ScheduleFireState.Started, busy);
   }
   return attentionOf(schedule) === 'failed' && lastRun !== null
-    ? {
-        hue: 'crimson',
-        word: `Failed ${dayWords(new Date(lastRun.at), now)}`,
-      }
+    ? marked('crimson', `failed ${dayWords(new Date(lastRun.at), now)}`)
     : null;
 }
 
 /** Why no next run is due, or when it is. */
 export type NextRun =
   | { kind: 'at'; when: string }
-  | { kind: 'paused' | 'done' | 'manual' | 'none' };
+  | { kind: 'paused' | 'done' | 'not-run' | 'manual' | 'none' };
 
 export function nextRunOf(schedule: Schedule, now?: Date): NextRun {
-  if (isDone(schedule)) {
-    return { kind: 'done' };
+  if (isSpent(schedule)) {
+    return { kind: spentKind(schedule) };
   }
   if (!schedule.enabled) {
     return { kind: 'paused' };
@@ -357,9 +371,22 @@ export function nextRunOf(schedule: Schedule, now?: Date): NextRun {
     : { kind: 'at', when: whenWords(schedule.nextFireAt, now) };
 }
 
+/** What came of a one-off's time: only a run that ended well is done. */
+function spentKind({ busy, lastRun }: Schedule): 'done' | 'not-run' | 'none' {
+  switch (lastRun?.state) {
+    case ScheduleFireState.Missed:
+    case ScheduleFireState.Skipped:
+      return 'not-run';
+    case ScheduleFireState.Done:
+      return busy === null ? 'done' : 'none';
+    default:
+      return 'none';
+  }
+}
+
 /** Whether Pause or Resume means anything for this schedule. */
 export function canToggle(schedule: Schedule): boolean {
-  if (isDone(schedule)) {
+  if (isSpent(schedule)) {
     return false;
   }
   return (

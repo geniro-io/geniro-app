@@ -8,7 +8,6 @@ import {
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
   shell,
-  systemPreferences,
   type WebContents,
 } from 'electron';
 import { z } from 'zod';
@@ -175,7 +174,7 @@ import {
 import { showInFinder } from './show-in-finder';
 import type { SpeechModelService } from './speech-model/speech-model.service';
 import { readStandLaunch } from './stand-launch';
-import { usesTwelveHourClock } from './system-clock';
+import { currentTwelveHourClock } from './system-clock';
 import {
   readStartPlace,
   refusalTextOf,
@@ -445,10 +444,7 @@ export function registerIpc(
       isPackaged: app.isPackaged,
       appVersion: app.getVersion(),
       standLaunch: readStandLaunch(process.env),
-      twelveHourClock: usesTwelveHourClock(
-        process.platform === 'darwin' ? systemPreferences : undefined,
-        app.getSystemLocale(),
-      ),
+      twelveHourClock: currentTwelveHourClock(),
     };
   });
 

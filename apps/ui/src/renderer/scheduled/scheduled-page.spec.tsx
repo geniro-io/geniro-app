@@ -476,6 +476,82 @@ describe('the Scheduled list', () => {
     },
   );
 
+  it.each([
+    { state: 'while its mark stands', missed: missedRun, row: 'Missed' },
+    { state: 'after its mark was hidden', missed: null, row: 'Did not run' },
+  ])(
+    'never calls a one-off done whose time was missed, $state',
+    async ({ missed, row }) => {
+      api.listSchedules.mockResolvedValue({
+        schedules: [
+          aSchedule({
+            repeat: {
+              ...DAILY,
+              kind: ScheduleRepeatKind.Once,
+              date: '2026-03-02',
+            },
+            enabled: false,
+            nextFireAt: null,
+            missed,
+            lastRun: {
+              fireId: 'f1',
+              runId: null,
+              state: ScheduleFireState.Missed,
+              reason: 'Geniro was closed',
+              at: missedRun.dueAt,
+            },
+          }),
+        ],
+      });
+      api.listScheduleFires.mockResolvedValue({
+        fires: [
+          aFire({ state: ScheduleFireState.Missed, runId: null, branch: null }),
+        ],
+        more: false,
+      });
+      const el = await mount();
+
+      expect(rowNamed(el, 'Dependency check').textContent).toContain(row);
+      expect(rowNamed(el, 'Dependency check').textContent).not.toContain(
+        'Done',
+      );
+
+      press(byLabel('Dependency check', el));
+      await settle();
+      expect(
+        page()!.querySelector('[data-slot="schedule-standing"]')!.textContent,
+      ).toContain('It did not run at its time');
+      expect(page()!.textContent).not.toContain('Done');
+      expect(
+        page()!.querySelector('[data-slot="schedule-fire"]')!.textContent,
+      ).toContain('Missed');
+      expect(page()!.querySelector('[aria-label^="Open the chat"]')).toBeNull();
+    },
+  );
+
+  it('says a failed schedule is paused once the user pauses it', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          enabled: false,
+          nextFireAt: null,
+          lastRun: {
+            fireId: 'f1',
+            runId: 'run-1',
+            state: ScheduleFireState.Failed,
+            reason: null,
+            at: '2026-03-02T09:00:00.000Z',
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+
+    expect(rowNamed(el, 'Dependency check').textContent).toContain(
+      'Paused, failed',
+    );
+  });
+
   it('hides a missed run from the menu, which offers that only while one stands', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [
@@ -707,6 +783,22 @@ describe('Run now while a run is at work', () => {
     expect(button('Pause Dependency check').disabled).toBe(false);
   });
 
+  it.each(['starting', 'working', 'waiting'] as const)(
+    'says on the page too why a press is refused while the run is %s',
+    async (busy) => {
+      api.listSchedules.mockResolvedValue({
+        schedules: [aSchedule({ ...running, busy })],
+      });
+      await openRuns(await mount());
+
+      press(button('Run Dependency check now'));
+      await settle();
+
+      expect(document.body.textContent).toContain('Previous run still working');
+      expect(api.runScheduleNow).not.toHaveBeenCalled();
+    },
+  );
+
   it('is busy from the press, once per double press, and free again only when the daemon says so', async () => {
     let answer: (fire: ScheduleFire) => void = () => undefined;
     api.runScheduleNow.mockReturnValue(
@@ -719,6 +811,9 @@ describe('Run now while a run is at work', () => {
     press(button('Run Dependency check now'));
     press(button('Run Dependency check now'));
     expect(api.runScheduleNow).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toContain(
+      'Previous run still working',
+    );
     expect(spinning(button('Run Dependency check now'))).toBe(true);
 
     let reread: (list: { schedules: Schedule[] }) => void = () => undefined;

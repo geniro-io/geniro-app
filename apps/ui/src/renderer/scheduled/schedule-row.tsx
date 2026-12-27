@@ -7,16 +7,13 @@ import { type ScheduleAction, ScheduleMenu } from './schedule-menu';
 import {
   attentionOf,
   nextRunOf,
-  repeatSummary,
+  repeatInRow,
   standingMark,
+  whenWords,
 } from './schedule-model';
 
 /** When it runs next, where nothing needs saying first. */
-function NextRunWords({
-  schedule,
-}: {
-  schedule: Schedule;
-}): React.JSX.Element | null {
+function NextRunWords({ schedule }: { schedule: Schedule }): React.JSX.Element {
   const next = nextRunOf(schedule);
   switch (next.kind) {
     case 'at':
@@ -32,8 +29,16 @@ function NextRunWords({
       return <span>Paused</span>;
     case 'done':
       return <span>Done</span>;
+    case 'not-run':
+      return <span>Did not run</span>;
     case 'manual':
-      return null;
+      return (
+        <span className="@min-[601px]/schedules:hidden">
+          {schedule.lastRun === null
+            ? 'No runs yet'
+            : `Last: ${whenWords(schedule.lastRun.at)}`}
+        </span>
+      );
     case 'none':
       return <span>No next run</span>;
   }
@@ -79,12 +84,12 @@ export function ScheduleRow({
           {schedule.name}
         </span>
         <span className="max-w-full truncate text-[12.5px]/[17px] font-normal text-muted-foreground max-sm:text-[15px]/[20px]">
-          {repeatSummary(schedule.repeat)} · {who ?? 'no agent yet'}
+          {repeatInRow(schedule.repeat)} · {who ?? 'no agent yet'}
         </span>
       </button>
       <span
         data-slot="schedule-standing"
-        className="flex min-w-0 items-center justify-end gap-[10px] text-[12.5px] text-muted-foreground empty:hidden @max-[600px]/schedules:col-start-1 @max-[600px]/schedules:row-start-2 @max-[600px]/schedules:justify-start max-sm:text-[15px]">
+        className="flex min-w-0 items-center justify-end gap-[10px] text-[12.5px] text-muted-foreground @max-[600px]/schedules:col-start-1 @max-[600px]/schedules:min-h-control @max-[600px]/schedules:row-start-2 @max-[600px]/schedules:justify-start max-sm:text-[15px]">
         {mark === null ? (
           <NextRunWords schedule={schedule} />
         ) : (

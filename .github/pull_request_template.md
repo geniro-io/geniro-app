@@ -16,11 +16,15 @@ Open it as a draft while it is still in progress. See CONTRIBUTING.md.
 <!-- The problem this solves, or what was asked for, in a sentence or two. Link the issue. -->
 
 <!--
-A PR titled fix(...) also adds this as one visible line:
+A PR titled fix: ... or fix(...): ... also adds one visible line per defect or request it covers:
 Defect source: <#PR that introduced it | older code | new request | stand> · severity: high | medium | low · found by: <user | review | QA | CI | author> · known before that merge: yes | no
-  older code: predates the recent PRs, or no single PR can be named
+  #PR: give the number whenever git history can find it
+  older code: only when no PR can be found
   new request: not a defect, the ask changed
   stand: a defect of the local stand or test tooling, not of the product
+  high: a main flow is broken, data is lost or access is exposed
+  medium: people meet it in normal use but can work around it; low: anything less
+  found by: who noticed it first
   known before that merge: whether the defect was already known when the named PR merged; "no" when none is named
 -->
 

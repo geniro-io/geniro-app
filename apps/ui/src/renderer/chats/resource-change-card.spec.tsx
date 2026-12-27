@@ -8,7 +8,7 @@ import type {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { openFold, verdictOf } from '../__tests__/receipt';
+import { openFold, settledLineOf, verdictOf } from '../__tests__/receipt';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
@@ -317,9 +317,9 @@ describe('a settled card', () => {
       verdict: true,
       outcome: 'saved',
     });
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('Deleted');
+    expect(settledLineOf(el)).toContain('Deleted');
+    // The line also names what was deleted, not only how it went.
+    expect(settledLineOf(el)).toContain('wants to delete');
     openFold(el);
     expect(verdictOf(el).textContent).toContain('Deleted');
     expect(verdictOf(el).textContent).not.toContain('Saved');
@@ -331,6 +331,12 @@ describe('a settled card', () => {
       outcome: 'not-saved',
       answer: 'the project changed since claude read it',
     });
+    // A refusal is never cut: the line reads it whole, the title gives way.
+    const verb = el.querySelector('[data-slot="receipt-verb"]')!;
+    expect(verb.getAttribute('data-whole')).toBe('true');
+    expect(verb.textContent).toContain(
+      'the project changed since claude read it',
+    );
     openFold(el);
     expect(verdictOf(el).textContent).toContain('Not deleted');
     expect(verdictOf(el).textContent).not.toContain('Not saved');

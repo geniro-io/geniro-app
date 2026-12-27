@@ -258,10 +258,13 @@ export function WorkRow({
   actions,
   notice,
   fold,
+  oneLine = false,
   children,
   className,
   ...props
 }: {
+  /** One line at every width: nothing wraps under the title on a phone. */
+  oneLine?: boolean;
   leading?: React.ReactNode;
   title: React.ReactNode;
   /** One muted line under the title. */
@@ -315,8 +318,10 @@ export function WorkRow({
       ) : null}
     </>
   );
-  const contentClass =
-    'flex min-w-0 flex-1 items-center gap-[12px] compact:flex-wrap compact:gap-y-[4px] roomy:self-start';
+  const contentClass = cn(
+    'flex min-w-0 flex-1 items-center gap-[12px]',
+    !oneLine && 'compact:flex-wrap compact:gap-y-[4px] roomy:self-start',
+  );
   const openFromHeader =
     fold === undefined
       ? undefined
@@ -370,7 +375,8 @@ export function WorkRow({
       <span
         data-slot="work-row-state"
         className={cn(
-          'flex h-[1lh] shrink-0 items-center self-start compact:order-1',
+          'flex h-[1lh] shrink-0 items-center compact:order-1',
+          !oneLine && 'self-start',
           figuresUnderState && 'roomy:col-start-2 roomy:row-start-1',
         )}>
         {state}
@@ -386,9 +392,10 @@ export function WorkRow({
         data-slot="work-row-header"
         onClick={openFromHeader}
         className={cn(
-          'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px] compact:flex-wrap compact:gap-y-[4px]',
+          'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px]',
+          !oneLine && 'compact:flex-wrap compact:gap-y-[4px]',
           fold !== undefined &&
-            'cursor-pointer transition-colors duration-fast hover:bg-accent',
+            'cursor-pointer transition-colors duration-fast hover:bg-accent max-sm:min-h-touch',
         )}>
         {fold === undefined ? (
           <span className={contentClass}>{content}</span>

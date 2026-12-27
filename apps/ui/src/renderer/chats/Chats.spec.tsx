@@ -10838,6 +10838,13 @@ describe('Chats team runs', () => {
     await act(async () =>
       emitItem(callee(7, 'tool_call', 'call-5', { id: 't7', name: 'Bash' })),
     );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-role="call-block"] button[aria-expanded="false"]',
+        )!
+        .click(),
+    );
     await drawCallees();
     turnBlockRenders.byId.clear();
 
@@ -11725,12 +11732,15 @@ describe('Chats team runs', () => {
       'section:not([data-slot="manager-slot"])',
     )!;
     expect(transcript.textContent).not.toContain('helper started');
-    expect(block?.textContent).toContain('orch → helper');
-    // Shut to start, so the callee's newest words are its state line — and
-    // the ask is behind the fold with the rest of the body.
+    // Shut to start: who was called and what for, the callee's words behind
+    // the fold.
     expect(
-      block?.querySelector('[data-slot="block-summary"]')?.textContent,
-    ).toBe('the diff summary');
+      block?.querySelector('[data-slot="call-identity-name"]')?.textContent,
+    ).toBe('helper');
+    expect(block?.querySelector('[data-slot="call-what"]')?.textContent).toBe(
+      'summarize the diff',
+    );
+    expect(block?.textContent).not.toContain('the diff summary');
     api.listCallMessages.mockResolvedValue({
       messages: [
         {

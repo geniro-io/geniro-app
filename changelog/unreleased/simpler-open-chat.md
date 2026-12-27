@@ -12,6 +12,9 @@
 - **Several requests:** one card with arrows and "1 of 2" instead of tabs
 - **Message box:** the same box as in a new chat, with files, saved prompts, skills and goals under one +, and one line on a phone until you type
 - **Above the message box:** at most three chips — Steps, Changes and pull requests
+- **Conversation:** the work between two messages is one line that opens on every step, and an answered card is one line that says what you decided
+- **Teams:** the agents a reply called are one card with a line each; press a line for the agent's model, context, task and messages
+- **Phone:** messages are drawn in larger type
 - Plainer names: Allow and Don’t allow (Approve and Deny), Skip (Decline a question), Helpers (Sub-agents), Steps (Tasks in a chat), Time and cost (Where the run went), Show details (Show raw)
 
 ### Fixed

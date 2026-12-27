@@ -11,6 +11,7 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import {
   type CardFold,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -100,11 +101,13 @@ export function BrowserHostCard({
   return (
     <TranscriptCard
       data-slot="browser-host-card"
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true}
         summary={settledSummary(verb, verdictOption, request.host)}
+        time={verdictTime}
         icon={<Globe aria-hidden="true" />}
         title={`${request.memberName} wants to open ${request.host}`}
       />

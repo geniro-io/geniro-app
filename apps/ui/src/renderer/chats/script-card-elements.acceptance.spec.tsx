@@ -397,7 +397,7 @@ describe('C3 — a question and a call stay in the flow, and the card links to t
     const links = all(card, '[data-slot="script-link"]');
     expect(links.map((node) => node.tagName)).toEqual(['BUTTON', 'BUTTON']);
     expect(links[0]?.textContent ?? null).toContain('Asked you a question');
-    expect(links[1]?.textContent ?? null).toContain('open in Team activity');
+    expect(links[1]?.textContent ?? null).toContain('open the call');
 
     clickOn(links[0]!);
     expect(jump).toHaveBeenLastCalledWith(question.seq);

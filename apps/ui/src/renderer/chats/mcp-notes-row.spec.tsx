@@ -143,7 +143,7 @@ describe('McpNotesRow', () => {
       }),
     ]);
 
-    expect(row.textContent).toContain('Not working this turn:');
+    expect(row.textContent).toContain('Not working in this reply:');
     const [project, global] = places(row);
     expect(project?.textContent).toBe(
       'ManifestOS project: google-docs (no answer in 30 s). Open ManifestOS MCP servers',

@@ -34,7 +34,7 @@ export function McpNotesRow({
           message
         ) : (
           <>
-            <span className="block">Not working this turn:</span>
+            <span className="block">Not working in this reply:</span>
             {notes.places.map(({ project, servers }) => (
               <span
                 key={project?.id ?? ''}

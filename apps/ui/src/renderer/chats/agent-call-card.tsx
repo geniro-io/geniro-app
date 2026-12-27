@@ -24,6 +24,7 @@ import { RunAgentsContext, SavedAgentsContext } from './run-agents-context';
 import {
   type CardFold,
   cardFoldKey,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -102,13 +103,16 @@ export function AgentCallCard({
         : 'You didn’t allow';
   const grants = joins ? [] : options;
   return (
-    <TranscriptCard needsYou={verdict === null && !expired}>
+    <TranscriptCard
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       {headline}
       {settledFold.foldable ? (
         <SettledCardHeader
           fold={settledFold}
           outcome={verdict === true}
           summary={settledSummary(verb, verdictOption)}
+          time={verdictTime}
           icon={<Face view={view} size={20} />}
           title={title}
           wrapTitleOnPhone

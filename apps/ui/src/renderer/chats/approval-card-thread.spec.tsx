@@ -7,6 +7,7 @@ import {
   answerButtonsOf,
   openFold,
   pressFold,
+  settledLineOf,
   verdictOf,
 } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
@@ -98,9 +99,7 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('You allowed');
+    expect(settledLineOf(el)).toContain('You allowed');
     expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
     pressFold(el);
     expect(el.textContent).toContain(SEND.message);

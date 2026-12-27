@@ -12,6 +12,7 @@ import {
   openFold,
   openReceipt,
   pressFold,
+  settledLineOf,
   verdictOf,
 } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
@@ -704,7 +705,7 @@ describe('ApprovalCard', () => {
     );
     // The fold toggle is the header, not an answer control.
     expect(answerButtonsOf(settled)).toHaveLength(0);
-    expect(settled.textContent).toContain('✓ answered');
+    expect(settled.textContent).toContain('You answered');
 
     const expired = render(
       <ApprovalCard
@@ -2085,11 +2086,9 @@ describe('ApprovalCard — hazardous-character warning', () => {
         />,
       );
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      expect(settledLineOf(el)).toBe('You answered · Blue');
       expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✓ answered · Blue');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.className,
+        el.querySelector('[data-slot="receipt-glyph"]')?.className,
       ).toContain('text-success');
       expect(answerControlsOf(el)).toHaveLength(0);
       expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
@@ -2628,15 +2627,9 @@ describe('ApprovalCard settles a proposed change to one line', () => {
     );
     expect(el.textContent).not.toContain('@@ -1 +1 @@');
     expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('You approved');
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('saved as revision 4');
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).not.toContain('save_project_instructions');
+    expect(settledLineOf(el)).toContain('You approved');
+    expect(settledLineOf(el)).toContain('saved as revision 4');
+    expect(settledLineOf(el)).not.toContain('save_project_instructions');
     pressFold(el);
     expect(el.textContent).toContain('@@ -1 +1 @@');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();

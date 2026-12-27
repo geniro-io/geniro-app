@@ -17410,9 +17410,17 @@ export function Chats({
                                         ? (nodeMeta.get(item.memberId)?.name ??
                                           item.memberId)
                                         : chatAgentName) ?? 'agent';
-                                    // A solo agent's card needs no identity frame either.
+                                    const requestId = payloadString(
+                                      item.payload,
+                                      'id',
+                                    );
+                                    // An answered card is a line of its own; an open one names its asker.
+                                    const answered =
+                                      requestId !== null &&
+                                      verdicts.has(requestId) &&
+                                      unsentAnswerOf(item) === undefined;
                                     return wrap(
-                                      soloAgent ? (
+                                      soloAgent || answered ? (
                                         body
                                       ) : (
                                         <SenderRow

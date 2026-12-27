@@ -60,6 +60,10 @@ paths:
 - A late script result that only joined a running turn is never drawn; one that opened a turn is a thin divider (user decision 2026-12-18; `late-result-divider.tsx`), and it counts as the turn resuming.
 - A daemon `info` notice with a `caption` is one quiet line; text the CLI wrote is never captioned.
 
+## Quiet work
+
+- A stretch of work (tool calls and the thinking between them) is one fold with one line, keyed by its first call (`work-runs.ts`). A message, a card, a call or a call that draws its own element ends it; `foldsHolding` opens the same folds for a jump, so a change to the split is made in both.
+
 ## Jumps (`use-transcript-jump.ts`, DOM contract `jump-target.ts`)
 
 - Every row a jump can land on carries its seq and a page-unique `data-jump-key`; the mark is matched on the key, never the seq.

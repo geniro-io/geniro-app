@@ -15,7 +15,7 @@ alwaysApply: false
 - A title is the one the daemon serves (`startedCallTitle`); the renderer never writes one from the brief.
 - A member working only in calls never opens a block of its own; the transcript's tail is the lead's.
 - A stopped call is the quiet Stopped line with who stopped it and its bill, never the red failure.
-- A call an update or a restart cut off again (`wasCutOffAgain`) is said by its Team activity row alone: no ending card, and a wake for it is left out of the fold (`withQuietEndings`), though its caller is still given the report. A call that failed for a reason of its own keeps its card.
+- A call an update or a restart cut off again (`wasCutOffAgain`) is said by its row alone: no ending card, and a wake for it is left out of the fold (`withQuietEndings`), though its caller is still given the report. A call that failed for a reason of its own keeps its card.
 - Never time a wait from the agent's last row.
 - The call-message queue is keyed by call block id, because call ids restart per pass. It retries only `CALL_MESSAGE_REFUSED`. A text the daemon refuses for good goes back into the box with its reason; any other failed send may have arrived, so it keeps its row and id and stops the queue there with Retry, and nothing promises a send until it is retried or removed. The queues are stored like the composer's (`queued-message-store.ts`, scope `calls`, `calls:<queueScope>` for a hosted surface), written before the POST goes out: after a reload a message that was ever posted and not confirmed (on its way, failed, or waiting to be retried) comes back `held` with Retry under the same id: only a press on it (Retry, Send now) sends it, never the drain another send starts; a text handed back to the box is stored too until the box that took it is emptied (a second one stays in the queue instead). Each change is applied to its call as stored at that moment and never writes this window's copy back, so what another window queued or delivered stays so; a deleted thread's queues go (`forgetRun`). As in the composer's queue, a pause ends with the queue it was set on, and a message that lost its pictures goes only on its own Send now (`goesByItself`). What is typed and not sent in that box is kept over a reload too (`call-draft.ts`, through the composer's draft store, scope `calls`, box `<runId>:<blockId>`). A `user` row is never the block's summary or result.
 - What is typed or attached to a callee is a draft per call held outside its row (`callDraftOf`): folding the row, leaving the thread or Escape never drops it. Files go through `useFileAttach`, as in the composer.
@@ -30,10 +30,10 @@ alwaysApply: false
 
 ## Surfaces (user decisions)
 
-- Calls are rows of ONE Team activity block, never a card per call. The row states its own call's figures; the header only the total over every call (overlapping time counts once).
+- The calls of a turn are rows of ONE card with no header, never a card per call. A row is one line: the face, the name, what it was asked, the state glyph and the call's time; words stand by the glyph only where they say more than working or done. The totals over every call stand at the foot when there are several (overlapping time counts once).
+- What the row does not say stands under it unopened only where the user acts on it: what the call waits for, why it failed or was stopped, a pool hand-off, a stalled call's buttons.
 - Who works is said in Details: Called agents (`called-agents.tsx`), a row only once a member has been called, never for the lead alone. The header has no member faces and the shelf no Agents chip (user decision 2026-12-27).
-- An opened row shows the brief, the callee's newest three steps (never a tool result or a delegate's row; folded once a result stands), the result or the failure's reason, nested calls, sub-agents, a message box and Show the whole conversation, whose dialog reads its own rows without moving the window (`use-call-pages.ts`).
-- A row's figures keep one line on a phone: the chip gives way first (`useCallModelRoom`). Never measure inside a `ResizeObserver` callback that can grow the row.
+- An opened row starts with its facts (`CallFacts`: who called, role, CLI and model, context, folder, task), then shows the brief, the callee's newest three steps (never a tool result or a delegate's row; folded once a result stands), the result or the failure's reason, nested calls, helpers, a message box and Show the whole conversation, whose dialog reads its own rows without moving the window (`use-call-pages.ts`).
 - A work block draws the phone's layout in a narrow column too, by container query, never by a measurement in script: opt a `BlockShell` in with `fitsColumn` and write `compact:` / `roomy:` / `tight:` (variants in `global.css`).
 
 ## Delegates
@@ -41,7 +41,7 @@ alwaysApply: false
 - One order (`orderSubagentThreads`) and one row (`SubagentRow` / `SubagentFacts`) everywhere; a figure nothing measured is not drawn.
 - A delegate's generic title is its id tail. `resultIsOwn` is decided structurally, never by matching a CLI's prose. A `SendMessage` is not a delegation.
 - Shells listed in the panel are the main thread's only.
-- Adjacent sub-agent cards of a turn are one Sub-agents block of rows (user decision; `groupSubagentRuns`, `SubagentActivityBlock`): any other entry breaks the run, each row keeps its own jump anchor, and the New messages line is drawn between rows. Inside a call row a sub-agent is a boxed row with no header.
+- Adjacent sub-agent cards of a turn are one Helpers block of rows (user decision; `groupSubagentRuns`, `SubagentActivityBlock`): any other entry breaks the run, each row keeps its own jump anchor, and the New messages line is drawn between rows. Inside a call row a sub-agent is a boxed row with no header.
 - A sub-agent row's type is cut to a share of the block so its title never collapses; under a 720px block the plate keeps one figure.
 
 ## System chats

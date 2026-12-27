@@ -511,7 +511,7 @@ export function ProjectInstructionsForm({
         onPress={addProjectBlock}
       />
       {ids.length === 0 ? null : (
-        <p className="m-0 text-[13px] leading-[18px] text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
+        <p className="m-0 text-[13px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
           {`Every agent in ${project.name} reads this before it starts.`}
           {full
             ? ` ${MAX_PROJECT_INSTRUCTION_BLOCKS} is the most a project can hold.`

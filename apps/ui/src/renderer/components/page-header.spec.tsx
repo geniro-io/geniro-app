@@ -95,6 +95,33 @@ describe('PageHeader', () => {
     }
   });
 
+  it('draws the whole of a long title on a phone that asks for it, and grows with it', () => {
+    stubPhone();
+    try {
+      const host = mount({
+        title: 'InternationalPaymentsReconciliationWorkspace',
+        titleTail: 'Sample',
+        phoneSub: '~/code/payments',
+        phoneWraps: true,
+        actions: <button type="button">More</button>,
+      });
+      const title = host.querySelector('h2')!;
+      expect(title.classList).toContain('wrap-anywhere');
+      expect(title.classList).not.toContain('truncate');
+      const band = host.querySelector('header')!;
+      expect(band.classList).toContain('min-h-[60px]');
+      for (
+        let box = title.parentElement!;
+        box !== band.parentElement;
+        box = box.parentElement!
+      ) {
+        expect(box.className).not.toMatch(/(^| )h-\[/);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps a phone detail page’s Retry on its line, with nothing round it that clips the button', () => {
     stubPhone();
     try {

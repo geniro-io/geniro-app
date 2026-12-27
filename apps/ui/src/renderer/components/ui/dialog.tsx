@@ -13,6 +13,7 @@ import {
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
+import { useNarrowViewport } from '../use-narrow-viewport';
 import {
   FULL_SCREEN_BACK_OWNER,
   phoneBackSettling,
@@ -33,6 +34,7 @@ import {
 import { Spinner } from './spinner';
 import { showInTopLayer } from './top-layer';
 import { useBackdropPress } from './use-backdrop-press';
+import { useSheetDrag } from './use-sheet-drag';
 import { cn } from './utils';
 
 /** A viewer header's icon button: the corner ✕'s box and glyph, for every icon control beside it. */
@@ -161,6 +163,7 @@ export function Dialog({
   coversBrowser = true,
   dismissible = true,
   closeHeld = false,
+  phoneSheet = false,
   draft,
   label,
 }: {
@@ -213,6 +216,12 @@ export function Dialog({
    */
   closeHeld?: boolean;
   /**
+   * On a phone the card is a sheet from the bottom edge, as wide as the window,
+   * with a grip in place of the ✕: a swipe down and the platform's Back close
+   * it like `BottomSheet`. For a question whose own buttons answer it.
+   */
+  phoneSheet?: boolean;
+  /**
    * Edits the dialog keeps until its own Save, which `onClose` asks about
    * before it drops them. The phone's tab bar asks for itself while they are
    * `unsaved`, then closes through `drop`. While the dialog's question is up
@@ -226,9 +235,14 @@ export function Dialog({
   const titleId = React.useId();
   const takesBack = React.useContext(DialogTakesBackContext);
   const isViewer = fullScreen || viewer;
+  const sheet = useNarrowViewport() && phoneSheet;
+  const scrimRef = React.useRef<HTMLDivElement | null>(null);
   const [leaving, setLeaving] = React.useState(false);
   const holdsEntry =
-    open && dismissible && draft?.asking !== true && (isViewer || takesBack);
+    open &&
+    dismissible &&
+    draft?.asking !== true &&
+    (isViewer || takesBack || sheet);
   usePhoneBackHold(open && closeHeld);
   const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
   const close = usePhoneBackEntry(
@@ -340,6 +354,13 @@ export function Dialog({
     dismissible && !closeHeld ? close : undefined,
   );
 
+  useSheetDrag({
+    panel: cardRef,
+    scrim: scrimRef,
+    enabled: open && sheet && dismissible && !closeHeld,
+    onDismiss: close,
+  });
+
   const trapCardTab = (event: React.KeyboardEvent): void => {
     if (cardRef.current) {
       trapTab(cardRef.current, event);
@@ -379,6 +400,7 @@ export function Dialog({
           'h-dvh pt-[max(1rem,env(safe-area-inset-top),var(--window-controls-top,0px))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom),var(--window-controls-top,0px))] pl-[max(1rem,env(safe-area-inset-left))]',
         !isViewer &&
           'h-full px-[16px] py-[max(16px,var(--window-controls-top,0px))]',
+        sheet && 'items-end p-0',
         limitedByTabBar && ['max-sm:h-auto', aboveTabBarClass(heldTabBar)],
         !tabBarShown && VISIBLE_VIEWPORT_BOX,
         viewer &&
@@ -397,6 +419,7 @@ export function Dialog({
       }}
       {...backdropPress}>
       <div
+        ref={scrimRef}
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"
       />
@@ -436,8 +459,18 @@ export function Dialog({
           bare && 'border-0 bg-transparent',
           leaving && 'pointer-events-none opacity-0',
           className,
+          sheet &&
+            'max-h-[min(100%,85dvh)] max-w-none animate-sheet-in-up rounded-t-sheet rounded-b-none border-0 bg-card shadow-none',
+          sheet && !tabBarShown && 'pb-[env(safe-area-inset-bottom)]',
         )}
         onClick={(event) => event.stopPropagation()}>
+        {sheet ? (
+          <span
+            aria-hidden="true"
+            data-slot="dialog-sheet-grip"
+            className="mx-auto mt-[8px] h-[4px] w-[36px] shrink-0 rounded-[2px] bg-hint/50"
+          />
+        ) : null}
         <div
           inert={bare}
           className={cn(
@@ -447,6 +480,7 @@ export function Dialog({
             viewer && !fullScreen && 'py-[6px] pr-[8px] pl-[20px]',
             !isViewer && 'min-h-[48px] py-[8px] pr-[10px] pl-[18px]',
             bare && 'hidden',
+            sheet && 'min-h-0 border-b-0 px-[16px] pt-[16px] pb-0',
           )}>
           {/* `min-w-0` so a long title (an image viewer's file path) can be
               truncated or wrapped by the title node itself — a flex item
@@ -466,10 +500,13 @@ export function Dialog({
           <div
             id={titleId}
             data-slot="dialog-title"
-            className="min-w-0 flex-1 type-page-header">
+            className={cn(
+              'min-w-0 flex-1 type-page-header',
+              sheet && 'text-[17px] leading-[22px]',
+            )}>
             {title}
           </div>
-          {dismissible ? (
+          {dismissible && !sheet ? (
             <Button
               type="button"
               variant="ghost"
@@ -538,12 +575,14 @@ export function Dialog({
           <div
             className={cn(
               'min-h-0 flex-1 overflow-y-auto break-words',
-              !fullScreen && 'rounded-b-dialog',
+              !fullScreen && !sheet && 'rounded-b-dialog',
               !fullScreen &&
                 !flush &&
                 'px-[16px] pt-[12px] pb-[14px] text-[13px] leading-[1.5]',
+              sheet && 'overscroll-y-contain',
             )}>
-            <DialogTakesBackContext.Provider value={isViewer || takesBack}>
+            <DialogTakesBackContext.Provider
+              value={isViewer || takesBack || sheet}>
               <ViewerCloseContext.Provider
                 value={isViewer && dismissible ? close : null}>
                 {children}

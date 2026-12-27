@@ -917,7 +917,9 @@ async function pickMemberActionOn(name: string, label: string): Promise<void> {
 async function pickMemberAction(name: string, label: string): Promise<void> {
   await press(`More actions for ${name}`);
   const row = [
-    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[role="option"], [data-slot="bottom-sheet"][data-state="open"] [role^="menuitem"]',
+    ),
   ].find((option) => option.textContent?.includes(label));
   if (row === undefined) {
     throw new Error(`no member action ${label}`);
@@ -1862,7 +1864,10 @@ describe('Teams — leaving the builder', () => {
     await openBuilder();
     await edit();
     await pickMemberAction('Member 2', 'Take out of the team');
-    await wait(50);
+    await wait(200);
+    expect(
+      document.body.querySelector('[data-slot="bottom-sheet"]'),
+    ).toBeNull();
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
 
     await afterPopstate(() => history.back(), 'the platform back');

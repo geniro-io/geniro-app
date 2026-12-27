@@ -840,9 +840,12 @@ export function ProjectDetail({
               className="flex-1 text-[13px] text-muted-foreground"
             />
           ) : (
-            <span className="min-w-0 flex-1 truncate">{project.name}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">
+              {project.name}
+            </span>
           )
         }
+        phoneWraps
         actions={
           section !== null ? (
             section === 'instructions' || section === 'run-configurations' ? (

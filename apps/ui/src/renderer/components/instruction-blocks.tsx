@@ -427,7 +427,7 @@ export function InstructionBlockList({
   return (
     <div data-slot="instructions-card" className="flex flex-col gap-[8px]">
       {empty ? (
-        <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
+        <p className="m-0 text-[12.5px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
           {emptyLabel}
         </p>
       ) : (

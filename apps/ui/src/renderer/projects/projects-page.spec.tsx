@@ -892,6 +892,9 @@ describe('Projects page', () => {
 
   it('on a phone, goes back to the gallery through history, from Back and after a delete', async () => {
     onAPhone();
+    for (let before = 1; before <= 6; before += 1) {
+      history.pushState({ before }, '');
+    }
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
       aProject({ id: 'p2', name: 'Two' }),
@@ -922,7 +925,7 @@ describe('Projects page', () => {
     expect(pageOfEntry()).toEqual(expect.stringMatching(/^projects:/));
     await pressMore('Delete project');
     await afterPopstate(
-      () => buttonReading('Delete project').click(),
+      () => confirmInDialog('Delete project').click(),
       'the delete',
     );
     await settle();
@@ -932,18 +935,59 @@ describe('Projects page', () => {
       ['Two'],
     );
     expect(pageOfEntry()).toBeUndefined();
+    await vi.waitFor(() => expect(heldEntry()).toBe(false));
+    expect(history.state).toMatchObject({ before: 6 });
+  });
+
+  it('on a phone, opens a project’s ⋯ as a sheet from the bottom edge', async () => {
+    onAPhone();
+    await mountOpen();
+    await act(async () => {
+      buttonNamed('More project actions').click();
+    });
+
+    const sheet = document.body.querySelector('[data-slot="bottom-sheet"]')!;
+    expect(
+      [...sheet.querySelectorAll('[role="menuitem"]')].map((item) =>
+        item.textContent?.trim(),
+      ),
+    ).toEqual(['Project details…', 'Copy folder path', 'Delete project']);
+  });
+
+  it('breaks a long project name where Instructions names it, with blocks and without', async () => {
+    const name = 'InternationalPaymentsReconciliationWorkspace';
+    const naming = (el: HTMLElement): DOMTokenList | undefined =>
+      [...el.querySelectorAll('p')].find((line) =>
+        line.textContent?.includes(`Every agent in ${name}`),
+      )?.classList;
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ name, instructions: '' }),
+    ]);
+    expect(naming(await mountSection('instructions'))).toContain(
+      'wrap-anywhere',
+    );
+    act(() => root?.unmount());
+
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ name, instructions: 'Use pnpm.' }),
+    ]);
+    expect(naming(await mountSection('instructions'))).toContain(
+      'wrap-anywhere',
+    );
   });
 
   it('on a phone, Back over a project’s own dialog closes the dialog and stays on the project', async () => {
     onAPhone();
     await mountOpen();
     await pressMore('Delete project');
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    const question = (): Element | null =>
+      document.body.querySelector('[data-slot="confirm-dialog-footer"]');
+    expect(question()).not.toBeNull();
 
     await afterPopstate(() => history.back(), 'the platform back');
     await settle();
 
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(question()).toBeNull();
     expect(buttonNamed('More project actions')).not.toBeNull();
   });
 

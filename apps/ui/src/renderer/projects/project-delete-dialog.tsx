@@ -94,11 +94,11 @@ async function readOwnLibrary(
 
 function ownLibraryWords(names: string[] | null): string {
   if (names === null) {
-    return 'its instructions and any agents and teams that live only in it';
+    return 'its instructions, any agents and teams that live only in it';
   }
   return names.length === 0
-    ? 'and its instructions'
-    : `its instructions and the agents and teams that live only in it (${names.join(', ')})`;
+    ? 'its instructions'
+    : `its instructions, the agents and teams that live only in it (${names.join(', ')})`;
 }
 
 /** The delete question of one project, with every answer it is drawn from. */
@@ -310,6 +310,7 @@ export function ProjectDeleteDialog({
       open={question !== null}
       busy={deleting}
       pinActions
+      phoneSheet
       confirmDisabled={moveBlocked}
       title={`Delete ${question?.project.name ?? 'project'}?`}
       confirmLabel="Delete project"
@@ -319,8 +320,9 @@ export function ProjectDeleteDialog({
       {question === null ? null : (
         <div className="flex flex-col gap-[10px]">
           <ConfirmLead error={deleteError}>
-            Its tasks, {ownLibraryWords(question.ownLibrary)} are deleted for
-            good: there is no trash. The folder and its chats stay.
+            Its tasks, {ownLibraryWords(question.ownLibrary)} and its Edit by
+            chatting chats are deleted for good: there is no trash. The folder
+            and its other chats stay.
             {linkedCount > 0
               ? ` Its ${linkedCount === 1 ? 'saved setup stays' : `${linkedCount} saved setups stay`} on the Projects page, waiting for another project.`
               : null}

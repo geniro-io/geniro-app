@@ -116,20 +116,41 @@ describe('ProjectCard', () => {
     expect(line(render({ queue: null }))).toBe('');
   });
 
-  it('says when a stopped or waiting autopilot holds the board', () => {
+  it('says a stopped autopilot alone, whatever else the board holds', () => {
+    const busy = {
+      ...queue(1),
+      statusCounts: { in_review: 3, in_progress: 1 },
+    };
     const stopped = render({
       project: aProject({ autopilotEnabled: true, autopilotFailureStreak: 3 }),
+      queue: busy,
     });
-    expect(line(stopped)).toContain('Autopilot stopped');
+    expect(line(stopped)).toBe('Autopilot stopped');
     act(() => root?.unmount());
 
-    const waiting = render({
+    const noList = render({
       project: aProject({
         autopilotEnabled: true,
+        autopilotIntakeStatus: TaskStatus.Done,
         autopilotLimitUntil: '2099-11-08T11:01:00.000Z',
       }),
+      queue: busy,
     });
-    expect(line(waiting)).toContain('Autopilot waits');
+    expect(line(noList)).toBe('Autopilot needs a list');
+  });
+
+  it('says an autopilot waiting for the usage limit only while nothing needs the user or works', () => {
+    const project = aProject({
+      autopilotEnabled: true,
+      autopilotLimitUntil: '2099-11-08T11:01:00.000Z',
+    });
+    expect(line(render({ project, queue: queue(0) }))).toMatch(
+      /^Autopilot waits until /,
+    );
+    act(() => root?.unmount());
+
+    const busy = { ...queue(0), statusCounts: { in_review: 1 } };
+    expect(line(render({ project, queue: busy }))).toBe('1 needs you');
   });
 
   it('tags the practice’s own project Sample', () => {

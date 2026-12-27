@@ -118,7 +118,7 @@ export function LibraryCardName({
   whole = false,
   children,
 }: {
-  /** On up to two lines, where nothing shares its row. */
+  /** Never cut, on as many lines as it takes. */
   whole?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -126,7 +126,7 @@ export function LibraryCardName({
     <h3
       className={cn(
         'm-0 min-w-0 text-[14px] leading-[20px] font-semibold max-sm:text-[16px] max-sm:leading-[1.45]',
-        whole ? 'line-clamp-2 wrap-anywhere' : 'truncate',
+        whole ? 'wrap-anywhere' : 'truncate',
       )}>
       {children}
     </h3>

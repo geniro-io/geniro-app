@@ -1,8 +1,9 @@
 import { MoreHorizontal } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { ActionMenu } from './action-menu';
 import { Button } from './ui/button';
-import { Menu, type MenuItem } from './ui/menu';
+import type { MenuItem } from './ui/menu';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
@@ -76,11 +77,9 @@ export function RowActionsMenu({
         }}>
         <MoreHorizontal aria-hidden="true" />
       </Button>
-      <Menu
+      <ActionMenu
         open={open || held}
-        align="end"
-        side="bottom"
-        anchor="viewport"
+        title={label}
         triggerRef={triggerRef}
         className="w-56 min-w-0"
         groups={[{ items }]}

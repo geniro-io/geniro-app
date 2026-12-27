@@ -5349,6 +5349,22 @@ describe('useChatRun — a team run’s calls', () => {
       expect(words() ?? '').toBe('');
     });
 
+    it('never brings back words a lost connection dropped before they were drawn', async () => {
+      const { client, emitItem, emitLiveText, fireDisconnect } = makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      await act(async () => {
+        emitItem(said(1));
+        emitLiveText(calleeDelta('half a sen'));
+        fireDisconnect();
+      });
+
+      await draw();
+
+      expect(harness.state().anchors.map((item) => item.seq)).toEqual([1]);
+      expect(harness.state().liveStore.get().size).toBe(0);
+    });
+
     it('reads a callee’s row back on return when the thread was left before it was drawn', async () => {
       const { client, emitItem } = makeClient();
       const rows = [msg('r1', 1, 'user', 'go')];

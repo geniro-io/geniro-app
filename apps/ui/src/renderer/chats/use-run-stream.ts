@@ -704,7 +704,9 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     plane: ReadonlyMap<string, LiveState>,
     events: readonly LiveTextEvent[],
   ): ReadonlyMap<string, LiveState> => {
-    const next = events.reduce(applyLiveText, plane);
+    const next = events
+      .filter((event) => event.runId === runIdRef.current)
+      .reduce(applyLiveText, plane);
     return optionsRef.current.atTail() ? next : liveMoneyOf(next);
   };
   const dropCalleeWork = useLatestCallback((): void => {
@@ -927,6 +929,9 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // What we hold is arbitrarily stale the moment the socket drops; the
       // durable replay below is complete on its own.
       setLiveText(EMPTY_LIVE_TEXT);
+      undrawnWork().forEach((work) => {
+        work.events = [];
+      });
     });
     const unsubscribeReconnect = client.onReconnect((error) => {
       const joinError = error !== undefined;

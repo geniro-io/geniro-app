@@ -393,6 +393,7 @@ import { startChangeChat } from './improvement-chat-setup';
 import { foldsHolding } from './jump-folds';
 import { jumpAnchorProps } from './jump-target';
 import { JumpToLatest } from './jump-to-latest';
+import { useKeptUnchanged } from './keep-unchanged';
 import {
   headsInNamedPlace,
   type KnowledgeLookup,
@@ -8067,13 +8068,11 @@ export function Chats({
     () => cardBackedRequestIds(transcriptRows),
     [transcriptRows],
   );
-  const shownOnCards = useMemo(
-    () => rowsShownOnCards(transcriptRows),
-    [transcriptRows],
+  const shownOnCards = useKeptUnchanged(
+    useMemo(() => rowsShownOnCards(transcriptRows), [transcriptRows]),
   );
-  const startFailures = useMemo(
-    () => startFailuresOf(transcriptRows),
-    [transcriptRows],
+  const startFailures = useKeptUnchanged(
+    useMemo(() => startFailuresOf(transcriptRows), [transcriptRows]),
   );
   const callAnswerPairs = useMemo(
     () => pairCallAnswers(transcriptRows),
@@ -8854,9 +8853,8 @@ export function Chats({
   ]);
   // User messages a turn accepted and then dropped because it ended before
   // the agent took them, each drawn "not sent" with a Resend.
-  const notSentIds = useMemo(
-    () => notSentDeliveryIds(transcriptRows),
-    [transcriptRows],
+  const notSentIds = useKeptUnchanged(
+    useMemo(() => notSentDeliveryIds(transcriptRows), [transcriptRows]),
   );
   // The rows the call cards are folded from: a call's `call_started` can be an
   // anchor from before the loaded window.
@@ -8950,18 +8948,23 @@ export function Chats({
     ],
   );
   const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
+  const sentAgain = useKeptUnchanged(
+    useMemo(
+      () =>
+        new Map<string, ResendState>([
+          ...(queuedHere ?? []).flatMap(({ resends = [] }) =>
+            resends.map((id) => [id, 'queued'] as const),
+          ),
+          ...resentDeliveryIds(transcriptRows).map(
+            (id) => [id, 'sent'] as const,
+          ),
+        ]),
+      [queuedHere, transcriptRows],
+    ),
+  );
   const notSent = useMemo(
-    () => ({
-      unsent: notSentIds,
-      resend: resendNotSent,
-      again: new Map<string, ResendState>([
-        ...(queuedHere ?? []).flatMap(({ resends = [] }) =>
-          resends.map((id) => [id, 'queued'] as const),
-        ),
-        ...resentDeliveryIds(transcriptRows).map((id) => [id, 'sent'] as const),
-      ]),
-    }),
-    [notSentIds, resendNotSent, queuedHere, transcriptRows],
+    () => ({ unsent: notSentIds, resend: resendNotSent, again: sentAgain }),
+    [notSentIds, resendNotSent, sentAgain],
   );
   // A drop that happens NOW also puts the words back in the composer — only
   // into an empty one, which `restoreUnsent` already guarantees. A message to a
@@ -10869,7 +10872,7 @@ export function Chats({
     answeredFromDock.runId === activeRunId
       ? answeredFromDock.rows
       : NO_OPEN_REQUESTS;
-  const transcriptEntries = useMemo(
+  const laidOutEntries = useMemo(
     () =>
       // Nothing over a thread whose first page has not landed: rows and live
       // text that arrive during the fetch are drawn with the page, in one frame.
@@ -10902,6 +10905,7 @@ export function Chats({
       agentsInCalls,
     ],
   );
+  const transcriptEntries = useKeptUnchanged(laidOutEntries);
   useEffect(() => {
     drawnEntriesRef.current = transcriptEntries;
   }, [transcriptEntries]);
@@ -11070,9 +11074,8 @@ export function Chats({
     items,
     runState.waitingCards,
   ]);
-  const dockedIds = useMemo(
-    () => new Set(dockCards.map((card) => card.id)),
-    [dockCards],
+  const dockedIds = useKeptUnchanged(
+    useMemo(() => new Set(dockCards.map((card) => card.id)), [dockCards]),
   );
   const renderDockCard = useLatestCallback(
     (card: ShownDockCard): React.JSX.Element => {
@@ -11279,9 +11282,8 @@ export function Chats({
     () => indexCallBlocks(durableEntries),
     [durableEntries],
   );
-  const callStandings = useMemo(
-    () => callStandingsOf(callBlockIndex),
-    [callBlockIndex],
+  const callStandings = useKeptUnchanged(
+    useMemo(() => callStandingsOf(callBlockIndex), [callBlockIndex]),
   );
   // In a LAYOUT effect: it runs ahead of every passive effect of the commit,
   // the jump machine's included, and never for a render React discards.
@@ -11301,13 +11303,16 @@ export function Chats({
     callConversations,
     nodeMeta,
   ]);
+  const loadedCallIds = useKeptUnchanged(
+    useMemo(() => new Set(callBlockIndex.keys()), [callBlockIndex]),
+  );
   /** For the wake divider: how to open a call's card, or null when it is not loaded. */
   const revealCall = useLatestCallback(
     (callId: string): (() => void) | null => {
       const block = callBlockIndex.get(callId);
       return block === undefined ? null : () => revealCallBlock(block.id);
     },
-    [callBlockIndex, revealCallBlock],
+    [loadedCallIds, revealCallBlock],
   );
   /**
    * A call whose card a link asked to OPEN (`openCall`), waiting until the
@@ -11354,21 +11359,18 @@ export function Chats({
   // opened. A card the window does not draw — off the page, or inside a card
   // whose conversation is not read yet — is reached by the jump machine,
   // which pages and opens its way to the call's start row first.
-  const openCall = useLatestCallback(
-    (callId: string): void => {
-      setCallToOpen(callId);
-      if (callBlockIndex.has(callId)) {
-        return;
-      }
-      const start = runState.calls.find(
-        (call) => call.callId === callId,
-      )?.startSeq;
-      if (start !== undefined) {
-        jumpToSeq(start);
-      }
-    },
-    [callBlockIndex, runState.calls, jumpToSeq],
-  );
+  const openCall = useLatestCallback((callId: string): void => {
+    setCallToOpen(callId);
+    if (callBlockIndex.has(callId)) {
+      return;
+    }
+    const start = runState.calls.find(
+      (call) => call.callId === callId,
+    )?.startSeq;
+    if (start !== undefined) {
+      jumpToSeq(start);
+    }
+  }, []);
   const chatActions = useMemo(
     () => ({ ...pressableActions, openCall }),
     [pressableActions, openCall],
@@ -11414,7 +11416,7 @@ export function Chats({
       }),
     [transcriptRows, activeRun?.teamId, stateCalls, runState.throughSeq],
   );
-  const turnDurations = turnScan.durations;
+  const turnDurations = useKeptUnchanged(turnScan.durations);
   /** What this whole thread has worked, for the header. */
   const threadWorked = useMemo(
     () => threadWorkedMs(turnDurations),

@@ -10698,6 +10698,67 @@ describe('Chats team runs', () => {
     expect(state()).toBe('Done');
   });
 
+  it('redraws no other row of the thread when a callee writes, or its live figures move', async () => {
+    const callee = (
+      seq: number,
+      kind: ChatItem['kind'],
+      callId: string,
+      payload: Record<string, unknown>,
+    ): ChatItem => ({
+      ...wfItem(seq, kind, 'helper'),
+      payload: { ...payload, callId },
+      inCall: callId,
+    });
+    const start = (seq: number, callId: string): ChatItem => ({
+      ...wfItem(seq, 'call_started', 'orch'),
+      payload: { callId, calleeNodeId: 'helper', mode: 'async' },
+    });
+    const said = (seq: number, text: string): ChatItem => ({
+      ...wfItem(seq, 'message', 'orch'),
+      role: 'assistant',
+      payload: { text },
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockImplementation(({ runId }: { runId: string }) =>
+      runId === 'w1'
+        ? [
+            said(1, 'splitting the work'),
+            start(2, 'call-5'),
+            start(3, 'call-6'),
+            callee(4, 'status', 'call-5', { status: 'running' }),
+            callee(5, 'status', 'call-6', { status: 'running' }),
+            said(6, 'both are on it'),
+          ]
+        : [],
+    );
+    const { client, emitItem, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () =>
+      emitItem(callee(7, 'tool_call', 'call-5', { id: 't7', name: 'Bash' })),
+    );
+    await drawCallees();
+    turnBlockRenders.byId.clear();
+
+    await act(async () => {
+      emitItem(callee(8, 'message', 'call-5', { text: 'halfway' }));
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'helper',
+        text: '',
+        ownerKey: 'helper::call-6',
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+        contextTokens: 47_200,
+        contextWindowTokens: 200_000,
+      });
+    });
+    await drawCallees();
+
+    expect(container.textContent).toContain('halfway');
+    expect([...turnBlockRenders.byId]).toEqual([]);
+  });
+
   it('lists a call the daemon holds open whose rows are all ABOVE the window as a live instance on the Agents tab', async () => {
     api.readRunState.mockResolvedValue({
       ...emptyRunState(),

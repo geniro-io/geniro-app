@@ -1025,24 +1025,38 @@ export const textFinder = (text) => `() => {
   return [...found.filter((e) => e.matches(clickable)), ...found.filter((e) => !e.matches(clickable))];
 }`;
 
+/** What a click prints: what was pressed, and how many the selector matched. */
+export function clickLine({ tag, label, x, y, match, matches }, nth) {
+  const pressed = `clicked ${tag}${label ? ` "${label}"` : ''} at ${Math.round(x)},${Math.round(y)} (match ${match} of ${matches})`;
+  return matches > 1 && nth === null
+    ? `${pressed}; ${matches} elements matched: pass a narrower selector or --nth <1-${matches}> to choose`
+    : pressed;
+}
+
 /**
- * The page-side probe behind `cdp.mjs click`: scroll the first match into
- * view, then read its centre again until it holds still across reads, so a
- * layout that moves after the scroll (a transcript snapping back to its last
- * message) is not clicked where the element used to be. Resolves to the point
- * to press, `{ covered }` when every match is under something, or null.
+ * The page-side probe behind `cdp.mjs click`. A match already on screen and
+ * uncovered is pressed where it stands, so nothing moves. Only when there is
+ * none are the matches scrolled into view one at a time, what a covered one
+ * scrolled being put back before the next. Each centre is read again until it
+ * holds still, so a layout that moves after the scroll (a transcript snapping
+ * back to its last message) is not clicked where the element used to be.
+ * `nth` (from 1) takes that match alone. Resolves to the point to press with
+ * the match pressed and how many there were, `{ covered }` when every match
+ * is under something, `{ outOfRange }` for an `nth` past them, or null.
  */
-export function clickTargetProbe(finder) {
+export function clickTargetProbe(finder, { nth = null } = {}) {
   return `(async () => {
-  const candidates = (${finder})();
+  const found = (${finder})();
+  const nth = ${JSON.stringify(nth)};
+  if (found.length === 0) return null;
+  if (nth !== null && nth > found.length) return { outOfRange: found.length };
+  const candidates = nth === null ? found : [found[nth - 1]];
   const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, ${CLICK_SETTLE_STEP_MS})));
   const centre = (el) => {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
-  let covered = null;
-  for (const el of candidates) {
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+  const settle = async (el) => {
     let at = centre(el);
     let still = 0;
     for (let read = 0; read < ${CLICK_SETTLE_READS} && still < 2; read += 1) {
@@ -1051,13 +1065,47 @@ export function clickTargetProbe(finder) {
       still = Math.abs(next.x - at.x) < 0.5 && Math.abs(next.y - at.y) < 0.5 ? still + 1 : 0;
       at = next;
     }
+    return at;
+  };
+  const coverOf = (el, at) => {
     const top = document.elementFromPoint(at.x, at.y);
-    if (top && (el === top || el.contains(top))) {
-      return { x: at.x, y: at.y, tag: el.tagName.toLowerCase() };
-    }
-    covered ??= top ? (top.closest('[role="dialog"]')?.getAttribute('aria-label') ?? top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')) : 'nothing';
+    if (top && (el === top || el.contains(top))) return null;
+    return top ? (top.closest('[role="dialog"]')?.getAttribute('aria-label') ?? top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')) : 'nothing';
+  };
+  const press = (el, at) => ({
+    x: at.x,
+    y: at.y,
+    tag: el.tagName.toLowerCase(),
+    label: (el.getAttribute?.('aria-label') ?? el.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 40),
+    match: found.indexOf(el) + 1,
+    matches: found.length,
+  });
+  for (const el of candidates) {
+    const at = centre(el);
+    if (at.x < 0 || at.y < 0 || at.x >= innerWidth || at.y >= innerHeight || coverOf(el, at)) continue;
+    const settled = await settle(el);
+    if (!coverOf(el, settled)) return press(el, settled);
   }
-  return covered === null ? null : { covered };
+  const scrollsOf = (el) => {
+    const held = [];
+    for (let node = el.parentElement ?? el.getRootNode?.().host; node; node = node.parentElement ?? node.getRootNode?.().host) {
+      held.push([node, node.scrollLeft, node.scrollTop]);
+    }
+    return held;
+  };
+  let covered = null;
+  for (const el of candidates) {
+    const held = scrollsOf(el);
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const at = await settle(el);
+    const cover = coverOf(el, at);
+    if (!cover) return press(el, at);
+    covered ??= cover;
+    for (const [node, left, top] of held) {
+      if (node.scrollLeft !== left || node.scrollTop !== top) node.scrollTo({ left, top, behavior: 'instant' });
+    }
+  }
+  return { covered };
 })()`;
 }
 

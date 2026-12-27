@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 
 import {
   cdpSession,
+  clickLine,
   clickTargetProbe,
   cssFinder,
   pointerClick,
@@ -22,8 +23,8 @@ import {
 const USAGE = `usage: node scripts/stand/cdp.mjs <launch id> [tab <n>] [width|phone <px>[x<px>]] [cpu <rate>] <command> [then <command> …]
   eval '<js>'            print the value of an expression (promises awaited)
   shot <file.png>        save the viewport
-  click '<css>'          click the first visible, uncovered match with a real pointer
-  text-click '<text>'    click what reads exactly <text> (its text, own text or aria-label), controls first: dialogs, then main, then the page
+  click '<css>'          click a match with a real pointer: one already on screen and uncovered, scrolling nothing, else the first one scrolling brings clear; --nth <n> takes the n-th visible match (from 1)
+  text-click '<text>'    the same on what reads exactly <text> (its text, own text or aria-label), controls first: dialogs, then main, then the page
   reload                 reload ignoring the cache
   align                  list the centred rows on screen whose items' centres differ by more than 1px
   reach                  list the controls on screen whose press area is under 40px either way (fields apart) and every invisible box that takes a neighbour's
@@ -108,17 +109,24 @@ async function run(session, command, args) {
     }
     case 'click':
     case 'text-click': {
-      if (!args[0]) throw new Error(`${command} needs an argument`);
+      const [wanted, flag, count, ...rest] = args;
+      if (!wanted) throw new Error(`${command} needs an argument`);
+      if (flag !== undefined && (flag !== '--nth' || !/^[1-9]\d*$/.test(count ?? '') || rest.length > 0))
+        throw new Error(`${command} takes one argument and an optional --nth <n>`);
+      const nth = flag === undefined ? null : Number(count);
       const box = await evaluate(
         clickTargetProbe(
-          command === 'click' ? cssFinder(args[0]) : textFinder(args[0]),
+          command === 'click' ? cssFinder(wanted) : textFinder(wanted),
+          { nth },
         ),
       );
+      if (box?.outOfRange)
+        throw new Error(`--nth ${nth}: only ${box.outOfRange} visible match${box.outOfRange === 1 ? '' : 'es'}`);
       if (!box)
         throw new Error(
           command === 'click'
-            ? `no visible element matches ${args[0]}`
-            : `no visible element reads exactly "${args[0]}"`,
+            ? `no visible element matches ${wanted}`
+            : `no visible element reads exactly "${wanted}"`,
         );
       if (box.covered)
         throw new Error(
@@ -126,7 +134,7 @@ async function run(session, command, args) {
         );
       if (session.mobile) await tap(call, box);
       else await pointerClick(call, box);
-      return `clicked ${box.tag} at ${Math.round(box.x)},${Math.round(box.y)}`;
+      return clickLine(box, nth);
     }
     case 'reload':
       await call('Page.reload', { ignoreCache: true });

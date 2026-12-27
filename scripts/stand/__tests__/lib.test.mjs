@@ -20,6 +20,7 @@ import {
   KILL_CAP,
   callerProcesses,
   buildKillList,
+  clickLine,
   clickTargetProbe,
   checkWorktreeFacts,
   descendantsOf,
@@ -1216,41 +1217,80 @@ describe('parseBootArgs', () => {
 });
 
 describe('click target', () => {
-  const box = (top) => ({ left: 0, top, width: 100, height: 20 });
+  const box = (left, top) => ({ left, top, width: 100, height: 20 });
   const overlay = { tagName: 'DIV', className: 'overlay sheet', closest: () => null };
 
-  async function probe(el, hitAt) {
+  async function probe(found, hitAt, options) {
     const saved = {
       document: globalThis.document,
       requestAnimationFrame: globalThis.requestAnimationFrame,
-      el: globalThis.__clickTarget,
+      innerWidth: globalThis.innerWidth,
+      innerHeight: globalThis.innerHeight,
     };
-    globalThis.__clickTarget = el;
+    globalThis.__clickTargets = found;
     globalThis.requestAnimationFrame = (done) => setTimeout(done, 0);
-    globalThis.document = { elementFromPoint: (x, y) => hitAt(x, y) };
+    globalThis.document = { elementFromPoint: hitAt };
+    globalThis.innerWidth = 500;
+    globalThis.innerHeight = 500;
     try {
       return await (0, eval)(
-        clickTargetProbe('() => [globalThis.__clickTarget]'),
+        clickTargetProbe('() => globalThis.__clickTargets', options),
       );
     } finally {
-      globalThis.document = saved.document;
-      globalThis.requestAnimationFrame = saved.requestAnimationFrame;
-      globalThis.__clickTarget = saved.el;
+      Object.assign(globalThis, saved);
+      delete globalThis.__clickTargets;
     }
   }
+
+  const scroller = () => ({
+    scrollLeft: 0,
+    scrollTop: 0,
+    parentElement: null,
+    scrollTo({ left, top }) {
+      this.scrollLeft = left;
+      this.scrollTop = top;
+    },
+  });
+
+  /** A button `at` pixels along a gallery that scrolling it into view brings to x 200. */
+  const inGallery = (gallery, at, label) => {
+    const el = {
+      tagName: 'BUTTON',
+      innerText: label,
+      parentElement: gallery,
+      contains: (other) => other === el,
+      getAttribute: () => null,
+      scrollIntoView: () => {
+        gallery.scrollLeft = at - 200;
+      },
+      getBoundingClientRect: () => box(at - gallery.scrollLeft, 100),
+    };
+    return el;
+  };
+
+  /** What is drawn at a point: the first of `elements` whose box holds it, else the page. */
+  const drawn =
+    (...elements) =>
+    (x, y) =>
+      elements.find((el) => {
+        const r = el.getBoundingClientRect();
+        return x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
+      }) ?? overlay;
 
   it('presses where the element settles, not where the scroll first left it', async () => {
     let reads = 0;
     const el = {
       tagName: 'BUTTON',
+      innerText: 'Send',
+      getAttribute: () => null,
       scrollIntoView: () => {},
       contains: (other) => other === el,
-      getBoundingClientRect: () => box(reads++ < 2 ? 600 : 400),
+      getBoundingClientRect: () => box(0, reads++ < 2 ? 600 : 400),
     };
 
     assert.deepEqual(
-      await probe(el, (_x, y) => (y >= 400 && y <= 420 ? el : overlay)),
-      { x: 50, y: 410, tag: 'button' },
+      await probe([el], (_x, y) => (y >= 400 && y <= 420 ? el : overlay)),
+      { x: 50, y: 410, tag: 'button', label: 'Send', match: 1, matches: 1 },
     );
   });
 
@@ -1259,9 +1299,62 @@ describe('click target', () => {
       tagName: 'BUTTON',
       scrollIntoView: () => {},
       contains: () => false,
-      getBoundingClientRect: () => box(300),
+      getBoundingClientRect: () => box(0, 300),
     };
 
-    assert.deepEqual(await probe(el, () => overlay), { covered: 'div.overlay' });
+    assert.deepEqual(await probe([el], () => overlay), { covered: 'div.overlay' });
+  });
+
+  it('presses the match already on screen and leaves a gallery holding another one alone', async () => {
+    const gallery = scroller();
+    const far = inGallery(gallery, 900, 'Add');
+    const near = inGallery(scroller(), 100, 'Add');
+
+    const pressed = await probe([far, near], drawn(far, near));
+
+    assert.deepEqual(
+      { match: pressed.match, matches: pressed.matches, x: pressed.x },
+      { match: 2, matches: 2, x: 150 },
+    );
+    assert.equal(gallery.scrollLeft, 0);
+  });
+
+  it('puts back what a covered match scrolled before it tries the next one', async () => {
+    const first = scroller();
+    const second = scroller();
+    const covered = inGallery(first, 900, 'Add');
+    const open = inGallery(second, 1400, 'Add');
+
+    const pressed = await probe([covered, open], (x, y) =>
+      drawn(open)(x, y),
+    );
+
+    assert.equal(pressed.match, 2);
+    assert.equal(first.scrollLeft, 0);
+    assert.equal(second.scrollLeft, 1200);
+  });
+
+  it('says how many matched and which was pressed, asking for --nth when several did', () => {
+    const box = { tag: 'button', label: 'Add', x: 10, y: 20, match: 2, matches: 3 };
+    assert.equal(
+      clickLine(box, null),
+      'clicked button "Add" at 10,20 (match 2 of 3); 3 elements matched: pass a narrower selector or --nth <1-3> to choose',
+    );
+    assert.equal(clickLine(box, 2), 'clicked button "Add" at 10,20 (match 2 of 3)');
+  });
+
+  it('presses the match --nth names, scrolling to it though an earlier one is on screen', async () => {
+    const near = inGallery(scroller(), 100, 'Open');
+    const far = inGallery(scroller(), 900, 'Open');
+
+    const pressed = await probe([near, far], drawn(near, far), { nth: 2 });
+
+    assert.deepEqual(
+      { match: pressed.match, matches: pressed.matches, x: pressed.x },
+      { match: 2, matches: 2, x: 250 },
+    );
+    assert.deepEqual(await probe([near], drawn(near), { nth: 3 }), {
+      outOfRange: 1,
+    });
   });
 });

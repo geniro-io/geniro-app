@@ -250,6 +250,52 @@ describe('buildPluginPage: the folder’s own files', () => {
     expect(html).not.toContain('<link');
   });
 
+  it.each([
+    ['url(  c.svg\n)', 'url("DATA")'],
+    ["url( 'c.svg' )", 'url("DATA" )'],
+    ['URL("c.svg")', 'url("DATA")'],
+    [
+      "'it\\'s url(gone.png)' url(c.svg)",
+      "'it\\'s url(gone.png)' url(\"DATA\")",
+    ],
+    [
+      "/* it's url(gone.png) */ url(c.svg)",
+      '/* it\'s url(gone.png) */ url("DATA")',
+    ],
+    ['url(c.svg', 'url(c.svg'],
+    ['"url(c.svg)', '"url(c.svg)'],
+  ])('reads the style value %j as a browser does', (value, written) => {
+    const data = `data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}`;
+    const page = built('<link rel="stylesheet" href="s.css">', {
+      's.css': `a{background:${value}`,
+      'c.svg': '<svg/>',
+    });
+
+    expect(page.html).toContain(
+      `<style>a{background:${written.replace('DATA', data)}</style>`,
+    );
+  });
+
+  it.each([
+    ['spaces in an unclosed url(', `url(${' '.repeat(200_000)}`],
+    ['unclosed url(', 'url('.repeat(200_000)],
+    ['unclosed url("', 'url("a\n'.repeat(200_000)],
+    ['escaped quotes', '\\"'.repeat(200_000)],
+    ['comment openings', '/*'.repeat(200_000)],
+  ])('reads a stylesheet of %s in one pass', { timeout: 5_000 }, (_, css) => {
+    expect(build(`<style>${css}</style>`).ok).toBe(true);
+  });
+
+  it('refuses elements nested past what a browser draws, and builds a page at that depth', () => {
+    const nested = (depth: number): string => '<div>'.repeat(depth);
+
+    expect(refusal(nested(200_000))).toBe(
+      'index.html: <div>: nested deeper than 512 elements',
+    );
+    expect(refusal(nested(511))).toContain('nested deeper');
+    expect(build(`${nested(510)}deep`).ok).toBe(true);
+  });
+
   it('keeps a stylesheet that holds a closing tag inside its element', () => {
     const { html } = built('<link rel="stylesheet" href="s.css">', {
       's.css': 'a::after { content: "</style><script>evil()</script>" }',

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 
 import {
+  defaultTreeAdapter,
   type DefaultTreeAdapterMap,
   parse,
   parseFragment,
@@ -81,6 +82,9 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const PLUGIN_GROUND = `${FRAME_GROUND}\nhtml body { padding: 0; }\n:where(:focus-visible) { outline: 2px solid ${themeVar('primary')}; outline-offset: -2px; }`;
 const HANDLER = /^on[a-z]{3,}$/;
 const SCRIPT_URL = /^\s*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i;
+const DEPTH_MAX = 512;
+const CSS_TOKENS =
+  /\/\*[\s\S]*?(?:\*\/|$)|@import\b|url\(\s*(?:"((?:\\[\s\S]|[^"\\\n])*)"|'((?:\\[\s\S]|[^'\\\n])*)')|url\(([^"')]*)(\)?)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?/gi;
 const JS_TYPES: ReadonlySet<string> = new Set([
   '',
   'module',
@@ -121,7 +125,25 @@ class PageAssembly {
 
   document(): DefaultTreeAdapterMap['document'] {
     const { page } = this.source;
-    const document = parse(this.text(page, page, `page "${page}"`));
+    let depth = 0;
+    const document = parse(this.text(page, page, `page "${page}"`), {
+      treeAdapter: {
+        ...defaultTreeAdapter,
+        onItemPush: ({ tagName }) => {
+          depth += 1;
+          if (depth > DEPTH_MAX) {
+            this.problem(
+              page,
+              `<${tagName}>`,
+              `nested deeper than ${DEPTH_MAX} elements`,
+            );
+          }
+        },
+        onItemPop: () => {
+          depth -= 1;
+        },
+      },
+    });
     this.visit(document);
     return document;
   }
@@ -204,12 +226,13 @@ class PageAssembly {
 
   private css(text: string, at: string): string {
     return text.replace(
-      /\/\*[\s\S]*?\*\/|@import\b|url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^"')]*?))\s*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
+      CSS_TOKENS,
       (
         match: string,
         double: string | undefined,
         single: string | undefined,
         bare: string | undefined,
+        end: string | undefined,
       ) => {
         if (/^@import/i.test(match)) {
           return this.problem(
@@ -218,10 +241,11 @@ class PageAssembly {
             'not supported; use <link rel="stylesheet">',
           );
         }
-        const reference = double ?? single ?? bare;
-        return reference === undefined || !/^url\(/i.test(match)
+        const reference =
+          double ?? single ?? (end === ')' ? bare?.trim() : undefined);
+        return reference === undefined
           ? match
-          : `url("${this.media(reference, at, `url(${reference})`)}")`;
+          : `url("${this.media(reference, at, `url(${reference})`)}"${end ?? ''}`;
       },
     );
   }

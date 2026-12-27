@@ -78,7 +78,7 @@ export function NotesBody({
       {threadNotes === null ? null : (
         <section
           aria-label="Your notes"
-          className="group/own flex shrink-0 flex-col gap-2">
+          className="flex shrink-0 flex-col gap-2">
           <h3 className="m-0 flex items-baseline gap-2 type-group-title">
             Your notes
             <span className="type-meta font-normal text-hint">
@@ -95,11 +95,6 @@ export function NotesBody({
             onLeftUnsaved={threadNotes.onLeftUnsaved}
             autoFocus={autoFocusNotes}
           />
-          <p
-            data-slot="thread-notes-hint"
-            className="m-0 type-meta text-hint group-has-[[data-slot=thread-notes-conflict]]/own:hidden">
-            Saved as you type · never sent to the agent
-          </p>
         </section>
       )}
       <TeamNotesSheet

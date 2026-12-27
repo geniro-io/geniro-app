@@ -363,7 +363,7 @@ export function toolsCaption(own: number, delegates: number): string {
 }
 
 /** The words every surface names the sub-agents' share of a tool count with. */
-export const BY_SUB_AGENTS = 'by sub-agents';
+export const BY_SUB_AGENTS = 'by helpers';
 
 /**
  * The hover sentence behind {@link toolsCaption} — worded for one lane and for

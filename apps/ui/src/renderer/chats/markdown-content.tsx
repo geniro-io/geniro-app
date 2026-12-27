@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { isValidElement, memo, useEffect, useMemo, useRef } from 'react';
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -13,6 +13,7 @@ import { isPrefixedFileLink } from './file-link';
 import { MarkdownImage } from './markdown-image';
 import { type HastNode, markdownImageBlocks } from './markdown-image-blocks';
 import { pictureBarePaths, wrapSpacedPaths } from './markdown-paths';
+import { createBoundedCache } from './run-cache';
 import { TranscriptLink } from './transcript-link';
 
 /**
@@ -322,11 +323,8 @@ export function pictureSource(url: string): string {
   return urlTransform(url, 'src', { tagName: 'img' });
 }
 
-/**
- * A conversation message's size on a phone: the composer's 16px (iOS zooms
- * into a smaller field), so what is read and what is typed match.
- */
-export const MESSAGE_TEXT_CLASS = 'max-sm:text-[16px]';
+export const MESSAGE_TEXT_CLASS =
+  'max-sm:text-[17px] max-sm:leading-[25px] max-sm:[&_code]:text-[15px] max-sm:[&_pre]:text-[15px] max-sm:[&_table]:text-[15px]';
 
 function decodedUri(url: string): string {
   try {
@@ -356,6 +354,57 @@ export type MarkdownImageRenderer = (props: {
   src?: string;
   alt?: string;
 }) => React.JSX.Element;
+
+export const MARKDOWN_CACHE_WEIGHT = 600_000;
+
+const MARKDOWN_ELEMENT_WEIGHT = 20;
+
+const PLUGINS = {
+  remarkPlugins: [remarkGfm],
+  rehypePlugins: [markdownImageBlocks],
+};
+
+function elementCount(node: React.ReactNode): number {
+  if (Array.isArray(node)) {
+    return node.reduce<number>(
+      (sum, child: React.ReactNode) => sum + elementCount(child),
+      0,
+    );
+  }
+  return isValidElement<{ children?: React.ReactNode }>(node)
+    ? 1 + elementCount(node.props.children)
+    : 0;
+}
+
+const closedRows = createBoundedCache<React.ReactElement>(
+  MARKDOWN_CACHE_WEIGHT,
+  (source, elements) =>
+    source.length + MARKDOWN_ELEMENT_WEIGHT * elementCount(elements),
+);
+
+function PlainMarkdown({ source }: { source: string }): React.ReactElement {
+  const elements = useMemo(
+    () =>
+      closedRows.peek(source) ??
+      // Called rather than rendered: it takes no hooks, so it is a parse function.
+      ReactMarkdown({
+        ...PLUGINS,
+        components: COMPONENTS,
+        urlTransform,
+        children: source,
+      }),
+    [source],
+  );
+  const shown = useRef({ source, elements });
+  useEffect(() => {
+    shown.current = { source, elements };
+  }, [source, elements]);
+  useEffect(
+    () => () => closedRows.save(shown.current.source, shown.current.elements),
+    [],
+  );
+  return elements;
+}
 
 /** Markdown-rendered message text (geniro web's MarkdownContent). */
 export const MarkdownContent = memo(function MarkdownContent({
@@ -401,6 +450,9 @@ export const MarkdownContent = memo(function MarkdownContent({
           },
     [image],
   );
+  const source = wrapSpacedPaths(
+    barePictures ? pictureBarePaths(content) : content,
+  );
   return (
     // `break-words` HERE and not on each renderer below, because
     // `overflow-wrap` is an INHERITED property: one declaration on the root
@@ -420,13 +472,16 @@ export const MarkdownContent = memo(function MarkdownContent({
         'min-w-0 text-[14px] leading-[1.6] break-words',
         className,
       )}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[markdownImageBlocks]}
-        components={components}
-        urlTransform={transform}>
-        {wrapSpacedPaths(barePictures ? pictureBarePaths(content) : content)}
-      </ReactMarkdown>
+      {image === undefined && trusted === undefined ? (
+        <PlainMarkdown source={source} />
+      ) : (
+        <ReactMarkdown
+          {...PLUGINS}
+          components={components}
+          urlTransform={transform}>
+          {source}
+        </ReactMarkdown>
+      )}
     </div>
   );
 });

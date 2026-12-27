@@ -29,16 +29,6 @@ export const Active: Story = {
   args: { active: true },
 };
 
-export const NeedsAttention: Story = {
-  render: (args) => (
-    <>
-      <NavListItem {...args} title="Plain" />
-      <NavListItem {...args} attention title="Needs you" />
-      <NavListItem {...args} active attention title="Needs you, open" />
-    </>
-  ),
-};
-
 export const TintedRows: Story = {
   render: (args) => (
     <>

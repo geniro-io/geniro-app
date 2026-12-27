@@ -99,7 +99,7 @@ export function SessionPicker({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Continue a session"
+      title="Continue a chat from terminal"
       // Wide enough for a row to state its path, which is what replaced the
       // folder-scope control: a leaf name alone ("app", "src") does not
       // identify a project among the several checkouts a machine holds.

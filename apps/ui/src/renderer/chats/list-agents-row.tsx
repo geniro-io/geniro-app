@@ -53,13 +53,18 @@ export function ListAgentsRow({
       data-slot="list-agents-row"
       wrapOnPhone
       icon={status === 'running' ? <Spinner /> : <Eye aria-hidden="true" />}>
+      <b>
+        {status === 'running'
+          ? 'Looking at'
+          : status === 'error'
+            ? 'Could not list'
+            : 'Looked at'}
+      </b>{' '}
       {status === 'running'
-        ? `Looking at ${subject}…`
-        : status === 'error'
-          ? `Could not list ${subject}`
-          : entry.count === null
-            ? `Looked at ${subject}`
-            : `Looked at ${subject}: ${plural(entry.count, 'agent', 'agents')}`}
+        ? `${subject}…`
+        : status === 'error' || entry.count === null
+          ? subject
+          : `${subject}: ${plural(entry.count, 'agent', 'agents')}`}
     </EventRow>
   );
 }

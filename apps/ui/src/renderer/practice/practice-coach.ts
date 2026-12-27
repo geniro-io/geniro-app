@@ -1,4 +1,5 @@
 import type { PracticeStepId } from '../../shared/contracts';
+import { NEW_SETUP_LABEL } from '../chats/new-chat-button';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
 
@@ -187,7 +188,7 @@ function configTarget(
     return { element: save, text: 'Press Done to save it.' };
   }
   return (
-    option(['New configuration…'], 'Choose New configuration….') ??
+    option([NEW_SETUP_LABEL], `Choose ${NEW_SETUP_LABEL}.`) ??
     tourStep('new-chat-menu', 'Open the arrow beside New chat.') ??
     navTarget('chats')
   );

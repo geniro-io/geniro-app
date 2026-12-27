@@ -11,6 +11,7 @@ import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import {
   type CardFold,
   cardFoldKey,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -50,12 +51,16 @@ export function CallsPauseCard({
   return (
     <TranscriptCard
       needsYou={pending}
-      className={cn(pending && 'bg-attention-soft')}>
+      className={cn(
+        pending && 'bg-attention-soft',
+        settled.collapsed && SETTLED_LINE_CARD_CLASS,
+      )}>
       {settled.foldable ? (
         <SettledCardHeader
           fold={settled}
           outcome={verdict === true}
           summary={settledSummary('You pressed', choice)}
+          time={verdictTime}
           icon={<TriangleAlert aria-hidden="true" />}
           title={counted}
         />

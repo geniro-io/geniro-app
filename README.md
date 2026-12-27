@@ -135,7 +135,7 @@ The full list: [Local-first, for real](docs/features/local-first.md).
 - [Messages between threads](docs/features/messages-between-threads.md): one thread tells another
 - [Knowledge](docs/features/knowledge.md), [shared memory](docs/features/shared-memory.md), [search by meaning](docs/features/search-by-meaning.md) and [lessons](docs/features/lessons.md)
 - [Review changes](docs/features/review-changes.md): a GitHub-style diff with comments
-- [Saved prompts, run configurations and tidy threads](docs/features/fast-actions-and-tidy-threads.md)
+- [Saved prompts, saved setups and tidy threads](docs/features/fast-actions-and-tidy-threads.md)
 - [Keyboard shortcuts](docs/features/keyboard-shortcuts.md) and [local models](docs/features/local-models.md)
 - [Learn by doing](docs/features/learn-by-doing.md): a hands-on practice on sample items
 

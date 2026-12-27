@@ -107,7 +107,7 @@ const KIND_META: Record<
   },
   woken: {
     icon: RotateCw,
-    label: 'Woken by a message from',
+    label: 'Went on after a message from',
     tone: 'muted',
   },
   done: { icon: CircleCheck, label: 'Done', tone: 'success' },
@@ -512,17 +512,11 @@ function memberIdentity(
   };
 }
 
-function OpenCallButton({
-  callId,
-  open,
-}: {
-  callId: string;
-  open: () => void;
-}): React.JSX.Element {
+function OpenCallButton({ open }: { open: () => void }): React.JSX.Element {
   return (
     <ThreadActionButton
       slot="agent-event-open-call"
-      label={`Open ${callId}`}
+      label="Open call"
       title="Show this call in the conversation"
       icon={<SquareArrowOutUpRight aria-hidden="true" />}
       onClick={() => open()}>
@@ -615,7 +609,6 @@ export const MemberEventCard = memo(function MemberEventCard({
               glyph: workingOn.status,
             },
       )}
-      handle={callId}
       member={tail}
       waiting={waiting}
       text={text}
@@ -623,9 +616,7 @@ export const MemberEventCard = memo(function MemberEventCard({
       outcome={outcome}
       memoryKey={memoryKey}
       actions={
-        callId === null || open === null ? null : (
-          <OpenCallButton callId={callId} open={open} />
-        )
+        callId === null || open === null ? null : <OpenCallButton open={open} />
       }
       data={{
         'data-member': memberId ?? undefined,
@@ -648,7 +639,7 @@ export function MemberEventLine({
   kind: MemberEventKind;
   memberId: string | null;
   callId: string;
-  /** What the line says after the call's id. */
+  /** What the line says after its label. */
   text: string;
 }): React.JSX.Element {
   const reveal = useContext(RevealCallContext);
@@ -664,13 +655,10 @@ export function MemberEventLine({
           tone={meta.tone}
           label={meta.label}
           slot="agent-event"
-          handle={callId}
           member={text}
         />
       }
-      actions={
-        open === null ? null : <OpenCallButton callId={callId} open={open} />
-      }
+      actions={open === null ? null : <OpenCallButton open={open} />}
       data={{
         'data-member': memberId ?? undefined,
         'data-call': callId,

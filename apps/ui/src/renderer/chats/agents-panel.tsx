@@ -431,7 +431,7 @@ export function ExportChatButton({
 }
 
 /**
- * "Reflect now": a hidden reflection that proposes lessons from this thread,
+ * "Save lessons now": a hidden reflection that proposes lessons from this thread,
  * which land as a card in it. Disabled with nothing new since the last one,
  * and while one is working (a pulsing dot).
  */
@@ -473,8 +473,8 @@ const ANALYSIS_BUTTON: Record<
   { label: string; title: string }
 > = {
   none: {
-    label: 'Analyze thread',
-    title: 'Analyze thread — where the time went, and what to change',
+    label: 'Analyze chat',
+    title: 'Analyze chat — where the time went, and what to change',
   },
   idle: {
     label: 'Open the analysis',
@@ -1122,7 +1122,7 @@ function ConversationSections({
         <ConversationSection
           slot="agent-subagent-section"
           icon={<SubagentIcon aria-hidden="true" className="size-3" />}
-          label="Sub-agents"
+          label="Helpers"
           summary={
             untracked > 0
               ? `${untracked} untracked${running > 0 ? ` · ${running} running` : ''}`
@@ -1140,7 +1140,7 @@ function ConversationSections({
             fold={{ open: settledOpen, onToggle: onToggleSettled }}
             foldSettled={running > 0 || untracked > 0}
             settledCaption={(count) =>
-              `${count} finished sub-agent${count === 1 ? '' : 's'}`
+              `${count} finished helper${count === 1 ? '' : 's'}`
             }
           />
         </ConversationSection>
@@ -1224,8 +1224,8 @@ function InstanceCounts({
       text: String(shown),
       title:
         runningSubagents > 0
-          ? `${runningSubagents} sub-agent${runningSubagents === 1 ? '' : 's'} running`
-          : `${shown} finished sub-agent${shown === 1 ? '' : 's'}`,
+          ? `${runningSubagents} helper${runningSubagents === 1 ? '' : 's'} running`
+          : `${shown} finished helper${shown === 1 ? '' : 's'}`,
     });
   }
   if (instance.shells.length > 0) {
@@ -1349,7 +1349,26 @@ function InstanceSummary({
  * The brief an instance was given, with a line that is nothing but a web link
  * drawn as one short link rather than a URL wrapping over three lines.
  */
-function BriefBody({ lines }: { lines: readonly string[] }): React.JSX.Element {
+function BriefBody({
+  lines,
+  onLoadWhole,
+}: {
+  lines: readonly string[];
+  /** Reads the rest of a brief of which only the start is held. */
+  onLoadWhole?: () => Promise<void>;
+}): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const expand = (next: boolean): void => {
+    setExpanded(next);
+    setFailed(false);
+    if (next) {
+      onLoadWhole?.().catch(() => {
+        setExpanded(false);
+        setFailed(true);
+      });
+    }
+  };
   const text: string[] = [];
   const links: URL[] = [];
   for (const line of lines) {
@@ -1363,13 +1382,19 @@ function BriefBody({ lines }: { lines: readonly string[] }): React.JSX.Element {
   const prose = text.join('\n').trim();
   return (
     <div data-slot="agent-instance-brief" className="flex flex-col gap-0.5">
-      {prose.length > 0 ? (
+      {prose.length > 0 || onLoadWhole !== undefined ? (
         <ClampedText
           text={prose}
+          cut={onLoadWhole !== undefined}
           lines={3}
           slot="agent-instance-brief-text"
           className="text-[11px] text-muted-foreground"
           toggleClassName="text-[11px]"
+          expanded={expanded}
+          onExpandedChange={expand}
+          toggleLabel={
+            failed ? () => "Couldn't load the rest. Try again" : undefined
+          }
         />
       ) : null}
       {/* An inline link inside the brief rather than a `PanelLinkRow`: that
@@ -1519,7 +1544,14 @@ function InstanceBlock({
   const identities = useContext(AgentIdentityContext);
   const { thread } = instance;
   const content = hasInstanceContent(instance);
-  const rawBrief = thread.kind === 'call' ? (thread.brief ?? null) : null;
+  const [wholeBrief, setWholeBrief] = useState<string | null>(null);
+  const rawBrief =
+    thread.kind === 'call' ? (wholeBrief ?? thread.brief ?? null) : null;
+  const { loadBrief } = thread;
+  const loadWholeBrief =
+    loadBrief === undefined || wholeBrief !== null
+      ? undefined
+      : async () => setWholeBrief(await loadBrief());
   const brief = useMemo(
     () => (rawBrief === null ? null : briefParts(rawBrief)),
     [rawBrief],
@@ -1597,8 +1629,12 @@ function InstanceBlock({
         <div
           data-slot="agent-instance-body"
           className="flex flex-col gap-1.5 border-t border-border/60 py-1.5">
-          {briefLines.length > 0 ? <BriefBody lines={briefLines} /> : null}
-          {briefLines.length === 0 && !content ? (
+          {briefLines.length > 0 || loadWholeBrief !== undefined ? (
+            <BriefBody lines={briefLines} onLoadWhole={loadWholeBrief} />
+          ) : null}
+          {briefLines.length === 0 &&
+          loadWholeBrief === undefined &&
+          !content ? (
             <p className="m-0 text-[11px] text-muted-foreground">
               Nothing else happened in this conversation.
             </p>
@@ -2186,7 +2222,10 @@ export function AgentsTab({
   processes,
   onProcessesShown,
   chatAgents,
+  details,
 }: {
+  /** What stands over the agents: the chat's own facts and what runs for it. */
+  details?: React.ReactNode;
   agents: AgentDisplay[];
   /** Agents joined to this thread, and adding or taking one out; absent where the thread takes none. */
   chatAgents?: ChatAgentsControls;
@@ -2664,6 +2703,7 @@ export function AgentsTab({
           the last agent card rather than pinned to the bottom of the panel
           with a gap between them. */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+        {details}
         <InspectorSection
           label={agents.length === 1 ? 'Agent' : 'Agents'}
           count={
@@ -3263,7 +3303,7 @@ export function AgentsTab({
         {changes.removeDialog}
         {subagentRows.length === 0 ? null : (
           <InspectorSection
-            label="Sub-agents"
+            label="Helpers"
             count={
               subagentUntracked > 0
                 ? `${subagentUntracked} untracked${subagentRunning > 0 ? ` · ${subagentRunning} running` : ''}`
@@ -3273,7 +3313,7 @@ export function AgentsTab({
                     ? `${subagentRunning} running`
                     : `${subagentRows.length} · ${subagentRunning} running`
             }>
-            <InspectorList label="Sub-agents">
+            <InspectorList label="Helpers">
               {subagentShown.map(({ agent, thread }) => (
                 <InspectorRow
                   key={`${agent.id}:${thread.id}`}

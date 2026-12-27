@@ -107,7 +107,7 @@ describe('stillRunningLines', () => {
         { ...RUNNING_TEAM, work: { ...RUNNING_TEAM.work, subagents: 2 } },
         ['Tony Stark', 'Peter Parker'],
       ),
-    ).toEqual(['Working: Tony Stark, Peter Parker', '2 background sub-agents']);
+    ).toEqual(['Working: Tony Stark, Peter Parker', '2 background helpers']);
   });
 
   it('names the run itself while its members are unknown', () => {
@@ -185,7 +185,7 @@ describe('archiveProcessesOf', () => {
     };
 
     expect(archiveProcessesOf(state, null)).toEqual([
-      { kind: 'subagent', name: 'Sub-agent abcdef', owner: null },
+      { kind: 'subagent', name: 'Helper abcdef', owner: null },
     ]);
   });
 });

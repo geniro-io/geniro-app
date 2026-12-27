@@ -36,8 +36,8 @@ describe('followUpPlaceholder', () => {
     expect(phone).toEqual([
       'Message the agent…',
       'Message the team…',
-      'Working — your message will queue…',
-      'Working — your message will queue…',
+      'Your message will queue…',
+      'Your message will queue…',
       'Archived — unarchive to continue',
     ]);
     for (const text of phone) {

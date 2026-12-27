@@ -7,7 +7,7 @@ import {
   questionRequest,
 } from '../__fixtures__/open-requests';
 import { bareThreadIdentity } from '../components/thread-head';
-import { edgesUnder, inboxStackOf, threadNeedsOf } from './inbox-words';
+import { inboxStackOf, threadNeedsOf } from './inbox-words';
 import type { AttentionCard } from './use-attention-cards';
 
 const question = (runId: string, requestId: string): AttentionCard => ({
@@ -71,7 +71,7 @@ describe('threadNeedsOf', () => {
     const needs = threadNeedsOf([approval('a'), decision('d'), failed('f')]);
 
     expect([...needs]).toEqual([
-      ['a', { count: 1, word: 'Approve', text: 'ls' }],
+      ['a', { count: 1, word: 'Allow', text: 'ls' }],
       ['d', { count: 1, word: 'Decide', text: 'Add the ship label.' }],
       ['f', { count: 1, word: 'Retry', text: 'Timed out' }],
     ]);
@@ -88,7 +88,14 @@ describe('threadNeedsOf', () => {
 
 describe('inboxStackOf', () => {
   const identities = new Map([
-    ['t1', { ...bareThreadIdentity('Billing export'), agentLabel: 'Claude' }],
+    [
+      't1',
+      {
+        ...bareThreadIdentity('Billing export'),
+        agentLabel: 'Claude',
+        project: 'Shop',
+      },
+    ],
   ]);
 
   it('heads the stack with the first card: who asks, its question and the options of its one question', () => {
@@ -103,8 +110,7 @@ describe('inboxStackOf', () => {
       line: 'Which colour do you want?',
       title: 'Billing export',
       options: ['Red', 'Blue'],
-      urgent: true,
-      behind: ['decision'],
+      project: 'Shop',
     });
   });
 
@@ -128,17 +134,12 @@ describe('inboxStackOf', () => {
     expect(inboxStackOf([approval('t1')], identities)?.options).toEqual([]);
   });
 
-  it('marks neither a finished thread nor what can wait as urgent', () => {
-    expect(inboxStackOf([finished('t1')], identities)?.urgent).toBe(false);
+  it('names what no chat stands behind, and draws nothing for no card', () => {
     expect(inboxStackOf([review], identities)).toMatchObject({
-      urgent: false,
       who: 'Geniro',
       title: 'Lesson to review',
+      project: null,
     });
-  });
-
-  it('shows the edges of as many cards as are behind, up to three, and nothing for no card', () => {
-    expect([1, 2, 3, 7, 8, 40].map(edgesUnder)).toEqual([0, 1, 2, 2, 3, 3]);
     expect(inboxStackOf([], identities)).toBeNull();
   });
 });

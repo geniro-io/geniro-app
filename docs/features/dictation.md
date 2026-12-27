@@ -1,6 +1,6 @@
 # 🎙 Dictation
 
-Press the microphone in a message field and talk: your words appear in the field while you speak, where the caret stood. Nothing is sent until you send it, unless you ask for that.
+Press the microphone at the right of a message field and talk: your words appear in the field while you speak, where the caret stood. Nothing is sent until you send it, unless you ask for that.
 
 - **Two ways to record.** Press the microphone or ⌘D to start and press again to stop, or hold either while you talk. While it records, the field's bottom row shows the sound level and the time. Enter or the check mark finishes and leaves the text; pressed twice, it still sends nothing: Enter and Send work again a second after the text is ready, and until then Send is dimmed. Stop always works. Esc or the cross takes the dictated words out again, and never stops the agent. After you finish, one undo takes the whole dictation out.
 - **Text as you speak.** Words show about a second after you say them. The last few may still change; the ones before them stay until you finish, when the text is set once more with better punctuation. Text you selected first gives way to the words, as when you type; Esc brings it back. You can go on typing meanwhile: what you type or correct is never overwritten, and the next words come after it. On a Mac too slow for this, the text appears when you stop, and the field says so as soon as the words stop coming. If that takes longer than a moment, the field shows how much of the recording is done, and Esc still cancels.

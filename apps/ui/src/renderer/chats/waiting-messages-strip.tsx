@@ -15,9 +15,6 @@ import {
 } from './thread-message-payload';
 import { ThreadTitle } from './thread-title';
 
-/** Rows drawn above the composer; the rest stay one press away in the shelf's chip. */
-export const WAITING_STRIP_ROWS = 3;
-
 /** Reasons only a turn opening would end, which the user's press opens. */
 const DELIVERABLE: ReadonlySet<ThreadMessageReason> = new Set([
   'sender_opted_out',
@@ -43,16 +40,14 @@ export function WaitingMessagesStrip({
   if (messages.length === 0) {
     return null;
   }
-  const shown = messages.slice(0, WAITING_STRIP_ROWS);
-  const more = messages.length - shown.length;
   const summary =
     messages.length === 1
-      ? 'A message from another thread waits for this thread’s next turn'
-      : `${messages.length} messages from other threads wait for this thread’s next turn`;
+      ? 'A message from another chat waits for this chat’s next turn'
+      : `${messages.length} messages from other chats wait for this chat’s next turn`;
   return (
     <div
       role="group"
-      aria-label="Messages from other threads"
+      aria-label="Messages from other chats"
       data-slot="waiting-messages-strip"
       className="flex flex-col gap-1">
       <div className="flex h-[30px] items-center gap-2 rounded-lg bg-card px-2.5 text-[12.5px] text-muted-foreground">
@@ -69,8 +64,8 @@ export function WaitingMessagesStrip({
         </Button>
       </div>
       {open ? (
-        <>
-          {shown.map((message) => (
+        <div className="flex max-h-[240px] flex-col gap-1 overflow-y-auto overscroll-contain max-sm:max-h-[180px]">
+          {messages.map((message) => (
             <WaitingMessageStripRow
               key={message.id}
               message={message}
@@ -78,12 +73,7 @@ export function WaitingMessagesStrip({
               onRemove={onRemove}
             />
           ))}
-          {more > 0 ? (
-            <span className="px-2 text-xs text-muted-foreground">
-              {more} more waiting — listed under the shelf&apos;s mail counter
-            </span>
-          ) : null}
-        </>
+        </div>
       ) : null}
     </div>
   );
@@ -162,7 +152,7 @@ function WaitingMessageStripRow({
             className="shrink-0 px-1.5 text-xs"
             busy={delivering}
             disabled={removing}
-            title="Open a turn in this thread now; the agent reads this message"
+            title="Open a turn in this chat now; the agent reads this message"
             onClick={() => void deliver()}>
             Deliver now
           </Button>

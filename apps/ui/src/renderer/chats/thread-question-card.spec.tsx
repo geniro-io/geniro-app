@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settledLineOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
@@ -431,7 +432,7 @@ describe('a thread question relayed into the manager chat', () => {
   it('answers through the card’s own verdict, as the thread’s card would', () => {
     const onRespond = renderCard(RELAYED_PERMISSION);
     expect(container.textContent).toContain('rm -rf build');
-    act(() => button('Deny')!.click());
+    act(() => button('Don’t allow')!.click());
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 
@@ -548,7 +549,7 @@ describe('a thread question relayed into the manager chat', () => {
     expect(
       container.querySelector('[data-slot="thread-question-card"]'),
     ).toBeNull();
-    act(() => button('Deny')!.click());
+    act(() => button('Don’t allow')!.click());
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 });
@@ -593,12 +594,12 @@ describe('a relayed question once settled', () => {
     renderOpenable({ verdict: true, answer: 'Redis' });
     expect(card().dataset.folded).toBe('true');
     expect(card().dataset.state).toBe('answered');
-    expect(slotText('question-card-title')).toBe('Question from Billing cache');
-    expect(slotText('question-card-summary')).toBe('✓ answered · Redis');
+    expect(settledLineOf(container)).toBe(
+      'You answered · Billing cache · Redis',
+    );
     expect(
-      container.querySelector<HTMLElement>(
-        '[data-slot="question-card-summary"]',
-      )?.title,
+      container.querySelector<HTMLElement>('[data-slot="question-card-toggle"]')
+        ?.title,
     ).toContain('Which cache should I clear?');
     expect(
       container.querySelector('[data-slot="thread-question-label"]'),

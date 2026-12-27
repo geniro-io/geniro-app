@@ -6,6 +6,7 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { ChipChevron, chipVariants } from '../components/ui/chip';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
 import { branchMenuGroups } from './branch-select';
@@ -27,7 +28,7 @@ export interface WhereProject extends ProjectRef {
 }
 
 /**
- * The new-chat screen's "in ● Project · ⎇ branch" pill, under the heading.
+ * The new-chat composer's "Project · ⎇ branch" chip; on a phone a pill over the box, which leaves the branch to its sheet.
  *
  * It names where the run starts — the project, or the folder when no project
  * applies, and both when the folder is not the project's own — and opens three
@@ -73,6 +74,7 @@ export function WherePill({
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(defaultOpen);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const phone = useNarrowViewport();
   const project = projects.find((entry) => entry.id === projectId) ?? null;
   const colours = React.useMemo(
     () =>
@@ -85,7 +87,7 @@ export function WherePill({
     project === null ? undefined : (project.color ?? colours.get(project.id));
   const branch = git?.isRepo === true ? (git.branch ?? 'detached HEAD') : null;
   const placeName =
-    project?.name ?? (folder === null ? 'No folder' : folderName(folder));
+    project?.name ?? (folder === null ? 'Choose a folder' : folderName(folder));
   const formatPath = homeRelative(homeFolder);
   const otherFolder =
     project !== null && folder !== null && folder !== project.folder
@@ -106,6 +108,7 @@ export function WherePill({
     />
   );
 
+  const onMac = macDialogRow();
   const panes: PanelPane[] = [
     {
       width: 250,
@@ -156,9 +159,15 @@ export function WherePill({
                     key: 'branch',
                     label: 'Branch',
                     icon: <GitBranch />,
-                    hint: branch ?? undefined,
-                    disabled: branchSwitching,
-                    ...macDialogRow(),
+                    hint: phone ? (
+                      <span className="block max-w-[46vw] text-right wrap-anywhere whitespace-normal text-muted-foreground">
+                        {branch}
+                      </span>
+                    ) : (
+                      (branch ?? undefined)
+                    ),
+                    subLabel: onMac.hint,
+                    disabled: branchSwitching || onMac.disabled,
                     submenu: {
                       value: branch ?? undefined,
                       groups: branchMenuGroups(git),
@@ -186,20 +195,23 @@ export function WherePill({
         aria-label="Where new chats run"
         title={`Where new chats run — ${place}`}
         className={cn(
-          chipVariants({ interactive: true, look: 'pill', tone: 'active' }),
+          chipVariants({
+            interactive: true,
+            look: phone ? 'pill' : 'flat',
+            tone: 'active',
+          }),
           'max-w-full shrink',
         )}
         onClick={() => setOpen((current) => !current)}>
-        <span className="text-hint">in</span>
-        {projectColour === undefined ? null : dot(projectColour)}
-        {/* On a phone the place keeps its width, so a short name is never cut
-          to make room for a long branch. */}
+        {projectColour === undefined ? (
+          <Folder className="size-[14px] shrink-0 text-muted-foreground" />
+        ) : (
+          dot(projectColour)
+        )}
         <span
           className={cn(
-            'min-w-0 truncate max-sm:shrink-0',
-            otherFolder === null
-              ? 'max-sm:max-w-[160px]'
-              : 'max-sm:max-w-[80px]',
+            'min-w-0 truncate',
+            otherFolder !== null && 'max-sm:max-w-[80px]',
           )}>
           {placeName}
         </span>
@@ -210,7 +222,7 @@ export function WherePill({
             <span className="min-w-0 truncate">{folderName(otherFolder)}</span>
           </>
         )}
-        {branch === null ? null : (
+        {branch === null || phone ? null : (
           <>
             <span className="text-hint">·</span>
             <GitBranch className="size-[14px] shrink-0 text-muted-foreground" />

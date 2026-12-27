@@ -1266,7 +1266,7 @@ describe('AgentsTab — the Sub-agents section', () => {
   /** The section's rows, in the order they are drawn. */
   function sectionRows(el: HTMLElement): HTMLElement[] {
     return [
-      ...el.querySelectorAll<HTMLElement>('ul[aria-label="Sub-agents"] > li'),
+      ...el.querySelectorAll<HTMLElement>('ul[aria-label="Helpers"] > li'),
     ];
   }
 
@@ -2331,9 +2331,9 @@ describe('AgentsTab — sub-agent threads', () => {
         onOpenThread={() => undefined}
       />,
     );
-    const section = el.querySelector('section[aria-label="Sub-agents"]');
+    const section = el.querySelector('section[aria-label="Helpers"]');
     expect(section?.querySelector('h3')?.textContent).toBe(
-      'Sub-agents1 untracked',
+      'Helpers1 untracked',
     );
     expect(section?.textContent).toContain('Review the diff');
     expect(section?.textContent).not.toContain('finished');
@@ -2352,10 +2352,8 @@ describe('AgentsTab — sub-agent threads', () => {
         onOpenThread={() => undefined}
       />,
     );
-    const section = el.querySelector('section[aria-label="Sub-agents"]');
-    expect(section?.querySelector('h3')?.textContent).toBe(
-      'Sub-agents1 finished',
-    );
+    const section = el.querySelector('section[aria-label="Helpers"]');
+    expect(section?.querySelector('h3')?.textContent).toBe('Helpers1 finished');
     expect(section?.textContent).not.toContain('Review the diff');
     expect(section?.textContent).toContain('Show 1 finished');
   });
@@ -2367,8 +2365,8 @@ describe('AgentsTab — sub-agent threads', () => {
     // card, not a row, so it is not in the count either. The count sits on the
     // Sub-agents section's own header.
     expect(
-      el.querySelector('section[aria-label="Sub-agents"] h3')?.textContent,
-    ).toBe('Sub-agents1 running');
+      el.querySelector('section[aria-label="Helpers"] h3')?.textContent,
+    ).toBe('Helpers1 running');
   });
 
   it('offers NO terminal handoff on a sub-agent row', () => {
@@ -2377,9 +2375,7 @@ describe('AgentsTab — sub-agent threads', () => {
     // and the main thread does get a button — so this pins the sub-agent
     // exclusion specifically, not a blanket "no buttons in this fixture".
     const el = renderWithSubagent();
-    const rows = [
-      ...el.querySelectorAll('section[aria-label="Sub-agents"] li'),
-    ];
+    const rows = [...el.querySelectorAll('section[aria-label="Helpers"] li')];
     const subagentRow = rows.find((row) =>
       row.textContent?.includes('Review the diff'),
     );
@@ -2397,7 +2393,7 @@ describe('AgentsTab — sub-agent threads', () => {
     const opened: string[] = [];
     const el = renderWithSubagent((id) => opened.push(id));
     const row = [
-      ...el.querySelectorAll('section[aria-label="Sub-agents"] li'),
+      ...el.querySelectorAll('section[aria-label="Helpers"] li'),
     ].find((r) => r.textContent?.includes('Review the diff'));
     click(row?.querySelector('button') ?? null);
     expect(opened).toEqual(['task-1']);
@@ -2468,7 +2464,7 @@ describe('AgentsTab — sub-agent threads', () => {
     it('keeps the agent’s OWN conversation out of the split — and out of the list', () => {
       // The partition is by `kind`, not by status: a settled main conversation
       // is the thing the panel is for, and hiding it behind a control labelled
-      // "finished sub-agents" would be a lie about what it is. It is not a ROW
+      // "finished helpers" would be a lie about what it is. It is not a ROW
       // any more either — the card names that conversation and now carries its
       // terminal control, so the promise is stronger than it was: the control is
       // reachable with the list still closed.
@@ -2532,8 +2528,8 @@ describe('AgentsTab — sub-agent threads', () => {
       );
 
       expect(
-        el.querySelector('section[aria-label="Sub-agents"] h3')?.textContent,
-      ).toBe('Sub-agents7 · 3 running');
+        el.querySelector('section[aria-label="Helpers"] h3')?.textContent,
+      ).toBe('Helpers7 · 3 running');
       // The two readings the caption used to give, neither of which any row
       // below it supported.
       expect(el.textContent).not.toContain('1 running');
@@ -3134,11 +3130,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     )!;
     expect(
       [...counts.children].map((part) => part.getAttribute('aria-label')),
-    ).toEqual([
-      '1 sub-agent running',
-      '1 terminal running',
-      '0 of 2 tasks done',
-    ]);
+    ).toEqual(['1 helper running', '1 terminal running', '0 of 2 tasks done']);
   });
 
   it('folds the ONE instance at work until its chevron is pressed, and counts nothing on its open summary', () => {
@@ -3344,6 +3336,67 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(opened.textContent).toContain('Проверь интент, код и стенд.');
   });
 
+  it('reads the rest of a brief it holds only the start of when Show more is pressed, and offers it again when that fails', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(182);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(50);
+    const loadBrief = vi
+      .fn<() => Promise<string | null>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue('The start of it, and the rest.');
+    const el = panel({
+      ...engineer,
+      threads: [
+        call('call-8', 'x', 'completed', {
+          brief: 'The start of it',
+          loadBrief,
+        }),
+      ],
+    });
+    openAllInstances(el);
+    const press = async (words: string): Promise<void> => {
+      const button = [
+        ...block(el, 'call-8')!.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="agent-instance-brief"] button',
+        ),
+      ].find((each) => each.textContent === words);
+      await act(async () => button!.click());
+    };
+    const text = (): Element =>
+      block(el, 'call-8')!.querySelector(
+        '[data-slot="agent-instance-brief-text"]',
+      )!;
+
+    await press('Show more');
+    expect(text().textContent).toBe('The start of it');
+    expect(text().className).toContain('line-clamp-3');
+
+    await press("Couldn't load the rest. Try again");
+    expect(text().textContent).toBe('The start of it, and the rest.');
+    expect(text().className).not.toContain('line-clamp');
+  });
+
+  it.each([
+    ['fits its three lines', 'A short introduction'],
+    ['is nothing but a link', 'https://example.com/a/very/long/specification'],
+  ])('offers the rest of a brief whose start %s', async (_name, brief) => {
+    const loadBrief = vi.fn().mockResolvedValue('All of it.');
+    const el = panel({
+      ...engineer,
+      threads: [call('call-8', 'x', 'completed', { brief, loadBrief })],
+    });
+    openAllInstances(el);
+    const body = (): Element =>
+      block(el, 'call-8')!.querySelector('[data-slot="agent-instance-brief"]')!;
+    const more = [...body().querySelectorAll('button')].find(
+      (button) => button.textContent === 'Show more',
+    );
+
+    await act(async () => more!.click());
+
+    expect(loadBrief).toHaveBeenCalledOnce();
+    expect(body().textContent).toContain('All of it.');
+  });
+
   it('folds a finished instance to its heading — terminal kept — and opens it on a press', () => {
     const el = panel();
     const done = block(el, 'call-0')!;
@@ -3364,7 +3417,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     const section = block(el, 'call-0')!.querySelector(
       '[data-slot="agent-subagent-section"]',
     )!;
-    expect(section.textContent).toContain('Sub-agents1 finished');
+    expect(section.textContent).toContain('Helpers1 finished');
     expect(
       section
         .querySelector('button[aria-expanded]')

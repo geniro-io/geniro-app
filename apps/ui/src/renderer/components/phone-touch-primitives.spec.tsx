@@ -132,7 +132,7 @@ describe('the phone press reach of the shared primitives', () => {
       el.querySelector('[data-slot="section-fold"] [data-slot="fold-chevron"]'),
     ).toBeTruthy();
     expect(names(el.querySelector('[data-slot="ungrouped-label"]'))).toEqual(
-      expect.arrayContaining(['max-sm:min-h-touch', 'max-sm:mb-[2px]']),
+      expect.arrayContaining(['max-sm:h-touch', 'max-sm:mb-[2px]']),
     );
   });
 });

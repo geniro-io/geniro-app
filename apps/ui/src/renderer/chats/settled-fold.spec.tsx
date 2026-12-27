@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settledLineOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import {
   SettledCardHeader,
@@ -91,10 +92,7 @@ describe('useSettledFold and SettledCardHeader', () => {
   it('starts folded once answered: its summary on the header, the body not drawn', () => {
     act(() => root.render(<Settled verdict={true} />));
     expect(toggleOf()?.getAttribute('aria-expanded')).toBe('false');
-    expect(
-      container.querySelector('[data-slot="settled-card-summary"]')
-        ?.textContent,
-    ).toBe('You approved · Dev team');
+    expect(settledLineOf(container)).toBe('You approved · Dev team');
     expect(container.querySelector('[data-slot="card-body"]')).toBeNull();
   });
 

@@ -76,7 +76,8 @@ function RowText({
  * A press that holds a {@link RowText}'s words: capped at the text's width, so
  * it is cut with its own ellipsis instead of growing past the row.
  */
-const ROW_TEXT_PRESS_CLASS = 'max-w-full min-w-0 truncate text-left';
+const ROW_TEXT_PRESS_CLASS =
+  'max-w-full min-w-0 truncate text-left [font:inherit]';
 
 /**
  * The ink of the muted words a row carries at its right (a qualifier, a count,

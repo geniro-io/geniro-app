@@ -22,24 +22,25 @@ export const LESSONS_BUTTON: Record<
   { label: string; title: string; disabled: boolean }
 > = {
   unknown: {
-    label: 'Reflect now',
-    title: 'Reflect now — propose lessons from this thread',
+    label: 'Save lessons now',
+    title: 'Suggest lessons from this chat',
     disabled: false,
   },
   ready: {
-    label: 'Reflect now',
-    title: 'Reflect now — propose lessons from this thread',
+    label: 'Save lessons now',
+    title: 'Suggest lessons from this chat',
     disabled: false,
   },
   nothing_new: {
-    label: 'Reflect now (nothing new)',
-    title: 'Nothing has happened in this thread since its last reflection',
+    label: 'Save lessons now (nothing new)',
+    title:
+      'Nothing has happened in this chat since its lessons were last saved',
     disabled: true,
   },
   reflecting: {
-    label: 'Reflecting…',
+    label: 'Saving lessons…',
     title:
-      'A reflection on this thread is working — its lessons card lands in the thread',
+      'Reading this chat for lessons. The card with them lands in the chat',
     disabled: true,
   },
 };

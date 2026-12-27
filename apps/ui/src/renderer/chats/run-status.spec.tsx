@@ -659,6 +659,12 @@ describe('threadRowPhrase', () => {
     expect(
       threadRowPhrase({ status: 'running', activity: 'running Bash' }),
     ).toBe('running Bash');
+    expect(
+      threadRowPhrase({
+        status: 'running',
+        activity: 'waiting on 2 sub-agents',
+      }),
+    ).toBe('waiting on 2 helpers');
     expect(threadRowPhrase({ status: 'running' })).toBe('Working…');
     expect(threadRowPhrase({ status: 'held' })).toBe(
       'waiting on background work',

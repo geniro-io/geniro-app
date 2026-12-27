@@ -1,9 +1,16 @@
 import { RadioTower } from 'lucide-react';
 
 import { plainPreview } from '../chats/brief-text';
+import {
+  CHAT_ROW_CLASS,
+  CHAT_ROW_GLYPH_CLASS,
+  CHAT_ROW_LINE_CLASS,
+  CHAT_ROW_SUB_CLASS,
+  CHAT_ROW_TIME_CLASS,
+  CHAT_ROW_TITLE_CLASS,
+} from '../chats/chat-row-look';
 import { formatRelativeTime } from '../chats/relative-time';
 import {
-  isWorkingRunStatus,
   RunStatusIcon,
   threadRowPhrase,
   threadWaitsOf,
@@ -53,22 +60,18 @@ export function ManagerRow({
         });
   const words =
     run === null
-      ? 'Messages your threads and starts new ones'
+      ? 'Runs your chats for you'
       : (phrase ??
         (run.lastMessage ? plainPreview(run.lastMessage) : 'Nothing said yet'));
   return (
     <NavListItem
       active={active}
-      className={cn(
-        'group mx-[6px] gap-[2px] rounded-lg px-[10px] py-[7px] select-none hover:bg-card',
-        active && 'bg-accent hover:bg-accent',
-      )}
+      className={cn(CHAT_ROW_CLASS, active && 'bg-accent hover:bg-accent')}
       activateLabel={MANAGER_TITLE}
-      attention={need !== null}
       data={{ 'data-slot': 'manager-row' }}
       onActivate={onActivate}>
-      <Row gap={2} className="min-h-[22px]">
-        <span className="flex w-[14px] shrink-0 items-center justify-center">
+      <Row gap={2} className={CHAT_ROW_LINE_CLASS}>
+        <span className={CHAT_ROW_GLYPH_CLASS}>
           {working !== null ? (
             <RunStatusIcon status={working} className="size-[12px]" />
           ) : (
@@ -80,23 +83,19 @@ export function ManagerRow({
         </span>
         <RowText
           className={cn(
-            'flex-1 text-[13px] font-medium text-foreground',
-            active && 'font-semibold',
+            CHAT_ROW_TITLE_CLASS,
+            'flex-1',
+            (active || need !== null) && 'font-semibold',
           )}>
           {MANAGER_TITLE}
         </RowText>
-        {at === null ||
-        (working !== null && isWorkingRunStatus(working)) ? null : (
-          <time
-            dateTime={at}
-            className="shrink-0 text-[11.5px] whitespace-nowrap text-muted-foreground tabular-nums">
+        {at === null ? null : (
+          <time dateTime={at} className={CHAT_ROW_TIME_CLASS}>
             {formatRelativeTime(at)}
           </time>
         )}
       </Row>
-      <Row
-        gap={1.5}
-        className="min-h-[16px] pl-[22px] text-[12px] text-muted-foreground">
+      <Row gap={1.5} className={CHAT_ROW_SUB_CLASS}>
         <RowText className="flex-1">
           {need !== null && need.word !== null ? (
             <NeedWords word={need.word} text={need.text} />
@@ -114,7 +113,7 @@ export function ManagerRow({
   );
 }
 
-/** What a row's second line says while something waits: what to do, then what about. */
+/** A row's second line: the word for its state, then one sentence, which never says the word again. */
 export function NeedWords({
   word,
   text,
@@ -122,10 +121,18 @@ export function NeedWords({
   word: string;
   text: string | null;
 }): React.JSX.Element {
+  const repeats =
+    text !== null &&
+    text.toLowerCase().startsWith(word.toLowerCase()) &&
+    !/^[\p{L}\p{N}]/u.test(text.slice(word.length));
   return (
     <span data-slot="need-words">
       <b className="font-semibold text-foreground">{word}</b>
-      {text === null || text === '' ? null : <> · {text}</>}
+      {repeats ? (
+        text.slice(word.length)
+      ) : text === null || text === '' ? null : (
+        <> · {text}</>
+      )}
     </span>
   );
 }

@@ -1,9 +1,10 @@
 import {
+  ReceiptRow,
   TranscriptCardHeader,
   useCardLayout,
 } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
-import { cn } from '../components/ui/utils';
+import { formatClockTime } from './relative-time';
 import { useThreadOverride } from './thread-ui-memory';
 
 /** A card's fold when the card around it owns it: a relayed request folds with its thread's frame. */
@@ -100,16 +101,20 @@ export function settledSummary(
     .join(' · ');
 }
 
+/** A folded card draws no block of its own: its line stands in the flow. */
+export const SETTLED_LINE_CARD_CLASS = 'bg-transparent';
+
 /**
  * An approval card's header. Answered, it is the card's fold control: folded,
- * it says what the card was about and what came of it on one line; a press
- * opens the whole card, verdict at its foot.
+ * the card is one line in the flow — what came of it and what it was about —
+ * and a press opens the whole card, verdict at its foot.
  */
 export function SettledCardHeader({
   fold,
   summary,
   summaryWhole = false,
   outcome,
+  time = null,
   icon,
   title,
   meta,
@@ -119,12 +124,14 @@ export function SettledCardHeader({
   fold: SettledFold;
   /** The open card's title wraps below `sm`; folded, it stays one line. */
   wrapTitleOnPhone?: boolean;
-  /** What the card was about and what came of it: "You approved · Dev team · Saved". */
+  /** What came of it and what the card was about: "You approved · Dev team · Saved". */
   summary: string;
   /** A summary of a word or two: the title gives way, never it. */
   summaryWhole?: boolean;
-  /** Whether it went through: the summary's colour. */
+  /** Whether it went through: the glyph's colour. */
   outcome: boolean;
+  /** The verdict's time (ISO). */
+  time?: string | null;
   icon?: React.ReactNode;
   title: React.ReactNode;
   meta?: React.ReactNode;
@@ -142,47 +149,49 @@ export function SettledCardHeader({
       />
     );
   }
+  if (fold.collapsed) {
+    const cut = summaryWhole ? -1 : summary.indexOf(' · ');
+    const about = cut === -1 ? title : summary.slice(cut + 3);
+    return (
+      <ReceiptRow
+        outcome={outcome ? 'yes' : 'no'}
+        verb={cut === -1 ? summary : summary.slice(0, cut)}
+        whole={summaryWhole}
+        detail={
+          fold.askedBy === null ? (
+            about
+          ) : (
+            <>
+              {fold.askedBy} · {about}
+            </>
+          )
+        }
+        time={time ? formatClockTime(time) : undefined}
+        open={false}
+        onToggle={fold.toggle}
+        slot="settled-card-toggle"
+        title={typeof title === 'string' ? `${title}\n${summary}` : summary}
+      />
+    );
+  }
   return (
     <button
       type="button"
       data-slot="settled-card-toggle"
-      aria-expanded={!fold.collapsed}
-      title={fold.collapsed ? 'Show the card' : 'Fold the card'}
+      aria-expanded
+      title="Fold the card"
       onClick={fold.toggle}
       className="block w-full min-w-0 cursor-pointer text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
       <TranscriptCardHeader
         icon={icon}
-        wrapTitleOnPhone={wrapTitleOnPhone && !fold.collapsed}
-        title={
-          fold.collapsed && fold.askedBy !== null ? (
-            <>
-              {fold.askedBy} · {title}
-            </>
-          ) : (
-            title
-          )
-        }
-        chips={
-          fold.collapsed ? (
-            <span
-              data-slot="settled-card-summary"
-              data-outcome={outcome ? 'yes' : 'no'}
-              data-whole={summaryWhole || undefined}
-              title={summary}
-              className={cn(
-                'min-w-0 truncate text-[12px]',
-                outcome ? 'text-success' : 'text-destructive',
-              )}>
-              {summary}
-            </span>
-          ) : undefined
-        }
-        meta={fold.collapsed ? undefined : meta}
+        wrapTitleOnPhone={wrapTitleOnPhone}
+        title={title}
+        meta={meta}
         aside={
           <>
-            {fold.collapsed ? null : aside}
+            {aside}
             <FoldChevron
-              open={!fold.collapsed}
+              open
               slot="settled-card-chevron"
               className="size-[14px]"
             />

@@ -14,7 +14,11 @@ import {
 } from '../components/state-mark';
 import { ThreadCardActions } from '../components/thread-card-actions';
 import { bareThreadIdentity, ThreadHead } from '../components/thread-head';
-import { TranscriptCard, useCardLayout } from '../components/transcript-card';
+import {
+  DOCKED_HEAD_CLASS,
+  TranscriptCard,
+  useCardLayout,
+} from '../components/transcript-card';
 import { Row, RowText } from '../components/ui/row';
 import { PHONE_TOUCH_CLUSTER_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -277,7 +281,11 @@ function ThreadRequestDockHead({
   const identity = known ?? bareThreadIdentity(title);
   const word = STATE_GLYPH[state].word;
   return (
-    <div className="flex min-h-[36px] min-w-0 flex-col justify-center pr-[5px] pl-[12px]">
+    <div
+      className={cn(
+        'flex min-h-[36px] min-w-0 flex-col justify-center pr-[5px] pl-[12px]',
+        DOCKED_HEAD_CLASS,
+      )}>
       <ThreadHead
         identity={identity}
         slot="thread-question"

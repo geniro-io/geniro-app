@@ -5,13 +5,15 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   LaunchRefused,
@@ -21,19 +23,19 @@ import {
   checkLaunchOwner,
   checkLaunchRecord,
   checkPhoneProof,
-  launchLeftovers,
+  launchPages,
   launchRoots,
   newLaunchId,
   parseLaunchId,
-  proofTarget,
-  startedSince,
+  pidsOfLaunch,
 } from '../launch.mjs';
-import { appCommand, resolveAppBundle } from '../boot.mjs';
+import { appCommand, appNamesLaunch, resolveAppBundle } from '../boot.mjs';
 import {
   buildKillList,
   isRendererTarget,
   isStandAlive,
   readProcessTable,
+  rendererUrlOf,
 } from '../lib.mjs';
 import { launchToStop } from '../stop.mjs';
 import { waitUntil } from './wait-until.mjs';
@@ -55,6 +57,7 @@ const record = (patch = {}) => ({
   worktree: '/wt',
   slot: 0,
   ports: { daemon: 47625, cdp: 9333 },
+  renderer: 'http://localhost:5173/',
   owner: { pid: 500, started: STARTED, browserId: BROWSER },
   ...patch,
 });
@@ -233,24 +236,66 @@ describe('the page proof', () => {
     );
   });
 
-  it("proves a phone on its gateway page and an app on its renderer, a built one's file page included", () => {
+  it('proves a phone on its gateway page', () => {
     const lan = {
       id: 'a',
       type: 'page',
       url: 'http://127.0.0.1:47616/#/chats',
     };
     const other = { id: 'b', type: 'page', url: 'http://127.0.0.1:5173/' };
-    assert.equal(proofTarget(phone, [other, lan]), lan);
-    const built = {
-      id: 'c',
-      type: 'page',
-      url: 'file:///wt/apps/ui/out/renderer/index.html#/chats',
-    };
-    assert.equal(proofTarget(record(), [built]), built);
-    assert.equal(
-      isRendererTarget({ type: 'page', url: 'file:///tmp/notes/index.html' }),
-      false,
-    );
+    assert.deepEqual(launchPages(phone, [other, lan]), [lan]);
+  });
+
+  const page = (url) => ({ id: url, type: 'page', url });
+
+  it('proves an app on its main window, not on a local page or a window of its own beside it', () => {
+    const local = page('http://127.0.0.1:8080/index.html');
+    const served = page('http://localhost:5173/test.html');
+    const window = page('http://localhost:5173/#/chats');
+    const popout = page('http://localhost:5173/#browser-window?run=r1&title=T');
+    assert.deepEqual(launchPages(record(), [local, served, popout, window]), [
+      window,
+    ]);
+  });
+
+  it('knows the window of each way a stand runs the app', () => {
+    const temp = realpathSync(mkdtempSync(join(tmpdir(), 'renderer-')));
+    try {
+      const built = join(temp, 'wt', 'apps', 'ui', 'out', 'renderer');
+      const bundle = join(temp, 'Geniro.app');
+      mkdirSync(built, { recursive: true });
+      mkdirSync(bundle);
+      writeFileSync(join(built, 'index.html'), '');
+      symlinkSync(join(temp, 'wt'), join(temp, 'linked'));
+      const windows = {
+        dev: rendererUrlOf('dev', { viteUrl: 'http://localhost:5199/' }),
+        built: rendererUrlOf('built', { worktree: join(temp, 'linked') }),
+        app: rendererUrlOf('app', { bundle }),
+      };
+      const own = {
+        dev: 'http://localhost:5199/#/chats',
+        built: `${pathToFileURL(join(built, 'index.html')).href}#/chats`,
+        app: pathToFileURL(
+          join(bundle, 'Contents/Resources/app.asar/out/renderer/index.html'),
+        ).href,
+      };
+      const others = [
+        'http://localhost:8080/',
+        'file:///tmp/notes/renderer/index.html',
+      ];
+      for (const [mode, renderer] of Object.entries(windows)) {
+        assert.equal(isRendererTarget(page(own[mode]), renderer), true, mode);
+        for (const url of others) {
+          assert.equal(
+            isRendererTarget(page(url), renderer),
+            false,
+            `${mode} ${url}`,
+          );
+        }
+      }
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });
 
@@ -271,78 +316,27 @@ describe("a launch's own processes", () => {
     assert.deepEqual(launchRoots(table, { owner: { pid: 500 } }), []);
   });
 
-  it('compare start times to the second', () => {
-    const local = new Date(Date.parse(STARTED)).toISOString();
-    assert.equal(startedSince(STARTED, local), true);
-    assert.equal(
-      startedSince(STARTED, new Date(Date.parse(STARTED) + 500).toISOString()),
-      true,
-    );
-    assert.equal(
-      startedSince(STARTED, new Date(Date.parse(STARTED) + 1000).toISOString()),
-      false,
-    );
-  });
-
-  it("after a failed boot are its parent and what of its worktree started since on its ports or its profile's database", () => {
-    const since = new Date(Date.parse(STARTED)).toISOString();
-    const earlier = 'Mon Dec 21 09:00:00 2026';
-    const table = new Map([
-      [100, proc(100, STARTED, 'node /wt/node_modules/electron-vite dev')],
-      [
-        200,
-        proc(
-          200,
-          STARTED,
-          '/wt/node_modules/electron/Electron /wt/apps/daemon/dist/main.js',
-        ),
-      ],
-      [
-        300,
-        proc(
-          300,
-          STARTED,
-          '/wt2/node_modules/electron/Electron /wt2/apps/daemon/dist/main.js',
-        ),
-      ],
-      [
-        400,
-        proc(
-          400,
-          earlier,
-          '/wt/node_modules/electron/Electron /wt/apps/daemon/dist/main.js',
-        ),
-      ],
-      [500, proc(500, STARTED, '/wt/node_modules/electron/Electron')],
-    ]);
-    assert.deepEqual(
-      launchLeftovers({
-        table,
-        parentPid: 100,
-        listeners: [200, 300, 400],
-        holders: [500, 999],
-        since,
-        marks: ['/wt/'],
-      }).sort(),
-      [100, 200, 500],
-    );
-  });
-
-  it('take the parent the boot names, though ps dates its start before the record', () => {
-    const table = new Map([
-      [100, proc(100, 'Mon Dec 21 09:59:59 2026', 'node electron-vite dev')],
-    ]);
-    assert.deepEqual(
-      launchLeftovers({
-        table,
-        parentPid: 100,
-        listeners: [],
-        holders: [],
-        since: new Date(Date.parse(STARTED)).toISOString(),
-        marks: ['/wt/'],
-      }),
-      [100],
-    );
+  it('are told from another process of the same worktree by the launch id they were started with', async () => {
+    const id = 'stand-10000000000000aa';
+    const start = (env) =>
+      spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        env: { ...process.env, ...env },
+        stdio: 'ignore',
+      });
+    const own = start({ [STAND_LAUNCH_ENV]: id });
+    const others = [
+      start({}),
+      start({ [STAND_LAUNCH_ENV]: 'stand-10000000000000bb' }),
+    ];
+    try {
+      const pids = [own, ...others].map((child) => child.pid);
+      await waitUntil('the launch id to be read', own.pid, () =>
+        pidsOfLaunch(pids, id).includes(own.pid),
+      );
+      assert.deepEqual(pidsOfLaunch(pids, id), [own.pid]);
+    } finally {
+      [own, ...others].forEach((child) => child.kill('SIGKILL'));
+    }
   });
 });
 
@@ -496,13 +490,13 @@ describe('cdp.mjs, end to end', () => {
     rmSync(temp, { recursive: true, force: true });
   });
 
-  async function fakeServer(name, proofLaunch, port = 0) {
+  async function fakeServer(name, proofLaunch, port = 0, otherPage = '') {
     const portFile = join(temp, `${name}.port`);
     const log = join(temp, `${name}.log`);
     writeFileSync(log, '');
     const child = spawn(
       process.execPath,
-      [FAKE, portFile, log, BROWSER, proofLaunch, String(port)],
+      [FAKE, portFile, log, BROWSER, proofLaunch, String(port), otherPage],
       { stdio: 'ignore' },
     );
     servers.push(child);
@@ -640,6 +634,47 @@ describe('cdp.mjs, end to end', () => {
     for (const [, before] of commands) {
       assert.equal(before, 'cdp Runtime.evaluate proof');
     }
+  });
+
+  it('drives its own window with a local page open beside it', async () => {
+    const id = 'stand-1000000000000008';
+    const fake = await fakeServer('beside', id, 0, 'http://127.0.0.1:8080/');
+    writeRecord(id, { ports: { cdp: fake.port }, owner: fake.owner });
+    const { code, out, err } = await cdp([id, 'eval', '1']);
+    assert.equal(code, 0, err);
+    assert.equal(out.trim(), '42');
+  });
+
+  for (const [state, id, otherPage] of [
+    ['open', 'stand-1000000000000009', 'http://localhost:5173/'],
+    [
+      'still loading',
+      'stand-100000000000000a',
+      'http://localhost:5173/#/loading',
+    ],
+  ]) {
+    it(`drives its own window with the dev server's page ${state} first in the in-app browser`, async () => {
+      const fake = await fakeServer(id, id, 0, otherPage);
+      writeRecord(id, { ports: { cdp: fake.port }, owner: fake.owner });
+      const { code, out, err } = await cdp([id, 'eval', '1']);
+      assert.equal(code, 0, err);
+      assert.equal(out.trim(), '42');
+    });
+  }
+
+  it("lets a boot find its app with the dev server's page listed before it, and still refuses another launch's", async () => {
+    const id = 'stand-100000000000000b';
+    const other = 'stand-100000000000000c';
+    const renderer = 'http://localhost:5173/';
+    const { port } = await fakeServer(id, id, 0, renderer);
+    assert.equal(
+      await appNamesLaunch({ launchId: id, cdpPort: port, renderer }),
+      true,
+    );
+    await assert.rejects(
+      appNamesLaunch({ launchId: other, cdpPort: port, renderer }),
+      new RegExp(`not ${other}`),
+    );
   });
 
   it('refuses mid-chain when the port changes hands, and sends the new owner nothing', async () => {

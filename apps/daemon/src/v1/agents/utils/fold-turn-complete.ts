@@ -110,6 +110,9 @@ export function foldUsage(
     ...(earlier.firstRequestContextTokens === undefined
       ? {}
       : { firstRequestContextTokens: earlier.firstRequestContextTokens }),
+    ...(earlier.firstRequestFromStream === undefined
+      ? {}
+      : { firstRequestFromStream: earlier.firstRequestFromStream }),
     ttftMs: earlier.ttftMs ?? later.ttftMs,
     timeToRequestMs: earlier.timeToRequestMs ?? later.timeToRequestMs,
     // Describes the cache as the turn LEFT it, so the later segment's reading —

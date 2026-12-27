@@ -159,9 +159,9 @@ const PROCESS_WORDS: Record<
   { title: string; one: string; many: string }
 > = {
   subagent: {
-    title: 'Sub-agent',
-    one: 'background sub-agent',
-    many: 'background sub-agents',
+    title: 'Helper',
+    one: 'background helper',
+    many: 'background helpers',
   },
   command: {
     title: 'Command',

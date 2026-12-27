@@ -675,8 +675,8 @@ export class CommandCenterNotifyService
     runId: string,
     em: EntityManager,
   ): Promise<CommandCenterRosterEntry | undefined> {
-    return (await this.roster.listOf(managerRunId, em)).find(
-      (row) => row.threadRunId === runId && row.leftAt === null,
+    return (
+      (await this.roster.activeEntry(managerRunId, runId, em)) ?? undefined
     );
   }
 

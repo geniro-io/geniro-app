@@ -66,7 +66,7 @@ export function TeamFreshSessionBases({
   const avatarOf = new Map(members.map((member) => [member.id, member.avatar]));
   const labelOf = (memberId: string): string =>
     labels.get(memberId) ?? memberId;
-  const unstarted = bases.filter((entry) => entry.baseTokens === null);
+  const unstarted = bases.filter((entry) => entry.project === null);
   return (
     <div
       data-slot="team-fresh-session-bases"
@@ -93,7 +93,7 @@ export function TeamFreshSessionBases({
         <p
           data-slot="fresh-session-unstarted"
           className="m-0 text-[12px] text-muted-foreground">
-          No fresh session in the runs read, so not measured:{' '}
+          No measured session start in the runs read:{' '}
           {unstarted.map((entry) => labelOf(entry.memberId)).join(', ')}.
         </p>
       ) : null}
@@ -113,7 +113,56 @@ function MemberBase({
   label: string;
   avatar: TeamMember['avatar'];
 }): React.JSX.Element {
-  const base = entry.baseTokens ?? 0;
+  const base = entry.baseTokens;
+  return (
+    <li
+      data-slot="fresh-session-base"
+      className="flex flex-col gap-[8px] px-[12px] py-[10px] text-[12px]">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px]">
+        <MemberAvatar
+          name={label}
+          avatar={avatar}
+          colorKey={entry.memberId}
+          size={20}
+        />
+        <span className="text-[13px] font-medium text-foreground">{label}</span>
+        {entry.poolMember !== null && entry.poolMember > 1 ? (
+          <span className="text-muted-foreground">
+            · backup {entry.poolMember - 1}
+          </span>
+        ) : null}
+        {entry.model ? (
+          <span className="text-muted-foreground">· {entry.model}</span>
+        ) : null}
+        <span
+          data-slot="fresh-session-base-total"
+          className="ml-auto text-[13px] font-medium text-foreground tabular-nums">
+          {base === null ? 'Not measured' : `≈${formatTokens(base)} tokens`}
+        </span>
+      </div>
+      {base === null ? (
+        <p
+          data-slot="fresh-session-no-start"
+          className="m-0 text-muted-foreground">
+          No session in the runs read has a measured start.
+        </p>
+      ) : (
+        <MeasuredStart entry={entry} base={base} />
+      )}
+      {entry.contextReading !== null ? (
+        <ContextReadingBlock reading={entry.contextReading} />
+      ) : null}
+    </li>
+  );
+}
+
+function MeasuredStart({
+  entry,
+  base,
+}: {
+  entry: FreshSessionBase;
+  base: number;
+}): React.JSX.Element {
   const parts = [
     {
       key: 'team',
@@ -158,31 +207,7 @@ function MemberBase({
   );
   const legend: BreakdownSegment[] = measured;
   return (
-    <li
-      data-slot="fresh-session-base"
-      className="flex flex-col gap-[8px] px-[12px] py-[10px] text-[12px]">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px]">
-        <MemberAvatar
-          name={label}
-          avatar={avatar}
-          colorKey={entry.memberId}
-          size={20}
-        />
-        <span className="text-[13px] font-medium text-foreground">{label}</span>
-        {entry.poolMember !== null && entry.poolMember > 1 ? (
-          <span className="text-muted-foreground">
-            · backup {entry.poolMember - 1}
-          </span>
-        ) : null}
-        {entry.model ? (
-          <span className="text-muted-foreground">· {entry.model}</span>
-        ) : null}
-        <span
-          data-slot="fresh-session-base-total"
-          className="ml-auto text-[13px] font-medium text-foreground tabular-nums">
-          ≈{formatTokens(base)} tokens
-        </span>
-      </div>
+    <>
       <SegmentBar denominator={base} segments={legend} />
       <SegmentLegend segments={legend} />
       <ul className="m-0 flex flex-col gap-[2px] p-0 text-muted-foreground list-none">
@@ -229,10 +254,7 @@ function MemberBase({
           </li>
         ))}
       </ul>
-      {entry.contextReading !== null ? (
-        <ContextReadingBlock reading={entry.contextReading} />
-      ) : null}
-    </li>
+    </>
   );
 }
 
@@ -412,7 +434,7 @@ function ReadingRow({
 function groupsOf(bases: readonly FreshSessionBase[]): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>();
   for (const entry of bases) {
-    if (entry.baseTokens === null || entry.project === null) {
+    if (entry.project === null) {
       continue;
     }
     const key = entry.project.projectId ?? `folder:${entry.project.name}`;

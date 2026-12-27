@@ -58,7 +58,9 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
   it('moves focus to the card shown next when the answered one leaves', () => {
     draw([card('a'), card('b')]);
     act(() => {
-      container.querySelector<HTMLElement>('[role="tab"]')!.click();
+      container
+        .querySelector<HTMLElement>('button[aria-label="Previous request"]')!
+        .click();
     });
     submitOf('a').focus();
 
@@ -140,7 +142,7 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
 });
 
 describe('PinnedRequests brings a card asked for elsewhere on screen', () => {
-  it('shows that card’s tab, focuses it and reports it shown', () => {
+  it('shows that card, focuses it and reports it shown', () => {
     const onRevealed = vi.fn();
     const render = (reveal: string | null): void => {
       act(() => {

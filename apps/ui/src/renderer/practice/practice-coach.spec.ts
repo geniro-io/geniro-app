@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NEW_SETUP_LABEL } from '../chats/new-chat-button';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
 import { type CoachContext, coachTarget } from './practice-coach';
 
@@ -167,13 +168,13 @@ describe('the ways into the project and configuration steps', () => {
     expect(coachTarget(step, context)?.text).toBe(text);
   });
 
-  it('points at New configuration… in the open menu before the arrow', () => {
+  it('points at the row that makes a setup in the open menu before the arrow', () => {
     html('<button data-tour="new-chat-menu">v</button>');
-    menu('Manage configurations…', 'New configuration…');
+    menu('All saved setups…', NEW_SETUP_LABEL);
 
     const target = coachTarget('config', named);
 
-    expect(label(target)).toBe('New configuration…');
+    expect(label(target)).toBe(NEW_SETUP_LABEL);
     expect(target?.beside).toBe(true);
   });
 });

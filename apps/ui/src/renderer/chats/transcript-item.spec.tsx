@@ -102,7 +102,7 @@ describe('TranscriptItem — message text', () => {
     const prose = [...container.querySelectorAll('p')].find(
       (el) => el.textContent === 'Ship it.',
     )?.parentElement;
-    expect(prose?.className.split(' ')).toContain('max-sm:text-[16px]');
+    expect(prose?.className.split(' ')).toContain('max-sm:text-[17px]');
   });
 });
 
@@ -280,11 +280,9 @@ describe('TranscriptItem — late script result that opened a turn', () => {
       '[data-slot="late-result-divider"]',
     );
     expect(divider).not.toBeNull();
-    expect(divider?.textContent).toBe(
-      'The agent continued with the result of geniro.call_agent',
-    );
+    expect(divider?.textContent).toBe('The agent went on with the result');
     expect(divider?.querySelector('[title]')?.getAttribute('title')).toBe(
-      'The agent continued with the result of geniro.call_agent',
+      'The agent went on with the result of geniro.call_agent',
     );
     expect(container.textContent).not.toContain('finished after the script');
   });
@@ -299,8 +297,9 @@ describe('TranscriptItem — late script result that opened a turn', () => {
       />,
     );
 
-    expect(container.textContent).toBe(
-      'The agent continued with the results of geniro.call_agent and geniro.show_chart',
+    expect(container.textContent).toBe('The agent went on with the results');
+    expect(container.querySelector('[title]')?.getAttribute('title')).toBe(
+      'The agent went on with the results of geniro.call_agent and geniro.show_chart',
     );
   });
 
@@ -308,7 +307,7 @@ describe('TranscriptItem — late script result that opened a turn', () => {
     render(<TranscriptItem item={item('system', opened)} />);
 
     expect(container.textContent).toBe(
-      'The agent continued with a script result',
+      'The agent went on with a script result',
     );
   });
 });
@@ -508,7 +507,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(slot('label')?.textContent).toBe('Question from');
     expect(slot('title')?.textContent).toBe('Epilogue');
     expect(slot('face')?.getAttribute('data-face')).toBe('member');
-    expect(slot('handle')?.textContent).toBe('call-1');
+    expect(slot('handle')).toBeNull();
     expect(slot('text')?.textContent).toContain('Which color?');
     const picks = [
       ...container.querySelectorAll<HTMLButtonElement>('[role="group"] button'),
@@ -829,7 +828,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(slot('card')?.getAttribute('data-kind')).toBe('failed');
     expect(slot('label')?.textContent).toBe('Failed');
     expect(slot('title')?.textContent).toBe('Orchestrator');
-    expect(slot('handle')?.textContent).toBe('call-4');
+    expect(slot('handle')).toBeNull();
     expect(container.querySelector('[data-role="note"]')).toBeNull();
 
     render(
@@ -939,7 +938,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('Turn done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a system advisory renders as a red expandable row with full details on click', () => {
@@ -1143,7 +1142,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       />,
     );
     expect(container.textContent).toContain('Failed');
-    expect(container.textContent).not.toContain('Turn done');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -1155,7 +1154,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       />,
     );
     expect(container.textContent).toContain('Stopped');
-    expect(container.textContent).not.toContain('Turn done');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -1166,7 +1165,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('Turn done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a member’s turn end reads its time off its own row when the transcript measured none, and states none for a zero', () => {
@@ -1189,7 +1188,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · 7.6s · $0.21',
+      'Done · 7.6s · $0.21',
     );
 
     render(
@@ -1198,7 +1197,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · $0.21',
+      'Done · $0.21',
     );
   });
 
@@ -1232,7 +1231,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · 7.6s · $0.21',
+      'Done · 7.6s · $0.21',
     );
 
     render(
@@ -1275,7 +1274,7 @@ describe('TranscriptItem — message rows, delegated work', () => {
         })}
       />,
     );
-    expect(container.textContent).toContain('sub-agent');
+    expect(container.textContent).toContain('helper');
   });
 });
 
@@ -1311,10 +1310,10 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
     // Without the card there is no other record of the answer — dropping the
     // row unconditionally would erase it from the history.
     expect(renderVerdict({ id: 'req-4', allow: true }, new Set())).toContain(
-      '✓ tool approved',
+      '✓ allowed',
     );
     expect(renderVerdict({ id: 'req-5', allow: false }, new Set())).toContain(
-      '✗ tool denied',
+      '✗ not allowed',
     );
     expect(
       renderVerdict({ id: 'req-6', allow: true, answer: 'Blue' }, new Set()),
@@ -1323,7 +1322,7 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
 
   it('keeps a verdict that carries no request id — nothing can vouch for it', () => {
     expect(renderVerdict({ allow: true }, new Set(['req-1']))).toContain(
-      '✓ tool approved',
+      '✓ allowed',
     );
   });
 });
@@ -1462,7 +1461,7 @@ describe('turn_complete — how long the turn worked', () => {
     // reads 1 either way, so that assertion passed with the fix reverted.
     const line = container.querySelector('[data-slot="turn-end"] > span');
     expect(line?.childNodes.length).toBe(1);
-    expect(line?.textContent).toBe('Turn done \u00b7 7.6s \u00b7 $0.21');
+    expect(line?.textContent).toBe('Done \u00b7 7.6s \u00b7 $0.21');
   });
 
   it('withholds the split when the CLI reports more API time than turn time', () => {
@@ -1492,7 +1491,7 @@ describe('turn_complete — how long the turn worked', () => {
     // separator or an empty duration would be a regression on every historical
     // chat, whose rows predate the field entirely.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.211 } })} />);
-    expect(container.textContent).toBe('Turn done · $0.21');
+    expect(container.textContent).toBe('Done · $0.21');
   });
 
   it('ends a turn the user stopped on the figures a done turn shows', () => {
@@ -1525,7 +1524,7 @@ describe('turn_complete — how long the turn worked', () => {
     id: 'bill-1',
   };
 
-  it('states the last bill of work stopped between turns on the Stop line, with no Turn done under it', () => {
+  it('states the last bill of work stopped between turns on the Stop line, with no Done under it', () => {
     const stop = {
       ...item('turn_cancelled', { reason: 'cancelled' }, null),
       id: 'stop-1',
@@ -2458,7 +2457,7 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
         nodes={NODES}
       />,
     );
-    expect(tails()).toEqual(['· told Orchestrator mid-turn']);
+    expect(tails()).toEqual(['· told Orchestrator mid-reply']);
   });
 
   it('says on each card of a wake row that the lead was woken', () => {
@@ -2490,7 +2489,10 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
         nodes={NODES}
       />,
     );
-    expect(tails()).toEqual(['· woke Orchestrator', '· woke Orchestrator']);
+    expect(tails()).toEqual([
+      '· Orchestrator went on',
+      '· Orchestrator went on',
+    ]);
   });
 
   it('draws the ending of a call no one was told of as a card with no tail, its reason in words', () => {
@@ -2915,7 +2917,7 @@ describe('TranscriptItem — an ending its caller was told and then woken for', 
     expect(full?.textContent).toContain('REPORT: all green.');
     expect(line?.hasAttribute('data-repeat')).toBe(true);
     expect(line?.textContent).toMatch(
-      /^Donecall-2· woke .+ after Epilogue finished$/,
+      /^Done· .+ went on after Epilogue finished$/,
     );
   });
 
@@ -2981,5 +2983,44 @@ describe('TranscriptItem — what Geniro says about a pull request', () => {
     expect(
       container.querySelector('[data-slot="user-flag"]')?.textContent,
     ).toContain('Geniro');
+  });
+});
+
+describe('TranscriptItem — commands a restart stopped', () => {
+  const stored = (message: string): ChatItem =>
+    item('system', {
+      severity: 'warning',
+      caption: 'commands stopped',
+      message,
+    });
+  const press = (): HTMLButtonElement | null =>
+    container.querySelector('[data-slot="commands-stopped"] button');
+
+  it('says it in one line, a row stored with the daemon’s own words included, and opens on the commands', () => {
+    render(
+      <TranscriptItem
+        item={stored(
+          'The daemon stopped unexpectedly, which stopped 1 background command:\n- pnpm dev\nThey were not started again.',
+        )}
+      />,
+    );
+    expect(container.textContent).toContain(
+      'Geniro restarted and stopped 1 running command',
+    );
+    expect(container.textContent).not.toContain('pnpm dev');
+    act(() => press()!.click());
+    expect(container.textContent).toContain('pnpm dev');
+  });
+
+  it('offers nothing to open when no command is listed', () => {
+    render(
+      <TranscriptItem
+        item={stored(
+          'The daemon was restarted, which stopped 2 background commands:\nThey were not started again.',
+        )}
+      />,
+    );
+    expect(container.textContent).toContain('stopped 2 running commands');
+    expect(press()).toBeNull();
   });
 });

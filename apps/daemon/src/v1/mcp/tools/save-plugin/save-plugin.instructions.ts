@@ -16,8 +16,8 @@ export function savePluginInstructions(answersAtOnce: boolean): string {
     '`folders` left out is this chat’s folder (the repository when it is a worktree), [] every folder. ' +
     'To change a plugin, call read_plugin, edit the copy it gives, and pass that folder as `dir` with its `slug` and `base`. ' +
     (answersAtOnce
-      ? 'What passes is put on a card, and this call returns at once: END YOUR TURN, and the user’s Approve or Reject arrives as your next message. '
-      : 'What passes is put on a card, and this call waits until the user presses Approve or Reject; nothing is saved without Approve. ') +
+      ? 'What passes is put on a card, and this call returns at once: END YOUR TURN, and the user’s Approve or Decline arrives as your next message. '
+      : 'What passes is put on a card, and this call waits until the user presses Approve or Decline; nothing is saved without Approve. ') +
     'Change plugins ONLY through this tool — never write under Geniro’s plugins folder. To delete one, use delete_plugin. Not for a one-off answer: show_metrics or show_ui draw that in your reply.'
   );
 }

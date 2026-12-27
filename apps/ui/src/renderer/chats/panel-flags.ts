@@ -57,14 +57,6 @@ export function revealThreadPullRequests(runId: string | null): void {
 }
 
 /**
- * Show every workflow this thread launched — in the inspector's Agents tab, for
- * the reason above: the shelf is one line and names the one that is running.
- */
-export function revealWorkflows(runId: string | null): void {
-  revealAgentsPanel(runId);
-}
-
-/**
  * Open the thread inspector on a tab — where the shelf's chips and the notes
  * and progress openers send a reader for the whole of what they preview.
  * Opening it also unfolds it, so a reader is never sent to a shut panel.

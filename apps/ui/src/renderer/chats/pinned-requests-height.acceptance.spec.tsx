@@ -260,7 +260,7 @@ describe('a long draft under a pinned card', () => {
   it('gives way again when the folded card is opened', () => {
     layOut(cramped());
     show([question]);
-    press('[data-slot="pinned-request-toggle"]');
+    press('[data-slot="pinned-request-fold"]');
     expect(draftRoom()).toBe('211px');
 
     press('[data-slot="pinned-request-toggle"]');
@@ -313,7 +313,7 @@ describe('a long draft under a pinned card', () => {
     const own = message();
 
     answer.style.setProperty('--field-room', '58px');
-    press('[data-slot="pinned-request-toggle"]');
+    press('[data-slot="pinned-request-fold"]');
     press('[data-slot="pinned-request-toggle"]');
 
     expect(message()).toBe(own);

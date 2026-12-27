@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { isValidElement, memo, useEffect, useMemo, useRef } from 'react';
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -358,26 +358,33 @@ export type MarkdownImageRenderer = (props: {
   alt?: string;
 }) => React.JSX.Element;
 
-/** Source characters of the parsed rows kept after they close; a row of tables, the heaviest, holds about 80 bytes per character. */
-export const MARKDOWN_CACHE_CHARS = 600_000;
+export const MARKDOWN_CACHE_WEIGHT = 600_000;
 
-/** A floor per row, so thousands of tiny rows are bounded too. */
-const MARKDOWN_ROW_CHARS = 200;
+const MARKDOWN_ELEMENT_WEIGHT = 20;
 
 const PLUGINS = {
   remarkPlugins: [remarkGfm],
   rehypePlugins: [markdownImageBlocks],
 };
 
+function elementCount(node: React.ReactNode): number {
+  if (Array.isArray(node)) {
+    return node.reduce<number>(
+      (sum, child: React.ReactNode) => sum + elementCount(child),
+      0,
+    );
+  }
+  return isValidElement<{ children?: React.ReactNode }>(node)
+    ? 1 + elementCount(node.props.children)
+    : 0;
+}
+
 const closedRows = createBoundedCache<React.ReactElement>(
-  MARKDOWN_CACHE_CHARS,
-  (source) => source.length + MARKDOWN_ROW_CHARS,
+  MARKDOWN_CACHE_WEIGHT,
+  (source, elements) =>
+    source.length + MARKDOWN_ELEMENT_WEIGHT * elementCount(elements),
 );
 
-/**
- * A plain row's elements, a pure function of its source. They are kept when the
- * row closes, not as it renders, so a text being typed cannot push the rest out.
- */
 function PlainMarkdown({ source }: { source: string }): React.ReactElement {
   const elements = useMemo(
     () =>

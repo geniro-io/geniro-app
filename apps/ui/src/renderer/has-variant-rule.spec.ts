@@ -5,10 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const RENDERER = __dirname;
 
-/**
- * `group-has-[…]` and `peer-has-[…]` put `:has()` on an ancestor or a sibling,
- * so the browser restyles the whole page for each node added under it.
- */
+// `:has()` on an ancestor or a sibling can make the browser restyle the page when nodes are added.
 const ANCESTOR_HAS = /(?<![\w-])(?:group|peer)-has-/;
 
 function sourcesUnder(dir: string): string[] {

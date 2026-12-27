@@ -11,13 +11,12 @@ import {
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
   alignClass,
-  MARKDOWN_CACHE_CHARS,
+  MARKDOWN_CACHE_WEIGHT,
   MarkdownContent,
 } from './markdown-content';
 import type * as MarkdownImageBlocksModule from './markdown-image-blocks';
 import { markdownImageBlocks } from './markdown-image-blocks';
 
-/** One call for every parse: the pipeline attaches its plugins anew each time. */
 vi.mock('./markdown-image-blocks', async (importOriginal) => {
   const actual = await importOriginal<typeof MarkdownImageBlocksModule>();
   return {
@@ -404,7 +403,6 @@ describe('MarkdownContent — a link to a local path shows it in Finder', () => 
 describe('MarkdownContent — a row opened again', () => {
   const parses = (): number => vi.mocked(markdownImageBlocks).mock.calls.length;
 
-  /** One place a row is drawn and taken away in, as a transcript does. */
   function row(): {
     show: (content: React.ReactNode) => HTMLElement;
     close: () => void;
@@ -496,17 +494,44 @@ describe('MarkdownContent — a row opened again', () => {
     ).toBe('own picture');
   });
 
-  it('forgets the oldest rows once the kept source passes its cap', () => {
+  it('forgets the oldest rows once the kept weight passes its cap', () => {
     const view = row();
     view.show(<MarkdownContent content="the oldest kept row" />);
     view.close();
     view.show(
-      <MarkdownContent content={'x'.repeat(MARKDOWN_CACHE_CHARS - 300)} />,
+      <MarkdownContent content={'x'.repeat(MARKDOWN_CACHE_WEIGHT - 50)} />,
     );
     view.close();
     const before = parses();
 
     view.show(<MarkdownContent content="the oldest kept row" />);
+
+    expect(parses()).toBe(before + 1);
+  });
+
+  it('weighs a row by the elements it keeps, not by its text alone', () => {
+    const view = row();
+    const sparseTable = [
+      `|${' h |'.repeat(40)}`,
+      `|${' - |'.repeat(40)}`,
+      '| 1 |',
+      ...Array.from({ length: 19 }, () => '| |'),
+    ].join('\n');
+    view.show(<MarkdownContent content="a row beside a wide table" />);
+    view.close();
+    view.show(
+      <MarkdownContent content={'x'.repeat(MARKDOWN_CACHE_WEIGHT - 10_000)} />,
+    );
+    view.close();
+    expect(
+      view
+        .show(<MarkdownContent content={sparseTable} />)
+        .querySelectorAll('td'),
+    ).toHaveLength(800);
+    view.close();
+    const before = parses();
+
+    view.show(<MarkdownContent content="a row beside a wide table" />);
 
     expect(parses()).toBe(before + 1);
   });

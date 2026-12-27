@@ -48,38 +48,38 @@ describe('createRunCache', () => {
 });
 
 describe('createBoundedCache', () => {
-  const byLength = (): ReturnType<typeof createBoundedCache<string>> =>
-    createBoundedCache<string>(10, (key) => key.length);
+  const byValue = (): ReturnType<typeof createBoundedCache<number>> =>
+    createBoundedCache<number>(10, (_key, value) => value);
 
   it('keeps the total weight under the cap, dropping the oldest first', () => {
-    const cache = byLength();
-    cache.save('aaaa', 'a');
-    cache.save('bbbb', 'b');
-    cache.save('cccc', 'c');
+    const cache = byValue();
+    cache.save('a', 4);
+    cache.save('b', 4);
+    cache.save('c', 4);
 
-    expect(cache.peek('aaaa')).toBeUndefined();
-    expect(cache.peek('bbbb')).toBe('b');
-    expect(cache.peek('cccc')).toBe('c');
+    expect(cache.peek('a')).toBeUndefined();
+    expect(cache.peek('b')).toBe(4);
+    expect(cache.peek('c')).toBe(4);
   });
 
   it('frees the weight of what was taken or saved again', () => {
-    const cache = byLength();
-    cache.save('aaaa', 'a');
-    cache.save('bbbb', 'b');
-    cache.take('aaaa');
-    cache.save('cccc', 'c');
-    cache.save('cccc', 'c2');
+    const cache = byValue();
+    cache.save('a', 4);
+    cache.save('b', 4);
+    cache.take('a');
+    cache.save('c', 6);
+    cache.save('c', 5);
 
-    expect(cache.peek('bbbb')).toBe('b');
-    expect(cache.peek('cccc')).toBe('c2');
+    expect(cache.peek('b')).toBe(4);
+    expect(cache.peek('c')).toBe(5);
   });
 
   it('refuses one entry heavier than the cap and keeps the rest', () => {
-    const cache = byLength();
-    cache.save('aaaa', 'a');
-    cache.save('b'.repeat(11), 'b');
+    const cache = byValue();
+    cache.save('a', 4);
+    cache.save('b', 11);
 
-    expect(cache.peek('b'.repeat(11))).toBeUndefined();
-    expect(cache.peek('aaaa')).toBe('a');
+    expect(cache.peek('b')).toBeUndefined();
+    expect(cache.peek('a')).toBe(4);
   });
 });

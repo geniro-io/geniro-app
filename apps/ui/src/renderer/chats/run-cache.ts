@@ -17,29 +17,28 @@ export function createRunCache<T>(cap: number = RUN_CACHE_CAP): RunCache<T> {
   return createBoundedCache<T>(cap);
 }
 
-/**
- * The same LRU over any key, holding at most `cap` of the weight `weigh` gives
- * each key; an entry heavier than the cap is not kept at all.
- */
 export function createBoundedCache<T>(
   cap: number,
-  weigh: (key: string) => number = () => 1,
+  weigh: (key: string, value: T) => number = () => 1,
 ): RunCache<T> {
-  const values = new Map<string, T>();
+  const values = new Map<string, { value: T; weight: number }>();
   let held = 0;
   const drop = (key: string): void => {
-    if (values.delete(key)) {
-      held -= weigh(key);
+    const entry = values.get(key);
+    if (entry !== undefined) {
+      values.delete(key);
+      held -= entry.weight;
     }
   };
   return {
     save(key, value) {
       drop(key);
-      if (weigh(key) > cap) {
+      const weight = weigh(key, value);
+      if (weight > cap) {
         return;
       }
-      values.set(key, value);
-      held += weigh(key);
+      values.set(key, { value, weight });
+      held += weight;
       for (const oldest of values.keys()) {
         if (held <= cap) {
           break;
@@ -48,12 +47,12 @@ export function createBoundedCache<T>(
       }
     },
     take(key) {
-      const value = values.get(key);
+      const entry = values.get(key);
       drop(key);
-      return value;
+      return entry?.value;
     },
     peek(key) {
-      return values.get(key);
+      return values.get(key)?.value;
     },
     clear() {
       values.clear();

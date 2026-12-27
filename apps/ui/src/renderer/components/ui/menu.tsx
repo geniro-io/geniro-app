@@ -331,8 +331,11 @@ export function Menu({
   id,
   whole = false,
   className,
+  foot,
 }: {
   open: boolean;
+  /** Facts under the rows, read and never pressed. */
+  foot?: React.ReactNode;
   /** A short fixed set of actions: every row is shown while the window has the room. */
   whole?: boolean;
   groups: MenuGroup[];
@@ -1235,6 +1238,13 @@ export function Menu({
           })
         )}
       </div>
+      {foot === undefined ? null : (
+        <div
+          data-slot="menu-foot"
+          className="shrink-0 border-t border-border px-[13px] py-[8px] text-[12px] leading-[1.5] break-words text-muted-foreground">
+          {foot}
+        </div>
+      )}
       {/* The second level, rendered INSIDE this panel's DOM and OUTSIDE its
           listbox. Inside the panel because the outside-click guard above asks
           `panel.contains(target)`, so a click in the child must be a descendant

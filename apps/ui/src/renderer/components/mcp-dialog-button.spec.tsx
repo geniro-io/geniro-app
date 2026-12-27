@@ -46,7 +46,7 @@ const listing = (names: string[]): AgentMcpListing => ({
 });
 
 const trigger = (el: HTMLElement): HTMLButtonElement =>
-  el.querySelector<HTMLButtonElement>('[aria-label="MCP servers"]')!;
+  el.querySelector<HTMLButtonElement>('[aria-label="Connections"]')!;
 
 describe('McpDialogButton', () => {
   it('asks the OWNER to open it, and stops the press reaching the row', () => {
@@ -87,7 +87,7 @@ describe('McpDialogButton', () => {
     );
 
     expect(el.querySelector('[role="switch"]')).toBeNull();
-    expect(el.querySelector('[aria-label="Refresh MCP servers"]')).toBeNull();
+    expect(el.querySelector('[aria-label="Check all now"]')).toBeNull();
   });
 });
 
@@ -95,7 +95,7 @@ describe('McpDialogButton — the labelled chip', () => {
   const chipText = (element: React.ReactElement): string => {
     const el = render(element);
     const text =
-      el.querySelector('button[aria-label="MCP servers"]')!.textContent ?? '';
+      el.querySelector('button[aria-label="Connections"]')!.textContent ?? '';
     act(() => root?.unmount());
     container?.remove();
     return text;
@@ -125,7 +125,7 @@ describe('McpDialogButton — the labelled chip', () => {
           loading={false}
         />,
       ),
-    ).toBe('3 servers');
+    ).toBe('3 connections');
     expect(
       chipText(
         <McpDialogButton
@@ -138,7 +138,7 @@ describe('McpDialogButton — the labelled chip', () => {
           loading={false}
         />,
       ),
-    ).toBe('Couldn’t list servers');
+    ).toBe('Couldn’t list them');
     expect(
       chipText(
         <McpDialogButton
@@ -151,7 +151,7 @@ describe('McpDialogButton — the labelled chip', () => {
           loading={false}
         />,
       ),
-    ).toBe('No servers');
+    ).toBe('No connections');
   });
 });
 
@@ -285,7 +285,8 @@ describe('McpDialogButton — adding a server', () => {
       command.dispatchEvent(new Event('input', { bubbles: true }));
     });
     const submit = [...el.ownerDocument.querySelectorAll('button')].find(
-      (candidate) => candidate.textContent?.trim() === 'Add server',
+      (candidate) =>
+        candidate.type === 'submit' && candidate.textContent?.trim() === 'Add',
     )!;
     await act(async () => {
       submit.dispatchEvent(new MouseEvent('click', { bubbles: true }));

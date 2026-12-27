@@ -352,7 +352,7 @@ export class KnowledgeManageCard
             kind: 'affected',
             label: 'Elsewhere',
             detail:
-              '— documents, teams or projects this chat cannot see hold or name this handle too; the Place field on the Knowledge page lists them',
+              '— documents, teams or projects this chat cannot see hold or name this handle too; “Who can read it” on the Knowledge page lists them',
           });
         }
         add({

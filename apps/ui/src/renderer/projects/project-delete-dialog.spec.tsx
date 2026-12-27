@@ -163,11 +163,11 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     await mount(apis);
 
     expect(document.body.textContent).toContain(
-      'Its 2 MCP servers: linear, sentry',
+      'Its 2 connections: linear, sentry',
     );
     expect(document.body.textContent).toContain('Delete them');
     expect(document.body.textContent).toContain('They go with the project.');
-    await press(optionWith('Move them to the global list'));
+    await press(optionWith('Give them to every project'));
     await press(buttonWith('Delete project'));
 
     expect(apis.mcpRegistry.moveProjectMcpServersToGlobal).toHaveBeenCalledWith(
@@ -196,13 +196,13 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     );
     await mount(apis);
 
-    await press(optionWith('Move them to the global list'));
+    await press(optionWith('Give them to every project'));
     await press(buttonWith('Delete project'));
 
     expect(calls).toEqual(['move']);
     expect(apis.projects.deleteProject).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
-      'Not deleted — these servers could not move to the global list: its keys could not be read from the Keychain: the login keychain is locked',
+      'Not deleted — these connections could not be given to every project: its keys could not be read from the Keychain: the login keychain is locked',
     );
   });
 
@@ -223,10 +223,10 @@ describe('ProjectDeleteDialog — the MCP servers the project holds', () => {
     );
     await mount(apis);
 
-    await press(optionWith('Move them to the global list'));
+    await press(optionWith('Give them to every project'));
 
     expect(document.body.textContent).toContain(
-      'The global list already has linear, so none of them can move.',
+      'Every project already has linear, so none of them can move.',
     );
     const confirm = buttonWith('Delete project') as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);

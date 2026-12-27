@@ -95,7 +95,7 @@ function canRecheck(server: McpRegistryServer): boolean {
 /**
  * What a page that lists Geniro's MCP servers does with its `list`: what
  * discovery found in the CLIs, and every action on a server with its busy
- * marks — shared by the MCP servers page and a project's page.
+ * marks — shared by the Connections page and a project's page.
  */
 export function useMcpRegistryController({
   api,
@@ -720,7 +720,7 @@ function deleteWordsOf(
     `Agents in ${agents} stop getting it through Geniro.`,
     word === undefined
       ? ''
-      : `Its ${kept.join(' and ')} ${kept.length === 1 && word === 'sign-in' ? 'goes' : 'go'} from the Keychain too.`,
+      : `Its ${kept.join(' and ')} ${kept.length === 1 && word === 'sign-in' ? 'goes' : 'go'} from your Mac’s Keychain too.`,
   ]
     .filter((part) => part !== '')
     .join(' ');
@@ -823,7 +823,8 @@ export function McpRegistryOverlays({
                     Use the same keys
                   </span>
                   <span className="text-[12px] text-muted-foreground">
-                    Copied in the Keychain; you can replace them there later.
+                    Copied and stored safely on your Mac; you can replace them
+                    there later.
                   </span>
                 </span>
               </label>

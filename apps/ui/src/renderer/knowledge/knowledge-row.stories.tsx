@@ -6,7 +6,7 @@ import { KnowledgeRow } from './knowledge-row';
 const meta: Meta<typeof KnowledgeRow> = {
   title: 'Knowledge/KnowledgeRow',
   component: KnowledgeRow,
-  decorators: [(story) => <div className="w-[332px] p-[6px]">{story()}</div>],
+  decorators: [(story) => <div className="w-[300px] p-[6px]">{story()}</div>],
   args: {
     document: aKnowledgeHead(),
     place: {

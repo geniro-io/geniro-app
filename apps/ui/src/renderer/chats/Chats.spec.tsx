@@ -25577,7 +25577,7 @@ describe('Chats — signing a server in', () => {
     await act(async () => {
       [
         ...container.querySelectorAll<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
+          'aside[aria-label="Thread inspector"] section[aria-label="Connections"] button',
         ),
       ]
         .find((button) => button.textContent === 'Manage')!
@@ -25717,7 +25717,7 @@ describe('Chats — signing a server in', () => {
     await act(async () => {
       [
         ...container.querySelectorAll<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
+          'aside[aria-label="Thread inspector"] section[aria-label="Connections"] button',
         ),
       ]
         .find((button) => button.textContent === 'Manage')!
@@ -26366,12 +26366,12 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
     });
   }
 
-  /** A solo chat's MCP trigger: its MCP servers section's Manage. */
+  /** A solo chat's MCP trigger: its Connections section's Manage. */
   function mcpTrigger(container: HTMLElement): HTMLButtonElement | null {
     return (
       [
         ...container.querySelectorAll<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
+          'aside[aria-label="Thread inspector"] section[aria-label="Connections"] button',
         ),
       ].find((button) => button.textContent === 'Manage') ?? null
     );
@@ -26412,7 +26412,7 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
 
     expect(
       [...document.querySelectorAll('[role="dialog"]')].some((dialog) =>
-        dialog.textContent?.includes('MCP servers'),
+        dialog.textContent?.includes('Connections'),
       ),
     ).toBe(false);
     expect(agentsApi.listAgentMcpServers).not.toHaveBeenCalled();

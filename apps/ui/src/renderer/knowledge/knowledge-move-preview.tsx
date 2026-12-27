@@ -25,7 +25,7 @@ import {
   placeLabel,
 } from './knowledge-text';
 
-/** An audience of a move in words, its places named as the Place field names them. */
+/** An audience of a move in words, its places named as the form names them. */
 export function audienceWords(
   { places: within, except }: KnowledgeAudience,
   places: readonly KnowledgePlace[],
@@ -65,7 +65,7 @@ function referenceWords(
     case 'loses':
       return `${where} stops finding it${some}`;
     case 'redirects':
-      return `${where} finds another document of this handle instead${some}`;
+      return `${where} finds another document of this short name instead${some}`;
     case 'captures':
       return `${where} finds this document instead of the one it named${some}`;
   }

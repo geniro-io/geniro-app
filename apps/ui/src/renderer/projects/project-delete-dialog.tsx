@@ -35,8 +35,8 @@ const MCP_SERVER_FATES: readonly FateOption<McpServerFate>[] = [
   },
   {
     fate: 'move',
-    label: 'Move them to the global list',
-    detail: 'Every chat and member gets them from now on.',
+    label: 'Give them to every project',
+    detail: 'Every chat and agent gets them from now on.',
   },
 ];
 
@@ -48,8 +48,8 @@ const MCP_SERVER_FATES_OF_ONE: readonly FateOption<McpServerFate>[] = [
   },
   {
     fate: 'move',
-    label: 'Move it to the global list',
-    detail: 'Every chat and member gets it from now on.',
+    label: 'Give it to every project',
+    detail: 'Every chat and agent gets it from now on.',
   },
 ];
 
@@ -198,7 +198,7 @@ function ProjectMcpServersPick({
   if (servers === null) {
     return (
       <p>
-        Its MCP servers could not be counted. Any it holds are deleted with the
+        Its connections could not be counted. Any it holds are deleted with the
         project.
       </p>
     );
@@ -207,11 +207,11 @@ function ProjectMcpServersPick({
   return (
     <div data-slot="mcp-server-fate" className="flex flex-col gap-2">
       <p>
-        Its {count === 1 ? 'MCP server' : `${count} MCP servers`}:{' '}
+        Its {count === 1 ? 'connection' : `${count} connections`}:{' '}
         {servers.names.join(', ')}
       </p>
       <FateOptions
-        label={`MCP servers of ${projectName}`}
+        label={`Connections of ${projectName}`}
         fates={count === 1 ? MCP_SERVER_FATES_OF_ONE : MCP_SERVER_FATES}
         value={value}
         onChange={onChange}
@@ -220,10 +220,10 @@ function ProjectMcpServersPick({
         <p
           data-slot="mcp-server-name-taken"
           className={cn('text-destructive', value !== 'move' && 'invisible')}>
-          The global list already has {servers.taken.join(', ')}, so{' '}
+          Every project already has {servers.taken.join(', ')}, so{' '}
           {count === 1 ? 'it' : 'none of them'} can move. Rename or delete{' '}
-          {servers.taken.length === 1 ? 'that server' : 'those servers'} there
-          first, or delete {count === 1 ? 'it' : 'them'} with the project.
+          {servers.taken.length === 1 ? 'that one' : 'those'} there first, or
+          delete {count === 1 ? 'it' : 'them'} with the project.
         </p>
       ) : null}
     </div>
@@ -279,7 +279,7 @@ export function ProjectDeleteDialog({
           });
         if (skipped.length > 0) {
           setDeleteError(
-            `Not deleted — these servers could not move to the global list: ${skipped.map((item) => item.reason).join(' ')}`,
+            `Not deleted — these connections could not be given to every project: ${skipped.map((item) => item.reason).join(' ')}`,
           );
           setDeleting(false);
           return;

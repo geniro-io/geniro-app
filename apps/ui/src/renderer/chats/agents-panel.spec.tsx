@@ -106,7 +106,7 @@ function openAllInstances(el: HTMLElement): void {
 function openMcpList(el: HTMLDivElement, name?: string): void {
   const root = name === undefined ? el : cardFor(el, name);
   const trigger =
-    root.querySelector<HTMLButtonElement>('button[aria-label="MCP servers"]') ??
+    root.querySelector<HTMLButtonElement>('button[aria-label="Connections"]') ??
     [...el.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => button.textContent === 'Manage',
     );
@@ -1493,7 +1493,7 @@ describe('AgentsTab — MCP servers', () => {
     const orchestrator = cardFor(el, 'Orchestrator');
     expect(orchestrator.textContent).not.toContain('sentry');
     expect(
-      orchestrator.querySelector('button[aria-label="MCP servers"]'),
+      orchestrator.querySelector('button[aria-label="Connections"]'),
     ).not.toBeNull();
 
     openMcpList(el);
@@ -1518,7 +1518,7 @@ describe('AgentsTab — MCP servers', () => {
     const trigger = cardFor(
       el,
       'Orchestrator',
-    ).querySelector<HTMLButtonElement>('button[aria-label="MCP servers"]')!;
+    ).querySelector<HTMLButtonElement>('button[aria-label="Connections"]')!;
     act(() => {
       trigger.click();
     });
@@ -1548,7 +1548,7 @@ describe('AgentsTab — MCP servers', () => {
     const trigger = cardFor(
       el,
       'Orchestrator',
-    ).querySelector<HTMLButtonElement>('button[aria-label="MCP servers"]')!;
+    ).querySelector<HTMLButtonElement>('button[aria-label="Connections"]')!;
     act(() => {
       trigger.click();
     });
@@ -1582,7 +1582,7 @@ describe('AgentsTab — MCP servers', () => {
     );
     const triggerFor = (name: string): HTMLButtonElement =>
       cardFor(el, name).querySelector<HTMLButtonElement>(
-        'button[aria-label="MCP servers"]',
+        'button[aria-label="Connections"]',
       )!;
 
     press(triggerFor('Orchestrator'));
@@ -1611,24 +1611,13 @@ describe('AgentsTab — MCP servers', () => {
     const orchestrator = mcpPopup();
     expect(orchestrator.textContent).toContain('sentry');
     expect(orchestrator.textContent).toContain('linear');
-    // A healthy server is carried by its dot alone — repeating "connected" on
-    // every row of a healthy folder is what made the list read as a wall. The
-    // rows that are NOT simply working keep their word, and those are the ones
-    // worth reading.
+    expect(orchestrator.textContent).toContain('It answered with an error');
+    expect(orchestrator.textContent).toContain('Not approved yet');
     expect(orchestrator.textContent).not.toContain('connected');
-    expect(orchestrator.querySelector('.bg-success')).not.toBeNull();
-    expect(orchestrator.textContent).toContain('Can’t connect');
-    // An UNAPPROVED server keeps no word of its own either, and for the
-    // stronger version of the same reason: it is not a health reading at all
-    // but a choice nobody has made yet, so it is counted under its own heading
-    // rather than badged among the servers that are working.
-    expect(orchestrator.textContent).toContain('Needs approval');
     expect(orchestrator.textContent).not.toContain('pending');
   });
 
-  it('puts the failure reason where the user can read it', () => {
-    // The reason is the only actionable part of a failure and is far too long
-    // for the row, so it must survive somewhere — not be dropped for fitting.
+  it('says a failure in plain words, and offers the reported text for a copy', () => {
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -1642,13 +1631,13 @@ describe('AgentsTab — MCP servers', () => {
     const failing = [...mcpPopup().querySelectorAll('li')].find((row) =>
       row.textContent?.includes('linear'),
     )!;
-    expect(failing.textContent).not.toContain('HTTP 502');
     act(() => {
       failing
         .querySelector<HTMLButtonElement>('button[aria-expanded]')!
         .click();
     });
-    expect(failing.textContent).toContain('HTTP 502: upstream dial failed');
+    expect(failing.textContent).not.toContain('HTTP 502');
+    expect(failing.textContent).toContain('Copy details');
   });
 
   it('shows a CLI’s own reason instead of pretending the folder is empty', () => {
@@ -1687,7 +1676,7 @@ describe('AgentsTab — MCP servers', () => {
       reviewer.querySelector<HTMLElement>('[data-slot="mcp-listing-notice"]')!
         .title,
     ).toBe('could not read MCP servers — cursor-agent did not answer');
-    expect(reviewer.textContent).not.toContain('No servers');
+    expect(reviewer.textContent).not.toContain('No connections');
 
     // …and the claude agent in the SAME run still gets rows. Opened after,
     // because one list is open at a time.
@@ -1695,7 +1684,7 @@ describe('AgentsTab — MCP servers', () => {
     expect(mcpPopup().textContent).toContain('sentry');
   });
 
-  it('says "No servers" when the CLI could be asked and had none', () => {
+  it('says "No connections" when the CLI could be asked and had none', () => {
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -1719,10 +1708,10 @@ describe('AgentsTab — MCP servers', () => {
     );
     openMcpList(el);
 
-    expect(mcpPopup().textContent).toContain('No servers');
+    expect(mcpPopup().textContent).toContain('No connections');
   });
 
-  it('does not claim "No servers" for an agent nothing has answered for', () => {
+  it('does not claim "No connections" for an agent nothing has answered for', () => {
     // A run can carry no folder at all, so nothing is ever asked. Saying "No
     // servers" there is a claim about the user's configuration made without
     // looking — the same class of untruth `unavailableReason` exists to stop.
@@ -1738,7 +1727,7 @@ describe('AgentsTab — MCP servers', () => {
 
     const orchestrator = mcpPopup();
     expect(orchestrator.textContent).toContain('Not checked');
-    expect(orchestrator.textContent).not.toContain('No servers');
+    expect(orchestrator.textContent).not.toContain('No connections');
   });
 
   it('refreshes on demand, and blocks a second click while one is running', () => {
@@ -1754,7 +1743,7 @@ describe('AgentsTab — MCP servers', () => {
       />,
     );
     openMcpList(el);
-    click(document.querySelector('button[aria-label="Refresh MCP servers"]'));
+    click(document.querySelector('button[aria-label="Check all now"]'));
     expect(onRefreshMcp).toHaveBeenCalledOnce();
 
     // A read in flight already health-checks the user's servers; a second
@@ -1772,7 +1761,7 @@ describe('AgentsTab — MCP servers', () => {
       );
     });
     const refresh = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Refresh MCP servers"]',
+      'button[aria-label="Check all now"]',
     );
     expect(refresh?.tagName).toBe('BUTTON');
     expect(refresh?.getAttribute('aria-busy')).toBe('true');
@@ -4115,7 +4104,7 @@ describe('AgentsTab — the inspector blocks', () => {
         onOpenThread={vi.fn()}
       />,
     );
-    const section = el.querySelector('section[aria-label="MCP servers"]')!;
+    const section = el.querySelector('section[aria-label="Connections"]')!;
     expect(section.querySelector('h3')?.textContent).toContain('2 on · 1 off');
     expect(
       [...section.querySelectorAll('li')].map((row) => row.textContent),
@@ -4164,7 +4153,7 @@ describe('AgentsTab — the inspector blocks', () => {
         onOpenThread={vi.fn()}
       />,
     );
-    const section = el.querySelector('section[aria-label="MCP servers"]')!;
+    const section = el.querySelector('section[aria-label="Connections"]')!;
     expect(section.querySelector('h3')?.textContent).toContain('2 on · 1 off');
     expect(
       [...section.querySelectorAll('li')].map((row) => row.textContent),
@@ -4193,10 +4182,10 @@ describe('AgentsTab — the inspector blocks', () => {
         onOpenThread={vi.fn()}
       />,
     );
-    expect(el.querySelector('section[aria-label="MCP servers"]')).toBeNull();
+    expect(el.querySelector('section[aria-label="Connections"]')).toBeNull();
     expect(
       cardFor(el, 'Orchestrator').querySelector(
-        'button[aria-label="MCP servers"]',
+        'button[aria-label="Connections"]',
       ),
     ).not.toBeNull();
   });

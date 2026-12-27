@@ -92,7 +92,7 @@ export function moveSendable(
     case 'ready':
       return state.preview.conflict === null
         ? { preview: state.preview }
-        : { held: { handle: 'Pick a handle the new place does not hold.' } };
+        : { held: { handle: 'Pick a short name that is free there.' } };
   }
 }
 
@@ -265,7 +265,7 @@ function refuseEmpty(
       ? { place: 'Pick who can read this document.' }
       : {}),
     ...(!isNew && value.handle.trim().length === 0
-      ? { handle: 'Give the document a handle: instructions name it by this.' }
+      ? { handle: 'Give the document a short name: texts call it by this.' }
       : {}),
     ...(value.body.trim().length === 0
       ? { body: 'Write the text of the document.' }
@@ -293,6 +293,7 @@ export function placeGroups(places: readonly KnowledgePlace[]): SelectGroup[] {
 function FormField({
   label,
   hint,
+  note,
   htmlFor,
   error,
   errorId,
@@ -301,6 +302,8 @@ function FormField({
 }: {
   label: string;
   hint?: React.ReactNode;
+  /** A line under the control, in place of which a refusal is shown. */
+  note?: string;
   htmlFor?: string;
   error?: string;
   /** Names the error line for a control that points at it. */
@@ -310,7 +313,7 @@ function FormField({
 }): React.JSX.Element {
   return (
     <div className={cn('flex min-w-0 flex-col', className)}>
-      <div className="mb-[5px] flex min-h-[24px] items-center gap-[6px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+      <div className="mb-[5px] flex min-h-[24px] items-center gap-[6px] text-[12.5px] text-foreground max-sm:text-[13px]">
         <label htmlFor={htmlFor}>{label}</label>
         {hint === undefined ? null : (
           <span className="ml-auto flex items-center gap-[8px] text-hint">
@@ -319,7 +322,14 @@ function FormField({
         )}
       </div>
       {children}
-      <FieldError id={errorId}>{error}</FieldError>
+      <FieldError
+        id={errorId}
+        className={cn(
+          'max-sm:text-[13px]',
+          error === undefined && 'text-muted-foreground',
+        )}>
+        {error ?? note}
+      </FieldError>
     </div>
   );
 }
@@ -356,18 +366,6 @@ function BodyPreview({ body }: { body: LiveValue<string> }): React.JSX.Element {
       <MarkdownContent content={text} />
     </div>
   );
-}
-
-/** The document's handle as the edit head draws it: typing the title redraws the head's handle alone. */
-export function FormHandle({
-  draft,
-}: {
-  draft: LiveValue<KnowledgeFormValue>;
-}): React.JSX.Element {
-  const handle = useLiveValue(
-    useMemo(() => liveField(draft, 'handle'), [draft]),
-  );
-  return <>{handle}</>;
 }
 
 /**
@@ -456,12 +454,12 @@ export function KnowledgeForm({
           document.getElementById(`${id}-${FIELD_IDS[first]}`)?.focus();
         }
       }}>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-x-[12px] max-sm:grid-cols-1">
+      <div className="grid min-w-0 grid-cols-2 gap-x-[16px] max-sm:grid-cols-1">
         <FormField
           label="Title"
           htmlFor={`${id}-title`}
           error={shown.title}
-          className="order-1">
+          className="col-span-full">
           <LiveInput
             id={`${id}-title`}
             text={fields.title}
@@ -476,14 +474,14 @@ export function KnowledgeForm({
           />
         </FormField>
         <FormField
-          label="Place"
+          label="Who can read it"
           htmlFor={`${id}-place`}
           error={shown.place}
           errorId={`${id}-place-error`}
-          className="order-2 max-sm:order-3">
+          className="max-sm:order-2">
           <Select
             id={`${id}-place`}
-            aria-label="Place"
+            aria-label="Who can read it"
             groups={placeGroups(places)}
             side="bottom"
             value={place}
@@ -506,15 +504,33 @@ export function KnowledgeForm({
           />
         </FormField>
         <FormField
+          label="Short name"
+          note="Agents and texts call it by this name."
+          htmlFor={`${id}-handle`}
+          error={shown.handle}
+          className="max-sm:order-3">
+          <LiveInput
+            id={`${id}-handle`}
+            text={fields.handle}
+            title={
+              isNew
+                ? 'Follows the title until you edit it.'
+                : 'Texts that call it by the old name stop finding this document.'
+            }
+            className="type-mono"
+            aria-invalid={shown.handle !== undefined}
+            onChange={() => {
+              setHandleEdited(true);
+              edited();
+            }}
+          />
+        </FormField>
+        <FormField
           label="When to read"
           htmlFor={`${id}-when`}
-          hint={
-            <span className="max-sm:hidden">
-              agents see this line in their list
-            </span>
-          }
+          note="Agents choose what to read by this line."
           error={shown.whenToRead}
-          className="order-3 max-sm:order-2">
+          className="col-span-full max-sm:order-1">
           <LiveTextarea
             id={`${id}-when`}
             rows={1}
@@ -532,27 +548,6 @@ export function KnowledgeForm({
               if (single !== event.target.value) {
                 fields.whenToRead.set(single);
               }
-              edited();
-            }}
-          />
-        </FormField>
-        <FormField
-          label="Handle"
-          htmlFor={`${id}-handle`}
-          error={shown.handle}
-          className="order-4">
-          <LiveInput
-            id={`${id}-handle`}
-            text={fields.handle}
-            title={
-              isNew
-                ? 'How instructions name this document. Follows the title until you edit it.'
-                : 'Instructions that name the old handle stop finding this document.'
-            }
-            className="type-mono"
-            aria-invalid={shown.handle !== undefined}
-            onChange={() => {
-              setHandleEdited(true);
               edited();
             }}
           />

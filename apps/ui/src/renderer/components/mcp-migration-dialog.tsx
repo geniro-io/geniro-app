@@ -65,8 +65,7 @@ export type McpMigrationClient = McpSignInClient &
     | 'checkMcpRegistryServer'
   >;
 
-const GLOBAL_LABEL = 'Global — every project';
-const GLOBAL_SHORT = 'Global';
+const GLOBAL_LABEL = 'Every project';
 
 const GROUP_ORDER: Record<McpMoveGroup, number> = {
   ready: 0,
@@ -122,7 +121,7 @@ function nameErrorOf(
   if (error === null || names?.has(name.trim()) !== true) {
     return error;
   }
-  return placeLabel + ' already has a server with this name.';
+  return placeLabel + ' already has a connection with this name.';
 }
 
 function registryIdOf(scope: string, name: string): string {
@@ -253,7 +252,7 @@ export async function countServersToMove(
 
 /**
  * The move window: one card per server the CLIs run, each with its own
- * buttons that act at once — Move into the place picked in the head, turn the
+ * buttons that act at once — Bring in to the place picked in the head, turn the
  * CLI copy off for one Geniro already holds, Dismiss — and its result in
  * place. It writes no CLI config; a moved card offers its sign-in, key copy
  * and check as its next step.
@@ -472,9 +471,9 @@ export function McpMigrationDialog({
     }
   };
 
-  const placeName = (scope: string, short = false): string => {
+  const placeName = (scope: string): string => {
     if (scope === GLOBAL_PLACE) {
-      return short ? GLOBAL_SHORT : GLOBAL_LABEL;
+      return GLOBAL_LABEL;
     }
     if (into?.kind === 'project' && into.projectId === scope) {
       return into.name;
@@ -523,7 +522,7 @@ export function McpMigrationDialog({
           },
         }));
       } else {
-        setCard(key, { error: 'Geniro did not move it.' });
+        setCard(key, { error: 'Geniro did not bring it in.' });
       }
     } catch (err: unknown) {
       setCard(key, { error: describeDaemonError(err) });
@@ -601,7 +600,7 @@ export function McpMigrationDialog({
           ? []
           : [server.inGeniro];
     const labels = [
-      ...new Set(ids.map((id) => placeName(scopeOfRegistryId(id), true))),
+      ...new Set(ids.map((id) => placeName(scopeOfRegistryId(id)))),
     ];
     return labels.length === 0 ? null : labels.join(', ');
   };
@@ -616,7 +615,7 @@ export function McpMigrationDialog({
       group === 'ready' &&
       isEditableName(server, taken[scope], heldId !== null);
     const takenLabel =
-      scope === GLOBAL_PLACE ? 'Your global list' : placeName(scope, true);
+      scope === GLOBAL_PLACE ? 'The list for every project' : placeName(scope);
     const nameError = editable
       ? nameErrorOf(name, taken[scope], takenLabel)
       : null;
@@ -742,18 +741,18 @@ export function McpMigrationDialog({
       onClose={onClose}
       title={
         <span className="flex min-w-0 flex-wrap items-center gap-x-[5px] gap-y-[2px]">
-          <span className="max-w-full truncate">Move MCP servers</span>
+          <span className="max-w-full truncate">Bring in connections</span>
           <span
             data-slot="mcp-migration-place"
             className="flex min-w-0 items-center gap-[2px]">
             <label
               htmlFor={placeFieldId}
               className="text-[14px] leading-[1.4] font-normal text-muted-foreground">
-              into
+              for
             </label>
             <Select
               id={placeFieldId}
-              aria-label="Move to"
+              aria-label="Where they will work"
               variant="ghost"
               className="text-[14px] font-semibold"
               side="bottom"
@@ -774,25 +773,25 @@ export function McpMigrationDialog({
           <p
             data-slot="mcp-migration-claude-note"
             className="type-description text-muted-foreground">
-            Claude needs its own copy of a server for skills and background
+            Claude needs its own copy of a connection for skills and background
             tasks.
           </p>
         ) : null}
         {loading ? (
           <p role="status" className="text-[13px] text-muted-foreground">
-            Looking for the servers in your CLIs…
+            Looking in your agent apps…
           </p>
         ) : null}
         {!loading && offered.length === 0 && found !== null ? (
-          <EmptyState heading="Nothing to move">
+          <EmptyState heading="Nothing to bring in">
             {dismissedServers.length === 0
-              ? 'Your CLIs use no MCP servers Geniro could take over.'
-              : 'The rest are dismissed; restore one below to move it.'}
+              ? 'Your agent apps use no connections Geniro could take over.'
+              : 'The rest are dismissed; restore one below to bring it in.'}
           </EmptyState>
         ) : null}
         {offered.length === 0 ? null : (
           <ul
-            aria-label="Servers in your CLIs"
+            aria-label="Connections in your agent apps"
             className="flex flex-col gap-[8px]">
             {offered.map((server) => {
               const row = done[server.key];
@@ -826,7 +825,7 @@ export function McpMigrationDialog({
           <p
             key={item.cli + '\n' + (item.file ?? item.reason)}
             data-slot="mcp-unreadable"
-            className="text-[12px] break-words text-hint">
+            className="text-[12.5px] break-words text-muted-foreground max-sm:text-[13px]">
             {item.reason}
           </p>
         ))}

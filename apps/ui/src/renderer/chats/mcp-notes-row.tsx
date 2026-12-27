@@ -12,7 +12,7 @@ const LINK_CLASS =
  * The daemon's line about the Geniro MCP servers left out of a turn, or kept
  * beside the CLI's own copy, as a compact service row: one line per list, the
  * project's own or the global one, each ending in the link to it — a project's
- * Tools page, or the MCP servers page. A row whose notes name no server
+ * Tools page, or the Connections page. A row whose notes name no server
  * draws the daemon's own line.
  */
 export function McpNotesRow({
@@ -40,13 +40,13 @@ export function McpNotesRow({
                 key={project?.id ?? ''}
                 data-slot="mcp-notes-place"
                 className="block">
-                {project === null ? 'Global' : `${project.name} project`}:{' '}
-                {servers.join(', ')}. <PlaceLink project={project} />
+                {project === null ? 'Every project' : `${project.name} project`}
+                : {servers.join(', ')}. <PlaceLink project={project} />
               </span>
             ))}
             {notes.kept.length === 0 ? null : (
               <span className="block">
-                The CLI’s own copy stays on for {notes.kept.join(', ')}.
+                The agent app’s own copy stays on for {notes.kept.join(', ')}.
               </span>
             )}
           </>
@@ -73,7 +73,7 @@ function PlaceLink({
             })
       }
       className={LINK_CLASS}>
-      Open {project === null ? 'global' : project.name} MCP servers
+      Open {project === null ? 'Connections' : `${project.name}’s connections`}
     </ChatLink>
   );
 }

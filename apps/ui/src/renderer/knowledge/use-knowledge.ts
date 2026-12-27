@@ -22,6 +22,8 @@ export interface KnowledgeQuery {
 export interface KnowledgeListState {
   /** Null until the first answer. */
   documents: KnowledgeHead[] | null;
+  /** The documents something waits on, new ones and changed ones; empty while another list is read. */
+  waiting: readonly KnowledgeHead[];
   /** What the daemon says a search left to words while search by meaning is on. */
   meaningNote: string | null;
   error: string | null;
@@ -34,6 +36,8 @@ export interface KnowledgeListState {
 
 /** TWIN: `KNOWLEDGE_LIST_LIMIT_MAX` in `apps/daemon/src/v1/knowledge/knowledge.types.ts`. */
 export const LIST_LIMIT = 200;
+
+const NONE_WAITING: readonly KnowledgeHead[] = [];
 
 interface HeldRows {
   filter: string;
@@ -58,14 +62,11 @@ export function useKnowledgeList(
   apis: DaemonApis | null,
   client: DaemonClient | null,
   { place, status, q }: KnowledgeQuery,
-): KnowledgeListState & {
-  /** Takes the last read of a document just read into its row. */
-  adoptRead: (document: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) => void;
-} {
+): KnowledgeListState {
   const filter = `${place ?? ''}\n${status}`;
   const search = q.trim();
   const [held, setHeld] = useState<HeldRows | null>(null);
-  const [proposed, setProposed] = useState<KnowledgeHead[]>([]);
+  const [waiting, setWaiting] = useState<KnowledgeHead[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [meaningNote, setMeaningNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function useKnowledgeList(
       }
       const mine = ++generation.current;
       const query = search.length > 0 ? search : undefined;
-      const waiting =
+      const waitingRows =
         cursor === null && status === 'active'
           ? apis.knowledge
               .listKnowledge({
@@ -89,9 +90,7 @@ export function useKnowledgeList(
                 q: query,
                 limit: LIST_LIMIT,
               })
-              .then((page) =>
-                page.documents.filter((row) => row.status === 'proposed'),
-              )
+              .then((page) => page.documents)
               .catch(() => null)
           : Promise.resolve(null);
       const pageAt = (at: string | null) =>
@@ -107,13 +106,13 @@ export function useKnowledgeList(
         (at: string | null) => pageAt(at ?? cursor),
         (page) => ({ rows: page.documents, next: page.next }),
       );
-      void Promise.all([pages, waiting])
-        .then(([page, proposedRows]) => {
+      void Promise.all([pages, waitingRows])
+        .then(([page, waitingNow]) => {
           if (mine !== generation.current) {
             return;
           }
           if (cursor === null) {
-            setProposed(proposedRows ?? []);
+            setWaiting(waitingNow ?? []);
           }
           setHeld((before) => ({
             filter,
@@ -165,37 +164,26 @@ export function useKnowledgeList(
     };
   }, [client, reload]);
 
-  const adoptRead = useLatestCallback(
-    ({ id, lastReadAt }: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) =>
-      setHeld(
-        (before) =>
-          before && {
-            ...before,
-            rows: before.rows.map((row) =>
-              row.id === id ? { ...row, lastReadAt } : row,
-            ),
-          },
-      ),
-    [],
-  );
-
   const shown = useMemo(
     () =>
       documents === null || status !== 'active'
         ? documents
-        : withProposed(documents, proposed),
-    [documents, proposed, status],
+        : withProposed(
+            documents,
+            waiting.filter((row) => row.status === 'proposed'),
+          ),
+    [documents, waiting, status],
   );
 
   return {
     documents: shown,
+    waiting: status === 'active' && !stale ? waiting : NONE_WAITING,
     meaningNote,
     error,
     stale,
     hasMore: held !== null && !stale && next !== null,
     loadMore: () => read(next),
     reload,
-    adoptRead,
   };
 }
 

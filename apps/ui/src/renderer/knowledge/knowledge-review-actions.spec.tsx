@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aKnowledgeRevision } from '../__fixtures__/knowledge';
-import { proposerOf } from './knowledge-review-bar';
+import { proposerOf } from './knowledge-review-actions';
 
 describe('proposerOf', () => {
   it('names the proposing agent by its published short name, never its wire id', () => {

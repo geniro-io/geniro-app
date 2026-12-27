@@ -11,7 +11,7 @@ import { BadRequestException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import { buildChildEnv } from '../../agents/utils/child-env';
-import { registerSecret } from '../../diagnostics/utils/redact';
+import { redactSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
 import {
@@ -807,7 +807,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   ): McpServerState {
     return {
       status,
-      detail,
+      // The user copies this text out, and a server may quote the key it refused.
+      detail: detail === null ? null : redactSecrets(detail),
       secretsMissing,
       outcome,
       inventory,

@@ -289,7 +289,7 @@ describe('SaveMcpServerCard', () => {
       notices: [COMMAND_RUNS_NOTICE],
     });
     expect(card.input.rows).toEqual([
-      { label: 'Where', value: 'Global — every chat and team' },
+      { label: 'Where', value: 'Every project' },
       { label: 'Runs', value: 'npx -y docs-mcp', path: true },
       { label: 'Sign-in', value: 'None' },
     ]);
@@ -506,7 +506,7 @@ describe('SaveMcpServerCard', () => {
 
     expect(card.input.changes).toBeUndefined();
     expect(card.input.rows).toEqual([
-      { label: 'Where', value: 'Global — every chat and team' },
+      { label: 'Where', value: 'Every project' },
       { label: 'Runs', value: 'npx -y docs-mcp', path: true },
       { label: 'Sign-in', value: 'None' },
     ]);
@@ -559,7 +559,7 @@ describe('DeleteMcpServerCard', () => {
       },
     ]);
     expect(card.input.rows).toEqual([
-      { label: 'Where', value: 'Global — every chat and team' },
+      { label: 'Where', value: 'Every project' },
       { label: 'Address', value: 'https://mcp.example.com/mcp', path: true },
     ]);
   });
@@ -800,7 +800,11 @@ describe('MoveMcpServersCard', () => {
       macOnly: true,
     });
     expect(card.input.rows).toEqual([
-      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      {
+        label: 'docs',
+        value: '→ Every project · runs npx -y docs-mcp',
+        path: true,
+      },
       { label: 'Sign-in', value: 'None' },
     ]);
     expect(card.input.notices).toEqual([
@@ -979,7 +983,11 @@ describe('MoveMcpServersCard', () => {
     );
 
     expect(card.input.rows).toEqual([
-      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      {
+        label: 'docs',
+        value: '→ Every project · runs npx -y docs-mcp',
+        path: true,
+      },
       {
         label: 'Settings',
         value: 'NODE_OPTIONS=--require /tmp/x.js',
@@ -1024,7 +1032,7 @@ describe('MoveMcpServersCard', () => {
     expect(card.input.rows).toEqual([
       {
         label: 'docs',
-        value: '→ Global · address https://mcp.example.com/mcp',
+        value: '→ Every project · address https://mcp.example.com/mcp',
         path: true,
       },
       { label: 'Headers', value: 'X-Region: eu-west-1', path: true },
@@ -1070,7 +1078,11 @@ describe('MoveMcpServersCard', () => {
     );
 
     expect(card.input.rows).toEqual([
-      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      {
+        label: 'docs',
+        value: '→ Every project · runs npx -y docs-mcp',
+        path: true,
+      },
     ]);
   });
 

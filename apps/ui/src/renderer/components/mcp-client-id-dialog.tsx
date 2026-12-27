@@ -124,7 +124,7 @@ export function McpClientIdDialog({
             id="mcp-client-secret"
             aria-label="Client secret (optional)"
             placeholder="Optional"
-            caption="Both stay in the macOS Keychain"
+            caption="Both are stored safely on your Mac"
             value={clientSecret}
             onChange={(event) => setClientSecret(event.target.value)}
           />

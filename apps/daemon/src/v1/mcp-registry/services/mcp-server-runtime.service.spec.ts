@@ -6,6 +6,8 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
@@ -20,6 +22,7 @@ import {
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { noteReason } from '../../agents/utils/mcp-gateway';
+import { clearSecrets } from '../../diagnostics/utils/redact';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { startFakeOAuthServer } from '../__tests__/fake-oauth-server';
 import {
@@ -588,6 +591,42 @@ describe('McpServerRuntime.stateOf', () => {
     const dead = await stateOf(h, null, 'dead');
     expect(dead).toMatchObject({ status: 'failed' });
     expect(dead.detail).toMatch(/\S/);
+  });
+
+  it('hides a key the server repeats in its error, which the page offers to copy', async () => {
+    const h = harness();
+    const key = 'fixture-key-0123456789';
+    const echo = createServer((request, response) => {
+      request.resume();
+      const token = request.headers.authorization?.replace('Bearer ', '');
+      response
+        .writeHead(400, { 'Content-Type': 'text/plain' })
+        .end(`upstream refused ${token}`);
+    });
+    await new Promise<void>((done) => {
+      echo.listen(0, '127.0.0.1', done);
+    });
+    try {
+      await putServer(h.store, null, 'echo', {
+        kind: 'remote',
+        url: `http://127.0.0.1:${(echo.address() as AddressInfo).port}/mcp`,
+        transport: 'streamable-http',
+        headers: { Authorization: { secret: true } },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'echo'), {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      await h.runtime.check(null, 'echo');
+
+      const { status, detail } = await stateOf(h, null, 'echo');
+      expect(status).toBe('failed');
+      expect(detail).toContain('upstream refused');
+      expect(detail).not.toContain(key);
+    } finally {
+      echo.close();
+      echo.closeAllConnections();
+      clearSecrets();
+    }
   });
 
   it('ties an outcome to the file it was reached with: an edit starts the server over', async () => {

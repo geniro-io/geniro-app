@@ -3052,7 +3052,7 @@ export function AgentsTab({
                             mcpScope !== null &&
                             mcpScopeOf !== null ? (
                               <McpDialogButton
-                                title={`MCP servers — ${agent.name}`}
+                                title={`Connections — ${agent.name}`}
                                 // A solo chat opens it from its MCP servers
                                 // section's Manage.
                                 variant={soloMcp === null ? 'icon' : 'none'}
@@ -3334,7 +3334,7 @@ export function AgentsTab({
         )}
         {soloMcp === null ? null : (
           <InspectorSection
-            label="MCP servers"
+            label="Connections"
             count={
               soloServers === null
                 ? undefined
@@ -3365,7 +3365,7 @@ export function AgentsTab({
               </button>
             }>
             {soloServers === null || soloServers.length === 0 ? null : (
-              <InspectorList label="MCP servers">
+              <InspectorList label="Connections">
                 {soloServers.map((server) => (
                   <InspectorRow
                     key={`${server.source}:${server.name}`}

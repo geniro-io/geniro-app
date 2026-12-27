@@ -19,6 +19,11 @@ import {
   useMcpOverview,
 } from './use-mcp-overview';
 
+const { writeClipboard } = vi.hoisted(() => ({
+  writeClipboard: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('../clipboard', () => ({ writeClipboard }));
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -358,59 +363,30 @@ afterEach(async () => {
 const openRoot = mountRoots();
 
 describe('Connections page', () => {
-  it('says on a phone why each server that waits or failed does, and nothing under one that works', async () => {
-    api.getMcpRegistryOverview.mockResolvedValue(
-      listOf(
-        LINEAR,
-        STRIPE,
-        SENTRY,
+  it('says a failure in plain words with its project, and keeps the reported text behind Copy details', async () => {
+    const reported = 'Version negotiation probe failed: fetch failed';
+    api.getMcpRegistryOverview.mockResolvedValue({
+      servers: [
         aServer({
           ...POSTGRES,
-          lastCheckedAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+          scope: 'project',
+          projectId: 'p-web',
+          detail: reported,
         }),
-        aServer({
-          id: 'global/broken',
-          name: 'broken',
-          status: 'invalid',
-          detail: 'line 3 is not YAML',
-          toolCount: null,
-        }),
-      ),
-    );
+      ],
+      projects: [{ id: 'p-web', name: 'acme-web', disabled: [] }],
+    });
     await renderPage();
 
-    const onPhone = (name: string): boolean =>
-      document.querySelector(
-        `[data-mcp-server="${name}"] [data-slot="mcp-server-phone-line"]`,
-      ) !== null;
-
-    expect(['postgres', 'sentry', 'broken', 'stripe'].map(onPhone)).toEqual([
-      true,
-      true,
-      true,
-      true,
-    ]);
-    expect(onPhone('linear')).toBe(false);
-    const textOf = (slot: string): string | null | undefined =>
-      document.querySelector(
-        `[data-mcp-server="postgres"] [data-slot="${slot}"]`,
-      )?.textContent;
-    expect(textOf('mcp-server-phone-line')).toBe(
-      'Global · Connection refused — 127.0.0.1:5432',
+    expect(cardOf('postgres').textContent).toContain(
+      'Can’t connect · acme-web',
     );
-    expect(textOf('mcp-server-line')).toBe(
-      'Connection refused — 127.0.0.1:5432 · checked 15m ago',
+    await press(
+      document.querySelector<HTMLElement>('[title="Details of postgres"]'),
     );
-  });
-
-  it('names the place and says the check failed for a server whose failure outlived the reason, as after a daemon restart', async () => {
-    api.getMcpRegistryOverview.mockResolvedValue(
-      listOf(aServer({ ...POSTGRES, detail: null })),
-    );
-    await renderPage();
-
-    const line = document.querySelector('[data-slot="mcp-server-phone-line"]');
-    expect(line?.textContent).toMatch(/^Global · The last check failed/);
+    expect(document.body.textContent).not.toContain(reported);
+    await press(buttonIn(sheet(), 'Copy details'));
+    expect(writeClipboard).toHaveBeenCalledExactlyOnceWith(reported);
   });
 
   it('shows a failed first read with Retry, and no stale error once the retry answers', async () => {
@@ -445,7 +421,7 @@ describe('Connections page', () => {
         '[data-slot="mcp-registry-row"]:not([data-need=""])',
       ),
     ].map((card) => card.getAttribute('data-mcp-server'));
-    expect(cards).toEqual(['playwright', 'sentry', 'stripe', 'postgres']);
+    expect(cards).toEqual(['playwright', 'postgres', 'sentry', 'stripe']);
     expect(
       [
         ...document.querySelectorAll(
@@ -456,56 +432,20 @@ describe('Connections page', () => {
     expect(tileOf('linear').textContent).toContain('12 tools');
   });
 
-  it('counts the agents a moved server’s keys stayed with, and names only the key on a phone', async () => {
-    api.getMcpRegistryOverview.mockResolvedValue(
-      listOf(
-        aServer({
-          id: 'global/billing',
-          name: 'billing',
-          signIn: 'header_key',
-          status: 'keys_missing',
-          secretNames: { env: [], headers: ['Authorization', 'X-Api-Secret'] },
-          secretsMissing: ['Authorization', 'X-Api-Secret'],
-          movedFrom: [
-            { cli: 'claude', profile: null, scope: 'user', name: 'billing' },
-            { cli: 'codex', profile: null, scope: 'user', name: 'billing' },
-            {
-              cli: 'cursor-agent',
-              profile: null,
-              scope: 'user',
-              name: 'billing',
-            },
-          ],
-          toolCount: null,
-        }),
-      ),
-    );
-    await renderPage();
-
-    const copy = buttonIn(cardOf('billing'), 'Copy keys from 3 agents');
-    expect(copy?.getAttribute('title')).toBe(
-      'Copy the keys from claude, codex and cursor-agent’s settings into the macOS Keychain',
-    );
-    expect(
-      copy?.querySelector('[data-slot="mcp-copy-source"]')?.className,
-    ).toContain('max-sm:hidden');
-  });
-
   it('copies a moved server’s key into the Keychain, busy until the daemon answers', async () => {
     const answer = deferred<McpRegistryServer>();
     api.copyMcpRegistryServerSecrets.mockReturnValue(answer.promise);
     await renderPage();
 
-    await press(buttonIn(cardOf('stripe'), 'Copy key from codex'));
+    await press(buttonIn(cardOf('stripe'), 'Copy key'));
 
     expect(api.copyMcpRegistryServerSecrets).toHaveBeenCalledWith({
       scope: 'global',
       name: 'stripe',
     });
     expect(
-      buttonIn(cardOf('stripe'), 'Copy key from codex')?.getAttribute(
-        'aria-busy',
-      ) ?? buttonIn(cardOf('stripe'), 'Copy key from codex')?.disabled,
+      buttonIn(cardOf('stripe'), 'Copy key')?.getAttribute('aria-busy') ??
+        buttonIn(cardOf('stripe'), 'Copy key')?.disabled,
     ).toBeTruthy();
     await act(async () => {
       answer.resolve(STRIPE);
@@ -526,7 +466,7 @@ describe('Connections page', () => {
     });
   });
 
-  it('shows no banner for a CLI server that cannot move, and Move from your CLIs… lists it with Add by hand', async () => {
+  it('shows no banner for a CLI server that cannot move, and Bring in lists it with Add by hand', async () => {
     api.listDiscoveredMcpServers.mockResolvedValue({
       servers: [
         aFound({
@@ -541,7 +481,7 @@ describe('Connections page', () => {
     await renderPage();
 
     expect(document.querySelector('[data-slot="mcp-cli-banner"]')).toBeNull();
-    await press(buttonIn(document.body, 'Move from your CLIs…'));
+    await fromMenu('Bring in from your agent apps…');
     const row = document.querySelector<HTMLElement>('[data-mcp-key="k-keyed"]');
     expect(row?.dataset.group).toBe('blocked');
     expect(buttonIn(row!, 'Add by hand…')).toBeDefined();
@@ -564,8 +504,8 @@ describe('Checking servers', () => {
     );
     await renderPage();
 
-    await press(buttonIn(cardOf('postgres'), 'Check again'));
-    await press(buttonIn(cardOf('redis'), 'Check again'));
+    await press(buttonIn(cardOf('postgres'), 'Retry'));
+    await press(buttonIn(cardOf('redis'), 'Retry'));
     await act(async () => {
       fast.resolve(aServer({ ...POSTGRES, id: 'global/redis', name: 'redis' }));
       await fast.promise;
@@ -587,7 +527,7 @@ describe('Checking servers', () => {
       api.getMcpRegistryOverview.mockResolvedValue(listOf(POSTGRES));
       await renderPage();
 
-      await press(buttonIn(cardOf('postgres'), 'Check again'));
+      await press(buttonIn(cardOf('postgres'), 'Retry'));
 
       const [, init] = api.checkMcpRegistryServer.mock.calls[0] as [
         unknown,
@@ -601,14 +541,14 @@ describe('Checking servers', () => {
     }
   });
 
-  it('Re-check checks once every server that needs nothing from the user first', async () => {
+  it('Check all now checks once every server that needs nothing from the user first', async () => {
     api.checkMcpRegistryServer.mockImplementation(
       async ({ name }: { name: string }) =>
         LIST.find((server) => server.name === name)!,
     );
     await renderPage();
 
-    await press(buttonIn(document.body, 'Re-check'));
+    await fromMenu('Check all now');
 
     expect(
       api.checkMcpRegistryServer.mock.calls.map(
@@ -739,17 +679,22 @@ describe('Signing in', () => {
     });
     await renderPage({ remote: true });
 
-    expect(document.body.textContent).toContain('No servers yet');
+    expect(document.body.textContent).toContain('No connections yet');
     expect(document.body.textContent).toContain('on your Mac');
-    expect(document.body.textContent).not.toContain('Add one');
+    expect(document.body.textContent).not.toContain('Bring in');
   });
 
-  it('says to sign in on the Mac on a paired phone', async () => {
+  it('says once on a paired phone where connections are edited, and offers no sign-in there', async () => {
     await renderPage({ remote: true });
 
-    expect(cardOf('sentry').textContent).toContain('Sign in on your Mac');
+    expect(document.body.textContent?.match(/on your Mac/g)).toHaveLength(1);
     expect(buttonIn(cardOf('sentry'), 'Sign in')).toBeUndefined();
-    expect(buttonIn(document.body, 'Add server')).toBeUndefined();
+    expect(buttonIn(document.body, 'Add')).toBeUndefined();
+    await press(
+      document.querySelector<HTMLElement>('[title="Details of sentry"]'),
+    );
+    expect(sheet().textContent).toContain('Sign in to it on your Mac.');
+    expect(buttonIn(sheet(), 'Sign in')).toBeUndefined();
   });
 });
 
@@ -829,7 +774,7 @@ describe('Server details', () => {
 
     await renderPage({ remote: true });
     expect(buttonIn(sheet(), 'Paste new keys')).toBeUndefined();
-    expect(sheet().textContent).toContain('Change the key on your Mac');
+    expect(sheet().textContent).toContain('Give it its key on your Mac.');
   });
 
   it('opens Add server filled in when asked from the move window, and says when it is done', async () => {
@@ -868,12 +813,8 @@ describe('Server details', () => {
     });
     await renderPage();
     await press(tileOf('vault').querySelector('button'));
-    await press(buttonIn(sheet(), 'Move or add…'));
-    await press(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-        .filter((item) => item.textContent?.includes('acme-web'))
-        .at(-1),
-    );
+    await fromMenu('Move or add a copy', sheet());
+    await press(optionNamed('acme-web', -1));
 
     expect(document.body.textContent).toContain('Add vault to acme-web?');
     const keys = document.querySelector<HTMLButtonElement>(
@@ -881,7 +822,7 @@ describe('Server details', () => {
     );
     expect(keys?.getAttribute('aria-checked')).toBe('false');
     expect(document.body.textContent).toContain(
-      'Copied in the Keychain; you can replace them there later.',
+      'Copied and stored safely on your Mac; you can replace them there later.',
     );
     await press(keys);
     await press(
@@ -907,6 +848,22 @@ function switchNamed(label: string): HTMLElement {
     throw new Error(`no switch ${label}`);
   }
   return found;
+}
+
+/** A row of the menu that is open: the first that says `text`, or the last with -1. */
+function optionNamed(text: string, at = 0): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+    .filter((item) => item.textContent?.includes(text))
+    .at(at);
+}
+
+/** Picks from the page's ⋯, or from the ⋯ of the open connection. */
+async function fromMenu(
+  label: string,
+  scope: ParentNode = document,
+): Promise<void> {
+  await press(scope.querySelector<HTMLElement>('[aria-label^="More for "]'));
+  await press(optionNamed(label));
 }
 
 function typeIn(selector: string, value: string): void {
@@ -995,7 +952,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     await press(
       document.querySelector<HTMLElement>('[title="Details of figma"]'),
     );
-    await press(buttonIn(sheet(), 'Client ID…'));
+    await fromMenu('Client ID…', sheet());
 
     expect(api.signInMcpRegistryServer).not.toHaveBeenCalled();
     const dialog = document.querySelector<HTMLElement>(
@@ -1044,9 +1001,10 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
 
-    expect(cardOf('sentry').textContent).toContain('Needs sign-in');
     expect(cardOf('sentry').textContent).toContain('Not signed in');
-    expect(cardOf('sentry').textContent).not.toContain('didn’t finish');
+    expect(cardOf('sentry').textContent).toContain(
+      'The provider refused the sign-in.',
+    );
     expect(cardOf('sentry').textContent).not.toContain('Waiting for browser');
     expect(buttonIn(cardOf('sentry'), 'Set client ID')).toBeUndefined();
     expect(buttonIn(cardOf('sentry'), 'Try again')).toBeDefined();
@@ -1054,11 +1012,10 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     await press(
       document.querySelector<HTMLElement>('[title="Details of sentry"]'),
     );
-    expect(sheet().textContent).toContain('Needs sign-in');
     expect(sheet().textContent).toContain('Not signed in');
   });
 
-  it('keeps the Keychain failure and its Sign in again on the card and in the panel after the page is left and opened again', async () => {
+  it('keeps the Keychain failure and its Sign in again after the page is left and opened again', async () => {
     const keychainFailed =
       'Geniro could not save the sign-in to the macOS Keychain.';
     const remoteTools = aServer({
@@ -1097,10 +1054,6 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
       }),
     );
     await emit({ scope: 'global', reason: 'changed' });
-    expect(
-      cardOf('remote-tools').querySelector('[data-slot="mcp-server-line"]')
-        ?.textContent,
-    ).toBe(keychainFailed);
 
     await act(async () => {
       root?.unmount();
@@ -1108,22 +1061,13 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     root = openRoot(container!).root;
     await renderPage();
 
-    const line = cardOf('remote-tools').querySelector(
-      '[data-slot="mcp-server-line"]',
-    );
-    expect(line?.textContent).toBe(keychainFailed);
-    const redText = line?.querySelector('.text-destructive') ?? line;
-    expect(redText?.className).toContain('text-destructive');
-    expect(redText?.textContent).toBe(keychainFailed);
     expect(buttonIn(cardOf('remote-tools'), 'Sign in again')).toBeDefined();
     expect(buttonIn(cardOf('remote-tools'), 'Sign in')).toBeUndefined();
 
     await press(
       document.querySelector<HTMLElement>('[title="Details of remote-tools"]'),
     );
-    expect(
-      sheet().querySelector('[data-slot="mcp-server-problem"]')?.textContent,
-    ).toBe(`${keychainFailed} Press Sign in again.`);
+    expect(sheet().textContent).toContain(keychainFailed);
     expect(buttonIn(sheet(), 'Sign in again')).toBeDefined();
   });
 });
@@ -1134,11 +1078,9 @@ describe('Server switches and CLI copies in the side panel', () => {
     api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR);
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    expect(switchNamed('linear in Geniro').getAttribute('aria-checked')).toBe(
-      'true',
-    );
+    expect(switchNamed('Use linear').getAttribute('aria-checked')).toBe('true');
 
-    await press(switchNamed('linear in Geniro'));
+    await press(switchNamed('Use linear'));
 
     expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
       scope: 'global',
@@ -1148,7 +1090,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     expect(api.approveMcpRegistryServer).not.toHaveBeenCalled();
   });
 
-  it('switches every copy in Loaded twice off one after another, the next only once the last write answered', async () => {
+  it('switches every duplicate off one after another, the next only once the last write answered', async () => {
     const claudeCopy = {
       cli: 'claude' as const,
       profile: null,
@@ -1221,7 +1163,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     ).toEqual([{ key: 'k-linear', sources: ['cursor-user'] }]);
   });
 
-  it('turns on a copy beside a server that is off in Geniro, with no Loaded twice', async () => {
+  it('turns on a copy beside a server that is off in Geniro, with no duplicate', async () => {
     api.getMcpRegistryOverview.mockResolvedValue(
       listOf(
         aServer({
@@ -1254,7 +1196,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     await press(tileOf('linear').querySelector('button'));
     expect(
       document.querySelector(
-        '[data-slot="settings-group"][aria-label="Loaded twice"]',
+        '[data-slot="settings-group"][aria-label="Duplicates"]',
       ),
     ).toBeNull();
 
@@ -1287,7 +1229,7 @@ describe('Add server and the CLI copies of its address', () => {
     api.addMcpRegistryServer.mockResolvedValue(LINEAR);
     api.setMcpRegistryServerCopy.mockResolvedValue(LINEAR);
     await renderPage();
-    await press(buttonIn(document.body, 'Add server'));
+    await press(buttonIn(document.body, 'Add'));
     await act(async () => {
       typeIn('#mcp-server-name', 'fresh');
       typeIn('#mcp-server-url', 'https://mcp.example.test/mcp');
@@ -1307,7 +1249,7 @@ describe('Add server and the CLI copies of its address', () => {
     });
     expect(sheet().textContent).toContain('Switch off claude · Work’s copy');
 
-    await press(buttonIn(sheet(), 'Add server'));
+    await press(buttonIn(sheet(), 'Add'));
 
     expect(api.setMcpRegistryServerCopy).toHaveBeenCalledWith({
       scope: 'global',
@@ -1338,7 +1280,7 @@ describe('Add server and the CLI copies of its address', () => {
     });
     api.addMcpRegistryServer.mockResolvedValue(LINEAR);
     await renderPage();
-    await press(buttonIn(document.body, 'Add server'));
+    await press(buttonIn(document.body, 'Add'));
     await act(async () => {
       typeIn('#mcp-server-name', 'fresh');
       typeIn('#mcp-server-url', 'https://mcp.example.test/mcp');
@@ -1350,7 +1292,7 @@ describe('Add server and the CLI copies of its address', () => {
     });
     await press(sheet().querySelector<HTMLElement>('[role="checkbox"]'));
 
-    await press(buttonIn(sheet(), 'Add server'));
+    await press(buttonIn(sheet(), 'Add'));
 
     expect(api.addMcpRegistryServer).toHaveBeenCalled();
     expect(api.setMcpRegistryServerCopy).not.toHaveBeenCalled();
@@ -1395,7 +1337,7 @@ describe('Every place on one page', () => {
   const pickPlace = async (name: string): Promise<void> => {
     await press(
       document.querySelector<HTMLElement>(
-        '[data-menu-trigger][aria-label="Which servers to show"]',
+        '[data-menu-trigger][aria-label="Filter connections"]',
       ),
     );
     await press(
@@ -1415,17 +1357,14 @@ describe('Every place on one page', () => {
     show([LINEAR, DOWN]);
     await renderPage();
 
-    expect(namesIn('Can’t connect')).toEqual(['errors']);
-    expect(groupOf('Can’t connect')?.textContent).toContain('acme-web');
-    expect(groupOf('Can’t connect')?.textContent).toContain(
-      'No answer in 30 s',
-    );
+    expect(namesIn('Needs you')).toEqual(['errors']);
+    expect(groupOf('Needs you')?.textContent).toContain('No answer · acme-web');
 
     show([LINEAR, { ...DOWN, status: 'disabled', offered: false }]);
     await emit({ scope: 'p-web', reason: 'changed' });
 
-    expect(groupOf('Can’t connect')).toBeNull();
-    expect(namesIn('acme-web')).toEqual(['errors']);
+    expect(groupOf('Needs you')).toBeNull();
+    expect(namesIn('Only in acme-web')).toEqual(['errors']);
   });
 
   it('counts what a project’s chats get, and its switch writes that project’s list alone', async () => {
@@ -1443,7 +1382,9 @@ describe('Every place on one page', () => {
 
     expect(
       document.querySelector('[data-slot="mcp-project-gets"]')?.textContent,
-    ).toContain('get 2 servers: 1 of its own, 1 global. 1 more waits on you.');
+    ).toContain(
+      'get 2 connections: 1 of its own, 1 every project gets. 1 more waits on you.',
+    );
     expect(document.querySelector('[data-mcp-server="api-db"]')).toBeNull();
     const linear = switchNamed('Use linear in this project');
     expect(linear?.getAttribute('aria-checked')).toBe('false');
@@ -1460,7 +1401,9 @@ describe('Every place on one page', () => {
     api.setProjectMcpRegistryDisabled.mockResolvedValue({ names: [] });
     await renderPage();
     await press(
-      groupOf('Global')?.querySelector<HTMLElement>('[data-mcp-server] button'),
+      groupOf('Every project')?.querySelector<HTMLElement>(
+        '[data-mcp-server] button',
+      ),
     );
 
     expect(switchNamed('Use linear in acme-api')).toBeNull();
@@ -1477,17 +1420,17 @@ describe('Every place on one page', () => {
     show([LINEAR, ownOf('p-web', 'web-db')]);
     api.addMcpRegistryServer.mockResolvedValue(LINEAR);
     await renderPage({ place: 'p-web' });
-    await press(buttonIn(document.body, 'Add server'));
+    await press(buttonIn(document.body, 'Add'));
     await type('#mcp-server-name', 'web-db');
     await type('#mcp-server-url', 'https://mcp.example.test/mcp');
-    await press(buttonIn(sheet(), 'Add server'));
+    await press(buttonIn(sheet(), 'Add'));
     expect(api.addMcpRegistryServer).not.toHaveBeenCalled();
 
     await type('#mcp-server-name', 'linear');
     await vi.waitFor(() =>
-      expect(buttonIn(sheet(), 'Add server')?.disabled).toBe(false),
+      expect(buttonIn(sheet(), 'Add')?.disabled).toBe(false),
     );
-    await press(buttonIn(sheet(), 'Add server'));
+    await press(buttonIn(sheet(), 'Add'));
 
     expect(api.addMcpRegistryServer).toHaveBeenCalledExactlyOnceWith({
       mcpServerAddRequestDto: expect.objectContaining({
@@ -1502,10 +1445,11 @@ describe('Every place on one page', () => {
     api.removeMcpRegistryServer.mockResolvedValue({ removed: true });
     await renderPage();
     await press(
-      groupOf('acme-web')?.querySelector<HTMLElement>(
-        '[aria-label="Delete linear"]',
+      groupOf('Only in acme-web')?.querySelector<HTMLElement>(
+        '[data-mcp-server] button',
       ),
     );
+    await fromMenu('Delete…', sheet());
 
     expect(document.body.textContent).toContain('Delete linear from acme-web?');
     await press(buttonIn(document.body, 'Delete'));
@@ -1526,15 +1470,11 @@ describe('Every place on one page', () => {
     });
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    await press(buttonIn(sheet(), 'Move or add…'));
-    await press(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (item) => item.textContent?.includes('acme-web'),
-      ),
-    );
+    await fromMenu('Move or add a copy', sheet());
+    await press(optionNamed('acme-web'));
     await settle();
 
-    expect(sheet().textContent).toContain('acme-web only');
+    expect(sheet().textContent).toContain('Only in acme-web');
   });
 
   it('opens every server for a project it does not know, once a new read says so', async () => {
@@ -1543,7 +1483,7 @@ describe('Every place on one page', () => {
     await settle();
 
     expect(shownPlace).toBeNull();
-    expect(namesIn('Global')).toEqual(['linear']);
+    expect(namesIn('Every project')).toEqual(['linear']);
   });
 
   it('stays on a project made since the last read', async () => {
@@ -1569,14 +1509,14 @@ describe('Every place on one page', () => {
       unreadable: [],
     });
     await renderPage({ place: 'p-web' });
-    await press(buttonIn(document.body, 'Move from your CLIs…'));
+    await fromMenu('Bring in from your agent apps…');
     await press(buttonIn(document.body, 'Add by hand…'));
     await settle();
 
     expect(shownPlace).toBeNull();
     expect(
-      sheet().querySelector('[aria-label="Works in"]')?.textContent,
-    ).toContain('Global');
+      sheet().querySelector('[aria-label="Where it works"]')?.textContent,
+    ).toContain('Every project');
   });
 
   it('re-checks no server that is off, at most four at once, and drops from the queue one switched off or deleted meanwhile', async () => {
@@ -1599,7 +1539,7 @@ describe('Every place on one page', () => {
         }),
     );
     await renderPage();
-    await press(buttonIn(document.body, 'Re-check'));
+    await fromMenu('Check all now');
 
     expect([...answers.keys()]).toEqual(['a', 'b', 'c', 'd']);
     expect(tileOf('g').textContent).toContain('Checking…');
@@ -1626,7 +1566,14 @@ describe('Every place on one page', () => {
     stubPhoneViewport();
     show([LINEAR, ownOf('p-web', 'tracker')]);
     await renderPage();
-    await press(buttonIn(document.body, 'What acme-web gets'));
+    await press(
+      document.querySelector<HTMLElement>('[aria-label="Filter connections"]'),
+    );
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
+        (item) => item.textContent?.includes('acme-web'),
+      ),
+    );
     await press(tileOf('tracker').querySelector('button'));
     expect(sheet().textContent).toContain('tracker');
 
@@ -1638,10 +1585,31 @@ describe('Every place on one page', () => {
     expect(shownPlace).toBeNull();
   });
 
+  it('leaves a fixed server where the mouse is over the list, and takes it out of Needs you once the mouse leaves', async () => {
+    show([LINEAR, STRIPE]);
+    await renderPage();
+    const list = groupOf('Needs you')!;
+    const pointer = (type: string): Promise<void> =>
+      act(async () => {
+        list.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, pointerType: 'mouse' }),
+        );
+      });
+    await pointer('pointerover');
+    show([LINEAR, { ...STRIPE, status: 'ready', secretsMissing: [] }]);
+    await emit({ scope: 'global', reason: 'changed' });
+
+    expect(namesIn('Needs you')).toEqual(['stripe']);
+    expect(tileOf('stripe').textContent).toContain('Ready');
+    await pointer('pointerout');
+    expect(groupOf('Needs you')).toBeNull();
+    expect(namesIn('Every project')).toEqual(['linear', 'stripe']);
+  });
+
   it('keeps the keyboard on a server whose row moves to another group', async () => {
     show([LINEAR, STRIPE]);
     await renderPage();
-    const copy = buttonIn(cardOf('stripe'), 'Copy key from codex')!;
+    const copy = buttonIn(cardOf('stripe'), 'Copy key')!;
     copy.focus();
     show([LINEAR, { ...STRIPE, status: 'ready', secretsMissing: [] }]);
     await emit({ scope: 'global', reason: 'changed' });

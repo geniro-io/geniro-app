@@ -284,7 +284,7 @@ export function StageChangeRow({
             aria-label={`Show stage ${change.stageTitle} in the agents panel`}
             className={cn(
               ROW_TEXT_PRESS_CLASS,
-              'hover:text-foreground focus-outline',
+              'hover:text-foreground focus-outline max-sm:min-h-touch',
             )}
             onClick={() => revealAgentsPanel(runId)}>
             {words}
@@ -294,7 +294,7 @@ export function StageChangeRow({
       {change.text === '' ? null : (
         <div
           data-slot="stage-summary"
-          className="pl-[22px] text-[12.5px] text-muted-foreground">
+          className="pl-[22px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
           <ClampedText
             text={change.text}
             className="text-muted-foreground"

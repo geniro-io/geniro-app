@@ -329,7 +329,7 @@ export function EventRow({
       gap={2}
       data-slot="event-row"
       className={cn(
-        'min-h-[24px] text-[12.5px] text-muted-foreground [&_b]:font-medium [&_b]:text-foreground',
+        'min-h-[24px] text-[12.5px] text-muted-foreground max-sm:text-[13px] [&_b]:font-medium [&_b]:text-foreground',
         wraps && 'items-start',
         className,
       )}
@@ -387,7 +387,7 @@ export function EventRow({
  * while it holds the keyboard's focus, so its ring is drawn whole.
  */
 export const EVENT_ROW_PEEK_TRIGGER_CLASS =
-  '-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] hover:bg-accent/50 hover:text-foreground';
+  '-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] font-normal hover:bg-accent/50 hover:text-foreground max-sm:min-h-touch max-sm:text-[13px]';
 
 /** The panel such a press opens: 28rem, capped at the width the popover leaves it (on a phone, the window between its margins less its own border and padding). */
 export const EVENT_ROW_PEEK_PANEL_CLASS =

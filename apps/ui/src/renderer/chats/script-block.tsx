@@ -387,7 +387,7 @@ function ScriptLinkRow({
           onClick={() => jump?.(link.seq)}
           className={cn(
             ROW_TEXT_PRESS_CLASS,
-            '[font:inherit] text-foreground underline-offset-2 transition-colors is-hover:underline focus-outline disabled:no-underline',
+            'text-foreground underline-offset-2 transition-colors is-hover:underline focus-outline disabled:no-underline',
           )}>
           {words}
         </button>

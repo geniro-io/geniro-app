@@ -15,6 +15,15 @@ Open it as a draft while it is still in progress. See CONTRIBUTING.md.
 
 <!-- The problem this solves, or what was asked for, in a sentence or two. Link the issue. -->
 
+<!--
+A PR titled fix(...) also adds this as one visible line:
+Defect source: <#PR that introduced it | older code | new request | stand> · severity: high | medium | low · found by: <user | review | QA | CI | author> · known before that merge: yes | no
+  older code: predates the recent PRs, or no single PR can be named
+  new request: not a defect, the ask changed
+  stand: a defect of the local stand or test tooling, not of the product
+  known before that merge: whether the defect was already known when the named PR merged; "no" when none is named
+-->
+
 Closes #
 
 ## What changed

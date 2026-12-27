@@ -637,9 +637,6 @@ export function TaskWorkerRows({
           loadTeam={loadTeam}
           cliDetections={cliDetections}
           aria-label={who}
-          {...(ownTarget === null && above.target !== null
-            ? { suffix: `as the ${above.from} does` }
-            : {})}
           {...(effectiveTarget === null
             ? { triggerLabel: 'Choose who works…' }
             : {})}
@@ -654,7 +651,7 @@ export function TaskWorkerRows({
             Use the {above.from}’s
           </Button>
         ) : above.target !== null ? (
-          <span className="w-full px-2 text-[12px] text-muted-foreground sm:hidden">
+          <span className="w-full px-2 text-[12px] text-muted-foreground">
             As the {above.from} does
           </span>
         ) : null}

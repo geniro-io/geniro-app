@@ -1375,11 +1375,7 @@ export function TaskDetail({
           open
           onClose={onClose}
           title={
-            <span
-              className={cn(
-                'flex min-w-0 flex-col items-start',
-                epicCrumb !== null && '-mt-[14px]',
-              )}>
+            <span className="flex min-w-0 flex-col items-start">
               {epicCrumb}
               {titleNode}
             </span>

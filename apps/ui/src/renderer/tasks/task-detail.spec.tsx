@@ -536,7 +536,7 @@ describe('status', () => {
       });
 
       expect(agentTrigger(el).textContent).toContain('Review crew');
-      expect(el.textContent).toContain('as the project does');
+      expect(el.textContent).toContain('As the project does');
       expect(buttonNamed(el, 'Use the project’s')).toBeUndefined();
     });
 
@@ -549,7 +549,7 @@ describe('status', () => {
       });
 
       expect(agentTrigger(el).textContent).toContain('Web crew');
-      expect(el.textContent).toContain('as the epic does');
+      expect(el.textContent).toContain('As the epic does');
     });
 
     it('offers a way back to the project’s worker, clearing every CLI-bound field', () => {

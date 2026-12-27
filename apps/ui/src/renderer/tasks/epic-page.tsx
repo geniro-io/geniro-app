@@ -249,9 +249,9 @@ export function EpicPage({
           '@container/epic min-h-0 flex-1 overflow-y-auto',
           FLOATING_STATUS_SCROLLER,
         )}>
-        <div className="mx-auto grid max-w-[1080px] grid-cols-[minmax(0,1fr)_268px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/epic:grid-cols-[minmax(0,1fr)] @max-[760px]/epic:gap-[20px] @max-[760px]/epic:px-[20px] max-sm:px-[14px] max-sm:pt-[6px]">
+        <div className="mx-auto grid max-w-[1080px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/epic:grid-cols-[minmax(0,1fr)] @max-[760px]/epic:gap-[20px] @max-[760px]/epic:px-[20px] max-sm:px-[14px] max-sm:pt-[6px]">
           <div className="flex min-w-0 flex-col gap-[22px]">
-            <div className="flex min-w-0 flex-col gap-[6px]">
+            <div className="flex min-w-0 flex-col gap-[6px] max-sm:gap-[10px]">
               {editor.title}
               {editor.goal}
             </div>
@@ -631,6 +631,15 @@ export function EpicAsk({
           <p className="wrap-anywhere">{proposal.note}</p>
         )}
         <PlanChanges plan={proposal} />
+        {autopilot.state === 'paused' ? (
+          <>
+            <p>{`Nothing new starts yet. ${autopilot.why}`}</p>
+            <ResumeAutopilot
+              autopilot={autopilot}
+              onResume={onResumeAutopilot}
+            />
+          </>
+        ) : null}
       </Ask>
     );
   }

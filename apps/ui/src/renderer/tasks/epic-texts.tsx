@@ -46,7 +46,7 @@ export function EpicTitle({
         type="button"
         aria-label={`Edit title: ${epic.title}`}
         onClick={editor.start}
-        className="-mx-[4px] min-w-0 cursor-pointer self-start rounded-md px-[4px] text-left text-[20px] leading-[27px] font-semibold wrap-anywhere transition-colors focus-outline is-hover:bg-accent">
+        className="-mx-[4px] min-w-0 cursor-pointer self-start rounded-md max-sm:min-h-touch px-[4px] text-left text-[20px] leading-[27px] font-semibold wrap-anywhere transition-colors focus-outline is-hover:bg-accent">
         {epic.title}
       </button>
     );

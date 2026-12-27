@@ -548,13 +548,10 @@ export const GroupHeader = memo(function GroupHeader({
             className="size-[6px] shrink-0 rounded-full bg-attention"
           />
         ) : null}
-        <span className="relative flex h-full shrink-0 items-center has-[[data-slot=group-more]:focus-visible]:[--more-focus:1]">
+        <span className="relative flex h-full shrink-0 items-center">
           <FoldChevron
             open={!group.collapsed}
-            className={cn(
-              'mr-[4px] size-[14px] text-hint sm:pointer-fine:opacity-[calc(1-var(--more-focus,0))] sm:pointer-fine:group-hover/header:opacity-0',
-              menuOpen && 'sm:pointer-fine:opacity-0',
-            )}
+            className="mr-[4px] size-[14px] text-hint sm:pointer-fine:group-hover/header:opacity-0 sm:pointer-fine:group-has-[[data-slot=group-more]:focus-visible]/header:opacity-0 sm:pointer-fine:group-has-[[data-slot=group-more][aria-expanded=true]]/header:opacity-0"
           />
           <span
             className="relative inline-flex shrink-0 sm:pointer-fine:absolute sm:pointer-fine:right-0"

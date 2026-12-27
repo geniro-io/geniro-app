@@ -379,7 +379,7 @@ export function PluginBody({
                 variant="outline"
                 className="self-start px-2 text-xs"
                 busy={pressed === 'retry'}
-                disabled={loading && pressed !== 'retry'}
+                disabled={offline || (loading && pressed !== 'retry')}
                 onClick={() => void runs.run(block.slug, 'retry')}>
                 Try again
               </Button>

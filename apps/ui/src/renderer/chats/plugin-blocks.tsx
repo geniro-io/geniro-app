@@ -121,7 +121,11 @@ export function PluginBlocks({
           aria-label={part.heading?.name}
           data-slot="plugin-part"
           className="[&>section:first-of-type]:border-t-0">
-          <PluginPartHead part={part} first={index === 0} />
+          <PluginPartHead
+            part={part}
+            first={index === 0}
+            offline={props.offline}
+          />
           {part.problem === null
             ? part.blocks.map((block) => (
                 <PluginBlockSection

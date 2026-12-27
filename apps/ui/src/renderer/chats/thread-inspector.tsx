@@ -268,7 +268,7 @@ export function ThreadInspector({
           data-tab="plugins"
           hidden={shown !== 'plugins'}
           className={cn(
-            'flex min-h-0 flex-1 flex-col overflow-y-auto',
+            'flex min-h-0 flex-1 flex-col overflow-y-auto [reading-flow:flex-visual]',
             shown !== 'plugins' && 'hidden',
           )}>
           <PluginBlocks {...pluginProps} onNeedChange={onNeedChange} />

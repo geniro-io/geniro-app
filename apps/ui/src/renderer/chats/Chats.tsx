@@ -311,7 +311,11 @@ import { ChatScopeFilter } from './chat-scope-filter';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
 import { lostPicturesNotice, type ParkedDraft } from './composer-draft-store';
-import { isComposerSendKey, isComposerStopKey } from './composer-keys';
+import {
+  isComposerSendKey,
+  isComposerStopKey,
+  isImeKey,
+} from './composer-keys';
 import { composerMemoryOf, type SentListener } from './composer-memory';
 import {
   followUpPlaceholder,
@@ -10137,7 +10141,7 @@ export function Chats({
   const handleSkillMenuKeys = (
     event: React.KeyboardEvent<HTMLTextAreaElement>,
   ): boolean => {
-    if (!skillMenuOpen) {
+    if (!skillMenuOpen || isImeKey(event)) {
       return false;
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -10149,7 +10153,7 @@ export function Chats({
       return true;
     }
     if (
-      event.key === 'Tab' ||
+      (event.key === 'Tab' && !event.shiftKey) ||
       (event.key === 'Enter' &&
         !event.metaKey &&
         !event.ctrlKey &&

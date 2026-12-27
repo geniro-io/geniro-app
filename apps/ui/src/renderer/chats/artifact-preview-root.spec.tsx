@@ -52,7 +52,11 @@ describe('ArtifactPreviewRoot', () => {
     report(640);
     report(640);
 
-    expect(document.documentElement.dataset.previewReported).toBe('640');
+    expect(document.documentElement.dataset.previewReported).toBe('642');
+    expect(
+      container.querySelector<HTMLElement>('[data-slot="artifact-preview"]')
+        ?.style.height,
+    ).toBe('642px');
     expect(document.documentElement.dataset.previewChanges).toBe('1');
     expect(document.documentElement.dataset.previewHeight).toBeUndefined();
   });

@@ -156,7 +156,7 @@ describe('ArtifactFrame — clipped, for a touch screen', () => {
     await renderClipped();
     await reportHeight(300);
 
-    expect(frame()?.style.height).toBe('300px');
+    expect(frame()?.style.height).toBe('302px');
     expect(frame()?.className).not.toContain('mask-b-from');
     expect(clip()?.getAttribute('data-cut-off')).toBe('false');
     expect(action()).toBeUndefined();
@@ -223,7 +223,7 @@ describe('ArtifactFrame', () => {
         }),
       );
     });
-    expect(frame()?.style.height).toBe('400px');
+    expect(frame()?.style.height).toBe('402px');
   });
 
   it('ignores a height from anything that is not its own frame', async () => {

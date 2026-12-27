@@ -143,7 +143,9 @@ export function McpServerRow({
             title={name}
             className={cn(
               'min-w-[4ch] truncate',
-              compact ? 'text-[12.5px]/[18px]' : 'text-[13px] font-medium',
+              compact
+                ? 'text-[12.5px]/[18px]'
+                : 'text-[13px] font-medium max-sm:break-words max-sm:whitespace-normal',
               (dim || struck) && 'text-muted-foreground',
               struck && 'line-through',
             )}>
@@ -175,6 +177,21 @@ export function McpServerRow({
       </span>
     </>
   );
+  const underRow =
+    phoneText === null && reason === null ? null : (
+      <p
+        data-slot="mcp-server-phone-line"
+        onClick={open?.onPress}
+        className="mb-[8px] line-clamp-2 pr-[14px] pl-[54px] text-[12px] break-words text-muted-foreground sm:hidden">
+        {phonePlace === null ? null : (
+          <>
+            <span className="font-medium text-foreground">{phonePlace}</span>
+            {' · '}
+          </>
+        )}
+        {phoneText ?? (reason === null ? null : lineText(reason))}
+      </p>
+    );
   const leadClass = cn(
     'flex min-w-0 flex-1 items-center text-left',
     compact
@@ -198,6 +215,9 @@ export function McpServerRow({
           compact
             ? 'min-h-[36px] gap-[8px] px-[6px]'
             : 'min-h-row gap-[12px] px-[14px] py-[8px] max-sm:min-h-[56px]',
+          !compact &&
+            underRow !== null &&
+            'max-sm:min-h-[52px] max-sm:pb-[4px]',
         )}>
         {open === undefined ? (
           <span className={leadClass}>{lead}</span>
@@ -246,20 +266,7 @@ export function McpServerRow({
           {control}
         </span>
       </div>
-      {phoneText === null && reason === null ? null : (
-        <p
-          data-slot="mcp-server-phone-line"
-          onClick={open?.onPress}
-          className="-mt-[4px] mb-[8px] line-clamp-2 pr-[14px] pl-[54px] text-[12px] break-words text-muted-foreground sm:hidden">
-          {phonePlace === null ? null : (
-            <>
-              <span className="font-medium text-foreground">{phonePlace}</span>
-              {' · '}
-            </>
-          )}
-          {phoneText ?? (reason === null ? null : lineText(reason))}
-        </p>
-      )}
+      {underRow}
       {children}
     </li>
   );

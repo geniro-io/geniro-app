@@ -262,12 +262,25 @@ export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
  */
 export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
 
-/** How a published page measures itself: never shorter than the frame it stands in. */
+const QUIRKS_CONTENT_HEIGHT = `(function () {
+      var range = document.createRange();
+      var bottom = 0;
+      Array.prototype.forEach.call(body.childNodes, function (node) {
+        if (node.nodeType === 1 && /^(absolute|fixed)$/.test(getComputedStyle(node).position)) return;
+        range.selectNode(node);
+        var box = range.getBoundingClientRect();
+        if (box.height) bottom = Math.max(bottom, box.bottom);
+      });
+      if (!bottom) return 0;
+      var style = getComputedStyle(body);
+      return Math.ceil(bottom + window.scrollY + (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) + (parseFloat(style.marginBottom) || 0));
+    })()`;
+
+/** How a published page measures itself: its content, and the frame only when it has none. */
 const ROOT_HEIGHT = `Math.max(
-      body ? body.scrollHeight : 0,
-      body ? body.offsetHeight : 0,
-      root.scrollHeight
-    )`;
+      !body ? 0 : document.compatMode === 'BackCompat' ? ${QUIRKS_CONTENT_HEIGHT} : Math.max(body.scrollHeight, body.offsetHeight, Math.ceil(root.getBoundingClientRect().height)),
+      root.scrollHeight > root.clientHeight ? root.scrollHeight : 0
+    ) || root.scrollHeight`;
 
 /**
  * How a plugin's page measures itself: its content alone, so a block that once

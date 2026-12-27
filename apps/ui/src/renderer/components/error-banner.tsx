@@ -75,6 +75,7 @@ export function ErrorBanner({
   detail = null,
   announce = 'alert',
   size = 'default',
+  fullDismissReach = false,
   onDismiss,
   className,
   ...rest
@@ -100,6 +101,7 @@ export function ErrorBanner({
    * (the composer's cache warning) rather than across a screen.
    */
   size?: 'default' | 'sm';
+  fullDismissReach?: boolean;
   /** Left out where closing the strip would lose something, so its action says what. */
   onDismiss?: () => void;
   className?: string;
@@ -174,7 +176,9 @@ export function ErrorBanner({
               sm
                 ? cn(
                     '-mx-[calc((24px-1.25rem)/2)] size-[24px] focus-visible:outline-offset-[-2px]',
-                    PHONE_TOUCH_REACH_TALL_CLASS,
+                    fullDismissReach
+                      ? PHONE_TOUCH_REACH_CLASS
+                      : PHONE_TOUCH_REACH_TALL_CLASS,
                   )
                 : cn('size-6', PHONE_TOUCH_REACH_CLASS)
             }

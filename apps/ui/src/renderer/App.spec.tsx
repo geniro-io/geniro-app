@@ -252,6 +252,9 @@ vi.mock('./daemon-client', () => ({
     onSuggestedRepliesChanged(): () => void {
       return () => {};
     }
+    onGroupsChanged(): () => void {
+      return () => {};
+    }
     onReconnect(listener: () => void): () => void {
       this.reconnectListeners.push(listener);
       return () => {};

@@ -140,6 +140,59 @@ describe('buildPluginPage: the scripts that may run', () => {
     expect(error).toContain(reason);
   });
 
+  it.each([
+    ["import { draw } from './draw.js';", "import { draw } from './draw.js'"],
+    ["import './draw.js'", "import './draw.js'"],
+    ["export * from './draw.js'", "export * from './draw.js'"],
+    ["import { h } from 'preact'", "import { h } from 'preact'"],
+    [
+      "import x from 'https://a.example.com/x.js'",
+      "import x from 'https://a.example.com/x.js'",
+    ],
+    ["go = () => import('./draw.js')", "import('./draw.js')"],
+    [
+      "import('https://a.example.com/x.js')",
+      "import('https://a.example.com/x.js')",
+    ],
+  ])('refuses the import in %s, in a file and in the page', (script, named) => {
+    const files = { 'js/app.js': script, 'js/draw.js': 'draw()' };
+
+    for (const type of [' type="module"', '']) {
+      expect(refusal(`<script src="js/app.js"${type}></script>`, files)).toBe(
+        `js/app.js: ${named}: a script cannot import; bundle it into one file`,
+      );
+      expect(refusal(`<script${type}>${script}</script>`, files)).toBe(
+        `index.html: ${named}: a script cannot import; bundle it into one file`,
+      );
+    }
+  });
+
+  it.each([
+    "const t = \"import './no.js'\"; // import './no.js'",
+    "if (isNode) { await import('module'); }",
+    'here = import.meta.url;',
+    'this is ( not a script',
+  ])('leaves a script that imports nothing of the page alone: %s', (script) => {
+    const { html } = built('<script type="module" src="app.js"></script>', {
+      'app.js': script,
+    });
+
+    expect(authored(html)).toEqual([script]);
+  });
+
+  it.each([
+    'const load = async (worker) => (await import(/* webpackIgnore: true */ worker.src)).handler;',
+    "const name = './draw.js'; import(name);",
+  ])(
+    'takes an import whose address only the running page knows, as a bundled library holds one it never reaches: %s',
+    (script) => {
+      const files = { 'app.js': script, 'draw.js': 'draw()' };
+      const { html } = built('<script src="app.js"></script>', files);
+
+      expect(authored(html)).toEqual([script]);
+    },
+  );
+
   it('drops what would lead the page or its files elsewhere: base, a refresh, a preconnect', () => {
     const { html } = built(
       '<base href="https://evil.example"><meta http-equiv="REFRESH" content="0;url=https://evil.example"><link rel="preconnect" href="https://evil.example"><link rel="dns-prefetch" href="//evil.example"><meta charset="utf-8"><p>kept</p>',
@@ -248,6 +301,52 @@ describe('buildPluginPage: the folder’s own files', () => {
     expect(html).toContain(`src="${data('video/mp4', 'V')}"`);
     expect(html).toContain('<style media="print">');
     expect(html).not.toContain('<link');
+  });
+
+  it.each([
+    ['url(  c.svg\n)', 'url("DATA")'],
+    ["url( 'c.svg' )", 'url("DATA" )'],
+    ['URL("c.svg")', 'url("DATA")'],
+    [
+      "'it\\'s url(gone.png)' url(c.svg)",
+      "'it\\'s url(gone.png)' url(\"DATA\")",
+    ],
+    [
+      "/* it's url(gone.png) */ url(c.svg)",
+      '/* it\'s url(gone.png) */ url("DATA")',
+    ],
+    ['url(c.svg', 'url(c.svg'],
+    ['"url(c.svg)', '"url(c.svg)'],
+  ])('reads the style value %j as a browser does', (value, written) => {
+    const data = `data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}`;
+    const page = built('<link rel="stylesheet" href="s.css">', {
+      's.css': `a{background:${value}`,
+      'c.svg': '<svg/>',
+    });
+
+    expect(page.html).toContain(
+      `<style>a{background:${written.replace('DATA', data)}</style>`,
+    );
+  });
+
+  it.each([
+    ['spaces in an unclosed url(', `url(${' '.repeat(200_000)}`],
+    ['unclosed url(', 'url('.repeat(200_000)],
+    ['unclosed url("', 'url("a\n'.repeat(200_000)],
+    ['escaped quotes', '\\"'.repeat(200_000)],
+    ['comment openings', '/*'.repeat(200_000)],
+  ])('reads a stylesheet of %s in one pass', { timeout: 5_000 }, (_, css) => {
+    expect(build(`<style>${css}</style>`).ok).toBe(true);
+  });
+
+  it('refuses elements nested past what a browser draws, and builds a page at that depth', () => {
+    const nested = (depth: number): string => '<div>'.repeat(depth);
+
+    expect(refusal(nested(200_000))).toBe(
+      'index.html: <div>: nested deeper than 512 elements',
+    );
+    expect(refusal(nested(511))).toContain('nested deeper');
+    expect(build(`${nested(510)}deep`).ok).toBe(true);
   });
 
   it('keeps a stylesheet that holds a closing tag inside its element', () => {

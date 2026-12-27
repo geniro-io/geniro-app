@@ -149,6 +149,9 @@ export function TabStrip<T extends string>({
               className={cn(
                 'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
                 PHONE_TOUCH_REACH_TALL_CLASS,
+                tab.iconOnly &&
+                  tab.icon !== undefined &&
+                  'max-sm:min-w-touch max-sm:justify-center',
                 selected && 'text-foreground',
                 selected && !pill && 'bg-accent',
                 pill && 'h-full pr-[4px] max-sm:h-full',

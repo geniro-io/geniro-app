@@ -94,6 +94,7 @@ import {
 } from '../command-center/inbox-store';
 import { ManagerProjects } from '../command-center/manager-projects';
 import { ManagerRow } from '../command-center/manager-row';
+import { groupColorOfProject } from '../command-center/project-colors';
 import {
   UserItemsSection,
   WaitingSectionLabel,
@@ -157,7 +158,7 @@ import {
 import { createPluginQueue } from '../project-plugins/plugin-queue';
 import { useThreadPlugins } from '../project-plugins/use-thread-plugins';
 import {
-  type ProjectTargetRef,
+  type ListedProjectRef,
   useProjectRefs,
 } from '../projects/use-projects';
 import { randomId } from '../random-id';
@@ -984,7 +985,7 @@ const noFolderRefusal = (missing: StripFailure): NewChatRefusal => ({
 });
 /** The strip that tells of an unsent message away from the new-chat page. */
 const UNSENT_SOURCE = 'unsent-message';
-const NO_PROJECTS: ProjectTargetRef[] = [];
+const NO_PROJECTS: ListedProjectRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_RUN_ROWS: readonly ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
@@ -1169,29 +1170,6 @@ function PaneRoom({
     browser,
   ]);
   return <span ref={anchor} hidden />;
-}
-
-function groupColorOfFolder(
-  groups: readonly RunGroupDto[],
-  folder: string,
-): WhereProject['color'] {
-  const inside = (root: string): boolean =>
-    folder === root ||
-    folder.startsWith(root.endsWith('/') ? root : `${root}/`);
-  let best: RunGroupDto | undefined;
-  for (const group of groups) {
-    if (
-      group.autoCwd !== null &&
-      group.autoCwd !== undefined &&
-      group.color !== null &&
-      group.color !== undefined &&
-      inside(group.autoCwd) &&
-      (best === undefined || group.autoCwd.length > (best.autoCwd ?? '').length)
-    ) {
-      best = group;
-    }
-  }
-  return best?.color ?? undefined;
 }
 
 /**
@@ -1701,6 +1679,7 @@ export function Chats({
   const hostedRef = useRef(hosted);
   hostedRef.current = hosted;
   const isHosted = hosted !== null;
+  const readsGroups = !isHosted || hosted.commandCenterManager === true;
   const compactComposer = hosted?.compact === true;
   const drawShelf = !compactComposer || hosted?.shelf === true;
   const phoneViewport = useNarrowViewport();
@@ -4813,6 +4792,8 @@ export function Chats({
     // failed only AFTER a run had been created, as "exited with code 1".
     if (!isHosted) {
       void window.geniro.detectClis().then(setCliDetections);
+    }
+    if (readsGroups) {
       refreshGroups();
     }
   }, [
@@ -4822,6 +4803,7 @@ export function Chats({
     activateRun,
     refreshRuns,
     refreshGroups,
+    readsGroups,
     isHosted,
     composerMemory,
     startPicksRead,
@@ -7025,8 +7007,8 @@ export function Chats({
     [client, refreshGroups],
   );
   useEffect(
-    () => (isHosted ? undefined : client.onReconnect(() => refreshGroups())),
-    [client, isHosted, refreshGroups],
+    () => (readsGroups ? client.onReconnect(() => refreshGroups()) : undefined),
+    [client, readsGroups, refreshGroups],
   );
 
   /**
@@ -11789,6 +11771,18 @@ export function Chats({
     offline: pluginsOffline,
     gate: pluginQueue,
   });
+  /** The thread whose inspector was opened: closed, it keeps the plugins' pages with what was typed there. */
+  const [pagesKeptFor, setPagesKeptFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (inspectorOpen) {
+      setPagesKeptFor(activeRunId);
+    }
+  }, [inspectorOpen, activeRunId]);
+  const pluginPagesKept =
+    pagesKeptFor === activeRunId &&
+    threadPlugins.parts.some(({ blocks }) =>
+      blocks.some(({ page }) => page !== null),
+    );
   const [pluginFile, setPluginFile] = useState<OpenPluginFile | null>(null);
   const [pluginLarge, setPluginLarge] = useState<string | null>(null);
   const pluginLargeShown = pluginOfKey(threadPlugins.parts, pluginLarge);
@@ -15084,7 +15078,7 @@ export function Chats({
     () =>
       projects.map((project) => ({
         ...project,
-        color: groupColorOfFolder(groups, project.folder),
+        color: groupColorOfProject(groups, project),
       })),
     [projects, groups],
   );
@@ -17604,6 +17598,7 @@ export function Chats({
                                           key={activeRun.id}
                                           parts={threadPlugins.parts}
                                           known={threadPlugins.known}
+                                          reading={threadPlugins.reading}
                                           folder={activeRun.cwd}
                                           offline={pluginsOffline}
                                           onOpen={openPlugin}
@@ -17974,9 +17969,12 @@ export function Chats({
                         />
                       ) : null}
 
-                      {inspectorOpen && activeRun && runGoals !== undefined ? (
+                      {(inspectorOpen || pluginPagesKept) &&
+                      activeRun &&
+                      runGoals !== undefined ? (
                         <ThreadInspector
                           key={`inspector:${activeRun.id}`}
+                          open={inspectorOpen}
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}

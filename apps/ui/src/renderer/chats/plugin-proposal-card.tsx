@@ -163,6 +163,26 @@ function Row({
   );
 }
 
+/** Why an approved plugin was not saved, whole at any width. */
+function Refusal({
+  text,
+  className,
+}: {
+  text: string;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <p
+      data-slot="plugin-not-saved"
+      className={cn(
+        'm-0 text-[12px] break-words text-muted-foreground',
+        className,
+      )}>
+      {text}
+    </p>
+  );
+}
+
 /**
  * The approval card of an agent's new or changed plugin: what it runs, where
  * it shows, how often it refreshes, each button and whether it asks first, a
@@ -200,7 +220,8 @@ export function PluginProposalCard({
     /[\n\t\r]/g,
     ' ',
   );
-  const hidden = useMemo(() => hiddenInFiles(card.files), [card.files]);
+  const filesShown = JSON.stringify([card.proposalId, card.files]);
+  const hidden = useMemo(() => hiddenInFiles(card.files), [filesShown]);
   const gate = useHazardGate(scan, hidden);
   const api = useContext(PluginsApiContext);
   const [shownFile, setShownFile] = useState<string | null>(null);
@@ -213,20 +234,22 @@ export function PluginProposalCard({
   const isFolder = card.page !== null || card.files.length > 1;
   const long = card.command.length > COMMAND_PREVIEW_CHARS;
   const notSaved = verdict === true && outcome === 'not-saved';
-  const verb = verdict ? 'You approved' : 'You declined';
-  const detail = notSaved
-    ? ['Not saved', answer].filter((part) => part !== null).join(' — ')
+  const verb = notSaved
+    ? 'Not saved'
     : verdict
-      ? 'Saved'
-      : null;
+      ? 'You approved'
+      : 'You declined';
+  const detail = verdict === true && !notSaved ? 'Saved' : null;
+  const refusal = notSaved ? answer : null;
   const settledFold = useSettledFold(foldKey, verdict, fold);
   const verdictLine = (
     <CardVerdict
       outcome={verdict === true && !notSaved}
       verb={verb}
       detail={detail}
-      time={verdictTime}
-    />
+      time={verdictTime}>
+      {refusal === null ? null : <Refusal text={refusal} />}
+    </CardVerdict>
   );
   const frame = (
     <TranscriptCard
@@ -235,7 +258,8 @@ export function PluginProposalCard({
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true && !notSaved}
-        summary={settledSummary(verb, detail, card.name)}
+        summary={settledSummary(verb, detail, notSaved ? null : card.name)}
+        summaryWhole={notSaved}
         icon={<Puzzle aria-hidden />}
         title={
           card.oldText === null
@@ -244,7 +268,11 @@ export function PluginProposalCard({
         }
         meta={<Tag>{SAVE_PLUGIN}</Tag>}
       />
-      {settledFold.collapsed ? null : (
+      {settledFold.collapsed ? (
+        refusal === null ? null : (
+          <Refusal text={refusal} className="pr-[10px] pb-[10px] pl-[34px]" />
+        )
+      ) : (
         <>
           <TranscriptCardBody className="flex min-w-0 flex-col gap-[10px]">
             {card.summary === '' ? null : (

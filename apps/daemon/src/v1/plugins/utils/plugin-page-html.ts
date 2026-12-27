@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 
+import { ImportType, initSync, parse as parseModule } from 'es-module-lexer';
 import {
+  defaultTreeAdapter,
   type DefaultTreeAdapterMap,
   parse,
   parseFragment,
@@ -81,6 +83,9 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const PLUGIN_GROUND = `${FRAME_GROUND}\nhtml body { padding: 0; }\n:where(:focus-visible) { outline: 2px solid ${themeVar('primary')}; outline-offset: -2px; }`;
 const HANDLER = /^on[a-z]{3,}$/;
 const SCRIPT_URL = /^\s*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i;
+const DEPTH_MAX = 512;
+const CSS_TOKENS =
+  /\/\*[\s\S]*?(?:\*\/|$)|@import\b|url\(\s*(?:"((?:\\[\s\S]|[^"\\\n])*)"|'((?:\\[\s\S]|[^'\\\n])*)')|url\(([^"')]*)(\)?)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?/gi;
 const JS_TYPES: ReadonlySet<string> = new Set([
   '',
   'module',
@@ -88,6 +93,12 @@ const JS_TYPES: ReadonlySet<string> = new Set([
   'application/javascript',
   'text/ecmascript',
   'application/ecmascript',
+]);
+
+const STATIC_IMPORTS: ReadonlySet<ImportType> = new Set([
+  ImportType.Static,
+  ImportType.StaticSourcePhase,
+  ImportType.StaticDeferPhase,
 ]);
 
 const isElement = (node: ChildNode): node is Element => 'tagName' in node;
@@ -110,6 +121,23 @@ const scriptText = (text: string): string =>
 const styleText = (text: string): string =>
   text.replace(/<\/(?=style)/gi, '<\\/');
 
+/** The first import in `text` that names what it loads, as it is written there; a computed address stands in one-file bundles such as pdf.js, which never reach it. */
+function deadImport(text: string): string | null {
+  initSync();
+  let imports: ReturnType<typeof parseModule>[0];
+  try {
+    [imports] = parseModule(text);
+  } catch {
+    return null;
+  }
+  const dead = imports.find(
+    ({ t, n }) =>
+      STATIC_IMPORTS.has(t) ||
+      (t === ImportType.Dynamic && n !== undefined && /^\.{0,2}\/|:/.test(n)),
+  );
+  return dead === undefined ? null : text.slice(dead.ss, dead.se);
+}
+
 /** A page being put together from one plugin folder. */
 class PageAssembly {
   private readonly sites: PluginSite[];
@@ -121,7 +149,25 @@ class PageAssembly {
 
   document(): DefaultTreeAdapterMap['document'] {
     const { page } = this.source;
-    const document = parse(this.text(page, page, `page "${page}"`));
+    let depth = 0;
+    const document = parse(this.text(page, page, `page "${page}"`), {
+      treeAdapter: {
+        ...defaultTreeAdapter,
+        onItemPush: ({ tagName }) => {
+          depth += 1;
+          if (depth > DEPTH_MAX) {
+            this.problem(
+              page,
+              `<${tagName}>`,
+              `nested deeper than ${DEPTH_MAX} elements`,
+            );
+          }
+        },
+        onItemPop: () => {
+          depth -= 1;
+        },
+      },
+    });
     this.visit(document);
     return document;
   }
@@ -204,12 +250,13 @@ class PageAssembly {
 
   private css(text: string, at: string): string {
     return text.replace(
-      /\/\*[\s\S]*?\*\/|@import\b|url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^"')]*?))\s*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi,
+      CSS_TOKENS,
       (
         match: string,
         double: string | undefined,
         single: string | undefined,
         bare: string | undefined,
+        end: string | undefined,
       ) => {
         if (/^@import/i.test(match)) {
           return this.problem(
@@ -218,10 +265,11 @@ class PageAssembly {
             'not supported; use <link rel="stylesheet">',
           );
         }
-        const reference = double ?? single ?? bare;
-        return reference === undefined || !/^url\(/i.test(match)
+        const reference =
+          double ?? single ?? (end === ')' ? bare?.trim() : undefined);
+        return reference === undefined
           ? match
-          : `url("${this.media(reference, at, `url(${reference})`)}")`;
+          : `url("${this.media(reference, at, `url(${reference})`)}"${end ?? ''}`;
       },
     );
   }
@@ -334,7 +382,11 @@ class PageAssembly {
   private script(element: Element, drop: () => void): void {
     const { page } = this.source;
     const src = attribute(element, 'src')?.trim();
+    const type = (attribute(element, 'type') ?? '').trim().toLowerCase();
     if (src === undefined) {
+      if (JS_TYPES.has(type)) {
+        this.refuseImports(this.textOf(element), page);
+      }
       return;
     }
     const what = `<script src="${src}">`;
@@ -345,11 +397,12 @@ class PageAssembly {
         'a script must be a file of the plugin, never an address',
       );
     }
-    this.writeText(
-      element,
-      scriptText(this.text(this.local(src, page, what), page, what)),
-    );
-    const type = (attribute(element, 'type') ?? '').trim().toLowerCase();
+    const path = this.local(src, page, what);
+    const text = this.text(path, page, what);
+    if (JS_TYPES.has(type)) {
+      this.refuseImports(text, path);
+    }
+    this.writeText(element, scriptText(text));
     const defer = attribute(element, 'defer') !== undefined;
     element.attrs = element.attrs.filter(
       ({ name }) =>
@@ -358,6 +411,17 @@ class PageAssembly {
     if (defer && type !== 'module') {
       this.deferred.push(serializeOuter(element));
       drop();
+    }
+  }
+
+  private refuseImports(text: string, at: string): void {
+    const dead = deadImport(text);
+    if (dead !== null) {
+      this.problem(
+        at,
+        dead.replace(/\s+/g, ' ').slice(0, 120),
+        'a script cannot import; bundle it into one file',
+      );
     }
   }
 

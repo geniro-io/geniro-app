@@ -61,6 +61,7 @@ function standingParts(parts: readonly PluginPart[]): PluginPart[] {
 export function PluginStrip({
   parts,
   known,
+  reading,
   folder,
   offline = false,
   onOpen,
@@ -68,6 +69,8 @@ export function PluginStrip({
   parts: readonly PluginPart[];
   /** Whether `parts` is the daemon's answer, not an empty stand-in for it. */
   known: boolean;
+  /** Whether that answer is still awaited. */
+  reading: boolean;
   /** The thread's folder. */
   folder: string | null;
   offline?: boolean;
@@ -86,7 +89,7 @@ export function PluginStrip({
   }, [known, folder, stands]);
 
   if (!stands) {
-    return !known && had && !(phone && keyboard) ? (
+    return reading && had && !(phone && keyboard) ? (
       <div
         aria-hidden="true"
         data-slot="plugin-strip-held"

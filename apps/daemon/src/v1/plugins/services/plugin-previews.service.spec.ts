@@ -40,7 +40,10 @@ describe('PluginPreviewsService', () => {
     store = new PluginStoreService({ pluginsDir: join(root, 'plugins') });
     copies = new PluginProposalFilesService(
       store,
-      {} as RunDao,
+      {
+        listRunsWithPendingQuestion: async () => [],
+        listRunsWithPendingTeamProjectCard: async () => [],
+      } as unknown as RunDao,
       new AgentEventBus(),
     );
     pages = new PluginPagesService(store);
@@ -69,6 +72,18 @@ describe('PluginPreviewsService', () => {
     expect(document?.html).toContain('<h1>one</h1>');
     expect(document?.csp).toContain("connect-src 'none'");
     expect(await previews.ofProposal(id, false)).toEqual(preview);
+  });
+
+  it('draws no page out of files put in place of the ones the card was raised over', async () => {
+    const id = await copies.keep(files(), { n: 1 });
+    await writeFile(
+      join(store.dir, '.proposals', id, 'index.html'),
+      '<h1>swapped</h1>',
+    );
+
+    await expect(previews.ofProposal(id, false)).rejects.toMatchObject({
+      errorCode: 'PLUGIN_PROPOSAL_CHANGED',
+    });
   });
 
   it('draws a review from the live folder on the sample the approved version was given', async () => {

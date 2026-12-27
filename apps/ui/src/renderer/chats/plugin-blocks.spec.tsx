@@ -194,9 +194,11 @@ function Page({
   onOpenSettings,
   onNeedChange,
   onStale = () => undefined,
+  offline = false,
 }: {
   block: PluginBlock | null;
   api: FakeApi;
+  offline?: boolean;
   onOpenSettings?: () => void;
   onNeedChange?: (slug: string, need: PluginNeed) => void;
   onStale?: () => void;
@@ -207,7 +209,7 @@ function Page({
     place: { runId: 'run-1' },
     blocks,
     api,
-    active: true,
+    active: !offline,
     onStale,
   });
   return (
@@ -218,6 +220,7 @@ function Page({
             block={block}
             runs={runs}
             api={api}
+            offline={offline}
             onOpenFile={setFile}
             onOpenLarge={() => undefined}
             onStale={onStale}
@@ -343,6 +346,23 @@ describe('PluginBlockSection', () => {
       expect.anything(),
     );
     expect(container.textContent).toContain('Rain at noon');
+  });
+
+  it('holds Try again while the daemon is out of reach', async () => {
+    const api = fakeApi(async () => FAILED);
+    const block = blockOf({ view: TITLE_VIEW });
+    renderBlock(block, api);
+    await flush();
+    const draw = (offline: boolean): void =>
+      act(() =>
+        root.render(<Page block={block} api={api} offline={offline} />),
+      );
+
+    draw(true);
+    expect(buttonNamed('Try again').disabled).toBe(true);
+    draw(false);
+    await flush();
+    expect(buttonNamed('Try again').disabled).toBe(false);
   });
 
   it('does not run a changed block, says so, and Review reads the file', async () => {

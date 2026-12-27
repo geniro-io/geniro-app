@@ -103,7 +103,7 @@ import {
   threadNeedsOf,
 } from './inbox-words';
 import { ManagerPane, type ManagerPaneProps } from './manager-pane';
-import { projectColorsOf } from './project-colors';
+import { managerColorsOf, useProjectGroupColors } from './project-colors';
 import {
   attentionReadFailure,
   cardRunId,
@@ -394,14 +394,15 @@ export function InboxHost({
       [pullRequestsShown, boardCards],
     ),
   );
+  const groupColors = useProjectGroupColors(apis, client, projects);
   const colorOfProject = useMemo(
     () =>
-      new Map(
-        projectColorsOf((boardCards ?? []).map((card) => card.run.project)).map(
-          (project) => [project.id, project.color],
-        ),
+      managerColorsOf(
+        (boardCards ?? []).map((card) => card.run.project),
+        projects ?? [],
+        groupColors,
       ),
-    [boardCards],
+    [boardCards, projects, groupColors],
   );
   const decisions = useMemo(
     () =>

@@ -201,6 +201,61 @@ describe('PluginStoreService', () => {
     expect((await store.getOrThrow('deploys')).state).toBe('approved');
   });
 
+  describe('a read asked for while a write is under way', () => {
+    it('answers the approved version the write leaves, never the moment between its two halves', async () => {
+      const first = await save('deploys', pageFiles());
+      const next = pageFiles({ 'js/app.js': 'next()' });
+
+      const writing = store.write('deploys', next, {
+        baseHash: first.hash,
+        approve: true,
+      });
+      const [read, listed] = await Promise.all([
+        store.get('deploys'),
+        store.list(),
+      ]);
+
+      expect([read, ...listed]).toEqual([
+        expect.objectContaining({ hash: pluginFilesHash(next) }),
+        expect.objectContaining({ hash: pluginFilesHash(next) }),
+      ]);
+      expect([read?.state, listed[0]?.state]).toEqual(['approved', 'approved']);
+      expect((await writing).state).toBe('approved');
+    });
+
+    it('answers changed after an edit that does not approve, and after files changed by hand meanwhile', async () => {
+      const first = await save('deploys', pageFiles());
+
+      const editing = store.writeManifest(
+        'deploys',
+        first.hash,
+        (text) => `${text}# edited\n`,
+        { keepsApproval: false },
+      );
+      expect((await store.get('deploys'))?.state).toBe('changed');
+      const edited = await editing;
+
+      const approving = store.approve('deploys', edited.hash);
+      const byHand = approving.then(() =>
+        writeFile(liveOf('deploys', 'js/app.js'), 'byHand()'),
+      );
+      await byHand;
+      expect((await store.get('deploys'))?.state).toBe('changed');
+    });
+
+    it('still answers after a write that was refused', async () => {
+      const first = await save('deploys', pageFiles());
+
+      const refused = store.approve('deploys', 'another version');
+      const read = store.get('deploys');
+
+      await expect(refused).rejects.toMatchObject({
+        errorCode: 'PLUGIN_CHANGED',
+      });
+      expect(await read).toMatchObject({ hash: first.hash, state: 'approved' });
+    });
+  });
+
   it('approves the version the caller saw', async () => {
     const { hash } = await save('deploys', pageFiles(), { approve: false });
 

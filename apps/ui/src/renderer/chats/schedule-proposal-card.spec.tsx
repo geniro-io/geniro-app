@@ -279,7 +279,18 @@ describe('a card that runs a schedule now', () => {
   });
 });
 
-describe('an answered card folded on a phone', () => {
+describe('an answered card folded', () => {
+  const stubPhone = (matches: boolean): void => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it.each([
     [asItStands('run_now'), true, null, 'Run requested'],
     [asItStands('delete'), true, null, 'Deleted'],
@@ -293,8 +304,9 @@ describe('an answered card folded on a phone', () => {
       'Not applied',
     ],
   ] as const)(
-    'says what came of it in a word of its own, never cut',
+    'says on a phone only what came of it, and the title gives way to it',
     async (input, verdict, outcome, word) => {
+      stubPhone(true);
       const container = await mount(
         card({
           proposal: input,
@@ -303,18 +315,27 @@ describe('an answered card folded on a phone', () => {
           answer: outcome === null ? null : 'the previous run is still working',
         }),
       );
-      const result = container.querySelector(
-        '[data-slot="settled-card-phone-result"]',
+      const summary = container.querySelector<HTMLElement>(
+        '[data-slot="settled-card-summary"]',
       )!;
-      expect(result.textContent).toBe(word);
-      expect(result.className).toContain('sm:hidden');
-      expect(result.closest('.truncate')).toBeNull();
-      expect(
-        container.querySelector('[data-slot="settled-card-summary"]')!
-          .className,
-      ).toContain('max-sm:hidden');
+      expect(summary.textContent).toBe(word);
+      expect(summary.dataset.whole).toBe('true');
     },
   );
+
+  it('keeps the whole line on a desktop', async () => {
+    stubPhone(false);
+    const container = await mount(
+      card({ proposal: asItStands('run_now'), verdict: true }),
+    );
+    const summary = container.querySelector<HTMLElement>(
+      '[data-slot="settled-card-summary"]',
+    )!;
+    expect(summary.textContent).toBe(
+      'You approved · Run requested · Morning triage',
+    );
+    expect(summary.dataset.whole).toBeUndefined();
+  });
 });
 
 it('gives Show prompt a finger’s press area on a phone', async () => {

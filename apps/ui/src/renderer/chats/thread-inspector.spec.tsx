@@ -368,6 +368,20 @@ describe('ThreadInspector Plugins tab', () => {
     expect(runPlugin).toHaveBeenCalledTimes(1);
   });
 
+  it('hides everything and runs nothing while it is closed', async () => {
+    const container = render(
+      inspector({ open: false, ...withPlugins([block('deploys')]) }),
+    );
+    await flushRuns();
+
+    expect(
+      container.querySelector<HTMLElement>('[data-slot="thread-inspector"]')
+        ?.hidden,
+    ).toBe(true);
+    expect(container.querySelector('[data-tab="agents"]')).toBeNull();
+    expect(runPlugin).not.toHaveBeenCalled();
+  });
+
   it('shows Agents when the remembered tab is Plugins and the thread has no plugin, keeping the remembered tab for when one comes back', async () => {
     const onTabChange = vi.fn();
     const el = render(inspector({ tab: 'plugins', onTabChange }));
@@ -502,12 +516,80 @@ describe('ThreadInspector Plugins tab', () => {
     vi.unstubAllGlobals();
   });
 
+  it('moves no block in the DOM when the order of projects and plugins changes, only on screen', async () => {
+    const { container, root: mounted } = openRoot();
+    const runs = Object.fromEntries(
+      ['a', 'b'].map((id) => [
+        id,
+        new PluginRuns({ projectId: id, folder: '/x' }, false),
+      ]),
+    );
+    const draw = async (order: Record<string, string[]>): Promise<void> => {
+      act(() =>
+        mounted.render(
+          <ThreadInspector
+            {...inspector({
+              tab: 'plugins',
+              plugins: {
+                ...PLUGINS,
+                parts: Object.entries(order).map(([id, slugs]) =>
+                  pluginPart({
+                    id,
+                    heading: { name: id, color: null },
+                    blocks: slugs.map((slug) => block(slug)),
+                    runs: runs[id]!,
+                  }),
+                ),
+              },
+            })}
+          />,
+        ),
+      );
+      await flushRuns();
+    };
+    const orderOf = (el: Element | null | undefined): number =>
+      Number((el as HTMLElement).style.order);
+    const seen = (): string[] =>
+      [...container.querySelectorAll('[data-plugin-key*="/"]')]
+        .filter((el) => el.matches('[data-slot="plugin-block"]'))
+        .sort(
+          (one, two) =>
+            orderOf(one.closest('[role="group"]')) -
+              orderOf(two.closest('[role="group"]')) ||
+            orderOf(one.closest('section')?.parentElement) -
+              orderOf(two.closest('section')?.parentElement),
+        )
+        .map((el) => el.getAttribute('data-plugin-key')!);
+
+    await draw({ a: ['deploys', 'uptime'], b: ['errors'] });
+    expect(seen()).toEqual(['a/deploys', 'a/uptime', 'b/errors']);
+
+    const moved: Node[] = [];
+    const watch = new MutationObserver((records) =>
+      moved.push(...records.flatMap(({ removedNodes }) => [...removedNodes])),
+    );
+    watch.observe(container, { childList: true, subtree: true });
+    await draw({ b: ['errors'], a: ['uptime', 'deploys'] });
+    await act(async () => undefined);
+    watch.disconnect();
+
+    expect(seen()).toEqual(['b/errors', 'a/uptime', 'a/deploys']);
+    expect(
+      moved.filter(
+        (node) =>
+          node instanceof Element &&
+          (node.matches('[data-slot="plugin-block"]') ||
+            node.querySelector('[data-slot="plugin-block"]') !== null),
+      ),
+    ).toEqual([]);
+  });
+
   it('opens the block of the project pressed when two projects hold the same plugin', async () => {
     const tops: Record<string, number> = { a: 100, b: 640 };
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
       function (this: Element) {
         const part = this.matches('section')
-          ? this.parentElement?.getAttribute('aria-label')
+          ? this.closest('[role="group"]')?.getAttribute('aria-label')
           : null;
         return new DOMRect(0, tops[part ?? ''] ?? 60);
       },

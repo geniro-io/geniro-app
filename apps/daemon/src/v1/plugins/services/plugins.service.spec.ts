@@ -69,7 +69,10 @@ describe('PluginsService', () => {
   ): PluginsService {
     copies = new PluginProposalFilesService(
       over,
-      {} as RunDao,
+      {
+        listRunsWithPendingQuestion: async () => [],
+        listRunsWithPendingTeamProjectCard: async () => [],
+      } as unknown as RunDao,
       new AgentEventBus(),
     );
     pages = new PluginPagesService(over);
@@ -146,17 +149,22 @@ describe('PluginsService', () => {
     const gone = await proposal();
     await copies.remove(gone.id);
 
-    for (const card of [
-      shown,
-      gone,
-      pluginProposal({
-        slug: 'deploys',
-        id: null,
-        filesHash: null,
-        text: TEXT,
-      }),
-    ]) {
-      expect(await broker.write(card)).toMatchObject({ status: 'stale' });
+    const before = pluginProposal({
+      slug: 'deploys',
+      id: null,
+      filesHash: null,
+      text: TEXT,
+    });
+
+    for (const [card, why] of [
+      [shown, 'Its files changed after the card was raised.'],
+      [gone, 'Its files are gone.'],
+      [before, 'Its files are gone.'],
+    ] as const) {
+      expect(await broker.write(card)).toEqual({
+        status: 'stale',
+        reason: `${why} Ask the agent to propose this plugin again`,
+      });
     }
     expect(await store.list()).toEqual([]);
   });
@@ -295,6 +303,22 @@ describe('PluginsService', () => {
       await expect(
         service.file('deploys', '../../settings.json'),
       ).rejects.toMatchObject({ errorCode: 'PLUGIN_NO_FILE' });
+    });
+
+    it('neither shows nor saves files put in place of the ones the card was raised over', async () => {
+      const card = await proposal(PAGE_FILES);
+      await writeFile(
+        join(store.dir, '.proposals', card.id, 'index.html'),
+        'swapped',
+      );
+
+      await expect(
+        service.proposalFile(card.id, 'deploys', 'index.html'),
+      ).rejects.toMatchObject({ errorCode: 'PLUGIN_PROPOSAL_CHANGED' });
+      expect(await service.saveApproved(card)).toMatchObject({
+        status: 'stale',
+      });
+      expect(await store.get('deploys')).toBeNull();
     });
 
     it("gives a waiting card's file beside the approved one, and none once the card is closed", async () => {

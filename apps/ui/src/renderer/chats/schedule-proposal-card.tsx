@@ -8,6 +8,7 @@ import {
 import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { openSchedule } from './open-schedule';
 import {
   proposalTitle,
@@ -152,6 +153,7 @@ export function ScheduleProposalCard({
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { text, tooLong, send } = useVerdictNote(respond);
   const [promptOpen, setPromptOpen] = useState(false);
+  const phone = useNarrowViewport();
   const { action, proposed, before } = proposal;
   const changes =
     action === 'update' && before !== null
@@ -201,8 +203,10 @@ export function ScheduleProposalCard({
       <SettledCardHeader
         fold={settledFold}
         outcome={worked}
-        summary={settledSummary(verb, detail, proposed.name)}
-        phoneResult={result ?? verb}
+        summary={
+          phone ? (result ?? verb) : settledSummary(verb, detail, proposed.name)
+        }
+        summaryWhole={phone}
         icon={<CalendarClock aria-hidden />}
         title={proposalTitle(action)}
       />

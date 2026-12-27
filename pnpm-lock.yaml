@@ -163,6 +163,9 @@ importers:
       dotenv:
         specifier: ^18.0.5
         version: 18.0.5
+      es-module-lexer:
+        specifier: ^2.3.2
+        version: 2.3.2
       fastify:
         specifier: 5.12.5
         version: 5.12.5

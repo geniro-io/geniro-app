@@ -58,12 +58,19 @@ export function PluginReviewDialog({
   const [reads, setReads] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
 
+  const files = detail?.files;
+  const filesShown = JSON.stringify([slug, detail?.hash, files]);
+  const hidden = useMemo(() => hiddenInFiles(files ?? []), [filesShown]);
+  const gate = useHazardGate('', hidden);
+  const { setAcknowledged } = gate;
+
   useEffect(() => {
     if (open) {
       setApproveError(null);
       setPicked(null);
+      setAcknowledged(false);
     }
-  }, [open, slug]);
+  }, [open, slug, setAcknowledged]);
 
   useEffect(() => {
     if (!open) {
@@ -88,10 +95,6 @@ export function PluginReviewDialog({
       cancelled = true;
     };
   }, [open, slug, api, reads]);
-
-  const files = detail?.files;
-  const hidden = useMemo(() => hiddenInFiles(files ?? []), [files]);
-  const gate = useHazardGate('', hidden);
 
   const approve = async (): Promise<void> => {
     if (detail === null) {

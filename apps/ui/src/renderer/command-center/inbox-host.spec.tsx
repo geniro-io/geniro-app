@@ -33,6 +33,7 @@ interface Fakes {
   notices: unknown;
   asked: unknown;
   waiting: unknown;
+  projects: unknown;
   remote: boolean;
 }
 
@@ -43,6 +44,7 @@ const { fakes, stable } = vi.hoisted(() => ({
     notices: null,
     asked: null,
     waiting: null,
+    projects: null,
     remote: false,
   } as Fakes,
   stable: {
@@ -96,7 +98,7 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
   isRemoteRuntime: () => fakes.remote,
 }));
 vi.mock('../projects/use-projects', () => ({
-  useProjects: () => stable.projects,
+  useProjects: () => fakes.projects,
 }));
 vi.mock('../projects/use-run-config-sources', () => ({
   useRunConfigSources: () => stable.sources,
@@ -123,8 +125,10 @@ vi.mock('./manager-dock', async (importOriginal) => {
       hidden,
       showMessage,
       onMessageTaken,
+      projectColors,
     }: {
       hidden: boolean;
+      projectColors: ReadonlyMap<string, string>;
       showMessage?: ThreadMessage | null;
       onMessageTaken?: () => void;
     }) => {
@@ -133,6 +137,9 @@ vi.mock('./manager-dock', async (importOriginal) => {
         <div data-slot="stub-manager-dock" data-hidden={hidden}>
           <output data-slot="stub-manager-message">
             {showMessage ? `${showMessage.runId}:${showMessage.seq}` : 'none'}
+          </output>
+          <output data-slot="stub-manager-colors">
+            {[...projectColors].map((entry) => entry.join(':')).join(' ')}
           </output>
           <button type="button" onClick={onMessageTaken}>
             the message was brought on show
@@ -259,6 +266,7 @@ const onManagerMessageTaken = vi.fn();
 const CLIENT = {
   onRunStatus: () => () => undefined,
   onReconnect: () => () => undefined,
+  onGroupsChanged: () => () => undefined,
   onDisconnect: () => () => undefined,
   onUserItemsChanged: () => () => undefined,
   onSuggestedRepliesChanged: () => () => undefined,
@@ -280,6 +288,7 @@ beforeEach(() => {
   fakes.notices = noticesOf();
   fakes.asked = null;
   fakes.waiting = null;
+  fakes.projects = stable.projects;
   fakes.remote = false;
   store = createInboxStore();
   container = document.createElement('div');
@@ -332,6 +341,7 @@ function element({
         apis={
           {
             teams: { listTeams: () => Promise.resolve([]) },
+            groups: { listRunGroups: () => Promise.resolve([]) },
             attention: { listUserItems: () => Promise.resolve({ items: [] }) },
             ...apis,
           } as unknown as DaemonApis
@@ -751,6 +761,59 @@ describe('InboxHost — what the cards’ presses reach', () => {
     await openInbox('request:run-q:q-1', 'Red');
     expect(checked()).toContain('Blue');
     expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('draws a project in the colour of its chat group, and one without a group in the app’s own', async () => {
+    const at = '2026-11-27T09:00:00.000Z';
+    fakes.projects = {
+      projects: [
+        { id: 'shop', name: 'Shop', folder: '/work/shop', groupId: null },
+        { id: 'api', name: 'Api', folder: '/work/api', groupId: null },
+      ],
+    };
+    const apis = {
+      groups: {
+        listRunGroups: async () => [
+          { id: 'g-shop', autoCwd: '/work/shop', color: 'orange' },
+        ],
+      },
+    };
+    const colorOf = async (id: string, name: string): Promise<unknown> => {
+      fakes.board = boardOf([
+        finishedCard('run-b', { project: { id, name }, updatedAt: at }),
+      ]);
+      listRead(['run-b']);
+      await draw({ apis });
+      return store.view.get().stack?.projectColor;
+    };
+
+    expect(await colorOf('shop', 'Shop')).toBe('orange');
+    expect(await colorOf('api', 'Api')).toBe('blue');
+  });
+
+  it('keeps the colour of a project with neither card nor group at the manager when another project gets a group', async () => {
+    fakes.board = boardOf([], { manager: managerRun() });
+    fakes.projects = {
+      projects: ['Alpha', 'Beta'].map((name) => ({
+        id: name.toLowerCase(),
+        name,
+        folder: `/work/${name}`,
+        groupId: null,
+      })),
+    };
+    listRead([]);
+    const colors = (): string | null | undefined =>
+      document.body.querySelector('[data-slot="stub-manager-colors"]')
+        ?.textContent;
+
+    await draw({ open: true });
+    expect(colors()).toBe('alpha:blue beta:purple');
+
+    const listRunGroups = async () => [
+      { id: 'g', autoCwd: '/work/Alpha', color: 'indigo' },
+    ];
+    await draw({ open: true, apis: { groups: { listRunGroups } } });
+    expect(colors()).toBe('alpha:indigo beta:purple');
   });
 
   it('closes the Inbox once its last card is dealt with', async () => {

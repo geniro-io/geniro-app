@@ -84,3 +84,36 @@ type Story = StoryObj<typeof meta>;
 export const WithReading: Story = { args: { bases: [readingEntry] } };
 
 export const WithoutReading: Story = { args: { bases: [baseEntry] } };
+
+export const ReadingWithoutStart: Story = {
+  args: {
+    members: [
+      { id: 'dev', avatar: undefined },
+      { id: 'lead', avatar: undefined },
+    ],
+    labels: new Map([
+      ['dev', 'Developer'],
+      ['lead', 'Lead'],
+    ]),
+    bases: [
+      {
+        ...readingEntry,
+        starts: 0,
+        baseTokens: null,
+        baseSource: null,
+        contextReading: {
+          ...readingEntry.contextReading!,
+          firstRequestTokens: null,
+          firstRequestLessCliTotalTokens: null,
+        },
+      },
+      {
+        ...baseEntry,
+        memberId: 'lead',
+        project: null,
+        starts: 0,
+        baseTokens: null,
+      },
+    ],
+  },
+};

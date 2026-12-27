@@ -1884,6 +1884,7 @@ export interface MemberTurnReading {
   contextTokens: number | null;
   /** The prompt side of the turn's first request; null when the CLI reported none. */
   firstRequestContextTokens: number | null;
+  firstRequestFromStream: boolean;
   /** How many requests the turn made. */
   numTurns: number | null;
   agent: string | null;

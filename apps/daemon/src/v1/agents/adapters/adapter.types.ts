@@ -179,10 +179,11 @@ export interface AgentUsage {
   /**
    * The prompt of the turn's FIRST request, counted like {@link contextTokens}:
    * what a session that opened on this turn started with, before its own tool
-   * calls grew it. Absent or null when the CLI does not break a turn into
-   * requests.
+   * calls grew it. Absent or null when that request was not seen.
    */
   firstRequestContextTokens?: number | null;
+  /** Set with a figure read off the CLI's stream. */
+  firstRequestFromStream?: true;
   /**
    * The window that context is measured against, as the CLI reports it for the
    * model it actually ran (claude: 1M for `claude-opus-5[1m]`, 200k for the

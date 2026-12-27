@@ -7849,6 +7849,7 @@ describe('TeamExecutorService — follow-up messages', () => {
           sessionId: payload.sessionId ?? null,
           contextTokens: payload.usage.contextTokens,
           firstRequestContextTokens: payload.usage.firstRequestContextTokens,
+          firstRequestFromStream: true,
           numTurns: null,
           agent: null,
           model: null,

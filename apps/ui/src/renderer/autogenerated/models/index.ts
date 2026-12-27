@@ -3720,12 +3720,6 @@ export interface CallStartReading {
      * @type {string}
      * @memberof CallStartReading
      */
-    message: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CallStartReading
-     */
     mode: string | null;
     /**
      * 
@@ -4394,6 +4388,12 @@ export interface ChatHistoryDto {
      * @memberof ChatHistoryDto
      */
     anchors: Array<ChatHistoryDtoItemsInner>;
+    /**
+     * True when more rows followed `afterSeq` than `limit` and `overflow` asked for the newest page of the run's own flow in their place
+     * @type {boolean}
+     * @memberof ChatHistoryDto
+     */
+    newest?: boolean;
 }
 /**
  * 
@@ -22597,6 +22597,12 @@ export interface RunCallState {
      * @memberof RunCallState
      */
     brief: string | null;
+    /**
+     * true when `brief` is not the whole of it
+     * @type {boolean}
+     * @memberof RunCallState
+     */
+    briefCut?: boolean;
     /**
      * 
      * @type {string}

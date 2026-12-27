@@ -12672,7 +12672,7 @@ describe('TeamExecutorService — agent calls', () => {
         prompt: 'go',
       });
       await drain();
-      const briefed = await callBroker.callAgent(run.id, 'a', {
+      await callBroker.callAgent(run.id, 'a', {
         title: 'Look into it',
         agent: 'b',
         message: 'look',
@@ -12681,20 +12681,22 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
       const back = await callBroker.callAgent(
         run.id,
-        callerKey('b', String(briefed.call_id)),
+        callerKey('b', 'call-1'),
         { title: 'Ask', agent: 'a', message: 'list them', mode: 'async' },
       );
       await drain();
 
-      expect(back.status).toBe('ok');
+      expect(back).toMatchObject({
+        status: 'ok',
+        result: { call_id: 'call-2' },
+      });
       expect(claude.starts).toHaveLength(3);
-      const answering = String(back.call_id);
-      expect(teamProposals.canPropose(run.id, 'a', answering)).toBe(false);
+      expect(teamProposals.canPropose(run.id, 'a', 'call-2')).toBe(false);
       expect(teamProposals.canPropose(run.id, 'a', null)).toBe(true);
 
       completeTurn(claude.starts[0]!, 'done');
       await drain();
-      expect(teamProposals.canPropose(run.id, 'a', answering)).toBe(false);
+      expect(teamProposals.canPropose(run.id, 'a', 'call-2')).toBe(false);
       expect(teamProposals.canPropose(run.id, 'a', null)).toBe(false);
     });
 

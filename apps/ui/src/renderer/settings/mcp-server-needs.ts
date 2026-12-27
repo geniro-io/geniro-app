@@ -82,8 +82,8 @@ export function problemOf(
         raw: null,
       };
     case 'failed': {
-      const { word, sentence: said, raw } = failureOf(detail);
-      return { text: said === word ? null : sentence(said), raw };
+      const { advice, raw } = failureOf(detail);
+      return { text: sentence(advice), raw };
     }
     default:
       return { text: null, raw: null };

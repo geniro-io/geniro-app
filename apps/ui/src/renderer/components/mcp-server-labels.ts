@@ -100,56 +100,115 @@ const OWN_SENTENCES: readonly (readonly [RegExp, string])[] = [
 ];
 
 /** TWIN: the reasons `connectionProblem` words in `apps/daemon/src/v1/mcp-registry/utils/connection-problem.ts`. */
-const REASONS: readonly (readonly [RegExp, string])[] = [
-  [/^(No answer in |Timed out connecting)/, 'No answer'],
-  [/^Address not found/, 'Address not found'],
-  [/^Connection refused/, 'Nothing answers at its address'],
-  [/^(Host|Network) unreachable/, 'Can’t be reached from this Mac'],
-  [/^Command not found/, 'Its program was not found'],
-  [/^Permission denied/, 'Its program is not allowed to run'],
-  [/^Connection (closed|reset)/, 'It closed the connection'],
-  [/^Certificate not trusted/, 'Its certificate is not trusted'],
-  [/^Access refused/, 'It refused access'],
+const REASONS: readonly (readonly [RegExp, word: string, advice: string])[] = [
+  [
+    /^(No answer in |Timed out connecting)/,
+    'No answer',
+    'It may be slow or down. Try again in a while.',
+  ],
+  [/^Address not found/, 'Address not found', 'Check its address for a typo.'],
+  [
+    /^Connection refused/,
+    'Nothing answers at its address',
+    'Check its address, and that the service is running.',
+  ],
+  [
+    /^(Host|Network) unreachable/,
+    'Can’t be reached from this Mac',
+    'Check your network or VPN.',
+  ],
+  [
+    /^Command not found/,
+    'Its program was not found',
+    'Install it on your Mac, or check its command.',
+  ],
+  [
+    /^Permission denied/,
+    'Its program is not allowed to run',
+    'Check that you may run its file on your Mac.',
+  ],
+  [
+    /^Connection (closed|reset)/,
+    'It closed the connection',
+    'It may have stopped by itself. Try again.',
+  ],
+  [
+    /^Certificate not trusted/,
+    'Its certificate is not trusted',
+    'Check its address, or ask whoever runs the service.',
+  ],
+  [
+    /^Access refused/,
+    'It refused access',
+    'Check that your account or key is allowed to use it.',
+  ],
   [
     /^(Not authorized|The server refused the sign-in)/,
     'It refused the sign-in',
+    'Sign in again, or give it a new key.',
   ],
-  [/^Too many requests/, 'It was asked too often'],
-  [/\bHTTP 404\b/, 'Nothing is at its address'],
-  [/\bHTTP 5\d\d\b/, 'It answered with an error'],
+  [
+    /^Too many requests/,
+    'It was asked too often',
+    'Wait a few minutes, then try again.',
+  ],
+  [
+    /\bHTTP 404\b/,
+    'Nothing is at its address',
+    'Check its address for a typo.',
+  ],
+  [
+    /\bHTTP 5\d\d\b/,
+    'It answered with an error',
+    'The trouble is on its side. Try again in a while.',
+  ],
+  [
+    /^Error POSTing to endpoint/,
+    'It answered with an error',
+    'Check its address, then try again.',
+  ],
   [
     /^The server sent an answer Geniro could not read/,
     'Its answer can’t be read',
+    'Check that its address is the right one.',
   ],
 ];
+
+const UNKNOWN_FAILURE = {
+  word: 'Can’t connect',
+  advice: 'Check its address and your network, then try again.',
+};
 
 const NETWORK_ADVICE = 'check your network, others failed too';
 
 export interface McpFailure {
   /** The state, short enough for a row. */
   word: string;
-  /** The same with what is worth knowing next, for the opened connection. */
-  sentence: string;
-  /** What was reported, where the sentence says less; it is copied, never shown. */
+  /** What to do about it, for the opened connection. */
+  advice: string;
+  /** What was reported, where the words say less; it is copied, never shown. */
   raw: string | null;
 }
 
 /** Why a connection does not work, in a person's words. */
 export function failureOf(detail: string | null): McpFailure {
   if (detail === null) {
-    return { word: 'Can’t connect', sentence: 'Can’t connect', raw: null };
+    return { ...UNKNOWN_FAILURE, raw: null };
   }
   const own = OWN_SENTENCES.find(([pattern]) => pattern.test(detail));
   if (own !== undefined) {
-    return { word: own[1], sentence: detail, raw: null };
+    return { word: own[1], advice: detail, raw: null };
   }
-  const word =
-    REASONS.find(([pattern]) => pattern.test(detail))?.[1] ?? 'Can’t connect';
+  const known = REASONS.find(([pattern]) => pattern.test(detail));
+  const { word, advice } =
+    known === undefined
+      ? UNKNOWN_FAILURE
+      : { word: known[1], advice: known[2] };
   return {
     word,
-    sentence: detail.includes(NETWORK_ADVICE)
-      ? `${word}. Check your network: others failed too`
-      : word,
+    advice: detail.includes(NETWORK_ADVICE)
+      ? 'Check your network: others failed too.'
+      : advice,
     raw: detail,
   };
 }

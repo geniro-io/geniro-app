@@ -59,6 +59,15 @@ describe('failureOf', () => {
     ['ERR 0x80 upstream probe', 'Can’t connect'],
   ])('puts “%s” in plain words and keeps it for a copy', (detail, word) => {
     expect(failureOf(detail)).toMatchObject({ word, raw: detail });
+    expect(failureOf(detail).advice).not.toContain(detail);
+  });
+
+  it('points at the network when others failed with it, whatever the reason', () => {
+    expect(
+      failureOf(
+        'No answer in 30 s — check your network, others failed too — mcp.example.test',
+      ).advice,
+    ).toBe('Check your network: others failed too.');
   });
 
   it('shows a sentence Geniro wrote itself, which says what to do', () => {
@@ -66,7 +75,7 @@ describe('failureOf', () => {
       'TOKEN is not set in Geniro’s environment — edit the server on your Mac';
     expect(failureOf(detail)).toEqual({
       word: 'A setting is missing',
-      sentence: detail,
+      advice: detail,
       raw: null,
     });
   });

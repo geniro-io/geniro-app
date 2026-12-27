@@ -56,7 +56,9 @@ function ListingFact({
     <KnowledgeFact
       label={
         <>
-          <label htmlFor={id} className="cursor-pointer whitespace-nowrap">
+          <label
+            htmlFor={id}
+            className="cursor-pointer text-[13px]/[20px] whitespace-nowrap max-sm:text-[15px]/[22px]">
             In every new chat
           </label>
           <HelpHint subject="In every new chat">

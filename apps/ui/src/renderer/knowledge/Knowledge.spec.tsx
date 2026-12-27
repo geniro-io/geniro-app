@@ -1648,7 +1648,7 @@ describe('Knowledge — review on the document', () => {
     await press(pane(el), 'Approve');
 
     expect(dialog().textContent).toContain(
-      'The next read returns this text. A run already going keeps its list until it ends.',
+      'Agents read this text from now on. A chat already working keeps its list until it ends.',
     );
     expect(knowledgeApi.approveKnowledgeRevision).not.toHaveBeenCalled();
     knowledgeApi.readKnowledge.mockResolvedValue(

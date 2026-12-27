@@ -43,6 +43,7 @@ import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
 import { Menu } from './ui/menu';
 import { Switch } from './ui/switch';
+import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import type { McpSignInClient } from './use-mcp-sign-in';
 
@@ -380,7 +381,6 @@ function RowSwitch({
       <Switch
         aria-label={'Load ' + server.name}
         checked={copy.on}
-        size="sm"
         disabled={loading}
         onCheckedChange={(next) => onSetCopy(copy, next)}
       />
@@ -401,7 +401,6 @@ function RowSwitch({
     <Switch
       aria-label={'Load ' + server.name}
       checked={!server.disabled}
-      size="sm"
       disabled={loading}
       onCheckedChange={(next) => onSetEnabled(server.name, next)}
     />
@@ -581,10 +580,7 @@ function McpRow(props: RowProps): React.JSX.Element {
               </Fact>
             ) : null}
             {failure === null ? null : (
-              <ProblemFact
-                text={failure.sentence === word ? null : failure.sentence}
-                raw={failure.raw}
-              />
+              <ProblemFact text={failure.advice} raw={failure.raw} />
             )}
             {copyLine === null ? null : (
               <Fact label="Copy">
@@ -712,8 +708,8 @@ function FoldedGroup({
 }
 
 /** Where a Geniro server comes from, in the row's source words. */
-function geniroSource(server: McpRegistryServer): string {
-  return server.scope === 'project' ? 'only in this project' : 'every project';
+function geniroSource(server: McpRegistryServer): string | null {
+  return server.scope === 'project' ? 'only in this project' : null;
 }
 
 /** A Geniro server's state for this member: off when switched off anywhere, else its own state. */
@@ -812,7 +808,6 @@ function GeniroRow({
               <Switch
                 aria-label={'Load ' + server.name + ' for this agent'}
                 checked={switchedOn}
-                size="sm"
                 disabled={locked}
                 title={offEverywhere ? OFF_EVERYWHERE_HINT : undefined}
                 onCheckedChange={(next) =>
@@ -1055,7 +1050,10 @@ export function McpListingActions({
   return (
     <span
       data-slot="mcp-listing-actions"
-      className="ml-auto flex shrink-0 items-center gap-[2px] font-normal">
+      className={cn(
+        'ml-auto flex shrink-0 items-center gap-[2px] font-normal max-sm:gap-0',
+        PHONE_TOUCH_BAR_CLASS,
+      )}>
       {onAddServer ? (
         <Button
           type="button"

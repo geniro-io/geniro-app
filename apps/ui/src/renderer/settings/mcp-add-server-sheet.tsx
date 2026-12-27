@@ -474,7 +474,7 @@ export function McpAddServerSheet({
           hint={
             check.errors.name === undefined && trimmedName !== ''
               ? `Agents call it mcp.${trimmedName}`
-              : 'mcp.<name>'
+              : 'Agents call it by this name'
           }>
           <Input
             id="mcp-server-name"

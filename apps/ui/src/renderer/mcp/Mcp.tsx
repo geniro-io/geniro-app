@@ -432,7 +432,7 @@ export function Mcp({
                     type="button"
                     onClick={() => pick(null)}
                     className={cn(
-                      'relative cursor-pointer rounded-control font-medium text-foreground underline-offset-2 focus-outline is-hover:underline',
+                      'relative cursor-pointer rounded-control text-[13px]/[20px] font-medium text-foreground underline-offset-2 focus-outline is-hover:underline',
                       PHONE_TOUCH_REACH_CLASS,
                     )}>
                     Show all

@@ -312,7 +312,12 @@ function FormField({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className={cn('flex min-w-0 flex-col', className)}>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col',
+        note !== undefined && 'pb-[12px]',
+        className,
+      )}>
       <div className="mb-[5px] flex min-h-[24px] items-center gap-[6px] text-[12.5px] text-foreground max-sm:text-[13px]">
         <label htmlFor={htmlFor}>{label}</label>
         {hint === undefined ? null : (
@@ -441,7 +446,7 @@ export function KnowledgeForm({
     <form
       id={formId}
       data-slot="knowledge-form"
-      className="flex min-w-0 flex-col"
+      className="flex min-w-0 flex-col max-sm:[&_input]:h-touch"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -484,6 +489,7 @@ export function KnowledgeForm({
             aria-label="Who can read it"
             groups={placeGroups(places)}
             side="bottom"
+            className="h-[32px] max-sm:h-touch"
             value={place}
             placeholder={
               place === NO_PLACE
@@ -537,7 +543,7 @@ export function KnowledgeForm({
             text={fields.whenToRead}
             maxLength={KNOWLEDGE_WHEN_MAX_CHARS}
             aria-invalid={shown.whenToRead !== undefined}
-            className="min-h-[32px] py-[7px] leading-[1.45] [field-sizing:content]"
+            className="min-h-[32px] py-[7px] leading-[1.45] [field-sizing:content] max-sm:min-h-touch max-sm:py-[10px]"
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();

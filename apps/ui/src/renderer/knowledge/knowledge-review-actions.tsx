@@ -40,7 +40,7 @@ export function approveWords(
     return {
       question: `Approve this ${what}?`,
       description:
-        'The next read returns this text. A run already going keeps its list until it ends.',
+        'Agents read this text from now on. A chat already working keeps its list until it ends.',
       label: 'Approve',
     };
   }

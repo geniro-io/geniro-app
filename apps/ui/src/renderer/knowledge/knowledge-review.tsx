@@ -85,7 +85,7 @@ export function KnowledgeReview({
       <Button
         type="button"
         variant="ghost"
-        className="text-muted-foreground max-sm:-ml-[10px] max-sm:h-touch max-sm:self-start max-sm:text-[15px]"
+        className="text-muted-foreground max-sm:-ml-[8px] max-sm:h-touch max-sm:self-start max-sm:text-[15px]"
         onClick={() => setPicked('new')}>
         Read the whole text
       </Button>

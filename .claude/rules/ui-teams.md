@@ -39,7 +39,7 @@ paths:
 - Fields that reach argv, and a stage's text, refuse NUL only: the same schema reads saved YAML.
 - The member panel is rows that state their value and open one level deeper in the same panel; its model menu is the composer's own. A new member opens on its Name, focused, so none stays unnamed by accident. An unset model or effort is a real answer: there is no "adopt". Switching the CLI starts from that CLI's defaults and clears the MCP lists. Approval modes come from `approvals[]` without `plan`.
 - A card names the app and the model; the panel's Model row adds the thinking, and its Account row the account.
-- An agent's own panel (`agents/agent-panel.tsx`) fits 1280×800 without scrolling: who it is with New chat and Edit name and role, then its texts, Runs on and Used in. The head shows the whole role.
+- An agent's own panel (`agents/agent-panel.tsx`) fits 1280×800 without scrolling: who it is with Edit name and role (and New chat, where the host passes `onChat`), then its texts, Runs on and Used in. The head shows the whole role.
 - People stand in two columns, three from 1500px, by the window alone: a panel opening beside them moves no card.
 - A member's MCP switches (`mcpDisabled`, `mcpRegistryDisabled`, `mcpAllowed`) are member fields and write nothing the CLI keeps. A project's own servers can be picked only on the project's page (user decision).
 - Agent pools are capped at the twin `MAX_AGENT_POOL_EXTRA_MEMBERS`.

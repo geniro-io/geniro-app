@@ -1307,12 +1307,12 @@ describe('CommandCenterNotifyService', () => {
     setThread({ id: THREAD, status: 'running' });
     await service.review(THREAD);
 
-    const listOf = roster.listOf.bind(roster);
-    vi.spyOn(roster, 'listOf').mockImplementationOnce(async (...args) => {
-      const rows = await listOf(...args);
+    const activeEntry = roster.activeEntry.bind(roster);
+    vi.spyOn(roster, 'activeEntry').mockImplementationOnce(async (...args) => {
+      const read = await activeEntry(...args);
       await roster.clearAnnounced(MANAGER, [THREAD]);
       await roster.setWatch(MANAGER, [THREAD], true);
-      return rows;
+      return read;
     });
     setThread({
       id: THREAD,
@@ -1321,9 +1321,23 @@ describe('CommandCenterNotifyService', () => {
     await service.review(THREAD);
 
     expect(await managerRows()).toHaveLength(1);
-    const [row] = await listOf(MANAGER);
+    const [row] = await roster.listOf(MANAGER);
     expect(row?.announcedFinish).toBeNull();
     expect(row?.watch).toBe(true);
+  });
+
+  it('reads its own thread’s roster row to review it, never the whole roster', async () => {
+    await roster.join(MANAGER, [THREAD, OFF_ROSTER], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Cache cleared', seq: 7, source: 'recorded' },
+    });
+    const listOf = vi.spyOn(roster, 'listOf');
+
+    await service.review(THREAD);
+
+    expect(await managerRows()).toHaveLength(1);
+    expect(listOf).not.toHaveBeenCalled();
   });
 
   describe('at a boot', () => {

@@ -75,11 +75,13 @@ function Thread({
   runId,
   blocks,
   known,
+  reading,
   offline,
 }: {
   runId: string;
   blocks: readonly PluginBlock[];
   known: boolean;
+  reading: boolean;
   offline: boolean;
 }): React.JSX.Element {
   const listed = useMemo(() => blocks, [JSON.stringify(blocks)]);
@@ -95,6 +97,7 @@ function Thread({
       key={runId}
       parts={[pluginPart({ blocks: listed, runs })]}
       known={known}
+      reading={reading}
       folder="/repo"
       offline={offline}
       onOpen={onOpen}
@@ -104,11 +107,27 @@ function Thread({
 
 async function draw(
   blocks: readonly PluginBlock[],
-  { runId = 'run-1', known = true, offline = false } = {},
+  {
+    runId = 'run-1',
+    known = true,
+    reading = !known,
+    offline = false,
+  }: {
+    runId?: string;
+    known?: boolean;
+    reading?: boolean;
+    offline?: boolean;
+  } = {},
 ): Promise<void> {
   await act(async () => {
     root.render(
-      <Thread runId={runId} blocks={blocks} known={known} offline={offline} />,
+      <Thread
+        runId={runId}
+        blocks={blocks}
+        known={known}
+        reading={reading}
+        offline={offline}
+      />,
     );
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
@@ -196,5 +215,17 @@ describe('PluginStrip', () => {
     expect(held()).toBeNull();
     await draw([], { runId: 'run-3', known: false });
     expect(held()).toBeNull();
+  });
+
+  it('gives its place back when the blocks could not be read, and holds it again next time', async () => {
+    await draw([deploys()]);
+
+    await draw([], { runId: 'run-2', known: false });
+    expect(held()).not.toBeNull();
+    await draw([], { runId: 'run-2', known: false, reading: false });
+    expect(held()).toBeNull();
+
+    await draw([], { runId: 'run-3', known: false });
+    expect(held()).not.toBeNull();
   });
 });

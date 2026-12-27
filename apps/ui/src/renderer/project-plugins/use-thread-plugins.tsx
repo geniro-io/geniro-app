@@ -30,6 +30,8 @@ export interface ThreadPlugins {
   parts: readonly PluginPart[];
   /** Whether `parts` is the daemon's answer, not an empty stand-in for it. */
   known: boolean;
+  /** Whether that answer is still awaited. */
+  reading: boolean;
   /** What reads the projects; it draws nothing. */
   readers: React.ReactNode;
 }
@@ -128,15 +130,16 @@ export function useThreadPlugins({
     });
   }, [listed, read, colors]);
 
-  const settled =
+  const ownAnswered = own.known || own.failed;
+  const answered =
     listed !== null &&
-    (own.known || own.failed) &&
+    ownAnswered &&
     listed.every(({ id }) => {
       const plugins = read.get(id);
-      return (
-        plugins !== undefined && (plugins.read || (plugins.failed && !offline))
-      );
+      return plugins !== undefined && (plugins.read || plugins.failed);
     });
+  const settled =
+    answered && !(offline && listed.some(({ id }) => read.get(id)?.failed));
   const [wasActive, setWasActive] = useState(active);
   const [places, setPlaces] = useState<readonly PartPlace[] | null>(null);
   let held = places;
@@ -189,6 +192,7 @@ export function useThreadPlugins({
   return {
     parts,
     known: everywhere ? held !== null : own.known,
+    reading: everywhere ? held === null && !answered : !ownAnswered,
     readers:
       api === null || listed === null
         ? null

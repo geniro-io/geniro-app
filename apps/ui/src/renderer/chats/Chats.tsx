@@ -17585,6 +17585,7 @@ export function Chats({
                                           key={activeRun.id}
                                           parts={threadPlugins.parts}
                                           known={threadPlugins.known}
+                                          reading={threadPlugins.reading}
                                           folder={activeRun.cwd}
                                           offline={pluginsOffline}
                                           onOpen={openPlugin}

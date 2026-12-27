@@ -265,7 +265,7 @@ describe('the pinned ACP schema release', () => {
 });
 
 describe('the validator this file runs on', () => {
-  it('is a production dependency, imported by the A2UI validator alone', () => {
+  it('is a production dependency, imported by the A2UI validator and the plugins’ agent steps alone', () => {
     // A production import of a devDependency resolves in CI yet is missing
     // from the packaged daemon, which `pnpm deploy --prod` strips.
     const src = join(__dirname, '..', '..', '..', '..');
@@ -281,8 +281,9 @@ describe('the validator this file runs on', () => {
       devDependencies: Record<string, string>;
     };
 
-    expect(importers).toEqual([
+    expect(importers.sort()).toEqual([
       join('v1', 'agents', 'utils', 'a2ui', 'a2ui-validate.ts'),
+      join('v1', 'plugins', 'utils', 'plugin-agent.ts'),
     ]);
     expect(manifest.dependencies[VALIDATOR_PACKAGE]).toBeDefined();
     expect(manifest.devDependencies[VALIDATOR_PACKAGE]).toBeUndefined();

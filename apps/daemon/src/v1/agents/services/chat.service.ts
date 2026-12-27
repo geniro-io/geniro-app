@@ -4897,11 +4897,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * displacement — which also makes the write idempotent, where a relative
    * move replayed moves twice.
    *
-   * A pinned run the client did not name is APPENDED in its current order
-   * rather than dropped: the list is a snapshot of what one window could see,
-   * and a thread pinned in another window (or by a request still in flight
-   * when the drag started) must not lose its place because a stale client
-   * failed to mention it. An id naming nothing pinned in THIS scope is
+   * A pinned run the client did not name KEEPS ITS PLACE, and the named ones
+   * take the places they already hold between them: a list narrowed by date or
+   * read a page at a time shows part of the band, and a thread pinned in
+   * another window is not in it either. An id naming nothing pinned in THIS scope is
    * ignored for the same reason — a thread unpinned or re-filed mid-drag is
    * not a reason to refuse the arrangement, and it is also what keeps the
    * write inside one band when a client names a run from another.
@@ -4917,7 +4916,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       .map((id) => byId.get(id))
       .filter((run): run is Run => run !== undefined);
     const namedIds = new Set(named.map((run) => run.id));
-    const ordered = [...named, ...band.filter((run) => !namedIds.has(run.id))];
+    const arranged = namedIds.values();
+    const ordered = band.map((run) =>
+      namedIds.has(run.id) ? byId.get(arranged.next().value!)! : run,
+    );
     await this.runDao.applyPinnedOrder(ordered, em);
     const previews = await this.wireReads(ordered, em);
     return this.announceRefiled(

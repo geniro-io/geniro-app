@@ -56,7 +56,6 @@ import { runDatesTitle } from './relative-time';
 import { GROUP_ROW_TINT_CLASS } from './run-group';
 import {
   isWorkingFilterStatus,
-  isWorkingRunStatus,
   type RowAwaiting,
   rowStateOf,
   type RunStatusKind,
@@ -78,13 +77,13 @@ const NO_GROUPS: readonly MoveToGroupOption[] = [];
 
 const ROW_ACTION_CLASS = 'size-[22px] rounded-md text-muted-foreground';
 
-/** Over the end of the title's line under a pointer or the keyboard's focus; on a touch screen beside it, always there. */
+/** Over the marks and the age under a pointer or the keyboard's focus; on a touch screen beside them, always there. */
 const ROW_ACTIONS_CLASS =
-  'absolute inset-y-0 right-0 flex items-center gap-[2px] opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 max-sm:static max-sm:opacity-100 pointer-coarse:static pointer-coarse:opacity-100';
+  'absolute inset-y-0 right-[-4px] flex items-center opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 max-sm:static max-sm:opacity-100 pointer-coarse:static pointer-coarse:opacity-100';
 
-/** Fades the end of the title's line where the actions stand, so the words are never cut anew. */
-const ROW_LINE_UNDER_ACTIONS_CLASS =
-  'sm:pointer-fine:group-hover:mask-[linear-gradient(to_left,transparent_46px,black_62px)] sm:pointer-fine:group-has-[:focus-visible]:mask-[linear-gradient(to_left,transparent_46px,black_62px)]';
+/** At least as wide as the actions that take its place, so the title ends where it did. */
+const ROW_END_CLASS =
+  'flex shrink-0 items-center justify-end gap-[6px] sm:pointer-fine:min-w-[40px] sm:pointer-fine:group-hover:opacity-0 sm:pointer-fine:group-has-[:focus-visible]:opacity-0';
 
 /**
  * One chat-list row on two lines: the state's glyph, the title and the age,
@@ -676,10 +675,7 @@ export const ChatListItem = memo(function ChatListItem({
           />
         ) : (
           <>
-            <Row
-              gap={1.5}
-              data-slot="chat-row-line"
-              className={cn('min-w-0 flex-1', ROW_LINE_UNDER_ACTIONS_CLASS)}>
+            <Row gap={1.5} data-slot="chat-row-line" className="min-w-0 flex-1">
               <RowText
                 data-slot="chat-row-label"
                 className={cn(
@@ -696,19 +692,19 @@ export const ChatListItem = memo(function ChatListItem({
                 title={naming ? 'Naming this chat…' : undefined}>
                 {label}
               </RowText>
-              {archived ? <ArchivedMark /> : null}
-              {pinned ? (
-                <span role="img" aria-label="pinned" title="Pinned">
-                  <Pin
-                    aria-hidden="true"
-                    className="size-[12px] shrink-0 text-hint"
-                  />
-                </span>
-              ) : null}
-              {unseen && (status !== 'needs-input' || deciding) ? (
-                <UnseenDot />
-              ) : null}
-              {isWorkingRunStatus(status) ? null : (
+              <span data-slot="chat-row-end" className={ROW_END_CLASS}>
+                {archived ? <ArchivedMark /> : null}
+                {pinned ? (
+                  <span role="img" aria-label="pinned" title="Pinned">
+                    <Pin
+                      aria-hidden="true"
+                      className="size-[12px] shrink-0 text-hint"
+                    />
+                  </span>
+                ) : null}
+                {unseen && (status !== 'needs-input' || deciding) ? (
+                  <UnseenDot />
+                ) : null}
                 <time
                   dateTime={lastActivityAt}
                   title={runDatesTitle({
@@ -719,7 +715,7 @@ export const ChatListItem = memo(function ChatListItem({
                   className={CHAT_ROW_TIME_CLASS}>
                   {age}
                 </time>
-              )}
+              </span>
             </Row>
             <span data-slot="chat-row-actions" className={ROW_ACTIONS_CLASS}>
               {!archived && onArchive ? (

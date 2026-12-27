@@ -128,7 +128,10 @@ import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -511,6 +514,7 @@ import { RunConfigPicker } from './run-config-picker';
 import { achievedGoalsKey } from './run-goals';
 import {
   movedBy,
+  pinPlacesOf,
   previewSectionRuns,
   runGroupSections,
   runGroupSummary,
@@ -3660,7 +3664,10 @@ export function Chats({
     }
     const next = [...band];
     next.splice(to, 0, next.splice(from, 1)[0]!);
-    const seated = new Map(next.map((row, position) => [row.id, position]));
+    const seated = pinPlacesOf(
+      band,
+      next.map((row) => row.id),
+    );
     pinnedReorderRef.current = moved.groupId;
     // Positions are RESTATED rather than left stale, for the reason the group
     // reorder restates its own: `splitPinnedRuns` sorts the band by this
@@ -3786,7 +3793,7 @@ export function Chats({
       const before = new Map(
         band.map((row, position) => [row.id, row.pinnedPosition ?? position]),
       );
-      seatPins(new Map(ids.map((id, position) => [id, position])));
+      seatPins(pinPlacesOf(band, ids));
       savePinnedBand(moved.groupId, ids, before);
     },
     [seatPins, savePinnedBand],
@@ -15822,6 +15829,137 @@ export function Chats({
     [callBlockIndex, openCall, runLead],
   );
 
+  const whoChip = (
+    <WhoChip
+      look={narrowViewport ? 'pill' : 'flat'}
+      openRequest={composerSettingsRequest}
+      who={
+        targetTeamGone && teamSlug !== null
+          ? listedTeamName(teamSlug)
+          : targetAgentGone && savedAgentId !== null
+            ? listedAgentName(savedAgentId)
+            : (brokenRecipient ?? undefined)
+      }
+      target={target}
+      teams={teams}
+      agents={savedAgents.agents}
+      agentsUnread={savedAgentsUnreadOf(savedAgents)}
+      projectId={composerProject.projectId}
+      projectDefault={composerDefault}
+      agentsApi={agentsApi}
+      cliDetections={cliDetections}
+      onTargetChange={(value) => {
+        leaveSending();
+        changeTarget(value);
+      }}
+      loadTeam={loadTeamPreview}
+      firstMessageOf={
+        teamSlug
+          ? (triggers.find((entry) => entry.id === triggerId)?.name ??
+            triggers[0]?.name ??
+            null)
+          : null
+      }
+      settings={
+        teamSlug || (savedAgentId !== null && savedAgent === null)
+          ? undefined
+          : savedAgent !== null
+            ? {
+                agentKind,
+                models: agentModels,
+                loading: agentModelsLoading,
+                model: ownPicks?.model ?? null,
+                onModelChange: (model) =>
+                  setAgentPicks({
+                    id: savedAgent.id,
+                    model,
+                    approval: ownPicks?.approval ?? null,
+                  }),
+                inherited: {
+                  label: 'As the agent does',
+                  model: savedAgent.agent.model ?? null,
+                  effort: null,
+                  parameterValues: {},
+                },
+                efforts: [],
+                effort: null,
+                onEffortChange: () => undefined,
+                approvalCapability: composerApprovalCapability,
+                approval: ownPicks?.approval ?? savedAgent.agent.approval,
+                withheld: PLAN_WITHHELD,
+                onApprovalChange: (approval) =>
+                  setAgentPicks({
+                    id: savedAgent.id,
+                    model: ownPicks?.model ?? null,
+                    approval,
+                  }),
+                windows: [],
+                contextWindow: null,
+                onContextWindowChange: () => undefined,
+                parameters: [],
+                parameterValues: NO_PARAMETER_VALUES,
+                onParameterChange: () => undefined,
+              }
+            : {
+                agentKind,
+                models: agentModels,
+                loading: agentModelsLoading,
+                settingsLoading: modelSettingsLoading,
+                model: models[agentKind] ?? null,
+                onModelChange: (model) => changeModel(agentKind, model),
+                efforts: agentEfforts.efforts,
+                effort: efforts[agentKind] ?? null,
+                onEffortChange: (effort) => changeEffort(agentKind, effort),
+                approvalCapability: composerApprovalCapability,
+                approval: composerApprovalCapability?.modes.includes(
+                  approvalMode,
+                )
+                  ? approvalMode
+                  : null,
+                onApprovalChange: changeApprovalMode,
+                windows: agentContextWindows.windows,
+                contextWindow: contextWindows[agentKind] ?? null,
+                onContextWindowChange: (size) =>
+                  changeContextWindow(agentKind, size),
+                autoCompactPercent,
+                onAutoCompactChange: changeAutoCompact,
+                parameters: agentModelParameters.parameters,
+                parameterValues:
+                  modelParameters[agentKind] ?? NO_PARAMETER_VALUES,
+                onParameterChange: (id, next) =>
+                  changeModelParameter(agentKind, id, next),
+                configProfiles: configProfiles.filter(
+                  (profile) => profile.agent === agentKind,
+                ),
+                configDir,
+                recentConfigDirs,
+                configDirUnavailableReason: composerConfigDirUnavailableReason,
+                onConfigDirChange: (chosen) =>
+                  chooseConfigDir(agentKind, chosen),
+                onBrowseConfigDir: () => void pickConfigDir(),
+              }
+      }
+    />
+  );
+  const firstMessageSelect =
+    teamSlug && triggers.length > 1 ? (
+      <Select
+        variant="ghost"
+        value={triggerId}
+        aria-label="Who gets the first message"
+        groups={[
+          {
+            items: triggers.map((entry) => ({
+              value: entry.id,
+              label: entry.name,
+              icon: <Zap />,
+            })),
+          },
+        ]}
+        onValueChange={setTriggerId}
+      />
+    ) : null;
+
   return (
     <CardBackedRequestsContext.Provider value={cardBacked}>
       <OpenReviewCommentContext.Provider
@@ -16483,6 +16621,10 @@ export function Chats({
                               phone={narrowViewport}
                               onBack={narrowViewport ? phoneBack : undefined}
                               where={narrowViewport ? wherePill : null}
+                              who={narrowViewport ? whoChip : null}
+                              firstMessage={
+                                narrowViewport ? firstMessageSelect : null
+                              }
                               composer={
                                 <div className="relative">
                                   {skillMenuOpen ? (
@@ -16518,12 +16660,14 @@ export function Chats({
                                     dictation={composerDictation}
                                     textareaProps={{
                                       ref: composerFieldRef,
-                                      rows: 2,
+                                      rows: narrowViewport ? 1 : 2,
                                       'aria-label': 'Task for the new run',
                                       placeholder: teamSlug
                                         ? 'Describe the task for the team…'
                                         : savedAgent === null
-                                          ? 'Describe a task or ask a question…'
+                                          ? narrowViewport
+                                            ? 'Describe a task…'
+                                            : 'Describe a task or ask a question…'
                                           : `Message ${savedAgentName(savedAgent)}…`,
                                       onKeyDown: (event) => {
                                         if (handleSkillMenuKeys(event)) {
@@ -16569,8 +16713,10 @@ export function Chats({
                                           ) : undefined
                                         }
                                         className={cn(
-                                          narrowViewport &&
-                                            'size-[34px] rounded-[17px]',
+                                          narrowViewport && [
+                                            'size-[36px] rounded-[18px]',
+                                            PHONE_TOUCH_REACH_CLASS,
+                                          ],
                                         )}
                                         onClick={() => void send()}
                                       />
@@ -16584,182 +16730,12 @@ export function Chats({
                                         />
                                       </>
                                     )}
-                                    <WhoChip
-                                      openRequest={composerSettingsRequest}
-                                      who={
-                                        targetTeamGone && teamSlug !== null
-                                          ? listedTeamName(teamSlug)
-                                          : targetAgentGone &&
-                                              savedAgentId !== null
-                                            ? listedAgentName(savedAgentId)
-                                            : (brokenRecipient ?? undefined)
-                                      }
-                                      target={target}
-                                      teams={teams}
-                                      agents={savedAgents.agents}
-                                      agentsUnread={savedAgentsUnreadOf(
-                                        savedAgents,
-                                      )}
-                                      projectId={composerProject.projectId}
-                                      projectDefault={composerDefault}
-                                      agentsApi={agentsApi}
-                                      cliDetections={cliDetections}
-                                      onTargetChange={(value) => {
-                                        leaveSending();
-                                        changeTarget(value);
-                                      }}
-                                      loadTeam={loadTeamPreview}
-                                      firstMessageOf={
-                                        teamSlug
-                                          ? (triggers.find(
-                                              (entry) => entry.id === triggerId,
-                                            )?.name ??
-                                            triggers[0]?.name ??
-                                            null)
-                                          : null
-                                      }
-                                      settings={
-                                        teamSlug ||
-                                        (savedAgentId !== null &&
-                                          savedAgent === null)
-                                          ? undefined
-                                          : savedAgent !== null
-                                            ? {
-                                                agentKind,
-                                                models: agentModels,
-                                                loading: agentModelsLoading,
-                                                model: ownPicks?.model ?? null,
-                                                onModelChange: (model) =>
-                                                  setAgentPicks({
-                                                    id: savedAgent.id,
-                                                    model,
-                                                    approval:
-                                                      ownPicks?.approval ??
-                                                      null,
-                                                  }),
-                                                inherited: {
-                                                  label: 'As the agent does',
-                                                  model:
-                                                    savedAgent.agent.model ??
-                                                    null,
-                                                  effort: null,
-                                                  parameterValues: {},
-                                                },
-                                                efforts: [],
-                                                effort: null,
-                                                onEffortChange: () => undefined,
-                                                approvalCapability:
-                                                  composerApprovalCapability,
-                                                approval:
-                                                  ownPicks?.approval ??
-                                                  savedAgent.agent.approval,
-                                                withheld: PLAN_WITHHELD,
-                                                onApprovalChange: (approval) =>
-                                                  setAgentPicks({
-                                                    id: savedAgent.id,
-                                                    model:
-                                                      ownPicks?.model ?? null,
-                                                    approval,
-                                                  }),
-                                                windows: [],
-                                                contextWindow: null,
-                                                onContextWindowChange: () =>
-                                                  undefined,
-                                                parameters: [],
-                                                parameterValues:
-                                                  NO_PARAMETER_VALUES,
-                                                onParameterChange: () =>
-                                                  undefined,
-                                              }
-                                            : {
-                                                agentKind,
-                                                models: agentModels,
-                                                loading: agentModelsLoading,
-                                                settingsLoading:
-                                                  modelSettingsLoading,
-                                                model:
-                                                  models[agentKind] ?? null,
-                                                onModelChange: (model) =>
-                                                  changeModel(agentKind, model),
-                                                efforts: agentEfforts.efforts,
-                                                effort:
-                                                  efforts[agentKind] ?? null,
-                                                onEffortChange: (effort) =>
-                                                  changeEffort(
-                                                    agentKind,
-                                                    effort,
-                                                  ),
-                                                approvalCapability:
-                                                  composerApprovalCapability,
-                                                approval:
-                                                  composerApprovalCapability?.modes.includes(
-                                                    approvalMode,
-                                                  )
-                                                    ? approvalMode
-                                                    : null,
-                                                onApprovalChange:
-                                                  changeApprovalMode,
-                                                windows:
-                                                  agentContextWindows.windows,
-                                                contextWindow:
-                                                  contextWindows[agentKind] ??
-                                                  null,
-                                                onContextWindowChange: (size) =>
-                                                  changeContextWindow(
-                                                    agentKind,
-                                                    size,
-                                                  ),
-                                                autoCompactPercent,
-                                                onAutoCompactChange:
-                                                  changeAutoCompact,
-                                                parameters:
-                                                  agentModelParameters.parameters,
-                                                parameterValues:
-                                                  modelParameters[agentKind] ??
-                                                  NO_PARAMETER_VALUES,
-                                                onParameterChange: (id, next) =>
-                                                  changeModelParameter(
-                                                    agentKind,
-                                                    id,
-                                                    next,
-                                                  ),
-                                                configProfiles:
-                                                  configProfiles.filter(
-                                                    (profile) =>
-                                                      profile.agent ===
-                                                      agentKind,
-                                                  ),
-                                                configDir,
-                                                recentConfigDirs,
-                                                configDirUnavailableReason:
-                                                  composerConfigDirUnavailableReason,
-                                                onConfigDirChange: (chosen) =>
-                                                  chooseConfigDir(
-                                                    agentKind,
-                                                    chosen,
-                                                  ),
-                                                onBrowseConfigDir: () =>
-                                                  void pickConfigDir(),
-                                              }
-                                      }
-                                    />
-                                    {teamSlug && triggers.length > 1 ? (
-                                      <Select
-                                        variant="ghost"
-                                        value={triggerId}
-                                        aria-label="Who gets the first message"
-                                        groups={[
-                                          {
-                                            items: triggers.map((entry) => ({
-                                              value: entry.id,
-                                              label: entry.name,
-                                              icon: <Zap />,
-                                            })),
-                                          },
-                                        ]}
-                                        onValueChange={setTriggerId}
-                                      />
-                                    ) : null}
+                                    {narrowViewport ? null : (
+                                      <>
+                                        {whoChip}
+                                        {firstMessageSelect}
+                                      </>
+                                    )}
                                   </MessageComposer>
                                 </div>
                               }
@@ -16767,6 +16743,12 @@ export function Chats({
                                 <SavedSetups
                                   phone={narrowViewport}
                                   configs={runConfigs}
+                                  library={{
+                                    agents: savedAgents.agents,
+                                    teams,
+                                    projects,
+                                  }}
+                                  agentsApi={agentsApi}
                                   appliedId={appliedConfig}
                                   colorOf={(projectId) =>
                                     whereProjects.find(
@@ -16794,109 +16776,117 @@ export function Chats({
                                 )
                               }
                               notice={
-                                offeredPrompt !== null ? (
-                                  <div
-                                    data-slot="offered-prompt"
-                                    className="flex flex-wrap items-center gap-[8px] text-[12px] text-muted-foreground max-sm:text-[14px]">
-                                    Your text stayed.
-                                    <Button
-                                      type="button"
-                                      variant="secondary"
-                                      size="sm"
-                                      className={PHONE_TOUCH_REACH_TALL_CLASS}
-                                      onClick={takeOfferedPrompt}>
-                                      Use the prompt of {offeredPrompt.name}
-                                    </Button>
-                                  </div>
-                                ) : composerNotice ? (
-                                  <ErrorBanner
-                                    message={composerNotice.message}
-                                    detail={
-                                      sendWaitsFor !== null
-                                        ? null
-                                        : (shownSendFailure?.detail ??
-                                          (error === null
+                                composerNotice || offeredPrompt !== null ? (
+                                  <div className="flex flex-col gap-[8px]">
+                                    {composerNotice ? (
+                                      <ErrorBanner
+                                        message={composerNotice.message}
+                                        detail={
+                                          sendWaitsFor !== null
                                             ? null
-                                            : stripMessageOf(error).detail))
-                                    }
-                                    tone={composerNotice.tone}
-                                    action={
-                                      sendWaitsFor !== null ? (
-                                        chosenProjectGone && folder !== null ? (
-                                          <Button
-                                            type="button"
-                                            variant="link"
-                                            size="sm"
-                                            className={cn(
-                                              'h-5 shrink-0 p-0 text-xs',
-                                              PHONE_TOUCH_REACH_TALL_CLASS,
-                                            )}
-                                            title={`Send without the project, in ${folder}`}
-                                            onClick={() =>
-                                              pickChatFolder(folder)
-                                            }>
-                                            Use this folder
-                                          </Button>
-                                        ) : null
-                                      ) : noticeUseFolder !== null ? (
-                                        // The way out of a branch another worktree
-                                        // holds: git will never check it out twice, so
-                                        // the only route to that branch is the folder
-                                        // that already has it. Same clickable-string
-                                        // shape as Pull below, and the same reasoning —
-                                        // it is the rest of the sentence, not a second
-                                        // control.
+                                            : (shownSendFailure?.detail ??
+                                              (error === null
+                                                ? null
+                                                : stripMessageOf(error).detail))
+                                        }
+                                        tone={composerNotice.tone}
+                                        action={
+                                          sendWaitsFor !== null ? (
+                                            chosenProjectGone &&
+                                            folder !== null ? (
+                                              <Button
+                                                type="button"
+                                                variant="link"
+                                                size="sm"
+                                                className={cn(
+                                                  'h-5 shrink-0 p-0 text-xs',
+                                                  PHONE_TOUCH_REACH_TALL_CLASS,
+                                                )}
+                                                title={`Send without the project, in ${folder}`}
+                                                onClick={() =>
+                                                  pickChatFolder(folder)
+                                                }>
+                                                Use this folder
+                                              </Button>
+                                            ) : null
+                                          ) : noticeUseFolder !== null ? (
+                                            // The way out of a branch another worktree
+                                            // holds: git will never check it out twice, so
+                                            // the only route to that branch is the folder
+                                            // that already has it. Same clickable-string
+                                            // shape as Pull below, and the same reasoning —
+                                            // it is the rest of the sentence, not a second
+                                            // control.
+                                            <Button
+                                              type="button"
+                                              variant="link"
+                                              size="sm"
+                                              className="shrink-0 p-0 text-xs text-warning underline decoration-warning/40 underline-offset-4 hover:decoration-warning"
+                                              title={`Run this chat in ${noticeUseFolder}`}
+                                              onClick={() => {
+                                                // Only the folder: the branch is already
+                                                // checked out there, so there is nothing
+                                                // left to switch, and `useGitInfo` re-reads
+                                                // on its own when the directory changes.
+                                                pickChatFolder(noticeUseFolder);
+                                                git.clearError();
+                                              }}>
+                                              Use that folder
+                                            </Button>
+                                          ) : retrySend !== null ? (
+                                            retrySend
+                                          ) : (
+                                            <GitNoticeOffers
+                                              notice={composerNotice}
+                                              pulling={git.pulling}
+                                              carrying={git.carrying}
+                                              onPull={() => {
+                                                if (folder !== null) {
+                                                  trackBranchMove(
+                                                    folder,
+                                                    null,
+                                                    git.pull(),
+                                                  );
+                                                }
+                                              }}
+                                              onCarry={() => {
+                                                if (folder !== null) {
+                                                  pickBranch();
+                                                  trackBranchMove(
+                                                    folder,
+                                                    composerNotice.carryTo,
+                                                    git.carry(),
+                                                  );
+                                                }
+                                              }}
+                                            />
+                                          )
+                                        }
+                                        onDismiss={
+                                          sendWaitsFor === null
+                                            ? dismissError
+                                            : undefined
+                                        }
+                                      />
+                                    ) : null}
+                                    {offeredPrompt !== null ? (
+                                      <div
+                                        data-slot="offered-prompt"
+                                        className="flex flex-wrap items-center gap-[8px] text-[12px] text-muted-foreground max-sm:text-[14px]">
+                                        Your text stayed.
                                         <Button
                                           type="button"
-                                          variant="link"
+                                          variant="secondary"
                                           size="sm"
-                                          className="shrink-0 p-0 text-xs text-warning underline decoration-warning/40 underline-offset-4 hover:decoration-warning"
-                                          title={`Run this chat in ${noticeUseFolder}`}
-                                          onClick={() => {
-                                            // Only the folder: the branch is already
-                                            // checked out there, so there is nothing
-                                            // left to switch, and `useGitInfo` re-reads
-                                            // on its own when the directory changes.
-                                            pickChatFolder(noticeUseFolder);
-                                            git.clearError();
-                                          }}>
-                                          Use that folder
+                                          className={
+                                            PHONE_TOUCH_REACH_TALL_CLASS
+                                          }
+                                          onClick={takeOfferedPrompt}>
+                                          Use the prompt of {offeredPrompt.name}
                                         </Button>
-                                      ) : retrySend !== null ? (
-                                        retrySend
-                                      ) : (
-                                        <GitNoticeOffers
-                                          notice={composerNotice}
-                                          pulling={git.pulling}
-                                          carrying={git.carrying}
-                                          onPull={() => {
-                                            if (folder !== null) {
-                                              trackBranchMove(
-                                                folder,
-                                                null,
-                                                git.pull(),
-                                              );
-                                            }
-                                          }}
-                                          onCarry={() => {
-                                            if (folder !== null) {
-                                              pickBranch();
-                                              trackBranchMove(
-                                                folder,
-                                                composerNotice.carryTo,
-                                                git.carry(),
-                                              );
-                                            }
-                                          }}
-                                        />
-                                      )
-                                    }
-                                    onDismiss={
-                                      sendWaitsFor === null
-                                        ? dismissError
-                                        : undefined
-                                    }
-                                  />
+                                      </div>
+                                    ) : null}
+                                  </div>
                                 ) : null
                               }
                             />

@@ -46,9 +46,10 @@ type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 /** The same message input, attachments and control row on every chat surface. */
 /**
  * The composer's four shapes: the new-chat box and a thread's box share one
- * look, the phone's new-chat page docks a rounder one at the bottom, and a
- * phone's thread and a small window keep one line until something is typed,
- * when the field takes the card's width and its controls a row under it.
+ * look, the phone's new-chat page docks one round line at the bottom, + and
+ * Send on either side of its field, and a phone's thread and a small window
+ * keep one line until something is typed, when the field takes the card's
+ * width and its controls a row under it.
  */
 export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
 
@@ -57,7 +58,7 @@ export const CARD_CLASS: Record<ComposerLook, string> = {
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
   thread:
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
-  dock: 'rounded-[20px] bg-card pt-[12px] pr-[8px] pb-[8px] pl-[14px] shadow-[0_0_0_1px_var(--border)]',
+  dock: 'flex flex-wrap items-end rounded-[24px] bg-card p-[6px] shadow-[0_0_0_1px_var(--border)] [&_[data-slot=composer-add]]:size-[36px]',
   line: 'flex flex-wrap items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)] max-sm:min-h-[48px] max-sm:gap-x-[8px] max-sm:gap-y-[6px] max-sm:rounded-[20px] max-sm:py-[8px] max-sm:pr-[10px] max-sm:pl-[10px]',
 };
 
@@ -82,7 +83,7 @@ export const FIELD_RESET_CLASS =
 export const FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'min-h-[52px] text-[14px]/[21px]',
   thread: 'min-h-[44px] text-[14px]/[21px]',
-  dock: 'min-h-[30px] text-[16px]/[24px]',
+  dock: 'min-h-[36px] min-w-0 flex-1 px-[8px] py-[6px] text-[16px]/[24px]',
   line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px] max-sm:text-[16px]/[24px]',
 };
 
@@ -94,9 +95,12 @@ const LINE_FIELD_YIELDS_CLASS =
 const SUGGESTED_FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'relative',
   thread: 'relative',
-  dock: 'relative',
+  dock: 'relative min-w-0 flex-1',
   line: 'relative min-w-0 flex-1',
 };
+
+/** While a docked card is dictated into, its field stands over the recording's row. */
+const DOCK_FIELD_ABOVE_CLASS = 'order-first basis-full';
 
 const NO_TEXT = createComposerText('');
 
@@ -177,6 +181,7 @@ export function MessageComposer({
       FIELD_RESET_CLASS,
       FIELD_CLASS[look],
       look === 'line' && phase !== null && LINE_FIELD_YIELDS_CLASS,
+      look === 'dock' && phase !== null && DOCK_FIELD_ABOVE_CLASS,
       suggestion !== null && 'placeholder:text-transparent',
       textareaProps.className,
     ),
@@ -189,6 +194,7 @@ export function MessageComposer({
     }
   };
   const droppable = textareaProps.disabled !== true;
+  const oneRow = look === 'line' || look === 'dock';
   const input =
     text === undefined ? (
       <Textarea {...fieldProps} data-slot="composer-field" onPaste={onPaste} />
@@ -212,7 +218,7 @@ export function MessageComposer({
         <SuggestedReplyLayer
           text={suggestion.text}
           describedById={suggestionId}
-          oneLine={look === 'line'}
+          oneLine={oneRow}
           onUse={takeSuggestion}
         />
       )}
@@ -244,7 +250,7 @@ export function MessageComposer({
       ) : (
         <DictationInsertButton
           phase={phase}
-          className={cn(look === 'dock' && 'size-[34px] rounded-[17px]')}
+          className={cn(look === 'dock' && 'size-[36px] rounded-[18px]')}
         />
       )}
       {stop}
@@ -295,7 +301,7 @@ export function MessageComposer({
           </span>
         </div>
       ) : null}
-      {look === 'line' ? (
+      {oneRow ? (
         <AttachmentStrip
           attachments={attachments}
           onRemove={onRemoveAttachment}
@@ -316,7 +322,7 @@ export function MessageComposer({
           CARD_CLASS[look],
           dragging && 'hidden',
         )}>
-        {look === 'line' ? (
+        {oneRow ? (
           <>
             {queued === undefined ? null : (
               <div
@@ -337,8 +343,11 @@ export function MessageComposer({
             )}
             <div
               className={cn(
-                'flex min-w-0 shrink-0 items-center gap-[2px]',
-                !empty &&
+                look === 'dock'
+                  ? 'contents'
+                  : 'flex min-w-0 shrink-0 items-center gap-[2px]',
+                look === 'line' &&
+                  !empty &&
                   'max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:justify-end max-sm:[&>*]:min-w-0',
                 phase !== null && 'hidden',
               )}>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import type { RunConfig } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';

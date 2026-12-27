@@ -1,5 +1,4 @@
 import { Bookmark, ChevronRight, Ellipsis, SquareTerminal } from 'lucide-react';
-
 import { useContext } from 'react';
 
 import type { ProfileColor, RunConfig } from '../../shared/contracts';

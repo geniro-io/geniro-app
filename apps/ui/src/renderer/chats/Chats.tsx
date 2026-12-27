@@ -518,10 +518,10 @@ import { RunConfigPicker } from './run-config-picker';
 import { achievedGoalsKey } from './run-goals';
 import {
   movedBy,
+  pinPlacesOf,
   previewSectionRuns,
   runGroupSections,
   runGroupSummary,
-  pinPlacesOf,
   splitPinnedRuns,
 } from './run-group';
 import { inScope, sameWindow } from './run-list-pages';

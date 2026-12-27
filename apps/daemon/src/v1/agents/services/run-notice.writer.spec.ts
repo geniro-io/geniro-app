@@ -205,6 +205,7 @@ describe('RunNoticeWriter', () => {
 
       const asked = vi.spyOn(itemDao, 'rowsByPayloadId');
       launch()('run-1');
+      await expect.poll(() => asked.mock.results.length).toBe(1);
       await asked.mock.results[0]!.value;
       await new Promise((resolve) => {
         setImmediate(resolve);
@@ -230,7 +231,7 @@ describe('RunNoticeWriter', () => {
       expect(await messages()).toHaveLength(1);
 
       start('run-1');
-      expect(asked).toHaveBeenCalledTimes(2);
+      await expect.poll(() => asked.mock.calls.length).toBe(2);
     });
 
     it('is said by the next process when its row could not be written', async () => {
@@ -373,6 +374,54 @@ describe('RunNoticeWriter', () => {
       await launch()('run-2');
 
       expect(await rowsOf('run-2')).toBe(1);
+    });
+
+    it('is said by another thread when the first try to write it fails', async () => {
+      await addRun('run-2');
+      await addRun('run-3');
+      vi.spyOn(itemDao, 'create').mockRejectedValueOnce(new Error('disk full'));
+      const logged = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const start = launch();
+
+      await Promise.all(['run-1', 'run-2'].map((id) => start(id)));
+      expect([await rowsOf('run-1'), await rowsOf('run-2')]).toEqual([0, 1]);
+
+      await launch()('run-3');
+      expect(await rowsOf('run-3')).toBe(0);
+      logged.mockRestore();
+    });
+
+    it('goes to the next thread when the first one was deleted before its row', async () => {
+      await addRun('run-2');
+      const start = launch();
+
+      await Promise.all(['gone', 'run-2'].map((id) => start(id)));
+
+      expect([await rowsOf('gone'), await rowsOf('run-2')]).toEqual([0, 1]);
+    });
+
+    it('is not said twice when its row was written and the saved mark was not', async () => {
+      await addRun('run-2');
+      const unsaved = vi
+        .spyOn(
+          RunNoticeWriter.prototype as unknown as {
+            markShown: () => Promise<void>;
+          },
+          'markShown',
+        )
+        .mockRejectedValueOnce(new Error('disk full'));
+      const logged = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const start = launch();
+
+      await Promise.all(['run-1', 'run-2'].map((id) => start(id)));
+
+      expect([await rowsOf('run-1'), await rowsOf('run-2')]).toEqual([1, 0]);
+      unsaved.mockRestore();
+      logged.mockRestore();
     });
 
     it('is one row when several threads start at once, each looking before any row exists', async () => {

@@ -11,7 +11,7 @@ import type { AgentEvent } from '../adapters/adapter.types';
 import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
-import { mapEventToItem } from '../utils/event-to-item';
+import { type MappedItem, mapEventToItem } from '../utils/event-to-item';
 import { literalAnswer, literalMark } from '../utils/literal-answer';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { AgentEventBus } from './agent-events.bus';
@@ -25,8 +25,8 @@ export const SHOWN_NOTICES_FILE = 'shown-notices';
 @Injectable()
 export class RunNoticeWriter {
   private readonly logger = new Logger(RunNoticeWriter.name);
-  /** The once-only notices of this launch: a team's members start at once. */
-  private readonly told = new Set<string>();
+  /** The once-only notices of this launch, each with the newest try at its row: a team's members start at once. */
+  private readonly tries = new Map<string, Promise<boolean>>();
   private readonly shownPath: string;
 
   constructor(
@@ -46,17 +46,32 @@ export class RunNoticeWriter {
     }
   }
 
-  /** Never throws. The rows are asked too, so a restarted daemon does not repeat the row. */
-  private async once(runId: string, notice: AgentEvent): Promise<void> {
-    const row = mapEventToItem(notice)!;
-    const { id } = row.payload as { id: string };
+  private once(runId: string, notice: AgentEvent): Promise<boolean> {
     const perInstall =
       notice.type === 'notice' && notice.oncePerInstall !== undefined;
+    const row = mapEventToItem(notice)!;
+    const { id } = row.payload as { id: string };
     const key = perInstall ? id : `${runId} ${id}`;
-    if (this.told.has(key)) {
-      return;
-    }
-    this.told.add(key);
+    const attempt = (this.tries.get(key) ?? Promise.resolve(false)).then(
+      (told) => told || this.tell(runId, row, id, perInstall),
+    );
+    this.tries.set(key, attempt);
+    return attempt;
+  }
+
+  /** Never rejects, so the next in line still gets its try. The rows are asked too, so a restarted daemon does not repeat the row. */
+  private async tell(
+    runId: string,
+    row: MappedItem,
+    id: string,
+    perInstall: boolean,
+  ): Promise<boolean> {
+    const report = (err: unknown): false => {
+      this.logger.error(
+        `run ${runId} ${id} notice: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    };
     try {
       if (
         perInstall
@@ -64,20 +79,18 @@ export class RunNoticeWriter {
           : (await this.itemDao.rowsByPayloadId(runId, ['system'], [id]))
               .length > 0
       ) {
-        return;
+        return true;
       }
-      if (await this.write(runId, row.kind, row.role, row.payload)) {
-        if (perInstall) {
-          await this.markShown(id);
-        }
-        return;
+      if (!(await this.write(runId, row.kind, row.role, row.payload))) {
+        return false;
       }
     } catch (err) {
-      this.logger.error(
-        `run ${runId} ${id} notice: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      return report(err);
     }
-    this.told.delete(key);
+    if (perInstall) {
+      await this.markShown(id).catch(report);
+    }
+    return true;
   }
 
   private async shownOnThisMac(id: string): Promise<boolean> {

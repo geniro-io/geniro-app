@@ -622,6 +622,35 @@ describe('TaskDetail — what the page asks the user to do', () => {
     expect(onMove).toHaveBeenCalledWith('done');
   });
 
+  it.each([
+    ['a chat to open', { runId: 'run-7' }],
+    ['no chat', { runId: null }],
+  ])(
+    'never closes a task that asks for a merge in one press, with %s, and still takes Done from its status',
+    (_, over) => {
+      const onMove = vi.fn();
+      const el = show(
+        { status: 'in_review', ...over },
+        {
+          onRun: vi.fn(),
+          onMove,
+          onOpenThread: vi.fn(),
+          state: { kind: 'word', word: 'Merge', text: null },
+        },
+      );
+
+      expect(buttonNamed(el, 'Mark as done')).toBeUndefined();
+
+      act(() => {
+        el.querySelector<HTMLElement>('button[aria-label="Status"]')!.click();
+      });
+      act(() => {
+        menuRow('Done')!.click();
+      });
+      expect(onMove).toHaveBeenCalledWith('done');
+    },
+  );
+
   it('leads to the thread that asks for an answer, rather than to marking it done', () => {
     const onOpenThread = vi.fn();
     const el = show(

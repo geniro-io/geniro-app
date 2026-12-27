@@ -34,6 +34,7 @@ import { useNotice } from '../components/action-notice';
 import {
   autopilotPauseSentence,
   autopilotStateOf,
+  autopilotTakes,
   autopilotWords,
 } from '../components/autopilot-mark';
 import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
@@ -1135,11 +1136,7 @@ export function Tasks({
               epics={epicChoices}
               blockerCandidates={blockersFor(null)}
               taskKey={taskKey}
-              intakeStatus={
-                autopilotStateOf(project).state === 'on'
-                  ? project.autopilotIntakeStatus
-                  : null
-              }
+              autopilot={autopilotTakes(project)}
               projectName={project.name}
               goneProject={projectGone.gone}
               knownLabels={knownLabels}

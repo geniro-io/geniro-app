@@ -182,7 +182,7 @@ export function NewTaskDialog({
   epicWorker = nobody,
   blockerCandidates = [],
   taskKey = null,
-  intakeStatus = null,
+  autopilot = null,
   projectName = null,
   knownLabels = [],
   context,
@@ -212,8 +212,8 @@ export function NewTaskDialog({
   /** The cards a new one may wait for. */
   blockerCandidates?: readonly TaskBlocker[];
   taskKey?: string | null;
-  /** The column an armed autopilot starts work from; null while it is off. */
-  intakeStatus?: string | null;
+  /** The list the autopilot starts tasks from, and when it goes on while it waits; null while it starts none by itself. */
+  autopilot?: { status: string; after: string | null } | null;
   /** The board this card lands on, stated for the reason the panel states it. */
   projectName?: string | null;
   knownLabels?: readonly string[];
@@ -382,9 +382,11 @@ export function NewTaskDialog({
   const noun = isEpic ? 'New big task' : 'New task';
   const footWords = isEpic
     ? 'An agent proposes tasks. You approve them.'
-    : draft.status === intakeStatus
-      ? 'Autopilot starts it by itself.'
-      : null;
+    : draft.status !== autopilot?.status
+      ? null
+      : autopilot.after === null
+        ? 'Autopilot starts it by itself.'
+        : `Autopilot starts it after ${autopilot.after}.`;
   const footNote =
     footWords === null ? null : (
       <span

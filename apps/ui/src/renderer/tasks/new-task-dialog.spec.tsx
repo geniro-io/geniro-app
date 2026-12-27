@@ -4,8 +4,10 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { press, settingRow, valueRow } from '../__tests__/model-chip';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { dayCell } from '../__tests__/picker-dom';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import {
   type NewTaskAttachments,
@@ -567,10 +569,240 @@ describe('what the create route is sent for a type, an epic and a wait', () => {
   });
 });
 
+describe('a new task with everything set', () => {
+  it('sends every property the user picked, and the file', async () => {
+    window.geniro = createPreloadStub({
+      pickTaskFiles: vi.fn(async () => ['/docs/spec.pdf']),
+      pickProjectFolder: vi.fn(async () => '/repo/packages/web'),
+    });
+    const epic = { id: 'e1', title: 'Ship the board', number: 3 };
+    const agentsApi = withVocabulary({
+      listAgentModels: async () => [
+        { id: 'opus', label: 'Opus', source: 'cli' as const },
+      ],
+      listAgentEfforts: async () => ({
+        efforts: [{ id: 'high', label: 'High effort' }],
+        unavailableReason: null,
+      }),
+      listAgentContextWindows: async () => ({
+        windows: [{ id: '1m', label: '1M' }],
+        unavailableReason: null,
+        unavailableKind: null,
+      }),
+      listAgentModelParameters: async () => ({
+        parameters: [
+          {
+            id: 'fast',
+            label: 'Fast mode',
+            values: [
+              { id: 'off', label: 'Off' },
+              { id: 'on', label: 'On' },
+            ],
+            current: null,
+          },
+        ],
+        unavailableReason: null,
+      }),
+    }) as unknown as TaskFieldsContext['agentsApi'];
+    const capabilitiesApi = {
+      getCapabilities: async () => ({
+        configDirs: [{ agent: 'claude', unavailableReason: null }],
+        interactiveTerminals: [],
+        approvals: [{ agent: 'claude', modes: ['ask', 'auto'], probe: null }],
+        followUps: [],
+      }),
+    } as unknown as TaskFieldsContext['capabilitiesApi'];
+    const { onCreate } = open({
+      epics: [epic],
+      blockerCandidates: [
+        { id: 't9', number: 9, title: 'Schema first', status: 'todo' },
+      ],
+      context: context({
+        agentsApi,
+        capabilitiesApi,
+        configProfiles: [
+          {
+            id: 'p1',
+            name: 'Claude work',
+            dir: '/profiles/claude-work',
+            color: 'blue',
+            agent: 'claude',
+          },
+        ],
+      }),
+    });
+    const settle = (): Promise<void> =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    const pickRow = async (words: string): Promise<void> => {
+      await act(async () => {
+        [...document.body.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+          .find((node) => node.textContent?.startsWith(words))!
+          .click();
+      });
+    };
+    await settle();
+
+    typeTitle('Everything set');
+    act(() => {
+      const area = document.body.querySelector<HTMLTextAreaElement>(
+        '#new-task-description',
+      )!;
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(area, 'All of it');
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    pickOption('Type', 'Bug');
+    pickOption('Status', 'To do');
+    pickClaude();
+    await settle();
+    for (const [setting, value] of [
+      ['Profile', 'Claude work'],
+      ['Model', 'Opus'],
+      ['Effort', 'High effort'],
+      ['Context window', '1M'],
+      ['Fast mode', 'On'],
+    ] as const) {
+      if (document.body.querySelector('[role="listbox"]') === null) {
+        openChip('Model and its settings');
+      }
+      press(settingRow(setting));
+      press(valueRow(value));
+      await settle();
+    }
+    openChip('Model and its settings');
+
+    openFromAdd('Priority');
+    await pickRow('High');
+    openFromAdd('Labels');
+    const label = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="New label"]',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(label, 'web');
+      label.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      label.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+    openChip('Add');
+    openFromAdd('Due date');
+    const now = new Date();
+    act(() => {
+      dayCell(new Date(now.getFullYear(), now.getMonth(), 15)).click();
+    });
+    openFromAdd('Big task');
+    await pickRow('Ship the board');
+    openFromAdd('Starts after');
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((node) => node.textContent?.includes('Schema first'))!
+        .click();
+    });
+    openChip('Add');
+    openFromAdd('Files');
+    await act(async () => {
+      [...document.body.querySelectorAll('button')]
+        .find((node) => node.textContent === 'Attach files')!
+        .click();
+    });
+    openChip('Add');
+    openFromAdd('Works in');
+    await pickRow('Project folder');
+    await pickRow('Choose another folder');
+    openChip('Add');
+    openFromAdd('Permissions');
+    await pickRow('auto-approve');
+    submit();
+
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    expect(onCreate.mock.calls[0]!.slice(0, 2)).toEqual([
+      {
+        title: 'Everything set',
+        description: 'All of it',
+        type: 'bug',
+        status: 'todo',
+        priority: 'high',
+        labels: ['web'],
+        dueDate: `${now.getFullYear()}-${month}-15`,
+        parentId: 'e1',
+        blockedBy: ['t9'],
+        agentKind: 'claude',
+        configDir: '/profiles/claude-work',
+        model: 'opus',
+        effort: 'high',
+        contextWindow: '1m',
+        modelParameters: { fast: 'on' },
+        approval: 'auto',
+        folder: '/repo/packages/web',
+        createWorktree: false,
+      },
+      { images: [], files: ['/docs/spec.pdf'], uploads: [] },
+    ]);
+  });
+});
+
 describe('a new task on a phone', () => {
   const real = window.matchMedia;
   afterEach(() => {
     window.matchMedia = real;
+  });
+  const phoneSized = (): void => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+  };
+
+  it('keeps Add, the type, the status and the agent in a row that never scrolls, whatever was added', () => {
+    phoneSized();
+    open({
+      context: context({
+        project: {
+          projectId: 'p1',
+          target: 'claude',
+          folder: '/repo',
+          createWorktree: true,
+        },
+      }),
+    });
+    openFromAdd('Priority');
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+        .find((node) => node.textContent?.startsWith('High'))!
+        .click();
+    });
+
+    const namesIn = (slot: string): (string | null)[] =>
+      [
+        ...document.body.querySelectorAll(
+          `[data-slot="${slot}"] [data-menu-trigger]`,
+        ),
+      ].map((node) => node.getAttribute('aria-label'));
+    expect(namesIn('task-property-chips-base')).toEqual([
+      'Add',
+      'Type',
+      'Status',
+      expect.stringMatching(/^Agent: /),
+    ]);
+    expect(namesIn('task-property-chips-added')).toEqual([
+      'Model and its settings',
+      'Priority: High',
+    ]);
+    expect(
+      document.body.querySelector('[data-slot="task-property-chips-base"]')!
+        .className,
+    ).not.toContain('overflow-x-auto');
   });
 
   it.each([
@@ -579,12 +811,7 @@ describe('a new task on a phone', () => {
   ] as const)(
     'creates a %s from the button in its title',
     (type, words, plan) => {
-      window.matchMedia = ((query: string) => ({
-        matches: query.includes('max-width'),
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-      })) as unknown as typeof window.matchMedia;
+      phoneSized();
       const { onCreate } = open({ type });
       typeTitle('From the phone');
       clickButton(words);

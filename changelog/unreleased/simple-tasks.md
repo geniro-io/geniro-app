@@ -6,7 +6,7 @@
 - **New task:** only the title, the text, the type, the status and the agent are in sight; everything else is under Add
 - **Big tasks:** the goal, the plan, the tasks step by step and what it is done by stand on one page
 - **Autopilot:** its button says whether it is on, off, stopped or waits for your usage limit, and a task it cannot start is explained in one plain sentence with a way out
-- **Phone:** Tasks, Big tasks and Scheduled are one row of tabs, a task is one scroll with its buttons under your thumb, and New task keeps its properties in one line above the keyboard
+- **Phone:** Tasks, Big tasks and Scheduled are one row of tabs, a task is one scroll with its buttons under your thumb, and New task keeps its type, status and agent in one line above the keyboard
 - **Phone:** a long list of projects has a search field, and the task instructions open as a page
 - Plainer names: Starts after (was Waits for), Separate copy and Project folder (Worktree and Checkout), Task instructions (Types and labels) and Save this filter (Save as view)
 

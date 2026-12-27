@@ -6247,6 +6247,108 @@ describe('a window that grows while it is open', () => {
       expect(seqs(harness)).toEqual([9, 10, 11]);
     });
 
+    it('never cuts back a window a jump brought to the tail when the connection drops again before the replay answers', async () => {
+      const rows = [own(1), own(2)];
+      const { harness, reconnect, write } = await openOver(rows, {
+        follows: () => false,
+      });
+      const missed = holdRead(rows, (args) => args.overflow !== undefined);
+      await reconnect(...range(3, 10).map(own));
+      await act(async () => {
+        await harness.state().loadAround(9);
+      });
+
+      await reconnect(own(11));
+      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(10, 2));
+      await missed.land();
+
+      expect(seqs(harness)).toEqual([9, 10, 11]);
+      expect(harness.state().awayFromTail).toBe(false);
+      expect(harness.state().catchUp).toBeNull();
+      await write(own(12));
+      expect(seqs(harness)).toEqual([9, 10, 11, 12]);
+    });
+
+    it('never cuts back a window its own growth renewed while the replay was out', async () => {
+      let following = true;
+      const rows = [own(1), own(2)];
+      const { harness, reconnect, write } = await openOver(rows, {
+        follows: () => following,
+      });
+      const missed = holdRead(rows, (args) => args.overflow !== undefined);
+      await reconnect(...range(3, 10).map(own));
+      await write(own(11), own(12), own(13));
+      expect(seqs(harness)).toEqual([12, 13]);
+      following = false;
+
+      await missed.land();
+
+      expect(seqs(harness)).toEqual([12, 13]);
+      expect(harness.state().awayFromTail).toBe(false);
+      expect(harness.state().catchUp).toBeNull();
+      await write(own(14));
+      expect(seqs(harness)).toEqual([12, 13, 14]);
+    });
+
+    it('leaves no gap when the rows read back for a window land after another took its place', async () => {
+      const rows = [own(1), own(2)];
+      const { harness, reconnect } = await openOver(rows);
+      const back = holdRead(rows, (args) => {
+        const readsBack =
+          args.afterSeq !== undefined && args.limit === undefined;
+        if (readsBack && rows.length === 2) {
+          rows.push(own(3));
+        }
+        return readsBack;
+      });
+      await act(async () => {
+        await harness.state().loadAround(2);
+      });
+      expect(back.asked()).toBe(true);
+      await reconnect(...range(4, 6).map(own));
+      expect(seqs(harness)).toEqual([5, 6]);
+
+      await back.land();
+
+      expect(seqs(harness)).toEqual([5, 6]);
+    });
+
+    it('reads what a drop cost a window whose renewal was asked for before it', async () => {
+      const rows = [own(1), own(2)];
+      const { harness, reconnect, write } = await openOver(rows, {
+        pageSize: 3,
+      });
+      const renewal = holdRead(rows, newestRead);
+      await write(...range(3, 6).map(own));
+      expect(renewal.asked()).toBe(true);
+
+      const missed = holdRead(rows, (args) => args.overflow !== undefined);
+      await reconnect(own(7), own(8));
+      await renewal.land();
+      await missed.land();
+
+      expect(seqs(harness).slice(-4)).toEqual([5, 6, 7, 8]);
+      expect(harness.state().catchUp).toBeNull();
+    });
+
+    it('ends the turn and releases the queue once when a jump took the window before the replay that tells so', async () => {
+      const rows = [own(1), own(2)];
+      const { harness, reconnect } = await openOver(rows, {
+        follows: () => false,
+      });
+      harness.queued.add('r1');
+      const missed = holdRead(rows, (args) => args.overflow !== undefined);
+      await reconnect(...range(3, 9).map(own), turnEnd('r1', 10));
+      await act(async () => {
+        await harness.state().loadAround(9);
+      });
+
+      await missed.land();
+
+      expect(harness.state().streaming).toBe(false);
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+    });
+
     it('never cuts back a window read on to the tail while the replay was out', async () => {
       const rows = range(1, 60).map(own);
       const { harness, reconnect } = await openOver(rows, {

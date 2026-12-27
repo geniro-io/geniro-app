@@ -146,9 +146,9 @@ export class ScheduleProposalsService {
     private readonly fires: ScheduleFiresService,
     private readonly teamCards: TeamCardsService,
   ) {
-    this.fires.onApprovalLapsed(({ cards }, name, why) => {
+    this.fires.onRunRefused(({ cards, name }, why) => {
       for (const card of cards) {
-        void this.deliverLapsed(card, name, why).catch((error: unknown) =>
+        void this.deliverRefusal(card, name, why).catch((error: unknown) =>
           this.logUndelivered(card.runId, card.requestId, error),
         );
       }
@@ -350,14 +350,14 @@ export class ScheduleProposalsService {
       }
     }
     const { projectId, before } = await this.schedules.previewUpdate(id, {});
-    const { prompt, target } = before;
+    const { name, prompt, target } = before;
     const shown: ShownSchedule = { projectId, prompt, target };
     return {
       card: await this.cardOf(action, id, projectId, before, before),
       apply: (raised) =>
         action === 'delete'
           ? this.remove(id, shown)
-          : this.runNow(id, shown, raised),
+          : this.runNow(id, { name, shown, cards: [raised] }),
     };
   }
 
@@ -366,13 +366,9 @@ export class ScheduleProposalsService {
     return 'it was deleted. Its past chats and branches stay.';
   }
 
-  private async runNow(
-    id: string,
-    shown: ShownSchedule,
-    raised: RaisedCard,
-  ): Promise<string> {
+  private async runNow(id: string, approved: ApprovedRun): Promise<string> {
     const { nextFireAt } = await this.schedules.read(id);
-    await this.fires.runNow(id, { shown, cards: [raised] });
+    await this.fires.runNow(id, approved);
     return `a run was requested and opens as a new chat within about 20 seconds; ${HOST_LIST_SCHEDULES_TOOL} says how it went. Next scheduled run: ${nextFireAt ?? 'none'}.`;
   }
 
@@ -563,10 +559,10 @@ export class ScheduleProposalsService {
     );
   }
 
-  private async deliverLapsed(
+  private async deliverRefusal(
     { runId, requestId }: RaisedCard,
     scheduleName: string,
-    why: ScheduleChangedException,
+    why: BaseException,
   ): Promise<void> {
     const host = await this.hostOf(runId);
     await host.deliverOwnedCardVerdict(

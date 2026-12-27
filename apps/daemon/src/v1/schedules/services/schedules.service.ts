@@ -103,11 +103,26 @@ export class ScheduleChangedException extends ConflictException {
   }
 }
 
+/** Refusal of an approved run whose schedule, or its project, was deleted before the run started. */
+export class ScheduleGoneException extends NotFoundException {
+  constructor() {
+    super('SCHEDULE_NOT_FOUND', 'its schedule or project was deleted');
+  }
+}
+
 export function standsAsShown(row: Schedule, shown: ShownSchedule): boolean {
   return (
     row.projectId === shown.projectId &&
     row.prompt === shown.prompt &&
     isDeepStrictEqual(targetOf(row), shown.target)
+  );
+}
+
+/** The columns {@link standsAsShown} reads, as `row` holds them. */
+function shownColumns(row: Schedule): Partial<Schedule> {
+  const target = Object.keys(targetOf(row)) as (keyof ScheduleTarget)[];
+  return Object.fromEntries(
+    (['projectId', 'prompt', ...target] as const).map((key) => [key, row[key]]),
   );
 }
 
@@ -306,11 +321,19 @@ export class SchedulesService implements OnModuleInit {
 
   /** Delete a schedule, only as `shown` when an approval covers that. Its chats, their branches and its history stay. */
   async remove(id: string, shown?: ShownSchedule): Promise<void> {
-    if (shown !== undefined && !standsAsShown(await this.require(id), shown)) {
-      throw new ScheduleChangedException();
-    }
-    if (!(await this.dao.remove(id))) {
-      throw new NotFoundException('SCHEDULE_NOT_FOUND', `no schedule ${id}`);
+    if (shown === undefined) {
+      if (!(await this.dao.remove(id))) {
+        throw new NotFoundException('SCHEDULE_NOT_FOUND', `no schedule ${id}`);
+      }
+    } else {
+      const row = await this.require(id);
+      if (
+        !standsAsShown(row, shown) ||
+        !(await this.dao.remove(id, shownColumns(row)))
+      ) {
+        await this.require(id);
+        throw new ScheduleChangedException();
+      }
     }
     this.events.publish({ scheduleId: id, reason: 'deleted' });
   }

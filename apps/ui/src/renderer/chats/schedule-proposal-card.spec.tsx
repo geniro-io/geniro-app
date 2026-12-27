@@ -370,23 +370,77 @@ describe('a card with a long prompt', () => {
     ['delete', asItStands('delete', LONG)],
     ['run now', asItStands('run_now', LONG)],
   ])(
-    'keeps Hide prompt ahead of the text and in view as it scrolls: %s',
+    'keeps its prompt toggle in the pinned footer, open or not: %s',
     async (_label, input) => {
       const container = await mount(card({ proposal: input }));
+      const toggle = buttonNamed(container, 'Show prompt');
+      expect(footerOf(container).contains(toggle)).toBe(true);
       await act(async () => {
-        buttonNamed(container, 'Show prompt').click();
+        toggle.click();
       });
-      const toggle = buttonNamed(container, 'Hide prompt');
-      const text = [...container.querySelectorAll('p')].find(
-        (line) => line.textContent === LONG.prompt,
-      )!;
       expect(
-        toggle.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(toggle.closest('.sticky')).not.toBeNull();
-      expect(toggle.closest('.sticky')!.contains(text)).toBe(false);
+        footerOf(container).contains(buttonNamed(container, 'Hide prompt')),
+      ).toBe(true);
+      expect(
+        [...container.querySelectorAll('button')].filter((button) =>
+          /prompt$/.test(button.textContent),
+        ),
+      ).toHaveLength(1);
     },
   );
+
+  it('brings the prompt into view when a phone opens it', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function () {
+      shown.push(this);
+    };
+    const container = await mount(
+      card({ proposal: asItStands('delete', LONG) }),
+    );
+    expect(shown).toEqual([]);
+    await act(async () => {
+      buttonNamed(container, 'Show prompt').click();
+    });
+    expect(shown.map((row) => row.textContent)).toEqual([
+      `Prompt${LONG.prompt}`,
+    ]);
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    vi.unstubAllGlobals();
+  });
+
+  it('leaves the toggle out for a change that keeps the prompt', async () => {
+    const container = await mount(
+      card({
+        proposal: proposal({
+          action: 'update',
+          scheduleId: 's1',
+          before: LONG,
+          proposed: { ...LONG, name: 'Evening triage' },
+        }),
+      }),
+    );
+    expect(buttonNamed(container, 'Show prompt')).toBeUndefined();
+    expect(
+      container.querySelector('[data-slot="verdict-consequence"]'),
+    ).toBeNull();
+  });
+
+  it('keeps the toggle on an answered card, under the prompt’s label', async () => {
+    const container = await mount(
+      card({ proposal: asItStands('delete', LONG), verdict: true }),
+    );
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-slot="settled-card-toggle"]')!
+        .click();
+    });
+    expect(buttonNamed(container, 'Show prompt')).toBeDefined();
+  });
 
   it.each([
     [

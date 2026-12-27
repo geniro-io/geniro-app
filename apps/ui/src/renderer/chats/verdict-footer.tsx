@@ -71,7 +71,7 @@ export function VerdictFooter({
   keepFirst?: boolean;
   /** Keeps the refusal's danger ink on a phone too, where the other cards draw it plain. */
   denyInDangerInk?: boolean;
-  /** What the filled button does, in a line over the answer row: it stays on screen with the buttons while a long card scrolls. */
+  /** What the filled button does, and what opens the card's long text, over the answer row: they stay on screen with the buttons while the card scrolls. */
   consequence?: React.ReactNode;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';

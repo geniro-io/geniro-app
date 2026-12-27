@@ -1,5 +1,5 @@
 import { CalendarClock } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   TranscriptCard,
@@ -31,20 +31,24 @@ import { CardVerdict, VerdictFooter } from './verdict-footer';
 import { useVerdictNote, VerdictNoteField } from './verdict-note';
 
 function Row({
+  ref,
   label,
   action,
   children,
 }: {
+  ref?: React.Ref<HTMLDivElement>;
   label: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="grid grid-cols-[6rem_1fr] gap-2 text-xs">
+    <div
+      ref={ref}
+      className="grid scroll-mt-[10px] grid-cols-[6rem_1fr] gap-2 text-xs">
       {action === undefined ? (
         <span className="text-muted-foreground">{label}</span>
       ) : (
-        <div className="sticky top-[10px] flex flex-col items-start self-start">
+        <div className="flex flex-col items-start self-start">
           <span className="text-muted-foreground">{label}</span>
           {action}
         </div>
@@ -170,12 +174,22 @@ export function ScheduleProposalCard({
   const words = wordsOf(action);
   const actsAsItStands = action === 'delete' || action === 'run_now';
   const waiting = verdict === null && !expired;
+  const promptRow = useRef<HTMLDivElement>(null);
+  const bringsPrompt = promptOpen && phone && waiting;
+  useEffect(() => {
+    if (bringsPrompt) {
+      promptRow.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [bringsPrompt]);
   const after =
     action === 'pause' || action === 'resume' ? (
       <Row label="After">
         {action === 'pause' ? 'Paused' : 'Running on its repeat'}
       </Row>
     ) : null;
+  const consequence = after ?? consequenceOf(proposal);
+  const showsPrompt =
+    changes === null || changes.some((change) => change.key === 'prompt');
   const verb = verdict ? 'You approved' : words.declined;
   const result = notApplied ? 'Not applied' : verdict ? words.applied : null;
   const detail = notApplied
@@ -220,8 +234,13 @@ export function ScheduleProposalCard({
                 fields.map((field) => (
                   <Row
                     key={field.key}
+                    ref={field.key === 'prompt' ? promptRow : undefined}
                     label={field.label}
-                    action={field.key === 'prompt' ? promptToggle : undefined}>
+                    action={
+                      field.key === 'prompt' && !waiting
+                        ? promptToggle
+                        : undefined
+                    }>
                     {field.key === 'prompt' ? (
                       <PromptText text={field.value} open={promptOpen} />
                     ) : (
@@ -238,9 +257,12 @@ export function ScheduleProposalCard({
                     changes.map((change) => (
                       <Row
                         key={change.key}
+                        ref={change.key === 'prompt' ? promptRow : undefined}
                         label={change.label}
                         action={
-                          change.key === 'prompt' ? promptToggle : undefined
+                          change.key === 'prompt' && !waiting
+                            ? promptToggle
+                            : undefined
                         }>
                         {change.key === 'prompt' ? (
                           <>
@@ -277,7 +299,16 @@ export function ScheduleProposalCard({
             primaryLabel={words.primary}
             primaryDestructive={action === 'delete'}
             denyLabel={words.deny}
-            consequence={after ?? consequenceOf(proposal)}
+            consequence={
+              consequence === null && !showsPrompt ? undefined : (
+                <div className="flex min-h-[24px] items-center gap-[12px]">
+                  {consequence === null ? null : (
+                    <div className="min-w-0 max-sm:flex-1">{consequence}</div>
+                  )}
+                  {showsPrompt ? promptToggle : null}
+                </div>
+              )
+            }
             optionButtons={
               actsAsItStands ? undefined : (
                 <Button

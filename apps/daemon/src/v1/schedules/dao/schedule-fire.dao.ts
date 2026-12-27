@@ -103,6 +103,18 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     return this.getRepo(em).findOne({ scheduleId, state: 'claimed' });
   }
 
+  /** The newest run of a schedule skipped for `reason` since `since`. */
+  skippedSince(
+    scheduleId: string,
+    since: Date,
+    reason: string,
+  ): Promise<ScheduleFire | null> {
+    return this.getRepo(this.em.fork()).findOne(
+      { scheduleId, state: 'skipped', reason, createdAt: { $gte: since } },
+      { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+    );
+  }
+
   /** Why each named schedule's missed run at `dueAt` was missed, by schedule. */
   async missedReasonsOf(
     markers: readonly { scheduleId: string; dueAt: Date }[],

@@ -600,6 +600,48 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       ]);
     });
 
+    it('keeps an edit saved while the approved delete is under way', async () => {
+      const row = await db.seedSchedule(projectId);
+      await service.propose('chat-1', { action: 'delete', scheduleId: row.id });
+      const remove = db.scheduleDao.remove.bind(db.scheduleDao);
+      vi.spyOn(db.scheduleDao, 'remove').mockImplementationOnce(
+        async (...args) => {
+          await schedules.update(row.id, { prompt: 'saved meanwhile' });
+          return remove(...args);
+        },
+      );
+
+      await press(true);
+
+      expect((await schedules.read(row.id)).prompt).toBe('saved meanwhile');
+      expect(deliverOwnedCardVerdict.mock.calls[0]!.slice(4)).toEqual([
+        refusal,
+        { kind: 'not-saved', cause: 'write-failed' },
+      ]);
+    });
+
+    it('tells the card when the schedule was deleted after the press', async () => {
+      const row = await db.seedSchedule(projectId, { name: 'Weekly' });
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+      await press(true);
+      await schedules.remove(row.id);
+
+      await built.fires.claimDue();
+
+      await vi.waitFor(() =>
+        expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(2),
+      );
+      expect(deliverOwnedCardVerdict.mock.calls[1]!.slice(2)).toEqual([
+        true,
+        'The user approved your run_now proposal for the schedule "Weekly", but it was not started: its schedule or project was deleted.',
+        'its schedule or project was deleted',
+        { kind: 'not-saved', cause: 'write-failed' },
+      ]);
+    });
+
     it.each(changes)(
       'starts no run when its %s changed between the press and the start, and closes the card as not applied',
       async (_what, change) => {

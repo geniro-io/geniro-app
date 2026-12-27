@@ -1224,14 +1224,26 @@ describe('click target', () => {
     const saved = {
       document: globalThis.document,
       requestAnimationFrame: globalThis.requestAnimationFrame,
-      innerWidth: globalThis.innerWidth,
-      innerHeight: globalThis.innerHeight,
+      IntersectionObserver: globalThis.IntersectionObserver,
     };
     globalThis.__clickTargets = found;
     globalThis.requestAnimationFrame = (done) => setTimeout(done, 0);
     globalThis.document = { elementFromPoint: hitAt };
-    globalThis.innerWidth = 500;
-    globalThis.innerHeight = 500;
+    globalThis.IntersectionObserver = class {
+      constructor(seen) {
+        this.seen = seen;
+      }
+      observe(el) {
+        const r = el.getBoundingClientRect();
+        const by = el.parentElement?.box ?? { left: 0, top: 0, width: 500, height: 500 };
+        const left = Math.max(r.left, by.left);
+        const top = Math.max(r.top, by.top);
+        const width = Math.max(0, Math.min(r.left + r.width, by.left + by.width) - left);
+        const height = Math.max(0, Math.min(r.top + r.height, by.top + by.height) - top);
+        setTimeout(() => this.seen([{ intersectionRect: { left, top, width, height } }]), 0);
+      }
+      disconnect() {}
+    };
     try {
       return await (0, eval)(
         clickTargetProbe('() => globalThis.__clickTargets', options),
@@ -1329,6 +1341,14 @@ describe('click target', () => {
     const badge = { ...overlay, getBoundingClientRect: () => ({ ...box(120, 100), width: 60 }) };
     const beside = await probe([under], drawn(badge, under));
     assert.equal(drawn(badge, under)(beside.x, beside.y), under);
+    assert.equal(gallery.scrollLeft, 0);
+  });
+
+  it('presses the strip a gallery leaves of the match peeking in at its edge', async () => {
+    const gallery = { ...scroller(), box: { left: 0, top: 0, width: 206, height: 500 } };
+    const peeking = inGallery(gallery, 200, 'Next');
+    const pressed = await probe([peeking], (x, y) => (x < 206 ? drawn(peeking)(x, y) : overlay));
+    assert.deepEqual([pressed.x, pressed.y], [203, 110]);
     assert.equal(gallery.scrollLeft, 0);
   });
 

@@ -1070,12 +1070,16 @@ export function clickTargetProbe(finder, { nth = null } = {}) {
     return at;
   };
   const parts = [0.5, 0.3, 0.7, 0.1, 0.9];
-  const openPoint = (el) => {
-    const r = el.getBoundingClientRect();
-    const left = Math.max(r.left, 0);
-    const top = Math.max(r.top, 0);
-    const width = Math.min(r.left + r.width, innerWidth) - left;
-    const height = Math.min(r.top + r.height, innerHeight) - top;
+  // What the viewport and every scroller around the element leave of it.
+  const shownBox = (el) => new Promise((done) => {
+    const observer = new IntersectionObserver(([entry]) => {
+      observer.disconnect();
+      done(entry.intersectionRect);
+    });
+    observer.observe(el);
+  });
+  const openPoint = async (el) => {
+    const { left, top, width, height } = await shownBox(el);
     if (width <= 0 || height <= 0) return null;
     for (const across of parts) {
       for (const down of parts) {
@@ -1099,9 +1103,9 @@ export function clickTargetProbe(finder, { nth = null } = {}) {
     matches: found.length,
   });
   for (const el of candidates) {
-    if (!openPoint(el)) continue;
+    if (!(await openPoint(el))) continue;
     await settle(el);
-    const at = openPoint(el);
+    const at = await openPoint(el);
     if (at) return press(el, at);
   }
   const scrollsOf = (el) => {
@@ -1116,7 +1120,7 @@ export function clickTargetProbe(finder, { nth = null } = {}) {
     const held = scrollsOf(el);
     el.scrollIntoView({ block: 'center', inline: 'center' });
     const rest = await settle(el);
-    const at = openPoint(el);
+    const at = await openPoint(el);
     if (at) return press(el, at);
     covered ??= coverAt(rest);
     for (const [node, left, top] of held) {

@@ -286,22 +286,37 @@ export function resolveAppBundle(path) {
   return bundle;
 }
 
-async function rendererEval(cdpPort, renderer, expression) {
-  let session;
-  try {
-    const target = (await pageTargets(cdpPort)).find((each) =>
-      isRendererTarget(each, renderer),
-    );
-    if (!target) {
-      return undefined;
-    }
-    session = await cdpSession(target);
-    return await session.evaluate(expression);
-  } catch {
-    return undefined;
-  } finally {
-    session?.close();
+/** What `expression` answers in each page that can be the app's window; undefined for one that does not answer. */
+async function rendererEvals(cdpPort, renderer, expression) {
+  const targets = await pageTargets(cdpPort).catch(() => []);
+  return Promise.all(
+    targets
+      .filter((target) => isRendererTarget(target, renderer))
+      .map(async (target) => {
+        let session;
+        try {
+          session = await cdpSession(target);
+          return await session.evaluate(expression);
+        } catch {
+          return undefined;
+        } finally {
+          session?.close();
+        }
+      }),
+  );
+}
+
+/** Whether a page of the app names the launch; null while one may still, and why not once none does. */
+export async function appNamesLaunch({ launchId, cdpPort, renderer, log }) {
+  const record = { launchId, ports: { cdp: cdpPort } };
+  const proofs = await rendererEvals(cdpPort, renderer, LAUNCH_PROOF_PROBE);
+  if (proofs.some((proof) => checkAppProof(record, proof) === null)) {
+    return true;
   }
+  if (proofs.length === 0 || proofs.includes(undefined)) {
+    return null;
+  }
+  return fail(checkAppProof(record, proofs[0]), { log });
 }
 
 const WORKING_THREADS = 2;
@@ -974,12 +989,12 @@ async function main() {
       'the renderer',
       deadline,
       async () => {
-        const state = await rendererEval(
+        const states = await rendererEvals(
           ports.cdp,
           renderer,
           STAND_RENDERER_SETTLE,
         );
-        return state === 'done' ? state : null;
+        return states.includes('done') ? true : null;
       },
       parentPid,
       log,
@@ -987,24 +1002,7 @@ async function main() {
     await waitFor(
       `the app to name launch ${launchId}`,
       deadline,
-      async () => {
-        const proof = await rendererEval(
-          ports.cdp,
-          renderer,
-          LAUNCH_PROOF_PROBE,
-        );
-        if (!proof) {
-          return null;
-        }
-        const problem = checkAppProof(
-          { launchId, ports: { cdp: ports.cdp } },
-          proof,
-        );
-        if (problem) {
-          fail(problem, { log });
-        }
-        return true;
-      },
+      () => appNamesLaunch({ launchId, cdpPort: ports.cdp, renderer, log }),
       parentPid,
       log,
     );

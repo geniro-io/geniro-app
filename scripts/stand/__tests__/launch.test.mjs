@@ -29,7 +29,7 @@ import {
   parseLaunchId,
   pidsOfLaunch,
 } from '../launch.mjs';
-import { appCommand, resolveAppBundle } from '../boot.mjs';
+import { appCommand, appNamesLaunch, resolveAppBundle } from '../boot.mjs';
 import {
   buildKillList,
   isRendererTarget,
@@ -661,6 +661,21 @@ describe('cdp.mjs, end to end', () => {
       assert.equal(out.trim(), '42');
     });
   }
+
+  it("lets a boot find its app with the dev server's page listed before it, and still refuses another launch's", async () => {
+    const id = 'stand-100000000000000b';
+    const other = 'stand-100000000000000c';
+    const renderer = 'http://localhost:5173/';
+    const { port } = await fakeServer(id, id, 0, renderer);
+    assert.equal(
+      await appNamesLaunch({ launchId: id, cdpPort: port, renderer }),
+      true,
+    );
+    await assert.rejects(
+      appNamesLaunch({ launchId: other, cdpPort: port, renderer }),
+      new RegExp(`not ${other}`),
+    );
+  });
 
   it('refuses mid-chain when the port changes hands, and sends the new owner nothing', async () => {
     const id = 'stand-1000000000000007';

@@ -121,7 +121,7 @@ const scriptText = (text: string): string =>
 const styleText = (text: string): string =>
   text.replace(/<\/(?=style)/gi, '<\\/');
 
-/** The first import in `text` that could never load, as it is written there. */
+/** The first import in `text` that names what it loads, as it is written there; a computed address stands in one-file bundles such as pdf.js, which never reach it. */
 function deadImport(text: string): string | null {
   initSync();
   let imports: ReturnType<typeof parseModule>[0];

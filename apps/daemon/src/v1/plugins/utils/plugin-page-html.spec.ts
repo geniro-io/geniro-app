@@ -170,7 +170,6 @@ describe('buildPluginPage: the scripts that may run', () => {
   it.each([
     "const t = \"import './no.js'\"; // import './no.js'",
     "if (isNode) { await import('module'); }",
-    'load = (worker) => import(worker);',
     'here = import.meta.url;',
     'this is ( not a script',
   ])('leaves a script that imports nothing of the page alone: %s', (script) => {
@@ -180,6 +179,19 @@ describe('buildPluginPage: the scripts that may run', () => {
 
     expect(authored(html)).toEqual([script]);
   });
+
+  it.each([
+    'const load = async (worker) => (await import(/* webpackIgnore: true */ worker.src)).handler;',
+    "const name = './draw.js'; import(name);",
+  ])(
+    'takes an import whose address only the running page knows, as a bundled library holds one it never reaches: %s',
+    (script) => {
+      const files = { 'app.js': script, 'draw.js': 'draw()' };
+      const { html } = built('<script src="app.js"></script>', files);
+
+      expect(authored(html)).toEqual([script]);
+    },
+  );
 
   it('drops what would lead the page or its files elsewhere: base, a refresh, a preconnect', () => {
     const { html } = built(

@@ -5,4 +5,4 @@
 
 ### Fixed
 
-- **Stats:** a 99.9% share in Where it went is no longer cut off
+- **Stats:** a 99.9% share in Where it went is no longer cut off, and the hints and headers of its tables are easier to read

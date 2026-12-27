@@ -59,7 +59,7 @@ const PHONE_TEMPLATE = 'minmax(0,1.3fr) 76px minmax(70px,1fr)';
 function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
   if (row.share === null) {
     return (
-      <span data-slot="cost-not-reported" className="text-[11.5px] text-hint">
+      <span data-slot="cost-not-reported" className="text-[11.5px] text-muted-foreground">
         cost not reported
       </span>
     );
@@ -76,7 +76,7 @@ function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
           className="block h-full rounded-[3px]"
         />
       </div>
-      <span className="w-[38px] shrink-0 text-right text-[11.5px] text-hint tabular-nums">
+      <span className="w-[38px] shrink-0 text-right text-[11.5px] text-muted-foreground tabular-nums">
         {formatPercent(row.share * 100)}
       </span>
     </Row>
@@ -109,7 +109,7 @@ function columnsOf(
     align: 'end',
     cell: (row) =>
       row.costUsd === null ? (
-        <span className="text-hint" title={`${row.label} reported no cost`}>
+        <span className="text-muted-foreground" title={`${row.label} reported no cost`}>
           {NOT_MEASURED}
         </span>
       ) : (
@@ -207,7 +207,7 @@ export function BreakdownCard({
   return (
     <FigureBlock title="Where it went" control={control}>
       {rows.length === 0 ? (
-        <p className="text-[12.5px] text-hint">{spec.emptyLabel}</p>
+        <p className="text-[12.5px] text-muted-foreground">{spec.emptyLabel}</p>
       ) : (
         <>
           <FigureTable

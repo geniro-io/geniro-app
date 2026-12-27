@@ -109,7 +109,7 @@ function SpendLine({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <p data-slot={slot} className="mt-[10px] text-[12px] text-hint">
+    <p data-slot={slot} className="mt-[10px] text-[12px] text-muted-foreground">
       <span className="font-medium text-foreground">{name}</span> — {children}{' '}
       in this period.
     </p>

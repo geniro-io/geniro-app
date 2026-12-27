@@ -253,6 +253,22 @@ describe('WhoChip', () => {
     expect(chip(el).textContent).toContain('Opus 5·High');
   });
 
+  it('names the model a saved agent’s own file sets while the chat picks none', () => {
+    const el = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        inherited: {
+          label: 'As the agent does',
+          model: 'claude-opus-5',
+          effort: null,
+          parameterValues: {},
+        },
+      },
+    });
+    expect(chip(el).textContent).toContain('Opus 5');
+  });
+
   it('shows no effort the chosen model refuses, as its menu row reads default', () => {
     const el = render({
       defaultOpen: false,

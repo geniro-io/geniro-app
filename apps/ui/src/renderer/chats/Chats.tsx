@@ -73,7 +73,6 @@ import type {
   RunNotesDto,
   SendMessageDtoImagesInner,
   SetPoolMemberResultDto,
-  SetRunMemberSettingsDto,
   SurfaceDto,
   Team,
   TeamMember,
@@ -6628,12 +6627,14 @@ export function Chats({
   );
 
   /** Whether the new chat's box holds nothing the user wrote. */
-  const newChatUntouched = useLatestCallback((): boolean =>
-    composerOwnerRef.current === NEW_CHAT_DRAFT
-      ? (composerText.get() === '' ||
-          composerText.get() === composerMemory.inserted()) &&
-        attachmentsRef.current.length === 0
-      : !draftsRef.current.has(NEW_CHAT_DRAFT),
+  const newChatUntouched = useLatestCallback(
+    (): boolean =>
+      composerOwnerRef.current === NEW_CHAT_DRAFT
+        ? (composerText.get() === '' ||
+            composerText.get() === composerMemory.inserted()) &&
+          attachmentsRef.current.length === 0
+        : !draftsRef.current.has(NEW_CHAT_DRAFT),
+    [],
   );
 
   /** Leave the open thread for the new-run composer, re-listing nothing: a
@@ -10309,14 +10310,11 @@ export function Chats({
         return false;
       }
       const source = memberSettingsSource(runId, memberId);
-      // `approval` is not on the generated DTO until the daemon's route takes it.
-      const body: SetRunMemberSettingsDto & { approval?: ApprovalMode } =
-        settings;
       try {
         await apis.teams.setTeamRunMemberSettings({
           runId,
           memberId,
-          setRunMemberSettingsDto: body,
+          setRunMemberSettingsDto: settings,
         });
         if (activeRunIdRef.current === runId) {
           setNodeReadingsNonce((nonce) => nonce + 1);
@@ -10366,6 +10364,35 @@ export function Chats({
     },
     [apis],
   );
+  const applyMemberApproval = useLatestCallback(
+    async (memberId: string, approval: ApprovalMode): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (runId === null) {
+        return false;
+      }
+      const source = memberSettingsSource(runId, memberId);
+      try {
+        await apis.teams.setTeamRunMemberApproval({
+          runId,
+          memberId,
+          setRunMemberApprovalDto: { approval },
+        });
+        settleSettingsChange(runId, source, null);
+        return true;
+      } catch (err) {
+        settleSettingsChange(
+          runId,
+          source,
+          stripFailureOf(err, {
+            action: 'change the agent’s approval',
+            source,
+          }),
+        );
+        return false;
+      }
+    },
+    [apis],
+  );
   const memberSettingsOffer = useMemo(
     (): MemberSettingsOffer | null =>
       activeRun?.teamId && activeRun.archivedAt === null
@@ -10383,7 +10410,14 @@ export function Chats({
             agentsApi: apis.agents,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
-            approvalCapabilityFor,
+            ...(takesLeadApproval(activeRun)
+              ? {
+                  approval: {
+                    capabilityFor: approvalCapabilityFor,
+                    apply: applyMemberApproval,
+                  },
+                }
+              : {}),
             rows: memberRows,
             resetWakes: resetWakes ?? [],
           }
@@ -10391,10 +10425,12 @@ export function Chats({
     [
       activeRun?.id,
       activeRun?.teamId,
+      activeRun?.teamOrigin,
       activeRun?.archivedAt,
       memberTargetOf,
       applyMemberSettings,
       applyMemberAutoCompact,
+      applyMemberApproval,
       error,
       apis.agents,
       cliDetections,

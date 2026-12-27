@@ -22,7 +22,7 @@ export interface ChatAgentsControls {
   /** The saved agents that are not here yet. */
   choices: readonly SavedAgentWire[];
   /** Why `choices` cannot be listed yet. */
-  unread: SavedAgentsUnread;
+  unread?: SavedAgentsUnread;
   /** Absent in a chat that is not a team yet: the daemon adds only to a team's run. */
   add?: (agentId: string) => Promise<void>;
   remove: (memberId: string) => Promise<void>;
@@ -54,7 +54,8 @@ export function useChatAgentsControls(
         ...joined
           .filter((agent) => !departed.has(agent.memberId))
           .map((agent) => agent.agentId),
-      ].flatMap((value) => (value === null ? [] : [value.toLowerCase()])),
+        // A team copy written by hand may hold a member with no name.
+      ].flatMap((value) => (value ? [value.toLowerCase()] : [])),
     );
     const runId = open.id;
     return {

@@ -278,6 +278,26 @@ describe('RunMemberChip', () => {
     expect(props().settings?.autoCompactPercent).toBeNull();
   });
 
+  it('changes the lead’s mode by its own call, where the run takes one', async () => {
+    const approval = {
+      capabilityFor: () => undefined,
+      apply: vi.fn(async () => true),
+    };
+    const offer = offerOf({
+      targetOf: () => ({ ...LEAD, approval: 'ask' }),
+      approval,
+    });
+    await render(offer);
+
+    await act(async () => {
+      props().settings!.onApprovalChange('auto');
+    });
+
+    expect(approval.apply).toHaveBeenCalledExactlyOnceWith('lead', 'auto');
+    expect(offer.apply).not.toHaveBeenCalled();
+    expect(props().settings?.approval).toBe('auto');
+  });
+
   it('sends nothing for a pick that changes nothing', async () => {
     const offer = offerOf();
     await render(offer);

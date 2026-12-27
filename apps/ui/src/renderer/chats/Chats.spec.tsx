@@ -245,6 +245,7 @@ const agentsApi = vi.hoisted(() => ({
 // gates the plan option in the approval chip).
 const teamApi = vi.hoisted(() => ({
   listTeams: vi.fn(),
+  listUnreadableTeams: vi.fn(),
   getTeam: vi.fn(),
   // The graph an OPEN team run draws its agents from — the run's own copy,
   // not the library's (`GET /v1/teams/runs/:runId/team`).
@@ -1617,6 +1618,7 @@ beforeEach(() => {
     partialReason: null,
   });
   teamApi.listTeams.mockReset().mockResolvedValue([]);
+  teamApi.listUnreadableTeams.mockReset().mockResolvedValue([]);
   teamApi.getTeam.mockReset().mockResolvedValue({
     slug: 'review-team',
     team: {
@@ -13290,7 +13292,7 @@ describe('Chats composer memory & suggestions', () => {
     await pickProject(container, 'Other');
 
     expect(targetTrigger(container).textContent).toContain('Review team');
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
+    expect(window.geniro.updateSettings).not.toHaveBeenCalledWith({
       lastChatTarget: 'team:review-team',
     });
   });
@@ -15677,6 +15679,49 @@ describe('Chats — where a new chat starts, and with what', () => {
         }),
       });
       expect(api.createChat).not.toHaveBeenCalled();
+    });
+
+    it('keeps a project’s agent whose file does not load, and says so at Send', async () => {
+      agentLibraryApi.listSavedAgents.mockResolvedValue({
+        agents: [],
+        unreadable: [
+          { id: 'ada', path: '/ada.md', reason: 'bad front matter' },
+        ],
+      });
+      const container = await mount(aClient());
+      await settle();
+      await settle();
+      await typeTask(container, 'hello');
+      await pressEnter(container);
+
+      expect(whoTrigger(container).textContent).toContain('ada');
+      expect(noticeText(container)).toContain('bad front matter');
+      expect(sendButton(container).disabled).toBe(true);
+      expect(api.createChat).not.toHaveBeenCalled();
+    });
+
+    it('keeps the worker picked by hand through a folder change and a reload', async () => {
+      const container = await mount(aClient());
+      await settle();
+      await settle();
+      await clickEl(whoTrigger(container));
+      await clickEl(container.querySelector('button[title="claude"]')!);
+      await typeTask(container, 'hello');
+
+      await pickWhere(container, 'Folder', '/second');
+      await settle();
+      expect(whoTrigger(container).textContent).toContain('claude');
+
+      await act(async () => {
+        roots.pop()!.unmount();
+      });
+      document.body.replaceChildren();
+      const again = await mount(aClient());
+      await settle();
+      await settle();
+
+      expect(whoTrigger(again).textContent).toContain('claude');
+      expect(boxText(again)).toBe('hello');
     });
 
     it('puts a configuration’s prompt into an empty box and sends nothing', async () => {

@@ -209,6 +209,9 @@ vi.mock('./daemon-client', () => ({
       this.teamsChangedListeners.push(listener);
       return () => {};
     }
+    onSavedAgentsChanged(): () => void {
+      return () => {};
+    }
     // A started practice follows its sample threads.
     onRunsChanged(): () => void {
       return () => {};

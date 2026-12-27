@@ -40,8 +40,9 @@ export function calledAgentViewOf(
   answered: boolean,
 ): CalledAgentView {
   const wanted = named.trim().toLowerCase();
-  const is = (...names: string[]): boolean =>
-    names.some((name) => name.toLowerCase() === wanted);
+  // A team copy written by hand may hold a member with no name.
+  const is = (...names: (string | undefined)[]): boolean =>
+    names.some((name) => name?.toLowerCase() === wanted);
   const visible = run === null ? saved : visibleIn(saved, run.projectId);
   const matches = (entry: SavedAgentWire): boolean =>
     is(entry.id, entry.agent.name);
@@ -64,11 +65,11 @@ export function calledAgentViewOf(
       ? undefined
       : run?.members.find(
           (entry) =>
-            entry.name.toLowerCase() === found.agent.name.toLowerCase(),
+            entry.name?.toLowerCase() === found.agent.name.toLowerCase(),
         ));
   if (member !== undefined) {
     return {
-      name: member.name,
+      name: member.name ?? member.id,
       face: { avatar: member.avatar, colorKey: member.id },
       role: member.role ?? null,
       agentKind: member.agent,

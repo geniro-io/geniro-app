@@ -15,8 +15,6 @@ export interface MemberCliSettings {
   model: string | null;
   effort: string | null;
   configDir: string | null;
-  /** Only the lead of a saved agent's chat or a chat that became a team takes one. */
-  approval?: ApprovalMode;
 }
 
 export function settingsChanged(
@@ -27,8 +25,7 @@ export function settingsChanged(
     before.agent !== after.agent ||
     before.model !== after.model ||
     before.effort !== after.effort ||
-    before.configDir !== after.configDir ||
-    before.approval !== after.approval
+    before.configDir !== after.configDir
   );
 }
 
@@ -51,6 +48,8 @@ export interface RunMemberSettingsTarget {
   next: { settings: MemberCliSettings; profileName: string | null } | null;
   /** Which pool member it runs on, of how many; null for a member with no pool. */
   slot: { member: number; size: number } | null;
+  /** Its mode, only where it can still change: the lead of a saved agent's chat or of a chat that became a team. */
+  approval?: ApprovalMode;
 }
 
 /**
@@ -76,7 +75,6 @@ export function runMemberTargetOf(
         model: runs.model ?? null,
         effort: runs.effort ?? null,
         configDir,
-        ...(takesApproval ? { approval: member.approval } : {}),
       },
       profileName:
         configDir === null ? null : (profileNames?.[configDir] ?? null),
@@ -90,6 +88,7 @@ export function runMemberTargetOf(
     autoCompactPercent: runsOn(slot).autoCompactPercent ?? null,
     next: next === null || next === (slot ?? 1) ? null : slotOf(next),
     slot: size > 1 ? { member: slot ?? 1, size } : null,
+    ...(takesApproval ? { approval: member.approval } : {}),
   };
 }
 
@@ -115,9 +114,12 @@ export interface MemberSettingsOffer {
   agentsApi: DaemonApis['agents'];
   cliDetections: readonly CliDetection[] | null;
   configDirReasonFor: (agent: CliKind) => string | null;
-  approvalCapabilityFor: (
-    agent: CliKind,
-  ) => AgentApprovalCapability | undefined;
+  /** Changing the lead's mode, on the run that takes it; see `RunMemberSettingsTarget.approval`. */
+  approval?: {
+    capabilityFor: (agent: CliKind) => AgentApprovalCapability | undefined;
+    /** False when the daemon refused. */
+    apply: (memberId: string, approval: ApprovalMode) => Promise<boolean>;
+  };
   /** Each member's newest settings change and failed turn, by seq (`memberRowSeqs`). */
   rows: MemberRowSeqs;
   /** The run's promised continues (`RunDto.resetWakes`). */

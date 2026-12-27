@@ -1,5 +1,5 @@
 import { ChevronDown, ExternalLink, Hexagon, Plus } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   CliDetection,
@@ -12,7 +12,6 @@ import { primaryKeys } from '../../shared/shortcuts';
 import { useSavedAgents } from '../agents/use-saved-agents';
 import {
   AgentKind,
-  EpicPhase,
   InstructionKind,
   type TaskDto,
   type TaskParent,
@@ -35,6 +34,7 @@ import {
   autopilotPauseSentence,
   autopilotStateOf,
 } from '../components/autopilot-mark';
+import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import {
@@ -44,6 +44,13 @@ import {
 } from '../components/floating-status';
 import { useLiveValueFact } from '../components/live-value';
 import { DataState, LoadFailed, LoadingState } from '../components/load-state';
+import { SectionHeader } from '../components/section-header';
+import { SectionNavContext } from '../components/section-nav';
+import { SectionTabs } from '../components/section-tabs';
+import {
+  SideColumnToggle,
+  useSideColumnHidden,
+} from '../components/side-column';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
@@ -74,6 +81,7 @@ import {
   ALL_VIEW,
   BACKLOG_VIEW,
   columnsOf,
+  EPICS_VIEW,
   groupsOf,
   isFiltering,
   NO_FILTER,
@@ -92,6 +100,7 @@ import {
 } from './filter-controls';
 import { NewProjectDialog } from './new-project-dialog';
 import { NewTaskDialog, useProjectGoneUnderDialog } from './new-task-dialog';
+import { openEpicsOf } from './open-epics';
 import { RunTaskDialog } from './run-task-dialog';
 import { RunningTasks } from './running-tasks';
 import { unfinishedBlockers } from './task-blockers';
@@ -111,7 +120,7 @@ import { type BoardApi, useBoard } from './use-board';
 import type { EditAnswer } from './use-description-editor';
 import { useEpic, usePlanEpic } from './use-epic';
 import { type TaskViewsApi, useTaskViews } from './use-task-views';
-import { viewLabel, ViewPicker, ViewTabs } from './view-tabs';
+import { viewLabel, ViewPicker } from './view-picker';
 
 /** Columns a card moves through with Alt and the left or right arrow. */
 const MOVE_ORDER: readonly string[] = [
@@ -125,16 +134,6 @@ const MOVE_ORDER: readonly string[] = [
 const LAYOUT_KEY = 'geniro:board:layout:';
 /** Said once per device to whoever had tasks before every task had a type. */
 const TYPES_NOTICE_KEY = 'geniro:board:types-notice';
-
-const PHASE_ORDER: readonly EpicPhase[] = [
-  EpicPhase.Working,
-  EpicPhase.PlanReady,
-  EpicPhase.Checking,
-  EpicPhase.CheckWaiting,
-  EpicPhase.Checked,
-  EpicPhase.Planning,
-  EpicPhase.Draft,
-];
 
 /** A project to open on, and a card of it to show when it is there. */
 export interface BoardRequest {
@@ -158,6 +157,7 @@ export function Tasks({
   projectRequest = null,
   onProjectRequestHandled,
   onOpenProjectPage,
+  scheduled = null,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -170,7 +170,11 @@ export function Tasks({
   projectRequest?: BoardRequest | null;
   onProjectRequestHandled?: () => void;
   onOpenProjectPage?: (projectId: string) => void;
+  /** The section's other page, drawn beside the projects column in place of the board. */
+  scheduled?: ((columnToggle: React.ReactNode) => React.ReactNode) | null;
 }): React.JSX.Element {
+  const [columnHidden, setColumnHidden] = useSideColumnHidden('tasks');
+  const { onNavigate } = useContext(SectionNavContext);
   const [apis, setApis] = useState<DaemonApis | null>(null);
   useEffect(() => {
     setApis(handle ? createDaemonApis(handle) : null);
@@ -196,8 +200,10 @@ export function Tasks({
   const [epicPart, setEpicPart] = useState<EpicPart>('overview');
   const [layout, setLayout] = useBoardLayout(projectId);
   const views = useTaskViews(apis, client, projectId);
+  const sectionOnOpen = useRef<BoardSection>({ kind: 'tasks' });
   useEffect(() => {
-    setSection({ kind: 'tasks' });
+    setSection(sectionOnOpen.current);
+    sectionOnOpen.current = { kind: 'tasks' };
     setOpenTaskId(null);
     setViewId(ACTIVE_VIEW);
     setFilter(NO_FILTER);
@@ -243,10 +249,14 @@ export function Tasks({
     },
     [epics, openEpic],
   );
+  const [ownRequest, setOwnRequest] = useState<BoardRequest | null>(null);
   useBoardRequest({
-    request: projectRequest,
+    request: projectRequest ?? ownRequest,
     board,
-    onHandled: onProjectRequestHandled,
+    onHandled: () => {
+      setOwnRequest(null);
+      onProjectRequestHandled?.();
+    },
     onOpenTask: openTask,
   });
 
@@ -350,17 +360,8 @@ export function Tasks({
   const tasksOfEpic = (epicId: string): TaskDto[] =>
     work.filter((task) => task.parent?.id === epicId);
   const openEpics = useMemo(
-    () =>
-      epics
-        .filter((epic) => !isClosed(epic.status))
-        .sort(
-          (a, b) =>
-            Number(needOf(b, needs) !== null) -
-              Number(needOf(a, needs) !== null) ||
-            PHASE_ORDER.indexOf(a.epic?.phase ?? EpicPhase.Draft) -
-              PHASE_ORDER.indexOf(b.epic?.phase ?? EpicPhase.Draft),
-        ),
-    [epics, needs],
+    () => openEpicsOf(epics, waitsForUser),
+    [epics, waitsForUser],
   );
   const epicChoices = useMemo(
     () =>
@@ -611,6 +612,25 @@ export function Tasks({
         }
       : null;
   const showsEpics = section.kind === 'epics';
+  const columnToggle =
+    phone || !columnHidden ? null : (
+      <SideColumnToggle column="tasks" hidden onChange={setColumnHidden} />
+    );
+  const showBoard = (): void => {
+    if (scheduled !== null) {
+      onNavigate('tasks');
+    }
+  };
+  const showProject = (id: string, next: BoardSection): void => {
+    if (id === projectId) {
+      setOpenTaskId(null);
+      setSection(next);
+    } else {
+      sectionOnOpen.current = next;
+      board.selectProject(id);
+    }
+    showBoard();
+  };
   const failure = board.error ?? views.error;
 
   const renaming = (
@@ -621,15 +641,19 @@ export function Tasks({
       {(onRename, onDelete) => {
         const props = {
           views: views.views,
-          viewId,
+          viewId: showsEpics ? EPICS_VIEW : viewId,
           onSelect: (next: string) => {
+            if (next === EPICS_VIEW) {
+              setSection({ kind: 'epics' });
+              return;
+            }
             setViewId(next);
             setSection({ kind: 'tasks' });
           },
           onRename,
           onDelete,
         };
-        return phone ? <ViewPicker {...props} /> : <ViewTabs {...props} />;
+        return <ViewPicker {...props} withEpics={!phone} />;
       }}
     </ViewDialogs>
   );
@@ -685,14 +709,15 @@ export function Tasks({
   const filterMenu = (
     <FilterMenu filter={filter} labels={knownLabels} onChange={setFilter} />
   );
+  const newLabel = showsEpics ? 'New big task' : 'New task';
+  const startNew = (): void =>
+    openNew(showsEpics ? { type: TaskType.Epic } : {});
   const newButton = (
     <Button
-      aria-label={showsEpics ? 'New epic' : 'New task'}
-      title={showsEpics ? 'New epic' : `New task (${primaryKeys('new-task')})`}
-      onClick={() => openNew(showsEpics ? { type: TaskType.Epic } : {})}
-      className="max-sm:size-touch max-sm:rounded-full max-sm:px-0">
-      <Plus className="size-[14px] max-sm:size-[18px]" aria-hidden />
-      <span className="max-sm:hidden">{showsEpics ? 'New epic' : 'New'}</span>
+      title={showsEpics ? newLabel : `New task (${primaryKeys('new-task')})`}
+      onClick={startNew}>
+      <Plus className="size-[14px]" aria-hidden />
+      {newLabel}
     </Button>
   );
 
@@ -710,7 +735,7 @@ export function Tasks({
             variant="secondary"
             onClick={() => openNew({ type: TaskType.Epic })}>
             <Hexagon className="text-violet" aria-hidden />
-            Plan an epic
+            Plan a big task
           </Button>
         </>
       }>
@@ -801,9 +826,9 @@ export function Tasks({
     neighbours,
     fromEpic === null
       ? showsEpics
-        ? 'Epics'
+        ? 'Big tasks'
         : viewLabel(viewId, views.views)
-      : 'Epic',
+      : 'Big task',
     setOpenTaskId,
   );
 
@@ -912,73 +937,94 @@ export function Tasks({
       data-slot="tasks-page"
       onKeyDown={moveBetweenRows}
       className="relative flex h-full min-h-0">
-      {phone ? null : (
+      {phone || columnHidden ? null : (
         <TasksNav
+          apis={apis}
+          client={client}
           projects={board.projects}
           colors={colors}
           loading={!board.projectsLoaded}
           failed={!board.projectsLoaded && board.projectsError !== null}
           onRetry={board.refreshProjects}
           selectedProjectId={projectId}
-          section={section}
+          section={scheduled === null ? section : null}
           epics={openEpics}
           tasksWait={tasksWait}
           epicWaits={waitsForUser}
           projectWaits={(id) => boardsWaiting.has(id)}
-          onOpenProject={board.selectProject}
-          onOpenTasks={() => {
-            setOpenTaskId(null);
-            setSection({ kind: 'tasks' });
+          onOpenProject={(id) => showProject(id, { kind: 'tasks' })}
+          onOpenEpics={(id) => showProject(id, { kind: 'epics' })}
+          onOpenEpic={(id, epicId) => {
+            if (id === projectId) {
+              openEpic(epicId);
+            } else {
+              setOwnRequest({ projectId: id, taskId: epicId });
+            }
+            showBoard();
           }}
-          onOpenEpics={() => {
-            setOpenTaskId(null);
-            setSection({ kind: 'epics' });
-          }}
-          onOpenEpic={openEpic}
           {...(onOpenProjectPage === undefined ? {} : { onOpenProjectPage })}
           onNewProject={() => setNewProjectOpen(true)}
+          onHide={() => setColumnHidden(true)}
         />
+      )}
+      {scheduled === null ? null : (
+        <div className="flex min-w-0 flex-1 flex-col">
+          {scheduled(columnToggle)}
+        </div>
       )}
       <div
         inert={cardCoversBoard}
-        className="@container/board relative flex min-w-0 flex-1 flex-col">
+        hidden={scheduled !== null}
+        className="@container/board relative flex min-w-0 flex-1 flex-col [&[hidden]]:hidden">
         <div
           hidden={listHidden || (phone && epicRow !== null)}
           className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
-          <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[12px] max-sm:h-[52px] max-sm:gap-[2px] max-sm:border-b-0 max-sm:pr-[8px] max-sm:pl-[8px]">
-            {phone ? (
-              <ProjectSheet
-                board={board}
-                colors={colors}
-                waits={(id) => boardsWaiting.has(id)}
-                {...(onOpenProjectPage === undefined
-                  ? {}
-                  : { onOpenProjectPage })}
-                onNewProject={() => setNewProjectOpen(true)}
-              />
-            ) : showsEpics ? (
-              <h2 className="type-page-header flex-1 px-[8px]">Epics</h2>
-            ) : project === null ? (
-              <span className="flex-1" />
-            ) : (
-              renaming
-            )}
-            {project === null ? null : (
-              <div className="ml-auto flex shrink-0 items-center gap-[6px] max-sm:gap-0">
-                {phone ? null : <RunningTasks running={running} />}
-                {autopilot}
-                {showsEpics ? null : (
-                  <>
-                    {phone ? null : filterMenu}
-                    {display}
-                  </>
+          {phone ? (
+            <>
+              <header className="flex h-[52px] shrink-0 items-center gap-[2px] px-[8px]">
+                <ProjectSheet
+                  board={board}
+                  colors={colors}
+                  waits={(id) => boardsWaiting.has(id)}
+                  {...(onOpenProjectPage === undefined
+                    ? {}
+                    : { onOpenProjectPage })}
+                  onNewProject={() => setNewProjectOpen(true)}
+                />
+                {project === null ? null : (
+                  <div className="ml-auto flex shrink-0 items-center">
+                    {autopilot}
+                    {showsEpics ? null : display}
+                  </div>
                 )}
-                {newButton}
-              </div>
-            )}
-          </header>
+              </header>
+              <SectionTabs view="tasks" />
+            </>
+          ) : (
+            <SectionHeader
+              view="tasks"
+              column="pr-[14px] pl-[20px]"
+              lead={columnToggle}
+              actions={
+                project === null ? undefined : (
+                  <>
+                    <RunningTasks running={running} />
+                    {renaming}
+                    {showsEpics ? null : (
+                      <>
+                        {filterMenu}
+                        {display}
+                      </>
+                    )}
+                    {autopilot}
+                    {newButton}
+                  </>
+                )
+              }
+            />
+          )}
           {phone && project !== null ? (
-            <div className="flex shrink-0 items-center gap-[8px] px-[12px] pb-[8px]">
+            <div className="flex shrink-0 items-center gap-[8px] px-[12px] py-[8px]">
               <SegmentedControl<'tasks' | 'epics'>
                 ariaLabel="Show"
                 size="touch"
@@ -992,7 +1038,7 @@ export function Tasks({
                   },
                   {
                     id: 'epics',
-                    label: <Waiting name="Epics" waits={epicsWait} />,
+                    label: <Waiting name="Big tasks" waits={epicsWait} />,
                   },
                 ]}
               />
@@ -1020,10 +1066,16 @@ export function Tasks({
             />
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
+            {project === null ||
+            firstRead ||
+            board.tasks.length === 0 ? null : (
+              <CreatePill label={newLabel} onPress={startNew} />
+            )}
             <div
               className={cn(
                 'min-h-0 flex-1 overflow-auto',
                 FLOATING_STATUS_SCROLLER,
+                CREATE_PILL_ROOM,
               )}>
               <DataState
                 what="projects"
@@ -1096,7 +1148,7 @@ export function Tasks({
         ) : null}
         {phone ? null : card}
       </div>
-      {phone ? card : null}
+      {phone && scheduled === null ? card : null}
       <RunTaskDialog
         open={runTaskId !== null}
         task={runTask}

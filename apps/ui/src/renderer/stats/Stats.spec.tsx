@@ -4,7 +4,6 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
-import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
@@ -219,7 +218,7 @@ describe('Stats', () => {
   });
 
   it('shows the four leading figures with a per-day sub-figure and a sparkline each', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(tile(el, 'Spent')).toMatchObject({
       value: '$2.50',
@@ -245,7 +244,7 @@ describe('Stats', () => {
     mocks.readUsageStats.mockResolvedValue(
       stats({ activity: activity({ linesPartial: true }) }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(el.querySelector('[data-slot="stats-rest"]')!.textContent).toContain(
       '(lower bound)',
@@ -259,7 +258,7 @@ describe('Stats', () => {
         byAgent: [{ key: 'cursor', totals: totals({ costUsd: null }) }],
       }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(tile(el, 'Spent')).toMatchObject({
       value: '—',
@@ -278,7 +277,7 @@ describe('Stats', () => {
     const el = await render(
       <AgentIdentityContext.Provider
         value={[{ agent: 'cursor', shortName: 'Cursor' } as never]}>
-        <Stats handle={HANDLE} />
+        <Stats onBack={() => undefined} handle={HANDLE} />
       </AgentIdentityContext.Provider>,
     );
 
@@ -286,7 +285,7 @@ describe('Stats', () => {
   });
 
   it('dims the figures of the period before, under their own dates, until the new ones land', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     const dates = (): string =>
       el.querySelector('[data-slot="stats-dates"]')!.textContent;
     const figures = (): HTMLElement =>
@@ -321,7 +320,7 @@ describe('Stats', () => {
         totals: totals({ costUsd: 8, estimatedCostUsd: 2 }),
       }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(tile(el, 'Spent').value).toBe('≈$8.00');
     expect(tile(el, 'Spent').node.getAttribute('title')).toContain(
@@ -352,7 +351,7 @@ describe('Stats', () => {
         ],
       }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     expect(el.textContent).toContain('Nothing ran in this period');
     expect(
@@ -360,7 +359,9 @@ describe('Stats', () => {
     ).toBe('Suggested replies — drafts spent ≈$0.21 in this period.');
 
     mocks.readUsageStats.mockResolvedValue(stats(idle));
-    const free = await render(<Stats handle={HANDLE} />);
+    const free = await render(
+      <Stats onBack={() => undefined} handle={HANDLE} />,
+    );
 
     expect(free.textContent).toContain('Nothing ran in this period');
     expect(
@@ -369,7 +370,7 @@ describe('Stats', () => {
   });
 
   it('draws Spend first and re-plots the chart from the picked tile without refetching', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     expect(el.querySelector('[data-slot="figure-block"] h3')!.textContent).toBe(
       'Spend',
     );
@@ -404,7 +405,7 @@ describe('Stats', () => {
     mocks.readUsageStats.mockResolvedValue(
       stats({ metrics: { ...noGoals(), goals } }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     const figure = el.querySelector('[data-slot="goal-figure"]')!;
     expect(figure.textContent).toBe(
       'Threads with goals0%0 of 36 tracked threads',
@@ -416,7 +417,9 @@ describe('Stats', () => {
       removeEventListener: () => undefined,
     }));
     try {
-      const phone = await render(<Stats handle={HANDLE} />);
+      const phone = await render(
+        <Stats onBack={() => undefined} handle={HANDLE} />,
+      );
       expect(phone.querySelector('[data-slot="goal-line"]')!.textContent).toBe(
         '0% of 36 tracked threads had goals60% of goals achieved',
       );
@@ -426,7 +429,7 @@ describe('Stats', () => {
   });
 
   it('switches Spend to a Running total line labelled with the end value', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     expect(el.querySelector('[data-slot="running-total"]')).toBeNull();
 
     await act(async () => {
@@ -448,7 +451,7 @@ describe('Stats', () => {
   });
 
   it('goes back to Spend when Lines was picked and the next period measured no lines', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     await act(async () => {
       buttonNamed(el, 'Lines +1,234 −56').click();
     });
@@ -471,7 +474,7 @@ describe('Stats', () => {
   });
 
   it('ranks where it went in ONE table and switches its dimension', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     const card = (): HTMLElement => cardTitled(el, 'Where it went');
 
     expect(rowsOf(card().querySelector('[role="table"]'))[0]![0]).toBe(
@@ -523,7 +526,7 @@ describe('Stats', () => {
         ],
       }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     const card = cardTitled(el, 'Where it went');
     const rows = rowsOf(card.querySelector('[role="table"]'));
@@ -536,7 +539,7 @@ describe('Stats', () => {
     mocks.readUsageStats.mockResolvedValue(
       stats({ totals: totals({ cacheCreationTokens: null }) }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     const hitRate = [...el.querySelectorAll('[data-slot="token-figure"]')].find(
       (figure) => figure.children[0]?.textContent === 'Cache hit rate',
@@ -581,7 +584,7 @@ describe('Stats', () => {
         },
       }),
     );
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     const tools = rowsOf(
       el.querySelector('[role="table"][aria-label="Tools"]'),
@@ -596,7 +599,7 @@ describe('Stats', () => {
   });
 
   it('asks the daemon again when the period changes', async () => {
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -609,7 +612,7 @@ describe('Stats', () => {
 
   it('draws a phone as a picker chip for the period and the dimension, tiles two by two, and a table of name, spent and share', async () => {
     stubPhone();
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     const chip = el.querySelector('button[aria-label="Period"]')!;
     expect(chip.textContent).toBe('30 days');
@@ -631,16 +634,16 @@ describe('Stats', () => {
     ).toEqual(['Agent', 'Spent', 'Share']);
   });
 
-  it('gives a phone a back button that leaves the page', async () => {
+  it('gives a phone a back button to the list of settings', async () => {
     stubPhone();
     const onBack = vi.fn();
     const el = await render(<Stats handle={HANDLE} onBack={onBack} />);
 
     const back = el.querySelector<HTMLButtonElement>(
-      'button[aria-label="Back"]',
+      'button[aria-label="Back to Settings"]',
     )!;
     expect(back).not.toBeNull();
-    await afterPopstate(() => back.click(), 'Back');
+    act(() => back.click());
     expect(onBack).toHaveBeenCalled();
   });
 
@@ -651,10 +654,10 @@ describe('Stats', () => {
       ),
     );
 
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
 
     const failed = el.querySelector('[data-slot="load-failed"]')!;
-    expect(failed.textContent).toContain('Couldn’t load your stats.');
+    expect(failed.textContent).toContain('Couldn’t load your usage.');
     expect(failed.textContent).toContain(
       'The daemon answered with an error (500).',
     );
@@ -683,7 +686,7 @@ describe('Stats', () => {
       stats({ totals: totals({ turns: 99, costUsd: 7 }) }),
     );
 
-    const el = await render(<Stats handle={HANDLE} />);
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
     await act(async () => {
       buttonNamed(el, '7 days').click();
     });

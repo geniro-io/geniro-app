@@ -50,7 +50,7 @@ export function taskWords(
     rowStateWords(state, taskKey),
     task.priority === 'none' ? null : priorityMeta(task.priority).label,
     task.labels.length === 0 ? null : `labels ${task.labels.join(', ')}`,
-    task.parent === null ? null : `epic ${task.parent.title}`,
+    task.parent === null ? null : `big task ${task.parent.title}`,
   ]
     .filter((part) => part !== null)
     .join(' — ');

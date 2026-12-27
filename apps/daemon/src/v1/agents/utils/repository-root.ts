@@ -10,7 +10,7 @@ import { basename, dirname, join, normalize, resolve } from 'node:path';
  * Agent-agnostic git semantics, and two readers need exactly this answer:
  * claude keys its per-project state by it (`claudeProjectKey`, which carries
  * the probe and the bundle transcription this was written from), and the
- * Stats page files spend under it, so a task's worktree is counted as the
+ * Usage page files spend under it, so a task's worktree is counted as the
  * project it works on rather than as a project of its own.
  *
  * - the starting folder is its real path, NFC-normalized — so a symlinked or

@@ -11,6 +11,8 @@ import { TASK_TYPE_META } from './task-types';
 export const ALL_VIEW = 'all';
 export const ACTIVE_VIEW = 'active';
 export const BACKLOG_VIEW = 'backlog';
+/** The project's big tasks, which are never among the tasks of a view. */
+export const EPICS_VIEW = 'big-tasks';
 
 export const NO_FILTER: TaskViewFilter = {
   types: [],

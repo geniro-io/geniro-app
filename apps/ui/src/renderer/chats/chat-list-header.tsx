@@ -20,13 +20,14 @@ const CONTINUE_SESSION = 'continue-session';
  * The chat list's 46px header: "Chats", the archive scope as a removable chip
  * beside it, then the filter, the rare actions behind ⋯ and the new-chat split
  * button; under it the quick filters All / Waiting N / Working N. On a phone
- * each action is a 40px tile and the ⋯ sheet also holds the saved
- * configurations, which the new-chat tile there leaves out.
+ * each action is a 44px tile, New chat is the page's pill, and the ⋯ sheet
+ * also holds the saved configurations.
  */
 export function ChatListHeader({
   archived,
   onLeaveArchive,
   leading,
+  hideControl,
   cardsControl,
   filterControl,
   newChat,
@@ -43,13 +44,15 @@ export function ChatListHeader({
   onLeaveArchive: () => void;
   /** A control before the filter (the browser's chat search). */
   leading?: React.ReactNode;
+  /** Puts the whole column away; a phone's list has none. */
+  hideControl?: React.ReactNode;
   /** Hides and shows the Inbox's cards at the head of the list. */
   cardsControl?: React.ReactNode;
   filterControl: React.ReactNode;
   newChat: React.ReactNode;
   onNewGroup: () => void;
   onContinueSession: () => void;
-  /** The new-chat button's saved configurations, listed in the ⋯ sheet on a phone. */
+  /** The saved configurations, listed in the ⋯ sheet on a phone. */
   savedConfigurations?: {
     groups: readonly MenuGroup[];
     onPick: (value: string) => void;
@@ -85,7 +88,7 @@ export function ChatListHeader({
           PHONE_TOUCH_BAR_CLASS,
         )}>
         <span className="flex min-w-0 flex-1 items-center gap-[8px]">
-          <span className="truncate text-[14px] font-semibold text-foreground">
+          <span className="truncate type-page-header text-foreground max-sm:type-phone-title">
             Chats
           </span>
           {archived ? (
@@ -160,6 +163,7 @@ export function ChatListHeader({
           }}
           onClose={() => setMoreOpen(false)}
         />
+        {hideControl}
         {newChat}
       </div>
       <QuickFilters

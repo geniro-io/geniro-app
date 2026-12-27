@@ -44,11 +44,12 @@ const labelOfParent = (parent: PageHeaderParent): string =>
  * title instead of the parents. Given `phoneSub` as well, a phone draws a
  * detail page's bar: 60px with its hairline, a 17px title over a 13px line
  * that starts under the title's text. The ‹ and the actions centre on the
- * title's line; on a phone each action is a 40px tile or 40px tall. The band is the `page-header` container, so actions can fold
+ * title's line; on a phone each action is a 44px tile or 44px tall. The band is the `page-header` container, so actions can fold
  * their labels by the band's own width when a side panel narrows the page.
  */
 export function PageHeader({
   title,
+  tabs,
   titleLead,
   titleTail,
   parents = [],
@@ -60,6 +61,8 @@ export function PageHeader({
   phoneSub,
 }: {
   title: string;
+  /** The section's tabs, drawn where the title stands; the title is then for a screen reader alone. */
+  tabs?: React.ReactNode;
   /** Drawn just before the title, on its line: a project's colour dot. */
   titleLead?: React.ReactNode;
   /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
@@ -94,7 +97,12 @@ export function PageHeader({
     </h2>
   );
   const titleView =
-    titleTail === undefined || titleTail === null ? (
+    tabs !== undefined ? (
+      <>
+        <h2 className="sr-only">{title}</h2>
+        {tabs}
+      </>
+    ) : titleTail === undefined || titleTail === null ? (
       heading
     ) : (
       <div

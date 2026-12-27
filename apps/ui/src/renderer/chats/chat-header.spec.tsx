@@ -1330,7 +1330,7 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     vi.unstubAllGlobals();
   });
 
-  it("spreads the phone header's waiting pill, faces and ⋯ 12px apart, so their 40px press boxes meet without overlapping", () => {
+  it("spreads the phone header's waiting pill, faces and ⋯ 12px apart, so their 44px press boxes meet without overlapping", () => {
     stubPhoneViewport();
     const el = render(<ChatHeader {...baseProps} agentKind="claude" />);
     const cluster = el.querySelector(

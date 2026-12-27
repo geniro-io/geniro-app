@@ -56,7 +56,7 @@ describe('ErrorBanner', () => {
       .querySelector('button[aria-label="Dismiss error"]')!
       .className.split(/\s+/);
 
-  it('stretches its dismiss cross to a 40px phone press box without growing it', () => {
+  it('stretches its dismiss cross to a 44px phone press box without growing it', () => {
     render();
 
     expect(dismissNames()).toEqual(

@@ -370,7 +370,7 @@ describe('an epic checked as a whole', () => {
     );
     const { el } = await show(checked(0, 0), [closedTask]);
 
-    await press(el, /^Close the epic$/);
+    await press(el, /^Close the big task$/);
 
     expect(onClose.mock.calls).toEqual([['done']]);
   });

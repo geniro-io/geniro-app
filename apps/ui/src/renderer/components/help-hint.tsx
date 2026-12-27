@@ -17,10 +17,10 @@ const REACH = {
 /**
  * A "?" beside a setting or a button, with the longer explanation behind it:
  * shown on hover or keyboard focus, pinned by a press. Below `sm` an invisible
- * box 40px tall stretches its press target, so the glyph and the line around it
+ * box 44px tall stretches its press target, so the glyph and the line around it
  * keep their size; it is as wide as the glyph and the 6px gap either side
  * because the label before a "?" and the button after it are press targets too.
- * Where one of them is not, `reach` names the side that gives it a full 40px.
+ * Where one of them is not, `reach` names the side that gives it a full 44px.
  */
 export function HelpHint({
   subject,

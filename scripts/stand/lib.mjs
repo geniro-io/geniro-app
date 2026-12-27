@@ -1056,7 +1056,7 @@ export function clickTargetProbe(finder) {
 })()`;
 }
 
-export const REACH_MIN_PX = 40;
+export const REACH_MIN_PX = 44;
 
 /**
  * The page-side probe behind `cdp.mjs reach`: every visible control's press

@@ -21,7 +21,7 @@ import { cn } from './utils';
  * takes the chips tone, ink and weight 500; the rest are secondary text whose
  * hover changes tone only. The phone's are 30px and share the width; a label
  * longer than its share wraps and the track grows. On a
- * touch screen each reaches 40px: the row that scrolls pads 6px above and
+ * touch screen each reaches 44px: the row that scrolls pads 6px above and
  * below for it, over the lines around, so the drawn track keeps its height.
  */
 const segmentVariants = cva(
@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({
   className,
 }: {
   ariaLabel: string;
-  /** `icon` is optional — the Stats page's options are words alone. */
+  /** `icon` is optional — the Usage page's options are words alone. */
   options: readonly { id: T; label: React.ReactNode; icon?: React.ReactNode }[];
   value: T;
   onSelect: (id: T) => void;

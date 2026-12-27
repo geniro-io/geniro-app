@@ -3177,9 +3177,8 @@ describe('Knowledge — narrower windows', () => {
       stubWidth('phone');
     });
 
-    it('asks before typed text is dropped, then goes to the document, the list and off the page, one Back each', async () => {
-      const onBack = vi.fn();
-      const el = await mount({ onBack });
+    it('asks before typed text is dropped, then goes to the document and the list, one Back each', async () => {
+      const el = await mount();
       await openRow(el);
       await press(pane(el), 'Edit');
       await type(formBody(el)!, 'My text');
@@ -3199,15 +3198,10 @@ describe('Knowledge — narrower windows', () => {
 
       await systemBack();
       await comes(() => expect(onList(el)).toBe(true));
-      expect(onBack).not.toHaveBeenCalled();
-
-      await systemBack();
-      await comes(() => expect(onBack).toHaveBeenCalledTimes(1));
     });
 
     it('keeps the text and the question under a second Back', async () => {
-      const onBack = vi.fn();
-      const el = await mount({ onBack });
+      const el = await mount();
       await openRow(el);
       await press(pane(el), 'Edit');
       await type(formBody(el)!, 'My text');
@@ -3216,7 +3210,6 @@ describe('Knowledge — narrower windows', () => {
 
       expect(asking()).toBe(true);
       expect(formBody(el)?.value).toBe('My text');
-      expect(onBack).not.toHaveBeenCalled();
 
       await press(dialog(), 'Cancel');
       await systemBack();
@@ -3225,8 +3218,7 @@ describe('Knowledge — narrower windows', () => {
     });
 
     it('closes an untouched form without a question and stays on the document', async () => {
-      const onBack = vi.fn();
-      const el = await mount({ onBack });
+      const el = await mount();
       await openRow(el);
       await press(pane(el), 'Edit');
       await systemBack();
@@ -3237,12 +3229,10 @@ describe('Knowledge — narrower windows', () => {
 
       await systemBack();
       await comes(() => expect(onList(el)).toBe(true));
-      expect(onBack).not.toHaveBeenCalled();
     });
 
     it('asks over a new document too, and leaves to the list', async () => {
-      const onBack = vi.fn();
-      const el = await mount({ onBack });
+      const el = await mount();
       await press(el, 'New document');
       await type(formBody(el)!, 'My text');
       await systemBack();
@@ -3251,13 +3241,11 @@ describe('Knowledge — narrower windows', () => {
 
       await press(dialog(), 'Discard');
       expect(onList(el)).toBe(true);
-      expect(onBack).not.toHaveBeenCalled();
     });
 
     it('goes to the list with one Back after a newer change closed an open question', async () => {
       proposeChange();
-      const onBack = vi.fn();
-      const el = await mount({ onBack });
+      const el = await mount();
       await openRow(el);
       await press(pane(el), 'Approve');
       expect(asking()).toBe(true);
@@ -3280,15 +3268,13 @@ describe('Knowledge — narrower windows', () => {
 
       await systemBack();
       await comes(() => expect(onList(el)).toBe(true));
-      expect(onBack).not.toHaveBeenCalled();
     });
 
     it('goes from a saved document to the list with one Back', async () => {
       knowledgeApi.updateKnowledge.mockResolvedValue(
         aKnowledgeDocument({ rev: 8 }),
       );
-      const onBack = vi.fn();
-      const el = await mount({ onBack });
+      const el = await mount();
       await openRow(el);
       await press(pane(el), 'Edit');
       await type(formBody(el)!, 'My text');
@@ -3297,21 +3283,6 @@ describe('Knowledge — narrower windows', () => {
 
       await systemBack();
       await comes(() => expect(onList(el)).toBe(true));
-      expect(onBack).not.toHaveBeenCalled();
     });
-  });
-
-  it('gives the phone list a back button that leaves the page', async () => {
-    stubWidth('phone');
-    const onBack = vi.fn();
-    const el = await mount({ onBack });
-
-    await press(el, 'Back');
-    await settle();
-    await act(async () => {
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    });
-    await settle();
-    expect(onBack).toHaveBeenCalled();
   });
 });

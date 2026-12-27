@@ -4,10 +4,11 @@ import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
 import {
   type AppView,
-  MORE_ITEMS,
-  type NavItem,
-  PHONE_TABS,
-  railViewOf,
+  NAV_ITEMS,
+  type NavCounts,
+  type NavDetails,
+  sectionOf,
+  sectionWaits,
 } from './nav-rail';
 import {
   closeOverlays,
@@ -26,11 +27,6 @@ import {
   useKeyboardTakenHeight,
   useSoftKeyboardOpen,
 } from './use-soft-keyboard-open';
-
-const MORE_VIEWS: ReadonlySet<AppView> = new Set([
-  'more',
-  ...MORE_ITEMS.map((item) => item.view),
-]);
 
 /** Whether the phone's tab bar is in sight: it steps aside while the on-screen keyboard is up. */
 export function useBottomTabBarShown(): boolean {
@@ -86,16 +82,10 @@ export function TabBarScrim({
   );
 }
 
-/** The tab a view belongs to: the views More lists are under More. */
-export function phoneTabOf(view: AppView): AppView {
-  return MORE_VIEWS.has(view) ? 'more' : railViewOf(view);
-}
-
 /**
- * The phone's main navigation: four labelled tabs along the bottom edge —
- * Chats, Tasks, Agents and More, which lists the rest. Drawn only
- * below `sm`, where the rail has no room, on every page; the shell puts it
- * out of sight while the on-screen keyboard is up.
+ * The phone's main navigation: the app's five sections along the bottom edge.
+ * Drawn only below `sm`, where the rail has no room, on every page; the shell
+ * puts it out of sight while the on-screen keyboard is up.
  */
 export function BottomTabBar({
   view,
@@ -110,12 +100,10 @@ export function BottomTabBar({
   className?: string;
   /** From `useHeldTabBar`: out of sight and out of reach. */
   held?: number | null;
-  /** What waits on the user, by destination; More sums the views it lists. */
-  counts?: Partial<Record<AppView, number>>;
-  /** What a count is made of, by destination; More joins those of the views it lists. */
-  details?: Partial<Record<AppView, string>>;
+  counts?: NavCounts;
+  details?: NavDetails;
 }): React.JSX.Element {
-  const current = phoneTabOf(view);
+  const current = sectionOf(view);
   const [leavingFor, setLeavingFor] = useState<AppView | null>(null);
   const focusBeforeTab = useRef<Element | null>(null);
   const focusWindowOnKeep = useRef(false);
@@ -151,20 +139,12 @@ export function BottomTabBar({
     forgetSheetSteps();
     afterPhoneBackSettles(() => {
       // A press that goes back to the list of the view on show opens no view over it.
-      if (to !== railViewOf(view)) {
+      if (to !== current) {
         pushViewOverPage();
       }
       onNavigate(to);
     });
   };
-  const sumOf = (items: readonly NavItem[]): number =>
-    items.reduce((sum, item) => sum + (counts[item.view] ?? 0), 0);
-  const moreCount = sumOf(MORE_ITEMS.filter((item) => item.quiet !== true));
-  const moreQuiet = sumOf(MORE_ITEMS.filter((item) => item.quiet === true));
-  const moreDetail =
-    MORE_ITEMS.map((item) => details[item.view])
-      .filter((detail) => detail !== undefined)
-      .join(' · ') || undefined;
   return (
     <>
       <nav
@@ -179,17 +159,11 @@ export function BottomTabBar({
             'h-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))] overflow-hidden border-t-0 bg-background',
           className,
         )}>
-        {PHONE_TABS.map((item) => {
+        {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = current === item.view;
-          const count =
-            item.view === 'more'
-              ? moreCount > 0
-                ? moreCount
-                : moreQuiet
-              : (counts[item.view] ?? 0);
-          const quiet = item.view === 'more' && moreCount === 0;
-          const detail = item.view === 'more' ? moreDetail : details[item.view];
+          const { count, detail } = sectionWaits(item.view, counts, details);
+          const quiet = item.quiet === true;
           return (
             <button
               key={item.view}
@@ -209,16 +183,16 @@ export function BottomTabBar({
                 }
               }}
               className={cn(
-                'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
-                active ? 'text-foreground' : 'text-hint',
+                'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] pb-[env(safe-area-inset-bottom)] text-[11px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
+                active ? 'text-foreground' : 'text-muted-foreground',
                 held !== null && 'invisible',
               )}>
               <Icon
                 aria-hidden="true"
-                className={cn('size-[22px] shrink-0', active && 'text-primary')}
+                className={cn('size-[23px] shrink-0', active && 'text-primary')}
               />
               <span aria-hidden="true" className="max-w-full truncate px-[2px]">
-                {item.shortLabel}
+                {item.label}
               </span>
               {count > 0 ? (
                 <NavCount
@@ -226,8 +200,8 @@ export function BottomTabBar({
                   quiet={quiet}
                   className={
                     quiet
-                      ? 'top-[6px] right-[calc(50%-15px)]'
-                      : 'top-[3px] right-[calc(50%-22px)]'
+                      ? 'top-[7px] right-[calc(50%-16px)]'
+                      : 'top-[4px] left-[calc(50%+4px)]'
                   }
                 />
               ) : null}

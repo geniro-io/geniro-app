@@ -7,16 +7,18 @@ import { targetInProject } from '../chats/target-options';
 import { projectColorsOf } from '../command-center/project-colors';
 import { useNotice } from '../components/action-notice';
 import { ConfirmDialog } from '../components/confirm-dialog';
+import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { DataState } from '../components/load-state';
-import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import { PAGE_BODY_SCROLL } from '../components/page-header';
+import { SectionHeader } from '../components/section-header';
 import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
-import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -75,7 +77,8 @@ export function Scheduled({
   onRequestHandled,
   onScheduleShown,
   onOpenThread,
-  onBackToMore,
+  headerLead,
+  phoneHomeSignal = 0,
 }: {
   apis: DaemonApis | null;
   client: DaemonClient | null;
@@ -87,8 +90,10 @@ export function Scheduled({
   /** The schedule on show (null for the list), for the address bar. */
   onScheduleShown: (scheduleId: string | null) => void;
   onOpenThread: (runId: string) => void;
-  /** A phone's back arrow: the More page the list was opened from. */
-  onBackToMore?: () => void;
+  /** Before the header's tabs: the button that shows the hidden projects column. */
+  headerLead?: React.ReactNode;
+  /** Counts the presses of the tab already on show, which close the open schedule. */
+  phoneHomeSignal?: number;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const notice = useNotice();
@@ -157,6 +162,11 @@ export function Scheduled({
     () => setOpenId(null),
   );
   const closeDetail = narrow ? closeForPhone : () => setOpenId(null);
+  useHomeSignal(phoneHomeSignal, () => {
+    if (narrow && shown !== null) {
+      closeForPhone();
+    }
+  });
 
   const marked = (
     set: typeof setPending,
@@ -373,24 +383,22 @@ export function Scheduled({
   const newButton = (
     <Button
       type="button"
-      className={cn(
-        'gap-[6px] rounded-control max-sm:rounded-full max-sm:px-0',
-        PHONE_TOUCH_TILE_CLASS,
-      )}
-      aria-label="New schedule"
+      className="gap-[6px] rounded-control"
       onClick={startNew}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />
-      <span className="max-sm:sr-only">New schedule</span>
+      New schedule
     </Button>
   );
 
   return (
     <div data-slot="scheduled" className="relative flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <PageHeader
-          title="Scheduled"
-          onBack={narrow ? onBackToMore : undefined}
-          count={narrow || schedules === null ? null : schedules.length}
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {schedules?.length === 0 ? null : (
+          <CreatePill label="New schedule" onPress={startNew} />
+        )}
+        <SectionHeader
+          view="scheduled"
+          lead={headerLead}
           actions={
             <>
               {projects === null || projects.length < 2 ? null : (
@@ -412,13 +420,18 @@ export function Scheduled({
                   onValueChange={setFilter}
                 />
               )}
-              {newButton}
+              {narrow ? null : newButton}
             </>
           }
           column={COLUMN}
         />
         <div className={PAGE_BODY_SCROLL}>
-          <div className={cn(COLUMN, 'flex flex-col gap-[22px] py-[20px]')}>
+          <div
+            className={cn(
+              COLUMN,
+              'flex flex-col gap-[22px] py-[20px]',
+              CREATE_PILL_ROOM,
+            )}>
             {banner}
             <DataState
               what="scheduled tasks"
@@ -430,18 +443,7 @@ export function Scheduled({
                 <EmptyState
                   icon={<CalendarClock aria-hidden="true" />}
                   heading="No scheduled tasks yet"
-                  actions={
-                    <Button
-                      type="button"
-                      className="gap-[6px] rounded-control"
-                      onClick={startNew}>
-                      <Plus
-                        aria-hidden="true"
-                        className="size-[14px] shrink-0"
-                      />
-                      New schedule
-                    </Button>
-                  }>
+                  actions={newButton}>
                   A schedule starts an agent run in a project on a timer, each
                   run in its own worktree.
                 </EmptyState>

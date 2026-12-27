@@ -44,7 +44,7 @@ export function FastActionsButton({
         ]),
     ...(onManage === undefined
       ? []
-      : [{ items: [{ value: MANAGE, label: 'Manage fast actions…' }] }]),
+      : [{ items: [{ value: MANAGE, label: 'Manage saved prompts…' }] }]),
   ];
   return (
     <span className="relative inline-flex shrink-0">
@@ -53,8 +53,8 @@ export function FastActionsButton({
         type="button"
         variant="ghost"
         size="icon"
-        title="Fast actions"
-        aria-label="Fast actions"
+        title="Saved prompts"
+        aria-label="Saved prompts"
         aria-haspopup="menu"
         aria-expanded={open}
         data-slot="fast-actions-button"

@@ -71,7 +71,7 @@ describe('fast actions — typing redraws the field, not the list', () => {
     mount(onSave);
     pressButton('New action');
     const field = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Fast action name"]',
+      'input[aria-label="Prompt name"]',
     )!;
     const before = renders.group;
 
@@ -99,7 +99,7 @@ describe('fast actions — typing redraws the field, not the list', () => {
     mount(onSave);
     pressButton('New action');
     const name = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Fast action name"]',
+      'input[aria-label="Prompt name"]',
     )!;
     typeText(name, 'Long');
     const description =

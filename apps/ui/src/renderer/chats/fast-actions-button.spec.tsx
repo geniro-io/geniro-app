@@ -70,7 +70,7 @@ describe('FastActionsButton', () => {
     act(() => trigger()?.click());
     const manage = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((el) => el.textContent?.includes('Manage fast actions'));
+    ].find((el) => el.textContent?.includes('Manage saved prompts'));
     act(() => manage?.click());
     expect(onManage).toHaveBeenCalledTimes(1);
   });

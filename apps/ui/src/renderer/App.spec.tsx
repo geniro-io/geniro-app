@@ -115,7 +115,7 @@ vi.mock('./chats/Chats', async () => {
           <button
             type="button"
             onClick={() => props.onOpenSettings?.('fast-actions')}>
-            manage fast actions
+            manage saved prompts
           </button>
           <button
             type="button"
@@ -209,7 +209,7 @@ vi.mock('./daemon-client', () => ({
     isActive(): boolean {
       return daemonClients.live.has(this);
     }
-    // The Stats page subscribes on mount, and the tab-bar test opens it.
+    // The Usage page subscribes on mount, and the tab-bar test opens it.
     onUsageRecorded(): () => void {
       return () => {};
     }
@@ -3061,19 +3061,16 @@ describe('App — phone pages and the tab bar', () => {
     });
     await flush();
   };
-  const pressMoreRow = async (label: string): Promise<void> => {
+  const pressSectionTab = async (view: string): Promise<void> => {
+    await waitUntil(
+      () => container.querySelector(`[data-section-tab="${view}"]`) !== null,
+    );
     await act(async () => {
       container
-        .querySelector<HTMLButtonElement>(
-          'nav[aria-label="More"] button[aria-label="' + label + '"]',
-        )!
+        .querySelector<HTMLButtonElement>(`[data-section-tab="${view}"]`)!
         .click();
     });
     await flush();
-  };
-  const openSettingsFromMore = async (): Promise<void> => {
-    await pressTab('More');
-    await pressMoreRow('Settings');
   };
   const sectionsNav = (): Element | null =>
     container.querySelector('nav[aria-label="Settings sections"]');
@@ -3172,12 +3169,27 @@ describe('App — phone pages and the tab bar', () => {
     expect(sectionsNav()).toBeNull();
   });
 
-  it('opens every MCP server from the menu, whatever project the page stood on', async () => {
+  it('opens every MCP server from its section tab, whatever project the page stood on', async () => {
     await launchAt('#/mcp/p-atlas');
-    await pressTab('More');
-    await pressMoreRow('MCP servers');
+    await pressSectionTab('knowledge');
+    expect(location.hash).toBe('#/knowledge');
+    expect(currentTab()).toBe('Agents');
+
+    await pressSectionTab('mcp');
 
     expect(location.hash).toBe('#/mcp');
+    expect(currentTab()).toBe('Agents');
+  });
+
+  it('opens Usage from the address the statistics page had, and Chats from the one More had', async () => {
+    await launchAt('#/stats');
+    await waitForSettings();
+    expect(sectionOpen()).toBe(true);
+    expect(currentSection()).toBe('usage');
+
+    await launchAt('#/more');
+    expect(currentTab()).toBe('Chats');
+    expect(location.hash).toBe('#/chats');
   });
 
   it('keeps the tab bar on a phone chat page, with no thread band above its header', async () => {
@@ -3387,41 +3399,6 @@ describe('App — phone pages and the tab bar', () => {
     expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
   });
 
-  it('opens More from its tab, and a row opens its view while More stays the current tab', async () => {
-    await pressTab('More');
-    expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
-    expect(
-      tabBar()!
-        .querySelector('button[aria-current="page"]')
-        ?.getAttribute('aria-label'),
-    ).toBe('More');
-
-    await pressMoreRow('Stats');
-    for (
-      let tries = 0;
-      tries < 250 &&
-      container.querySelector('[data-slot="more-page"]') !== null;
-      tries += 1
-    ) {
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 20);
-        });
-      });
-    }
-    expect(container.querySelector('[data-slot="more-page"]')).toBeNull();
-    expect(
-      container
-        .querySelector('[data-slot="nav-rail"] button[aria-label="Stats"]')
-        ?.getAttribute('aria-current'),
-    ).toBe('page');
-    expect(
-      tabBar()!
-        .querySelector('button[aria-current="page"]')
-        ?.getAttribute('aria-label'),
-    ).toBe('More');
-  });
-
   it('bumps only the Agents view’s home signal when its tab is pressed again', async () => {
     const signal = (): string | null | undefined =>
       container.querySelector('[data-slot="agents-home-signal"]')?.textContent;
@@ -3481,9 +3458,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('answers the phone’s own back gesture in a Settings section by returning to the list of sections', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     expect(sectionOpen()).toBe(true);
 
     // The real traversal, so the shell's `hashchange` handling runs too.
@@ -3500,7 +3477,7 @@ describe('App — phone pages and the tab bar', () => {
     const writes = vi.spyOn(window.geniro, 'updateSettings');
     const onboarding = (): Element | null =>
       container.querySelector('[data-slot="onboarding"]');
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
     const unmounts = terminalMock.unmounts;
     await act(async () => {
@@ -3540,9 +3517,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('goes back from a section to the list through its back header, one history step', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     expect(sectionOpen()).toBe(true);
 
     const back = container.querySelector<HTMLButtonElement>(
@@ -3556,11 +3533,11 @@ describe('App — phone pages and the tab bar', () => {
 
   it('reuses the section’s entry after a hop to another tab and back, so one back still reaches the list', async () => {
     const push = vi.spyOn(history, 'pushState');
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     await pressTab('Chats');
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
     expect(sectionOpen()).toBe(true);
 
@@ -3571,9 +3548,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('brings a Back from another tab to the section, and the next Back to the list', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     await pressTab('Chats');
     const push = vi.spyOn(history, 'pushState');
 
@@ -3597,24 +3574,22 @@ describe('App — phone pages and the tab bar', () => {
     await flush();
     await waitForSettings();
 
-    await press('Fast actions');
+    await press('Saved prompts');
 
     expect(push).not.toHaveBeenCalled();
   });
 
   it('lands a jump from the composer page INSIDE the Settings section, with the tab bar back', async () => {
-    // The real jump ("Manage fast actions") is pressed on the phone's chat
+    // The real jump ("Manage saved prompts") is pressed on the phone's chat
     // page, where the tab bar stays, and flips the view and the section open
     // in ONE commit.
-    await press('manage fast actions');
+    await press('manage saved prompts');
     await waitForSettings();
     expect(sectionOpen()).toBe(true);
     expect(tabBar()).not.toBeNull();
 
-    // More on the tab bar leaves the section for the More page.
-    await pressTab('More');
+    await pressTab('Tasks');
     expect(sectionsNav()).toBeNull();
-    expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
   });
 
   it('opens the Settings section a link names, on the phone’s section page', async () => {
@@ -3627,9 +3602,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('goes to the phone’s list of sections when a link names Settings alone', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     expect(sectionOpen()).toBe(true);
 
     await followLink('#/settings');
@@ -4049,19 +4024,17 @@ describe('App — the menu counts what waits on you', () => {
     return tab!.getAttribute('aria-label');
   }
 
-  it('counts beside the rail what waits on you for Chats and Knowledge, marks Settings, and counts nothing on Tasks or elsewhere', async () => {
+  it('counts beside the rail what waits on you for Chats and the Agents section, marks Settings, and counts nothing on Tasks or elsewhere', async () => {
     await bootWithCounts({ pending: 4, knowledgeWaiting: 5 });
     await act(() => vi.waitFor(() => expect(railCount('Chats')).toBe('3')));
 
     expect(railCount('Tasks')).toBeNull();
-    expect(railCount('Knowledge')).toBe('5');
+    expect(railCount('Agents')).toBe('5');
     expect(railName('Settings')).toBe(
       'Settings, 4 waiting: 4 waiting for your review',
     );
     expect(railCount('Settings')).toBeNull();
     expect(railCount('Projects')).toBeNull();
-    expect(railCount('Agents')).toBeNull();
-    expect(railCount('Stats')).toBeNull();
   });
 
   it('adds the agent CLIs with an update waiting to what Settings holds', async () => {
@@ -4078,37 +4051,11 @@ describe('App — the menu counts what waits on you', () => {
     );
 
     expect(tabLabel('Tasks')).toBe('Tasks');
-    // Settings is marked, not counted, so More counts Knowledge alone.
-    expect(tabLabel('More')).toBe('More, 5 waiting: 4 waiting for your review');
-
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="bottom-tab-bar"] button[aria-label^="More"]',
-        )!
-        .click();
-    });
-    await flush();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Knowledge, 5 waiting"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Settings, 4 waiting: 4 waiting for your review"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Projects"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Stats"]',
-      ),
-    ).not.toBeNull();
+    expect(tabLabel('Projects')).toBe('Projects');
+    expect(tabLabel('Agents')).toBe('Agents, 5 waiting: 5 documents to review');
+    expect(tabLabel('Settings')).toBe(
+      'Settings, 4 waiting: 4 waiting for your review',
+    );
   });
 });
 

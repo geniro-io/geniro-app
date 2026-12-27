@@ -364,7 +364,7 @@ function RowSwitch({
   if (copy !== undefined) {
     const locked =
       server.toggleUnavailableReason ??
-      'Geniro switches this copy; change it on the MCP servers page';
+      'Geniro switches this copy; change it on the Connections page';
     return onSetCopy === undefined ? (
       <span
         aria-label={locked}

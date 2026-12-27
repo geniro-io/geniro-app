@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
+import { BottomTabBar } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
 import { registerOverlayCloser } from './overlay-closers';
 
@@ -60,52 +60,43 @@ describe('BottomTabBar', () => {
     });
 
     act(() => {
-      tabNamed(el, 'More').click();
+      tabNamed(el, 'Settings').click();
     });
 
-    expect(order).toEqual(['close', 'navigate more']);
+    expect(order).toEqual(['close', 'navigate settings']);
     unregister();
   });
 
-  it('navigates to the tab pressed, More included', () => {
+  it('draws the five sections and navigates to the one pressed', () => {
     const onNavigate = vi.fn();
     const el = render('chats', { onNavigate });
 
+    expect(tabs(el).map((tab) => tab.getAttribute('aria-label'))).toEqual([
+      'Chats',
+      'Tasks',
+      'Projects',
+      'Agents',
+      'Settings',
+    ]);
     act(() => {
-      tabNamed(el, 'More').click();
+      tabNamed(el, 'Agents').click();
     });
-    act(() => {
-      tabNamed(el, 'Tasks').click();
-    });
-
-    expect(onNavigate.mock.calls).toEqual([['more'], ['tasks']]);
+    expect(onNavigate.mock.calls).toEqual([['agents']]);
   });
 
-  it('counts only what More lists under its own tab, and leaves the other tabs their counts', () => {
-    const el = render('chats', {
-      counts: { projects: 1, settings: 2, chats: 5 },
+  it('counts under a tab what waits on every page of its section, and marks Settings with a dot', () => {
+    const el = render('teams', {
+      counts: { knowledge: 1, mcp: 2, settings: 2 },
     });
+    const agents = tabNamed(el, 'Agents');
+    const settings = tabNamed(el, 'Settings');
 
-    expect(tabNamed(el, 'More').getAttribute('aria-label')).toBe(
-      'More, 1 waiting',
+    expect(agents.getAttribute('aria-current')).toBe('page');
+    expect(agents.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
+      '3',
     );
-    expect(
-      tabNamed(el, 'More').querySelector('[data-slot="nav-count"]')
-        ?.textContent,
-    ).toBe('1');
-    expect(
-      tabNamed(el, 'Chats').querySelector('[data-slot="nav-count"]')
-        ?.textContent,
-    ).toBe('5');
-  });
-
-  it('marks More with a dot for what only Settings holds', () => {
-    const el = render('chats', { counts: { settings: 2 } });
-    const more = tabNamed(el, 'More');
-
-    expect(more.getAttribute('aria-label')).toBe('More, 2 waiting');
-    expect(more.querySelector('[data-slot="nav-dot"]')).not.toBeNull();
-    expect(more.querySelector('[data-slot="nav-count"]')).toBeNull();
+    expect(settings.getAttribute('aria-label')).toBe('Settings, 2 waiting');
+    expect(settings.querySelector('[data-slot="nav-dot"]')).not.toBeNull();
   });
 });
 
@@ -131,21 +122,7 @@ describe('BottomTabBar held for the keyboard', () => {
       [...bar.querySelectorAll('button')].map((tab) =>
         tab.classList.contains('invisible'),
       ),
-    ).toEqual([true, true, true, true]);
-  });
-});
-
-describe('phoneTabOf', () => {
-  it('folds the four More views and More itself into the More tab', () => {
-    for (const view of [
-      'projects',
-      'knowledge',
-      'stats',
-      'settings',
-      'more',
-    ] as const) {
-      expect(phoneTabOf(view)).toBe('more');
-    }
+    ).toEqual([true, true, true, true, true]);
   });
 });
 

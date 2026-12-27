@@ -483,7 +483,7 @@ export class ChatMetricsService implements OnModuleInit {
       // The rule every figure obeys — null until SOME turn reported it, so a
       // chat on a CLI that reports no usage reads as "not measured" and never
       // as "cost nothing" — lives once in `utils/usage-figures`, which the
-      // Stats page's cross-run aggregation folds with too. Two copies of that
+      // Usage page's cross-run aggregation folds with too. Two copies of that
       // rule is how the panel and the page come to disagree about the same
       // turns.
       totals: withNodePolledSpend(

@@ -2656,10 +2656,11 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.dataset.section);
 
-  it('lists the fifteen sections in the nav’s order', async () => {
+  it('lists the sixteen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
+      'usage',
       'voice',
       'system-analysis',
       'storage',
@@ -3215,7 +3216,7 @@ describe('Settings — sections as separate pages on a phone', () => {
     expect(nav().querySelector('[aria-current]')).toBeNull();
 
     const fastActions = [...nav().querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Fast actions'),
+      button.textContent?.includes('Saved prompts'),
     )!;
     await act(async () => {
       fastActions.click();
@@ -3223,9 +3224,9 @@ describe('Settings — sections as separate pages on a phone', () => {
 
     expect(nav().className).toContain('max-sm:hidden');
     expect(pane().className).not.toContain('max-sm:hidden');
-    expect(pane().querySelector('h1')?.textContent).toBe('Fast actions');
+    expect(pane().querySelector('h1')?.textContent).toBe('Saved prompts');
     expect(nav().querySelector('[aria-current="page"]')?.textContent).toContain(
-      'Fast actions',
+      'Saved prompts',
     );
 
     expect(pane().contains(back())).toBe(true);
@@ -3469,7 +3470,7 @@ describe('Settings — what another device saves', () => {
       await press('New action');
       await type(
         container.querySelector<HTMLInputElement>(
-          '[aria-label="Fast action name"]',
+          '[aria-label="Prompt name"]',
         )!,
         'Phone',
       );

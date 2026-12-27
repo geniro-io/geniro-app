@@ -30,11 +30,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the 40px pitch of a phone icon cluster', () => {
-  it('spreads a cluster of 28px presses 12px apart and widens each press box to 40px, from the phone up to nothing', () => {
+describe('the 44px pitch of a phone icon cluster', () => {
+  it('spreads a cluster of 28px presses 16px apart and widens each press box to 44px, from the phone up to nothing', () => {
     expect(CLUSTER).toEqual(
       expect.arrayContaining([
-        'max-sm:gap-[12px]',
+        'max-sm:gap-[16px]',
         'max-sm:[&>button]:after:min-w-touch',
       ]),
     );
@@ -121,7 +121,7 @@ describe('the 40px pitch of a phone icon cluster', () => {
   });
 });
 
-describe('the 40px phone press of a small icon in its own component', () => {
+describe('the 44px phone press of a small icon in its own component', () => {
   it("spreads a fast action's edit and delete to a 40px pitch", () => {
     const el = render(
       <FastActionsPane

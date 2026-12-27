@@ -11,10 +11,10 @@ import { cn } from './utils';
  * only (opacity on primary, a ground on the rest), never size or position.
  * `destructive` is the sheet's danger kind: crimson text with no fill;
  * `solid-destructive` is the same danger filled, for an action that deletes.
- * `touch` is the phone's full-width 40px button. `bar` is a page or toolbar
- * header's icon action, 28px and a 40px tile on a phone; `bar-label` is a
+ * `touch` is the phone's full-width 44px button. `bar` is a page or toolbar
+ * header's icon action, 28px and a 44px tile on a phone; `bar-label` is a
  * worded one, 28px tall and 40 on a phone. On a phone a `default`, `sm` or
- * `lg` button presses 40px tall, as wide as it is, through an invisible box
+ * `lg` button presses 44px tall, as wide as it is, through an invisible box
  * unless `reach` is false, where a neighbour stands closer than 6px above or
  * below.
  */
@@ -102,7 +102,7 @@ function Button({
      * and icon and leaves the caption at full strength.
      */
     caption?: React.ReactNode;
-    /** False drops the phone's 40px press box of a `default`, `sm` or `lg` button. */
+    /** False drops the phone's 44px press box of a `default`, `sm` or `lg` button. */
     reach?: boolean;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';

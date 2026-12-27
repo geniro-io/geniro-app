@@ -180,7 +180,7 @@ describe('InboxStack', () => {
     const el = draw(store);
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(
-      'Inbox did not load',
+      'Needs you did not load',
     );
     await press(el.querySelector<HTMLElement>('[role="alert"] button'));
     expect(retry).toHaveBeenCalledTimes(1);
@@ -197,7 +197,7 @@ describe('InboxStack', () => {
     );
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(
-      'Inbox did not load',
+      'Needs you did not load',
     );
     expect(slot(el, 'inbox-stack-card')?.textContent).toContain(
       'Which colour do you want?',

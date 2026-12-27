@@ -727,7 +727,7 @@ export function MovedRow({
               title={
                 copiesOn +
                 (done.copiesLeftOn.length === 1 ? '. Turn it' : '. Turn them') +
-                ' off on its card on the MCP servers page.'
+                ' off on its card on the Connections page.'
               }
               className="min-w-0 truncate text-[12.5px] text-muted-foreground">
               {copiesOn}

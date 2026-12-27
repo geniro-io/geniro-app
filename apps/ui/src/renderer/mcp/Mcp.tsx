@@ -16,18 +16,16 @@ import { HelpHint } from '../components/help-hint';
 import { DataState, LoadingState } from '../components/load-state';
 import { addressOf, namesList } from '../components/mcp-server-labels';
 import { McpTurnOnDialog } from '../components/mcp-turn-on-dialog';
-import {
-  PAGE_BODY_SCROLL,
-  PageHeader,
-  WIDE_PAGE_COLUMN,
-} from '../components/page-header';
+import { PAGE_BODY_SCROLL, WIDE_PAGE_COLUMN } from '../components/page-header';
 import { SearchField, useSearchQuery } from '../components/search-panel';
+import { SectionHeader } from '../components/section-header';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import type { DaemonClient } from '../daemon-client';
@@ -79,7 +77,7 @@ const NO_PROJECTS: readonly McpOverviewProject[] = [];
 type RowParts = Omit<McpRegistryRowProps, 'server'>;
 
 /**
- * The MCP servers page: every server Geniro keeps, of every place, in one list
+ * The Connections page: every server Geniro keeps, of every place, in one list
  * whose groups say what waits on the user first; or what one project's chats
  * get. `store` is the shell's own copy, which the menu counts from too.
  */
@@ -88,7 +86,7 @@ export function Mcp({
   store,
   place,
   onPlaceChange,
-  onBack,
+  phoneHomeSignal = 0,
   projects: projectsApi = null,
   teams = null,
   client = null,
@@ -102,8 +100,8 @@ export function Mcp({
   /** The project whose servers are shown; null shows every server. */
   place: string | null;
   onPlaceChange: (projectId: string | null) => void;
-  /** Leaves the page on a phone, where it is a page of More. */
-  onBack?: () => void;
+  /** Counts the presses of the tab already on show, which close the open server, then the project's view. */
+  phoneHomeSignal?: number;
   /** Makes a project for a folder a moved server needs one for. */
   projects?: McpPlaceProjects | null;
   teams?: TeamsClient | null;
@@ -239,12 +237,6 @@ export function Mcp({
     onAddByHand: () => onPlaceChange(null),
   });
 
-  const pageBack = usePhoneBackEntry(
-    'mcp-page',
-    phone && onBack !== undefined,
-    () => onBack?.(),
-    { stackedOwners: ['mcp-place', 'mcp-server'], addressFollowsPicks: true },
-  );
   const placeBack = usePhoneBackEntry(
     'mcp-place',
     phone && place !== null,
@@ -257,6 +249,13 @@ export function Mcp({
     phone && openId !== null,
     overlays.closeDetails,
   );
+  useHomeSignal(phoneHomeSignal, () => {
+    if (phone && openId !== null) {
+      serverBack();
+    } else if (phone && place !== null) {
+      placeBack();
+    }
+  });
   const pick = (projectId: string | null): void => {
     if (projectId === null && place !== null) {
       placeBack();
@@ -370,15 +369,9 @@ export function Mcp({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-clip">
-      <PageHeader
-        title="MCP servers"
+      <SectionHeader
+        view="mcp"
         column={WIDE_PAGE_COLUMN}
-        parents={[]}
-        onBack={
-          onBack === undefined
-            ? undefined
-            : () => (place === null ? pageBack() : placeBack())
-        }
         actions={
           <>
             {phone ? recheck : null}
@@ -406,7 +399,7 @@ export function Mcp({
           {...focus.list}
           className={cn(
             WIDE_PAGE_COLUMN,
-            'flex min-h-full flex-col gap-[28px] pt-[16px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[4px]',
+            'flex min-h-full flex-col gap-[28px] pt-[16px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[12px]',
           )}>
           {all.length === 0 ? null : (
             <div

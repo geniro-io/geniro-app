@@ -1162,7 +1162,7 @@ describe('SurfaceCard — the other input kinds', () => {
     );
   });
 
-  it('draws the box as a 40px row on a phone, not as a small control in a line', async () => {
+  it('draws the box as a 44px row on a phone, not as a small control in a line', async () => {
     const surface = surfaceOf({ components: AGREE });
     await renderCard(hostOf(surface, fakeApi(surface)));
 

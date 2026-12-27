@@ -620,7 +620,7 @@ describe('ChatListItem', () => {
     });
   });
 
-  it('stretches the ⋯ press target to 40px by the shared box on a phone and keeps the 22px button', async () => {
+  it('stretches the ⋯ press target to 44px by the shared box on a phone and keeps the 22px button', async () => {
     const container = await mount(<ChatListItem {...props()} />);
     const more = container.querySelector<HTMLButtonElement>(
       '[data-slot="chat-row-more"]',

@@ -1,4 +1,4 @@
-import { Ban, ChartColumn, Check, ChevronLeft, Minus, X } from 'lucide-react';
+import { Ban, ChartColumn, Check, Minus, X } from 'lucide-react';
 import { useContext, useEffect, useMemo, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -36,14 +36,14 @@ import { Chip, ChipChevron } from '../components/ui/chip';
 import { Row } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
-import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { plural } from '../plural';
 import { useProjectRefs } from '../projects/use-projects';
+import { SettingsPhoneHeader } from '../settings/settings-phone-header';
+import { SECTION_LABEL } from '../settings/settings-sections';
 import {
   BreakdownCard,
   type DimensionId,
@@ -84,13 +84,16 @@ const LINES_HINT =
 export function Stats({
   handle,
   client = null,
+  headerLead,
   onBack,
 }: {
   handle: DaemonHandle | null;
   /** The live channel, so the figures follow the turns as they finish. */
   client?: DaemonClient | null;
-  /** Leaves the page on a phone, where it is a detail page of More. */
-  onBack?: () => void;
+  /** Before the title: the button that shows the hidden list of settings. */
+  headerLead?: React.ReactNode;
+  /** Back to the list of settings, which a phone draws. */
+  onBack: () => void;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -98,10 +101,7 @@ export function Stats({
   );
   const phone = useNarrowViewport();
   const identities = useContext(AgentIdentityContext);
-  const narrow = useNarrowViewport(767);
-  const back = usePhoneBackEntry('stats', phone && onBack !== undefined, () =>
-    onBack?.(),
-  );
+  const narrow = useNarrowViewport(1023);
   const [period, setPeriod] = useState<StatsPeriodId>('30d');
   const [metric, setMetric] = useState<DailyMetricId>('cost');
   const [teamNames, setTeamNames] = useState<ReadonlyMap<string, string>>(
@@ -159,26 +159,15 @@ export function Stats({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {phone ? (
-        <header
-          data-slot="stats-phone-header"
-          className="flex h-[52px] shrink-0 items-center gap-[8px] pr-[18px] pl-[10px]">
-          {onBack === undefined ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={PHONE_TOUCH_TILE_CLASS}
-              aria-label="Back"
-              onClick={back}>
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-          )}
-          <h2 className="type-phone-title min-w-0 grow truncate">Stats</h2>
-          {periodControl}
-        </header>
+        <SettingsPhoneHeader
+          section="usage"
+          onBack={onBack}
+          trailing={periodControl}
+        />
       ) : (
         <PageHeader
-          title="Stats"
+          title={SECTION_LABEL.usage}
+          titleLead={headerLead}
           column={WIDE_PAGE_COLUMN}
           saveState={
             dates === null || !data ? null : (
@@ -218,7 +207,7 @@ export function Stats({
           {error && !data ? (
             <LoadFailed
               className="h-auto py-[48px]"
-              what="your stats"
+              what="your usage"
               message={error}
               onRetry={reload}
             />

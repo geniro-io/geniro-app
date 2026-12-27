@@ -20,7 +20,7 @@ const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
 
 /**
  * Text held to a few lines, with a › Show more / ⌄ Show less toggle that
- * appears only when the text is cut, pressed 40px tall on a phone. Given `onOpen`, the toggle opens the whole text
+ * appears only when the text is cut, pressed 44px tall on a phone. Given `onOpen`, the toggle opens the whole text
  * elsewhere instead of unfolding it in place. Given `expanded`, whether it is
  * unfolded is the caller's, told through `onExpandedChange`.
  */

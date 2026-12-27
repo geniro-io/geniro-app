@@ -39,7 +39,7 @@ import { useVouch } from './use-vouch';
 
 export type { LessonInstructionsRoom, LessonPlaces };
 
-/** On a phone wrapped rows stand 12px apart, so each button's 40px press box ends where the next row's begins. */
+/** On a phone wrapped rows stand 12px apart, so each button's 44px press box ends where the next row's begins. */
 const PRESSES_CLASS = 'flex flex-wrap gap-1 max-sm:gap-y-[12px]';
 
 export type LessonScope = LessonMemoryTarget['scope'];

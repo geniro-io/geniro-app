@@ -6,7 +6,7 @@ import { MarkdownViewerDialog } from './markdown-editor-dialog';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
-/** The look of a small text action beside a read-only text: Open full text, Edit; pressed 40px tall on a phone. */
+/** The look of a small text action beside a read-only text: Open full text, Edit; pressed 44px tall on a phone. */
 export const TEXT_ACTION_CLASS = cn(
   'inline-flex items-center gap-1 self-start rounded-md text-xs font-medium text-primary hover:text-primary/80 hover:underline',
   PHONE_TOUCH_REACH_CLASS,

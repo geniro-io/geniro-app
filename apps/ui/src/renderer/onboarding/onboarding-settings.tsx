@@ -199,7 +199,7 @@ export function OnboardingSettings({
               macOnly
               note={
                 settings.remoteAccessEnabled
-                  ? `${REMOTE_ACCESS_STATE_LINE.on} Pair a phone in Settings → Remote access.`
+                  ? `${REMOTE_ACCESS_STATE_LINE.on} Pair a phone in Settings → Phone access.`
                   : REMOTE_ACCESS_STATE_LINE.off
               }
               error={remoteReason}>

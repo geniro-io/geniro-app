@@ -181,7 +181,7 @@ const ANIMATED_SCENES: [string, readonly number[]][] = [
   ['Your agents', AGENTS_CUES],
   ['Teams', TEAMS_CUES],
   ['Team on the fly', DYNAMIC_CUES],
-  ['Manager and Inbox', COMMAND_CUES],
+  ['Manager and Needs you', COMMAND_CUES],
   ['Task board', BOARD_CUES],
   ['Memory and knowledge', MEMORY_CUES],
   ['Lessons and analysis', IMPROVE_CUES],

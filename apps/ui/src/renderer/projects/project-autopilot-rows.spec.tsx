@@ -55,7 +55,7 @@ describe('ProjectAutopilotRows', () => {
       'Done',
     );
     act(() => {
-      options.find((node) => node.textContent?.trim() === 'Backlog')!.click();
+      options.find((node) => node.textContent?.trim() === 'Later')!.click();
     });
 
     expect(onUpdate).toHaveBeenCalledWith({ autopilotIntakeStatus: 'backlog' });

@@ -6,10 +6,10 @@ import {
   LibraryHeader,
   LibraryImportAction,
   LibraryNewButton,
-  type LibraryTab,
 } from './library-header';
 import { useOwnLiveValue } from './live-value';
 import { SearchField } from './search-panel';
+import { SectionNavContext } from './section-nav';
 
 const actions = (
   <>
@@ -19,31 +19,41 @@ const actions = (
 );
 
 function Header({ search = false }: { search?: boolean }): React.JSX.Element {
-  const [tab, setTab] = useState<LibraryTab>('agents');
+  const [tab, setTab] = useState<'agents' | 'teams'>('agents');
   const query = useOwnLiveValue('');
   return (
-    <LibraryHeader
-      tab={tab}
-      onTab={setTab}
-      actions={actions}
-      search={
-        search ? (
-          <SearchField
-            query={query}
-            label="Search agents"
-            placeholder="Search agents"
-            className="w-[200px] max-sm:w-full"
-          />
-        ) : undefined
-      }
-    />
+    <SectionNavContext.Provider
+      value={{
+        onNavigate: (view) => {
+          if (view === 'agents' || view === 'teams') {
+            setTab(view);
+          }
+        },
+        counts: { knowledge: 2 },
+        details: {},
+      }}>
+      <LibraryHeader
+        view={tab}
+        actions={actions}
+        search={
+          search ? (
+            <SearchField
+              query={query}
+              label="Search agents"
+              placeholder="Search agents"
+              className="w-[200px] max-sm:w-full"
+            />
+          ) : undefined
+        }
+      />
+    </SectionNavContext.Provider>
   );
 }
 
 const meta = {
   title: 'Components/LibraryHeader',
   component: LibraryHeader,
-  args: { tab: 'agents', onTab: () => {}, actions },
+  args: { view: 'agents', actions },
 } satisfies Meta<typeof LibraryHeader>;
 
 export default meta;

@@ -87,7 +87,7 @@ describe('GroupHeader options menu', () => {
     expect(classes).toContain('max-sm:opacity-100');
   });
 
-  it('gives the colour dot a 40px press box, the options button a 40px tile and the row 40px on a phone, and keeps the options rows at 40px', () => {
+  it('gives the colour dot a 44px press box, the options button a 44px tile and the row 44px on a phone, and keeps the options rows at 44px', () => {
     const el = render(
       <GroupHeader
         group={GROUP}

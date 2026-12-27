@@ -66,7 +66,7 @@ export function withAccounts(
 
 /**
  * The bucket one charge is filed under: its LOCAL calendar day (the machine's,
- * as the Stats page buckets turns) and its model, `YYYY-MM-DD|model`; an
+ * as the Usage page buckets turns) and its model, `YYYY-MM-DD|model`; an
  * unknown model is the empty string.
  */
 export function spendBucket(atMs: number, model: string): string {

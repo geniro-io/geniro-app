@@ -466,7 +466,7 @@ export class NodeStateDao extends BaseDao<NodeState> {
 
   /**
    * Every member of these runs carrying a polled price — which CLI spent each
-   * share of a team run's polled money, for the Stats page's per-agent row.
+   * share of a team run's polled money, for the Usage page's per-agent row.
    */
   async polledSharesForRuns(
     runIds: readonly string[],

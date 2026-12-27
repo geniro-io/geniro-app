@@ -51,7 +51,7 @@ describe('FastActionBar', () => {
     const add = container.querySelector<HTMLButtonElement>(
       '[data-slot="fast-action-add"]',
     );
-    expect(add?.textContent).toBe('Add fast actions');
+    expect(add?.textContent).toBe('Add saved prompts');
     act(() => add?.click());
     expect(manage).toHaveBeenCalledTimes(1);
     // And nothing that belongs to a configured bar: no action row, and not the
@@ -69,7 +69,7 @@ describe('FastActionBar', () => {
     expect(container.querySelector('[data-slot="fast-action-bar"]')).toBeNull();
   });
 
-  it('leaves 8px between wrapped rows on a phone, so each chip keeps its 40px press', () => {
+  it('leaves 8px between wrapped rows on a phone, so each chip keeps its 44px press', () => {
     render([action({ id: 'a', name: 'Review the branch' })]);
     expect(
       container

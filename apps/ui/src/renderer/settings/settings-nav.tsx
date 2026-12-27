@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type * as React from 'react';
 
 import { CountBadge } from '../components/count-badge';
@@ -8,6 +8,7 @@ import {
   useLiveValueFact,
 } from '../components/live-value';
 import { SearchField } from '../components/search-panel';
+import { SideColumnToggle } from '../components/side-column';
 import { cn } from '../components/ui/utils';
 import type { CatalogEntry } from './settings-catalog';
 import {
@@ -33,8 +34,8 @@ export interface SettingsNavProps {
   resultsOf: (query: string) => readonly CatalogEntry[];
   onPick: (entry: CatalogEntry) => void;
   resultCount: (entry: CatalogEntry) => number;
-  /** The phone list's back press, to More. */
-  onBack?: () => void;
+  /** Puts the column away; a phone, whose list is a page, draws no control for it. */
+  onHide: () => void;
 }
 
 export function settingPath(entry: CatalogEntry): string {
@@ -47,7 +48,7 @@ export function settingPath(entry: CatalogEntry): string {
  * page of its own, reached from More.
  */
 export function SettingsNav(props: SettingsNavProps): React.JSX.Element {
-  const { narrow, sectionOpen, onBack, query } = props;
+  const { narrow, sectionOpen, onHide, query } = props;
   const searching = useLiveValueFact(query, (text) => text.trim() !== '');
   return (
     <nav
@@ -58,28 +59,25 @@ export function SettingsNav(props: SettingsNavProps): React.JSX.Element {
         'max-sm:w-full max-sm:border-r-0 max-sm:bg-background',
         sectionOpen && 'max-sm:hidden',
       )}>
-      <header className="flex h-page-header shrink-0 items-center px-[16px] max-sm:h-[52px] max-sm:gap-[6px] max-sm:px-[10px]">
-        {narrow && onBack !== undefined ? (
-          <button
-            type="button"
-            title="Back to More"
-            aria-label="Back to More"
-            onClick={onBack}
-            className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline max-sm:size-touch">
-            <ChevronLeft aria-hidden="true" className="size-[20px]" />
-          </button>
-        ) : null}
-        <h1 className="type-page-header text-foreground max-sm:text-[17px] max-sm:font-semibold">
+      <header className="flex h-page-header shrink-0 items-center justify-between pr-[8px] pl-[16px] max-sm:h-[52px]">
+        <h1 className="type-page-header text-foreground max-sm:type-phone-title">
           Settings
         </h1>
+        {narrow ? null : (
+          <SideColumnToggle
+            column="settings"
+            hidden={false}
+            onChange={onHide}
+          />
+        )}
       </header>
       <SearchField
         query={query}
         label="Search settings"
         placeholder="Search settings"
         clearable
-        className="mx-[10px] mb-[6px] shrink-0 max-sm:mx-[12px] max-sm:mb-[4px]"
-        inputClassName="h-[30px] max-sm:h-[34px]"
+        className="mx-[10px] mb-[6px] shrink-0 max-sm:mx-[16px] max-sm:mb-[4px]"
+        inputClassName="h-[30px] max-sm:h-touch"
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[12px]">
         {searching ? <SearchResults {...props} /> : <SectionList {...props} />}
@@ -92,7 +90,7 @@ const GROUP_HEADING =
   'shrink-0 px-[16px] pt-[12px] pb-[4px] text-[11.5px] text-hint max-sm:px-[16px] max-sm:pt-[14px] max-sm:pb-[6px] max-sm:text-[13px]';
 
 const PHONE_BLOCK =
-  'max-sm:mx-[12px] max-sm:flex max-sm:flex-col max-sm:divide-y max-sm:divide-border max-sm:rounded-card max-sm:bg-card';
+  'max-sm:mx-[16px] max-sm:flex max-sm:flex-col max-sm:divide-y max-sm:divide-border max-sm:rounded-card max-sm:bg-card';
 
 function SectionList({
   section,

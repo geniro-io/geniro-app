@@ -174,7 +174,7 @@ export function useMemberFixes({
   client?: DaemonClient | null;
   openMember: (memberId: string, poolMember: number | null) => void;
   openAgentSettings: () => void;
-  /** Opens the MCP servers page, where Geniro's own servers are fixed. */
+  /** Opens the Connections page, where Geniro's own servers are fixed. */
   openMcpServers: () => void;
   /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
   openMemberMcp: (request: MemberMcpOpen) => void;

@@ -32,12 +32,12 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   notifyQuestion: {
     label: 'Questions',
     description: 'An agent asks you something and waits.',
-    hint: 'A banner when an agent stops on a question card, or a team waits for you to continue it after a crash. Off, the thread still waits for you in the list and the Inbox.',
+    hint: 'A banner when an agent stops on a question card, or a team waits for you to continue it after a crash. Off, the thread still waits for you in the list and in Needs you.',
   },
   notifyApproval: {
     label: 'Approvals',
     description: 'An agent needs your permission to go on.',
-    hint: 'A banner when an agent stops for a yes or no: a command, an edit or a new site. Off, the card still waits in the thread and the Inbox.',
+    hint: 'A banner when an agent stops for a yes or no: a command, an edit or a new site. Off, the card still waits in the thread and in Needs you.',
   },
   notifyDecision: {
     label: 'Decisions',
@@ -61,8 +61,8 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   },
   dockBadge: {
     label: 'Show a count on the Dock icon',
-    description: 'How many cards wait in your Inbox.',
-    hint: "The number on Geniro's Dock icon is the Inbox's own count: questions, approvals, decisions, failed and finished threads, and reviews. It goes away once nothing waits. macOS draws it only while Geniro is allowed to notify.",
+    description: 'How many cards wait in Needs you.',
+    hint: "The number on Geniro's Dock icon is the Needs you count: questions, approvals, decisions, failed and finished threads, and reviews. It goes away once nothing waits. macOS draws it only while Geniro is allowed to notify.",
     desktopOnly: true,
   },
   recentNotifications: {

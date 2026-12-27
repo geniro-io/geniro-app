@@ -9,7 +9,6 @@ import type {
 import { matchesShortcut, type MenuCommand } from '../shared/shortcuts';
 import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { announceSavedAgentsChanged } from './agents/agent-write-signals';
-import { LibraryNavContext } from './agents/library-nav';
 import { useSavedAgents } from './agents/use-saved-agents';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
@@ -59,9 +58,15 @@ import {
   countServersToMove,
   McpMigrationDialog,
 } from './components/mcp-migration-dialog';
-import { MorePage } from './components/more-page';
-import { type AppView, NavRail, railViewOf } from './components/nav-rail';
+import {
+  type AppView,
+  type NavDetails,
+  NavRail,
+  sectionOf,
+} from './components/nav-rail';
+import { SectionNavContext } from './components/section-nav';
 import { ShortcutsDialog } from './components/shortcuts-dialog';
+import { useSideColumnHidden } from './components/side-column';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
 import { DialogTakesBackContext } from './components/ui/dialog';
@@ -75,6 +80,7 @@ import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import {
   keepsHeldAddress,
+  pushViewOverPage,
   usePhoneBackEntry,
 } from './components/use-phone-back-entry';
 import { ReconnectContext } from './components/use-retried-read';
@@ -104,6 +110,7 @@ import type { ProjectsRequest } from './projects/Projects';
 import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';
 import { isRemoteRuntime, macAnswers } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
+import { plural } from './plural';
 import { formatRoute, parseRoute, type Route } from './routing';
 import { attentionCount } from './scheduled/schedule-model';
 import type { ScheduledRequest } from './scheduled/Scheduled';
@@ -182,9 +189,6 @@ import { useSuggestedRepliesStatus } from './settings/use-suggested-replies-stat
 const Settings = lazy(() =>
   import('./settings/Settings').then((m) => ({ default: m.Settings })),
 );
-const Stats = lazy(() =>
-  import('./stats/Stats').then((m) => ({ default: m.Stats })),
-);
 const Tasks = lazy(() =>
   import('./tasks/Tasks').then((m) => ({ default: m.Tasks })),
 );
@@ -253,10 +257,6 @@ function currentRoute(
       return { view: 'mcp', projectId: mcpProjectId };
     case 'settings':
       return { view: 'settings', section: settingsPage };
-    case 'stats':
-      return { view: 'stats' };
-    case 'more':
-      return { view: 'more' };
   }
 }
 
@@ -385,7 +385,7 @@ export function App(): React.JSX.Element {
   const [shownDocumentId, setShownDocumentId] = useState<string | null>(() =>
     initialRoute?.view === 'knowledge' ? initialRoute.documentId : null,
   );
-  /** The project the MCP servers page is narrowed to. */
+  /** The project the Connections page is narrowed to. */
   const [mcpPlace, setMcpPlace] = useState<string | null>(
     initialRoute?.view === 'mcp' ? initialRoute.projectId : null,
   );
@@ -418,7 +418,7 @@ export function App(): React.JSX.Element {
   if (view === 'agents' && !agentsMounted) {
     setAgentsMounted(true);
   }
-  if (view === 'tasks' && !tasksMounted) {
+  if ((view === 'tasks' || view === 'scheduled') && !tasksMounted) {
     setTasksMounted(true);
   }
   const [connected, setConnected] = useState(false);
@@ -462,10 +462,6 @@ export function App(): React.JSX.Element {
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  // More is the phone's page; a wider window reached through its link shows Chats.
-  if (view === 'more' && !narrowViewport) {
-    setView('chats');
-  }
   /**
    * Bumped when the Chats tab is pressed while Chats is on show: the phone's
    * way back to the chat list, since the tab bar is its only navigation.
@@ -833,17 +829,13 @@ export function App(): React.JSX.Element {
       .finally(() => setOfferSettled(true));
   }, [remote, phase, migrationSettled, migrationOpen]);
 
-  /** Opens a view from the menu or another page. MCP always opens on every server, where whatever its count calls to stands. */
+  /** Opens a view from the menu or another page. Connections always opens on every server, where whatever its count calls to stands. */
   const openView = useLatestCallback((next: AppView): void => {
     if (next === 'mcp') {
       setMcpPlace(null);
     }
     setView(next);
   }, []);
-  const libraryNav = useMemo(
-    () => ({ showAgents: () => openView('agents') }),
-    [openView],
-  );
   const closeMigration = useLatestCallback((): void => {
     setMigrationOpen(false);
     void window.geniro
@@ -1328,6 +1320,8 @@ export function App(): React.JSX.Element {
   useGlobalChord(isChatSearchChord, openChatSearch);
   const sendChatCommand = (kind: ChatCommand['kind']): void =>
     setChatCommand((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
+  const [, setTasksColumnHidden] = useSideColumnHidden('tasks');
+  const [, setSettingsListHidden] = useSideColumnHidden('settings');
   const runMenuCommand = useLatestCallback(
     (command: MenuCommand): void => {
       if (chordBlockedAt(document.activeElement)) {
@@ -1348,6 +1342,10 @@ export function App(): React.JSX.Element {
         case 'toggle-sidebar':
           if (view === 'chats') {
             sendChatCommand('toggle-sidebar');
+          } else if (sectionOf(view) === 'tasks') {
+            setTasksColumnHidden((hidden) => !hidden);
+          } else if (view === 'settings') {
+            setSettingsListHidden((hidden) => !hidden);
           }
           return;
         case 'settings':
@@ -1455,42 +1453,65 @@ export function App(): React.JSX.Element {
     memoryWaiting,
     suggestedRepliesNeedUser,
   };
+  const documentsWaiting = knowledgeCounts?.waiting ?? 0;
+  const schedulesWaiting = attentionCount(schedules.schedules);
   const navCounts = useMemo(
     () => ({
       chats: needsYou ?? 0,
-      knowledge: knowledgeCounts?.waiting ?? 0,
+      knowledge: documentsWaiting,
       mcp: mcpWaiting,
-      scheduled: attentionCount(schedules.schedules),
+      scheduled: schedulesWaiting,
       settings: settingsWaitingCounts(settingsWaitingInput).total,
     }),
     [
       needsYou,
-      knowledgeCounts,
+      documentsWaiting,
       mcpWaiting,
-      schedules.schedules,
+      schedulesWaiting,
       memoryWaiting,
       suggestedRepliesNeedUser,
       cliAttention.updatesAvailable,
       cliAttention.signInsNeeded,
     ],
   );
-  const navDetails = useMemo<Partial<Record<AppView, string>>>(() => {
+  const navDetails = useMemo<NavDetails>(() => {
     const total = settingsWaitingTitles(settingsWaitingInput).total;
     return {
+      ...(documentsWaiting === 0
+        ? {}
+        : { knowledge: `${plural(documentsWaiting, 'document')} to review` }),
+      ...(schedulesWaiting === 0
+        ? {}
+        : { scheduled: `${plural(schedulesWaiting, 'schedule')} to look at` }),
       ...(total === '' ? {} : { settings: total }),
       ...(mcpWaiting === 0
         ? {}
         : {
-            mcp: `${mcpWaiting} ${mcpWaiting === 1 ? 'server waits' : 'servers wait'} on you`,
+            mcp: `${plural(mcpWaiting, 'connection')} to set up`,
           }),
     };
   }, [
+    documentsWaiting,
+    schedulesWaiting,
     mcpWaiting,
     memoryWaiting,
     suggestedRepliesNeedUser,
     cliAttention.updatesAvailable,
     cliAttention.signInsNeeded,
   ]);
+  const openTab = useLatestCallback(
+    (next: AppView): void => {
+      if (next !== view) {
+        pushViewOverPage();
+      }
+      openView(next);
+    },
+    [view, openView],
+  );
+  const sectionNav = useMemo(
+    () => ({ onNavigate: openTab, counts: navCounts, details: navDetails }),
+    [openTab, navCounts, navDetails],
+  );
 
   /**
    * Keep the address bar naming the open view/thread. `history.replaceState`
@@ -1676,7 +1697,7 @@ export function App(): React.JSX.Element {
                   <div
                     style={visiblePage.style}
                     className={cn(
-                      'flex h-full flex-col bg-window',
+                      'flex h-full flex-col bg-window pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] sm:pb-[env(safe-area-inset-bottom)]',
                       visiblePage.className,
                     )}
                     inert={onboarding !== null}>
@@ -1874,7 +1895,7 @@ export function App(): React.JSX.Element {
                               press behind it, and a browser's Back skips an entry pushed so. */}
                           <DialogTakesBackContext.Provider
                             value={narrowViewport}>
-                            <LibraryNavContext.Provider value={libraryNav}>
+                            <SectionNavContext.Provider value={sectionNav}>
                               {/* Chats stays mounted (hidden) across nav switches so its live WS room
             and active-run selection survive a trip to Settings/Teams. */}
                               <div
@@ -1994,7 +2015,6 @@ export function App(): React.JSX.Element {
                                         setNewAgentRequest(null)
                                       }
                                       onAgentShown={setShownAgentId}
-                                      onShowTeams={() => openView('teams')}
                                       onOpenTeam={(slug) => {
                                         setTeamRequest(slug);
                                         setView('teams');
@@ -2045,7 +2065,7 @@ export function App(): React.JSX.Element {
                                   data-slot="tasks-view"
                                   className={cn(
                                     'min-h-0 flex-1',
-                                    view !== 'tasks' || showStartup
+                                    sectionOf(view) !== 'tasks' || showStartup
                                       ? 'hidden'
                                       : 'max-sm:flex max-sm:flex-col',
                                   )}>
@@ -2071,26 +2091,35 @@ export function App(): React.JSX.Element {
                                           setProjectRequest({ projectId });
                                           setView('projects');
                                         }}
+                                        scheduled={
+                                          view === 'scheduled'
+                                            ? (columnToggle) => (
+                                                <Scheduled
+                                                  apis={apis}
+                                                  client={clientRef.current}
+                                                  list={schedules}
+                                                  request={scheduleRequest}
+                                                  onRequestHandled={() =>
+                                                    setScheduleRequest(null)
+                                                  }
+                                                  onScheduleShown={
+                                                    setShownScheduleId
+                                                  }
+                                                  onOpenThread={
+                                                    openThreadFromPage
+                                                  }
+                                                  headerLead={columnToggle}
+                                                  phoneHomeSignal={
+                                                    homeSignals.scheduled ?? 0
+                                                  }
+                                                />
+                                              )
+                                            : null
+                                        }
                                       />
                                     ) : null}
                                   </div>
                                 </div>
-                                {view === 'scheduled' && !showStartup ? (
-                                  <div className="min-h-0 flex-1">
-                                    <Scheduled
-                                      apis={apis}
-                                      client={clientRef.current}
-                                      list={schedules}
-                                      request={scheduleRequest}
-                                      onRequestHandled={() =>
-                                        setScheduleRequest(null)
-                                      }
-                                      onScheduleShown={setShownScheduleId}
-                                      onOpenThread={openThreadFromPage}
-                                      onBackToMore={() => setView('more')}
-                                    />
-                                  </div>
-                                ) : null}
                                 {view === 'projects' && !showStartup ? (
                                   <div className="min-h-0 flex-1">
                                     <Projects
@@ -2101,7 +2130,9 @@ export function App(): React.JSX.Element {
                                         setProjectRequest(null)
                                       }
                                       onProjectShown={setShownProjectId}
-                                      onBackToMore={() => setView('more')}
+                                      phoneHomeSignal={
+                                        homeSignals.projects ?? 0
+                                      }
                                       onOpenBoard={(projectId) => {
                                         setBoardProjectRequest({ projectId });
                                         setView('tasks');
@@ -2159,7 +2190,9 @@ export function App(): React.JSX.Element {
                                       }
                                       onDocumentShown={setShownDocumentId}
                                       draft={knowledgeDraft}
-                                      onBack={() => setView('more')}
+                                      phoneHomeSignal={
+                                        homeSignals.knowledge ?? 0
+                                      }
                                     />
                                   </div>
                                 ) : null}
@@ -2173,33 +2206,11 @@ export function App(): React.JSX.Element {
                                       store={mcpOverview}
                                       place={mcpPlace}
                                       onPlaceChange={setMcpPlace}
-                                      onBack={() => setView('more')}
+                                      phoneHomeSignal={homeSignals.mcp ?? 0}
                                       addRequest={mcpAddRequest}
                                       onAddRequestDone={() =>
                                         setMcpAddRequest(null)
                                       }
-                                    />
-                                  </div>
-                                ) : null}
-                                {/* Unmounted when hidden, like Settings and unlike Chats/Teams:
-              the page holds no unsaved edit and no live subscription, and a
-              fresh mount is how a revisit gets figures that are current
-              rather than however stale the last visit left them. */}
-                                {view === 'stats' && !showStartup ? (
-                                  <div className="min-h-0 flex-1">
-                                    <Stats
-                                      handle={handle}
-                                      client={clientRef.current}
-                                      onBack={() => setView('more')}
-                                    />
-                                  </div>
-                                ) : null}
-                                {view === 'more' ? (
-                                  <div className="min-h-0 flex-1">
-                                    <MorePage
-                                      counts={navCounts}
-                                      details={navDetails}
-                                      onNavigate={openView}
                                     />
                                   </div>
                                 ) : null}
@@ -2229,7 +2240,6 @@ export function App(): React.JSX.Element {
                                       section={settingsSection}
                                       onSectionChange={setSettingsSection}
                                       onAddMcpByHand={addMcpByHand}
-                                      onLeave={() => setView('more')}
                                       onOpenKnowledge={() => openKnowledge({})}
                                       onRunOnboarding={runOnboardingAgain}
                                       practice={practice}
@@ -2249,7 +2259,7 @@ export function App(): React.JSX.Element {
                                   </div>
                                 ) : null}
                               </Suspense>
-                            </LibraryNavContext.Provider>
+                            </SectionNavContext.Provider>
                           </DialogTakesBackContext.Provider>
                           {/* Above the debug drawer and, like it, below every view. */}
                           <TerminalPanel
@@ -2298,22 +2308,17 @@ export function App(): React.JSX.Element {
                       counts={navCounts}
                       details={navDetails}
                       onNavigate={(next) => {
-                        // Pressing the tab already on show goes back to its first
-                        // page, the way a phone's tab bar does.
-                        // More is the first page of the views it lists; leaving a
-                        // Settings section this way does not pop its entry (see
-                        // `usePhoneBackEntry`).
-                        if (next === 'more' && view === 'settings') {
-                          setSettingsSectionOpen(false);
-                        }
-                        // Teams is the second tab of the Agents section: its lit
-                        // tab goes back to the list of teams, not to the agents.
-                        const to = next === railViewOf(view) ? view : next;
+                        // Pressing the tab already on show goes back to the first
+                        // page of what it shows, the way a phone's tab bar does.
+                        const to = next === sectionOf(view) ? view : next;
                         if (to === view) {
                           setHomeSignals((signals) => ({
                             ...signals,
                             [to]: (signals[to] ?? 0) + 1,
                           }));
+                          if (to === 'settings' && settingsSectionOpen) {
+                            settingsBack();
+                          }
                         }
                         openView(to);
                       }}
@@ -2403,7 +2408,7 @@ export function App(): React.JSX.Element {
                   aria-modal="true"
                   aria-label="Set up Geniro"
                   tabIndex={-1}
-                  className="fixed inset-0 z-40 bg-background outline-none">
+                  className="fixed inset-0 z-40 bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none">
                   {onboarding}
                 </div>
               )}

@@ -67,7 +67,7 @@ function header(onPick = vi.fn()): HTMLElement {
 const textOf = (el: Element): string => (el.textContent ?? '').trim();
 
 describe('the phone header actions', () => {
-  it('makes every action of a page header a 40px tile or 40px tall on a phone', () => {
+  it('makes every action of a page header a 44px tile or 44px tall on a phone', () => {
     const el = render(
       <PageHeader
         title="Teams"

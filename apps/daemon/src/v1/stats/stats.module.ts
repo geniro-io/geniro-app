@@ -93,7 +93,7 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     ScriptTurnsService,
   ],
   // The bus, and the team history. The WS gateway announces each recorded
-  // turn so an open Stats page can refresh, and the MCP host's analysis reader
+  // turn so an open Usage page can refresh, and the MCP host's analysis reader
   // answers a team's history from these ledgers — the same direction as
   // everything else here: both sit above this module, which observes nothing
   // above it. The MCP module hands its tool names to the usage registry, and

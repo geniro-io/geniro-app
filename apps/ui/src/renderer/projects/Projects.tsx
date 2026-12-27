@@ -11,6 +11,7 @@ import {
   PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
 import { cn } from '../components/ui/utils';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -67,7 +68,7 @@ export function Projects({
   onNewAgent,
   onOpenKnowledge,
   onOpenThread,
-  onBackToMore,
+  phoneHomeSignal = 0,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -85,8 +86,8 @@ export function Projects({
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — a project's own chat. */
   onOpenThread?: (runId: string) => void;
-  /** A phone's back arrow on the gallery: the More page it was opened from. */
-  onBackToMore?: () => void;
+  /** Counts the presses of the tab already on show, which close the open project. */
+  phoneHomeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -199,6 +200,11 @@ export function Projects({
     { stackedOwners: PAGE_BACK_OWNERS },
   );
   const back = narrow ? closeForPhone : () => setOpenId(null);
+  useHomeSignal(phoneHomeSignal, () => {
+    if (narrow && openId !== null) {
+      closeForPhone();
+    }
+  });
 
   const create = useLatestCallback(
     async (
@@ -282,7 +288,6 @@ export function Projects({
             setOpenId(projectId);
           }}
           onNew={() => setCreating(true)}
-          onBack={narrow ? onBackToMore : undefined}
           renderMenu={(project) => (
             <ProjectMoreMenu
               project={project}

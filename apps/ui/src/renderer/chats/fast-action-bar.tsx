@@ -41,19 +41,19 @@ export function FastActionBar({
     return (
       <div
         data-slot="fast-action-bar"
-        aria-label="Fast actions"
+        aria-label="Saved prompts"
         role="group"
         className="flex items-center justify-center">
         <button
           type="button"
           data-slot="fast-action-add"
-          title="Fast actions are your own prompts — one press writes one into the message box"
+          title="Your own prompts: one press writes one into the message box"
           className={cn(
             chipVariants({ interactive: true, look: 'suggestion' }),
           )}
           onClick={onManage}>
           <Zap aria-hidden="true" className="size-[12px]" />
-          Add fast actions
+          Add saved prompts
         </button>
       </div>
     );
@@ -61,7 +61,7 @@ export function FastActionBar({
   return (
     <div
       data-slot="fast-action-bar"
-      aria-label="Fast actions"
+      aria-label="Saved prompts"
       role="group"
       // WRAPS, unlike the composer shelf directly above the textarea. These sit
       // BELOW the card, where growing downward costs the user nothing — while a
@@ -69,7 +69,7 @@ export function FastActionBar({
       // shelf was rebuilt around. A user with nine actions gets two lines.
       className="flex flex-wrap items-center justify-center gap-[6px] max-sm:justify-start max-sm:gap-y-[8px]">
       <span className="hidden w-full text-[12px]/[16px] text-hint max-sm:block">
-        Fast actions
+        Saved prompts
       </span>
       {actions.map((action) => (
         <button
@@ -80,7 +80,7 @@ export function FastActionBar({
           // the text is about to become the user's own message — the one moment
           // before a press when reading it can still change the answer.
           title={action.description}
-          aria-label={`Write the fast action “${action.name}” into the message`}
+          aria-label={`Write the saved prompt “${action.name}” into the message`}
           className={cn(
             chipVariants({ interactive: true, look: 'suggestion' }),
           )}
@@ -93,8 +93,8 @@ export function FastActionBar({
         <button
           type="button"
           data-slot="fast-action-manage"
-          aria-label="Edit your fast actions"
-          title="Edit your fast actions"
+          aria-label="Edit your saved prompts"
+          title="Edit your saved prompts"
           className={cn(
             chipVariants({ interactive: true, look: 'suggestion' }),
           )}

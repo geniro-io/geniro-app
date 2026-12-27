@@ -55,7 +55,7 @@ export const TASK_TYPE_META: Record<TaskType, TaskTypeLook> = {
     result: 'a report, a spec or a prototype, no code',
   },
   [TaskType.Epic]: {
-    label: 'Epic',
+    label: 'Big task',
     icon: Hexagon,
     className: 'text-violet',
     meaning: 'A big goal made of several tasks',

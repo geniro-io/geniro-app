@@ -33,8 +33,8 @@ function wearsTallReach(el: Element | null | undefined, what: string): void {
   expect(names, what).not.toContain('max-sm:after:min-w-touch');
 }
 
-describe('the 40px phone press box of a dense toolbar', () => {
-  it("draws the chat list header's ⋯ and new chat as 40px tiles on a phone, the saved configurations' arrow only from sm up", () => {
+describe('the 44px phone press box of a dense toolbar', () => {
+  it("draws the chat list header's ⋯ as a 44px tile on a phone", () => {
     const el = render(
       <ChatListHeader
         archived={false}
@@ -89,16 +89,6 @@ describe('the 40px phone press box of a dense toolbar', () => {
       el.querySelector('button[aria-label="Filter chats"]'),
       'Filter chats',
     );
-    const newChat = el
-      .querySelector('button[aria-label="New chat"]')!
-      .className.split(/\s+/);
-    expect(newChat).toContain('max-sm:size-touch');
-    expect(newChat).toContain('max-sm:focus-visible:outline-offset-[-2px]');
-    const saved = el
-      .querySelector('button[aria-label="Saved configurations"]')!
-      .className.split(/\s+/);
-    expect(saved).toContain('max-sm:hidden');
-    expect(saved).toEqual(expect.arrayContaining(TALL));
   });
 
   it('stands under every quick filter chip and gives the scrolling row the room to hold it', () => {

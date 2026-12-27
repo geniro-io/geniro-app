@@ -106,6 +106,7 @@ import {
 } from '../components/archive-thread-dialog';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
+import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { ErrorBanner } from '../components/error-banner';
 import {
   createLiveValue,
@@ -118,6 +119,10 @@ import { LoadFailed, LoadingState } from '../components/load-state';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { keepIfSame } from '../components/same-read';
 import { ShowAllButton } from '../components/show-all';
+import {
+  SideColumnToggle,
+  useSideColumnHidden,
+} from '../components/side-column';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
@@ -1692,7 +1697,7 @@ export function Chats({
   const tabletViewport = tabletMatch && !narrowViewport;
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
-  const [listHiddenByUser, setListHiddenByUser] = useState(false);
+  const [listHiddenByUser, setListHiddenByUser] = useSideColumnHidden('chats');
   const [renameTarget, setRenameTarget] = useState<{
     runId: string;
     seq: number;
@@ -11481,20 +11486,21 @@ export function Chats({
     inspectorShut === false;
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
   const listCollapsed =
-    (activeRunId !== null || managerShown) &&
     !isHosted &&
     !narrowViewport &&
     (listHiddenByUser ||
-      (tabletViewport ? !listPinned : listAutoHidden && !listPinned));
+      ((activeRunId !== null || managerShown) &&
+        !listPinned &&
+        (tabletViewport || listAutoHidden)));
   const showList = useLatestCallback((): void => {
     setListPinned(true);
     setListAutoHidden(false);
     setListHiddenByUser(false);
-  }, []);
+  }, [setListHiddenByUser]);
   const hideList = useLatestCallback((): void => {
     setListPinned(false);
     setListHiddenByUser(true);
-  }, []);
+  }, [setListHiddenByUser]);
   const collapseList = useLatestCallback((): void => {
     setListPinned(false);
     setListAutoHidden(true);
@@ -14633,7 +14639,7 @@ export function Chats({
         : { seq: standingFlagSeq, pinned: flagPinned },
     [standingFlagSeq, flagPinned],
   );
-  // Each finished turn's line totals, posted to the daemon for the Stats page.
+  // Each finished turn's line totals, posted to the daemon for the Usage page.
   // Here rather than in the shell because a thread's folder and start commit
   // are on the run rows this screen holds — see use-line-snapshots.
   useLineSnapshots({ apis, client, runs: notifiedRuns });
@@ -14957,22 +14963,14 @@ export function Chats({
       if (kind === 'toggle-sidebar') {
         if (listCollapsed) {
           showList();
-        } else if ((activeRunId !== null || managerShown) && !narrowViewport) {
+        } else if (!narrowViewport) {
           hideList();
         }
         return;
       }
       newChat();
     },
-    [
-      listCollapsed,
-      activeRunId,
-      managerShown,
-      narrowViewport,
-      showList,
-      hideList,
-      newChat,
-    ],
+    [listCollapsed, narrowViewport, showList, hideList, newChat],
   );
   const commandSeen = useRef(command?.seq ?? 0);
   useEffect(() => {
@@ -15968,16 +15966,24 @@ export function Chats({
                             onFilter={pickListFilter}
                             waitingCount={needsYou}
                             workingCount={workingCount}
+                            hideControl={
+                              narrowViewport ? null : (
+                                <SideColumnToggle
+                                  column="chats"
+                                  hidden={false}
+                                  onChange={hideList}
+                                />
+                              )
+                            }
                             newChat={
-                              <NewChatButton
-                                configs={runConfigs}
-                                projects={projects}
-                                onNewChat={() => {
-                                  newChat();
-                                  setMobileComposeOpen(true);
-                                }}
-                                {...savedConfigurationActions}
-                              />
+                              narrowViewport ? null : (
+                                <NewChatButton
+                                  configs={runConfigs}
+                                  projects={projects}
+                                  onNewChat={newChat}
+                                  {...savedConfigurationActions}
+                                />
+                              )
                             }
                           />
                           {/* The list's own actions (listing, groups, pins) report
@@ -15997,7 +16003,10 @@ export function Chats({
                           ) : null}
                           <ul
                             ref={listRef}
-                            className="relative m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px] has-[>[data-pinned]]:pb-0"
+                            className={cn(
+                              'relative m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px] sm:has-[>[data-pinned]]:pb-0',
+                              CREATE_PILL_ROOM,
+                            )}
                             onDragOver={(event) => {
                               if (dragRef.current !== null) {
                                 event.preventDefault();
@@ -16110,7 +16119,7 @@ export function Chats({
                                           // at one.
                                           'list-none',
                                           system &&
-                                            'sticky bottom-0 mt-auto border-t border-border bg-sidebar',
+                                            'sticky bottom-0 mt-auto border-t border-border bg-sidebar max-sm:static',
                                           // Soft and NEUTRAL: `muted` rather than `accent`,
                                           // which is the palette's warm caramel and read as
                                           // a coloured state rather than as a destination —
@@ -16329,6 +16338,13 @@ export function Chats({
                               </>
                             )}
                           </ul>
+                          <CreatePill
+                            label="New chat"
+                            onPress={() => {
+                              newChat();
+                              setMobileComposeOpen(true);
+                            }}
+                          />
                         </aside>
                       )}
 
@@ -16380,12 +16396,20 @@ export function Chats({
                         <MenuAnchorContext.Provider value="viewport">
                           <section
                             className={cn(
-                              'flex min-h-0 flex-col',
+                              'relative flex min-h-0 flex-col',
                               (phoneListPage ||
                                 managerShown ||
                                 (!narrowViewport && !settingsRead)) &&
                                 'hidden',
                             )}>
+                            {listCollapsed ? (
+                              <SideColumnToggle
+                                column="chats"
+                                hidden
+                                onChange={showList}
+                                className="absolute top-[9px] left-[20px] z-10"
+                              />
+                            ) : null}
                             <NewChatSetup
                               phone={narrowViewport}
                               onBack={narrowViewport ? phoneBack : undefined}
@@ -18298,7 +18322,7 @@ export function Chats({
                           conversation — except one you imported from your
                           terminal, which stays there. This cannot be undone —
                           unlike archiving, nothing is kept. Its token and cost
-                          totals stay on the Stats page.
+                          totals stay on the Usage page.
                           {deleting && deleting.teamId && !deleting.teamOrigin
                             ? ' The team itself stays in your library.'
                             : ''}

@@ -3,6 +3,7 @@ import {
   BookOpen,
   Bot,
   Brain,
+  ChartColumn,
   GitCommitHorizontal,
   HardDrive,
   Mic,
@@ -33,6 +34,7 @@ export type SettingsSection =
   | 'remote-access'
   | 'sharing'
   | 'general'
+  | 'usage'
   | 'voice'
   | 'system-analysis'
   | 'storage'
@@ -46,7 +48,14 @@ export interface SettingsNavGroup {
 export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
   {
     title: 'App',
-    sections: ['general', 'voice', 'system-analysis', 'storage', 'changelog'],
+    sections: [
+      'general',
+      'usage',
+      'voice',
+      'system-analysis',
+      'storage',
+      'changelog',
+    ],
   },
   {
     title: 'Agents',
@@ -66,17 +75,18 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] =
   SETTINGS_NAV.flatMap((group) => group.sections);
 
 export const SECTION_LABEL: Record<SettingsSection, string> = {
-  agents: 'CLIs',
+  agents: 'Agent apps',
   instructions: 'Instructions',
-  'fast-actions': 'Fast actions',
+  'fast-actions': 'Saved prompts',
   plugins: 'Plugins',
   'git-commits': 'Git & commits',
   memory: 'Memory',
   knowledge: 'Knowledge',
   search: 'Search',
-  'remote-access': 'Remote access',
+  'remote-access': 'Phone access',
   sharing: 'Sharing',
   general: 'General',
+  usage: 'Usage',
   voice: 'Voice',
   'system-analysis': 'System analysis',
   storage: 'Storage',
@@ -95,6 +105,7 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   'remote-access': Smartphone,
   sharing: Share2,
   general: SlidersHorizontal,
+  usage: ChartColumn,
   voice: Mic,
   'system-analysis': ScanSearch,
   storage: HardDrive,
@@ -123,6 +134,7 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
   sharing:
     'Share a page as an encrypted link anyone holding it can open — uploaded through your own gcloud, aws or command, never a Geniro server.',
   general: 'How the app looks and behaves. Changes are saved automatically.',
+  usage: 'What your agents cost and where it went.',
   voice:
     'Dictate messages, answers and task descriptions. Speech is turned into text on this Mac and never sent anywhere.',
   'system-analysis':

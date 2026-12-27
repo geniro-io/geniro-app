@@ -330,7 +330,7 @@ describe('RemoteAccess — turning it off', () => {
   const error = (): string | null | undefined =>
     container.querySelector('[data-slot="remote-access-error"]')?.textContent;
   const UNCONFIRMED =
-    'Your Mac isn’t answering, so remote access may still be on. Geniro checks again when it answers.';
+    'Your Mac isn’t answering, so phone access may still be on. Geniro checks again when it answers.';
 
   beforeEach(() => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
@@ -419,7 +419,7 @@ describe('RemoteAccess — turning it off', () => {
       window.dispatchEvent(new Event('online'));
     });
     expect(toggle().getAttribute('aria-checked')).toBe('true');
-    expect(error()).toBe('Your Mac answers again: remote access is on.');
+    expect(error()).toBe('Your Mac answers again: phone access is on.');
   });
 
   it('stops waiting for a Mac that never answers, and keeps asking past the ordinary poll', async () => {
@@ -444,7 +444,7 @@ describe('RemoteAccess — turning it off', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
       });
-      expect(error()).toBe('Your Mac answers again: remote access is on.');
+      expect(error()).toBe('Your Mac answers again: phone access is on.');
     } finally {
       vi.useRealTimers();
     }

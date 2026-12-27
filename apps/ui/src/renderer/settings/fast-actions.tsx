@@ -46,7 +46,7 @@ const SHOWN_LIMIT = 8;
 const NAME_REQUIRED = 'Give the action a name.';
 
 /**
- * Fast actions — the user's own buttons for writing a message.
+ * Saved prompts — the user's own buttons for writing a message.
  *
  * An action is a NAME and a DESCRIPTION and nothing else. Pressing its button
  * under the composer writes the description into the message box; it chooses no
@@ -204,14 +204,14 @@ export function FastActionsPane({
         count={
           editing || !listed ? null : `${actions.length} of ${MAX_FAST_ACTIONS}`
         }
-        help="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
+        help="A saved prompt is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
         actions={
           editing || !listed ? undefined : (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              title="Write a new fast action: a name for its button and the text it puts in the message box."
+              title="Write a new saved prompt: a name for its button and the text it puts in the message box."
               onClick={openNew}>
               <Plus className="size-4" />
               New action
@@ -259,13 +259,13 @@ export function FastActionsPane({
           <SettingsPanel>
             <EmptyState
               icon={<Zap className="size-[18px]" />}
-              heading="No fast actions yet"
+              heading="No saved prompts yet"
               actions={
                 <Button
                   type="button"
                   variant="default"
                   size="sm"
-                  title="Write a new fast action: a name for its button and the text it puts in the message box."
+                  title="Write a new saved prompt: a name for its button and the text it puts in the message box."
                   onClick={openNew}>
                   <Plus className="size-4" />
                   New action
@@ -312,7 +312,7 @@ function FastActionRow({
         <button
           type="button"
           onClick={onEdit}
-          aria-label={`Edit the fast action “${action.name}”`}
+          aria-label={`Edit the saved prompt “${action.name}”`}
           title={action.description}
           className="flex min-w-0 flex-1 flex-col items-start gap-[2px] text-left focus-outline">
           <RowText className="w-full text-[13px] font-medium text-foreground">
@@ -433,7 +433,7 @@ function FastActionEditor({
           <LiveInput
             text={name}
             placeholder="Name"
-            aria-label="Fast action name"
+            aria-label="Prompt name"
             aria-invalid={nameError !== null}
             maxLength={MAX_FAST_ACTION_NAME}
           />

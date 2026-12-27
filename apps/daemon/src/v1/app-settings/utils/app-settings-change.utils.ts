@@ -48,7 +48,7 @@ type Field = [label: string, value: string];
 
 const LABELS: Record<AppSettingsField, string> = {
   runConfigs: 'Run configurations',
-  fastActions: 'Fast actions',
+  fastActions: 'Saved prompts',
   configProfiles: 'CLI profiles',
   customInstructions: 'Custom instructions',
   replyLanguage: 'Reply language',
@@ -353,7 +353,7 @@ function changeRowsOf(
       );
     case 'fastActions':
       return itemRows(
-        'Fast action',
+        'Saved prompt',
         current.fastActions,
         values.fastActions,
         (action) => [

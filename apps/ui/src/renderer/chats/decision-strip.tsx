@@ -35,7 +35,7 @@ export function DecisionStrip({
             type="button"
             variant="ghost"
             size="sm"
-            title="Set it aside here, in the Chats list and in the Inbox"
+            title="Set it aside here, in the Chats list and in Needs you"
             onClick={onDismiss}>
             Dismiss
           </Button>

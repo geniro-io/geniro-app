@@ -54,7 +54,7 @@ export function InboxCardsToggle({
   const act = hidden ? 'Show inbox cards' : 'Hide inbox cards';
   const reading =
     view.failure !== null
-      ? 'Inbox did not load'
+      ? 'Needs you did not load'
       : hidden && count === 0 && later > 0
         ? `${later} later`
         : act;
@@ -93,7 +93,7 @@ type Shape =
 export function inboxCountWords(view: InboxView): string {
   const count = needsYouOf(view);
   if (view.failure !== null) {
-    return 'Inbox did not load';
+    return 'Needs you did not load';
   }
   if (count === null) {
     return 'loading';
@@ -296,7 +296,7 @@ function CardStack({
     <button
       type="button"
       data-slot="inbox-stack-open"
-      aria-label={`Inbox, ${words}. ${stack.who} ${stack.verb}: ${stack.line}`}
+      aria-label={`Needs you, ${words}. ${stack.who} ${stack.verb}: ${stack.line}`}
       className="absolute inset-0 cursor-pointer rounded-[12px] focus-outline-inset"
       onClick={() => onOpen(null)}
     />
@@ -440,7 +440,7 @@ function FailedLine({ store }: { store: InboxStore }): React.JSX.Element {
         aria-hidden="true"
         className="size-[14px] shrink-0 text-destructive"
       />
-      <span className="min-w-0 flex-1 truncate">Inbox did not load</span>
+      <span className="min-w-0 flex-1 truncate">Needs you did not load</span>
       <Button
         type="button"
         variant="secondary"

@@ -7,7 +7,7 @@ import { UsageActivityDao } from '../dao/usage-activity.dao';
 /**
  * Writes what threads did into the `usage_activity` ledger as the agent plane announces
  * it: a run's creation, and each pull request a thread opened. The ledger outlives the
- * thread, so the Stats page can still count a thread that was later deleted.
+ * thread, so the Usage page can still count a thread that was later deleted.
  *
  * It OBSERVES the bus rather than being called. The agents module publishes these facts
  * and cannot depend on this module, which imports it.

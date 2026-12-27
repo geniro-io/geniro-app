@@ -661,7 +661,7 @@ export function TaskWorkerRows({
                 ? {}
                 : {
                     inherited: {
-                      label: 'As the epic does',
+                      label: 'As the big task does',
                       model: epicCli.model,
                       effort: epicCli.effort,
                       contextWindow: epicCli.contextWindow,
@@ -681,7 +681,9 @@ export function TaskWorkerRows({
                 capability={approvalCapability}
                 value={value.approval}
                 inherited={{
-                  label: epicCli?.approval ? 'As the epic does' : 'cli default',
+                  label: epicCli?.approval
+                    ? 'As the big task does'
+                    : 'cli default',
                   mode: epicCli?.approval ?? null,
                   onReset: () => {
                     onChange({ approval: null });

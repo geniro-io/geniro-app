@@ -661,7 +661,7 @@ describe('TaskDetail — what the page asks the user to do', () => {
 
   it.each([
     ['Type', 'Bug', { type: 'bug' }],
-    ['Epic', 'Ship the board', { parentId: 'epic-1' }],
+    ['Big task', 'Ship the board', { parentId: 'epic-1' }],
   ])('saves the %s the user picks', (name, option, patch) => {
     const onSave = saveSpy();
     const el = show(

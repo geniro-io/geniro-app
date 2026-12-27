@@ -698,7 +698,7 @@ export function AttentionGallery({
     );
   };
   return (
-    <Dialog open={open} onClose={onClose} label="Inbox" fullScreen bare>
+    <Dialog open={open} onClose={onClose} label="Needs you" fullScreen bare>
       <div
         ref={regionRef}
         tabIndex={-1}
@@ -719,7 +719,7 @@ export function AttentionGallery({
                 'mt-[env(safe-area-inset-top)] flex h-[52px] items-center pl-[18px] type-phone-title text-foreground',
                 keyboard && 'invisible',
               )}>
-              Inbox
+              Needs you
             </h2>
           </div>
         ) : null}

@@ -415,7 +415,7 @@ describe('readClaudeUsage — cost is this turn, not the session so far', () => 
     const ledger = new ClaudeSessionCostLedger();
     expect(readClaudeUsage(TURN_ONE, ledger).costUsd).toBeCloseTo(0.1166802, 9);
     // The line SAYS 0.138462. Reading it as the turn's own is what billed a
-    // $141 chat at $1,356 on the Stats page, because the ledger sums the rungs.
+    // $141 chat at $1,356 on the Usage page, because the ledger sums the rungs.
     expect(readClaudeUsage(TURN_TWO, ledger).costUsd).toBeCloseTo(0.0217818, 9);
   });
 

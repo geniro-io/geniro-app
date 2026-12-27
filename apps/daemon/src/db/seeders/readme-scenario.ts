@@ -143,7 +143,7 @@ type MemberModels = Record<string, { agentKind: AgentKind; model: string }>;
 /**
  * Files each finished turn of a seeded run in the spend ledger with its model,
  * as the live recorder does. The stand seeder's own replay fills only what is
- * missing, so these rows are the ones the Stats page reads.
+ * missing, so these rows are the ones the Usage page reads.
  */
 function recordTurns(
   em: EntityManager,
@@ -2379,7 +2379,7 @@ function writeBoard(
 }
 
 /**
- * A month of spend for the Stats page: one to three threads a day across both
+ * A month of spend for the Usage page: one to three threads a day across both
  * projects and every CLI, recorded as threads the user has since deleted, so
  * they count on the page without crowding the chat list.
  */

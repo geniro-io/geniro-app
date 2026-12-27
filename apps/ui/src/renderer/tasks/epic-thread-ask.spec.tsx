@@ -115,7 +115,7 @@ describe('EpicThreadAsk', () => {
     expect(epics.approveEpicPlan.mock.calls).toEqual([
       [{ epicId: 'e1', revision: 2 }],
     ]);
-    await press(el, /Open the epic/);
+    await press(el, /Open the big task/);
     expect(onOpenEpic).toHaveBeenCalledWith('p1', 'e1');
   });
 

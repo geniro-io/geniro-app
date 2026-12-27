@@ -39,10 +39,10 @@ import { useThreadFlag } from './thread-ui-memory';
 /**
  * A chart an agent handed over as typed numbers, plotted by the app.
  *
- * The second card of the render family, and it reuses the Stats page's chart
+ * The second card of the render family, and it reuses the Usage page's chart
  * theme wholesale — `categoryToken`, `AXIS`, `CHART_MARGIN`, `ChartTooltip`,
  * `SeriesLegend` — rather than growing a second one. That is the point of the
- * theme being a module: a plot in a transcript and a plot on the Stats page are
+ * theme being a module: a plot in a transcript and a plot on the Usage page are
  * the same object drawn in two places, and the moment they diverge the app has
  * two chart languages. The tooltip in particular is REAL DOM built from the
  * app's tokens, not something the library paints, which is why an unmeasured

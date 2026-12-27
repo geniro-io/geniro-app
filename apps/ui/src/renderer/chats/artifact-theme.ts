@@ -48,7 +48,7 @@ export const THEME_TOKENS: Record<string, string> = {
   '--geniro-success': '--success',
   '--geniro-warning': '--warning',
   '--geniro-danger': '--destructive',
-  // The Stats page's series palette, ordered and checked for colour-blind
+  // The Usage page's series palette, ordered and checked for colour-blind
   // separation there — a page's chart takes its series colours in this order.
   '--geniro-chart-1': '--chart-1',
   '--geniro-chart-2': '--chart-2',

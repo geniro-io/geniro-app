@@ -138,7 +138,7 @@ function ToolList({
  * The tools and MCP servers a set of runs called, from the daemon's tool
  * ledger: one table each, with calls, errors as a share of calls and the total
  * time of every recorded call. `framed` draws each in its own titled card
- * (the Stats page); unframed they sit in whatever block the caller gives them.
+ * (the Usage page); unframed they sit in whatever block the caller gives them.
  */
 export function ToolUsageTables({
   tools,

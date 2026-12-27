@@ -281,7 +281,14 @@ function typeInto(
 
 async function openNewSchedule(): Promise<void> {
   await mount();
-  press(must(byLabel('New schedule'), 'the New schedule button'));
+  press(
+    must(
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'New schedule',
+      ),
+      'the New schedule button',
+    ),
+  );
   await settle();
 }
 

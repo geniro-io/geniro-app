@@ -54,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   startTaskRun: vi.fn(),
   readTask: vi.fn(),
   reconcileTasks: vi.fn(),
+  listTasks: vi.fn(),
   reorderTasks: vi.fn(),
   listRunItems: vi.fn(),
   readProjectQueue: vi.fn(),
@@ -86,6 +87,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       startTaskRun: mocks.startTaskRun,
       readTask: mocks.readTask,
       reconcileTasks: mocks.reconcileTasks,
+      listTasks: mocks.listTasks,
       reorderTasks: mocks.reorderTasks,
     },
     chats: {
@@ -751,6 +753,35 @@ describe('moving a card', () => {
   });
 });
 
+describe('the column of projects', () => {
+  it('stays hidden once put away, and comes back from the page’s header', async () => {
+    const el = await board();
+    const column = (): Element | null =>
+      el.querySelector('[data-slot="tasks-nav"]');
+    await pressButton('Hide the projects', el);
+    expect(column()).toBeNull();
+
+    const again = await board();
+    expect(again.querySelector('[data-slot="tasks-nav"]')).toBeNull();
+    await pressButton('Show the projects', again);
+    expect(again.querySelector('[data-slot="tasks-nav"]')).not.toBeNull();
+  });
+
+  it('opens a project’s big task from its unfolded rows while another project is on show', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    const bigTask = epicCard(EpicPhase.Working, { id: 'e2', projectId: 'p2' });
+    boards({ p1: [card()], p2: [bigTask] });
+    mocks.listTasks.mockResolvedValue([bigTask]);
+    const el = await board();
+    expect(navRow(el, 'Guest payments')).toBeUndefined();
+
+    await pressButton('Show the big tasks of Other', el);
+    await press(navRow(el, 'Guest payments'));
+
+    expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e2' });
+  });
+});
+
 describe('epics', () => {
   it('opens one from the left column, and closes it', async () => {
     mocks.reconcileTasks.mockResolvedValue([
@@ -769,7 +800,7 @@ describe('epics', () => {
     expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e1' });
     expect(el.textContent).toContain('A guest can pay');
 
-    await pressButton('Close the epic', el);
+    await pressButton('Close the big task', el);
     expect(mocks.moveTaskStatus).toHaveBeenCalledWith({
       taskId: 'e1',
       moveTaskStatusDto: { from: 'in_progress', to: 'done' },
@@ -781,8 +812,8 @@ describe('epics', () => {
       epicCard(EpicPhase.Draft, { id: 'new', status: TaskStatus.Backlog }),
     );
     const el = await board();
-    await press(navRow(el, 'Epics'));
-    await pressButton('New epic', el);
+    await press(navRow(el, 'Big tasks'));
+    await pressButton('New big task', el);
     await type(input('new-task-title'), 'Guest payments');
 
     await pressButton('Create and plan');
@@ -810,8 +841,8 @@ describe('epics', () => {
       epicCard(EpicPhase.Draft, { id: 'new', status: TaskStatus.Backlog }),
     );
     const el = await board();
-    await press(navRow(el, 'Epics'));
-    await pressButton('New epic', el);
+    await press(navRow(el, 'Big tasks'));
+    await pressButton('New big task', el);
     await type(input('new-task-title'), 'Guest payments');
 
     await pressButton('Create and plan');
@@ -898,15 +929,14 @@ describe('saved views', () => {
         filter: { types: ['bug'], labels: [], waiting: false },
       },
     });
-    expect(buttonNamed('My bugs', el)).toBeDefined();
     expect(cardNode(el, 'chore')).toBeNull();
 
-    await pressButton('What to do with this view', el);
+    await pressButton('View: My bugs', el);
     await pickRow('Delete view');
 
     expect(mocks.deleteTaskView).toHaveBeenCalledWith({ viewId: 'v1' });
     expect(mocks.deleteTask).not.toHaveBeenCalled();
-    expect(buttonNamed('My bugs', el)).toBeUndefined();
+    expect(buttonNamed('View: My bugs', el)).toBeUndefined();
     expect(cardNode(el, 'chore')).not.toBeNull();
   });
 });
@@ -972,7 +1002,7 @@ describe('a new task', () => {
     });
     const el = await board();
     await pressButton('New task', el);
-    await pressButton('Epic');
+    await pressButton('Big task');
     await pickRow('Guest payments');
     await pressButton('Works on it');
     openModelChip();
@@ -1383,7 +1413,7 @@ describe('on a phone', () => {
     expect(cardNode(el, 'chore')).toBeNull();
   });
 
-  it('approves the plan of an epic from the Epics tab', async () => {
+  it('approves the plan of an epic from the Big tasks half', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card(),
       epicCard(EpicPhase.PlanReady, {}, { needs: EpicNeed.Approve }),
@@ -1394,7 +1424,7 @@ describe('on a phone', () => {
 
     await press(
       [...el.querySelectorAll<HTMLElement>('[aria-pressed]')].find((node) =>
-        node.textContent?.includes('Epics'),
+        node.textContent?.includes('Big tasks'),
       )!,
     );
     await press(

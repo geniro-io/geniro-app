@@ -125,7 +125,7 @@ export function EpicPage({
     !closed && phase !== EpicPhase.Planning && phase !== EpicPhase.Checking;
   const parts = split ? (
     <SegmentedControl<EpicPart>
-      ariaLabel="Epic"
+      ariaLabel="Big task"
       size={phone ? 'touch' : undefined}
       value={part}
       onSelect={onPart}
@@ -150,7 +150,7 @@ export function EpicPage({
           <Button
             variant="ghost"
             size="bar"
-            aria-label="Back to epics"
+            aria-label="Back to big tasks"
             onClick={onBack}>
             <ChevronLeft className="size-[20px]" aria-hidden />
           </Button>
@@ -160,7 +160,7 @@ export function EpicPage({
               type="button"
               onClick={onBack}
               className="cursor-pointer rounded-md text-[12.5px] text-muted-foreground focus-outline-label is-hover:text-foreground">
-              Epics
+              Big tasks
             </button>
             <ChevronRight className="size-[12px] text-hint" aria-hidden />
           </>
@@ -196,14 +196,14 @@ export function EpicPage({
                     : [
                         {
                           value: 'done',
-                          label: 'Close the epic',
+                          label: 'Close the big task',
                           icon: (
                             <CircleCheck className="size-[14px]" aria-hidden />
                           ),
                         },
                         {
                           value: 'canceled',
-                          label: 'Cancel epic',
+                          label: 'Cancel big task',
                           subLabel: 'Its tasks stay as they are',
                           icon: <CircleX className="size-[14px]" aria-hidden />,
                         },
@@ -214,7 +214,7 @@ export function EpicPage({
                 items: [
                   {
                     value: 'delete',
-                    label: 'Delete epic…',
+                    label: 'Delete big task…',
                     tone: 'destructive' as const,
                   },
                 ],
@@ -256,10 +256,10 @@ export function EpicPage({
               {editor.goal}
             </div>
             <DataState
-              what="the epic"
+              what="the big task"
               data={api.epic}
               error={api.readError}
-              loading="Loading the epic…"
+              loading="Loading the big task…"
               onRetry={api.retry}>
               {(read) => (
                 <>
@@ -346,7 +346,7 @@ export function EpicPage({
                 value={epic}
                 onChange={onChange}
                 context={workerContext}
-                who="Who works on this epic"
+                who="Who works on this big task"
               />
               <PropertyRow name="Labels" wrap>
                 <LabelEditor
@@ -384,8 +384,8 @@ export function EpicPage({
       <ConfirmDialog
         open={confirming}
         busy={deleting}
-        title={`Delete the epic ${identifier ?? ''}?`}
-        confirmLabel="Delete epic"
+        title={`Delete the big task ${identifier ?? ''}?`}
+        confirmLabel="Delete big task"
         busyLabel="Deleting…"
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
@@ -398,8 +398,8 @@ export function EpicPage({
           });
         }}>
         {tasks.length === 0
-          ? 'The epic and its plan are deleted for good.'
-          : `The epic and its plan are deleted for good. Its ${taskCount(tasks.length)} ${tasks.length === 1 ? 'stays' : 'stay'} in the project without an epic.`}
+          ? 'The big task and its plan are deleted for good.'
+          : `The big task and its plan are deleted for good. Its ${taskCount(tasks.length)} ${tasks.length === 1 ? 'stays' : 'stay'} in the project without a big task.`}
       </ConfirmDialog>
     </div>
   );
@@ -546,13 +546,13 @@ export function EpicAsk({
   if (phase === EpicPhase.Planning) {
     return (
       <Working title="An agent is reading the project and writing the plan">
-        You can leave this page. The plan will wait for you in the Inbox.
+        You can leave this page. The plan will wait for you in Needs you.
       </Working>
     );
   }
   if (phase === EpicPhase.Checking) {
     return (
-      <Working title="All tasks are closed. A fresh agent checks the whole epic" />
+      <Working title="All tasks are closed. A fresh agent checks the whole big task" />
     );
   }
   if (proposal !== null && !proposal.change) {
@@ -715,7 +715,7 @@ export function EpicAsk({
         actions={
           <>
             <Button onClick={onClose}>
-              {allMet ? 'Close the epic' : 'Close as it is'}
+              {allMet ? 'Close the big task' : 'Close as it is'}
             </Button>
             {allMet ? null : (
               <Button

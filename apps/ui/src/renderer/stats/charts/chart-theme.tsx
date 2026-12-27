@@ -23,7 +23,7 @@ export const SERIES = {
 } as const;
 
 /**
- * A single series on the Stats page — a day's column (added and removed lines
+ * A single series on the Usage page — a day's column (added and removed lines
  * alike, told apart by position), a running total, a share bar: `chart-1`, the
  * hovered column `foreground`. They name the theme tokens themselves, not
  * their `--color-*` aliases, so a nested theme (the catalog's side-by-side

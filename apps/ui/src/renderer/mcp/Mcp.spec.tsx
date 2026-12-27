@@ -210,7 +210,6 @@ interface PageOptions {
   place?: string | null;
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
-  onBack?: () => void;
 }
 
 /** The place the shell holds, as the page last set it. */
@@ -222,7 +221,6 @@ function Shell({
   place: start = null,
   addRequest,
   onAddRequestDone,
-  onBack,
 }: PageOptions): React.JSX.Element {
   const store = useMcpOverview(api, client, true);
   const [place, setPlace] = useState<string | null>(start);
@@ -238,7 +236,6 @@ function Shell({
       readProfiles={readProfiles}
       addRequest={addRequest}
       onAddRequestDone={onAddRequestDone}
-      onBack={onBack}
     />
   );
 }
@@ -360,7 +357,7 @@ afterEach(async () => {
 
 const openRoot = mountRoots();
 
-describe('MCP servers page', () => {
+describe('Connections page', () => {
   it('says on a phone why each server that waits or failed does, and nothing under one that works', async () => {
     api.getMcpRegistryOverview.mockResolvedValue(
       listOf(
@@ -1625,11 +1622,10 @@ describe('Every place on one page', () => {
     expect(tileOf('e').textContent).not.toContain('Checking…');
   });
 
-  it('goes back on a phone from a server to its project’s list, then to every server, then out of the page', async () => {
+  it('goes back on a phone from a server to its project’s list, then to every server', async () => {
     stubPhoneViewport();
     show([LINEAR, ownOf('p-web', 'tracker')]);
-    const onBack = vi.fn();
-    await renderPage({ onBack });
+    await renderPage();
     await press(buttonIn(document.body, 'What acme-web gets'));
     await press(tileOf('tracker').querySelector('button'));
     expect(sheet().textContent).toContain('tracker');
@@ -1640,9 +1636,6 @@ describe('Every place on one page', () => {
     expect(shownPlace).toBe('p-web');
     await back();
     expect(shownPlace).toBeNull();
-    expect(onBack).not.toHaveBeenCalled();
-    await back();
-    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the keyboard on a server whose row moves to another group', async () => {

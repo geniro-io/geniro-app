@@ -3,11 +3,6 @@ import * as React from 'react';
 
 import type { RunConfig } from '../../shared/contracts';
 import { Menu, type MenuGroup } from '../components/ui/menu';
-import {
-  PHONE_TOUCH_REACH_TALL_CLASS,
-  PHONE_TOUCH_TILE_CLASS,
-} from '../components/ui/touch-reach';
-import { cn } from '../components/ui/utils';
 import type { ProjectRef } from '../projects/use-projects';
 import { runConfigMenuGroups } from './run-config-picker';
 
@@ -77,9 +72,8 @@ export function pickSavedConfiguration(
 /**
  * The list header's new-chat split button: the left half starts a new thread,
  * the arrow opens the saved configurations grouped by project, with New
- * configuration… and Manage configurations… after them. On a phone it is the
- * new-chat tile alone: the saved configurations are on the new-chat page and
- * in the list's ⋯ sheet.
+ * configuration… and Manage configurations… after them. A phone's list has the
+ * New chat pill instead.
  */
 export function NewChatButton({
   configs,
@@ -108,7 +102,7 @@ export function NewChatButton({
   return (
     <span
       data-slot="new-chat-button"
-      className="relative ml-[4px] inline-flex h-[28px] shrink-0 items-center rounded-control bg-accent text-foreground max-sm:h-touch">
+      className="relative ml-[4px] inline-flex h-[28px] shrink-0 items-center rounded-control bg-accent text-foreground">
       <button
         type="button"
         aria-label="New chat"
@@ -117,10 +111,7 @@ export function NewChatButton({
           setOpen(false);
           onNewChat();
         }}
-        className={cn(
-          'flex h-full cursor-pointer items-center rounded-l-control pr-[1px] pl-[7px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12] max-sm:justify-center max-sm:rounded-control max-sm:p-0',
-          PHONE_TOUCH_TILE_CLASS,
-        )}>
+        className="flex h-full cursor-pointer items-center rounded-l-control pr-[1px] pl-[7px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
         <SquarePen aria-hidden="true" className="size-[15px] shrink-0" />
       </button>
       <button
@@ -133,10 +124,7 @@ export function NewChatButton({
         aria-expanded={open}
         title="Saved configurations"
         onClick={() => setOpen((current) => !current)}
-        className={cn(
-          'flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12] max-sm:hidden',
-          PHONE_TOUCH_REACH_TALL_CLASS,
-        )}>
+        className="flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
         <ChevronDown aria-hidden="true" className="size-[12px] shrink-0" />
       </button>
       <Menu

@@ -239,7 +239,7 @@ describe('planSettingsChange', () => {
         .changes,
     ).toEqual([
       {
-        label: 'Fast action: Review',
+        label: 'Saved prompt: Review',
         was: 'Description: Review the diff',
         becomes: `Description: ${long}`,
         tag: 'changed',
@@ -254,7 +254,7 @@ describe('planSettingsChange', () => {
       }).changes,
     ).toEqual([
       {
-        label: 'Fast action: Ship',
+        label: 'Saved prompt: Ship',
         was: null,
         becomes: 'Name: Ship\nDescription: Open the PR',
         tag: 'added',

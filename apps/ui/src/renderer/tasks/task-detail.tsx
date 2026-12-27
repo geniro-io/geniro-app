@@ -669,7 +669,7 @@ export function TaskDetail({
           : [
               {
                 value: 'epic',
-                label: 'Make it an epic',
+                label: 'Make it a big task',
                 subLabel: 'An agent proposes how to split it',
                 icon: (
                   <TaskTypeIcon type="epic" named className="size-[14px]" />
@@ -976,7 +976,7 @@ export function TaskDetail({
         />
       )}
       {epics.length === 0 && task.parent === null ? null : (
-        <PropertyRow name="Epic">
+        <PropertyRow name="Big task">
           <TaskEpicPicker
             value={task.parent}
             epics={epics}

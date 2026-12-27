@@ -99,7 +99,7 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
 }
 
 const nameField = (): HTMLInputElement =>
-  field('Fast action name') as HTMLInputElement;
+  field('Prompt name') as HTMLInputElement;
 const descriptionField = (): HTMLTextAreaElement =>
   container.querySelector('textarea') as HTMLTextAreaElement;
 
@@ -118,7 +118,7 @@ describe('FastActionsPane — list', () => {
         }),
       ],
     });
-    click(button('Edit the fast action “Second”'));
+    click(button('Edit the saved prompt “Second”'));
     expect(nameField().value).toBe('Second');
     expect(descriptionField().value).toBe('Do the second thing.');
   });
@@ -160,7 +160,7 @@ describe('FastActionsPane — editor', () => {
 
   it('saves an edit back against the SAME id', () => {
     const { onSave } = render({ actions: [action({ id: 'fa-9' })] });
-    click(button('Edit the fast action “Review the branch”'));
+    click(button('Edit the saved prompt “Review the branch”'));
     type(nameField(), 'Review it harder');
     click(button('Save'));
     expect(onSave).toHaveBeenCalledWith(
@@ -270,7 +270,7 @@ describe('FastActionsPane — editor', () => {
     expect(container.textContent).toContain(`${MAX_FAST_ACTIONS} actions`);
 
     click(button('Cancel'));
-    click(button('Edit the fast action “Action 0”'));
+    click(button('Edit the saved prompt “Action 0”'));
     type(nameField(), 'Renamed');
     click(button('Save'));
     // An edit ADDS nothing, so the cap has nothing to say about it.

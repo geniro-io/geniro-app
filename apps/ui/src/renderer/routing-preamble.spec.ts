@@ -22,9 +22,6 @@ const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   mcp: true,
   'command-center': true,
   settings: true,
-  stats: true,
-  /** A phone page: on the desktop its address opens Chats, so the preamble does not offer it. */
-  more: false,
 };
 
 const PREAMBLE_START =

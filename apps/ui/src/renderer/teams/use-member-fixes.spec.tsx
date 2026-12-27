@@ -322,7 +322,7 @@ describe('useMemberFixes', () => {
     expect(switchOf()).toBe('false');
   });
 
-  it('offers a duplicate MCP server the window that holds it and a Geniro problem the MCP servers page', () => {
+  it('offers a duplicate MCP server the window that holds it and a Geniro problem the Connections page', () => {
     const apis = { agents: {}, cliAuth: {} } as unknown as DaemonApis;
     const { fixOf, openMcpServers } = mount(apis);
     expect(

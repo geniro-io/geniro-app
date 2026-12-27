@@ -200,7 +200,7 @@ export function InboxThreadCard({
           return {
             ...dismissCardAction(title, () => dismissFailedReply(runId)),
             title:
-              "Remove this card from this Inbox; what you wrote stays in the thread's Reply",
+              "Remove this card from Needs you; what you wrote stays in the thread's Reply",
           };
         }
         return dismissals === null

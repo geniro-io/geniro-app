@@ -72,7 +72,7 @@ export const Empty: Story = { args: { tools: [], mcpServers: [] } };
 /** One line per tool and per server: calls and the share that errored. */
 export const List: Story = { args: { variant: 'list' } };
 
-/** The Stats page's two titled cards, in both themes. */
+/** The Usage page's two titled cards, in both themes. */
 export const Framed: Story = {
   render: (args) => (
     <ThemePair surface="page">

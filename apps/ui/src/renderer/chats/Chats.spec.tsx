@@ -32814,11 +32814,10 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    // The phone's way in: the configurations' own button, not a hover.
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Saved configurations"]',
+          'button[aria-label="More list actions"]',
         )!
         .click();
     });
@@ -36649,6 +36648,23 @@ describe('Chats — Claude Code shortcuts', () => {
 
       await rerender(2);
       expect(showChats()).toBeNull();
+    });
+
+    it('a chat list put away on the new-chat page stays away until it is asked back', async () => {
+      const { client } = makeClient();
+      const container = await mount(client);
+      const button = (label: string): HTMLButtonElement | null =>
+        container.querySelector(`button[aria-label="${label}"]`);
+      const hidden = (): boolean =>
+        container
+          .querySelector('[data-slot="chat-list"]')!
+          .classList.contains('hidden');
+      await act(async () => button('Hide the chat list')!.click());
+      expect(hidden()).toBe(true);
+      expect(localStorage.getItem('geniro:column-hidden:chats')).toBe('1');
+
+      await act(async () => button('Show the chat list')!.click());
+      expect(hidden()).toBe(false);
     });
 
     it('⇧⌘I opens the who-chip panel of a chat thread', async () => {

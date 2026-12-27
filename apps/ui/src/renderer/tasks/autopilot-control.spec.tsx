@@ -215,7 +215,7 @@ describe('AutopilotControl', () => {
       [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].map(
         (option) => option.textContent?.trim(),
       ),
-    ).toEqual(['Backlog', 'To do', 'In progress', 'In review', 'Failed']);
+    ).toEqual(['Later', 'To do', 'In progress', 'In review', 'Failed']);
   });
 
   it.each([

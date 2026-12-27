@@ -53,7 +53,7 @@ export function TaskTypePicker({
 export function TaskEpicPicker({
   value,
   epics,
-  noneLabel = 'No epic',
+  noneLabel = 'No big task',
   className,
   onChange,
 }: {
@@ -70,7 +70,7 @@ export function TaskEpicPicker({
       : [value, ...epics];
   return (
     <Select
-      aria-label="Epic"
+      aria-label="Big task"
       variant="ghost"
       className={className}
       value={value?.id ?? NO_EPIC}
@@ -94,7 +94,7 @@ export function TaskEpicPicker({
           items: [
             {
               value: NO_EPIC,
-              label: 'No epic',
+              label: 'No big task',
               icon: <Hexagon className="size-4 text-hint" aria-hidden />,
             },
             ...offered.map((epic) => ({

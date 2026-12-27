@@ -1,7 +1,6 @@
 import {
   Archive,
   Check,
-  ChevronLeft,
   Copy,
   Info,
   List,
@@ -22,6 +21,7 @@ import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { writeClipboard } from '../clipboard';
 import { useNotice } from '../components/action-notice';
 import { ConfirmDialog } from '../components/confirm-dialog';
+import { CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import {
@@ -29,11 +29,12 @@ import {
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
-import { PageHeader } from '../components/page-header';
+import { SectionHeader } from '../components/section-header';
 import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -203,7 +204,7 @@ export function Knowledge({
   request,
   onRequestHandled,
   onDocumentShown,
-  onBack,
+  phoneHomeSignal = 0,
   draft,
   remote = isRemoteRuntime(),
 }: {
@@ -219,8 +220,8 @@ export function Knowledge({
   onRequestHandled: () => void;
   /** The document on show, for the address bar. */
   onDocumentShown: (documentId: string | null) => void;
-  /** Leaves the page on a phone, where it is a detail page of More. */
-  onBack?: () => void;
+  /** Counts the presses of the tab already on show, which close the open document. */
+  phoneHomeSignal?: number;
   remote?: boolean;
 }): React.JSX.Element {
   const apis = useMemo(
@@ -1098,12 +1099,6 @@ export function Knowledge({
   // While the page asks about unsaved text no entry is held, so a Back pressed
   // then closes nothing behind the question; the answer takes them again.
   const holdsBack = phone && leaving === null;
-  const pageBack = usePhoneBackEntry(
-    'knowledge-page',
-    holdsBack && onBack !== undefined,
-    () => onBack?.(),
-    { stackedOwners: ['knowledge', 'knowledge-form'] },
-  );
   const phoneBack = usePhoneBackEntry(
     'knowledge',
     holdsBack && (loadingDoc || openId !== null),
@@ -1115,6 +1110,16 @@ export function Knowledge({
     holdsBack && mode !== 'read',
     leaveForm,
   );
+  useHomeSignal(phoneHomeSignal, () => {
+    if (!phone || !docOpen) {
+      return;
+    }
+    if (mode === 'read') {
+      phoneBack();
+    } else {
+      formBack();
+    }
+  });
   const listVisible = phone ? !docOpen : !tablet || !docOpen || listForced;
   const docVisible = !phone || docOpen;
   const listWasVisible = useRef(listVisible);
@@ -1302,67 +1307,40 @@ export function Knowledge({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
+      {docOpen ? null : (
+        <CreatePill
+          label="New document"
+          disabled={apis === null}
+          onPress={startNew}
+        />
+      )}
       {phone && docOpen ? null : (
-        <div className="flex items-center">
-          {phone && onBack !== undefined ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Back"
-              className={cn('ml-[10px] shrink-0', PHONE_TOUCH_TILE_CLASS)}
-              onClick={pageBack}>
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <PageHeader
-              title="Knowledge"
-              column={
-                phone && onBack !== undefined ? 'pr-[10px] pl-[2px]' : COLUMN
-              }
-              actions={
-                phone ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Search documents"
-                      aria-pressed={searchOpen}
-                      className={cn(
-                        'rounded-full text-foreground',
-                        PHONE_TOUCH_TILE_CLASS,
-                      )}
-                      onClick={() => setSearchOpen((open) => !open)}>
-                      <Search aria-hidden="true" className="size-[20px]" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      aria-label="New document"
-                      disabled={apis === null}
-                      className={cn(
-                        'rounded-full text-primary-foreground',
-                        PHONE_TOUCH_TILE_CLASS,
-                      )}
-                      onClick={startNew}>
-                      <Plus aria-hidden="true" className="size-[20px]" />
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type="button"
-                    disabled={apis === null}
-                    onClick={startNew}>
-                    <Plus aria-hidden="true" /> New document
-                  </Button>
-                )
-              }
-            />
-          </div>
-        </div>
+        <SectionHeader
+          view="knowledge"
+          column={COLUMN}
+          actions={
+            phone ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Search documents"
+                aria-pressed={searchOpen}
+                className={cn(
+                  'rounded-full text-foreground',
+                  PHONE_TOUCH_TILE_CLASS,
+                )}
+                onClick={() => setSearchOpen((open) => !open)}>
+                <Search aria-hidden="true" className="size-[20px]" />
+              </Button>
+            ) : (
+              <Button type="button" disabled={apis === null} onClick={startNew}>
+                <Plus aria-hidden="true" /> New document
+              </Button>
+            )
+          }
+        />
       )}
       {docVisible ? null : (
         <>

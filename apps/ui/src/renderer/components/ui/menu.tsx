@@ -1048,7 +1048,7 @@ export function Menu({
           `min-h-0` is what lets a flex CHILD shrink below its content height —
           without it the list keeps its full size and the capped panel clips
           instead of scrolling. `max-h-[320px]` stays as the cap for a panel that
-          fits: a menu is a picker, not a page. A phone's 40px rows keep the
+          fits: a menu is a picker, not a page. A phone's 44px rows keep the
           room the desktop's ten 30px rows have: eleven of them. */}
       <div
         role="listbox"

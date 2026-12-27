@@ -957,7 +957,7 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
   });
 
-  it('draws the master tick and the card tick as 40px rows on a phone', async () => {
+  it('draws the master tick and the card tick as 44px rows on a phone', async () => {
     renderTaskFlow();
     await openDialog();
     await settle();

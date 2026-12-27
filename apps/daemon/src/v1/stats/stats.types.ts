@@ -697,7 +697,7 @@ export const NO_RUN_ID = '';
 
 /**
  * A ledger row that has just been written — a finished turn, or a run's polled
- * spend moving — announced on the WS channel so an open Stats page can refresh
+ * spend moving — announced on the WS channel so an open Usage page can refresh
  * itself instead of showing whatever was true when it was opened.
  *
  * Deliberately NOT the figures themselves. The page's numbers are sums the
@@ -1109,7 +1109,7 @@ export const ThreadMetricsSchema = z
 export type ThreadMetricsWire = z.infer<typeof ThreadMetricsSchema>;
 
 /**
- * Everything the Stats page shows for one period.
+ * Everything the Usage page shows for one period.
  *
  * Answered by ONE route, like the chat metrics readout and for the same reason:
  * a page that fetched its headline total and its per-day series separately could

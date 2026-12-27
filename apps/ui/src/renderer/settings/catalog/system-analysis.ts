@@ -31,7 +31,7 @@ export const SYSTEM_ANALYSIS_SETTINGS = defineSettings('system-analysis', {
   },
   toolLog: {
     label: 'Detailed tool log',
-    hint: 'One row per call, used by team stats and thread failures. Rows older than this are deleted for good, so the tool tables on the Stats page and in team stats cover only this period.',
+    hint: 'One row per call, used by team stats and thread failures. Rows older than this are deleted for good, so the tool tables on the Usage page and in team stats cover only this period.',
     desktopOnly: true,
   },
   toolCounters: {

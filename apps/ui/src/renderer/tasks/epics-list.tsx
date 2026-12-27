@@ -47,14 +47,14 @@ export function EpicsList({
       <EmptyState
         className="py-[96px]"
         icon={<Hexagon />}
-        heading="No epics yet"
+        heading="No big tasks yet"
         actions={
           <Button onClick={onNew}>
             <Plus aria-hidden />
-            New epic
+            New big task
           </Button>
         }>
-        An epic is a big goal. An agent splits it into tasks, you approve the
+        A big task is a big goal. An agent splits it into tasks, you approve the
         plan once, and the tasks start by themselves.
       </EmptyState>
     );

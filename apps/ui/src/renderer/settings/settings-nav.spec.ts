@@ -34,6 +34,7 @@ describe('SettingsNav search results', () => {
           resultsOf: () => [MEMORY_SETTINGS.agentNotes],
           onPick: () => undefined,
           resultCount: () => 0,
+          onHide: () => undefined,
         }),
       );
     });

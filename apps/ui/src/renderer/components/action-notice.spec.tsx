@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe('ActionNotice', () => {
-  it('stretches its dismiss cross to a 40px phone press box', () => {
+  it('stretches its dismiss cross to a 44px phone press box', () => {
     renderNotice({});
 
     const names = container

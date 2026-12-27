@@ -56,7 +56,7 @@ export const Strip: Story = {
 const SPENT = [8, 20, 15, 22, 5, 6, 3, 5, 6, 24, 23, 14, 4, 4, 15, 18, 12, 13];
 const TIME = [3, 9, 5, 12, 4, 8, 2, 6, 9, 11, 7, 10, 5, 8, 12, 6, 4, 9];
 
-/** The Stats page's leading figures: one fixed height, the picked one a tone. */
+/** The Usage page's leading figures: one fixed height, the picked one a tone. */
 export const Hero: Story = {
   render: () => (
     <ThemePair surface="page">
@@ -146,7 +146,7 @@ export const HeroWithFooter: Story = {
   ),
 };
 
-/** The Stats page's leading figures in one block, hairlines between the tiles. */
+/** The Usage page's leading figures in one block, hairlines between the tiles. */
 export const DividedHero: Story = {
   render: () => (
     <ThemePair surface="page">

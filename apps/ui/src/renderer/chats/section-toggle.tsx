@@ -8,7 +8,7 @@ import { cn } from '../components/ui/utils';
  * A list section's header that folds the rows under it: a chevron, an optional
  * icon, the name and the count. The System section and the loose Ungrouped
  * section both draw it, so the fold reads the same wherever it appears. On a
- * phone it is at least 40px tall.
+ * phone it is at least 44px tall.
  */
 export function SectionToggle({
   slot,

@@ -66,8 +66,8 @@ const EXPIRY_REREAD_MARGIN_MS = 1_000;
 export const REMOTE_ACCESS_ANSWER_MS = 4_000;
 /** Turning it off from a paired device got no answer: it may or may not have reached the Mac. */
 const OFF_UNCONFIRMED =
-  'Your Mac isn’t answering, so remote access may still be on. Geniro checks again when it answers.';
-const ON_AFTER_ALL = 'Your Mac answers again: remote access is on.';
+  'Your Mac isn’t answering, so phone access may still be on. Geniro checks again when it answers.';
+const ON_AFTER_ALL = 'Your Mac answers again: phone access is on.';
 const DEVICES_SHOWN = 5;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
@@ -327,7 +327,7 @@ function DeviceRow({
 }
 
 /**
- * Settings → Remote access — the one screen that shows and controls the LAN
+ * Settings → Phone access — the one screen that shows and controls the LAN
  * gateway (`main/remote/`, see `.claude/rules/network-constraints.md`).
  *
  * It reads its whole picture from ONE call, {@link RemoteAccessState}, and
@@ -672,7 +672,7 @@ export function RemoteAccess({
 
   const codeLine =
     remote && !state?.pairingCode
-      ? 'Open Settings → Remote access on the computer running Geniro. A paired device is never sent the code.'
+      ? 'Open Settings → Phone access on the computer running Geniro. A paired device is never sent the code.'
       : state?.pairingCodeExpiresAt
         ? `A new device types this. Rotates at ${new Date(
             state.pairingCodeExpiresAt,
@@ -686,7 +686,7 @@ export function RemoteAccess({
     <SettingsGroups>
       <ConfirmDialog
         open={askingOff}
-        title="Turn off remote access?"
+        title="Turn off phone access?"
         confirmLabel="Turn off"
         busyLabel="Turning off…"
         onCancel={() => setAskingOff(false)}
@@ -699,12 +699,12 @@ export function RemoteAccess({
       </ConfirmDialog>
       {state === null ? (
         <DataState
-          what="remote access"
+          what="phone access"
           data={state}
           error={error}
           loading={
             <LoadingState className="h-auto">
-              Loading remote access…
+              Loading phone access…
             </LoadingState>
           }
           onRetry={() => {

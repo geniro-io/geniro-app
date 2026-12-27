@@ -55,7 +55,7 @@ function ItemRow({
       )}>
       <button
         type="button"
-        aria-label={`Open “${item.text}” in the Inbox`}
+        aria-label={`Open “${item.text}” in Needs you`}
         className="absolute inset-0 cursor-pointer rounded-lg focus-outline-inset"
         onClick={onOpen}
       />

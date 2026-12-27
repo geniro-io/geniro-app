@@ -61,7 +61,7 @@ export function TaskLabel({
   );
 }
 
-/** The ✕ at the end of a label in the label editor: a 40px press on a phone, as wide as the ✕ and 6px either side. */
+/** The ✕ at the end of a label in the label editor: a 44px press on a phone, as wide as the ✕ and 6px either side. */
 export function TaskLabelRemove({
   label,
   onRemove,

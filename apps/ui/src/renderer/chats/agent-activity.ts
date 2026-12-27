@@ -91,7 +91,7 @@ export interface AgentActivity {
    * figure that stands beside {@link spentUsd}.
    *
    * Three counters rather than one, because the app already treats them as
-   * three: the Stats page leads with tokens in and out and reports cache
+   * three: the Usage page leads with tokens in and out and reports cache
    * separately with a hit rate. A single sum would be dominated by cache reads
    * — measured on one Engineer turn, 48.3B of them against 117.6k of real
    * input and output — so every agent would read the same enormous number and
@@ -1042,7 +1042,7 @@ function foldCallConversations(
  * it easily — measured on a real 26-day ledger, `cacheReadTokens` was 16.6e9,
  * which without this step rendered as `16603.4M`: five significant digits under
  * a suffix that no longer compacts anything, printed as the largest figure on
- * the Stats page. Anything past a trillion keeps growing the `B` figure rather
+ * the Usage page. Anything past a trillion keeps growing the `B` figure rather
  * than gaining another suffix — a `T` of tokens is not a scale this app has a
  * reason to be ready for, and an unfamiliar suffix costs more than a long number.
  */

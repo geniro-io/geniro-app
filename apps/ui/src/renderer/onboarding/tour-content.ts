@@ -73,7 +73,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
       'Install and sign in from the app. Keep several accounts as profiles, and give one agent a pool of setups that takes over when one hits its limit.',
     example:
       'Your work account runs out at 3 pm — the personal one picks up the same task.',
-    where: [{ view: 'settings', within: 'CLIs' }],
+    where: [{ view: 'settings', within: 'Agent apps' }],
     animated: true,
   },
   {
@@ -103,10 +103,10 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
   {
     id: 'command',
     icon: RadioTower,
-    title: 'Manager and Inbox',
+    title: 'Manager and Needs you',
     oneLiner: 'One manager for all your threads.',
     description:
-      'Talk to the manager at the top of your chats in plain words; it starts, steers and archives threads. The Inbox above it stacks what waits on you, one card at a time.',
+      'Talk to the manager at the top of your chats in plain words; it starts, steers and archives threads. Needs you above it stacks what waits on you, one card at a time.',
     example:
       '“Ask billing and docs to rebase on main” — one sentence, two threads.',
     where: [{ view: 'chats' }],
@@ -149,15 +149,15 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     id: 'more',
     icon: Plus,
     title: 'And more',
-    oneLiner: 'Browser, pages, stats and your phone.',
+    oneLiner: 'Browser, pages, usage and your phone.',
     description:
-      'Open web pages beside a chat; agents publish live pages and rich cards; Stats shows spend, tokens and CPU per thread; pair your phone to follow chats from the couch.',
+      'Open web pages beside a chat; agents publish live pages and rich cards; Usage shows spend, tokens and CPU per thread; pair your phone to follow chats from the couch.',
     example:
       'A report your agent made opens next to the chat, and you check it from your phone.',
     where: [
       { view: 'chats' },
-      { view: 'stats' },
-      { view: 'settings', within: 'Remote access' },
+      { view: 'settings', within: 'Usage' },
+      { view: 'settings', within: 'Phone access' },
     ],
     animated: false,
   },

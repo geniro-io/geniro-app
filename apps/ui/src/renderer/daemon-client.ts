@@ -1288,7 +1288,7 @@ export interface UsageRecordedEvent {
 /**
  * Read a `usage_recorded` payload, or null when it is not one.
  *
- * Defensive like its neighbours: the worst a skew may cost is a Stats page that
+ * Defensive like its neighbours: the worst a skew may cost is a Usage page that
  * refreshes on the next turn instead of this one.
  */
 export function parseUsageRecorded(data: unknown): UsageRecordedEvent | null {

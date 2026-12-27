@@ -3,53 +3,32 @@ import type React from 'react';
 
 import { macDialogRow } from '../remote/on-your-mac';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { PageHeader, PEOPLE_PAGE_COLUMN } from './page-header';
+import { PEOPLE_PAGE_COLUMN } from './page-header';
 import { RowActionsMenu } from './row-actions-menu';
+import { SectionHeader } from './section-header';
 import { Button } from './ui/button';
-import { SegmentedControl } from './ui/segmented-control';
-import { PHONE_TOUCH_TILE_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
-export type LibraryTab = 'agents' | 'teams';
-
-const TABS: readonly { id: LibraryTab; label: string }[] = [
-  { id: 'agents', label: 'Agents' },
-  { id: 'teams', label: 'Teams' },
-];
-
 /**
- * The header of the Agents section: its title, the Agents and Teams switch,
- * and the tab's own actions. A phone draws the switch, and whatever stands
- * with it, on rows of their own under the header.
+ * The header of the Agents and Teams pages: the section's tabs and the page's
+ * own actions. A phone draws the search field on a row of its own under them.
  */
 export function LibraryHeader({
-  tab,
-  onTab,
+  view,
   actions,
   search,
 }: {
-  tab: LibraryTab;
-  onTab: (tab: LibraryTab) => void;
+  view: 'agents' | 'teams';
   actions: React.ReactNode;
-  /** The tab's search field, beside the actions on a wide window. */
+  /** The page's search field, beside the actions on a wide window. */
   search?: React.ReactNode;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
-  const tabs = (
-    <SegmentedControl
-      ariaLabel="Show"
-      options={TABS}
-      value={tab}
-      onSelect={onTab}
-      size={narrow ? 'touch' : undefined}
-    />
-  );
   return (
     <>
-      <PageHeader
-        title="Agents"
-        saveState={narrow ? undefined : tabs}
+      <SectionHeader
+        view={view}
         actions={
           <>
             {narrow ? null : search}
@@ -58,42 +37,28 @@ export function LibraryHeader({
         }
         column={PEOPLE_PAGE_COLUMN}
       />
-      {narrow ? (
-        <div
-          className={cn(
-            PEOPLE_PAGE_COLUMN,
-            'flex flex-col gap-[8px] pt-[10px]',
-          )}>
-          {tabs}
-          {search}
-        </div>
+      {narrow && search !== undefined ? (
+        <div className={cn(PEOPLE_PAGE_COLUMN, 'pt-[10px]')}>{search}</div>
       ) : null}
     </>
   );
 }
 
-/** The header's main action, a plus alone on a phone. */
+/** The header's main action, and an empty page's; on a phone the page's `CreatePill` stands for the header's. */
 export function LibraryNewButton({
   label,
   onPress,
-  compact = false,
 }: {
   label: string;
   onPress: () => void;
-  /** Show the plus alone on a phone. */
-  compact?: boolean;
 }): React.JSX.Element {
   return (
     <Button
       type="button"
-      className={cn(
-        'gap-[6px] rounded-control',
-        compact && 'max-sm:rounded-full max-sm:px-0',
-        compact && PHONE_TOUCH_TILE_CLASS,
-      )}
+      className="gap-[6px] rounded-control"
       onClick={onPress}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />
-      <span className={compact ? 'max-sm:sr-only' : undefined}>{label}</span>
+      {label}
     </Button>
   );
 }

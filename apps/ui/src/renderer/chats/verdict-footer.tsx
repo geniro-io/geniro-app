@@ -12,7 +12,7 @@ import { HazardAck, type useHazardGate } from './text-hazard-gate';
 import { useThreadOverride } from './thread-ui-memory';
 import { VerdictNoteEcho } from './verdict-note';
 
-/** The phone's full-width 40px press; a no-op above the phone breakpoint. */
+/** The phone's full-width 44px press; a no-op above the phone breakpoint. */
 export const PHONE_BUTTON_CLASS =
   'max-sm:h-touch max-sm:flex-1 max-sm:rounded-[11px] max-sm:px-[16px] max-sm:text-[15px]';
 

@@ -20187,6 +20187,38 @@ describe('Chats queued messages — a team run', () => {
       ).toEqual(['shown', 'used', 'sent_as_is']);
     });
 
+    const answeredRow = (systemKind: ChatRun['systemKind']): ChatRun => ({
+      ...run1,
+      status: 'completed',
+      systemKind,
+    });
+
+    it.each<[string, ChatRun[], number]>([
+      ['a thread analysis', [answeredRow('thread_analysis')], 1],
+      ['a team analysis', [answeredRow('team_analysis')], 1],
+      ['a system analysis', [answeredRow('system_analysis')], 1],
+      ['a team builder chat', [answeredRow('builder')], 1],
+      ['a project chat', [answeredRow('project')], 1],
+      ['a hidden lessons check, which no listing returns', [], 0],
+    ])('asks as it should in %s', async (_, listed, asks) => {
+      offer();
+      api.listChats.mockResolvedValue(listed);
+      const container = await mount(makeClient().client, undefined, {
+        openRunId: run1.id,
+      });
+      await act(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, ASK_AFTER_MS + 100);
+          }),
+      );
+
+      expect(suggestedRepliesApi.suggestReply).toHaveBeenCalledTimes(asks);
+      expect(
+        container.querySelector('[data-slot="suggested-reply"]') === null,
+      ).toBe(asks === 0);
+    });
+
     it('hides on the first Escape and stops the team only on the next press of it', async () => {
       offer();
       freeLead();

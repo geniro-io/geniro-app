@@ -2419,6 +2419,7 @@ function ApprovalCardBody({
         expired={expired}
         foldKey={cardFoldKey(requestId)}
         fold={fold}
+        headline={headline}
         onRespond={onRespond}
       />
     );

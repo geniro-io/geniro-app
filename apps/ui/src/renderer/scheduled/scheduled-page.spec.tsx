@@ -891,6 +891,13 @@ describe('a schedule’s runs', () => {
           branch: null,
         }),
         aFire({ id: 'f5', state: ScheduleFireState.Started, runId: 'run-5' }),
+        aFire({
+          id: 'f6',
+          state: ScheduleFireState.Skipped,
+          reason: 'its prompt or run settings changed after the card was shown',
+          runId: null,
+          branch: null,
+        }),
       ],
       more: false,
     });
@@ -907,7 +914,11 @@ describe('a schedule’s runs', () => {
       'missed',
       'failed',
       'started',
+      'skipped',
     ]);
+    expect(fires[5]!.textContent).toContain(
+      'Skipped — its prompt or run settings changed after the card was shown',
+    );
     expect(fires[0]!.textContent).toContain('Completed');
     expect(fires[0]!.textContent).toContain(
       'geniro/sched-dependency-check-20260302-0900',

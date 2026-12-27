@@ -4,7 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
-import { openRequest, questionRequest } from '../__fixtures__/open-requests';
+import {
+  openRequest,
+  questionRequest,
+  scheduleProposalInput,
+} from '../__fixtures__/open-requests';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { readReplyDraft, ThreadReplyContext } from '../chats/thread-reply';
@@ -55,6 +59,42 @@ function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
     </CardLayoutProvider>,
   );
 }
+
+describe('a schedule card in the gallery', () => {
+  it('names the thread that asks above the card', () => {
+    const container = mountCard(
+      <CardLayoutProvider value="gallery">
+        <AttentionCardBody
+          card={{
+            key: 'request:t:s-1',
+            at: null,
+            kind: 'approval',
+            request: openRequest(
+              't',
+              's-1',
+              {
+                toolName: 'propose_schedule',
+                input: scheduleProposalInput('delete'),
+              },
+              { title: 'Move the updates to knowledge' },
+            ),
+          }}
+          onAnswer={() => undefined}
+          onCloseItem={() => undefined}
+        />
+      </CardLayoutProvider>,
+    );
+
+    const proposal = container.querySelector(
+      '[data-slot="schedule-proposal-card"]',
+    )!;
+    expect(
+      proposal.querySelector('[data-slot="attention-request-context"]')
+        ?.textContent,
+    ).toContain('Move the updates to knowledge');
+    expect(proposal.textContent).toContain('Agent wants to delete a schedule');
+  });
+});
 
 describe('AttentionCardBody in the gallery', () => {
   it('heads a question with the Inbox status line and its title: Go to thread, and no fold control', () => {

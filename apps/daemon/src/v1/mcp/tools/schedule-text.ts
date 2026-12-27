@@ -36,6 +36,9 @@ export function runsAsSummary(target: ScheduleTarget): string {
   if (target.teamSlug !== null) {
     return `team ${target.teamSlug}`;
   }
+  if (target.agentId !== null) {
+    return `saved agent ${target.agentId}`;
+  }
   return target.agentKind === null
     ? "the project's default"
     : `agent ${target.agentKind}`;

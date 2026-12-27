@@ -2,7 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { readModelParameters } from '../../agents/utils/model-parameters';
@@ -32,6 +36,7 @@ import {
   type ScheduleRepeat,
   type ScheduleTarget,
   type ScheduleWire,
+  type ShownSchedule,
 } from '../schedules.types';
 import { nextFireAfter } from '../utils/next-fire';
 import { currentTimeZone } from '../utils/schedule-names';
@@ -86,6 +91,39 @@ export function targetOf(row: Schedule): ScheduleTarget {
     approval: row.approval,
     configDir: row.configDir,
   };
+}
+
+/** Refusal of an approval whose card showed another prompt, project or target than the schedule has now. */
+export class ScheduleChangedException extends ConflictException {
+  constructor() {
+    super(
+      'SCHEDULE_CHANGED',
+      'its prompt or run settings changed after the card was shown',
+    );
+  }
+}
+
+/** Refusal of an approved run whose schedule, or its project, was deleted before the run started. */
+export class ScheduleGoneException extends NotFoundException {
+  constructor() {
+    super('SCHEDULE_NOT_FOUND', 'its schedule or project was deleted');
+  }
+}
+
+export function standsAsShown(row: Schedule, shown: ShownSchedule): boolean {
+  return (
+    row.projectId === shown.projectId &&
+    row.prompt === shown.prompt &&
+    isDeepStrictEqual(targetOf(row), shown.target)
+  );
+}
+
+/** The columns {@link standsAsShown} reads, as `row` holds them. */
+function shownColumns(row: Schedule): Partial<Schedule> {
+  const target = Object.keys(targetOf(row)) as (keyof ScheduleTarget)[];
+  return Object.fromEntries(
+    (['projectId', 'prompt', ...target] as const).map((key) => [key, row[key]]),
+  );
 }
 
 /**
@@ -281,10 +319,21 @@ export class SchedulesService implements OnModuleInit {
     return (await this.fireDao.latestOf([row.id])).has(row.id);
   }
 
-  /** Delete a schedule. Its chats, their branches and its history stay. */
-  async remove(id: string): Promise<void> {
-    if (!(await this.dao.remove(id))) {
-      throw new NotFoundException('SCHEDULE_NOT_FOUND', `no schedule ${id}`);
+  /** Delete a schedule, only as `shown` when an approval covers that. Its chats, their branches and its history stay. */
+  async remove(id: string, shown?: ShownSchedule): Promise<void> {
+    if (shown === undefined) {
+      if (!(await this.dao.remove(id))) {
+        throw new NotFoundException('SCHEDULE_NOT_FOUND', `no schedule ${id}`);
+      }
+    } else {
+      const row = await this.require(id);
+      if (
+        !standsAsShown(row, shown) ||
+        !(await this.dao.remove(id, shownColumns(row)))
+      ) {
+        await this.require(id);
+        throw new ScheduleChangedException();
+      }
     }
     this.events.publish({ scheduleId: id, reason: 'deleted' });
   }

@@ -14,6 +14,7 @@ import { isHostQuestionCall } from '../../agents/utils/host-question';
 import { isHostResourceCall } from '../../agents/utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
 import { isHostRunRecordCall } from '../../agents/utils/host-run-records';
+import { isHostScheduleCall } from '../../agents/utils/host-schedules';
 import { isHostTaskLinkCall } from '../../agents/utils/host-task-link';
 import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
 
@@ -25,7 +26,8 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * its own row (`isHostMilestoneCall`); the run's own outcome, goals and team
  * notes (`isHostRunRecordCall`); the lead's `notify_user`, which writes
  * only its own flag row (`isHostNotifyCall`); the lead's `propose_team`,
- * `save_project_instructions` and resource tools, whose own card is the gate;
+ * `save_project_instructions`, `propose_schedule` and resource tools, whose
+ * own card is the gate, and its `list_schedules`;
  * reading Geniro's MCP list and checking an approved server
  * (`isHostMcpServersCall`); linking a card to a thread or unlinking it, called
  * only on the user's words (`isHostTaskLinkCall`); and `execute`, whose every
@@ -49,6 +51,7 @@ export function teamApprovesHostTool(
     isHostRunRecordCall(serverName, toolName) ||
     isHostNotifyCall(serverName, toolName) ||
     isHostTeamProposalCall(serverName, toolName) ||
+    isHostScheduleCall(serverName, toolName) ||
     isHostProjectInstructionsCall(serverName, toolName) ||
     isHostResourceCall(serverName, toolName) ||
     isHostMcpServersCall(serverName, toolName) ||

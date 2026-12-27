@@ -16,6 +16,7 @@ import { schedulesDb } from '../__tests__/schedules-db';
 import { buildSchedules } from '../__tests__/schedules-harness';
 import type { StartScheduleFireInput } from '../dto/schedules.dto';
 import { currentTimeZone } from '../utils/schedule-names';
+import { targetOf } from './schedules.service';
 
 const stand = vi.hoisted(() => ({ on: false }));
 vi.mock('../../../environments', async (importOriginal) => {
@@ -465,6 +466,133 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         (await db.firesOf(due.id)).map((row) => [row.id, row.state]),
       ).toEqual([[copied.id, 'claimed']]);
     });
+  });
+
+  describe('a run approved on a card', () => {
+    const dueNoon = {
+      repeatKind: 'daily',
+      repeatTime: '12:00',
+      nextFireAt: at(12),
+    } as const;
+    const refused = vi.fn();
+
+    const approve = async (
+      over: Parameters<typeof db.seedSchedule>[1] = {},
+    ) => {
+      vi.setSystemTime(at(11, 59).getTime() + 50_000);
+      const schedule = await db.seedSchedule(project.id, over);
+      refused.mockReset();
+      h.fires.onRunRefused(refused);
+      const approved = {
+        name: schedule.name,
+        shown: {
+          projectId: project.id,
+          prompt: schedule.prompt,
+          target: targetOf(schedule),
+        },
+        cards: [{ runId: 'chat', requestId: 'card' }],
+      };
+      const fire = await h.fires.runNow(schedule.id, approved);
+      return { schedule, approved, fire };
+    };
+
+    it('gives way to the planned run of the same tick once its schedule changed', async () => {
+      const { schedule, approved, fire } = await approve(dueNoon);
+      await h.schedules.update(schedule.id, { prompt: 'a new prompt' });
+      vi.setSystemTime(at(12));
+
+      const { fires } = await h.fires.claimDue();
+
+      const rows = await db.firesOf(schedule.id);
+      expect(rows).toMatchObject([
+        { id: fire.id, state: 'skipped', runId: null },
+        { state: 'claimed', reason: null, dueAt: at(12) },
+      ]);
+      expect(fires.map((due) => due.fireId)).toEqual([rows[1]!.id]);
+      expect(refused.mock.calls).toEqual([
+        [approved, expect.objectContaining({ errorCode: 'SCHEDULE_CHANGED' })],
+      ]);
+      await h.fires.start(rows[1]!.id, START);
+      expect(h.startProjectRun).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ prompt: 'a new prompt' }),
+      );
+      expect((await db.scheduleOf(schedule.id)).nextFireAt).toEqual(
+        at(12, 0, 16),
+      );
+    });
+
+    it('lets the planned run it held back go ahead when the schedule changes after the hand-out', async () => {
+      const { schedule, fire } = await approve(dueNoon);
+      vi.setSystemTime(at(12));
+      expect((await h.fires.claimDue()).fires.map((due) => due.fireId)).toEqual(
+        [fire.id],
+      );
+      await h.schedules.update(schedule.id, { prompt: 'a new prompt' });
+
+      await expect(h.fires.start(fire.id, START)).rejects.toMatchObject({
+        errorCode: 'SCHEDULE_CHANGED',
+      });
+      const { fires } = await h.fires.claimDue();
+
+      const rows = await db.firesOf(schedule.id);
+      expect(rows.map((row) => [row.state, row.dueAt])).toEqual([
+        ['skipped', new Date(fire.dueAt)],
+        ['claimed', at(12)],
+      ]);
+      expect(fires.map((due) => due.fireId)).toEqual([rows[1]!.id]);
+      expect(refused).toHaveBeenCalledOnce();
+    });
+
+    it('still holds off the planned run while its schedule stands as shown', async () => {
+      const { schedule, fire } = await approve(dueNoon);
+      vi.setSystemTime(at(12));
+
+      const { fires } = await h.fires.claimDue();
+      await h.fires.start(fire.id, START);
+
+      expect(fires.map((due) => due.fireId)).toEqual([fire.id]);
+      expect((await db.firesOf(schedule.id)).map((row) => row.state)).toEqual([
+        'started',
+        'skipped',
+      ]);
+      expect(refused).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['at the next tick', 'schedule'],
+      ['at the next tick', 'project'],
+      ['at its start', 'schedule'],
+      ['at its start', 'project'],
+    ] as const)(
+      'is refused to its card %s when its %s was deleted',
+      async (when, what) => {
+        const { schedule, approved, fire } = await approve();
+        if (what === 'schedule') {
+          await h.schedules.remove(schedule.id);
+        } else {
+          await db.projectDao.deleteById(project.id);
+        }
+
+        if (when === 'at its start') {
+          await expect(h.fires.start(fire.id, START)).rejects.toMatchObject({
+            errorCode: 'SCHEDULE_NOT_FOUND',
+          });
+        } else {
+          expect((await h.fires.claimDue()).fires).toEqual([]);
+        }
+
+        const reason = 'its schedule or project was deleted';
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'failed',
+          reason,
+          runId: null,
+        });
+        expect(refused.mock.calls).toEqual([
+          [approved, expect.objectContaining({ message: reason })],
+        ]);
+        expect(h.startProjectRun).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('runNow', () => {

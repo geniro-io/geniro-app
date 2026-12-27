@@ -25,6 +25,10 @@ function whatTheCardAsks(card: ScheduleProposalCard): string {
       return `pausing the schedule "${name}" (${card.scheduleId})`;
     case 'resume':
       return `switching the schedule "${name}" (${card.scheduleId}) on again`;
+    case 'delete':
+      return `deleting the schedule "${name}" (${card.scheduleId})`;
+    case 'run_now':
+      return `running the schedule "${name}" (${card.scheduleId}) now`;
   }
 }
 

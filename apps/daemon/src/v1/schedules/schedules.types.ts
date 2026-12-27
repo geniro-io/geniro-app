@@ -86,6 +86,20 @@ export const ScheduleTargetSchema = z
   .meta({ id: 'ScheduleTarget' });
 export type ScheduleTarget = z.infer<typeof ScheduleTargetSchema>;
 
+/** What a card showed the user of a schedule: their approval covers this and nothing newer. */
+export interface ShownSchedule {
+  projectId: string;
+  prompt: string;
+  target: ScheduleTarget;
+}
+
+/** A run now approved on a card, kept on its claimed fire until the fire starts. */
+export interface ApprovedRun {
+  name: string;
+  shown: ShownSchedule;
+  cards: { runId: string; requestId: string }[];
+}
+
 export const ScheduleFireStateSchema = z
   .enum(['claimed', 'started', 'skipped', 'missed', 'failed', 'done'])
   .meta({ id: 'ScheduleFireState' });

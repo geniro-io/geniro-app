@@ -299,6 +299,30 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       expect(items.map((item) => item.seq)).toEqual([1, 2, 4, 5, 7]);
     });
 
+    it('catches up with every row past the cursor, call rows included, when they fit the page', async () => {
+      await teamRun();
+
+      const history = await readingService().read('run-a', 5, {
+        limit: 3,
+        overflow: 'newest',
+      });
+
+      expect(history.newest).toBe(false);
+      expect(history.items.map((item) => item.seq)).toEqual([6, 7, 8]);
+    });
+
+    it("catches up with the newest page of the run's own flow when one row more than the page came", async () => {
+      await teamRun();
+
+      const history = await readingService().read('run-a', 4, {
+        limit: 3,
+        overflow: 'newest',
+      });
+
+      expect(history.newest).toBe(true);
+      expect(history.items.map((item) => item.seq)).toEqual([4, 5, 7]);
+    });
+
     it("reads a call's conversation, its continuation included, and no other call's", async () => {
       await teamRun();
 
@@ -310,6 +334,36 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       );
 
       expect(items.map((item) => item.seq)).toEqual([3, 8]);
+    });
+
+    it("anchors a call's start, brief whole, to one row of its conversation", async () => {
+      await teamRun();
+      const message = 'x'.repeat(5_000);
+      await dao.create({
+        runId: 'run-a',
+        seq: 9,
+        kind: 'call_started',
+        memberId: 'manager',
+        payload: JSON.stringify({
+          callId: 'call-4',
+          calleeNodeId: 'eng',
+          thread: 'call-1',
+          message,
+        }),
+      });
+
+      const { items, anchors } = await readingService().read(
+        'run-a',
+        -1,
+        { limit: 1 },
+        { call: 'call-4' },
+      );
+
+      expect(items).toHaveLength(1);
+      expect(anchors.find((row) => row.seq === 9)?.payload).toMatchObject({
+        callId: 'call-4',
+        message,
+      });
     });
 
     describe('a call a callee made', () => {

@@ -40,7 +40,7 @@ import {
   type LiveTextEvent,
   liveTextShapeOf,
 } from './live-text';
-import { readRowsAfter } from './read-rows-after';
+import { readMissedRows } from './read-rows-after';
 import { useLiveAnchorAsks } from './use-live-anchor-asks';
 
 /** How often the screen redraws for live figures alone (spend, tokens, context). */
@@ -101,12 +101,16 @@ function withReadRows(held: ChatItem[], rows: readonly ChatItem[]): ChatItem[] {
     : mergeAnchorRows(held, rows);
 }
 
-/**
- * What renewing the window answered: the newest page's rows; `'reader-left'`
- * when the reader scrolled up while rows were missed, which are then read in
- * full; null when it stood down.
- */
-export type Renewal = ChatItem[] | 'reader-left' | null;
+/** The newest page, read because more than a page was missed, and where the window stood when it was asked for. */
+export interface MissedPage {
+  page: ChatHistoryDto;
+  /** The newest row the window held without a gap before it. */
+  cursor: number;
+  /** The newest row the window held at all. */
+  heldThrough: number;
+  /** Whether a later replay has taken this one's place. */
+  superseded: () => boolean;
+}
 
 /** The rows that arrived since the window was last read, and what came before. */
 interface Arrived {
@@ -132,16 +136,10 @@ export interface RunStreamOptions {
    */
   atTail: () => boolean;
   /**
-   * Whether the reader sits at the bottom of the tail; absent reads as true.
-   * A reconnect skips rows past a page only for such a reader, or one away
-   * from the tail.
+   * Takes in the newest page a replay brought because more than a page was
+   * missed; false when it no longer belongs to the window.
    */
-  follows?: () => boolean;
-  /**
-   * Reads the newest page in place of the open window, `skipped` saying that
-   * missed rows are left unread.
-   */
-  renewWindow: (runId: string, skipped: boolean) => Promise<Renewal>;
+  onMissedPage: (runId: string, missed: MissedPage) => Promise<boolean>;
   /**
    * The consumer's own effects for a row, after the window has taken it. `live`
    * is false for a row out of a history or reconnect read. Every row takes this
@@ -705,44 +703,29 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     const superseded = (): boolean => replayRef.current !== attempt;
     optionsRef.current.onReplayStart?.(runId);
     const cursor = gapAfterRef.current ?? lastSeqRef.current;
+    const heldThrough = lastSeqRef.current;
     // A cursor under zero was never taken: the daemon reads `-1` as the whole
     // transcript, and a socket dropped while a thread was still opening would
     // pull every row of a long run over a phone's connection.
     const pageSize = optionsRef.current.pageSizeRef.current;
-    // Rows past a page may only be skipped under a reader who is not reading
-    // them.
-    const mayRenew =
-      cursor >= 0 &&
-      (!optionsRef.current.atTail() ||
-        (optionsRef.current.follows?.() ?? true));
     void (async () => {
       let read: ChatHistoryDto;
-      let renewed: Renewal = null;
       try {
-        if (cursor < 0) {
-          read = await api.listRunItems({
-            runId,
-            limit: pageSize,
-            conversation: ListRunItemsConversationEnum.Root,
-          });
-        } else if (mayRenew) {
-          read = await readRowsAfter(api, runId, cursor, pageSize + 1);
-        } else {
-          read = await api.listRunItems({ runId, afterSeq: cursor });
-        }
+        read = await (cursor < 0
+          ? api.listRunItems({
+              runId,
+              limit: pageSize,
+              conversation: ListRunItemsConversationEnum.Root,
+            })
+          : readMissedRows(api, runId, cursor, pageSize));
         if (superseded()) {
           return;
         }
-        if (mayRenew && read.items.length > pageSize) {
-          renewed = await optionsRef.current.renewWindow(runId, true);
-          if (superseded() || renewed === null) {
+        if (read.newest === true) {
+          const missed = { page: read, cursor, heldThrough, superseded };
+          const taken = await optionsRef.current.onMissedPage(runId, missed);
+          if (superseded() || !taken) {
             return;
-          }
-          if (renewed === 'reader-left') {
-            read = await api.listRunItems({ runId, afterSeq: cursor });
-            if (superseded()) {
-              return;
-            }
           }
         }
       } catch (err) {
@@ -759,14 +742,9 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       }
       attempt.outcome = 'done';
       const readTo = read.items[read.items.length - 1]?.seq ?? -1;
-      if (Array.isArray(renewed)) {
-        // The page can end below rows the read saw: calls' rows, which a root
-        // page leaves out.
-        lastSeqRef.current = Math.max(lastSeqRef.current, readTo);
-        readThrough(
-          Math.max(cursor, readTo, renewed[renewed.length - 1]?.seq ?? -1),
-        );
-        optionsRef.current.onMissed?.(runId, renewed);
+      if (read.newest === true) {
+        readThrough(Math.max(cursor, readTo));
+        optionsRef.current.onMissed?.(runId, read.items);
         return;
       }
       const own = read.items.filter((row) => row.runId === runId);

@@ -14,8 +14,7 @@ import {
   type ChatHistoryDto,
   type ChatsApi,
   type ItemDto as ChatItem,
-  ListRunItemsProbeEnum,
-  ListRunItemsTakeEnum,
+  ListRunItemsOverflowEnum,
   type RunDto as ChatRun,
   type StageProgress,
   type TeamsApi,
@@ -184,15 +183,20 @@ interface ReadArgs {
   limit?: number;
   take?: string;
   probe?: string;
+  overflow?: string;
   conversation?: string;
 }
 
 /**
  * The rows `listRunItems` answers, as the daemon's `:runId/items` picks them:
  * those between `afterSeq` and `beforeSeq`, cut to `limit` from the newest end
- * unless `take` asks for the oldest, the calls' rows left out of a root read.
+ * unless `take` asks for the oldest, the calls' rows left out of a root read;
+ * with `overflow`, all of them or the newest root page in their place.
  */
-function readRows(rows: readonly ChatItem[], args: ReadArgs): ChatItem[] {
+function readRows(
+  rows: readonly ChatItem[],
+  args: ReadArgs,
+): ChatItem[] | ChatHistoryDto {
   const inRange = rows.filter(
     (row) =>
       row.runId === args.runId &&
@@ -200,6 +204,17 @@ function readRows(rows: readonly ChatItem[], args: ReadArgs): ChatItem[] {
       (args.beforeSeq === undefined || row.seq < args.beforeSeq) &&
       (args.conversation === undefined || row.inCall === undefined),
   );
+  if (args.overflow === 'newest') {
+    return inRange.length <= (args.limit ?? 0)
+      ? inRange
+      : newestPage(
+          rows
+            .filter(
+              (row) => row.runId === args.runId && row.inCall === undefined,
+            )
+            .slice(-(args.limit ?? 0)),
+        );
+  }
   if (args.limit === undefined) {
     return inRange;
   }
@@ -207,6 +222,21 @@ function readRows(rows: readonly ChatItem[], args: ReadArgs): ChatItem[] {
     ? inRange.slice(0, args.limit)
     : inRange.slice(-args.limit);
 }
+
+/** The daemon's answer when more rows were missed than a page holds. */
+const newestPage = (items: ChatItem[]): ChatHistoryDto => ({
+  items,
+  anchors: [],
+  newest: true,
+});
+
+/** A read that catches up from `afterSeq`. */
+const missedRead = (afterSeq: number, limit: number): ReadArgs => ({
+  runId: 'r1',
+  afterSeq,
+  limit,
+  overflow: ListRunItemsOverflowEnum.Newest,
+});
 
 /** Serves `rows`, read at call time, so a test can write more of them. */
 function serveRows(rows: readonly ChatItem[]): void {
@@ -2773,13 +2803,9 @@ describe('useChatRun', () => {
       await Promise.resolve();
     });
 
-    expect(chatApi.listRunItems).toHaveBeenLastCalledWith({
-      runId: 'r1',
-      afterSeq: 7,
-      limit: HISTORY_PAGE + 1,
-      take: ListRunItemsTakeEnum.Oldest,
-      probe: ListRunItemsProbeEnum.True,
-    });
+    expect(chatApi.listRunItems).toHaveBeenLastCalledWith(
+      missedRead(7, HISTORY_PAGE),
+    );
     expect(harness.state().items.map((item) => item.seq)).toEqual([7, 8]);
   });
 
@@ -5162,7 +5188,6 @@ describe('useChatRun — anchors', () => {
     // the window, speaks again at row 6 during that read: its anchor comes back
     // before the page lands and must still be there after the swap.
     const { client, emitItem } = makeClient();
-    let holdNewest = false;
     let landNewest: (value: ChatHistoryDto) => void = () => undefined;
     chatApi.listRunItems.mockImplementation(
       (args: { runId: string; afterSeq?: number; beforeSeq?: number }) => {
@@ -5170,13 +5195,6 @@ describe('useChatRun — anchors', () => {
           return page([], [callStarted(0, 'call-7')]);
         }
         if (args.afterSeq !== undefined) {
-          return page([
-            msg('r1', 3, 'user', 'x'),
-            msg('r1', 4, 'assistant', 'y'),
-            msg('r1', 5, 'user', 'z'),
-          ]);
-        }
-        if (args.runId === 'r1' && holdNewest) {
           return new Promise((resolve) => {
             landNewest = resolve;
           });
@@ -5189,7 +5207,6 @@ describe('useChatRun — anchors', () => {
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
-    holdNewest = true;
 
     let reopening: Promise<void> = Promise.resolve();
     await act(async () => {
@@ -5203,7 +5220,7 @@ describe('useChatRun — anchors', () => {
 
     await act(async () => {
       landNewest(
-        page([msg('r1', 4, 'assistant', 'd'), msg('r1', 5, 'user', 'e')]),
+        newestPage([msg('r1', 4, 'assistant', 'd'), msg('r1', 5, 'user', 'e')]),
       );
       await reopening;
     });
@@ -5509,7 +5526,7 @@ describe('re-opening a thread from its window', () => {
     after: (args: {
       runId: string;
       afterSeq: number;
-    }) => ChatItem[] | Promise<ChatItem[]> = () => [],
+    }) => ChatItem[] | ChatHistoryDto | Promise<ChatItem[]> = () => [],
   ): void {
     chatApi.listRunItems.mockImplementation(
       (args: { runId: string; afterSeq?: number }) =>
@@ -5553,13 +5570,7 @@ describe('re-opening a thread from its window', () => {
     expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2]);
     expect(harness.state().loadingHistory).toBe(false);
     expect(chatApi.listRunItems).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        runId: 'r1',
-        afterSeq: 2,
-        limit: HISTORY_PAGE + 1,
-        take: ListRunItemsTakeEnum.Oldest,
-        probe: ListRunItemsProbeEnum.True,
-      }),
+      missedRead(2, HISTORY_PAGE),
     );
     expect(chatApi.listRunItems.mock.lastCall?.[0]).not.toHaveProperty(
       'conversation',
@@ -5575,67 +5586,30 @@ describe('re-opening a thread from its window', () => {
   });
 
   /**
-   * r1 holds rows 1–2 in its window, and rows 3–5 arrive while it is away, so
-   * its delta is past a page of 2. The newest page is held until a test lands it.
+   * r1 holds rows 1–2 in its window and more than a page arrives while it is
+   * away; the read past its cursor is held until a test lands it.
    */
-  function holdNewestPageOfR1(): {
-    newest: Record<string, ChatItem[]>;
-    hold: () => void;
-    failNewest: () => void;
-    land: (rows: ChatItem[]) => void;
-  } {
-    const newest: Record<string, ChatItem[]> = {
-      r1: [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')],
-      r2: [msg('r2', 1, 'user', 'c')],
-    };
-    let holdNewest = false;
-    let failing = false;
-    let landNewest: (rows: ChatItem[]) => void = () => {};
+  function holdNewestPageOfR1(): { land: (page: ChatHistoryDto) => void } {
+    let landNewest: (page: ChatHistoryDto) => void = () => {};
     chatApi.listRunItems.mockImplementation(
-      (args: { runId: string; afterSeq?: number }) => {
-        if (args.afterSeq !== undefined) {
-          return [
-            msg('r1', 3, 'user', 'x'),
-            msg('r1', 4, 'assistant', 'y'),
-            msg('r1', 5, 'user', 'z'),
-          ];
-        }
-        if (failing) {
-          return Promise.reject(new Error('daemon down'));
-        }
-        if (holdNewest) {
-          return new Promise<ChatItem[]>((resolve) => {
-            landNewest = resolve;
-          });
-        }
-        return newest[args.runId] ?? [];
-      },
+      (args: { runId: string; afterSeq?: number }) =>
+        args.afterSeq !== undefined
+          ? new Promise<ChatHistoryDto>((resolve) => {
+              landNewest = resolve;
+            })
+          : args.runId === 'r1'
+            ? [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')]
+            : [msg('r2', 1, 'user', 'c')],
     );
-    return {
-      newest,
-      hold: () => {
-        holdNewest = true;
-      },
-      failNewest: () => {
-        failing = true;
-      },
-      land: (rows) => {
-        landNewest(rows);
-      },
-    };
+    return { land: (page) => landNewest(page) };
   }
 
-  it('falls back to the newest page when more than a page arrived, and that page replaces the window in one commit', async () => {
+  it('swaps in the newest page its one read answers when more than a page arrived, in one commit', async () => {
     const { client } = makeClient();
     const page = holdNewestPageOfR1();
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
-    page.newest.r1 = [
-      msg('r1', 4, 'assistant', 'd'),
-      msg('r1', 5, 'user', 'e'),
-    ];
-    page.hold();
     const from = harness.frames().length;
 
     let reopening: Promise<void> = Promise.resolve();
@@ -5647,11 +5621,14 @@ describe('re-opening a thread from its window', () => {
     expect(harness.state().loadingHistory).toBe(false);
 
     await act(async () => {
-      page.land(page.newest.r1 ?? []);
+      page.land(
+        newestPage([msg('r1', 4, 'assistant', 'd'), msg('r1', 5, 'user', 'e')]),
+      );
       await reopening;
     });
     expect(harness.state().items.map((item) => item.seq)).toEqual([4, 5]);
-    expect(readsOf('r1', false)).toBe(2);
+    expect(readsOf('r1', true)).toBe(1);
+    expect(readsOf('r1', false)).toBe(1);
     expect(harness.state().loadingHistory).toBe(false);
     expect(drawnSince(harness, from)).toEqual(['1,2', '4,5']);
   });
@@ -5662,11 +5639,6 @@ describe('re-opening a thread from its window', () => {
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
-    page.newest.r1 = [
-      msg('r1', 4, 'assistant', 'd'),
-      msg('r1', 5, 'user', 'e'),
-    ];
-    page.hold();
 
     let reopening: Promise<void> = Promise.resolve();
     await act(async () => {
@@ -5679,7 +5651,9 @@ describe('re-opening a thread from its window', () => {
     expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2, 6]);
 
     await act(async () => {
-      page.land(page.newest.r1 ?? []);
+      page.land(
+        newestPage([msg('r1', 4, 'assistant', 'd'), msg('r1', 5, 'user', 'e')]),
+      );
       await reopening;
     });
     expect(harness.state().items.map((item) => item.seq)).toEqual([4, 5, 6]);
@@ -5688,13 +5662,16 @@ describe('re-opening a thread from its window', () => {
     ).toHaveLength(1);
   });
 
-  it('keeps the window on screen and says the newest did not load in the catch-up, not as an error, when the newest page cannot be read', async () => {
+  it('keeps the window on screen and says the newest did not load in the catch-up, not as an error, when nothing can be read', async () => {
     const { client } = makeClient();
-    const page = holdNewestPageOfR1();
+    answerReads({
+      r1: [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')],
+      r2: [msg('r2', 1, 'user', 'c')],
+    });
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
-    page.failNewest();
+    chatApi.listRunItems.mockRejectedValue(new Error('daemon down'));
 
     await open(harness, 'r1');
 
@@ -5841,31 +5818,13 @@ describe('re-opening a thread from its window', () => {
     expect(harness.state().anchors.map((item) => item.seq)).toEqual([3]);
   });
 
-  it('falls back to the newest page when the delta holds more than a page, call rows counted, and drops the call rows held', async () => {
+  it('drops the call rows held when the newest page answers in place of the missed rows', async () => {
     const { client, emitItem } = makeClient();
     const newest: Record<string, ChatItem[]> = {
       r1: [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')],
       r2: [msg('r2', 1, 'user', 'c')],
     };
-    const rows = [
-      inCall(msg('r1', 4, 'assistant', 'x'), 'call-1'),
-      inCall(msg('r1', 5, 'assistant', 'y'), 'call-1'),
-      msg('r1', 6, 'user', 'z'),
-    ];
-    chatApi.listRunItems.mockImplementation(
-      (args: {
-        runId: string;
-        afterSeq?: number;
-        conversation?: ListRunItemsConversationEnum;
-      }) => {
-        if (args.afterSeq === undefined) {
-          return newest[args.runId] ?? [];
-        }
-        return args.conversation === undefined
-          ? rows
-          : rows.filter((row) => row.inCall === undefined);
-      },
-    );
+    answerReads(newest, () => newestPage(newest.r1 ?? []));
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await act(async () => {
@@ -5874,7 +5833,7 @@ describe('re-opening a thread from its window', () => {
     await open(harness, 'r2');
     await open(harness, 'r1');
 
-    expect(readsOf('r1', false)).toBe(2);
+    expect(readsOf('r1', false)).toBe(1);
     expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2]);
     expect(harness.state().anchors).toEqual([]);
   });
@@ -6006,13 +5965,8 @@ describe('a window that grows while it is open', () => {
 
       await reconnect(call(3), call(4), own(5));
 
-      expect(chatApi.listRunItems).toHaveBeenCalledWith({
-        runId: 'r1',
-        afterSeq: 2,
-        limit: 3,
-        take: ListRunItemsTakeEnum.Oldest,
-        probe: ListRunItemsProbeEnum.True,
-      });
+      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(2, 2));
+      expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
       expect(drawnSince(harness, from)).toEqual(['1,2', '2,5']);
       expect(harness.state().anchors).toEqual([]);
       expect(harness.state().hasOlder).toBe(true);
@@ -6028,9 +5982,7 @@ describe('a window that grows while it is open', () => {
 
       await reconnect(own(3), call(4), turnEnd('r1', 5));
 
-      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(
-        expect.objectContaining({ runId: 'r1', afterSeq: 2, limit: 11 }),
-      );
+      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(2, 10));
       expect(drawnSince(harness, from)).toEqual(['1,2', '1,2,3,5']);
       expect(harness.state().anchors.map((item) => item.seq)).toEqual([4]);
       expect(harness.state().arrivals.map((item) => item.seq)).toEqual([
@@ -6075,25 +6027,58 @@ describe('a window that grows while it is open', () => {
       });
     });
 
-    it('reads everything missed for a reader who scrolled up, and keeps their place', async () => {
-      const { harness, reconnect } = await openOver([own(1), own(2)], {
+    it('keeps the rows and the place of a reader who scrolled up, and reads on a page at a time', async () => {
+      const { harness, reconnect, write } = await openOver([own(1), own(2)], {
         follows: () => false,
       });
 
-      await reconnect(...range(3, 8).map(own));
+      await reconnect(...range(3, 7).map(own));
 
-      expect(chatApi.listRunItems).toHaveBeenLastCalledWith({
-        runId: 'r1',
-        afterSeq: 2,
-      });
+      expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
+      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(2, 2));
+      expect(seqs(harness)).toEqual([1, 2]);
+      expect(harness.state().awayFromTail).toBe(true);
+      expect(harness.state().catchUp).toBeNull();
+
+      await write(own(8));
+      expect(seqs(harness)).toEqual([1, 2]);
+      const readOn = (): Promise<void> =>
+        act(async () => {
+          await harness.state().loadNewer();
+        });
+      await readOn();
+      expect(seqs(harness)).toEqual([1, 2, 3, 4]);
+      await readOn();
+      await readOn();
       expect(seqs(harness)).toEqual(range(1, 8));
-      expect(newestReads()).toBe(1);
+      expect(harness.state().awayFromTail).toBe(false);
     });
 
-    it('reports a replay whose newest page cannot be read in the catch-up, not as an error, and keeps the window', async () => {
+    it('leaves no gap under a reader who scrolled up when a row lands before the replay', async () => {
+      const rows = [own(1), own(2)];
+      const { harness, emitItem, fireDisconnect, resync } = await openOver(
+        rows,
+        { follows: () => false },
+      );
+      await act(async () => {
+        fireDisconnect();
+      });
+      rows.push(...range(3, 6).map(own));
+      await act(async () => {
+        emitItem(own(6));
+      });
+      expect(seqs(harness)).toEqual([1, 2, 6]);
+
+      await resync();
+
+      expect(seqs(harness)).toEqual([1, 2]);
+      expect(harness.state().awayFromTail).toBe(true);
+    });
+
+    it('reports a replay that cannot be read in the catch-up, not as an error, and keeps the window', async () => {
       const rows = [own(1), own(2)];
       const { harness, reconnect } = await openOver(rows);
-      const newest = holdRead(rows, newestRead);
+      const newest = holdRead(rows, (args) => args.afterSeq !== undefined);
 
       await reconnect(own(3), own(4), own(5));
       await newest.land(new Error('daemon down'));
@@ -6106,21 +6091,13 @@ describe('a window that grows while it is open', () => {
   });
 
   describe('a resync on a socket that never dropped', () => {
-    const readFrom = (afterSeq: number, limit: number): ReadArgs => ({
-      runId: 'r1',
-      afterSeq,
-      limit,
-      take: ListRunItemsTakeEnum.Oldest,
-      probe: ListRunItemsProbeEnum.True,
-    });
-
     it('reads from the last row, and leaves a window that missed nothing as it is', async () => {
       const { harness, write, resync } = await openOver([own(1), own(2)]);
       await write(...range(3, 18).map(call));
 
       await resync();
 
-      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(readFrom(18, 3));
+      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(18, 2));
       expect(seqs(harness)).toEqual([1, 2]);
       expect(harness.state().anchors).toHaveLength(16);
       expect(harness.state().arrivals).toHaveLength(16);
@@ -6135,7 +6112,7 @@ describe('a window that grows while it is open', () => {
 
       await resync(own(4), own(5));
 
-      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(readFrom(3, 4));
+      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(3, 3));
       expect(seqs(harness)).toEqual(range(1, 5));
     });
 
@@ -6155,7 +6132,7 @@ describe('a window that grows while it is open', () => {
 
       await resync();
 
-      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(readFrom(2, 4));
+      expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(2, 3));
       expect(seqs(harness)).toEqual(range(1, 4));
     });
   });
@@ -6508,7 +6485,8 @@ describe('the newest messages after a drop', () => {
 
     await retry();
 
-    expect(seqs(harness)).toEqual(range(0, 12));
+    expect(seqs(harness)).toEqual(range(0, 2));
+    expect(harness.state().awayFromTail).toBe(true);
   });
 
   it('says it may be behind after a Retry answered with the socket still down', async () => {

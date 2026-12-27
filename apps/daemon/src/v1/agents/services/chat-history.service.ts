@@ -182,6 +182,27 @@ export class ChatHistoryService {
     window?: HistoryWindow,
     conversation?: HistoryConversation,
   ): Promise<ChatHistoryWire> {
+    if (window?.overflow === 'newest') {
+      const newest = await this.itemDao.hasMoreRowsAfter(
+        runId,
+        afterSeq,
+        window.limit,
+      );
+      // Unbounded when they fit: a row written since the count must not be cut.
+      const missed = newest
+        ? await this.readRows(
+            runId,
+            -1,
+            { limit: window.limit },
+            { root: true },
+          )
+        : await this.readRows(runId, afterSeq, undefined, conversation);
+      return {
+        items: servedRows(missed.items),
+        anchors: servedRows(missed.anchors),
+        newest,
+      };
+    }
     const { items, anchors } = await this.readRows(
       runId,
       afterSeq,

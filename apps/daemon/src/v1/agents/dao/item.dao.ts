@@ -2782,6 +2782,26 @@ export class ItemDao extends BaseDao<Item> {
     return rows.length > 0;
   }
 
+  /** Whether more than `count` rows of the run follow `afterSeq`, read off the `(runId, seq)` index. */
+  async hasMoreRowsAfter(
+    runId: string,
+    afterSeq: number,
+    count: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await this.getRepo(txEm).find(
+      { runId, seq: { $gt: afterSeq } },
+      {
+        orderBy: { seq: 'asc' },
+        offset: count,
+        limit: 1,
+        fields: ['seq'],
+        disableIdentityMap: true,
+      },
+    );
+    return rows.length > 0;
+  }
+
   /**
    * Whether the agent of a member's own conversation, or the chat's (null),
    * said or did anything after `seq`, or ended a turn there.

@@ -2766,7 +2766,7 @@ describe('Chats transcript auto-scroll', () => {
     expect(container.textContent).toContain('a long reply');
   });
 
-  it('reads everything missed after a reconnect for a reader who scrolled up', async () => {
+  it('keeps a reader who scrolled up on their rows when a reconnect missed more than a page', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client, fireDisconnect, fireReconnect } = makeClient();
     const container = await mount(client);
@@ -2782,15 +2782,21 @@ describe('Chats transcript auto-scroll', () => {
       clientHeight: 400,
     });
 
+    api.listRunItems.mockClear();
+    api.listRunItems.mockResolvedValue({
+      items: [msg(5000, 'assistant', 'the newest reply')],
+      anchors: [],
+      newest: true,
+    });
+
     await act(async () => {
       fireDisconnect();
       fireReconnect();
     });
 
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
-      runId: 'r1',
-      afterSeq: 0,
-    });
+    expect(api.listRunItems).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('hi');
+    expect(container.textContent).not.toContain('the newest reply');
   });
 
   it('stops following when an upward scroll comes from the keyboard', async () => {
@@ -4032,19 +4038,17 @@ describe('Chats transcript auto-scroll', () => {
     api.listRunItems.mockImplementation(
       ({ afterSeq }: { afterSeq?: number }) =>
         afterSeq === undefined
-          ? new Promise((resolve) => {
+          ? Promise.resolve([])
+          : new Promise((resolve) => {
               readNewest = () =>
-                resolve(
-                  Array.from({ length: SMALL_PAGE }, (_, index) =>
+                resolve({
+                  items: Array.from({ length: SMALL_PAGE }, (_, index) =>
                     msg(1000 + index, 'assistant', `reply ${1000 + index}`),
                   ),
-                );
-            })
-          : Promise.resolve(
-              Array.from({ length: SMALL_PAGE + 1 }, (_, index) =>
-                msg(3 + index, 'assistant', `came ${3 + index}`),
-              ),
-            ),
+                  anchors: [],
+                  newest: true,
+                });
+            }),
     );
     const tops = new WeakMap<Element, number>();
     const isScroller = (el: Element): boolean =>
@@ -8483,14 +8487,12 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
           if (args.runId !== 'w1') {
             return [msg(1, 'user', 'hi')];
           }
-          if (args.afterSeq === undefined) {
-            return reopened ? newestPage : openedPage;
+          if (args.beforeSeq !== undefined) {
+            return [];
           }
-          return args.beforeSeq === undefined
-            ? Array.from({ length: SMALL_PAGE + 1 }, (_, index) =>
-                row(10 + index, 'message', 'lead', { text: 'step' }),
-              )
-            : [];
+          return args.afterSeq === undefined
+            ? openedPage
+            : { ...newestPage, newest: true };
         },
       );
       const { client, emitItem } = makeClient();

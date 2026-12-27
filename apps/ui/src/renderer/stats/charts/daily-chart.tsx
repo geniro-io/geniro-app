@@ -459,6 +459,7 @@ export function DailyChartCard({
     linesMeasured && (metric === 'pullRequests' || mirror) ? (
       <SegmentedControl
         ariaLabel="Figure"
+        className="max-sm:[&_button]:text-[13px]"
         options={[
           { id: 'pullRequests', label: 'Pull requests' },
           { id: 'lines', label: 'Lines' },
@@ -472,6 +473,7 @@ export function DailyChartCard({
       {spec.running ? (
         <SegmentedControl
           ariaLabel="Chart mode"
+          className="max-sm:[&_button]:text-[13px]"
           options={[
             { id: 'day', label: 'Per day' },
             { id: 'total', label: 'Total' },

@@ -268,7 +268,7 @@ export function BreakdownCard({
           type="button"
           aria-label="Dimension"
           aria-haspopup="dialog"
-          className={PHONE_TOUCH_REACH_CLASS}
+          className={cn(PHONE_TOUCH_REACH_CLASS, 'max-sm:text-[13px]')}
           onClick={() => setPicking(true)}>
           {label}
           <ChipChevron />

@@ -8,6 +8,7 @@ import type {
 import { commandsLeftByCall } from './agent-standing';
 import { compactionOnlyTurnEnds } from './compaction-payload';
 import { anchorOnlyIds, withAnchors } from './history-anchors';
+import { useKeptUnchanged } from './keep-unchanged';
 import { withQuietEndings } from './quiet-endings';
 import { type BackgroundOutcome, subagentIdOf } from './subagent-payload';
 import {
@@ -184,9 +185,12 @@ export function useDurableTranscript({
     delegateState?.calls === undefined
       ? ''
       : startedCallsKeyOf(delegateState.calls, delegateState.throughSeq);
-  const entries = useMemo(
-    () => withDaemonStartedCalls(read, startedCallsOfKey(startedKey)),
-    [read, startedKey],
+  // Every row refolds the whole transcript; only the card it moved is a new one.
+  const entries = useKeptUnchanged(
+    useMemo(
+      () => withDaemonStartedCalls(read, startedCallsOfKey(startedKey)),
+      [read, startedKey],
+    ),
   );
   return { foldItems, anchorIds, entries };
 }

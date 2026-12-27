@@ -20,6 +20,7 @@ import { RevealCallBlockContext, RevealCallContext } from './call-block';
 import {
   type CalleeContextResolver,
   CalleeContextResolverContext,
+  useSteadyResolver,
 } from './call-context';
 import {
   CallConversationContext,
@@ -415,10 +416,11 @@ export function ChatProviders({
   children: React.ReactNode;
 }): React.JSX.Element {
   const liveDelegates = useLiveDelegates(liveText);
+  const steadyCallContext = useSteadyResolver(callContext);
   return (
     <CliLoginContext.Provider value={signIn}>
       <RetryContext.Provider value={retry}>
-        <CalleeContextResolverContext.Provider value={callContext}>
+        <CalleeContextResolverContext.Provider value={steadyCallContext}>
           <ApprovalRequestBodyContext.Provider value={approvalRequestBody}>
             <LiveDelegatesContext.Provider value={liveDelegates}>
               <LiveTextStoreContext.Provider value={liveStore}>

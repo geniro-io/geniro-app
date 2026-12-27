@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, Profiler } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,6 +28,7 @@ import {
   type CalleeContextResolver,
   CalleeContextResolverContext,
   type CalleeReading,
+  useSteadyResolver,
 } from './call-context';
 import {
   CallConversationContext,
@@ -2428,6 +2429,51 @@ describe('a call’s figures in the team activity header', () => {
     );
   const textOf = (root: Element | null, slot: string): string | undefined =>
     root?.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
+
+  it('redraws only the card whose callee’s reading moved', () => {
+    const drawn: string[] = [];
+    const blocks = callsOf([
+      { callId: 'call-1', status: 'running' },
+      { callId: 'call-2', status: 'running' },
+    ]);
+    const cards = blocks.map((block) => (
+      <Profiler
+        key={block.id}
+        id={block.callId}
+        onRender={(id) => drawn.push(id)}>
+        <CallBlock block={block} nodes={NODES} />
+      </Profiler>
+    ));
+    function Host({
+      readings,
+    }: {
+      readings: Readonly<Record<string, CalleeReading>>;
+    }): React.JSX.Element {
+      return (
+        <CalleeContextResolverContext.Provider
+          value={useSteadyResolver(resolverOf(readings))}>
+          {cards}
+        </CalleeContextResolverContext.Provider>
+      );
+    }
+    const at = (contextTokens: number): CalleeReading => ({
+      ...NO_READING,
+      contextTokens,
+      contextWindowTokens: 200_000,
+    });
+    const first = { 'call-1': at(1_000), 'call-2': at(1_000) };
+    act(() => root.render(<Host readings={first} />));
+    drawn.length = 0;
+
+    act(() =>
+      root.render(<Host readings={{ ...first, 'call-2': at(90_000) }} />),
+    );
+
+    expect([...new Set(drawn)]).toEqual(['call-2']);
+    expect(
+      container.querySelector('[aria-label*="90k of 200k"]'),
+    ).not.toBeNull();
+  });
 
   it('counts a stretch two calls share once in the header', () => {
     renderCalls(

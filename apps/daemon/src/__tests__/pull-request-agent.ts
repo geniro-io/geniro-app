@@ -40,7 +40,7 @@ if (argv.includes('--version')) {
         clearInterval(work);
         ended('error_during_execution');
       }
-      send({ type: 'control_response', response: { subtype: 'success', request_id: said.request_id, response: kind === 'mcp_status' ? { mcpServers: [] } : kind === 'initialize' ? { models: [], commands: [] } : {} } });
+      send({ type: 'control_response', response: { subtype: 'success', request_id: said.request_id, response: kind === 'mcp_status' ? { mcpServers: [{ name: 'geniro', status: 'connected' }] } : kind === 'initialize' ? { models: [], commands: [] } : {} } });
       return;
     }
     if (said.type !== 'user') return;

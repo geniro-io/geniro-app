@@ -323,6 +323,7 @@ beforeEach(() => {
   runtime.remote = false;
   clock = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1);
   dictation.cancel();
   saved.mockReset();
   fakes.hear.mockReset();

@@ -242,7 +242,7 @@ export function TranscriptCardFooter({
         layout === 'gallery' &&
           'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
         layout === 'docked' &&
-          '-mt-[4px] sticky -bottom-(--dock-foot,0px) z-[1] border-t border-border/60 bg-card pt-[10px] shadow-[0_2px_0_var(--card)]',
+          '-mt-[4px] sticky -bottom-(--dock-foot,0px) z-[1] border-t border-border/60 bg-card pt-[10px]',
         className,
         portalled && 'px-[12px] pb-[12px]',
       )}

@@ -6,6 +6,17 @@ import {
 import { isClosedStatus, type TaskStatus, type TaskType } from '../tasks.types';
 import { typeNamedBy } from './task-types';
 
+export type PlanWorker = Pick<
+  EpicPlanItem,
+  'teamSlug' | 'agentId' | 'agentKind'
+>;
+
+export const NO_WORKER: PlanWorker = {
+  teamSlug: null,
+  agentId: null,
+  agentKind: null,
+};
+
 /** A task the epic holds, as a plan is read against it. */
 export interface EpicTaskFacts {
   id: string;
@@ -17,7 +28,7 @@ export interface EpicTaskFacts {
   labels: readonly string[];
   status: TaskStatus;
   waitsFor: readonly string[];
-  teamSlug: string | null;
+  worker: PlanWorker;
   /** An agent works it, or has worked it: a plan cannot drop it. */
   started: boolean;
 }
@@ -35,8 +46,10 @@ export function readEpicPlan(input: {
   held: readonly EpicTaskFacts[];
   /** Labels that carry instructions, which may stand beside a type of the same name. */
   instructedLabels: ReadonlySet<string>;
+  /** Who `works_on_it` names; null for nobody. */
+  workerNamed: (name: string) => PlanWorker | null;
 }): PlanReading {
-  const { asked, held, instructedLabels } = input;
+  const { asked, held, instructedLabels, workerNamed } = input;
   const heldBy = (name: string): EpicTaskFacts | undefined =>
     held.find(
       (task) =>
@@ -84,7 +97,7 @@ export function readEpicPlan(input: {
         description: null,
         labels: [...task.labels],
         waitsFor: line.waits_for ?? [...task.waitsFor],
-        teamSlug: task.teamSlug,
+        ...task.worker,
         changed: false,
       });
       continue;
@@ -104,6 +117,13 @@ export function readEpicPlan(input: {
         `${at}: "${named}" is a type, not a label: pass type "${typeNamedBy(named)}"`,
       );
     }
+    const asked = line.works_on_it ?? null;
+    const worker = asked === null ? NO_WORKER : workerNamed(asked);
+    if (worker === null) {
+      return no(
+        `${at}: works_on_it "${line.works_on_it}" is no team, saved agent or CLI; board_vocabulary lists them`,
+      );
+    }
     refs.add(key);
     items.push({
       key,
@@ -114,7 +134,7 @@ export function readEpicPlan(input: {
       description: line.description === undefined ? null : line.description,
       labels: [...new Set(line.labels ?? [])],
       waitsFor: line.waits_for ?? [],
-      teamSlug: line.works_on_it ?? null,
+      ...worker,
       changed: false,
     });
   }

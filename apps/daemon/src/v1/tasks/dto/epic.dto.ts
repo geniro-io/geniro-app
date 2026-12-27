@@ -36,9 +36,6 @@ export class EpicOfThreadDto extends createZodDto(
         projectId: z.string(),
         title: z.string(),
         phase: EpicPhaseSchema,
-        autopilot: z
-          .boolean()
-          .describe('Whether its approved tasks would start by themselves'),
       })
       .nullable()
       .describe(
@@ -62,6 +59,13 @@ export const startEpicRunSchema = z.object({
     .enum(['plan', 'check'])
     .describe('Plan the epic, or check it as a whole'),
   startedBy: z.enum(['user', 'autopilot']).optional(),
+  worktree: z
+    .string()
+    .regex(/^check-[0-9a-f-]{36}$/)
+    .optional()
+    .describe(
+      'The id main cut this check’s own worktree under; absent, it works in the project’s folder',
+    ),
   startSha: commitShaSchema.optional(),
   startDirty: z.boolean().optional(),
   customInstructions: CustomInstructionsSchema.optional(),

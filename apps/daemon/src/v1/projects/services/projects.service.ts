@@ -121,6 +121,18 @@ export class ProjectsService {
     this.memoryRemoval = participant;
   }
 
+  private boardRemoval:
+    | ((
+        removed: { projectId: string; taskIds: readonly string[] },
+        tx: EntityManager,
+      ) => Promise<void>)
+    | null = null;
+
+  /** {@link useRemovalParticipant} for what the board keeps beside its cards, registered by the tasks module. */
+  useBoardRemoval(participant: NonNullable<typeof this.boardRemoval>): void {
+    this.boardRemoval = participant;
+  }
+
   /** Writes to one project, in arrival order: a revision check and its write must not interleave with another's. */
   private writes: Promise<unknown> = Promise.resolve();
 
@@ -498,7 +510,7 @@ export class ProjectsService {
   ): Promise<ProjectDeleted> {
     const em = this.em.fork();
     await this.require(projectId, em);
-    const doomed = await this.taskDao.listForProject(projectId, em);
+    const doomed = await this.taskDao.listBoard(projectId, em);
     const tasksRemoved = await this.taskDao.countInProject(projectId, em);
     // One transaction, because half of this is worse than none of it: the
     // tasks go first, so a failure between the two writes would leave a board
@@ -517,6 +529,10 @@ export class ProjectsService {
         tx,
       );
       await this.labelInstructionDao.deleteForProject(projectId, tx);
+      await this.boardRemoval?.(
+        { projectId, taskIds: doomed.map((task) => task.id) },
+        tx,
+      );
       await this.projectDao.deleteById(projectId, tx);
       return [
         (await this.removalParticipant?.(projectId, knowledge, tx)) ?? null,

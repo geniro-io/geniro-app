@@ -84,7 +84,7 @@ import {
   taskRunFolder,
   taskWorktreesRoot,
 } from '../utils/task-worktree';
-import { projectLevel } from '../utils/worker';
+import { epicLevel, projectLevel } from '../utils/worker';
 import { LabelInstructionsService } from './label-instructions.service';
 import {
   TaskWorkplaceService,
@@ -291,6 +291,12 @@ export class TaskRunsService implements OnModuleInit {
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
+    if (task.type === 'epic') {
+      throw new BadRequestException(
+        'EPIC_NOT_RUNNABLE',
+        'an epic is not worked as a task: plan it, or run one of its tasks',
+      );
+    }
     // The card's edge as this press FOUND it, so a failed start can put back
     // exactly what it overwrote — see `abandon`. Copied out rather than read
     // off `task` later, which is a managed entity and not a snapshot.
@@ -304,10 +310,14 @@ export class TaskRunsService implements OnModuleInit {
     if (attached !== null) {
       return this.continueAttached(task, project, attached, input, em);
     }
-    // Most specific first: this press, then the card, then the project. The
-    // first rung naming a target decides whether an agent or a team runs.
+    // Most specific first: this press, then the card, then its epic, then the
+    // project. The first rung naming a target decides who runs.
+    const epic =
+      task.parentId === null
+        ? null
+        : await this.taskDao.getById(task.parentId, em);
     const target = resolveRunTarget(
-      [input, task, projectLevel(project)],
+      [input, task, ...epicLevel(epic), projectLevel(project)],
       input.startedBy,
     );
     if (isRunTargetProblem(target)) {
@@ -496,7 +506,7 @@ export class TaskRunsService implements OnModuleInit {
   async startProjectRun(input: ProjectRunStart): Promise<{ runId: string }> {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
-    const cwd = this.projectRunFolder(project, input.schedule);
+    const cwd = this.projectRunFolder(project, input);
     const target = resolveRunTarget(
       [input.target, projectLevel(project)],
       input.startedBy,
@@ -544,13 +554,23 @@ export class TaskRunsService implements OnModuleInit {
   }
 
   /**
-   * The folder a cardless run works in: a schedule fire's own worktree when
-   * main cut one, else the project's folder.
+   * The folder a cardless run works in: a schedule fire's or an epic check's
+   * own worktree when main cut one, else the project's folder.
    */
   private projectRunFolder(
     project: Project,
-    schedule: ProjectRunStart['schedule'],
+    { schedule, worktree }: Pick<ProjectRunStart, 'schedule' | 'worktree'>,
   ): string {
+    if (worktree !== undefined) {
+      const folder = taskRunFolder(worktree, this.worktreesRoot);
+      if (!existsSync(folder)) {
+        throw new BadRequestException(
+          'RUN_WORKTREE_MISSING',
+          `the worktree made for this run is not at ${folder}`,
+        );
+      }
+      return folder;
+    }
     if (schedule === undefined || !schedule.worktree) {
       return project.folder;
     }

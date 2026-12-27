@@ -449,6 +449,8 @@ const newTask = (
   labels,
   waitsFor,
   teamSlug: null,
+  agentId: null,
+  agentKind: null,
   changed: false,
 });
 

@@ -365,6 +365,27 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(await handedOut()).toEqual(['head']);
     });
 
+    it('is handed out again once its epic is given to somebody else', async () => {
+      const epic = await taskDao.create({
+        projectId,
+        type: 'epic',
+        title: 'The whole',
+        status: 'in_progress',
+        position: 0,
+        teamSlug: 'gone',
+      });
+      await em.nativeUpdate(Task, { id: head.id }, { parentId: epic.id });
+      em.clear();
+      expect((await service.read(projectId)).blocked).toEqual([
+        expect.objectContaining({ id: head.id, kind: 'missing-team' }),
+      ]);
+
+      await em.nativeUpdate(Task, { id: epic.id }, { teamSlug: 'dev-team' });
+      em.clear();
+
+      expect(await handedOut()).toEqual(['head']);
+    });
+
     it('stays held when only its place in the column, or another project’s autopilot, changes', async () => {
       await em.nativeUpdate(
         Task,

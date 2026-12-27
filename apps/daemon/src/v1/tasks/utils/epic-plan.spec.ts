@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PlanEpicArgs } from '../epics.types';
-import { type EpicTaskFacts, readEpicPlan } from './epic-plan';
+import { type EpicTaskFacts, NO_WORKER, readEpicPlan } from './epic-plan';
 
 const held = (
   over: Partial<EpicTaskFacts> & { id: string },
@@ -14,7 +14,7 @@ const held = (
   labels: [],
   status: 'todo',
   waitsFor: [],
-  teamSlug: null,
+  worker: NO_WORKER,
   started: false,
   ...over,
 });
@@ -24,12 +24,28 @@ const read = (
   tasks: readonly EpicTaskFacts[] = [],
   instructed: readonly string[] = [],
 ) =>
-  readEpicPlan({ asked, held: tasks, instructedLabels: new Set(instructed) });
+  readEpicPlan({
+    asked,
+    held: tasks,
+    instructedLabels: new Set(instructed),
+    workerNamed: (name) =>
+      name === 'rosa' ? { ...NO_WORKER, agentId: name } : null,
+  });
 
 const refusal = (reading: ReturnType<typeof read>): string =>
   reading.ok ? 'accepted' : reading.reason;
 
 describe('readEpicPlan', () => {
+  it('gives a task to the saved agent the plan names, and refuses a name nobody has', () => {
+    const asked = (name: string) =>
+      read([{ type: 'task', title: 'A', works_on_it: name }]);
+    expect(asked('rosa')).toMatchObject({
+      ok: true,
+      items: [{ teamSlug: null, agentId: 'rosa', agentKind: null }],
+    });
+    expect(refusal(asked('ghost'))).toContain('works_on_it "ghost"');
+  });
+
   it('reads new tasks with what they wait for by ref, and cancels the open task it leaves out', () => {
     const reading = read(
       [

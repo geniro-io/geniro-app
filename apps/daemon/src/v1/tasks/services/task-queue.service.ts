@@ -32,6 +32,7 @@ import {
   unfinishedBlockers,
   waitingOnBlockersReason,
 } from '../utils/task-blockers';
+import { epicLevel } from '../utils/worker';
 import { RefusedStartsService } from './refused-starts.service';
 import { TaskEventBus } from './task-events.bus';
 import {
@@ -157,11 +158,7 @@ export class TaskQueueService {
     }
     this.refusedStarts.hold(task, {
       reason,
-      startedFrom: await this.startedFrom(
-        raw,
-        task,
-        resolveRunTarget([task, raw]),
-      ),
+      startedFrom: await this.startedFrom(raw, task, targetOf(raw, task)),
     });
     this.events.publishTaskChanged({
       taskId: task.id,
@@ -178,6 +175,7 @@ export class TaskQueueService {
   ): Promise<string> {
     return JSON.stringify([
       cardContent(task),
+      epicLevel(epicOf(raw, task)),
       raw.runSettings,
       await this.versionOf(target, raw.projectId),
     ]);
@@ -325,7 +323,7 @@ export class TaskQueueService {
       // reads the two rows the route reads and nothing else, which is what
       // keeps the two answers the same — a second, looser predicate here would
       // hand out work the route then declines, restoring the churn.
-      const target = resolveRunTarget([task, raw]);
+      const target = targetOf(raw, task);
       // A slug the library no longer holds is broken in BOTH states, which is
       // why this is asked AHEAD of the armed/disarmed split rather than inside
       // it. On an armed board it is the churn loop; on a disarmed one a hand
@@ -530,6 +528,19 @@ export class TaskQueueService {
       statusCounts: raw.statusCounts,
     };
   }
+}
+
+function epicOf(raw: ProjectQueueRaw, task: Task): Task | null {
+  return task.parentId === null
+    ? null
+    : (raw.epicsById.get(task.parentId) ?? null);
+}
+
+function targetOf(
+  raw: ProjectQueueRaw,
+  task: Task,
+): ReturnType<typeof resolveRunTarget> {
+  return resolveRunTarget([task, ...epicLevel(epicOf(raw, task)), raw]);
 }
 
 /** What a person can edit on a card; its place in the column is not an edit. */

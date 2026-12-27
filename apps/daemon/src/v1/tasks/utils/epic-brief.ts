@@ -156,14 +156,19 @@ export function epicCheckBrief(input: {
   epic: BriefedEpic;
   tasks: readonly BriefedTask[];
   instructions: string | null;
+  /** Main cut a worktree for this check; else it stands in the project's own folder. */
+  ownWorktree: boolean;
 }): string {
-  const { epic, tasks, instructions } = input;
+  const { epic, tasks, instructions, ownWorktree } = input;
   return [
     `Check the epic ${epic.name} “${epic.title}” as a whole. Its tasks are closed; you worked on none of them.`,
     ...(epic.goal === null ? [] : [`Goal: ${epic.goal}`]),
     `Its conditions:\n${epic.doneWhen.map((text, index) => `${index + 1}. ${text}`).join('\n')}`,
     `Its tasks: ${tasks.map((task) => `${task.name} “${task.title}” (${STATUS_WORD[task.status]})`).join('; ')}`,
-    'This folder holds the merged code. Try each condition on the real product as far as this machine allows, not only by reading the code or the reports, and change nothing.',
+    ownWorktree
+      ? 'This folder is a worktree made for this check from the project’s local checkout, which may be behind. First bring it to the newest merged code: fetch, and move it to the branch the tasks were merged into. If you cannot, or a task is not merged, say so in your answers.'
+      : 'This folder is the project’s own, with whatever the user has in it: leave its branch and files as they are, and say in your answers which code you checked.',
+    'Try each condition on the real product as far as this machine allows, not only by reading the code or the reports, and change no code.',
     `Then call \`${HOST_REPORT_EPIC_CHECK_TOOL}\` once with \`epic: "${epic.name}"\` and one answer per condition: met, not_met or not_checked, with what you saw. If one is not met, also propose the task that would meet it with \`${HOST_PLAN_EPIC_TOOL}\`. The user closes the epic; you do not.`,
     ...(instructions === null ? [] : [instructions]),
   ].join('\n\n');

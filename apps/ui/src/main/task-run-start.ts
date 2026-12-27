@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   type DaemonHandle,
   type GitStamp,
@@ -369,13 +371,46 @@ async function startEpicRun(
   { epicId, kind }: EpicPress,
   startedBy: 'user' | 'autopilot',
 ): Promise<void> {
-  const { folder } = await readWorkplace(deps, handle, epicId);
-  await daemonPost(
-    handle,
-    `/v1/epics/${encodeURIComponent(epicId)}/runs`,
-    { kind, startedBy, ...(await runSnapshotOf(deps, folder)) },
-    deps.fetchTimeoutMs,
-  );
+  const { folder, place } = await readWorkplace(deps, handle, epicId);
+  const worktree =
+    kind === 'check' && place === 'worktree'
+      ? await cutCheckWorktree(deps, folder)
+      : null;
+  try {
+    await daemonPost(
+      handle,
+      `/v1/epics/${encodeURIComponent(epicId)}/runs`,
+      {
+        kind,
+        startedBy,
+        ...(worktree === null ? {} : { worktree: worktree.id }),
+        ...(await runSnapshotOf(deps, worktree?.path ?? folder)),
+      },
+      deps.fetchTimeoutMs,
+    );
+  } catch (error) {
+    if (
+      worktree !== null &&
+      error instanceof DaemonRefusal &&
+      error.status < 500
+    ) {
+      await deps.discardWorktree(worktree.id).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
+/** A worktree of a check's own: the project's folder may hold the user's work, and another thread's. */
+async function cutCheckWorktree(
+  deps: RunStartDeps,
+  folder: string,
+): Promise<{ id: string; path: string }> {
+  const id = `check-${randomUUID()}`;
+  const prepared = await prepareRunWorktree(deps, { taskId: id, folder });
+  if (!prepared.ok) {
+    throw new Error(prepared.gitLine);
+  }
+  return { id, path: prepared.worktree.path };
 }
 
 export async function startEpicPress(
@@ -391,8 +426,8 @@ export async function startEpicPress(
   }
 }
 
-/** Start the whole-epic checks the daemon says are due; it decides the slots. */
-export async function startDueEpicChecks(
+/** The whole-epic checks the daemon says are due; it decides the slots. */
+export async function readDueEpicChecks(
   deps: RunStartDeps,
   handle: DaemonHandle,
   projectId: string,
@@ -402,10 +437,15 @@ export async function startDueEpicChecks(
     `/v1/epics/due-checks?projectId=${encodeURIComponent(projectId)}`,
     deps.fetchTimeoutMs,
   );
-  for (const epicId of epicIds) {
-    await startEpicRun(deps, handle, { epicId, kind: 'check' }, 'autopilot');
-  }
   return epicIds;
+}
+
+export function startEpicCheck(
+  deps: RunStartDeps,
+  handle: DaemonHandle,
+  epicId: string,
+): Promise<void> {
+  return startEpicRun(deps, handle, { epicId, kind: 'check' }, 'autopilot');
 }
 
 function refusedPress(error: unknown): TaskRunStartResult {

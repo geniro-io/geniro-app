@@ -15,6 +15,7 @@ import {
 } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
@@ -25,7 +26,7 @@ import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { limitHoldUntil } from '../../projects/utils/breaker';
 import { taskIdentifier } from '../../projects/utils/project-key';
-import { isTerminalRunStatus } from '../../runs/runs.types';
+import { AgentKindSchema, isTerminalRunStatus } from '../../runs/runs.types';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import { EpicCheckDao } from '../dao/epic-check.dao';
@@ -37,7 +38,6 @@ import type { EpicPlan } from '../entity/epic-plan.entity';
 import type { Task } from '../entity/task.entity';
 import type {
   EpicOfThread,
-  EpicPlanItem,
   EpicPlanWire,
   EpicToolAnswer,
   EpicWire,
@@ -59,7 +59,12 @@ import {
   epicTaskBrief,
 } from '../utils/epic-brief';
 import { openConditions } from '../utils/epic-phase';
-import { type EpicTaskFacts, readEpicPlan } from '../utils/epic-plan';
+import {
+  type EpicTaskFacts,
+  NO_WORKER,
+  type PlanWorker,
+  readEpicPlan,
+} from '../utils/epic-plan';
 import { composeInstructionRows } from '../utils/label-instructions-prompt';
 import { parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
@@ -69,6 +74,7 @@ import { findTaskByRef } from '../utils/task-refs';
 import {
   checkResults,
   EpicReaderService,
+  type EpicWireFacts,
   planItems,
   plansOf,
 } from './epic-reader.service';
@@ -117,6 +123,7 @@ export class EpicsService
     private readonly chats: ChatService,
     private readonly executor: TeamExecutorService,
     private readonly teams: TeamStoreService,
+    private readonly savedAgents: AgentLibraryStore,
     private readonly notify: NotifyBroker,
     private readonly bus: AgentEventBus,
     private readonly broker: EpicToolsBroker,
@@ -159,6 +166,10 @@ export class EpicsService
     return this.wireOf(await this.requireEpic(epicId, em), em);
   }
 
+  factsFor(tasks: readonly Task[]): Promise<EpicWireFacts> {
+    return this.reader.factsFor(tasks, this.em.fork());
+  }
+
   /** The open epic a thread asks the user about: its unanswered plan, or its finished check. */
   async ofThread(runId: string): Promise<EpicOfThread | null> {
     const em = this.em.fork();
@@ -176,8 +187,6 @@ export class EpicsService
       projectId: epic.projectId,
       title: epic.title,
       phase: summary?.phase ?? 'draft',
-      autopilot: (await this.requireProject(epic.projectId, em))
-        .autopilotEnabled,
     };
   }
 
@@ -301,9 +310,9 @@ export class EpicsService
                     : { description: item.description }),
                   labels: item.labels,
                   status: column,
-                  ...(item.teamSlug === null
-                    ? {}
-                    : { teamSlug: item.teamSlug }),
+                  teamSlug: item.teamSlug ?? undefined,
+                  agentId: item.agentId ?? undefined,
+                  agentKind: item.agentKind ?? undefined,
                 },
                 tx,
               )
@@ -421,11 +430,11 @@ export class EpicsService
       asked: args.tasks,
       held: held.map((task) => factsOf(task, project)),
       instructedLabels: instructed,
+      workerNamed: await this.workersOf(epic.projectId),
     });
     if (!reading.ok) {
       throw invalidPlan(reading.reason);
     }
-    await this.requireTeams(reading.items);
     const revision = (latest?.revision ?? 0) + 1;
     const at = new Date();
     const plan = await this.em.fork().transactional(async (tx) => {
@@ -474,20 +483,28 @@ export class EpicsService
     };
   }
 
-  private async requireTeams(items: readonly EpicPlanItem[]): Promise<void> {
-    const asked = items.flatMap((item) =>
-      item.taskId === null && item.teamSlug !== null ? [item.teamSlug] : [],
+  /** Who a plan of this project may name, a team first, as a card's own fields read. */
+  private async workersOf(
+    projectId: string,
+  ): Promise<(name: string) => PlanWorker | null> {
+    const here = ({ projectId: of }: { projectId: string | null }) =>
+      of === null || of === projectId;
+    const teams = new Set(
+      (await this.teams.list()).filter(here).map(({ slug }) => slug),
     );
-    if (asked.length === 0) {
-      return;
-    }
-    const known = new Set((await this.teams.list()).map((team) => team.slug));
-    const unknown = asked.find((slug) => !known.has(slug));
-    if (unknown !== undefined) {
-      throw invalidPlan(
-        `works_on_it "${unknown}" is no saved team; board_vocabulary lists them`,
-      );
-    }
+    const agents = new Set(
+      (await this.savedAgents.list()).agents.filter(here).map(({ id }) => id),
+    );
+    return (name) => {
+      if (teams.has(name)) {
+        return { ...NO_WORKER, teamSlug: name };
+      }
+      if (agents.has(name)) {
+        return { ...NO_WORKER, agentId: name };
+      }
+      const cli = AgentKindSchema.safeParse(name);
+      return cli.success ? { ...NO_WORKER, agentKind: cli.data } : null;
+    };
   }
 
   private async reportCheck(
@@ -641,10 +658,10 @@ export class EpicsService
         instructions: composeInstructionRows(
           await this.labelInstructions.rowsFor(epic),
         ),
+        ownWorktree: input.worktree !== undefined,
       }),
       target: epic,
       startedBy: input.startedBy ?? 'user',
-      worktreeOf: epicId,
     });
     check.runId = runId;
     check.state = 'running';
@@ -1011,7 +1028,11 @@ function factsOf(task: Task, project: Project): EpicTaskFacts {
     labels: parseLabels(task.labels),
     status: task.status,
     waitsFor: parseBlockedBy(task.blockedBy),
-    teamSlug: task.teamSlug,
+    worker: {
+      teamSlug: task.teamSlug,
+      agentId: task.agentId,
+      agentKind: task.agentKind,
+    },
     started: isStarted(task),
   };
 }

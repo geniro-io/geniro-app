@@ -207,8 +207,14 @@ describe('AutopilotConductor', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    await new AutopilotConductor(deps()).tick();
+    const d = deps();
+    await new AutopilotConductor(d).tick();
 
+    const [cut] = vi.mocked(d.prepareWorktree).mock.calls[0]!;
+    expect(cut).toEqual({
+      taskId: expect.stringMatching(/^check-[0-9a-f-]{36}$/),
+      folder: QUEUE_FOLDER,
+    });
     expect(starts).toEqual([
       {
         path: '/v1/epics/e1/runs',
@@ -216,9 +222,32 @@ describe('AutopilotConductor', () => {
           kind: 'check',
           startedBy: 'autopilot',
           startSha: START_SHA,
+          worktree: cut.taskId,
         }),
       },
     ]);
+  });
+
+  it('gives back the worktree of a refused check, and cuts no other for a while', async () => {
+    const { fetchMock, refuse } = daemon({
+      p1: { projectId: 'p1', eligible: [], checks: ['e1'] },
+    });
+    refuse.add('/v1/epics/e1/runs');
+    vi.stubGlobal('fetch', fetchMock);
+    const d = deps();
+    const conductor = new AutopilotConductor(d);
+
+    await conductor.tick();
+    await conductor.tick();
+
+    expect(d.prepareWorktree).toHaveBeenCalledOnce();
+    expect(vi.mocked(d.discardWorktree).mock.calls).toEqual([
+      [vi.mocked(d.prepareWorktree).mock.calls[0]![0].taskId],
+    ]);
+
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    await conductor.tick();
+    expect(d.prepareWorktree).toHaveBeenCalledTimes(2);
   });
 
   // Any mode that can ASK parks forever: no approval expires, and a turn's

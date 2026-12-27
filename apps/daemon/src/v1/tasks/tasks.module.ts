@@ -16,6 +16,7 @@ import { EpicPlanDao } from './dao/epic-plan.dao';
 import { LabelInstructionDao } from './dao/label-instruction.dao';
 import { TaskDao } from './dao/task.dao';
 import { TaskViewDao } from './dao/task-view.dao';
+import { BoardProjectRemovalService } from './services/board-project-removal.service';
 import { EpicReaderService } from './services/epic-reader.service';
 import { EpicsService } from './services/epics.service';
 import { LabelInstructionsService } from './services/label-instructions.service';
@@ -95,6 +96,7 @@ import { TasksService } from './services/tasks.service';
     EpicReaderService,
     TasksService,
     EpicsService,
+    BoardProjectRemovalService,
     TaskViewsService,
     LabelInstructionsService,
     SaveLabelInstructionsCard,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { AgentKindSchema } from '../runs/runs.types';
 import {
   type EpicPhase,
   TASK_DESCRIPTION_MAX,
@@ -50,8 +51,10 @@ export const EpicPlanItemSchema = z
       .string()
       .nullable()
       .describe(
-        'The team that works on it; null takes the epic’s or project’s',
+        'The team that works on it; with no agent named either, the epic’s or the project’s does',
       ),
+    agentId: z.string().nullable().describe('The saved agent that does'),
+    agentKind: AgentKindSchema.nullable().describe('The CLI that does'),
     changed: z
       .boolean()
       .describe('Whether the approval changes what an existing task waits for'),
@@ -194,7 +197,7 @@ export const PlanEpicArgsSchema = z.object({
           .nullable()
           .optional()
           .describe(
-            'A saved team’s slug, only when it differs from the project’s; null or omitted takes the epic’s, else the project’s',
+            'Who works on it, only when it differs from the epic’s or the project’s: a team’s slug, a saved agent’s id or a CLI, as board_vocabulary lists them; null or omitted takes the epic’s, else the project’s',
           ),
       }),
     )
@@ -219,15 +222,15 @@ export const ReportEpicCheckArgsSchema = z.object({
 });
 export type ReportEpicCheckArgs = z.infer<typeof ReportEpicCheckArgsSchema>;
 
-/** What an epic tool answers: the outcome as data, or a refusal by code. */
+/** The epic a thread asks the user about. */
 export interface EpicOfThread {
   id: string;
   projectId: string;
   title: string;
   phase: EpicPhase;
-  autopilot: boolean;
 }
 
+/** What an epic tool answers: the outcome as data, or a refusal by code. */
 export type EpicToolAnswer =
   | {
       status: 'proposed';

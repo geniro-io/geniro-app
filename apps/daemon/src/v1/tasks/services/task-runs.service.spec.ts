@@ -785,6 +785,76 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
     });
 
+    describe('a task of an epic', () => {
+      const ofEpic = async (
+        epic: Partial<Task>,
+        card: Partial<Task> = {},
+      ): Promise<{ id: string }> => {
+        const project = await projectDao.getById(projectId);
+        (project as Project).teamSlug = 'board-wide';
+        const held = await taskDao.create({
+          projectId,
+          type: 'epic',
+          title: 'The whole',
+          status: 'in_progress',
+          position: 9,
+          ...epic,
+        });
+        const task = await seed({ agentKind: null });
+        const row = await taskDao.getById(task.id);
+        Object.assign(row as Task, { parentId: held.id, ...card });
+        await em.flush();
+        return task;
+      };
+
+      it('that names nobody is worked by the epic’s CLI and its settings, not the project’s team', async () => {
+        const task = await ofEpic({ agentKind: 'codex', model: 'gpt-lab' });
+
+        await service.start(task.id, start());
+
+        expect(startTeamRun).not.toHaveBeenCalled();
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ agentKind: 'codex', model: 'gpt-lab' }),
+        );
+      });
+
+      it('that names nobody is worked by the epic’s team', async () => {
+        const task = await ofEpic({ teamSlug: 'epic-team' });
+        await service.start(task.id, start());
+        expect(startTeamRun).toHaveBeenCalledWith(
+          'epic-team',
+          expect.anything(),
+        );
+      });
+
+      it('keeps the worker it names itself', async () => {
+        const task = await ofEpic(
+          { teamSlug: 'epic-team' },
+          { agentKind: 'cursor-agent' },
+        );
+        await service.start(task.id, start());
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ agentKind: 'cursor-agent' }),
+        );
+      });
+
+      it('never lets the epic itself be started as a task', async () => {
+        const epic = await taskDao.create({
+          projectId,
+          type: 'epic',
+          title: 'The whole',
+          status: 'todo',
+          position: 9,
+          agentKind: 'claude',
+        });
+        await em.flush();
+        await expect(service.start(epic.id, start())).rejects.toMatchObject({
+          errorCode: 'EPIC_NOT_RUNNABLE',
+        });
+        expect(createChat).not.toHaveBeenCalled();
+      });
+    });
+
     it('lets a CARD’s agent override a project pinned to a team', async () => {
       const project = await projectDao.getById(projectId);
       (project as Project).teamSlug = 'board-wide';
@@ -3118,6 +3188,19 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       expect(deleteChat).toHaveBeenCalledWith('run-1');
       expect(await runDao.getById('run-1')).toBeNull();
+    });
+
+    it('checks an epic in the worktree main cut for it, and starts nothing when it is not there', async () => {
+      const folder = join(worktreesRoot, 'check-1');
+      mkdirSync(folder);
+      await service.startProjectRun(cardless({ worktree: 'check-1' }));
+      expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: folder });
+      rmSync(folder, { recursive: true });
+
+      await expect(
+        service.startProjectRun(cardless({ worktree: 'check-1' })),
+      ).rejects.toMatchObject({ errorCode: 'RUN_WORKTREE_MISSING' });
+      expect(createChat).toHaveBeenCalledTimes(1);
     });
 
     describe('for a schedule', () => {

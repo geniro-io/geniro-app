@@ -16,6 +16,7 @@ import {
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { RunDao } from '../../agents/dao/run.dao';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
@@ -143,8 +144,14 @@ describe('EpicsService (in-memory sqlite)', () => {
       } as unknown as ChatService,
       {} as TeamExecutorService,
       {
-        list: async () => [{ slug: 'dev-team' }],
+        list: async () => [
+          { slug: 'dev-team', projectId: null },
+          { slug: 'elsewhere', projectId: 'another' },
+        ],
       } as unknown as TeamStoreService,
+      {
+        list: async () => ({ agents: [{ id: 'rosa', projectId: null }] }),
+      } as unknown as AgentLibraryStore,
       {
         raiseByGeniro: async (
           runId: string,

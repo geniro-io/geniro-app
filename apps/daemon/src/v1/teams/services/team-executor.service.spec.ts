@@ -12663,6 +12663,41 @@ describe('TeamExecutorService — agent calls', () => {
       expect(projectInstructionCards.canPropose(run.id, 'a', null)).toBe(false);
     });
 
+    it('withholds them from the lead while it answers a member it briefed fire-and-forget, and keeps them in its own turn', async () => {
+      const { service, claude, callBroker, teamProposals, team } = leadSetup();
+      const run = await service.startRun({
+        slug: 'lead',
+        team,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const briefed = await callBroker.callAgent(run.id, 'a', {
+        title: 'Look into it',
+        agent: 'b',
+        message: 'look',
+        mode: 'fire_and_forget',
+      });
+      await drain();
+      const back = await callBroker.callAgent(
+        run.id,
+        callerKey('b', String(briefed.call_id)),
+        { title: 'Ask', agent: 'a', message: 'list them', mode: 'async' },
+      );
+      await drain();
+
+      expect(back.status).toBe('ok');
+      expect(claude.starts).toHaveLength(3);
+      const answering = String(back.call_id);
+      expect(teamProposals.canPropose(run.id, 'a', answering)).toBe(false);
+      expect(teamProposals.canPropose(run.id, 'a', null)).toBe(true);
+
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      expect(teamProposals.canPropose(run.id, 'a', answering)).toBe(false);
+      expect(teamProposals.canPropose(run.id, 'a', null)).toBe(false);
+    });
+
     it('hands the lead’s project and plugin cards the origin of the script call that raised them', async () => {
       const { service, projectInstructionCards, pluginCards, team } =
         leadSetup();

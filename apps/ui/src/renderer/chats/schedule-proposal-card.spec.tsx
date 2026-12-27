@@ -279,6 +279,51 @@ describe('a card that runs a schedule now', () => {
   });
 });
 
+describe('an answered card folded on a phone', () => {
+  it.each([
+    [asItStands('run_now'), true, null, 'Run requested'],
+    [asItStands('delete'), true, null, 'Deleted'],
+    [proposal(), true, null, 'Applied'],
+    [asItStands('delete'), false, null, 'You kept'],
+    [proposal(), false, null, 'You declined'],
+    [
+      asItStands('run_now'),
+      true,
+      { kind: 'not-saved', cause: 'write-failed' },
+      'Not applied',
+    ],
+  ] as const)(
+    'says what came of it in a word of its own, never cut',
+    async (input, verdict, outcome, word) => {
+      const container = await mount(
+        card({
+          proposal: input,
+          verdict,
+          outcome,
+          answer: outcome === null ? null : 'the previous run is still working',
+        }),
+      );
+      const result = container.querySelector(
+        '[data-slot="settled-card-phone-result"]',
+      )!;
+      expect(result.textContent).toBe(word);
+      expect(result.className).toContain('sm:hidden');
+      expect(result.closest('.truncate')).toBeNull();
+      expect(
+        container.querySelector('[data-slot="settled-card-summary"]')!
+          .className,
+      ).toContain('max-sm:hidden');
+    },
+  );
+});
+
+it('gives Show prompt a finger’s press area on a phone', async () => {
+  const container = await mount(card({ proposal: asItStands('delete') }));
+  expect(buttonNamed(container, 'Show prompt').className).toContain(
+    'max-sm:after:h-touch',
+  );
+});
+
 describe('scheduleAskWords', () => {
   it.each([
     [proposal(), 'create the schedule Morning triage'],

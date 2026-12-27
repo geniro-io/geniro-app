@@ -108,6 +108,7 @@ export function settledSummary(
 export function SettledCardHeader({
   fold,
   summary,
+  phoneResult,
   outcome,
   icon,
   title,
@@ -120,6 +121,8 @@ export function SettledCardHeader({
   wrapTitleOnPhone?: boolean;
   /** What the card was about and what came of it: "You approved · Dev team · Saved". */
   summary: string;
+  /** What came of it in a word or two: below `sm` it stands in for `summary`, which is cut there, and is never cut itself. */
+  phoneResult?: string;
   /** Whether it went through: the summary's colour. */
   outcome: boolean;
   icon?: React.ReactNode;
@@ -168,6 +171,7 @@ export function SettledCardHeader({
               className={cn(
                 'min-w-0 truncate text-[12px]',
                 outcome ? 'text-success' : 'text-destructive',
+                phoneResult === undefined || 'max-sm:hidden',
               )}>
               {summary}
             </span>
@@ -177,6 +181,16 @@ export function SettledCardHeader({
         aside={
           <>
             {fold.collapsed ? null : aside}
+            {fold.collapsed && phoneResult !== undefined ? (
+              <span
+                data-slot="settled-card-phone-result"
+                className={cn(
+                  'sm:hidden',
+                  outcome ? 'text-success' : 'text-destructive',
+                )}>
+                {phoneResult}
+              </span>
+            ) : null}
             <FoldChevron
               open={!fold.collapsed}
               slot="settled-card-chevron"

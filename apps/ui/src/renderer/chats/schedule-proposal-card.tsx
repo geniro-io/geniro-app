@@ -6,6 +6,8 @@ import {
   TranscriptCardBody,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import { openSchedule } from './open-schedule';
 import {
   proposalTitle,
@@ -158,18 +160,20 @@ export function ScheduleProposalCard({
   const actsAsItStands = action === 'delete' || action === 'run_now';
   const consequence = verdict === null ? consequenceOf(proposal) : null;
   const verb = verdict ? 'You approved' : words.declined;
+  const result = notApplied ? 'Not applied' : verdict ? words.applied : null;
   const detail = notApplied
-    ? ['Not applied', answer].filter((part) => part !== null).join(' — ')
-    : verdict
-      ? words.applied
-      : null;
+    ? [result, answer].filter((part) => part !== null).join(' — ')
+    : result;
   const settledFold = useSettledFold(foldKey, verdict, fold);
   const fields: ScheduleField[] = scheduleFields(proposed);
   const worked = verdict === true && !notApplied;
   const promptToggle = (
     <button
       type="button"
-      className="text-xs font-normal text-primary hover:underline"
+      className={cn(
+        'text-xs font-normal text-primary hover:underline',
+        PHONE_TOUCH_REACH_CLASS,
+      )}
       onClick={() => setPromptOpen((current) => !current)}>
       {promptOpen ? 'Hide prompt' : 'Show prompt'}
     </button>
@@ -183,6 +187,7 @@ export function ScheduleProposalCard({
         fold={settledFold}
         outcome={worked}
         summary={settledSummary(verb, detail, proposed.name)}
+        phoneResult={result ?? verb}
         icon={<CalendarClock aria-hidden />}
         title={proposalTitle(action)}
       />

@@ -3,7 +3,9 @@ import {
   type MutableRefObject,
   type RefObject,
   type SetStateAction,
+  startTransition,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -34,17 +36,28 @@ import {
 } from './history-anchors';
 import {
   applyLiveText,
+  callIdOfKey,
   liveFiguresOf,
   liveMoneyOf,
   type LiveState,
   type LiveTextEvent,
+  liveTextKey,
   liveTextShapeOf,
 } from './live-text';
-import { readRowsAfter } from './read-rows-after';
+import { readMissedRows } from './read-rows-after';
 import { useLiveAnchorAsks } from './use-live-anchor-asks';
 
 /** How often the screen redraws for live figures alone (spend, tokens, context). */
 export const LIVE_FIGURES_REDRAW_MS = 250;
+
+/** How long what the callees write waits for more of it, so a busy team redraws the screen once for all of them. */
+export const CALLEE_REDRAW_MS = 250;
+
+/** Rows of callees, and the deltas that must not be seen ahead of them. */
+interface CalleeWork {
+  rows: ChatItem[];
+  events: LiveTextEvent[];
+}
 
 /** Stable identity for "nobody is mid-sentence" — one value, so a reset that changes nothing re-renders nothing. */
 export const EMPTY_LIVE_TEXT: ReadonlyMap<string, LiveState> = new Map();
@@ -101,12 +114,16 @@ function withReadRows(held: ChatItem[], rows: readonly ChatItem[]): ChatItem[] {
     : mergeAnchorRows(held, rows);
 }
 
-/**
- * What renewing the window answered: the newest page's rows; `'reader-left'`
- * when the reader scrolled up while rows were missed, which are then read in
- * full; null when it stood down.
- */
-export type Renewal = ChatItem[] | 'reader-left' | null;
+/** The newest page, read because more than a page was missed, and where the window stood when it was asked for. */
+export interface MissedPage {
+  page: ChatHistoryDto;
+  /** The newest row the window held without a gap before it. */
+  cursor: number;
+  /** The newest row the window held at all. */
+  heldThrough: number;
+  /** Whether the window still is the one `cursor` was taken from, and no later replay is out. */
+  current: () => boolean;
+}
 
 /** The rows that arrived since the window was last read, and what came before. */
 interface Arrived {
@@ -132,16 +149,10 @@ export interface RunStreamOptions {
    */
   atTail: () => boolean;
   /**
-   * Whether the reader sits at the bottom of the tail; absent reads as true.
-   * A reconnect skips rows past a page only for such a reader, or one away
-   * from the tail.
+   * Takes in the newest page a replay brought because more than a page was
+   * missed; false when it no longer belongs to the window.
    */
-  follows?: () => boolean;
-  /**
-   * Reads the newest page in place of the open window, `skipped` saying that
-   * missed rows are left unread.
-   */
-  renewWindow: (runId: string, skipped: boolean) => Promise<Renewal>;
+  onMissedPage: (runId: string, missed: MissedPage) => Promise<boolean>;
   /**
    * The consumer's own effects for a row, after the window has taken it. `live`
    * is false for a row out of a history or reconnect read. Every row takes this
@@ -252,6 +263,8 @@ export interface RunStream {
     heldThrough: number,
     skipped?: boolean,
   ) => void;
+  /** Callees' rows taken in and not yet in {@link callRows}, for readers that run outside a render. */
+  undrawnCallRows: () => ChatItem[];
   /** Mirror of {@link items}, for readers that run outside a render. */
   itemsRef: RefObject<ChatItem[]>;
   /** The newest seq taken into the window. */
@@ -278,8 +291,18 @@ export interface RunStream {
    * learn what the replays since came to — none, and the gap closes.
    */
   startWindow: (restored: number | null) => () => Replayed;
-  /** The window holds every row up to `seq`. */
-  readThrough: (seq: number) => void;
+  /**
+   * Another window stands at the tail now, without a gap up to `through`. It
+   * takes a cursor of its own: one taken from the window before it, with a
+   * replay still out, is good for nothing here.
+   */
+  standAtTail: (through: number) => void;
+  /**
+   * Called as a read of the tail is asked for; its answer is called once the
+   * window holds all that read brought, up to `seq`, and closes the gap unless
+   * the connection dropped, or a replay is out, since the asking.
+   */
+  readingTail: () => (seq: number) => void;
   /**
    * The one entry point for a row of the run on screen, live or replayed:
    * merged into the window when the window is at its tail, the cursor advanced,
@@ -322,15 +345,17 @@ export function useRunStream(options: RunStreamOptions): RunStream {
   const publishedShapeRef = useRef('');
   const publishedFiguresRef = useRef('');
   const publishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const publishPlane = (plane: ReadonlyMap<string, LiveState>): void => {
+    publishedShapeRef.current = liveTextShapeOf(plane);
+    publishedFiguresRef.current = liveFiguresOf(plane);
+    setPublishedLiveText(plane);
+  };
   const publishLiveText = useLatestCallback((): void => {
     if (publishTimerRef.current !== null) {
       clearTimeout(publishTimerRef.current);
       publishTimerRef.current = null;
     }
-    const plane = liveStore.get();
-    publishedShapeRef.current = liveTextShapeOf(plane);
-    publishedFiguresRef.current = liveFiguresOf(plane);
-    setPublishedLiveText(plane);
+    publishPlane(liveStore.get());
   }, []);
   const setLiveText = useLatestCallback(
     (update: SetStateAction<ReadonlyMap<string, LiveState>>): void => {
@@ -375,6 +400,8 @@ export function useRunStream(options: RunStreamOptions): RunStream {
   const socketDownRef = useRef(false);
   const [socketDown, setSocketDown] = useState(false);
   const replayRef = useRef<{ outcome: Replayed }>({ outcome: null });
+  /** Whose cursor {@link gapAfterRef} is: another object for every window that comes to stand at the tail. */
+  const cursorOwnerRef = useRef({});
 
   const commitItems = useLatestCallback(
     (update: RowsUpdate): void => {
@@ -503,6 +530,12 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         next.set(key, { ...state, contextTokens: null });
       }
       return next;
+    });
+    undrawnWork().forEach((work) => {
+      work.events = work.events.map((event) => ({
+        ...event,
+        contextTokens: null,
+      }));
     });
   }, []);
 
@@ -675,14 +708,130 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     [runIdRef, append, holdBack, takeIn],
   );
 
+  const queuedWorkRef = useRef<CalleeWork>({ rows: [], events: [] });
+  /** The batches handed to React and not yet on screen, by number. */
+  const drawingWorkRef = useRef(new Map<number, CalleeWork>());
+  const calleeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const batchRef = useRef(0);
+  const [drawnBatch, setDrawnBatch] = useState(0);
+  const undrawnWork = (): CalleeWork[] => [
+    ...drawingWorkRef.current.values(),
+    queuedWorkRef.current,
+  ];
+  const planeAfter = (
+    plane: ReadonlyMap<string, LiveState>,
+    events: readonly LiveTextEvent[],
+  ): ReadonlyMap<string, LiveState> => {
+    const next = events
+      .filter((event) => event.runId === runIdRef.current)
+      .reduce(applyLiveText, plane);
+    return optionsRef.current.atTail() ? next : liveMoneyOf(next);
+  };
+  const dropCalleeWork = useLatestCallback((): void => {
+    if (calleeTimerRef.current !== null) {
+      clearTimeout(calleeTimerRef.current);
+      calleeTimerRef.current = null;
+    }
+    queuedWorkRef.current = { rows: [], events: [] };
+    drawingWorkRef.current.clear();
+  }, []);
+  useEffect(() => dropCalleeWork, [dropCalleeWork]);
+  /** Draws what the callees wrote, rows and deltas in one commit that a key press may interrupt. */
+  const drawCalleeWork = useLatestCallback((): void => {
+    calleeTimerRef.current = null;
+    const work = queuedWorkRef.current;
+    queuedWorkRef.current = { rows: [], events: [] };
+    const batch = ++batchRef.current;
+    drawingWorkRef.current.set(batch, work);
+    const plane = planeAfter(
+      liveStore.get(),
+      undrawnWork().flatMap(({ events }) => events),
+    );
+    const atTail = optionsRef.current.atTail();
+    startTransition(() => {
+      if (atTail) {
+        append(work.rows);
+      }
+      arriveAll(work.rows);
+      publishPlane(plane);
+      setDrawnBatch(batch);
+    });
+    if (atTail) {
+      work.rows.forEach((row) => askAnchorsRef.current(row));
+    }
+  }, [append, arriveAll]);
+  const queueCalleeWork = useLatestCallback(
+    (work: Partial<CalleeWork>): void => {
+      queuedWorkRef.current.rows.push(...(work.rows ?? []));
+      queuedWorkRef.current.events.push(...(work.events ?? []));
+      calleeTimerRef.current ??= setTimeout(drawCalleeWork, CALLEE_REDRAW_MS);
+    },
+    [drawCalleeWork],
+  );
+  // The live rows read the store, not the render: their words go in the frame
+  // that draws the rows holding them, never before it.
+  useLayoutEffect(() => {
+    for (const [batch, { events }] of drawingWorkRef.current) {
+      if (batch <= drawnBatch) {
+        drawingWorkRef.current.delete(batch);
+        if (events.length > 0) {
+          setLiveText((plane) => planeAfter(plane, events));
+        }
+      }
+    }
+  }, [drawnBatch, setLiveText]);
+  /** Whether a delta waits with its callee's rows: it moves what the screen places, or follows work not drawn yet. */
+  const waitsForCallee = (event: LiveTextEvent): boolean => {
+    const key = liveTextKey(event.memberId, event.ownerKey);
+    const callId = callIdOfKey(key);
+    if (callId === null) {
+      return false;
+    }
+    const plane = liveStore.get();
+    return (
+      liveTextShapeOf(applyLiveText(plane, event)) !== liveTextShapeOf(plane) ||
+      undrawnWork().some(
+        ({ rows, events }) =>
+          rows.some((row) => row.inCall === callId) ||
+          events.some(
+            (held) => liveTextKey(held.memberId, held.ownerKey) === key,
+          ),
+      )
+    );
+  };
+
+  /** The window holds every row up to `seq`. */
   const readThrough = useLatestCallback((seq: number): void => {
     gapAfterRef.current = socketDownRef.current ? seq : null;
+  }, []);
+
+  const standAtTail = useLatestCallback((through: number): void => {
+    cursorOwnerRef.current = {};
+    lastSeqRef.current = Math.max(lastSeqRef.current, through);
+    gapAfterRef.current = through;
+  }, []);
+
+  const readingTail = useLatestCallback((): ((seq: number) => void) => {
+    const attempt = replayRef.current;
+    const up = !socketDownRef.current;
+    return (seq) => {
+      if (gapAfterRef.current === null) {
+        return;
+      }
+      const whole =
+        up &&
+        !socketDownRef.current &&
+        replayRef.current === attempt &&
+        attempt.outcome !== 'pending';
+      gapAfterRef.current = whole ? null : Math.max(gapAfterRef.current, seq);
+    };
   }, []);
 
   const startWindow = useLatestCallback(
     (restored: number | null): (() => Replayed) => {
       const window = { outcome: null };
       replayRef.current = window;
+      dropCalleeWork();
       gapAfterRef.current = restored ?? (socketDownRef.current ? -1 : null);
       return (): Replayed => {
         if (replayRef.current === window) {
@@ -691,7 +840,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         return replayRef.current.outcome;
       };
     },
-    [readThrough],
+    [readThrough, dropCalleeWork],
   );
 
   const replay = useLatestCallback((): boolean => {
@@ -704,70 +853,73 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     replayRef.current = attempt;
     const superseded = (): boolean => replayRef.current !== attempt;
     optionsRef.current.onReplayStart?.(runId);
-    const cursor = gapAfterRef.current ?? lastSeqRef.current;
-    // A cursor under zero was never taken: the daemon reads `-1` as the whole
-    // transcript, and a socket dropped while a thread was still opening would
-    // pull every row of a long run over a phone's connection.
     const pageSize = optionsRef.current.pageSizeRef.current;
-    // Rows past a page may only be skipped under a reader who is not reading
-    // them.
-    const mayRenew =
-      cursor >= 0 &&
-      (!optionsRef.current.atTail() ||
-        (optionsRef.current.follows?.() ?? true));
-    void (async () => {
+    /** Rows read for a window that was replaced meanwhile. */
+    const late: ChatItem[] = [];
+    /** Whether the replay is over; not while the window was replaced under it. */
+    const readOnce = async (): Promise<boolean> => {
+      const owner = cursorOwnerRef.current;
+      const replaced = (): boolean =>
+        cursorOwnerRef.current !== owner && optionsRef.current.atTail();
+      const cursor = gapAfterRef.current ?? lastSeqRef.current;
+      const heldThrough = lastSeqRef.current;
       let read: ChatHistoryDto;
-      let renewed: Renewal = null;
       try {
-        if (cursor < 0) {
-          read = await api.listRunItems({
-            runId,
-            limit: pageSize,
-            conversation: ListRunItemsConversationEnum.Root,
-          });
-        } else if (mayRenew) {
-          read = await readRowsAfter(api, runId, cursor, pageSize + 1);
-        } else {
-          read = await api.listRunItems({ runId, afterSeq: cursor });
-        }
+        // A cursor under zero was never taken: the daemon reads `-1` as the
+        // whole transcript, and a socket dropped while a thread was still
+        // opening would pull every row of a long run over a phone's connection.
+        read = await (cursor < 0
+          ? api.listRunItems({
+              runId,
+              limit: pageSize,
+              conversation: ListRunItemsConversationEnum.Root,
+            })
+          : readMissedRows(api, runId, cursor, pageSize));
         if (superseded()) {
-          return;
+          return true;
         }
-        if (mayRenew && read.items.length > pageSize) {
-          renewed = await optionsRef.current.renewWindow(runId, true);
-          if (superseded() || renewed === null) {
-            return;
+        // The rows go nowhere: the new window reads on from its own cursor.
+        const passBy = (): boolean => {
+          const own = read.items.filter((row) => row.runId === runId);
+          passOver(own);
+          late.push(...own);
+          return false;
+        };
+        if (replaced()) {
+          return passBy();
+        }
+        if (read.newest === true) {
+          const taken = await optionsRef.current.onMissedPage(runId, {
+            page: read,
+            cursor,
+            heldThrough,
+            current: () => !superseded() && !replaced(),
+          });
+          if (superseded()) {
+            return true;
           }
-          if (renewed === 'reader-left') {
-            read = await api.listRunItems({ runId, afterSeq: cursor });
-            if (superseded()) {
-              return;
-            }
+          if (!taken) {
+            return passBy();
           }
         }
       } catch (err) {
         if (superseded()) {
-          return;
+          return true;
         }
         // The rows are still missing, so the next replay starts here again.
         attempt.outcome = 'failed';
-        if (runIdRef.current === runId) {
+        if (runIdRef.current === runId && cursorOwnerRef.current === owner) {
           gapAfterRef.current = cursor;
         }
         optionsRef.current.onReplayFailed?.(runId, err);
-        return;
+        return true;
       }
       attempt.outcome = 'done';
       const readTo = read.items[read.items.length - 1]?.seq ?? -1;
-      if (Array.isArray(renewed)) {
-        // The page can end below rows the read saw: calls' rows, which a root
-        // page leaves out.
-        lastSeqRef.current = Math.max(lastSeqRef.current, readTo);
-        readThrough(
-          Math.max(cursor, readTo, renewed[renewed.length - 1]?.seq ?? -1),
-        );
-        optionsRef.current.onMissed?.(runId, renewed);
-        return;
+      if (read.newest === true) {
+        readThrough(Math.max(cursor, readTo));
+        optionsRef.current.onMissed?.(runId, [...late, ...read.items]);
+        return true;
       }
       const own = read.items.filter((row) => row.runId === runId);
       // Rows FIRST, anchors after: a row's anchors are only useful once the
@@ -783,10 +935,17 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         commitAnchors((prev) => mergeAnchorRows(prev, ownAnchors));
       }
       readThrough(Math.max(cursor, readTo));
-      optionsRef.current.onMissed?.(runId, own);
+      optionsRef.current.onMissed?.(runId, [...late, ...own]);
+      return true;
+    };
+    void (async () => {
+      let done = false;
+      while (!done) {
+        done = await readOnce();
+      }
     })();
     return true;
-  }, [runIdRef, ingestAll, arriveAll, commitAnchors, readThrough]);
+  }, [runIdRef, ingestAll, arriveAll, commitAnchors, readThrough, passOver]);
 
   // A new client's first connect raises no reconnect, so nothing else would
   // take the flag back down.
@@ -800,6 +959,15 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       return;
     }
     const unsubscribeItem = client.onItem((item) => {
+      if (
+        isCallRow(item) &&
+        item.role !== 'user' &&
+        item.runId === runIdRef.current
+      ) {
+        takeIn([item], true);
+        queueCalleeWork({ rows: [item] });
+        return;
+      }
       ingest(item, true);
       arriveAll([item]);
     });
@@ -816,7 +984,11 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         setLiveText((prev) => liveMoneyOf(applyLiveText(prev, event)));
         return;
       }
-      setLiveText((prev) => applyLiveText(prev, event));
+      if (waitsForCallee(event)) {
+        queueCalleeWork({ events: [event] });
+      } else {
+        setLiveText((prev) => applyLiveText(prev, event));
+      }
       optionsRef.current.onLiveEvent?.(event);
     });
     const unsubscribeDisconnect = client.onDisconnect(() => {
@@ -828,6 +1000,9 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // What we hold is arbitrarily stale the moment the socket drops; the
       // durable replay below is complete on its own.
       setLiveText(EMPTY_LIVE_TEXT);
+      undrawnWork().forEach((work) => {
+        work.events = [];
+      });
     });
     const unsubscribeReconnect = client.onReconnect((error) => {
       const joinError = error !== undefined;
@@ -869,7 +1044,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       unsubscribeReconnect();
       unsubscribeVerdict();
     };
-  }, [client, ingest, arriveAll, replay, runIdRef]);
+  }, [client, ingest, arriveAll, replay, runIdRef, takeIn, queueCalleeWork]);
 
   return {
     items,
@@ -890,6 +1065,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     passOver,
     forgetAnchorAsks,
     replaceWindow,
+    undrawnCallRows: () => undrawnWork().flatMap(({ rows }) => rows),
     itemsRef,
     anchorsRef,
     callRowsRef,
@@ -898,7 +1074,8 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     socketDown,
     replay,
     startWindow,
-    readThrough,
+    standAtTail,
+    readingTail,
     ingest,
     releaseHeld,
     heldRowsRef: heldRef,

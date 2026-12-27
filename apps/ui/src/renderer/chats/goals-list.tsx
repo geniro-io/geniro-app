@@ -785,6 +785,7 @@ export function GoalsList({
                         />
                       ) : approval !== null ? (
                         <GoalCheckApproval
+                          key={check.approvalRequestId}
                           goal={goal}
                           check={check}
                           card={approval}

@@ -96,7 +96,12 @@ import {
   useReportedWhenChanged,
 } from './command-center-shared';
 import type { InboxStore, InboxView } from './inbox-store';
-import { inboxStackOf, projectWaitsOf, threadNeedsOf } from './inbox-words';
+import {
+  inboxStackOf,
+  projectBoardsWaitingOf,
+  projectWaitsOf,
+  threadNeedsOf,
+} from './inbox-words';
 import { ManagerPane, type ManagerPaneProps } from './manager-pane';
 import { projectColorsOf, useProjectGroupColors } from './project-colors';
 import {
@@ -451,6 +456,7 @@ export function InboxHost({
         stack: inboxStackOf(cards, threadIdentities),
         needs: sameJson([...needs], [...kept.needs]) ? kept.needs : needs,
         projectWaits: projectWaitsOf(boardCards, needs),
+        boardsWaiting: projectBoardsWaitingOf(boardCards, needs),
         manager:
           manager === null
             ? null
@@ -468,6 +474,12 @@ export function InboxHost({
         projectWaits: sameJson(next.projectWaits, kept.projectWaits)
           ? kept.projectWaits
           : next.projectWaits,
+        boardsWaiting: sameJson(
+          [...next.boardsWaiting],
+          [...kept.boardsWaiting],
+        )
+          ? kept.boardsWaiting
+          : next.boardsWaiting,
         manager: sameJson(next.manager, kept.manager)
           ? kept.manager
           : next.manager,

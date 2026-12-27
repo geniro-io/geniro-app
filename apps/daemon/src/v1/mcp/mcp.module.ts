@@ -12,6 +12,7 @@ import { ChatArtifactsService } from '../agents/services/chat-artifacts.service'
 import { CommandCenterBroker } from '../agents/services/command-center.broker';
 import { CommandCenterOpsBroker } from '../agents/services/command-center-ops.broker';
 import { ComparisonBroker } from '../agents/services/comparison.broker';
+import { EpicToolsBroker } from '../agents/services/epic-tools.broker';
 import { FlagBroker } from '../agents/services/flag.broker';
 import { GalleryBroker } from '../agents/services/gallery.broker';
 import { GalleryImageService } from '../agents/services/gallery-image.service';
@@ -188,6 +189,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         scripts: CodeModeService,
         taskLinks: TaskLinkBroker,
         artifactPreviews: ArtifactPreviewService,
+        epics: EpicToolsBroker,
       ) =>
         createMcpTools({
           calls,
@@ -255,6 +257,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           codeMode: { mode: geniroTools, scripts },
           taskLinks,
           artifactPreviews,
+          epics,
         }),
       inject: [
         CallBroker,
@@ -323,6 +326,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         CodeModeService,
         TaskLinkBroker,
         ArtifactPreviewService,
+        EpicToolsBroker,
       ],
     },
     McpServerService,

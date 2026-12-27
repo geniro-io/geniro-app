@@ -5,7 +5,12 @@ import {
   CustomInstructionsSchema,
   hasControlCharacters,
 } from '../../agents/chat.types';
-import { LabelInstructionWireSchema, TASK_LABEL_MAX } from '../tasks.types';
+import {
+  InstructionKindSchema,
+  LabelInstructionWireSchema,
+  TASK_LABEL_MAX,
+  TaskTypeSchema,
+} from '../tasks.types';
 
 /**
  * HTTP DTOs for label-attached instructions.
@@ -59,12 +64,20 @@ export class ListLabelInstructionsQueryDto extends createZodDto(
   listLabelInstructionsQuerySchema,
 ) {}
 
-export const createLabelInstructionSchema = z.object({
+export const labelInstructionFieldsSchema = z.object({
+  kind: InstructionKindSchema.optional().describe(
+    'What `label` names; absent is a label',
+  ),
   label: labelSchema,
   /** Absent or null = global, applying to every project. */
   projectId: z.string().min(1).nullable().optional(),
   instructions: labelInstructionsTextSchema,
 });
+export const createLabelInstructionSchema = labelInstructionFieldsSchema.refine(
+  ({ kind, label }) =>
+    kind !== 'type' || TaskTypeSchema.safeParse(label).success,
+  { path: ['label'], message: 'must be a task type' },
+);
 export class CreateLabelInstructionDto extends createZodDto(
   createLabelInstructionSchema,
 ) {}

@@ -73,7 +73,14 @@ import { StatsService } from '../../v1/stats/services/stats.service';
 import { TeamStatsService } from '../../v1/stats/services/team-stats.service';
 import { TeamVersionsService } from '../../v1/stats/services/team-versions.service';
 import { UsageEventBus } from '../../v1/stats/services/usage-events.bus';
+import { EpicCheckDao } from '../../v1/tasks/dao/epic-check.dao';
+import { EpicPlanDao } from '../../v1/tasks/dao/epic-plan.dao';
+import { TaskDao } from '../../v1/tasks/dao/task.dao';
+import { EpicPlan } from '../../v1/tasks/entity/epic-plan.entity';
+import { LabelInstruction } from '../../v1/tasks/entity/label-instruction.entity';
 import { Task } from '../../v1/tasks/entity/task.entity';
+import { TaskView } from '../../v1/tasks/entity/task-view.entity';
+import { EpicReaderService } from '../../v1/tasks/services/epic-reader.service';
 import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
@@ -83,6 +90,7 @@ import {
   ANSWERED_CARDS_RUN_ID,
   answeredCardItems,
 } from './stand-answered-cards';
+import { WORKING_RUNS_PROFILE } from './stand-epics';
 import {
   ARTIFACT_LOOKS_RUN_ID,
   BUSY_TEAM_CALL_ROWS,
@@ -146,6 +154,7 @@ describe('standScenariosFrom', () => {
       'busy-team-thread',
       'pool-big-figures',
       'board-states',
+      'epics',
       'chat-cards',
       'command-center-feed',
       'command-center',
@@ -1043,6 +1052,89 @@ describe('StandScenariosSeeder', () => {
       await seed(['waiting-question']);
       expect(await boardProjects()).toEqual([]);
       expect(await boardCards()).toEqual([]);
+    });
+  });
+
+  describe('epics', () => {
+    const SHOP = `${PREFIX}board-project-epics-acme-web`;
+
+    async function shopFacts() {
+      const em = db.em.fork();
+      const cards = await em.find(Task, { projectId: SHOP });
+      const reader = new EpicReaderService(
+        new TaskDao(em),
+        new EpicPlanDao(em),
+        new EpicCheckDao(em),
+        new RunDao(em),
+      );
+      const { summaries, steps } = await reader.factsFor(cards, em);
+      const byNumber = new Map(cards.map((card) => [card.number, card]));
+      return {
+        epicOf: (number: number) => summaries.get(byNumber.get(number)!.id),
+        stepOf: (number: number) => steps.get(byNumber.get(number)!.id),
+      };
+    }
+
+    it('writes an epic in every phase a person acts on, as the board reads them', async () => {
+      await seed(['epics']);
+      const { epicOf, stepOf } = await shopFacts();
+
+      expect(epicOf(40)).toMatchObject({
+        phase: 'working',
+        needs: 'approve',
+        done: 2,
+        total: 6,
+        proposal: { revision: 2, tasks: 1, change: true },
+      });
+      expect(epicOf(47)).toMatchObject({
+        phase: 'plan_ready',
+        needs: 'approve',
+        proposal: { revision: 1, tasks: 5, change: false },
+      });
+      expect(epicOf(48)).toMatchObject({ phase: 'draft', needs: null });
+      expect(epicOf(30)).toMatchObject({
+        phase: 'checked',
+        needs: 'check',
+        unmet: 1,
+        unchecked: 1,
+      });
+      expect([41, 43, 45].map(stepOf)).toEqual([1, 2, 3]);
+    });
+
+    it('replaces its board on a second seed, what was made on it since included, and a seed without it removes everything', async () => {
+      await seed(['epics']);
+      await db.em
+        .fork()
+        .nativeUpdate(
+          Task,
+          { projectId: SHOP, number: 57 },
+          { id: 'made-on-the-stand' },
+        );
+      await seed(['epics']);
+      const count = async () => {
+        const read = db.em.fork();
+        return {
+          cards: await read.count(Task, { projectId: SHOP }),
+          plans: await read.count(EpicPlan),
+          views: await read.count(TaskView),
+          instructions: await read.count(LabelInstruction),
+        };
+      };
+      expect(await count()).toEqual({
+        cards: 23,
+        plans: 5,
+        views: 2,
+        instructions: 7,
+      });
+
+      await seed([]);
+
+      expect(await count()).toEqual({
+        cards: 0,
+        plans: 0,
+        views: 0,
+        instructions: 0,
+      });
     });
   });
 
@@ -2242,7 +2334,11 @@ describe('StandScenariosSeeder', () => {
     const em = db.em.fork();
     const runs = new RunDao(em);
     expect(await standRunIds()).not.toEqual([]);
-    expect(await runs.listRunningChats(em)).toEqual([]);
+    expect(
+      (await runs.listRunningChats(em)).filter(
+        (run) => run.profileId !== WORKING_RUNS_PROFILE,
+      ),
+    ).toEqual([]);
     expect(await runs.listRunningTeamRuns(em)).toEqual([]);
     expect(await runs.listRunsWithRestartContinuation(em)).toEqual([]);
     expect(

@@ -98,7 +98,10 @@ function ChipChevron({ className }: { className?: string }): React.JSX.Element {
   return (
     <ChevronDown
       aria-hidden
-      className={cn('pointer-events-none size-[12px] text-hint', className)}
+      className={cn(
+        'pointer-events-none size-[12px] shrink-0 text-hint',
+        className,
+      )}
     />
   );
 }

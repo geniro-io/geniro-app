@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -263,6 +264,37 @@ describe('StrandedChildReaper', () => {
 
     expect(r.reap().map((c) => c.command)).toEqual(['/bin/claude']);
     expect(killed).toEqual([[700, 'SIGKILL']]);
+  });
+
+  it('confirms a real child whose spawn was clocked seconds late, and refuses its pid once the start time is another’s', async () => {
+    const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+    try {
+      const pid = child.pid!;
+      const lateBy = PROCESS_IDENTITY_TOLERANCE_MS + 1_000;
+      new ChildJournal(path, undefined, () => Date.now() + lateBy).record(
+        pid,
+        'sleep',
+      );
+      const kernel = readProcessStartTimes([pid]).get(pid)!;
+      await vi.waitFor(() =>
+        expect(readChildJournal(path)?.children[0]?.startedAt).toBe(kernel),
+      );
+      const written = readChildJournal(path)!;
+
+      const confirmed = reaper();
+      confirmed.reaper.reap();
+      expect(confirmed.killed).toEqual([[pid, 'SIGKILL']]);
+
+      writeFileSync(path, JSON.stringify(written));
+      const recycled = reaper({
+        startTimes: () =>
+          new Map([[pid, kernel + PROCESS_IDENTITY_TOLERANCE_MS + 1_000]]),
+      });
+      recycled.reaper.reap();
+      expect(recycled.killed).toEqual([]);
+    } finally {
+      child.kill('SIGKILL');
+    }
   });
 
   it('confirms a real ChildJournal’s owner against the kernel — the writer’s start time is one the reader can match', () => {

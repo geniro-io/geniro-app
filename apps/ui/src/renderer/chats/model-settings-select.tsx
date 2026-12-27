@@ -291,6 +291,8 @@ export interface InheritedModelSettings {
   label: string;
   model: string | null;
   effort: string | null;
+  /** Absent where the level above stores none. */
+  contextWindow?: string | null;
   parameterValues: Record<string, string>;
 }
 
@@ -714,10 +716,14 @@ export function modelSettingsRows(
       CONTEXT,
       windows,
       contextWindow,
-      'model default',
-      windowTokens !== null && windowTokens > 0
-        ? formatTokens(windowTokens)
-        : 'default',
+      inherited?.contextWindow === undefined
+        ? 'model default'
+        : inherited.label,
+      inherited?.contextWindow
+        ? optionLabel(windows, inherited.contextWindow)
+        : windowTokens !== null && windowTokens > 0
+          ? formatTokens(windowTokens)
+          : 'default',
       // Always one model's list: there is no union of window sizes to fall
       // back on, so a size outside the list is this model refusing it.
       true,

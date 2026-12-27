@@ -1,3 +1,4 @@
+import { isClosedStatus } from '../tasks.types';
 import { parseLabels } from './task-labels';
 
 /**
@@ -105,7 +106,7 @@ export function unfinishedBlockers<T extends { status: string }>(
 ): T[] {
   return blockerIds.flatMap((id) => {
     const card = cards.get(id);
-    return card === undefined || card.status === 'done' ? [] : [card];
+    return card === undefined || isClosedStatus(card.status) ? [] : [card];
   });
 }
 

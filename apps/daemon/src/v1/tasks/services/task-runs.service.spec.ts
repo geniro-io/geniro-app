@@ -58,15 +58,12 @@ import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { TeamMember } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
-import { aLabelInstruction } from '../__tests__/fixtures';
+import { aLabelInstruction, instructionParts } from '../__tests__/fixtures';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import type {
-  LabelInstructionWire,
-  ProjectRunStart,
-  StartTaskRun,
-} from '../tasks.types';
+import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
 import { AUTOPILOT_APPROVAL } from '../utils/run-target';
+import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
 import {
   composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
@@ -438,7 +435,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       exists: vi.fn(async (id: string) => id === 'group-7'),
     } as unknown as RunGroupsService;
     // No label attaches anything by default; a test that needs one says so.
-    forTask = vi.fn(async () => [] as LabelInstructionWire[]);
+    forTask = vi.fn(async () => instructionParts([]));
     const labelInstructions = {
       forTask,
     } as unknown as LabelInstructionsService;
@@ -789,6 +786,99 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
     });
 
+    describe('a task of an epic', () => {
+      const ofEpic = async (
+        epic: Partial<Task>,
+        card: Partial<Task> = {},
+      ): Promise<{ id: string }> => {
+        const project = await projectDao.getById(projectId);
+        (project as Project).teamSlug = 'board-wide';
+        const held = await taskDao.create({
+          projectId,
+          type: 'epic',
+          title: 'The whole',
+          status: 'in_progress',
+          position: 9,
+          ...epic,
+        });
+        const task = await seed({ agentKind: null });
+        const row = await taskDao.getById(task.id);
+        Object.assign(row as Task, { parentId: held.id, ...card });
+        await em.flush();
+        return task;
+      };
+
+      it('that names nobody is worked by the epic’s CLI and its settings, not the project’s team', async () => {
+        const task = await ofEpic({
+          agentKind: 'codex',
+          model: 'gpt-lab',
+          contextWindow: '1m',
+        });
+
+        await service.start(task.id, start());
+
+        expect(startTeamRun).not.toHaveBeenCalled();
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentKind: 'codex',
+            model: 'gpt-lab',
+            contextWindow: '1m',
+          }),
+        );
+      });
+
+      it('is told last the whole call that finishes it, note included, and no other task is', async () => {
+        const told = async (id: string): Promise<string> => {
+          await service.start(id, start());
+          const [input] = createChat.mock.lastCall as [
+            { taskInstructions: string },
+          ];
+          return input.taskInstructions;
+        };
+
+        expect(
+          (await told((await ofEpic({ agentKind: 'codex' })).id)).slice(-400),
+        ).toContain(EPIC_TASK_FINISH_EXAMPLE);
+        expect(await told((await seed()).id)).not.toContain('handoff');
+      });
+
+      it('that names nobody is worked by the epic’s team', async () => {
+        const task = await ofEpic({ teamSlug: 'epic-team' });
+        await service.start(task.id, start());
+        expect(startTeamRun).toHaveBeenCalledWith(
+          'epic-team',
+          expect.anything(),
+        );
+      });
+
+      it('keeps the worker it names itself', async () => {
+        const task = await ofEpic(
+          { teamSlug: 'epic-team' },
+          { agentKind: 'cursor-agent' },
+        );
+        await service.start(task.id, start());
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ agentKind: 'cursor-agent' }),
+        );
+      });
+
+      it('never lets the epic itself be started as a task', async () => {
+        const epic = await taskDao.create({
+          projectId,
+          type: 'epic',
+          title: 'The whole',
+          status: 'todo',
+          position: 9,
+          agentKind: 'claude',
+        });
+        await em.flush();
+        await expect(service.start(epic.id, start())).rejects.toMatchObject({
+          errorCode: 'EPIC_NOT_RUNNABLE',
+        });
+        expect(createChat).not.toHaveBeenCalled();
+      });
+    });
+
     it('lets a CARD’s agent override a project pinned to a team', async () => {
       const project = await projectDao.getById(projectId);
       (project as Project).teamSlug = 'board-wide';
@@ -811,7 +901,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       // `startTeamRun` builds its own fields off the identical
       // `labelInstructions` value, and this is what proves that path reads it
       // — and keeps the label block out of the user's purgeable text.
-      forTask.mockResolvedValueOnce([aLabelInstruction()]);
+      forTask.mockResolvedValueOnce(instructionParts([aLabelInstruction()]));
       const task = await seedTeamCard();
 
       await service.start(
@@ -824,10 +914,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         taskInstructions?: string;
       };
       expect(passed.customInstructions).toBe('Always use pnpm.');
-      expect(passed.taskInstructions).toBe(
+      expect(passed.taskInstructions).toContain(
         [
-          "Instructions attached to this task's labels:",
-          '',
           '## Label "bug"',
           'Write a regression test.',
           '',
@@ -1090,7 +1178,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   });
 
   it('composes the LABEL block, then the report ask, into the card’s own field and never into the user’s', async () => {
-    forTask.mockResolvedValueOnce([aLabelInstruction()]);
+    forTask.mockResolvedValueOnce(instructionParts([aLabelInstruction()]));
     const task = await seed();
 
     await service.start(
@@ -1118,14 +1206,16 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   it('hands the AGENT every label instruction whole, however long', async () => {
     // Past the old 16,000-character cap, which used to leave this row out.
     const huge = 'x'.repeat(20_000);
-    forTask.mockResolvedValueOnce([
-      aLabelInstruction({ id: 'li-1', label: 'huge', instructions: huge }),
-      aLabelInstruction({
-        id: 'li-2',
-        label: 'short',
-        instructions: 'fits fine',
-      }),
-    ]);
+    forTask.mockResolvedValueOnce(
+      instructionParts([
+        aLabelInstruction({ id: 'li-1', label: 'huge', instructions: huge }),
+        aLabelInstruction({
+          id: 'li-2',
+          label: 'short',
+          instructions: 'fits fine',
+        }),
+      ]),
+    );
     const task = await seed();
 
     await service.start(task.id, start());
@@ -1305,23 +1395,25 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     // it and added a label. Read off the row AT the moment of the send, since
     // that is what `ChatService.sendMessage` builds the turn from — and read
     // through a fresh fork, so the row is asserted rather than a cached entity.
-    forTask.mockResolvedValueOnce([
-      aLabelInstruction({ instructions: 'Old wording.' }),
-    ]);
+    forTask.mockResolvedValueOnce(
+      instructionParts([aLabelInstruction({ instructions: 'Old wording.' })]),
+    );
     const task = await seed();
     await service.start(
       task.id,
       start({ customInstructions: 'Always use pnpm.' }),
     );
     await settleAndReturn(task.id);
-    forTask.mockResolvedValueOnce([
-      aLabelInstruction({ instructions: 'New wording.' }),
-      aLabelInstruction({
-        id: 'li-2',
-        label: 'frontend',
-        instructions: 'Added after the first run.',
-      }),
-    ]);
+    forTask.mockResolvedValueOnce(
+      instructionParts([
+        aLabelInstruction({ instructions: 'New wording.' }),
+        aLabelInstruction({
+          id: 'li-2',
+          label: 'frontend',
+          instructions: 'Added after the first run.',
+        }),
+      ]),
+    );
     let atSend: Run | null = null;
     sendMessage.mockImplementationOnce(async (runId: string) => {
       atSend = await new RunDao(orm.em.fork()).getById(runId);
@@ -1342,11 +1434,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   it('drops the label block from a continued thread whose labels were ALL removed', async () => {
     // The refresh must also SHRINK: a card that lost every label goes back to
     // the report ask alone, not to the block it was started with.
-    forTask.mockResolvedValueOnce([aLabelInstruction()]);
+    forTask.mockResolvedValueOnce(instructionParts([aLabelInstruction()]));
     const task = await seed();
     await service.start(task.id, start());
     await settleAndReturn(task.id);
-    forTask.mockResolvedValueOnce([]);
+    forTask.mockResolvedValueOnce(instructionParts([]));
     let atSend: Run | null = null;
     sendMessage.mockImplementationOnce(async (runId: string) => {
       atSend = await new RunDao(orm.em.fork()).getById(runId);
@@ -1355,9 +1447,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     await service.start(task.id, start());
 
     expect(createChat).not.toHaveBeenCalled();
-    expect((atSend as Run | null)?.taskInstructions).toBe(
-      TASK_REPORT_INSTRUCTIONS,
-    );
+    expect((atSend as Run | null)?.taskInstructions).not.toContain('## Label');
   });
 
   it('leaves the card where it was when a continued thread’s label lookup fails', async () => {
@@ -1469,7 +1559,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     // instruction rather than silence.
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       approval: AUTOPILOT_APPROVAL,
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1489,7 +1579,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1509,7 +1599,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       effort: 'high',
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1533,7 +1623,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       model: 'opus',
       configDir: '/tmp/geniro-profile',
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1557,7 +1647,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -3122,6 +3212,19 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       expect(deleteChat).toHaveBeenCalledWith('run-1');
       expect(await runDao.getById('run-1')).toBeNull();
+    });
+
+    it('checks an epic in the worktree main cut for it, and starts nothing when it is not there', async () => {
+      const folder = join(worktreesRoot, 'check-1');
+      mkdirSync(folder);
+      await service.startProjectRun(cardless({ worktree: 'check-1' }));
+      expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: folder });
+      rmSync(folder, { recursive: true });
+
+      await expect(
+        service.startProjectRun(cardless({ worktree: 'check-1' })),
+      ).rejects.toMatchObject({ errorCode: 'RUN_WORKTREE_MISSING' });
+      expect(createChat).toHaveBeenCalledTimes(1);
     });
 
     describe('for a schedule', () => {

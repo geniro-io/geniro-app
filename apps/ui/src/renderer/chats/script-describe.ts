@@ -455,6 +455,22 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
       refs: taskRef(card),
     };
   },
+  plan_epic: (input, answer) => {
+    const revision = recordOf(answer)?.revision;
+    return {
+      kind: 'create',
+      phrase: named('Proposed a plan for', input.epic),
+      note: typeof revision === 'number' ? `revision ${revision}` : null,
+    };
+  },
+  report_epic_check: (input, answer) => {
+    const unmet = recordOf(answer)?.unmet;
+    return {
+      kind: 'change',
+      phrase: named('Reported the check of', input.epic),
+      note: typeof unmet === 'number' && unmet > 0 ? `${unmet} not met` : null,
+    };
+  },
   delete_task: (input) => ({
     kind: 'delete',
     phrase: `Deleted card ${taskKeyOf(input, null)}`,

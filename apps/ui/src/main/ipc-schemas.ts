@@ -888,6 +888,11 @@ export const cardPressSchema = z.object({
   confirmed: z.boolean().optional(),
 });
 
+export const epicPressSchema = z.object({
+  epicId: taskIdSchema,
+  kind: z.enum(['plan', 'check']),
+});
+
 /**
  * A commit id on its way to `git` as an ARGUMENT.
  *

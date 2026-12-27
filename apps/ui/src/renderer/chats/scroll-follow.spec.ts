@@ -161,6 +161,26 @@ describe('createTouchScrollGuard', () => {
 
     expect(guard.active(1)).toBe(false);
   });
+
+  it('holds from a finger’s scroll to its scrollend, however long the list rests under a finger that caught it', () => {
+    const guard = createTouchScrollGuard(true);
+    guard.touchStart(0);
+    guard.touchEnd(100);
+    guard.scrolled(120);
+    guard.scrolled(400);
+
+    expect(guard.active(400 + TOUCH_SETTLE_MS * 20)).toBe(true);
+    guard.scrolled(6_000);
+    guard.scrollEnded();
+    expect(guard.active(6_000 + TOUCH_SETTLE_MS)).toBe(false);
+  });
+
+  it('is not held to a scrollend by scrolls nobody touched', () => {
+    const guard = createTouchScrollGuard(true);
+    guard.scrolled(0);
+
+    expect(guard.active(1)).toBe(false);
+  });
 });
 
 describe('frame gestures', () => {

@@ -59,6 +59,7 @@ const context = (over: Partial<TaskFieldsContext> = {}): TaskFieldsContext => ({
 type CreateHandler = (
   input: NewTaskInput,
   attachments: NewTaskAttachments,
+  plan: boolean,
 ) => void;
 
 function open(over: Partial<React.ComponentProps<typeof NewTaskDialog>> = {}): {
@@ -120,7 +121,7 @@ const openChip = (name: string): void => {
 
 const submit = (): void => {
   const button = [...document.body.querySelectorAll('button')].find(
-    (node) => node.textContent === 'Add task',
+    (node) => node.textContent === 'Create task',
   ) as HTMLButtonElement;
   act(() => {
     button.click();
@@ -197,7 +198,7 @@ describe('a project deleted while the dialog is open', () => {
 });
 
 describe('the properties a draft carries', () => {
-  it('offers the projects a card can land in, first in the row, where the board shows several', () => {
+  it('creates the card in the project the user picks, where the board shows several', () => {
     const onChange = vi.fn();
     open({
       projectName: 'Atlas',
@@ -211,15 +212,9 @@ describe('the properties a draft carries', () => {
       },
     });
 
-    const chips = document.body.querySelector(
-      '[data-slot="task-property-chips"]',
-    ) as HTMLElement;
-    const project = chips.querySelector(
+    const project = document.body.querySelector(
       '[data-menu-trigger][aria-label="Project"]',
     ) as HTMLButtonElement;
-    expect(chips.querySelector('[data-menu-trigger]')).toBe(project);
-    expect(project.textContent).toContain('Atlas');
-
     act(() => {
       project.click();
     });
@@ -281,7 +276,7 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
-    openChip('Runs as');
+    openChip('Works on it');
     pickClaude();
     await act(async () => {
       await Promise.resolve();
@@ -336,7 +331,7 @@ describe('the properties a draft carries', () => {
     };
     ({ root } = openRoot());
     draw('a');
-    openChip('Runs as');
+    openChip('Works on it');
     openChip('Who works on this task');
     act(() => {
       [
@@ -385,7 +380,7 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
-    openChip('Runs as');
+    openChip('Works on it');
     pickClaude();
     await act(async () => {
       await Promise.resolve();
@@ -395,7 +390,7 @@ describe('the properties a draft carries', () => {
     press(settingRow('Profile'));
     press(valueRow('Claude work'));
 
-    typeTitle('Runs as the work profile');
+    typeTitle('Works as the work profile');
     submit();
 
     const sent = onCreate.mock.calls[0]?.[0] as NewTaskInput;
@@ -403,7 +398,7 @@ describe('the properties a draft carries', () => {
   });
 
   it('forgets an abandoned draft on the next open', () => {
-    // Visibility-toggled rather than remounted, so Escape and a backdrop click
+    // Hidden rather than remounted, so Escape and a backdrop click
     // leave the draft standing unless opening clears it.
     open();
     typeTitle('Half a thought');
@@ -469,42 +464,125 @@ describe('the properties a draft carries', () => {
         .value,
     ).toBe('Half a thought');
   });
+});
 
-  it('abandons a label on Escape without closing the dialog', () => {
-    const onClose = vi.fn();
-    open({ onClose });
+/** Picks one row of the chip's picker. */
+const pickOption = (chip: string, option: string): void => {
+  openChip(chip);
+  act(() => {
+    [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((node) => node.textContent?.includes(option))!
+      .click();
+  });
+};
+
+const clickButton = (words: string): void => {
+  act(() => {
+    [...document.body.querySelectorAll('button')]
+      .find((node) => node.textContent === words)!
+      .click();
+  });
+};
+
+describe('what the create route is sent for a type, an epic and a wait', () => {
+  const epic = { id: 'e1', title: 'Ship the board', number: 3 };
+
+  it('sends the type picked, the epic it was opened in and the card it waits for', () => {
+    const { onCreate } = open({
+      parent: epic,
+      epics: [epic],
+      blockerCandidates: [
+        { id: 't9', number: 9, title: 'Schema first', status: 'todo' },
+      ],
+    });
+    pickOption('Type', 'Bug');
+    openChip('Waits for');
+    clickButton('Add');
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((node) => node.textContent?.includes('Schema first'))!
+        .click();
+    });
+    typeTitle('Fix the drop');
+    submit();
+
+    expect(onCreate.mock.calls[0]![0]).toMatchObject({
+      type: 'bug',
+      parentId: 'e1',
+      blockedBy: ['t9'],
+    });
+    expect(onCreate.mock.calls[0]![2]).toBe(false);
+  });
+
+  it.each([
+    ['Create and plan', true],
+    ['Create', false],
+  ])(
+    'makes an epic with %s, in the backlog and in no other epic',
+    (words, plan) => {
+      const { onCreate } = open({
+        type: 'epic',
+        parent: epic,
+        status: 'in_progress',
+      });
+      typeTitle('A bigger goal');
+      clickButton(words);
+
+      const [input, , planned] = onCreate.mock.calls[0]!;
+      expect(input).toMatchObject({ type: 'epic', status: 'backlog' });
+      expect(input.parentId).toBeUndefined();
+      expect(planned).toBe(plan);
+    },
+  );
+
+  it('keeps the draft and says why when the create is refused', async () => {
+    const onCreate = vi.fn(async () => {
+      throw new Error('the project is archived');
+    });
+    open({ onCreate });
     typeTitle('Half a thought');
 
-    openChip('Labels');
-    const field = document.body.querySelector(
-      'input[aria-label="New label"]',
-    ) as HTMLInputElement;
-    act(() => {
-      field.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Escape',
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
+    await act(async () => {
+      submit();
     });
 
-    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('the project is archived');
     expect(
-      document.body.querySelector('input[aria-label="New label"]'),
-    ).toBeNull();
+      document.body.querySelector<HTMLInputElement>('#new-task-title')!.value,
+    ).toBe('Half a thought');
   });
 });
 
-/**
- * What a draft can hold that the create route cannot take.
- *
- * REPORTED as "i cant add images to task when i just create task - only when
- * edit". Both a picture and a file are bound to a card by its id, so the
- * dialog stages them and hands them over beside the card's fields.
- */
+describe('a new task on a phone', () => {
+  const real = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = real;
+  });
+
+  it.each([
+    ['task', 'Create', false],
+    ['epic', 'Plan it', true],
+  ] as const)(
+    'creates a %s from the button in its title',
+    (type, words, plan) => {
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })) as unknown as typeof window.matchMedia;
+      const { onCreate } = open({ type });
+      typeTitle('From the phone');
+      clickButton(words);
+
+      expect(onCreate.mock.calls[0]![0].title).toBe('From the phone');
+      expect(onCreate.mock.calls[0]![2]).toBe(plan);
+    },
+  );
+});
+
 describe('a draft the daemon could not store', () => {
-  it('holds Add while the description is over the limit, keeping all of it, and takes no longer title than fits', () => {
+  it('holds Create while the description is over the limit, keeping all of it, and takes no longer title than fits', () => {
     const { onCreate } = open();
     const area = document.body.querySelector<HTMLTextAreaElement>(
       '#new-task-description',
@@ -586,11 +664,7 @@ describe('what a draft stages for the card it becomes', () => {
 
     pasteScreenshot();
 
-    // The reference is in the text at once, and the dialog says what it is.
     expect(description().value).toBe('![shot.png](staged-image:1)');
-    expect(
-      document.body.querySelector('[data-slot="new-task-staged"]')?.textContent,
-    ).toContain('1 picture is attached when the task is created');
 
     typeTitle('With a screenshot');
     submit();
@@ -608,9 +682,6 @@ describe('what a draft stages for the card it becomes', () => {
 
     pasteScreenshot();
     setDescription('Changed my mind');
-    expect(
-      document.body.querySelector('[data-slot="new-task-staged"]'),
-    ).toBeNull();
 
     typeTitle('No screenshot after all');
     submit();
@@ -618,7 +689,7 @@ describe('what a draft stages for the card it becomes', () => {
     expect(onCreate.mock.calls[0]![1].images).toEqual([]);
   });
 
-  it('stages picked files on the panel’s own Files row', async () => {
+  it('hands picked files over with the card', async () => {
     window.geniro = createPreloadStub({
       pickTaskFiles: vi.fn(async () => ['/docs/spec.pdf']),
     });

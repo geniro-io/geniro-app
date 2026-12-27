@@ -7,10 +7,12 @@ import {
   mayGiveBack,
   messageOf,
   prepareRunWorktree,
+  readDueEpicChecks,
   reportFailure,
   type RunStartDeps,
   type RunTask,
   sentenceOf,
+  startEpicCheck,
   startRunIn,
   startRunOn,
   workPlaceOf,
@@ -24,6 +26,9 @@ import {
  * intake column starts. Change one and change the other.
  */
 const TICK_INTERVAL_MS = 20_000;
+
+/** How long an epic's check that could not be started is left alone. */
+const CHECK_RETRY_MS = 5 * 60_000;
 
 /**
  * How long a nudge waits before its sweep, so the burst of board changes one
@@ -133,6 +138,7 @@ export class AutopilotConductor {
   private ticking = false;
   /** A nudge came while a sweep ran, which may have read the board before it. */
   private sweepAgain = false;
+  private readonly checksHeldUntil = new Map<string, number>();
 
   constructor(private readonly deps: ConductorDeps) {}
 
@@ -233,6 +239,33 @@ export class AutopilotConductor {
     // running alone rather than being answered by a batch that half-failed.
     for (const task of queue.eligible) {
       await this.startOne(handle, task);
+    }
+    for (const epicId of await readDueEpicChecks(
+      this.deps,
+      handle,
+      project.id,
+    )) {
+      await this.startCheck(handle, epicId);
+    }
+  }
+
+  /** One that did not start is left alone for a while, or every tick would cut it another worktree. */
+  private async startCheck(
+    handle: DaemonHandle,
+    epicId: string,
+  ): Promise<void> {
+    if ((this.checksHeldUntil.get(epicId) ?? 0) > Date.now()) {
+      return;
+    }
+    try {
+      await startEpicCheck(this.deps, handle, epicId);
+      this.checksHeldUntil.delete(epicId);
+      this.deps.log(`autopilot started the check of epic ${epicId}`);
+    } catch (error) {
+      this.checksHeldUntil.set(epicId, Date.now() + CHECK_RETRY_MS);
+      this.deps.log(
+        `autopilot could not start the check of epic ${epicId}: ${messageOf(error)}`,
+      );
     }
   }
 

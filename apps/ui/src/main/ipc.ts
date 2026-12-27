@@ -91,6 +91,7 @@ import {
   configProfileNameSchema,
   detectClisOptionsSchema,
   dockBadgeSchema,
+  epicPressSchema,
   epochMsSchema,
   fileLinesRequestSchema,
   finderPathSchema,
@@ -178,6 +179,7 @@ import {
   refusalTextOf,
   type RunStartDeps,
   startCardPress,
+  startEpicPress,
 } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
 import { unsavedEdits } from './unsaved-edits';
@@ -1165,6 +1167,16 @@ export function registerIpc(
     return startCardPress(cardRuns, daemon, parsed, (line) => {
       void reportMainLog(daemon, 'warn', line, { source: 'worktree' });
     });
+  });
+
+  // ALLOW_REMOTELY: a phone plans and checks an epic too; the press names only the card.
+  handle(IPC.startEpicRun, ALLOW_REMOTELY, async (_event, press: unknown) => {
+    const parsed = epicPressSchema.parse(press);
+    const daemon = supervisor.getHandle();
+    if (daemon === null || cardRuns === undefined) {
+      return { ok: false, error: SERVICE_UNREACHABLE };
+    }
+    return startEpicPress(cardRuns, daemon, parsed);
   });
 
   // ALLOW_REMOTELY: read before the press above, and names only the card too.

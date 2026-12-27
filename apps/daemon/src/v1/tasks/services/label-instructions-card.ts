@@ -22,12 +22,13 @@ import {
 } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskDao } from '../dao/task.dao';
-import type { LabelInstructionWire } from '../tasks.types';
+import type { InstructionKind, LabelInstructionWire } from '../tasks.types';
 import { parseLabels } from '../utils/task-labels';
 import { LabelInstructionsService } from './label-instructions.service';
 
 export interface SaveLabelInstructionsArgs {
   id?: string;
+  kind: InstructionKind;
   label: string;
   projectId?: string | null;
   instructions: string;
@@ -38,6 +39,7 @@ export interface DeleteLabelInstructionsArgs {
 }
 
 interface LabelFields {
+  kind: InstructionKind;
   label: string;
   projectId: string | null;
   instructions: string;
@@ -55,6 +57,7 @@ interface DeleteLabelPlan {
 
 function fieldsOf(row: LabelInstructionWire): LabelFields {
   return {
+    kind: row.kind,
     label: row.label,
     projectId: row.projectId,
     instructions: row.instructions,
@@ -67,6 +70,7 @@ function hashOf(row: LabelInstructionWire): string {
 
 function sameFields(a: LabelFields, b: LabelFields): boolean {
   return (
+    a.kind === b.kind &&
     a.label === b.label &&
     a.projectId === b.projectId &&
     a.instructions === b.instructions
@@ -111,6 +115,7 @@ export class SaveLabelInstructionsCard
   ): Promise<ResourceCardPrepared> {
     const id = args.id ?? null;
     const next: LabelFields = {
+      kind: args.kind,
       label: args.label,
       projectId: args.projectId ?? null,
       instructions: args.instructions,
@@ -154,6 +159,7 @@ export class SaveLabelInstructionsCard
   ): Promise<HostResourceOutcome> {
     const saved = plan as unknown as SaveLabelPlan;
     const fields = {
+      kind: saved.kind,
       label: saved.label,
       projectId: saved.projectId,
       instructions: saved.instructions,
@@ -182,10 +188,13 @@ export class SaveLabelInstructionsCard
       resource: 'label_instructions',
       action: 'create',
       name: next.label,
-      summary: `Create label instructions for ${next.label}`,
+      summary: `Create ${next.kind} instructions for ${next.label}`,
       primary: 'Apply',
       rows: [
-        { label: 'Label', value: next.label },
+        {
+          label: next.kind === 'type' ? 'Type' : 'Label',
+          value: next.label,
+        },
         { label: 'Scope', value: scope },
         { label: 'Instructions', value: next.instructions },
       ],
@@ -226,7 +235,7 @@ export class SaveLabelInstructionsCard
       resource: 'label_instructions',
       action: 'change',
       name: next.label,
-      summary: `Save changes to label instructions for ${next.label}`,
+      summary: `Save changes to ${next.kind} instructions for ${next.label}`,
       primary: 'Save changes',
       changes,
     };
@@ -258,7 +267,9 @@ export class DeleteLabelInstructionsCard
       const row = await this.labels.get(args.id);
       const cards = (await this.tasks.listAll(this.em.fork())).filter(
         (task) =>
-          parseLabels(task.labels).includes(row.label) &&
+          (row.kind === 'type'
+            ? task.type === row.label
+            : parseLabels(task.labels).includes(row.label)) &&
           (row.projectId === null || task.projectId === row.projectId),
       ).length;
       const plan: DeleteLabelPlan = { id: row.id, hash: hashOf(row) };
@@ -271,18 +282,21 @@ export class DeleteLabelInstructionsCard
             resource: 'label_instructions',
             action: 'delete',
             name: row.label,
-            summary: `Delete label instructions for ${row.label}`,
-            primary: 'Delete label instructions',
+            summary: `Delete ${row.kind} instructions for ${row.label}`,
+            primary: 'Delete instructions',
             consequences: [
               {
                 kind: 'deleted',
-                label: `Instructions for label ${row.label}`,
+                label: `Instructions for ${row.kind} ${row.label}`,
                 detail: clipCardText(row.instructions),
               },
               {
                 kind: 'kept',
-                label: 'Board cards carrying the label',
-                detail: `${cards} ${cards === 1 ? 'card keeps its label' : 'cards keep their label'} and stop getting these instructions`,
+                label:
+                  row.kind === 'type'
+                    ? 'Board cards of the type'
+                    : 'Board cards carrying the label',
+                detail: `${cards} ${cards === 1 ? `card keeps its ${row.kind}` : `cards keep their ${row.kind}`} and stop getting these instructions`,
               },
             ],
           },

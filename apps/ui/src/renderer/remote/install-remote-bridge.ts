@@ -668,6 +668,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.startTaskRun, [press]) as ReturnType<
         GeniroApi['startTaskRun']
       >,
+    startEpicRun: (press) =>
+      invoke(IPC.startEpicRun, [press]) as ReturnType<
+        GeniroApi['startEpicRun']
+      >,
     getTaskStartPlace: (taskId) =>
       invoke(IPC.getTaskStartPlace, [taskId]) as ReturnType<
         GeniroApi['getTaskStartPlace']

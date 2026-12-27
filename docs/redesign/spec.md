@@ -17,7 +17,7 @@ Card GEN-363. The redesign is agreed screen by screen with the user, then implem
 | 4 | Chats: panels and dialogs (agents, context, timeline, changes and review, browser, terminal, search) | decided 2026-11-29 |
 | 5 | Command center | decided 2026-11-29 (with a note on coloured rounded edges) |
 | 6 | Teams: library, team editor, member sheet, stages, versions | decided 2026-11-29 (stage strip rejected — redrawn on the step-7 page) |
-| 7 | Tasks: board, card panel, new task, autopilot | decided 2026-11-29 (intake-column caption rejected — redrawn on the step-8 page) |
+| 7 | Tasks: board, card panel, new task, autopilot | decided 2026-11-29 (intake-column caption rejected — redrawn on the step-8 page); the board and the task's place on a Mac replaced 2026-12-26 (follow-up in the step) |
 | 8 | Projects: gallery and project page | decided 2026-11-29 |
 | 9 | Knowledge: list and document | decided 2026-11-29 |
 | 10 | Stats | decided 2026-11-29 |
@@ -423,6 +423,20 @@ Six statuses and six columns; drag and the keyboard moves (Alt + arrows); the pr
 
 - A board card shows the first two lines of its description under its title, as plain text, muted and clamped to two lines; a card with no description, or one holding only pictures, has no such line and no gap. This supersedes `tk-card` = compact's "no description line": a card with only its key, its title and "Created …" left most of its face empty.
 - A card's facts (priority, blockers, labels, due date, pull request, branch, files), who runs it and "Created …" share one footer row: the facts and the runner on the left, the age at the right edge, the row wrapping when a card holds a lot. The separate meta row above the footer is gone.
+
+### Follow-up 2026-12-26 — a list-first board of one project (user decision)
+
+The owner asked for a board close to Linear and picked its layout (option C) out of three drawn. This screen is built to that decision, so step 7 is no longer its reference where the two differ:
+
+- **One project, never all.** The every-project board is gone, with its named chips of stopped autopilots and the project chip of New task. A 216px column on the left lists the projects, marks the ones where something waits and the ones whose autopilot stopped, and holds the open project's epics.
+- **A list first.** The board opens as a list grouped by status on the Active view; the columns are the other layout, under Display. A Failed column or group appears only when it holds something. Views are tabs in the header, a filter can be saved as one, and the header holds Autopilot, Filter, Display and New.
+- **A task is a page on a Mac** (replaces `tk-panel` and `tk-panel-place`): text and result on the left, properties on the right, arrows to its neighbours. The popup stays.
+- **A type for every task, epics, and Canceled** are new. An epic has a page of its own: its plan to approve, its conditions, its tasks by step.
+- **A row says one thing**: the Inbox's own word, a dot for a finished thread nobody opened, the working clock, a lock or Can't start. The card's description lines, age, branch, stage line and proven goals moved to the task's page.
+- **Phone**: statuses are groups of one list instead of the chip strip (replaces `tk-phone`), and the line under the header is gone.
+- Labels and Label instructions became one Types and labels dialog, under Display. The runner's chip left the header for the project's page.
+
+Still the reference: a task full screen on a phone with its Task and Result tabs, the New task composer, the Autopilot popover's content and states, Run task, and the theme's colours and sizes.
 
 ## Step 8 — Projects (decided 2026-11-29)
 

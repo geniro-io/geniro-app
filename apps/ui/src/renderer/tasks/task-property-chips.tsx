@@ -15,6 +15,10 @@ import type { TaskFieldsPatch, TaskFieldsValue } from './task-fields';
 import { PRIORITY_META, PRIORITY_ORDER, priorityMeta } from './task-priority';
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
 
+/** A property as a chip in the composer's row, whatever control stands inside. */
+export const PROPERTY_CHIP_CLASS =
+  'rounded-[14px] text-foreground shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px] max-sm:px-[14px] max-sm:text-[14.5px]';
+
 /** The composer's one row of property chips: the card's own properties, as chips. */
 export function TaskPropertyChips({
   value,
@@ -24,6 +28,9 @@ export function TaskPropertyChips({
   attachedCount,
   attachments,
   leading = null,
+  epic = null,
+  waits = null,
+  withStatus = true,
 }: {
   value: TaskFieldsValue;
   onChange: (patch: TaskFieldsPatch) => void;
@@ -32,8 +39,12 @@ export function TaskPropertyChips({
   attachedCount: number;
   /** The Files control, drawn inside the Attach chip's panel. */
   attachments: ReactNode;
-  /** A chip drawn first in the row: the project a new card lands in, where the board shows several. */
+  /** Chips drawn first in the row. */
   leading?: ReactNode;
+  epic?: ReactNode;
+  waits?: ReactNode;
+  /** An epic has no column of its own: its phase says where it stands. */
+  withStatus?: boolean;
 }): React.JSX.Element {
   const status = taskStatusMeta(value.status);
   const priority = priorityMeta(value.priority);
@@ -43,39 +54,41 @@ export function TaskPropertyChips({
       data-slot="task-property-chips"
       className="flex flex-wrap items-center gap-1.5">
       {leading}
-      <Select
-        aria-label="Status"
-        variant="ghost"
-        value={value.status}
-        disabled={onStatusChange === undefined}
-        triggerLabel={
-          <span className="flex items-center gap-[6px]">
-            <status.icon
-              className={cn('size-[14px]', status.className)}
-              aria-hidden
-            />
-            {status.label}
-          </span>
-        }
-        className="rounded-[14px] bg-accent text-foreground"
-        groups={[
-          {
-            items: Object.values(TaskStatus).map((item) => {
-              const meta = TASK_STATUS_META[item];
-              return {
-                value: item,
-                label: meta.label,
-                icon: <meta.icon className={cn('size-4', meta.className)} />,
-              };
-            }),
-          },
-        ]}
-        onValueChange={(next) => {
-          if (next !== value.status) {
-            onStatusChange?.(next);
+      {withStatus ? (
+        <Select
+          aria-label="Status"
+          variant="ghost"
+          value={value.status}
+          disabled={onStatusChange === undefined}
+          triggerLabel={
+            <span className="flex items-center gap-[6px]">
+              <status.icon
+                className={cn('size-[14px]', status.className)}
+                aria-hidden
+              />
+              {status.label}
+            </span>
           }
-        }}
-      />
+          className={PROPERTY_CHIP_CLASS}
+          groups={[
+            {
+              items: Object.values(TaskStatus).map((item) => {
+                const meta = TASK_STATUS_META[item];
+                return {
+                  value: item,
+                  label: meta.label,
+                  icon: <meta.icon className={cn('size-4', meta.className)} />,
+                };
+              }),
+            },
+          ]}
+          onValueChange={(next) => {
+            if (next !== value.status) {
+              onStatusChange?.(next);
+            }
+          }}
+        />
+      ) : null}
       <Select
         aria-label="Priority"
         variant="ghost"
@@ -86,7 +99,7 @@ export function TaskPropertyChips({
             {value.priority === TaskPriority.None ? 'Priority' : priority.label}
           </span>
         }
-        className="rounded-[14px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]"
+        className={PROPERTY_CHIP_CLASS}
         groups={[
           {
             items: PRIORITY_ORDER.map((item) => {
@@ -103,12 +116,7 @@ export function TaskPropertyChips({
           onChange({ priority: next as TaskFieldsValue['priority'] });
         }}
       />
-      <DueChip
-        value={value.dueDate}
-        onCommit={(dueDate) => {
-          onChange({ dueDate });
-        }}
-      />
+      {epic}
       <PanelChip
         label={
           value.labels.length === 0 ? 'Labels' : `Labels ${value.labels.length}`
@@ -126,6 +134,13 @@ export function TaskPropertyChips({
           }}
         />
       </PanelChip>
+      {waits}
+      <DueChip
+        value={value.dueDate}
+        onCommit={(dueDate) => {
+          onChange({ dueDate });
+        }}
+      />
       <PanelChip
         label={attachedCount === 0 ? 'Attach' : `Attach · ${attachedCount}`}
         name="Attach"
@@ -137,7 +152,7 @@ export function TaskPropertyChips({
 }
 
 /** A quiet chip that opens its own panel: the label, the value, and a chevron. */
-function PanelChip({
+export function PanelChip({
   label,
   name,
   icon,
@@ -161,7 +176,7 @@ function PanelChip({
   };
   return (
     <>
-      <Chip asChild interactive look="pill" tone="muted">
+      <Chip asChild interactive look="pill" className="text-foreground">
         <button
           ref={triggerRef}
           type="button"

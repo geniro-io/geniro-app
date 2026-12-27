@@ -30,7 +30,9 @@ import type { ProjectInstructionsChangeService } from '../../agents/services/pro
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
 import { QUESTION_ALREADY_STANDING } from '../../agents/utils/pending-question';
+import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { serializeTeamProjectCard } from '../../agents/utils/team-project-card';
+import type { MemberQuestionCards } from '../teams.types';
 import type { StageWakeService } from './stage-wake.service';
 import { TeamCardsService } from './team-cards.service';
 import type { TeamExecutorService } from './team-executor.service';
@@ -102,6 +104,7 @@ function harness(
   const writeChange = vi.fn(write);
   const announceAwaiting = vi.fn();
   const useLeadProjectCards = vi.fn();
+  const useMemberQuestionCards = vi.fn();
   const writePlugin = vi.fn(() =>
     Promise.resolve({
       status: 'saved' as const,
@@ -203,7 +206,7 @@ function harness(
       useLeadProjectCards,
       useLeadPluginCards: vi.fn(),
       useLeadResourceCards: vi.fn(),
-      useMemberQuestionCards: vi.fn(),
+      useMemberQuestionCards,
     } as unknown as TeamExecutorService,
     { wakeLead } as unknown as StageWakeService,
     { write: writeChange } as unknown as ProjectInstructionsChangeService,
@@ -227,6 +230,7 @@ function harness(
     writeResource,
     announceAwaiting,
     useLeadProjectCards,
+    useMemberQuestionCards,
     knobs,
   };
 }
@@ -887,7 +891,7 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${id}`,
       'Postgres',
       expect.any(String),
-      undefined,
+      expect.any(Function),
       expect.any(Function),
     );
   });
@@ -1001,21 +1005,129 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${onScreen}`,
       'Postgres',
       expect.any(String),
-      undefined,
+      expect.any(Function),
       expect.any(Function),
     );
   });
 
-  it('retires a card already on screen when another question of the member stands', async () => {
-    const { service, rowsOf } = harness();
-    await service.askMember(RUN, 'worker', QUESTIONS, 'Storage');
+  it('keeps every card a turn left on screen, and takes only the answered one down', async () => {
+    const { service, runs, rowsOf, approvals, wakeLead } = harness();
 
     expect(
-      await service.askMember(RUN, 'worker', QUESTIONS, 'Storage', 'on-screen'),
-    ).toEqual({ status: 'unavailable', reason: QUESTION_ALREADY_STANDING });
-    expect(rowsOf('unanswerable')).toMatchObject([
-      { payload: { id: 'on-screen', toolName: HOST_QUESTION_TOOL } },
+      await Promise.all(
+        ['Plugins', 'Schedules'].map((title) =>
+          service.askMember(RUN, 'worker', QUESTIONS, title, title),
+        ),
+      ),
+    ).toEqual([{ status: 'posted' }, { status: 'posted' }]);
+    expect(
+      readMemberQuestions(runs.get(RUN)!.pendingMemberQuestions).map(
+        ({ card }) => card.requestId,
+      ),
+    ).toEqual(['Plugins', 'Schedules']);
+
+    approvals.resolve(RUN, 'Plugins', true, 'Postgres');
+    await settle(wakeLead);
+
+    expect(approvals.listByRun(RUN).map((card) => card.requestId)).toEqual([
+      'Schedules',
     ]);
+    expect(
+      readMemberQuestions(runs.get(RUN)!.pendingMemberQuestions).map(
+        ({ card }) => card.requestId,
+      ),
+    ).toEqual(['Schedules']);
+    expect(rowsOf('unanswerable')).toEqual([]);
+  });
+
+  describe('a standing question asked again by a turn of the member', () => {
+    const retyped = {
+      title: null,
+      questions: [
+        {
+          question: 'Which database?',
+          options: [{ label: 'Postgres', description: 'In other words.' }],
+        },
+      ],
+    };
+
+    function standingHarness() {
+      const answerOutbox = {
+        accept: vi.fn(async () => {}),
+        handedOver: vi.fn(async () => {}),
+        notSent: vi.fn(async () => {}),
+      };
+      const made = harness(undefined, undefined, answerOutbox);
+      const useCards = made.useMemberQuestionCards;
+      made.service.onModuleInit();
+      const [cards] = useCards.mock.calls.at(-1) as unknown as [
+        MemberQuestionCards,
+      ];
+      return { ...made, answerOutbox, cards };
+    }
+
+    it('says the card still stands, for the member that asked it alone', async () => {
+      const { service, cards } = standingHarness();
+      await service.askMember(RUN, 'worker', QUESTIONS, null, 'card-1');
+
+      expect(await cards.standing(RUN, 'worker', retyped)).toEqual({
+        status: 'posted',
+      });
+      expect(await cards.standing(RUN, 'other', retyped)).toBeNull();
+      expect(
+        await cards.standing(RUN, 'worker', { ...retyped, title: 'Another' }),
+      ).toBeNull();
+    });
+
+    it('hands over once the answer the member has not been woken with, and drops that wake', async () => {
+      const { service, cards, approvals, wakeLead, answerOutbox } =
+        standingHarness();
+      await service.askMember(RUN, 'worker', QUESTIONS, null, 'card-1');
+      const [card] = approvals.listByRun(RUN);
+      approvals.resolve(RUN, 'card-1', true, 'Postgres');
+      await settle(wakeLead);
+      const withdrawn = (wakeLead.mock.calls as unknown as unknown[][])[0]!.at(
+        -2,
+      ) as () => boolean;
+      expect(withdrawn()).toBe(false);
+
+      expect(await cards.standing(RUN, 'worker', retyped)).toEqual({
+        status: 'answered',
+        answer: 'Postgres',
+      });
+
+      expect(withdrawn()).toBe(true);
+      expect(answerOutbox.handedOver).toHaveBeenCalledWith(RUN, ['card-1']);
+      await card!.handedOver;
+      expect(await cards.standing(RUN, 'worker', retyped)).toBeNull();
+    });
+
+    it('wakes nobody when the answer was taken before its wake went out', async () => {
+      const { service, cards, approvals, rowsOf, wakeLead } = standingHarness();
+      await service.askMember(RUN, 'worker', QUESTIONS, null, 'card-1');
+      const [card] = approvals.listByRun(RUN);
+      approvals.resolve(RUN, 'card-1', false);
+
+      expect(await cards.standing(RUN, 'worker', retyped)).toEqual({
+        status: 'declined',
+      });
+      await card!.handedOver;
+      await vi.waitFor(() =>
+        expect(rowsOf('approval_verdict')).toHaveLength(1),
+      );
+      expect(wakeLead).not.toHaveBeenCalled();
+    });
+
+    it('knows no answer any more once the wake with it has started', async () => {
+      const { service, cards, approvals, wakeLead } = standingHarness();
+      await service.askMember(RUN, 'worker', QUESTIONS, null, 'card-1');
+      approvals.resolve(RUN, 'card-1', true, 'Postgres');
+      await settle(wakeLead);
+      const [call] = wakeLead.mock.calls as unknown as unknown[][];
+      (call!.at(-1) as () => void)();
+
+      expect(await cards.standing(RUN, 'worker', retyped)).toBeNull();
+    });
   });
 
   it('says a question is going up from the moment a member asks until its card is held', async () => {
@@ -1102,7 +1214,7 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${id}`,
       expect.stringContaining('dismissed the question'),
       expect.any(String),
-      undefined,
+      expect.any(Function),
       expect.any(Function),
     );
   });

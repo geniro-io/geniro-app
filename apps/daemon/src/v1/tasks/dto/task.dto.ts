@@ -16,10 +16,12 @@ import {
   TASK_TITLE_MAX,
   TaskAttachmentSchema,
   TaskAwaitingMergeSchema,
+  TaskHandoffSchema,
   TaskPrepareCauseSchema,
   TaskPrioritySchema,
   TaskSourceSchema,
   TaskStatusSchema,
+  TaskTypeSchema,
   TaskWireSchema,
   TaskWorkplaceSchema,
 } from '../tasks.types';
@@ -89,6 +91,12 @@ export class ListTasksQueryDto extends createZodDto(listTasksQuerySchema) {}
 
 export const createTaskSchema = z.object({
   projectId: z.string().min(1),
+  type: TaskTypeSchema.optional().describe('Absent is `task`'),
+  parentId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('The epic of the same project the card belongs to'),
   title: taskTitleSchema,
   description: z.string().max(TASK_DESCRIPTION_MAX).optional(),
   /** Omitted = `backlog`, where a jotted-down task belongs until it is queued. */
@@ -136,6 +144,16 @@ export class CreateTaskDto extends createZodDto(createTaskSchema) {}
  */
 export const updateTaskSchema = z
   .object({
+    type: TaskTypeSchema.optional(),
+    parentId: z
+      .string()
+      .min(1)
+      .nullable()
+      .optional()
+      .describe(
+        'The epic to move the card into; null takes it out of its epic',
+      ),
+    handoff: TaskHandoffSchema.optional(),
     title: taskTitleSchema.optional(),
     /** Explicit null clears the description; an omitted key leaves it alone. */
     description: z.string().max(TASK_DESCRIPTION_MAX).nullable().optional(),

@@ -70,10 +70,10 @@ The transcript shows the stage moves and each call to a member as the run goes. 
 
 ### Task board
 
-A project board for agents: write a card and hit start, or let autopilot pick up cards by itself.
+A project board for agents: write a card and hit start, let autopilot pick up cards by itself, or give an agent a whole goal as an epic and approve its plan once.
 Each card gets its own worktree and branch, unless you switch that off, and runs a chat or a team, and it closes once its pull requests or GitLab merge requests are merged, as it does when its thread is archived. [Task board in detail](docs/features/task-board.md).
 
-<img src="docs/screenshots/tasks-board.png" alt="The tasks board with a card open: its description, its properties and the run configuration it will use; the agent's report is on its Result tab" width="100%">
+<img src="docs/screenshots/tasks-board.png" alt="The Tasks page: one project's tasks grouped by status, each with its type, labels and epic, and the projects and epics in the column on the left" width="100%">
 
 ### Manager and Inbox
 

@@ -34,6 +34,7 @@ import {
   type ModelSettingsSelectProps,
   optionLabel,
 } from './model-settings-select';
+import type { SavedAgentsUnread } from './run-agents-context';
 import {
   type ProjectDefaultChoice,
   savedAgentFace,
@@ -96,6 +97,7 @@ export function WhoChip({
   trigger,
   note,
   failure = null,
+  agentsUnread = null,
 }: {
   /** The agent or team a new run goes to; omitted in a thread. */
   target?: string;
@@ -136,6 +138,8 @@ export function WhoChip({
   note?: string;
   /** Why the last pick was refused, said in the panel itself. */
   failure?: string | null;
+  /** Why `agents` is not listed yet, so the list does not read as having none. */
+  agentsUnread?: SavedAgentsUnread;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
@@ -241,9 +245,12 @@ export function WhoChip({
     lead ??
     (settings === undefined
       ? null
-      : settings.model === null
-        ? 'default model'
-        : optionLabel(settings.models, settings.model));
+      : settings.model !== null
+        ? optionLabel(settings.models, settings.model)
+        : // A saved agent's file may name its model; only then is it not the CLI's.
+          settings.inherited?.model
+          ? optionLabel(settings.models, settings.inherited.model)
+          : 'default model');
   const effortRefused =
     settings !== undefined &&
     settings.model !== null &&
@@ -281,6 +288,7 @@ export function WhoChip({
           projectDefault,
           agents: offered.agents,
           library: agents,
+          agentsUnread,
           teams: offered.teams,
           cliDetections,
           identities,

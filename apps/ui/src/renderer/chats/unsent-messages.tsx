@@ -104,6 +104,17 @@ export function goneRecipientWords({
     : `${project} no longer exists. Choose a project or folder to send this.`;
 }
 
+/** Why a message waits on a team or agent whose file does not load. */
+export function brokenRecipientWords({
+  name,
+  reason,
+}: {
+  name: string;
+  reason: string;
+}): string {
+  return `${name} does not load: ${sentence(reason)} Fix its file, or choose who answers.`;
+}
+
 function sentence(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }

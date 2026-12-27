@@ -15,6 +15,13 @@ export function isTeamThread(
   return Boolean(run.teamId) && run.teamOrigin !== 'agent';
 }
 
+/** A saved agent's chat or a chat that became a team: its lead's approval can still change. */
+export function takesLeadApproval(
+  run: Pick<RunDto, 'teamOrigin'> | null | undefined,
+): boolean {
+  return run?.teamOrigin === 'agent' || run?.teamOrigin === 'chat';
+}
+
 /**
  * Who runs a thread, by name: the based team or saved agent the daemon names,
  * else the saved team (its slug once that team is deleted). Null for a chat,

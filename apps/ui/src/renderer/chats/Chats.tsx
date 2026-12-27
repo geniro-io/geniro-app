@@ -73,6 +73,7 @@ import type {
   RunNotesDto,
   SendMessageDtoImagesInner,
   SetPoolMemberResultDto,
+  SetRunMemberSettingsDto,
   SurfaceDto,
   Team,
   TeamMember,
@@ -176,6 +177,7 @@ import {
 import { targetOf } from '../tasks/task-target';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
+import { useUnreadableTeams } from '../teams/use-team-library';
 import { useTeamLibrary } from '../teams/use-team-library';
 import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -478,6 +480,7 @@ import { triedRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
+import { savedAgentsUnreadOf } from './run-agents-context';
 import { useRunCommitMembers } from './run-commit-members';
 import type { RunConfigDraft } from './run-config';
 import {
@@ -645,7 +648,12 @@ import { subscribeHeldNotes, unsavedNotesOf } from './thread-notes-held';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { forgetThreadReply, storedReplyRunIds } from './thread-reply';
-import { isTeamThread, runLabel, workerLabelOf } from './thread-row-parts';
+import {
+  isTeamThread,
+  runLabel,
+  takesLeadApproval,
+  workerLabelOf,
+} from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
 import { threadStateOf } from './thread-state';
 import {
@@ -709,6 +717,7 @@ import {
 } from './turn-duration';
 import { isUnmarked } from './unread';
 import {
+  brokenRecipientWords,
   type GoneFromPlace,
   goneRecipientWords,
   type NewChatPlace,
@@ -3130,15 +3139,26 @@ export function Chats({
     });
   }, [active]);
 
+  const unreadableTeams = useUnreadableTeams(teamApi, active);
+  const brokenTeam = unreadableTeams?.find(({ slug }) => slug === teamSlug);
+  const brokenAgent = savedAgents.unreadable.find(
+    ({ id }) => id === savedAgentId,
+  );
   // A remembered team target can be gone (deleted/renamed on the Teams
   // page). Gated on teamsLoaded so the initial empty list (or a failed fetch)
-  // never clobbers a target the restore just set.
+  // never clobbers a target the restore just set. A file that does not load is
+  // not gone, so both reads have to have answered.
   const targetTeamGone =
     teamsLoaded &&
+    unreadableTeams !== null &&
+    brokenTeam === undefined &&
     teamSlug !== null &&
     !teams.some((library) => library.slug === teamSlug);
   const targetAgentGone =
-    savedAgents.loaded && savedAgentId !== null && savedAgent === null;
+    savedAgents.loaded &&
+    brokenAgent === undefined &&
+    savedAgentId !== null &&
+    savedAgent === null;
   const targetGone = targetTeamGone || targetAgentGone;
   /** The projects and teams listed since this screen opened, so one deleted under a message is still named. */
   const listedNames = useRef(new Map<string, string>());
@@ -3153,6 +3173,18 @@ export function Chats({
       listedNames.current.set(`agent:${id}`, agent.name);
     }
   }, [projects, teams, savedAgents.agents]);
+  /** The new chat's team or agent whose file does not load: the pick is kept and Send waits on it. */
+  const brokenRecipient =
+    brokenTeam !== undefined
+      ? { name: brokenTeam.name, reason: brokenTeam.reason }
+      : brokenAgent !== undefined
+        ? {
+            name:
+              listedNames.current.get(`agent:${brokenAgent.id}`) ??
+              brokenAgent.id,
+            reason: brokenAgent.reason,
+          }
+        : null;
 
   const pickedHere = useRef(new Set<'target' | 'approval' | 'autoCompact'>());
 
@@ -3168,6 +3200,7 @@ export function Chats({
       pickedHere.current.add('target');
       defaultDue.current = false;
       setTarget(value);
+      composerMemory.keepPicked(value);
       const kept = rememberedTarget(value, {
         agents: savedAgents.agents,
         teams,
@@ -3197,19 +3230,22 @@ export function Chats({
   const applyProjectDefault = useLatestCallback(
     (projectId: string | null, picked: boolean = false): void => {
       const worker = projectWorker(projectId);
-      if (worker !== null) {
+      const next =
+        worker ??
+        (defaulted.current ? (remembered.current ?? CLI_KINDS[0]!) : null);
+      if (next !== null) {
+        setTarget(next);
         if (picked) {
-          changeTarget(worker);
-        } else {
-          setTarget(worker);
+          pickedHere.current.add('target');
+          composerMemory.keepPicked(next);
         }
+      }
+      if (worker !== null) {
         setAgentPicks(null);
-      } else if (defaulted.current) {
-        setTarget(remembered.current ?? CLI_KINDS[0]!);
       }
       defaulted.current = worker !== null;
     },
-    [projects, savedAgents.agents, teams, changeTarget],
+    [projects, savedAgents.agents, teams],
   );
 
   /**
@@ -4740,9 +4776,17 @@ export function Chats({
       setRunConfigsLoaded(true);
       if (s.lastChatTarget) {
         remembered.current = s.lastChatTarget;
-        if (!pickedHere.current.has('target')) {
-          setTarget(s.lastChatTarget);
-        }
+      }
+      // A draft that came back keeps who it was written for.
+      const picked = composerMemory.drafts.has(NEW_CHAT_DRAFT)
+        ? composerMemory.picked()
+        : null;
+      if (picked !== null) {
+        defaultDue.current = false;
+      }
+      const start = picked ?? s.lastChatTarget;
+      if (start && !pickedHere.current.has('target')) {
+        setTarget(start);
       }
       // settings.json is a file the user can edit, and the mode vocabulary
       // lives in the daemon — so the stored string is checked against the
@@ -5928,6 +5972,7 @@ export function Chats({
         : !draftsRef.current.has(NEW_CHAT_DRAFT);
     if (targetGone && empty) {
       setTarget(CLI_KINDS[0]!);
+      composerMemory.keepPicked(null);
     }
     if (chosenProjectGone) {
       setComposerProject((current) =>
@@ -5943,7 +5988,10 @@ export function Chats({
   /** A folder picked by hand: also the answer to where a deleted project's message goes. */
   const pickChatFolder = useLatestCallback((chosen: string): void => {
     leaveSending();
-    if (chosenProjectGone || composerProject.source === 'folder') {
+    if (
+      (chosenProjectGone || composerProject.source === 'folder') &&
+      composerMemory.picked() === null
+    ) {
       defaultDue.current = true;
     }
     if (chosenProjectGone) {
@@ -6579,6 +6627,15 @@ export function Chats({
     [ensureFolder, composerChatFields, createChatRun, activateRun, addRun],
   );
 
+  /** Whether the new chat's box holds nothing the user wrote. */
+  const newChatUntouched = useLatestCallback((): boolean =>
+    composerOwnerRef.current === NEW_CHAT_DRAFT
+      ? (composerText.get() === '' ||
+          composerText.get() === composerMemory.inserted()) &&
+        attachmentsRef.current.length === 0
+      : !draftsRef.current.has(NEW_CHAT_DRAFT),
+  );
+
   /** Leave the open thread for the new-run composer, re-listing nothing: a
    *  row filed away or deleted re-files itself, and a re-list would move and
    *  re-mark every other row in the same frame. */
@@ -6588,13 +6645,7 @@ export function Chats({
       settleGoneRecipient();
       return;
     }
-    const untouched =
-      composerOwnerRef.current === NEW_CHAT_DRAFT
-        ? (composerText.get() === '' ||
-            composerText.get() === composerMemory.inserted()) &&
-          attachmentsRef.current.length === 0
-        : !draftsRef.current.has(NEW_CHAT_DRAFT);
-    if (untouched) {
+    if (newChatUntouched() && composerMemory.picked() === null) {
       defaultDue.current = true;
       setDefaultAsk((count) => count + 1);
     }
@@ -6612,6 +6663,9 @@ export function Chats({
   const newChat = useLatestCallback((): void => {
     onManagerOpenChange?.(false);
     leaveNewChat();
+    if (newChatUntouched()) {
+      composerMemory.keepPicked(null);
+    }
     closeOpenThread();
     // A prompt the user never touched is not their message: a new chat starts
     // without it.
@@ -7216,7 +7270,8 @@ export function Chats({
       (!text && images.length === 0) ||
       streaming ||
       attachBusy ||
-      recipientGone
+      recipientGone ||
+      brokenRecipient !== null
     ) {
       return;
     }
@@ -9881,12 +9936,15 @@ export function Chats({
         !projectRefs.some(({ id }) => id === setup.projectId),
       team:
         teamsLoaded &&
+        unreadableTeams !== null &&
         slug !== null &&
-        !teams.some((library) => library.slug === slug),
+        !teams.some((library) => library.slug === slug) &&
+        !unreadableTeams.some((entry) => entry.slug === slug),
       agent:
         savedAgents.loaded &&
         agentId !== null &&
-        !savedAgents.agents.some((entry) => entry.id === agentId),
+        !savedAgents.agents.some((entry) => entry.id === agentId) &&
+        !savedAgents.unreadable.some((entry) => entry.id === agentId),
     };
   };
 
@@ -9975,11 +10033,15 @@ export function Chats({
           ? (goneProjectName(composerProject.projectId) ?? 'The project')
           : null,
       };
-  /** Why the new chat's Send waits, or null: its team or project was deleted. */
+  /** Why the new chat's Send waits, or null: its team or project was deleted, or its worker does not load. */
   const sendWaitsFor =
-    goneRecipient === null || !hasContent || pendingSends.holds(NEW_CHAT_DRAFT)
+    !hasContent || pendingSends.holds(NEW_CHAT_DRAFT)
       ? null
-      : goneRecipientWords(goneRecipient);
+      : goneRecipient !== null
+        ? goneRecipientWords(goneRecipient)
+        : brokenRecipient !== null
+          ? brokenRecipientWords(brokenRecipient)
+          : null;
   const composerNotice: GitNotice | null =
     sendWaitsFor !== null
       ? {
@@ -10235,9 +10297,10 @@ export function Chats({
             reading?.poolMember ?? null,
             reading?.poolMemberNext ?? null,
             wfNodes.profileNames,
+            takesLeadApproval(activeRun) && memberId === wfNodes.rootId,
           );
     },
-    [wfNodes, nodeReadings, snapshotRunId, activeRunId],
+    [wfNodes, nodeReadings, snapshotRunId, activeRunId, activeRun?.teamOrigin],
   );
   const applyMemberSettings = useLatestCallback(
     async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {
@@ -10246,11 +10309,14 @@ export function Chats({
         return false;
       }
       const source = memberSettingsSource(runId, memberId);
+      // `approval` is not on the generated DTO until the daemon's route takes it.
+      const body: SetRunMemberSettingsDto & { approval?: ApprovalMode } =
+        settings;
       try {
         await apis.teams.setTeamRunMemberSettings({
           runId,
           memberId,
-          setRunMemberSettingsDto: settings,
+          setRunMemberSettingsDto: body,
         });
         if (activeRunIdRef.current === runId) {
           setNodeReadingsNonce((nonce) => nonce + 1);
@@ -10317,6 +10383,7 @@ export function Chats({
             agentsApi: apis.agents,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
+            approvalCapabilityFor,
             rows: memberRows,
             resetWakes: resetWakes ?? [],
           }
@@ -10332,6 +10399,7 @@ export function Chats({
       apis.agents,
       cliDetections,
       configDirReasonFor,
+      approvalCapabilityFor,
       memberRows,
       resetWakes,
     ],
@@ -14843,6 +14911,7 @@ export function Chats({
       'composer-settings': () => {
         if (
           activeRun !== null &&
+          !takesLeadApproval(activeRun) &&
           (activeRun.teamId !== null || !activeRun.agentKind)
         ) {
           return false;
@@ -16298,7 +16367,8 @@ export function Chats({
                                         disabled={
                                           (!hasContent && !attachBusy) ||
                                           streaming ||
-                                          recipientGone
+                                          recipientGone ||
+                                          brokenRecipient !== null
                                         }
                                         busy={attachBusy || sendPending}
                                         sending={sendPending}
@@ -16322,11 +16392,14 @@ export function Chats({
                                           : targetAgentGone &&
                                               savedAgentId !== null
                                             ? listedAgentName(savedAgentId)
-                                            : undefined
+                                            : brokenRecipient?.name
                                       }
                                       target={target}
                                       teams={teams}
                                       agents={savedAgents.agents}
+                                      agentsUnread={savedAgentsUnreadOf(
+                                        savedAgents,
+                                      )}
                                       projectId={composerProject.projectId}
                                       projectDefault={composerDefault}
                                       agentsApi={agentsApi}

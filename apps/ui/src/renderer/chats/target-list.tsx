@@ -17,6 +17,10 @@ import {
 import { plural } from '../plural';
 import type { PanelItem, PanelSection } from './composer-panel';
 import {
+  SAVED_AGENTS_UNREAD_TEXT,
+  type SavedAgentsUnread,
+} from './run-agents-context';
+import {
   savedAgentJob,
   savedAgentName,
   type TargetTeam,
@@ -105,6 +109,7 @@ export function targetSections({
   clis = true,
   teamsFirst = false,
   nobody,
+  agentsUnread = null,
 }: {
   value: string;
   projectDefault?: ProjectDefaultChoice | null;
@@ -123,6 +128,8 @@ export function targetSections({
   teamsFirst?: boolean;
   /** A closing row that names nobody, with what that means. */
   nobody?: { label: string; note: string };
+  /** Why the saved agents are not listed yet. */
+  agentsUnread?: SavedAgentsUnread;
 }): PanelSection[] {
   const q = query.trim().toLowerCase();
   const matches = (...words: string[]): boolean =>
@@ -249,6 +256,12 @@ export function targetSections({
   ]) {
     if (items.length > 0) {
       sections.push({ label, items });
+    } else if (label === 'Agents' && agentsUnread !== null) {
+      sections.push({
+        label,
+        items,
+        note: SAVED_AGENTS_UNREAD_TEXT[agentsUnread],
+      });
     }
   }
   if (sections.length === 0) {

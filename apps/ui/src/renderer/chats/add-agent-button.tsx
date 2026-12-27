@@ -7,6 +7,10 @@ import { Menu } from '../components/ui/menu';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { INSPECTOR_LINK_CLASS } from './inspector-parts';
+import {
+  SAVED_AGENTS_UNREAD_TEXT,
+  type SavedAgentsUnread,
+} from './run-agents-context';
 
 /** More rows than a reader scans at a glance get a filter field. */
 const FILTERED_FROM = 9;
@@ -14,10 +18,12 @@ const FILTERED_FROM = 9;
 /** The panel's "+ Add agent": the saved agents that are not in this chat yet. */
 export function AddAgentButton({
   choices,
+  unread = null,
   busy = false,
   onAdd,
 }: {
   choices: readonly SavedAgentWire[];
+  unread?: SavedAgentsUnread;
   busy?: boolean;
   onAdd: (agentId: string) => void;
 }): React.JSX.Element {
@@ -52,7 +58,11 @@ export function AddAgentButton({
           choices.length >= FILTERED_FROM ? 'Find an agent' : undefined
         }
         emptyLabel={
-          choices.length === 0 ? 'No other saved agents' : 'No matches'
+          unread !== null
+            ? SAVED_AGENTS_UNREAD_TEXT[unread]
+            : choices.length === 0
+              ? 'No other saved agents'
+              : 'No matches'
         }
         groups={[
           {

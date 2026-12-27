@@ -9,6 +9,25 @@ import type {
 /** Every saved agent, for the rows that name one by its handle. */
 export const SavedAgentsContext = createContext<readonly SavedAgentWire[]>([]);
 
+/** Why the saved agents are not listed, so an empty list is not read as having none; null once read. */
+export type SavedAgentsUnread = 'loading' | 'failed' | null;
+export const SavedAgentsUnreadContext = createContext<SavedAgentsUnread>(null);
+
+export function savedAgentsUnreadOf({
+  loaded,
+  failed,
+}: {
+  loaded: boolean;
+  failed: boolean;
+}): SavedAgentsUnread {
+  return loaded ? null : failed ? 'failed' : 'loading';
+}
+
+export const SAVED_AGENTS_UNREAD_TEXT = {
+  loading: 'Loading agents…',
+  failed: 'Couldn’t read your agents',
+} as const;
+
 /** What the open run's rows know of its agents. */
 export interface RunAgentsView {
   projectId: string | null;

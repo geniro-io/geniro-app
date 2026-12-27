@@ -1,4 +1,4 @@
-import { visibleIn } from '../agents/library-scope';
+import { standInsOf, visibleIn } from '../agents/library-scope';
 import type {
   AgentKind,
   ApprovalMode,
@@ -43,7 +43,18 @@ export function calledAgentViewOf(
   const is = (...names: string[]): boolean =>
     names.some((name) => name.toLowerCase() === wanted);
   const visible = run === null ? saved : visibleIn(saved, run.projectId);
-  const byName = visible.filter((entry) => is(entry.id, entry.agent.name));
+  const matches = (entry: SavedAgentWire): boolean =>
+    is(entry.id, entry.agent.name);
+  const listed = visible.filter(matches);
+  // A base named where the project's own agent stands in for it means that one.
+  const byName =
+    listed.length > 0
+      ? listed
+      : saved
+          .filter(matches)
+          .flatMap((base) =>
+            standInsOf(saved, base.id, run?.projectId ?? null),
+          );
   const found =
     byName.find((entry) => entry.id.toLowerCase() === wanted) ??
     (byName.length === 1 ? byName[0] : undefined);

@@ -2100,7 +2100,7 @@ function useChatAgentChanges(chatAgents: ChatAgentsControls | undefined): {
     setBusy(true);
     setFailure(null);
     chatAgents
-      ?.add(agentId)
+      ?.add?.(agentId)
       .catch((error: unknown) => setFailure(describeDaemonError(error)))
       .finally(() => setBusy(false));
   };
@@ -2672,9 +2672,10 @@ export function AgentsTab({
               : `${agents.length}${working === 0 ? '' : ` · ${working} working`}`
           }
           action={
-            chatAgents === undefined ? undefined : (
+            chatAgents?.add === undefined ? undefined : (
               <AddAgentButton
                 choices={chatAgents.choices}
+                unread={chatAgents.unread}
                 busy={changes.busy}
                 onAdd={changes.add}
               />

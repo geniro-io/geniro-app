@@ -32,9 +32,10 @@ export function useRunAgentsView(
       savedTeam,
       members,
       joined: new Map((joined ?? []).map((agent) => [agent.memberId, agent])),
-      leadApproval: savedTeam
-        ? (members.find((member) => member.id === rootId)?.approval ?? null)
-        : chatLeadApproval(approval),
+      leadApproval:
+        teamId === null
+          ? chatLeadApproval(approval)
+          : (members.find((member) => member.id === rootId)?.approval ?? null),
     };
   }, [
     open,

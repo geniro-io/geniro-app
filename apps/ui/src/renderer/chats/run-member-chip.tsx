@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 
 import type { AnalysisConfig, CliKind } from '../../shared/contracts';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
+import { PLAN_WITHHELD } from './approval-mode-select';
 import { targetAgentKind } from './composer-values';
 import {
   type MemberCliSettings,
@@ -21,7 +22,7 @@ function configOf(settings: MemberCliSettings): AnalysisConfig {
     contextWindow: null,
     autoCompactPercent: null,
     modelParameters: {},
-    approval: null,
+    approval: settings.approval ?? null,
   };
 }
 
@@ -104,20 +105,30 @@ export function RunMemberChip({
       return;
     }
     const next = { ...shown, ...patch };
+    const before = picked ?? current;
+    // A mode goes out only when picked: a new CLI keeps or replaces its own.
+    const approval =
+      patch.approval === undefined ||
+      patch.approval === null ||
+      patch.approval === 'plan'
+        ? undefined
+        : patch.approval;
     const settings: MemberCliSettings = {
       agent: next.agent,
       model: next.model,
       effort: next.effort,
       configDir:
         offer.configDirReasonFor(next.agent) === null ? next.configDir : null,
+      ...(approval === undefined ? {} : { approval }),
     };
-    if (!settingsChanged(picked ?? current, settings)) {
+    const held = { ...before, ...settings };
+    if (!settingsChanged(before, held)) {
       return;
     }
-    setPicked(settings);
+    setPicked(held);
     void offer.apply(memberId, settings).then((ok) => {
       if (!ok) {
-        setPicked((held) => (held === settings ? null : held));
+        setPicked((now) => (now === held ? null : now));
       }
     });
   };
@@ -142,8 +153,8 @@ export function RunMemberChip({
     open: target !== null,
     config: shown,
     set: apply,
-    approval: 'auto',
-    withheld: [],
+    approval: shown.approval ?? 'auto',
+    withheld: PLAN_WITHHELD,
     sources: {
       recentConfigDirsFor: (agent: CliKind) =>
         profiles.recentConfigDirs[agent] ?? [],
@@ -151,7 +162,10 @@ export function RunMemberChip({
         profiles.configProfiles.filter((profile) => profile.agent === agent),
       configDirReasonFor: (agent: CliKind) =>
         offer?.configDirReasonFor(agent) ?? null,
-      approvalCapabilityFor: () => undefined,
+      approvalCapabilityFor: (agent: CliKind) =>
+        current?.approval === undefined
+          ? undefined
+          : offer?.approvalCapabilityFor(agent),
     },
     browse: (then) => {
       void profiles
@@ -196,7 +210,6 @@ export function RunMemberChip({
         ...settings,
         nextTurnOnly: true,
         onConfigDirChange: (next) => apply({ configDir: next }),
-        approvalCapability: undefined,
         windows: [],
         parameters: [],
         autoCompactPercent: shownPercent,

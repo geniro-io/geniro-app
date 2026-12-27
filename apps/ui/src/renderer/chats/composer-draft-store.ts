@@ -58,6 +58,9 @@ export interface ComposerDraftStore {
   /** The prompt a saved configuration last put into the new-chat box, or null. */
   inserted: () => string | null;
   keepInserted: (text: string | null) => void;
+  /** The new chat's worker as picked by hand or by a configuration; while set, no project's default takes its place. */
+  picked: () => string | null;
+  keepPicked: (target: string | null) => void;
 }
 
 const DRAFTS_KEY = 'geniro.composerDrafts';
@@ -67,6 +70,7 @@ const KEPT_KEY = 'geniro.composerKept';
 const PROJECT_KEY = 'geniro.composerProject';
 const PROJECT_BOX = 'new-chat';
 const INSERTED_KEY = 'geniro.composerInserted';
+const PICKED_KEY = 'geniro.composerPicked';
 const IMAGES_PREFIX = 'composer:';
 
 export const lostPicturesNotice = (count: number): string =>
@@ -301,6 +305,11 @@ export function createComposerDraftStore(
       readRunRecords(scoped(INSERTED_KEY, scope), isText)[PROJECT_BOX] ?? null,
     keepInserted: (text) => {
       writeBox(scoped(INSERTED_KEY, scope), PROJECT_BOX, isText, text);
+    },
+    picked: () =>
+      readRunRecords(scoped(PICKED_KEY, scope), isText)[PROJECT_BOX] ?? null,
+    keepPicked: (target) => {
+      writeBox(scoped(PICKED_KEY, scope), PROJECT_BOX, isText, target);
     },
   };
 }

@@ -22,7 +22,11 @@ import {
 import { type ChatCommand, Chats } from './chats/Chats';
 import type { ThreadMessage } from './chats/hosted-thread';
 import { announcePullRequestMerged } from './chats/pull-request-merges';
-import { SavedAgentsContext } from './chats/run-agents-context';
+import {
+  SavedAgentsContext,
+  SavedAgentsUnreadContext,
+  savedAgentsUnreadOf,
+} from './chats/run-agents-context';
 import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
@@ -492,7 +496,7 @@ export function App(): React.JSX.Element {
     [handle],
   );
   const heldRuns = useHeldRuns(apis, clientRef.current, readDaemonLaunch);
-  const savedAgents = useSavedAgents(apis?.agentLibrary ?? null).agents;
+  const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
   // What waits on the user is read once, for every screen, by InboxHost into
   // this store: only the places that draw it redraw with it, never the shell.
   const [inbox] = useState(createInboxStore);
@@ -2347,8 +2351,11 @@ export function App(): React.JSX.Element {
     <ReconnectContext.Provider value={clientRef.current}>
       <HeldRunIdsContext.Provider value={heldRuns.runIds}>
         <AgentsApiContext.Provider value={apis?.agents ?? null}>
-          <SavedAgentsContext.Provider value={savedAgents}>
-            {shell}
+          <SavedAgentsContext.Provider value={savedAgents.agents}>
+            <SavedAgentsUnreadContext.Provider
+              value={savedAgentsUnreadOf(savedAgents)}>
+              {shell}
+            </SavedAgentsUnreadContext.Provider>
           </SavedAgentsContext.Provider>
           {onboarding === null ? null : (
             <div

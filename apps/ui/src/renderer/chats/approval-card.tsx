@@ -145,6 +145,14 @@ import { MAX_ANSWER_LENGTH } from './verdict-note';
 
 const ANSWER_MAX_LINES = 5;
 
+/**
+ * The answer's field and what is said under it. Typed in under a phone's
+ * keyboard it stands on the docked card's buttons, over the card's ground, and
+ * the question scrolls above it.
+ */
+const ANSWER_FIELD_CLASS =
+  'flex flex-col gap-1.5 in-data-answering:sticky in-data-answering:bottom-[calc(var(--card-buttons,0px)-var(--dock-foot,0px))] in-data-answering:z-[1] in-data-answering:-mt-1.5 in-data-answering:-mb-[12px] in-data-answering:bg-card in-data-answering:pt-1.5 in-data-answering:pb-[12px]';
+
 /** One question of the card (defensive — bad shapes are dropped). */
 interface ParsedQuestion {
   question: string;
@@ -1328,61 +1336,63 @@ function QuestionCard({
                       {attachments.error}
                     </ErrorText>
                   ) : null}
-                  {active.secret ? (
-                    <LiveInput
-                      key={activeIndex}
-                      text={liveField(textsStore, activeIndex)}
-                      type="password"
-                      autoComplete="off"
-                      maxLength={typedBudget}
-                      disabled={frozen}
-                      onPaste={onAnswerPaste}
-                      aria-label={answerFieldLabel}
-                      aria-describedby={secretHintId}
-                      placeholder="Type your answer…"
-                      onKeyDown={onAnswerKey}
-                    />
-                  ) : (
-                    // Keyed per tab, so one tab's scroll and undo history never
-                    // reach the next one's text.
-                    <LiveExpandableTextarea
-                      key={activeIndex}
-                      text={liveField(textsStore, activeIndex)}
-                      title="Your answer"
-                      expandable={false}
-                      rows={1}
-                      maxRows={ANSWER_MAX_LINES}
-                      maxLength={typedBudget}
-                      disabled={frozen}
-                      // One line draws at the single-line field's height.
-                      className="min-h-0 px-[10px] py-[6px] leading-[20px] [overflow-wrap:anywhere] max-sm:py-[5px] max-sm:leading-[24px]"
-                      onPaste={onAnswerPaste}
-                      ariaLabel={answerFieldLabel}
-                      placeholder={
-                        active.options.length > 0
-                          ? 'Or type your own answer…'
-                          : 'Type your answer…'
-                      }
-                      onKeyDown={onAnswerKey}
-                      dictation={{
-                        id: answerIds[activeIndex]!,
-                        look: 'line',
-                        kind: FIELD_KINDS.answer,
-                        isKept: answerIsKept,
-                      }}
-                    />
-                  )}
-                  {/* Under the field, not in its placeholder, which is gone on the
+                  <div data-slot="answer-field" className={ANSWER_FIELD_CLASS}>
+                    {active.secret ? (
+                      <LiveInput
+                        key={activeIndex}
+                        text={liveField(textsStore, activeIndex)}
+                        type="password"
+                        autoComplete="off"
+                        maxLength={typedBudget}
+                        disabled={frozen}
+                        onPaste={onAnswerPaste}
+                        aria-label={answerFieldLabel}
+                        aria-describedby={secretHintId}
+                        placeholder="Type your answer…"
+                        onKeyDown={onAnswerKey}
+                      />
+                    ) : (
+                      // Keyed per tab, so one tab's scroll and undo history never
+                      // reach the next one's text.
+                      <LiveExpandableTextarea
+                        key={activeIndex}
+                        text={liveField(textsStore, activeIndex)}
+                        title="Your answer"
+                        expandable={false}
+                        rows={1}
+                        maxRows={ANSWER_MAX_LINES}
+                        maxLength={typedBudget}
+                        disabled={frozen}
+                        // One line draws at the single-line field's height.
+                        className="min-h-0 px-[10px] py-[6px] leading-[20px] [overflow-wrap:anywhere] max-sm:py-[5px] max-sm:leading-[24px]"
+                        onPaste={onAnswerPaste}
+                        ariaLabel={answerFieldLabel}
+                        placeholder={
+                          active.options.length > 0
+                            ? 'Or type your own answer…'
+                            : 'Type your answer…'
+                        }
+                        onKeyDown={onAnswerKey}
+                        dictation={{
+                          id: answerIds[activeIndex]!,
+                          look: 'line',
+                          kind: FIELD_KINDS.answer,
+                          isKept: answerIsKept,
+                        }}
+                      />
+                    )}
+                    {/* Under the field, not in its placeholder, which is gone on the
                   first keystroke and cut off at phone width. Linked as the
                   field's description, since a placeholder is no accessible
                   one. */}
-                  {active.secret ? (
-                    <p
-                      id={secretHintId}
-                      className="m-0 text-xs text-muted-foreground">
-                      Masked — this answer is not saved in the chat.
-                    </p>
-                  ) : null}
+                    {active.secret ? (
+                      <p
+                        id={secretHintId}
+                        className="m-0 text-xs text-muted-foreground">
+                        Masked — this answer is not saved in the chat.
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               ) : (
                 // A settled card keeps the previews and the options: they are what the

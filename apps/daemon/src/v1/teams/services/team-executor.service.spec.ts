@@ -10001,6 +10001,7 @@ describe('TeamExecutorService — agent calls', () => {
       service.useMemberQuestionCards({
         ask: async () => ({ status: 'posted' }),
         raisingQuestion: () => false,
+        standing: async () => null,
         retireForUserMessage: async (runId) => {
           retired.push(runId);
         },
@@ -31744,6 +31745,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const deferredOrigins: unknown[] = [];
     const deferredStops: ((() => boolean) | undefined)[] = [];
     const tell = vi.fn<MemberQuestionCards['tell']>();
+    const standing = vi.fn<MemberQuestionCards['standing']>(async () => null);
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -31769,11 +31771,13 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         retired.push(runId);
       },
       raisingQuestion: () => raising.card,
+      standing,
       tell,
     });
     return {
       ...harness,
       tell,
+      standing,
       userQuestions,
       deferred,
       retired,
@@ -33239,6 +33243,71 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     ).toBe(false);
   });
 
+  it('on a CLI that holds the call open, keeps every card its completed turn leaves unanswered', async () => {
+    const { service, cursor, userQuestions, approvals, itemDao, deferred } =
+      questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const asked = ['Plugins', 'Schedules'].map((title) =>
+      userQuestions.ask(run.id, 'a', QUESTIONS, title),
+    );
+    await drain();
+    const ids = approvals.listByRun(run.id).map((card) => card.requestId);
+
+    completeTurn(cursor.starts[0]!, 'Two cards wait for your answers.');
+    await drain();
+
+    expect(await Promise.all(asked)).toEqual([
+      { status: 'posted' },
+      { status: 'posted' },
+    ]);
+    expect(deferred).toEqual([
+      { memberId: 'a', title: 'Plugins', onScreen: ids[0] },
+      { memberId: 'a', title: 'Schedules', onScreen: ids[1] },
+    ]);
+    expect(itemDao.items.some((i) => i.kind === 'unanswerable')).toBe(false);
+  });
+
+  it.each([
+    [{ status: 'posted' as const }],
+    [{ status: 'answered' as const, answer: 'Postgres' }],
+  ])(
+    'on a CLI that holds the call open, answers $status instead of drawing a second card for a question that already stands',
+    async (already) => {
+      const { service, cursor, userQuestions, approvals, itemDao, standing } =
+        questionSetup();
+      standing.mockResolvedValue(already);
+      cursor.holdsQuestionCallsOpen = true;
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(await userQuestions.ask(run.id, 'a', QUESTIONS, null)).toEqual(
+        already,
+      );
+      expect(standing).toHaveBeenCalledWith(run.id, 'a', {
+        title: null,
+        questions: QUESTIONS,
+      });
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+        false,
+      );
+      completeTurn(cursor.starts[0]!, 'done');
+      await drain();
+    },
+  );
+
   /** A callee's question the lead was told, its lead then ending its turn with its own card up. */
   async function callerWithTold(
     ask: () => Promise<
@@ -33251,6 +33320,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       ask,
       retireForUserMessage: async () => {},
       raisingQuestion: () => false,
+      standing: async () => null,
       tell: () => {},
     });
     cursor.holdsQuestionCallsOpen = true;
@@ -33375,6 +33445,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         ask,
         retireForUserMessage: async () => {},
         raisingQuestion: () => false,
+        standing: async () => null,
         tell: () => {},
       });
       cursor.holdsQuestionCallsOpen = true;

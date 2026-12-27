@@ -296,12 +296,12 @@ import {
   strandedShells,
 } from '../utils/open-shells';
 import {
-  pendingCardRequestId,
+  pendingCardRequestIds,
   type PendingCardSnapshot,
   type PendingQuestionSnapshot,
   QUESTION_ALREADY_STANDING,
-  readPendingQuestion,
-  serializePendingQuestion,
+  readPendingCards,
+  serializePendingCards,
 } from '../utils/pending-question';
 import { persistItemAndEmit, runToWire } from '../utils/persist-item';
 import { isProjectChat } from '../utils/project-chat';
@@ -326,8 +326,10 @@ import {
 } from '../utils/session-replacement-notes';
 import { createSessionIdSaver } from '../utils/session-saver';
 import {
+  type AskedQuestions,
   askThroughStanding,
   hostQuestionOutcomeOf,
+  sameQuestions,
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../utils/standing-questions';
@@ -618,17 +620,19 @@ function deferredCardTool(snapshot: PendingCardSnapshot): string {
   }
 }
 
-/**
- * Whether `key` is the card already standing. A question's key is every word
- * it shows; a plan's and a project card's are prefixed so they
- * cannot collide with it.
- */
+/** Whether a standing card puts this very question to the user. */
+function asksTheSame(
+  standing: PendingCardSnapshot,
+  asked: AskedQuestions,
+): boolean {
+  return standing.kind === 'question' && sameQuestions(standing, asked);
+}
+
+/** Whether `key` is the plan, project, plugin or resource card already standing. */
 function adoptsStanding(standing: PendingCardSnapshot, key: string): boolean {
   switch (standing.kind) {
     case 'question':
-      return (
-        StandingQuestions.keyFor(standing.title, standing.questions) === key
-      );
+      return false;
     case 'plan':
       return (
         deferredPlanKey({ title: standing.title, steps: standing.steps }) ===
@@ -1294,7 +1298,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           unattended &&
           continuesUnattended(cause) &&
           run.archivedAt === null &&
-          readPendingQuestion(run.pendingQuestion ?? null) === null;
+          readPendingCards(run.pendingQuestion ?? null).length === 0;
         if (!continues || owed === null) {
           await this.persist(
             em,
@@ -1323,7 +1327,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // drawn expired that the registry still holds open.
         const standing = new Set(
           [
-            readPendingQuestion(run.pendingQuestion ?? null)?.requestId,
+            ...readPendingCards(run.pendingQuestion ?? null).map(
+              ({ requestId }) => requestId,
+            ),
             standingProposalCardId(run.pendingTeamProposal ?? null),
             ...((await this.goals?.standingCardIds(run.id)) ?? []),
           ].filter((id): id is string => typeof id === 'string'),
@@ -1849,29 +1855,42 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     void this.sendCardReply(runId, reply);
   }
 
-  /**
-   * Clear the run's deferred-card column if it still points at `requestId`.
-   *
-   * The delivery reaches this only after awaiting its own write (a project
-   * card's Apply). In that window the user may have typed on and a
-   * new turn put up a DIFFERENT card, which must keep its pointer. Read on a
-   * fresh fork (the delivery's own may have the row cached from before), and
-   * cleared only if the text is still what was read.
-   */
-  private async clearOwnPendingCard(
+  /** Take `requestId` off the cards this run is parked on; the others keep their place. */
+  private clearOwnPendingCard(
     runId: string,
     requestId: string,
     em: EntityManager,
   ): Promise<void> {
-    const run = await this.runDao.getById(runId, this.em.fork());
-    const column = run?.pendingQuestion ?? null;
-    if (
-      column === null ||
-      readPendingQuestion(column)?.requestId !== requestId
-    ) {
-      return;
+    return this.changePendingCards(
+      runId,
+      (cards) => cards.filter((card) => card.requestId !== requestId),
+      em,
+    );
+  }
+
+  /**
+   * Rewrite the cards this run is parked on. Read on a fresh fork, and read
+   * again when another card was put up or answered before the write.
+   */
+  private async changePendingCards(
+    runId: string,
+    change: (cards: PendingCardSnapshot[]) => PendingCardSnapshot[],
+    em: EntityManager,
+  ): Promise<void> {
+    for (;;) {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      if (run === null) {
+        return;
+      }
+      const column = run.pendingQuestion ?? null;
+      const next = serializePendingCards(change(readPendingCards(column)));
+      if (
+        next === column ||
+        (await this.runDao.replacePendingQuestionIf(runId, column, next, em))
+      ) {
+        return;
+      }
     }
-    await this.runDao.clearPendingQuestionIf(runId, column, em);
   }
 
   /**
@@ -1939,14 +1958,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
       let restored = 0;
       for (const run of runs) {
-        const snapshot = readPendingQuestion(run.pendingQuestion);
-        if (snapshot === null) {
-          await this.closeUnreadableCard(run.id, run.pendingQuestion, em);
-          await this.runDao.setPendingQuestion(run.id, null, em);
-          continue;
+        const cards = readPendingCards(run.pendingQuestion);
+        for (const requestId of pendingCardRequestIds(run.pendingQuestion)) {
+          if (!cards.some((card) => card.requestId === requestId)) {
+            await this.closeUnreadableCard(run.id, requestId, em);
+          }
         }
-        this.trackDeferredCard(run.id, snapshot);
-        restored += 1;
+        await this.runDao.setPendingQuestion(
+          run.id,
+          serializePendingCards(cards),
+          em,
+        );
+        for (const card of cards) {
+          this.trackDeferredCard(run.id, card);
+        }
+        restored += cards.length;
       }
       if (restored > 0) {
         this.logger.log(`restored ${restored} standing card(s)`);
@@ -1960,13 +1986,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   private async closeUnreadableCard(
     runId: string,
-    column: string | null,
+    requestId: string,
     em: EntityManager,
   ): Promise<void> {
-    const requestId = pendingCardRequestId(column);
-    if (requestId === null) {
-      return;
-    }
     const rows = await this.itemDao.rowsByPayloadId(
       runId,
       ['approval_request', 'approval_verdict', 'unanswerable'],
@@ -2723,34 +2745,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * A card a holding CLI's turn ended on, already drawn under `requestId`,
-   * kept standing as the run's deferred question. Refused while the run
-   * stands on, or is raising, any other card.
+   * kept standing as a deferred question of the run, beside any other.
    */
   private keepQuestionStanding(
     em: EntityManager,
     runId: string,
-    key: string,
-    asked: { questions: HostQuestion[]; title: string | null },
+    asked: AskedQuestions,
     requestId: string,
   ): Promise<HostQuestionOutcome> {
-    if (this.deferredAsks.has(runId)) {
-      return Promise.resolve({
-        status: 'unavailable',
-        reason: QUESTION_ALREADY_STANDING,
-      });
-    }
-    return this.withDeferredClaim(runId, key, async () => {
-      if ((await this.standingCard(em, runId, key)) !== null) {
-        return { status: 'unavailable', reason: QUESTION_ALREADY_STANDING };
-      }
-      return this.commitDeferredCard(
-        em,
-        runId,
-        { kind: 'question', requestId, ...asked },
-        null,
-        'the question card could not be kept',
-      );
-    });
+    return this.commitDeferredCard(
+      em,
+      runId,
+      { kind: 'question', requestId, ...asked },
+      null,
+      'the question card could not be kept',
+    );
+  }
+
+  /** Whether a card of an earlier turn still puts this question to the user. */
+  private async standsAlready(
+    runId: string,
+    asked: AskedQuestions,
+  ): Promise<boolean> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return readPendingCards(run?.pendingQuestion ?? null).some((card) =>
+      asksTheSame(card, asked),
+    );
   }
 
   private proposePlanDeferred(
@@ -2877,20 +2897,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     });
   }
 
-  /** The card already in the column, or null when the run is parked on none. */
+  /** What the cards already in the column answer a new one, or null when the run is parked on none. */
   private async standingCard(
     em: EntityManager,
     runId: string,
-    key: string,
+    adopts: (standing: PendingCardSnapshot) => boolean,
   ): Promise<
     { status: 'posted' } | { status: 'unavailable'; reason: string } | null
   > {
     const run = await this.runDao.getById(runId, em);
-    const standing = readPendingQuestion(run?.pendingQuestion ?? null);
-    if (standing === null) {
+    const standing = readPendingCards(run?.pendingQuestion ?? null);
+    if (standing.length === 0) {
       return null;
     }
-    return adoptsStanding(standing, key)
+    return standing.some(adopts)
       ? { status: 'posted' }
       : { status: 'unavailable', reason: QUESTION_ALREADY_STANDING };
   }
@@ -2912,7 +2932,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     origin: RowOrigin | undefined,
     stopped: () => boolean,
   ): Promise<HostQuestionOutcome> {
-    const standing = await this.standingCard(em, runId, key);
+    const standing = await this.standingCard(em, runId, (card) =>
+      asksTheSame(card, { title, questions }),
+    );
     if (standing !== null) {
       return standing;
     }
@@ -2960,7 +2982,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     snapshotOf: (requestId: string) => Promise<PendingCardSnapshot>,
     origin: RowOrigin | undefined,
   ): Promise<{ status: 'posted' } | HostSinkUnavailable> {
-    const standing = await this.standingCard(em, runId, key);
+    const standing = await this.standingCard(em, runId, (card) =>
+      adoptsStanding(card, key),
+    );
     if (standing !== null) {
       return standing;
     }
@@ -3006,11 +3030,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           row,
         );
       }
-      await this.runDao.setPendingQuestion(
-        runId,
-        serializePendingQuestion(snapshot),
-        em,
-      );
+      await this.changePendingCards(runId, (cards) => [...cards, snapshot], em);
       if (stopped?.() === true) {
         await this.clearOwnPendingCard(runId, snapshot.requestId, em);
         await this.closeUnraisedCard(
@@ -7732,7 +7752,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // It is a no-op on the commonest path by construction (nothing standing,
     // nothing swept) and, on the answer's own turn, has already been cleared by
     // `deliverDeferredAnswer` before it called in here.
-    await this.retireDeferredQuestions(runId);
+    if (options.cardIds === undefined) {
+      await this.retireDeferredQuestions(runId);
+    }
     if (this.hasStandingCard(runId)) {
       this.announceAwaiting(runId);
     }
@@ -8590,6 +8612,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           async () => {
             const requestId = randomUUID();
             try {
+              if (await this.standsAlready(runId, { title, questions })) {
+                return { status: 'posted' };
+              }
               const attached = await this.questionAttachments?.cardFields(
                 runId,
                 hostCardQuestions(questions),
@@ -10344,36 +10369,44 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       });
 
       /**
-       * A holding CLI can end its turn while a call still waits on its card
-       * (codex's code mode yields the call back to the model). On a completed
-       * turn the newest such card is not closed with it: it becomes the run's
-       * deferred question under its own id, and the user's verdict starts a
-       * turn of its own.
+       * A holding CLI can end its turn while calls still wait on their cards:
+       * its script or code mode yields the call back to the model, which was
+       * told the answer arrives later. On a completed turn no such card is
+       * closed with it: each becomes a deferred question of the run under its
+       * own id, and the user's verdict starts a turn of its own.
        */
-      const handOverQuestion = async (): Promise<void> => {
-        const newest = standingQuestions.newestUnanswered();
-        if (
-          settledStatus !== 'completed' ||
-          newest === null ||
-          askingStopped()
-        ) {
+      const handOverQuestions = async (): Promise<void> => {
+        if (settledStatus !== 'completed') {
           return;
         }
-        const asked = askedCards.get(newest.requestId);
+        for (const open of standingQuestions.unanswered()) {
+          if (askingStopped()) {
+            return;
+          }
+          await handOverQuestion(open);
+        }
+      };
+      const handOverQuestion = async ({
+        key,
+        requestId,
+      }: {
+        key: string;
+        requestId: string;
+      }): Promise<void> => {
+        const asked = askedCards.get(requestId);
         if (asked === undefined) {
           return;
         }
-        const approval = this.approvals.abandon(runId, newest.requestId);
+        const approval = this.approvals.abandon(runId, requestId);
         if (approval === null) {
           return;
         }
-        const parked = standingQuestions.handOver(newest.key);
+        const parked = standingQuestions.handOver(key);
         const outcome = await this.keepQuestionStanding(
           em,
           runId,
-          newest.key,
           asked,
-          newest.requestId,
+          requestId,
         ).catch((err: unknown): HostQuestionOutcome => {
           this.logger.error(
             `run ${runId} could not keep its question standing: ${err instanceof Error ? err.message : String(err)}`,
@@ -10427,7 +10460,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // reserve a seq against a turn that has finished writing.
           disposeHostTools();
           sendHeldAnswers();
-          await handOverQuestion();
+          await handOverQuestions();
           standingQuestions.sweep({
             status: 'unavailable',
             reason: TURN_ENDED_UNANSWERED,

@@ -21,7 +21,7 @@ import {
 } from '../../agents/utils/usage-figures';
 import type { AgentKind } from '../../runs/runs.types';
 import { UsageEventDao } from '../dao/usage-event.dao';
-import type { UsageEventInput } from '../stats.types';
+import { NO_RUN_ID, type UsageEventInput } from '../stats.types';
 import { polledAgentKind, polledSpendRows } from '../utils/polled-spend';
 import {
   type UsageDimensions,
@@ -104,7 +104,7 @@ export class UsageRecorderService implements OnModuleInit {
     this.bus.allSideSpends().subscribe((spend) => {
       void this.recordSideSpend(spend).catch((err: unknown) => {
         this.logger.warn(
-          `failed to record ${spend.purpose} spend for run ${spend.runId}: ${
+          `failed to record ${spend.purpose} spend for run ${spend.runId ?? 'none'}: ${
             err instanceof Error ? err.message : String(err)
           }`,
         );
@@ -213,13 +213,14 @@ export class UsageRecorderService implements OnModuleInit {
   private async recordSideSpend(spend: SideSpend): Promise<void> {
     const em = this.em.fork();
     const { usage } = spend;
+    const runId = spend.runId ?? NO_RUN_ID;
     await this.usageDao.recordSideSpend(
       {
-        runId: spend.runId,
+        runId,
         memberId: spend.memberId,
         occurredAt: spend.occurredAt,
         ...(await this.dimensions(
-          spend.runId,
+          runId,
           spend.memberId,
           spend.model,
           { agentKind: spend.agentKind, model: spend.model },
@@ -243,7 +244,7 @@ export class UsageRecorderService implements OnModuleInit {
       em,
     );
     this.usageBus.publish({
-      runId: spend.runId,
+      runId,
       memberId: spend.memberId,
       occurredAt: spend.occurredAt.toISOString(),
       turn: false,

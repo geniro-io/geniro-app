@@ -212,10 +212,11 @@ export const TOUCH_SETTLE_MS = 250;
  * is still the scroll listener's, and resumes the moment the finger and the
  * fling are done.
  */
-export function createTouchScrollGuard(): {
+export function createTouchScrollGuard(hearsScrollEnd = false): {
   touchStart(now: number): void;
   touchEnd(now: number): void;
   scrolled(now: number): void;
+  scrollEnded(): void;
   active(now: number): boolean;
 } {
   // When the current touch last showed signs of life, or null when no finger is
@@ -225,6 +226,8 @@ export function createTouchScrollGuard(): {
   // flag would then hold the follow off until the next touch; this lapses.
   let touchedAt: number | null = null;
   let settleUntil = 0;
+  // iOS reports no touch for a finger that catches a moving list: only `scrollend` tells that the gesture is over.
+  let scrolling = false;
   const touching = (now: number): boolean =>
     touchedAt !== null && now - touchedAt < TOUCH_MAX_SILENCE_MS;
   return {
@@ -245,13 +248,17 @@ export function createTouchScrollGuard(): {
       // wrote itself (following the tail) would otherwise keep it alive forever.
       if (touching(now)) {
         touchedAt = now;
-        settleUntil = now + TOUCH_SETTLE_MS;
-      } else if (now < settleUntil) {
-        settleUntil = now + TOUCH_SETTLE_MS;
+      } else if (!scrolling && now >= settleUntil) {
+        return;
       }
+      settleUntil = now + TOUCH_SETTLE_MS;
+      scrolling = hearsScrollEnd;
+    },
+    scrollEnded(): void {
+      scrolling = false;
     },
     active(now: number): boolean {
-      return touching(now) || now < settleUntil;
+      return scrolling || touching(now) || now < settleUntil;
     },
   };
 }

@@ -7,6 +7,7 @@ import {
   type MemberVerdict,
   ModelPriceWireSchema,
   type RecommendationEvidence,
+  type SideSpend,
   type StageChangeAction,
   type ThreadOutcomeKind,
 } from '../agents/chat.types';
@@ -19,8 +20,7 @@ import {
 import type { AgentKind } from '../runs/runs.types';
 
 /** What spend was for, beside the user's own work. */
-export type UsagePurpose =
-  'lessons' | 'lessons_check' | 'cache_warmup' | 'suggested_reply';
+export type UsagePurpose = 'lessons' | 'lessons_check' | SideSpend['purpose'];
 
 /**
  * One ledger row as its writers hand it over — the shape both the live recorder
@@ -692,6 +692,9 @@ export const POLLED_SPEND_SEQ = -1;
 
 export const SIDE_SPEND_SEQ = -1_000_000_000;
 
+/** The `runId` of spend no thread asked for. */
+export const NO_RUN_ID = '';
+
 /**
  * A ledger row that has just been written — a finished turn, or a run's polled
  * spend moving — announced on the WS channel so an open Stats page can refresh
@@ -1145,7 +1148,7 @@ export const UsageStatsWireSchema = z.object({
   byPurpose: z
     .array(UsageGroupWireSchema)
     .describe(
-      "spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message; the user's own work is in no row",
+      "spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries; the user's own work is in no row",
     ),
   metrics: ThreadMetricsSchema.describe(
     'the threads started in the period: goals, outcomes, and every tool and MCP server called in it',

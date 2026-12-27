@@ -13,6 +13,7 @@ import { CALL_MEMBERSHIP_MARKER_FILE } from '../../agents/services/item-call-ind
 import { MCP_HARVEST_FILE_NAME } from '../../agents/services/mcp-harvest.store';
 import { MODEL_PRICES_FILE_NAME } from '../../agents/services/model-price-catalog.service';
 import { MODEL_VOCABULARIES_FILE_NAME } from '../../agents/services/model-vocabulary.store';
+import { SHOWN_NOTICES_FILE } from '../../agents/services/run-notice.writer';
 import { SKILL_HARVEST_FILE_NAME } from '../../agents/services/skill-harvest.store';
 import { WALL_WORK_MARKER_FILE } from '../../agents/services/wall-work.service';
 import { CHILD_JOURNAL_FILE_NAME } from '../../agents/utils/child-journal';
@@ -92,6 +93,7 @@ const NAMED: Readonly<Record<string, StorageGroupId>> = {
   [CALL_MEMBERSHIP_MARKER_FILE]: 'appState',
   [WALL_WORK_MARKER_FILE]: 'appState',
   [MEMORY_USAGE_MARKER_FILE]: 'appState',
+  [SHOWN_NOTICES_FILE]: 'appState',
   [COMPACTION_MARKER_FILE]: 'appState',
   [MANAGER_DIR_NAME]: 'appState',
   [SYSTEM_ANALYSIS_DIR_NAME]: 'appState',

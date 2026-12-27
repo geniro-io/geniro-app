@@ -394,7 +394,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   private readonly runUsedAt = new Map<string, number>();
   private shuttingDown = false;
   private owedNotes: OwedNoteSource | null = null;
-  /** Writes a `oncePerRun` notice to its run; installed by `RunNoticeWriter`. */
+  /** Writes a once-only notice to its run; installed by `RunNoticeWriter`. */
   tellRunOnce: ((runId: string, notice: AgentEvent) => void) | null = null;
   /** Every process {@link closeAll} has signalled, until the daemon is gone. */
   private readonly endingForShutdown = new Set<SessionEntry>();
@@ -618,7 +618,9 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     this.noteUsed(runId);
     const emit = onEvent;
     onEvent = (event) =>
-      event.type === 'notice' && event.oncePerRun && this.tellRunOnce
+      event.type === 'notice' &&
+      (event.oncePerRun || event.oncePerInstall) &&
+      this.tellRunOnce
         ? this.tellRunOnce(runIdOfSessionKey(runId), event)
         : emit(event);
     const existing = this.entries.get(runId);

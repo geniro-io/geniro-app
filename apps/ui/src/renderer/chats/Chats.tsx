@@ -2142,7 +2142,7 @@ export function Chats({
    * followed (see `createTouchScrollGuard`). Created once: its state is two
    * numbers read from listeners, and nothing re-renders on it.
    */
-  const touchGuardRef = useRef(createTouchScrollGuard());
+  const touchGuardRef = useRef(createTouchScrollGuard('onscrollend' in window));
   const upwardIntentRef = useRef(createUpwardScrollIntent());
   /**
    * `loadOlder`, or null when this thread has nothing older to load.
@@ -5103,6 +5103,7 @@ export function Chats({
       // page lands above the reader and `holdReadingPlace` would have to move
       // them mid-gesture, which mobile WebKit fights.
       if (
+        readerScrollingUp &&
         loadOlderRef.current !== null &&
         shouldLoadOlder(scroller, previousScrollTop)
       ) {
@@ -5127,6 +5128,7 @@ export function Chats({
       guard.touchStart(Date.now());
     };
     const onTouchEnd = (): void => guard.touchEnd(Date.now());
+    const onScrollEnd = (): void => guard.scrollEnded();
     const intent = upwardIntentRef.current;
     const onWheel = (event: WheelEvent): void => {
       readerMoves();
@@ -5158,6 +5160,7 @@ export function Chats({
     // guard would then read "touching" until the next touch, and the tail
     // would stop following for good.
     scroller.addEventListener('scroll', onScroll, { passive: true });
+    scroller.addEventListener('scrollend', onScrollEnd, { passive: true });
     scroller.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchend', onTouchEnd, {
       passive: true,
@@ -5177,7 +5180,9 @@ export function Chats({
       if (olderAfterGesture !== null) {
         clearTimeout(olderAfterGesture);
       }
+      guard.scrollEnded();
       scroller.removeEventListener('scroll', onScroll);
+      scroller.removeEventListener('scrollend', onScrollEnd);
       scroller.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchend', onTouchEnd, { capture: true });
       window.removeEventListener('touchcancel', onTouchEnd, { capture: true });
@@ -8380,12 +8385,16 @@ export function Chats({
         requestId !== null && unsent === undefined
           ? (verdicts.get(requestId) ?? null)
           : null;
+      const closedUnseen =
+        settled === null && unsent === undefined && closedOnDaemon.has(item.id);
       const card = (
         <ExpiryCauseContext.Provider
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
             (requestId !== null &&
-            (toldClosed || deadRequestKeys.has(`${item.runId}:${requestId}`))
+            (toldClosed ||
+              closedUnseen ||
+              deadRequestKeys.has(`${item.runId}:${requestId}`))
               ? 'closed'
               : 'turn-ended')
           }>
@@ -8423,6 +8432,7 @@ export function Chats({
             expired={
               requestId !== null &&
               (toldClosed ||
+                closedUnseen ||
                 (unsent === undefined &&
                   (unanswerableIds.has(requestId) ||
                     // A DIFFERENT plane, deliberately kept: the live verdict_ack
@@ -8451,6 +8461,7 @@ export function Chats({
       verdicts,
       unanswerableIds,
       deadRequestKeys,
+      closedOnDaemon,
       unsentAnswerOf,
       questionAnswers.closed,
       closedAnswerSenderOf,
@@ -17231,6 +17242,7 @@ export function Chats({
                                 className={cn(
                                   TRANSCRIPT_SCROLL_CLASS,
                                   'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
+                                  'has-[~[data-slot=pinned-request]>[data-answering]]:min-h-0 has-[~[data-slot=pinned-request]>[data-answering]]:py-0',
                                 )}>
                                 {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
@@ -17466,7 +17478,7 @@ export function Chats({
                                 ref={transcriptFloatsRef}
                                 data-slot="transcript-floats"
                                 style={FLOAT_COLUMN_GUTTER}
-                                className="pointer-events-none relative z-10 h-0">
+                                className="pointer-events-none relative z-10 h-0 has-[~[data-slot=pinned-request]>[data-answering]]:hidden">
                                 <JumpToLatest
                                   visible={
                                     (aboveTail || awayFromTail) &&

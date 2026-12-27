@@ -15,6 +15,10 @@ import {
   resetChildJournal,
   trackDetachedChild,
 } from './child-journal';
+import type * as runPsModule from './run-ps';
+
+const ps = vi.hoisted(() => ({ read: vi.fn<typeof runPsModule.runPs>() }));
+vi.mock('./run-ps', () => ({ runPs: ps.read }));
 
 let dir: string;
 let path: string;
@@ -22,6 +26,7 @@ let path: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'geniro-journal-'));
   path = join(dir, 'children.json');
+  ps.read.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -92,6 +97,80 @@ describe('ChildJournal', () => {
     expect(() => journal.record(7, '/bin/claude')).not.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain('will not be reaped');
+  });
+});
+
+describe('ChildJournal kernel start time', () => {
+  const LSTART = 'Sat Dec 26 18:55:15 2026';
+  const KERNEL = Date.parse(LSTART);
+  const late = () => KERNEL + 2_500;
+  const settle = () =>
+    new Promise<void>((resolve) => {
+      setImmediate(() => resolve());
+    });
+
+  function heldReading(): (out: string | null) => void {
+    let answer: (out: string | null) => void = () => {};
+    ps.read.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    return (out) => answer(out);
+  }
+
+  it('replaces the spawn clock with the start time ps reports for the child', async () => {
+    const answer = heldReading();
+    new ChildJournal(path, undefined, late).record(30, 'claude');
+    expect(readRaw().children[0]?.startedAt).toBe(KERNEL + 2_500);
+
+    answer(`   30 ${LSTART}\n`);
+    await settle();
+
+    expect(readRaw().children).toEqual([
+      { pid: 30, startedAt: KERNEL, command: 'claude' },
+    ]);
+  });
+
+  it('keeps the spawn clock when ps cannot answer for the child', async () => {
+    ps.read.mockResolvedValueOnce(null);
+    ps.read.mockResolvedValueOnce(`   99 ${LSTART}\n`);
+    const journal = new ChildJournal(path, undefined, late);
+    journal.record(30, 'claude');
+    journal.record(31, 'codex');
+    await settle();
+
+    expect(readRaw().children.map((child) => child.startedAt)).toEqual([
+      KERNEL + 2_500,
+      KERNEL + 2_500,
+    ]);
+  });
+
+  it('takes no reading for a child that exited before it came', async () => {
+    const answer = heldReading();
+    const journal = new ChildJournal(path, undefined, late);
+    journal.record(30, 'claude');
+    journal.forget(30);
+
+    answer(`   30 ${LSTART}\n`);
+    await settle();
+
+    expect(readRaw().children).toEqual([]);
+  });
+
+  it('never gives one child’s reading to a later child with the same pid', async () => {
+    const answerFirst = heldReading();
+    const journal = new ChildJournal(path, undefined, late);
+    journal.record(30, 'claude');
+    journal.forget(30);
+    journal.record(30, 'codex');
+
+    answerFirst(`   30 ${LSTART}\n`);
+    await settle();
+
+    expect(readRaw().children).toEqual([
+      { pid: 30, startedAt: KERNEL + 2_500, command: 'codex' },
+    ]);
   });
 });
 

@@ -177,12 +177,19 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
     expect(startTurn().noticesAfter(['other@market'])).toEqual([
       expect.objectContaining({
         severity: 'info',
-        oncePerRun: `answering-plugin-off:${KEY}`,
+        oncePerInstall: `answering-plugin-off:${KEY}`,
         message: expect.stringContaining(
           'GitKraken will not show these agents',
         ),
       }),
     ]);
+  });
+
+  it('switches it off in a hidden lessons turn too, without spending the one notice there', () => {
+    switchPlugin('home/.claude/settings.json', true);
+    const { settings, noticesAfter } = startTurn({ readOnly: true });
+    expect(settings.enabledPlugins).toEqual({ [KEY]: false });
+    expect(noticesAfter([])).toEqual([]);
   });
 
   // Each row is whether claude 2.1.354 itself loaded the plugin a shared project file switches on.
@@ -260,7 +267,7 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
     expect(await served()).toBe(false);
   });
 
-  it('switches it off for a title and a one-shot question too', async () => {
+  it('runs no hook at all for a title and a one-shot question', async () => {
     switchPlugin('home/.claude/settings.json', true);
     const asked: Record<string, unknown>[] = [];
     const adapter = new ClaudeAdapter({
@@ -276,11 +283,16 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
       latest: null,
       configDir: null,
     });
-    await adapter.askOnce({ prompt: 'hi' } as never);
+    await adapter.askPlain({
+      system: 'Answer.',
+      prompt: 'hi',
+      model: 'haiku',
+      configDir: null,
+    });
 
-    expect(asked.map((settings) => settings.enabledPlugins)).toEqual([
-      { [KEY]: false },
-      { [KEY]: false },
+    expect(asked.map((settings) => settings.disableAllHooks)).toEqual([
+      true,
+      true,
     ]);
   });
 });

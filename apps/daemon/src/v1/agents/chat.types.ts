@@ -8889,10 +8889,11 @@ export interface ReplyCreditSpent {
   toRunId: string;
 }
 
-/** What a one-off request of Geniro's own spent on a thread, with no turn behind it. */
+/** What a one-off request of Geniro's own spent, with no turn behind it; `runId` null for one no thread asked. */
 export interface SideSpend {
-  purpose: 'cache_warmup' | 'suggested_reply';
-  runId: string;
+  purpose:
+    'cache_warmup' | 'suggested_reply' | 'thread_title' | 'memory_question';
+  runId: string | null;
   memberId: string | null;
   agentKind: AgentKind;
   model: string | null;

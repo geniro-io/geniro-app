@@ -25,6 +25,7 @@ import { scheduleAskWords } from './schedule-proposal-payload';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
 import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
+import { useDockTyping } from './use-dock-typing';
 import { useDraftRoom } from './use-draft-room';
 import { useKeepFieldInView } from './use-keep-field-in-view';
 
@@ -366,6 +367,10 @@ export function useDockSelection(
  * only fold: a docked card draws no fold of its own (`CardLayout` 'docked').
  * The fold is remembered for the newest request, so one that arrives later
  * opens a folded dock, and then it is the one shown.
+ *
+ * Under a phone's keyboard what is typed in keeps the room: an answer hides
+ * the header row, the tabs and the message box; a message folds the cards to
+ * the line until the keyboard is away, and the fold itself stays as it was.
  */
 export function PinnedRequests<T extends DockCard>({
   requests,
@@ -435,14 +440,18 @@ export function PinnedRequests<T extends DockCard>({
       onRevealed?.();
     }
   }, [revealed, folded, shownId, show, setFolded, onRevealed]);
-  useDraftRoom(dockRef, `${folded}:${shownId}:${requests.length}`);
+  const typing = useDockTyping(dockRef);
+  const answering = typing === 'answer';
+  const asLine = folded || typing === 'message';
+  const lentRoom = useRef(false);
+  useDraftRoom(dockRef, `${asLine}:${shownId}:${requests.length}`, answering);
   const keepFocus = useFocusAfterCardLeaves(
     dockRef,
     requests.map((request) => request.id).join(' '),
   );
-  const keepFieldInView = useKeepFieldInView();
+  const keepFieldInView = useKeepFieldInView(answering);
   const tabbed = requests.length > 1;
-  const action = folded
+  const action = asLine
     ? nothingWaits
       ? 'Show the answer'
       : questions
@@ -480,49 +489,69 @@ export function PinnedRequests<T extends DockCard>({
       <div
         ref={keepFieldInView}
         data-slot="pinned-request-panel"
-        data-open={folded ? undefined : ''}
+        data-open={asLine ? undefined : ''}
+        data-answering={answering ? '' : undefined}
         className={cn(
           'flex min-h-0 flex-col rounded-card',
-          !folded && 'bg-sidebar px-[6px] pt-[2px]',
+          !asLine && 'bg-sidebar px-[6px] pt-[2px]',
+          answering && 'py-[6px]',
         )}>
         <button
           type="button"
           data-slot="pinned-request-toggle"
-          aria-expanded={!folded}
+          hidden={answering}
+          aria-expanded={!asLine}
           title={action}
-          onClick={() => setFolded((value) => !value)}
+          onPointerDown={() => {
+            lentRoom.current = typing === 'message';
+          }}
+          onClick={() => {
+            if (!lentRoom.current) {
+              setFolded((value) => !value);
+              return;
+            }
+            lentRoom.current = false;
+            setFolded(false);
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+          }}
           className={cn(
-            'flex h-[32px] w-full shrink-0 items-center gap-[6px] px-[12px] text-left text-[12.5px] font-medium is-hover:bg-accent',
+            'flex h-[32px] w-full shrink-0 items-center gap-[6px] px-[12px] text-left text-[12.5px] font-medium is-hover:bg-accent [&[hidden]]:hidden',
             nothingWaits ? 'text-destructive' : 'text-attention',
             PHONE_TOUCH_ROW_CLASS,
-            !folded && 'rounded-lg',
+            !asLine && 'rounded-lg',
           )}>
           <Glyph aria-hidden="true" className="size-[14px] shrink-0" />
           <span className="min-w-0 flex-1 truncate">
             {waitingOnYouLabel(requests)}
           </span>
           <FoldChevron
-            open={!folded}
+            open={!asLine}
             slot="pinned-request-chevron"
             className="size-[14px] text-muted-foreground"
           />
         </button>
-        {tabbed && !folded && shownId !== undefined ? (
+        {tabbed && !asLine && shownId !== undefined ? (
           <TabStrip
             tabs={dockTabsOf(requests, askerOf)}
             value={shownId}
             onSelect={show}
             label="Waiting requests"
             idPrefix={idPrefix}
-            className="mb-[6px] shrink-0 border-b-0 px-[6px] pb-0"
+            className={cn(
+              'mb-[6px] shrink-0 border-b-0 px-[6px] pb-0',
+              answering && 'hidden',
+            )}
           />
         ) : null}
         <div
           data-slot="pinned-request-cards"
-          hidden={folded}
+          hidden={asLine}
           className={cn(
             TRANSCRIPT_SCROLL_CLASS,
-            'min-h-0 pb-(--dock-foot) [--dock-foot:10px]',
+            'min-h-0 pb-(--dock-foot)',
+            answering ? '[--dock-foot:0px]' : '[--dock-foot:10px]',
           )}>
           <div data-slot="pinned-request-content">
             <CardLayoutProvider value="docked">

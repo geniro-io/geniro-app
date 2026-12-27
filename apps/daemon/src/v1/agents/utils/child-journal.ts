@@ -2,11 +2,13 @@ import { readFileSync, rmSync } from 'node:fs';
 
 import { atomicWriteSync } from '../../../utils/atomic-file';
 import {
+  parseStartTimes,
   readProcessStartTimes,
   type StartTimeProbe,
   startTimeToRecord,
 } from '../../../utils/process-identity';
 import type { RecordedGroup } from './process-descendants';
+import { runPs } from './run-ps';
 
 /**
  * The on-disk record of every process GROUP this daemon launch has spawned.
@@ -48,7 +50,10 @@ export interface JournaledChild {
    * journal covers is `detached`, so the leader's pid names the whole group.
    */
   pid: number;
-  /** `Date.now()` at the spawn, the identity check the reaper re-verifies. */
+  /**
+   * The identity the reaper re-verifies: the kernel's own reading, or
+   * `Date.now()` at the spawn until `ps` has answered.
+   */
   startedAt: number;
   /** The binary, for the reap log — a stray should be nameable, not just a pid. */
   command: string;
@@ -130,7 +135,19 @@ export class ChildJournal {
     const entry: JournaledChild = { pid, startedAt: this.now(), command };
     this.children.set(pid, entry);
     this.flush();
+    void this.recordKernelStart(entry);
     return entry;
+  }
+
+  /** Until a child's exit is heard it is unreaped, so its pid can name no other process. */
+  private async recordKernelStart(entry: JournaledChild): Promise<void> {
+    const out = await runPs(['-o', 'pid=,lstart=', '-p', String(entry.pid)]);
+    const startedAt = parseStartTimes(out ?? '').get(entry.pid);
+    if (startedAt === undefined || this.children.get(entry.pid) !== entry) {
+      return;
+    }
+    entry.startedAt = startedAt;
+    this.flush();
   }
 
   /** Drop a group that has exited. */

@@ -9492,7 +9492,7 @@ export class TeamExecutorService
       /**
        * A member's own question, on a CLI that holds the call open: one card in
        * its flow, closed with the turn like every card this turn raises — unless
-       * the turn completes with it unanswered ({@link handOverQuestion}).
+       * the turn completes with it unanswered ({@link handOverQuestions}).
        */
       const askUser = (
         questions: HostQuestion[],
@@ -9510,6 +9510,14 @@ export class TeamExecutorService
           async () => {
             const cardId = this.approvals.mintCardId(randomUUID(), sessionKey);
             try {
+              const standing = await this.memberQuestionCards?.standing(
+                runId,
+                node.id,
+                { title, questions },
+              );
+              if (standing) {
+                return standing;
+              }
               const attached = await this.questionAttachments?.cardFields(
                 runId,
                 hostCardQuestions(questions),
@@ -11310,53 +11318,55 @@ export class TeamExecutorService
         announceCompacting(true);
       }
       /**
-       * A holding CLI can end its turn while a call still waits on its card
-       * (codex's code mode yields the call back to the model). On a completed
-       * turn of the member's own conversation the newest such card is not
-       * closed with it: it moves to the standing member cards under its own id,
-       * and the user's verdict wakes this conversation as a turn of its own.
+       * A holding CLI can end its turn while calls still wait on their cards:
+       * its script or code mode yields the call back to the model, which was
+       * told the answer arrives later. On a completed turn of the member's own
+       * conversation no such card is closed with it: each moves to the standing
+       * member cards under its own id, and the user's verdict wakes this
+       * conversation as a turn of its own.
        */
-      const handOverQuestion = (): void => {
+      const handOverQuestions = (): void => {
         const cards = this.memberQuestionCards;
-        const newest = standingQuestions.newestUnanswered();
-        if (
-          cards === null ||
-          outcome !== 'completed' ||
-          newest === null ||
-          askingStopped()
-        ) {
+        if (cards === null || outcome !== 'completed' || askingStopped()) {
           return;
         }
-        const asked = askedCards.get(newest.requestId);
-        const card = openCards.get(newest.requestId);
-        if (asked === undefined || card === undefined) {
-          return;
-        }
-        const released = releaseCard(newest.requestId, card.blockerId);
-        if (released === null) {
-          return;
-        }
-        const parked = standingQuestions.handOver(newest.key);
-        cardsBeingKept.add(node.id);
-        void cards
-          .ask(runId, node.id, asked.questions, asked.title, newest.requestId)
-          .catch((err: unknown): HostQuestionOutcome => {
-            this.logger.error(
-              `team run ${runId} could not keep ${node.id}'s question standing: ${err instanceof Error ? err.message : String(err)}`,
-            );
-            enqueue(recordUnanswerable(node.id, [released]));
-            return { status: 'unavailable', reason: TURN_ENDED_UNANSWERED };
-          })
-          .then((outcome) => {
-            cardsBeingKept.delete(node.id);
-            parked?.(outcome);
-            if (
-              outcome.status !== 'posted' &&
-              !liveConversations.has(node.id)
-            ) {
-              this.callBroker.drainCaller(runId, node.id);
+        const keeping = standingQuestions
+          .unanswered()
+          .flatMap(({ key, requestId }) => {
+            const asked = askedCards.get(requestId);
+            const card = openCards.get(requestId);
+            const released =
+              asked === undefined || card === undefined
+                ? null
+                : releaseCard(requestId, card.blockerId);
+            if (asked === undefined || released === null) {
+              return [];
             }
+            const parked = standingQuestions.handOver(key);
+            return cards
+              .ask(runId, node.id, asked.questions, asked.title, requestId)
+              .catch((err: unknown): HostQuestionOutcome => {
+                this.logger.error(
+                  `team run ${runId} could not keep ${node.id}'s question standing: ${err instanceof Error ? err.message : String(err)}`,
+                );
+                enqueue(recordUnanswerable(node.id, [released]));
+                return { status: 'unavailable', reason: TURN_ENDED_UNANSWERED };
+              })
+              .then((kept) => {
+                parked?.(kept);
+                return kept.status === 'posted';
+              });
           });
+        if (keeping.length === 0) {
+          return;
+        }
+        cardsBeingKept.add(node.id);
+        void Promise.all(keeping).then((kept) => {
+          cardsBeingKept.delete(node.id);
+          if (!kept.includes(true) && !liveConversations.has(node.id)) {
+            this.callBroker.drainCaller(runId, node.id);
+          }
+        });
       };
       /**
        * The user's answers no retry collected: with no ask left to take them,
@@ -11439,7 +11449,7 @@ export class TeamExecutorService
           }
           oweUnheardAnswers();
           sendHeldAnswers();
-          handOverQuestion();
+          handOverQuestions();
           keepAskedCaller();
           standingQuestions.sweep({
             status: 'unavailable',

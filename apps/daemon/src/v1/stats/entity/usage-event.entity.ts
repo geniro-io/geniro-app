@@ -51,7 +51,8 @@ export class UsageEvent extends TimestampsEntity {
   /**
    * The run this turn belonged to. Deliberately a plain string with no FK, like
    * `Item.runId` — the row must survive its run's deletion, so a constraint
-   * that made it cascade would defeat the table.
+   * that made it cascade would defeat the table. `NO_RUN_ID` on spend no
+   * thread asked for.
    */
   @Property({ type: 'string' })
   runId!: string;
@@ -95,7 +96,7 @@ export class UsageEvent extends TimestampsEntity {
   @Property({ type: 'text', nullable: true })
   teamName: string | null = null;
 
-  /** `lessons` for a turn of a hidden lessons reflection, null for every other turn. */
+  /** What Geniro spent it on for itself; null for the user's own work. */
   @Property({ type: 'string', nullable: true })
   purpose: UsagePurpose | null = null;
 

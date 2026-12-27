@@ -400,11 +400,28 @@ describe('the message box while an answer is typed on a phone', () => {
     return measures;
   }
 
+  function keyboard(): { cut: (height: number) => void } {
+    const viewport = Object.assign(new EventTarget(), {
+      height: 729,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    return {
+      cut: (height) =>
+        act(() => {
+          viewport.height = height;
+          viewport.dispatchEvent(new Event('resize'));
+        }),
+    };
+  }
+
   it('gives its room to the card once the keyboard cuts the window, and returns after', () => {
+    const { cut } = keyboard();
     const measures = open('phone', 729);
     focus(answerField());
     expect(messageBoxShown()).toBe(true);
 
+    cut(394);
     resizeWindow(measures, 394);
     expect(messageBoxShown()).toBe(false);
 
@@ -498,11 +515,11 @@ describe('the message box while an answer is typed on a phone', () => {
     expect(messageBoxShown()).toBe(false);
   });
 
-  it('stays while the card has room beside it', () => {
+  it('steps aside however much room the keyboard leaves', () => {
     open('phone', 729);
     focus(answerField());
 
-    expect(messageBoxShown()).toBe(true);
+    expect(messageBoxShown()).toBe(false);
   });
 
   it.each(['desktop', 'tablet'] as const)(

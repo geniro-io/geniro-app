@@ -52,6 +52,7 @@ import type {
   TurnIo,
 } from '../adapter.types';
 import type { AgentModelParameter, AgentSkillsInput } from '../adapter.types';
+import { TITLE_SYSTEM_PROMPT, titlePrompt } from '../utils/title-prompt.utils';
 import { ClaudeAdapter } from './claude.adapter';
 import {
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
@@ -5749,59 +5750,58 @@ describe('ClaudeAdapter — what a model name resolves to', () => {
   });
 });
 
-describe('ClaudeAdapter.askOnce', () => {
-  it('asks a throwaway `-p` turn on the cheap model outside any project, and answers its result', async () => {
+describe('ClaudeAdapter.generateTitle', () => {
+  const input = {
+    opening: 'Fix the CSV export',
+    reply: 'On it.',
+    latest: null,
+    model: 'opus',
+    configDir: '/Users/x/.claude-work',
+  };
+
+  it("names a chat on the light model and Geniro's own system prompt, under the run's profile", async () => {
     const { groupSpawnFn, captured } = fakeListing(
-      JSON.stringify({ subtype: 'success', result: '[{"id":"n1"}]' }),
+      JSON.stringify({
+        subtype: 'success',
+        session_id: 's1',
+        result: '"Fix the CSV export."',
+        total_cost_usd: 0.0002,
+        usage: { input_tokens: 890, output_tokens: 17 },
+      }),
     );
-    const answer = await new ClaudeAdapter({ groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: null,
-      configDir: '/Users/x/.claude-work',
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn }).generateTitle(input),
+    ).resolves.toMatchObject({
+      title: 'Fix the CSV export',
+      model: 'haiku',
+      usage: { costUsd: 0.0002, inputTokens: 890, outputTokens: 17 },
     });
-    expect(answer).toBe('[{"id":"n1"}]');
-    expect(captured.args).toEqual(
-      expect.arrayContaining(['-p', '--strict-mcp-config', 'Sort these']),
-    );
-    expect(captured.args![captured.args!.indexOf('--model') + 1]).toBe('haiku');
+    const args = captured.args!;
+    expect(args[args.indexOf('--model') + 1]).toBe('haiku');
+    expect(args[args.indexOf('--system-prompt') + 1]).toBe(TITLE_SYSTEM_PROMPT);
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args).not.toContain('--setting-sources');
+    expect(args.at(-1)).toBe(titlePrompt(input));
     expect(String(captured.options?.cwd)).toContain('geniro-ask-');
     expect(captured.options?.env).toMatchObject({
       CLAUDE_CONFIG_DIR: '/Users/x/.claude-work',
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     });
   });
 
-  it('asks at the chosen model, effort and fast mode, as a chat turn would', async () => {
-    const { groupSpawnFn, captured } = fakeListing(
-      JSON.stringify({ subtype: 'success', result: '[]' }),
-    );
-    await new ClaudeAdapter({ groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: 'opus',
-      configDir: null,
-      effort: 'high',
-      modelParameters: { [CLAUDE_FAST_MODE_PARAMETER_ID]: 'true' },
-    });
-    const args = captured.args!;
-    expect(args[args.indexOf('--model') + 1]).toBe('opus');
-    expect(args[args.indexOf('--effort') + 1]).toBe('high');
-    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toEqual({
-      crossSessionInbound: 'refuse',
-      [CLAUDE_FAST_MODE_PARAMETER_ID]: true,
-    });
-    expect(args.at(-1)).toBe('Sort these');
-  });
-
-  it('answers null for a failed turn', async () => {
+  it('keeps what a refusal cost, and gives it no title', async () => {
     const { groupSpawnFn } = fakeListing(
-      JSON.stringify({ is_error: true, result: 'Not logged in' }),
+      JSON.stringify({
+        is_error: true,
+        session_id: 's1',
+        result: 'Credit balance is too low',
+        total_cost_usd: 0.0002,
+        usage: { input_tokens: 890, output_tokens: 0 },
+      }),
     );
     await expect(
-      new ClaudeAdapter({ groupSpawnFn }).askOnce({
-        prompt: 'Sort these',
-        model: null,
-        configDir: null,
-      }),
-    ).resolves.toBeNull();
+      new ClaudeAdapter({ groupSpawnFn }).generateTitle(input),
+    ).resolves.toMatchObject({ title: null, usage: { costUsd: 0.0002 } });
   });
 });
 
@@ -5855,6 +5855,20 @@ describe('ClaudeAdapter.askPlain', () => {
       CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
       CLAUDE_CODE_ENABLE_CFC: '0',
       DISABLE_PROMPT_CACHING: '1',
+    });
+  });
+
+  it('asks at the chosen effort and fast mode, as a chat turn would', async () => {
+    const { groupSpawnFn, captured } = fakeListing(JSON.stringify(reply));
+    await new ClaudeAdapter({ groupSpawnFn }).askPlain({
+      ...ask,
+      effort: 'high',
+      modelParameters: { [CLAUDE_FAST_MODE_PARAMETER_ID]: 'true' },
+    });
+    const args = captured.args!;
+    expect(args[args.indexOf('--effort') + 1]).toBe('high');
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toMatchObject({
+      [CLAUDE_FAST_MODE_PARAMETER_ID]: true,
     });
   });
 

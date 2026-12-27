@@ -15,6 +15,7 @@ import {
 import { Project } from '../../projects/entity/project.entity';
 import type { RunPlace } from '../../projects/projects.types';
 import { AgentKind } from '../../runs/runs.types';
+import { plainAnswer } from '../__tests__/plain-answer';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
@@ -22,6 +23,7 @@ import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import { MEMORY_NOTES_FRAMING } from '../utils/memory-triage';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
+import { AgentEventBus } from './agent-events.bus';
 import type { AgentVersionService } from './agent-version.service';
 import { EffortsService } from './efforts.service';
 import { MemoryCheckService } from './memory-check.service';
@@ -85,6 +87,7 @@ describe('MemoryCheckService', () => {
           {} as ProcessRegistry,
           {} as AgentVersionService,
         ),
+        new AgentEventBus(),
       ),
       registry,
     );
@@ -147,13 +150,13 @@ describe('MemoryCheckService', () => {
     };
   }
 
-  function answer(verdicts: object[]): string {
-    return JSON.stringify(verdicts);
+  function answer(verdicts: object[]) {
+    return plainAnswer(JSON.stringify(verdicts));
   }
 
   it('drops a finding whose quote is not in the entry', async () => {
     const { request } = await seedPair();
-    vi.spyOn(claude(), 'askOnce').mockResolvedValue(
+    vi.spyOn(claude(), 'askPlain').mockResolvedValue(
       answer([
         {
           id: 'p1',
@@ -175,7 +178,7 @@ describe('MemoryCheckService', () => {
 
   it('an unquoted finding is not asked again', async () => {
     const { request, pair } = await seedPair();
-    const ask = vi.spyOn(claude(), 'askOnce').mockResolvedValue(
+    const ask = vi.spyOn(claude(), 'askPlain').mockResolvedValue(
       answer([
         {
           id: 'p1',
@@ -204,7 +207,7 @@ describe('MemoryCheckService', () => {
 
   it('a finding is asked again and shown again after its text changes, even if dismissed', async () => {
     const { request, first, second } = await seedPair();
-    const ask = vi.spyOn(claude(), 'askOnce').mockResolvedValue(
+    const ask = vi.spyOn(claude(), 'askPlain').mockResolvedValue(
       answer([
         {
           id: 'p1',
@@ -243,7 +246,7 @@ describe('MemoryCheckService', () => {
 
   it('keeps a finding whose quotes are in both entries, a line break in a quote counted as one space', async () => {
     const { request, first, second } = await seedPair();
-    vi.spyOn(claude(), 'askOnce').mockResolvedValue(
+    vi.spyOn(claude(), 'askPlain').mockResolvedValue(
       answer([
         {
           id: 'p1',
@@ -276,7 +279,7 @@ describe('MemoryCheckService', () => {
 
   it('a pair checked is not asked again until a text changes', async () => {
     const { request, first, second, pair } = await seedPair();
-    vi.spyOn(claude(), 'askOnce').mockResolvedValue(
+    vi.spyOn(claude(), 'askPlain').mockResolvedValue(
       answer([{ id: 'p1', verdict: 'unrelated' }]),
     );
     expect(await db.findings.candidatePairs()).toHaveLength(1);
@@ -302,7 +305,7 @@ describe('MemoryCheckService', () => {
 
   it('stores unrelated as checked and never shows it', async () => {
     const { request } = await seedPair();
-    vi.spyOn(claude(), 'askOnce').mockResolvedValue(
+    vi.spyOn(claude(), 'askPlain').mockResolvedValue(
       answer([{ id: 'p1', verdict: 'unrelated' }]),
     );
 
@@ -318,8 +321,8 @@ describe('MemoryCheckService', () => {
   it('fails the batch on an unreadable answer, storing nothing', async () => {
     const { request, pair } = await seedPair();
     const ask = vi
-      .spyOn(claude(), 'askOnce')
-      .mockResolvedValueOnce('I would rather not say.');
+      .spyOn(claude(), 'askPlain')
+      .mockResolvedValueOnce(plainAnswer('I would rather not say.'));
 
     await expect(checks.check(request)).rejects.toMatchObject({
       errorCode: 'MEMORY_CHECK_FAILED',
@@ -328,7 +331,7 @@ describe('MemoryCheckService', () => {
     expect(await db.findings.open()).toEqual([]);
     expect(await db.findings.checkable([pair])).toHaveLength(1);
 
-    ask.mockResolvedValueOnce(null);
+    ask.mockResolvedValueOnce(plainAnswer(null));
 
     await expect(checks.check(request)).rejects.toMatchObject({
       errorCode: 'MEMORY_CHECK_FAILED',
@@ -377,7 +380,7 @@ describe('MemoryCheckService', () => {
     });
     const self = await seed('Changelog rule', 'Lint the changelog.');
     const ask = vi
-      .spyOn(claude(), 'askOnce')
+      .spyOn(claude(), 'askPlain')
       .mockResolvedValue(answer([{ id: 'p1', verdict: 'unrelated' }]));
 
     const result = await checks.check({
@@ -421,7 +424,7 @@ describe('MemoryCheckService', () => {
     );
     registerSecret('sk-live-123456789', 'test');
     const ask = vi
-      .spyOn(claude(), 'askOnce')
+      .spyOn(claude(), 'askPlain')
       .mockResolvedValue(answer([{ id: 'p1', verdict: 'unrelated' }]));
 
     await checks.check({

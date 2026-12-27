@@ -1463,6 +1463,7 @@ type AgentEventBody =
       caption?: string;
       /** Names a notice true of the whole run: its thread gets it once, whichever agent says it. */
       oncePerRun?: string;
+      oncePerInstall?: string;
     }
   | {
       /**
@@ -2948,21 +2949,6 @@ export interface AgentTitleInput {
 }
 
 /**
- * A one-off question put to a CLI outside any conversation, answered in plain
- * text. `model` null takes the adapter's own cheap default.
- */
-export interface AgentAskInput {
-  prompt: string;
-  model: string | null;
-  /** The profile to ask under; null = the CLI's default. */
-  configDir: string | null;
-  /** As on {@link AgentTurnInput}; absent = the ask's own default. */
-  effort?: string | null;
-  contextWindow?: string | null;
-  modelParameters?: Record<string, string> | null;
-}
-
-/**
  * A question asked on a system prompt of its own, with no tools, hooks or
  * personal instructions. The model is always named: this is billed to the
  * user, so a missing one is refused by the type rather than filled in.
@@ -2973,6 +2959,10 @@ export interface AgentPlainAskInput {
   model: string;
   /** The profile to ask under; null = the CLI's default. */
   configDir: string | null;
+  /** As on {@link AgentTurnInput}; absent = the ask's own default. */
+  effort?: string | null;
+  contextWindow?: string | null;
+  modelParameters?: Record<string, string> | null;
 }
 
 /**
@@ -2986,8 +2976,18 @@ export type AgentPlainAnswer = { usage: AgentUsage | null } & (
   { text: string; failure: null } | { text: null; failure: AgentPlainFailure }
 );
 
+/** A title, null when the CLI gave none, and what asking for it spent on which model. */
+export interface AgentTitleAnswer {
+  title: string | null;
+  model: string | null;
+  usage: AgentUsage | null;
+}
+
 /** How long {@link AgentPlainAskInput} may take unless the caller says otherwise. */
 export const PLAIN_ASK_TIMEOUT_MS = 15_000;
+
+/** How long naming a chat may take: the alternative to waiting is the derived title for good. */
+export const TITLE_TIMEOUT_MS = 60_000;
 
 export interface AgentSessionImportInput {
   /** The id, as {@link AgentSessionRecord.id} spelled it. */
@@ -4892,6 +4892,7 @@ export interface AdapterConfig {
     readonly state?: readonly string[];
     readonly leftovers?: readonly string[];
   };
+  readonly installNoticeIds?: readonly string[];
   readonly ollama?: {
     readonly args: readonly string[];
     readonly env: Readonly<Record<string, string>>;
@@ -5236,7 +5237,7 @@ export interface AdapterConfig {
    */
   readonly effortsUnavailableReason: string | null;
   /**
-   * Why `AgentAdapter.askOnce` cannot put a one-off question to this CLI, or
+   * Why `AgentAdapter.askPlain` cannot put a one-off question to this CLI, or
    * null when it can. MUST agree with the method: null here means the adapter
    * overrides it.
    */

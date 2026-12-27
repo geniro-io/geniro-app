@@ -63,7 +63,7 @@ function cellClass<Row>(column: FigureColumn<Row>): string {
  * per figure. A figure nothing measured is the caller's dash, never a zero.
  *
  * With `template` (a CSS grid template, one track per column) it is the
- * redesign's ranked table instead: a 26px header in the hint tone over rows of
+ * redesign's ranked table instead: a 26px muted header over rows of
  * at least 36px split by a hairline, each cell cut with an ellipsis, so a bar
  * cell can take exactly the width its track gives.
  */
@@ -96,7 +96,7 @@ export function FigureTable<Row>({
         className={
           template === undefined
             ? 'text-[13px] text-muted-foreground'
-            : 'text-[12.5px] text-hint'
+            : 'text-[12.5px] text-muted-foreground'
         }>
         {emptyLabel}
       </p>
@@ -220,7 +220,10 @@ function GridFigureTable<Row>({
       <thead role="rowgroup" className="block">
         <tr
           role="row"
-          className={cn(GRID_LINE, 'min-h-[26px] text-[11.5px] text-hint')}
+          className={cn(
+            GRID_LINE,
+            'min-h-[26px] text-[11.5px] text-muted-foreground',
+          )}
           style={{ gridTemplateColumns: template }}>
           {columns.map((column) => (
             <th

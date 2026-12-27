@@ -343,6 +343,115 @@ describe('a pinned question with the on-screen keyboard up', () => {
   });
 });
 
+describe('an answer typed under a phone’s keyboard', () => {
+  const TABS_AT = 40;
+  const GAP_PX = 4;
+  const asked = ['Colour', 'Size'].map((header) => ({
+    header,
+    question: `Which ${header.toLowerCase()} should the header be?`,
+  }));
+
+  function openUnderKeyboard(): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: coarse)' || query === '(max-width: 639px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    act(() =>
+      root.render(
+        <PinnedRequests
+          requests={[question]}
+          renderCard={() => (
+            <ApprovalCard
+              toolName="AskUserQuestion"
+              input={{ questions: asked }}
+              questions={asked}
+              verdict={null}
+              onRespond={() => Promise.resolve()}
+            />
+          )}
+          askerOf={() => null}
+        />,
+      ),
+    );
+    let scrollTop = 0;
+    Object.defineProperty(scroller(), 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    const boxes = vi.mocked(Element.prototype.getBoundingClientRect);
+    const rest = boxes.getMockImplementation()!;
+    boxes.mockImplementation(function (this: Element) {
+      return this.getAttribute('role') === 'tab'
+        ? rect(SCROLLER_TOP + TABS_AT - scroller().scrollTop, 24)
+        : rest.call(this);
+    });
+    box.room = 300;
+    focus(field());
+  }
+
+  const fieldRoom = (): string =>
+    field().style.getPropertyValue('--field-room');
+
+  it('shows the question from its tabs and stands the field on the buttons', () => {
+    openUnderKeyboard();
+
+    expect(scroller().scrollTop).toBe(TABS_AT - GAP_PX);
+    expect(scroller().style.getPropertyValue('--card-buttons')).toBe(
+      `${FOOTER_PX}px`,
+    );
+    expect(
+      field().closest('[data-answering] [data-slot="answer-field"]'),
+    ).not.toBeNull();
+  });
+
+  it('moves nothing as the answer grows, up to half the room above the buttons', () => {
+    openUnderKeyboard();
+    field().style.lineHeight = '24px';
+
+    act(() => {
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    box.fieldPx = 82;
+    resize(field());
+
+    expect(scroller().scrollTop).toBe(TABS_AT - GAP_PX);
+    expect(fieldRoom()).toBe('120px');
+  });
+
+  it('leaves the question where a finger put it when the keyboard changes its height', () => {
+    openUnderKeyboard();
+    act(() => {
+      scroller().dispatchEvent(new Event('touchmove', { bubbles: true }));
+    });
+    scroller().scrollTop = 90;
+
+    box.room = 260;
+    resize(scroller());
+
+    expect(scroller().scrollTop).toBe(90);
+  });
+
+  it('brings the answer back above the buttons once the keyboard is away', () => {
+    openUnderKeyboard();
+    box.room = 311;
+    box.fieldAt = 280;
+    box.fieldPx = 82;
+
+    act(() => {
+      field().blur();
+    });
+    act(() => {
+      vi.runAllTimers();
+    });
+
+    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+  });
+});
+
 describe('an answer on its way', () => {
   it('keeps the field above the buttons’ place while it is sent', () => {
     box.room = 200;

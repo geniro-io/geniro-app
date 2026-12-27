@@ -22,7 +22,6 @@ import type {
   AdapterQuestion,
   AgentApprovalMode,
   AgentApprovalProbeState,
-  AgentAskInput,
   AgentCommandOptions,
   AgentContextUsage,
   AgentEvent,
@@ -51,7 +50,6 @@ import type {
   AgentSessionListing,
   AgentSessionReadInput,
   AgentSessionsInput,
-  AgentTitleInput,
   AgentTurnInput,
   ApprovalOption,
   CarrySessionInput,
@@ -93,14 +91,13 @@ import {
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
 import { readConfigForRewrite } from '../utils/strict-json.utils';
-import { titlePrompt } from '../utils/title-prompt.utils';
 import {
   CLAUDE_AI_CONNECTOR_NAME_PREFIX,
+  CLAUDE_ANSWERING_PLUGINS,
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
   CLAUDE_APPEND_SYSTEM_PROMPT_FLAG,
   CLAUDE_ARTIFACT_ENV,
   CLAUDE_ASK_DIR_PREFIX,
-  CLAUDE_ASK_TIMEOUT_MS,
   CLAUDE_AUTH_EXPIRED_MARKERS,
   CLAUDE_AUTH_LOGIN_ARGS,
   CLAUDE_AUTH_LOGOUT_ARGS,
@@ -135,6 +132,7 @@ import {
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
   CLAUDE_KEYCHAIN_SERVICE,
+  CLAUDE_LIGHT_MODEL,
   CLAUDE_LOCAL_SETTINGS_FILE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MANAGED_SETTINGS_FILE,
@@ -197,10 +195,6 @@ import {
   CLAUDE_THINKING_DISPLAY_ACCEPTED,
   CLAUDE_THINKING_DISPLAY_ARGS,
   CLAUDE_THINKING_DISPLAY_PROBE_ARGS,
-  CLAUDE_TITLE_ARGS,
-  CLAUDE_TITLE_DIR_PREFIX,
-  CLAUDE_TITLE_MODEL,
-  CLAUDE_TITLE_TIMEOUT_MS,
   CLAUDE_TODO_TOOLS_ENV,
   CLAUDE_TOOLS_FLAG,
   CLAUDE_URL_MATCHED_MCP_TRANSPORTS,
@@ -219,6 +213,7 @@ import {
 } from './claude-turn.driver';
 import {
   answeringPluginNotices,
+  answeringPluginOffId,
   answeringPluginsOn,
   mainLocalSettingsPath,
 } from './utils/claude-answering-plugins.utils';
@@ -287,6 +282,7 @@ import {
   type ClaudeSettingsFile,
   permissionRulesOf,
 } from './utils/claude-permission-rules.utils';
+import { readClaudePlainAnswer } from './utils/claude-plain-answer.utils';
 import {
   readPlanLimitsReply,
   readPlanLimitsStdout,
@@ -331,11 +327,6 @@ import {
   writeTurnSystemPrompt,
 } from './utils/claude-system-prompt.utils';
 import {
-  readClaudePlainAnswer,
-  readClaudeResultText,
-  readClaudeTitleReply,
-} from './utils/claude-title.utils';
-import {
   type ClaudePluginHooks,
   hookingPolicyOf,
   toolHooksOf,
@@ -376,10 +367,8 @@ import {
  * geniro drives this CLI headlessly only, so there is nothing on disk to read.
  * Re-check by running one `-p` turn and grepping its JSONL for `ai-title`.
  *
- * What it has instead is a `generateTitle` override: the title is ASKED for on
- * a throwaway turn rather than read, which is the only route to an LLM-written
- * name for a CLI that writes none. See that method for what the turn costs and
- * why it runs where it does.
+ * The title is therefore ASKED for (`generateTitle`) rather than read, which is
+ * the only route to an LLM-written name for a CLI that writes none.
  */
 export class ClaudeAdapter extends AgentAdapter {
   getConfig(): AdapterConfig {
@@ -394,6 +383,9 @@ export class ClaudeAdapter extends AgentAdapter {
         state: [CLAUDE_COST_TOTALS_FILE],
         leftovers: ['claude-skills.json'],
       },
+      installNoticeIds: Object.keys(CLAUDE_ANSWERING_PLUGINS).map(
+        answeringPluginOffId,
+      ),
       ollama: {
         args: [],
         env: {
@@ -429,7 +421,7 @@ export class ClaudeAdapter extends AgentAdapter {
         ],
         icon: 'bot',
       },
-      lightModel: CLAUDE_TITLE_MODEL,
+      lightModel: CLAUDE_LIGHT_MODEL,
       /**
        * This CLI compacts ITSELF, inside the agent loop — which is the only
        * place a threshold can be held, and it was already visible in geniro's
@@ -2233,111 +2225,6 @@ export class ClaudeAdapter extends AgentAdapter {
     return forgotten;
   }
 
-  /**
-   * Name the conversation by asking the CLI, since it writes no title itself.
-   *
-   * A throwaway `-p` turn, in its own temporary folder and with the user's MCP
-   * servers withheld. The folder matters as much as the flags: a project's
-   * `CLAUDE.md` — or, where it has none, its `AGENTS.md` — is loaded from the
-   * cwd, and this repository's is 40KB that would be billed to every chat that
-   * gets named — so the naming turn is
-   * rooted nowhere in particular, which is also why it can be told nothing
-   * about the run beyond the words it is titling.
-   *
-   * On the run's OWN profile (`configDir`), because that is which account is
-   * billed and which one is signed in.
-   *
-   * Never throws: `runCommand` answers null for a missing binary, a timeout and
-   * a non-zero exit alike, and an unreadable reply is null too.
-   */
-  override async generateTitle(
-    input: AgentTitleInput,
-    options: AgentCommandOptions = {},
-  ): Promise<string | null> {
-    const dir = await mkdtemp(join(tmpdir(), CLAUDE_TITLE_DIR_PREFIX));
-    try {
-      await this.validateModel(input.model);
-      const local = this.modelConfiguration(input.model);
-      const stdout = await this.runCommand(
-        [
-          ...CLAUDE_TITLE_ARGS,
-          CLAUDE_MODEL_FLAG,
-          local.args.length ? local.model! : CLAUDE_TITLE_MODEL,
-          ...local.args,
-          ...claudeSettingsArgs({
-            env: local.env,
-            pluginsOff: this.pluginsOff(dir, input.configDir),
-          }),
-          titlePrompt(input),
-        ],
-        {
-          ...options,
-          cwd: dir,
-          timeoutMs: options.timeoutMs ?? CLAUDE_TITLE_TIMEOUT_MS,
-          endStdin: true,
-          env: {
-            ...options.env,
-            ...this.configDirEnv(input.configDir),
-            ...local.env,
-          },
-        },
-      );
-      return readClaudeTitleReply(stdout);
-    } catch {
-      return null;
-    } finally {
-      // Best-effort, like every other scratch removal here: a directory left
-      // behind costs a few bytes in the system temp dir, and a throw would turn
-      // a title that WORKED into a logged failure.
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-    }
-  }
-
-  /** A throwaway `-p` turn isolated like {@link generateTitle}'s. */
-  override async askOnce(
-    input: AgentAskInput,
-    options: AgentCommandOptions = {},
-  ): Promise<string | null> {
-    const dir = await mkdtemp(join(tmpdir(), CLAUDE_ASK_DIR_PREFIX));
-    try {
-      await this.validateModel(input.model);
-      const local = this.modelConfiguration(input.model);
-      const stdout = await this.runCommand(
-        [
-          ...CLAUDE_TITLE_ARGS,
-          CLAUDE_MODEL_FLAG,
-          local.args.length
-            ? local.model!
-            : (input.model ?? CLAUDE_TITLE_MODEL),
-          ...(input.effort ? [CLAUDE_EFFORT_FLAG, input.effort] : []),
-          ...local.args,
-          ...claudeSettingsArgs({
-            modelParameters: input.modelParameters,
-            env: local.env,
-            pluginsOff: this.pluginsOff(dir, input.configDir),
-          }),
-          input.prompt,
-        ],
-        {
-          ...options,
-          cwd: dir,
-          timeoutMs: options.timeoutMs ?? CLAUDE_ASK_TIMEOUT_MS,
-          endStdin: true,
-          env: {
-            ...options.env,
-            ...this.configDirEnv(input.configDir),
-            ...local.env,
-          },
-        },
-      );
-      return readClaudeResultText(stdout);
-    } catch {
-      return null;
-    } finally {
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-    }
-  }
-
   protected override async askNamedModel(
     input: AgentPlainAskInput,
     options: AgentCommandOptions,
@@ -2353,8 +2240,13 @@ export class ClaudeAdapter extends AgentAdapter {
           input.system,
           CLAUDE_MODEL_FLAG,
           local.model ?? input.model,
+          ...(input.effort ? [CLAUDE_EFFORT_FLAG, input.effort] : []),
           ...local.args,
-          ...claudeSettingsArgs({ env: local.env, hooksOff: true }),
+          ...claudeSettingsArgs({
+            modelParameters: input.modelParameters,
+            env: local.env,
+            hooksOff: true,
+          }),
           input.prompt,
         ],
         {
@@ -3428,7 +3320,9 @@ export class ClaudeAdapter extends AgentAdapter {
       const profileDir = this.profileDir(input.configDir ?? null);
       return (obj) => [
         ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
-        ...answeringPluginNotices(pluginsOff, profileDir, obj),
+        ...(input.readOnly === true
+          ? []
+          : answeringPluginNotices(pluginsOff, profileDir, obj)),
       ];
     }
     const prices = this.costLedger.prices;

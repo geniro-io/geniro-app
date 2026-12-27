@@ -6,9 +6,15 @@ import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind } from '../../runs/runs.types';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
-import type { AgentTitleInput } from '../adapters/adapter.types';
+import { PLAIN_USAGE } from '../__tests__/plain-answer';
+import type { AgentTitleInput, AgentUsage } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
-import type { ItemWire, RunItemEvent, RunStatusEvent } from '../chat.types';
+import type {
+  ItemWire,
+  RunItemEvent,
+  RunStatusEvent,
+  SideSpend,
+} from '../chat.types';
 import { CHAT_TITLE_UPGRADE_TURNS, SINGLE_AGENT_NODE } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { NodeStateDao } from '../dao/node-state.dao';
@@ -49,6 +55,7 @@ function build(opts: {
   firstAssistantMessageText?: string | null;
   /** What the CLI answers when ASKED to name the chat; null = it cannot. */
   generatedTitle?: string | null;
+  titleUsage?: AgentUsage;
   agentSessionId?: string | null;
   /**
    * The CLI stamped by the member that started FIRST — which is the only way a
@@ -63,6 +70,7 @@ function build(opts: {
   const items = new Subject<RunItemEvent>();
   const deleted = new Subject<string>();
   const statuses: RunStatusEvent[] = [];
+  const spends: SideSpend[] = [];
   /**
    * The service's clock, driven by the spec.
    *
@@ -120,7 +128,11 @@ function build(opts: {
   // `vi.fn(() => …)` infers a zero-arity call signature and its `mock.calls`
   // become `[]`, which no assertion can reach into.
   const generateTitle = vi.fn((_input: AgentTitleInput) =>
-    Promise.resolve(opts.generatedTitle ?? null),
+    Promise.resolve({
+      title: opts.generatedTitle ?? null,
+      model: 'haiku',
+      usage: opts.titleUsage ?? null,
+    }),
   );
   const adapterFor = vi.fn(
     () => ({ readSessionTitle, generateTitle }) as unknown as AgentAdapter,
@@ -154,6 +166,7 @@ function build(opts: {
       all: () => items.asObservable(),
       allDeleted: () => deleted.asObservable(),
       publishRunStatus: (event: RunStatusEvent) => statuses.push(event),
+      publishSideSpend: (spend: SideSpend) => spends.push(spend),
     } as unknown as AgentEventBus,
     {
       // A fresh read each time, carrying the title the database holds now —
@@ -301,6 +314,7 @@ function build(opts: {
     retitle,
     getByRunNode,
     statuses,
+    spends,
     readSessionTitle,
     generateTitle,
     adapterFor,
@@ -672,6 +686,41 @@ describe('ChatTitleService', () => {
       'Implement TickTick task with screenshots',
     );
   });
+
+  it.each([
+    ['a title', 'Fix The CSV Export'],
+    ['no title', null],
+  ])(
+    'files what asking cost apart from any turn, answered with %s',
+    async (_said, generatedTitle) => {
+      const { settle, spends } = build({
+        run: {
+          agentKind: AgentKind.Claude,
+          title: 'fix the csv export',
+          cwd: '/repo',
+        },
+        nativeTitle: null,
+        firstUserMessageText: 'fix the csv export',
+        generatedTitle,
+        titleUsage: PLAIN_USAGE,
+      });
+
+      await settle();
+
+      expect(spends).toEqual([
+        {
+          purpose: 'thread_title',
+          runId: 'run-a',
+          memberId: null,
+          agentKind: AgentKind.Claude,
+          model: PLAIN_USAGE.contextModel,
+          cwd: '/repo',
+          occurredAt: expect.any(Date),
+          usage: PLAIN_USAGE,
+        },
+      ]);
+    },
+  );
 
   it('re-asks across later turns, then stops — bounded by the read budget', async () => {
     // Asking spawns a process and bills a model call, so a chat nobody can

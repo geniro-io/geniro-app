@@ -18,7 +18,6 @@ import type {
   AdapterConfig,
   AdapterDaemonDeps,
   AdapterQuestion,
-  AgentAskInput,
   AgentCommandOptions,
   AgentContextUsage,
   AgentContextWindowListing,
@@ -46,7 +45,6 @@ import type {
   AgentSessionListing,
   AgentSessionReadInput,
   AgentSessionsInput,
-  AgentTitleInput,
   AgentTurnInput,
   CarrySessionInput,
   CarrySessionResult,
@@ -71,11 +69,9 @@ import {
 } from '../utils/mcp-config.utils';
 import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { matchSessions } from '../utils/session-search.utils';
-import { readTitleAnswer, titlePrompt } from '../utils/title-prompt.utils';
 import {
   CODEX_ACCOUNT_ENV_KEYS,
   CODEX_APP_SERVER_ARGS,
-  CODEX_ASK_TIMEOUT_MS,
   CODEX_AUTO_COMPACT_KEY,
   CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
@@ -83,7 +79,6 @@ import {
   CODEX_CONTEXT_WINDOW_KEY,
   CODEX_CREDENTIAL_ENV_KEYS,
   CODEX_DEFAULT_HOME_DIR_NAME,
-  CODEX_EXEC_ONCE_ARGS,
   CODEX_EXEC_ONCE_EFFORT,
   CODEX_GENIRO_COMMANDS,
   CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC,
@@ -101,6 +96,7 @@ import {
   CODEX_MCP_UPSERT_STRATEGY,
   CODEX_MEMORIES_FEATURE_KEY,
   CODEX_METHODS,
+  CODEX_MODEL_FLAG,
   CODEX_MODELS_CACHE_FILE,
   CODEX_MODELS_TTL_MS,
   CODEX_OLLAMA_PROVIDER,
@@ -118,9 +114,6 @@ import {
   CODEX_SYSTEM_PROMPT_FILE_NAME,
   CODEX_THREAD_FACTS_MAX,
   CODEX_THREAD_ID_PATTERN,
-  CODEX_TITLE_ARGS,
-  CODEX_TITLE_MODEL_FLAG,
-  CODEX_TITLE_TIMEOUT_MS,
   CODEX_UNSAFE_SERVER_NAME,
   CODEX_USER_INPUT_TOOLS_KEY,
   CODEX_USER_INSTRUCTION_FILES,
@@ -836,96 +829,14 @@ export class CodexAdapter extends AgentAdapter {
     return codexOneshotReply(stdout);
   }
 
-  /**
-   * A name for a chat, from a throwaway `codex exec` turn — codex names no
-   * conversation it serves over app-server (none of a live thread's frames
-   * carried a name on 0.157.1), so it is asked, once, the way claude is.
-   */
-  override async generateTitle(
-    input: AgentTitleInput,
+  /** The profile's own default: `codex exec` reports no model, and the price needs one. */
+  override async oneOffModel(
+    configDir: string | null,
     options: AgentCommandOptions = {},
   ): Promise<string | null> {
-    let cwd = '';
-    try {
-      await this.validateModel(input.model);
-      const local = this.modelConfiguration(input.model);
-      cwd = this.makeProbeRoot('title');
-      const stdout = await this.runCommand(
-        [
-          ...CODEX_TITLE_ARGS,
-          ...local.args,
-          ...(local.args.length ? [CODEX_TITLE_MODEL_FLAG, local.model!] : []),
-          titlePrompt(input),
-        ],
-        {
-          ...options,
-          cwd,
-          // A turn loads the user's MCP servers, so the deadline reaps a group.
-          processGroup: true,
-          // `codex exec` reads stdin to EOF even with its prompt in argv.
-          endStdin: true,
-          env: {
-            ...options.env,
-            ...this.configDirEnv(input.configDir),
-            ...local.env,
-          },
-          timeoutMs: options.timeoutMs ?? CODEX_TITLE_TIMEOUT_MS,
-        },
-      );
-      return stdout === null ? null : readTitleAnswer(stdout);
-    } catch {
-      return null;
-    } finally {
-      if (cwd !== '') {
-        this.removeProbeRoot(cwd);
-      }
-    }
-  }
-
-  /** An ephemeral `codex exec` isolated like {@link generateTitle}'s. */
-  override async askOnce(
-    input: AgentAskInput,
-    options: AgentCommandOptions = {},
-  ): Promise<string | null> {
-    let cwd = '';
-    try {
-      await this.validateModel(input.model);
-      const local = this.modelConfiguration(input.model);
-      const model = local.args.length ? local.model : input.model;
-      cwd = this.makeProbeRoot('ask');
-      const stdout = await this.runCommand(
-        [
-          ...CODEX_EXEC_ONCE_ARGS,
-          CODEX_CONFIG_FLAG,
-          `${CODEX_REASONING_EFFORT_KEY}=${JSON.stringify(input.effort ?? CODEX_EXEC_ONCE_EFFORT)}`,
-          ...this.contextWindowArgs(input),
-          ...codexServiceTierArgs(input.modelParameters),
-          ...local.args,
-          ...(model ? [CODEX_TITLE_MODEL_FLAG, model] : []),
-          input.prompt,
-        ],
-        {
-          ...options,
-          cwd,
-          processGroup: true,
-          endStdin: true,
-          env: {
-            ...options.env,
-            ...this.configDirEnv(input.configDir),
-            ...local.env,
-          },
-          timeoutMs: options.timeoutMs ?? CODEX_ASK_TIMEOUT_MS,
-        },
-      );
-      const answer = stdout?.trim() ?? '';
-      return answer === '' ? null : answer;
-    } catch {
-      return null;
-    } finally {
-      if (cwd !== '') {
-        this.removeProbeRoot(cwd);
-      }
-    }
+    const models = await this.readModels(configDir, options);
+    const own = models.find((model) => model.isDefault) ?? models[0];
+    return own?.id ?? super.oneOffModel(configDir, options);
   }
 
   protected override async askNamedModel(
@@ -946,8 +857,12 @@ export class CodexAdapter extends AgentAdapter {
           ...CODEX_PLAIN_ASK_ARGS,
           CODEX_CONFIG_FLAG,
           `${CODEX_SYSTEM_PROMPT_FILE_KEY}=${JSON.stringify(systemFile)}`,
+          CODEX_CONFIG_FLAG,
+          `${CODEX_REASONING_EFFORT_KEY}=${JSON.stringify(input.effort ?? CODEX_EXEC_ONCE_EFFORT)}`,
+          ...this.contextWindowArgs(input),
+          ...codexServiceTierArgs(input.modelParameters),
           ...local.args,
-          CODEX_TITLE_MODEL_FLAG,
+          CODEX_MODEL_FLAG,
           model,
           input.prompt,
         ],

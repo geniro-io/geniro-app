@@ -368,6 +368,20 @@ describe('ThreadInspector Plugins tab', () => {
     expect(runPlugin).toHaveBeenCalledTimes(1);
   });
 
+  it('hides everything and runs nothing while it is closed', async () => {
+    const container = render(
+      inspector({ open: false, ...withPlugins([block('deploys')]) }),
+    );
+    await flushRuns();
+
+    expect(
+      container.querySelector<HTMLElement>('[data-slot="thread-inspector"]')
+        ?.hidden,
+    ).toBe(true);
+    expect(container.querySelector('[data-tab="agents"]')).toBeNull();
+    expect(runPlugin).not.toHaveBeenCalled();
+  });
+
   it('shows Agents when the remembered tab is Plugins and the thread has no plugin, keeping the remembered tab for when one comes back', async () => {
     const onTabChange = vi.fn();
     const el = render(inspector({ tab: 'plugins', onTabChange }));

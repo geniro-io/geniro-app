@@ -29,6 +29,8 @@ interface PluginBlocksProps {
   onOpenLarge: (key: string) => void;
   onOpenSettings?: () => void;
   onNeedChange?: (key: string, need: PluginNeed) => void;
+  /** False while the panel is closed over pages it keeps: no command runs for them. */
+  onShow?: boolean;
 }
 
 /** The fold of a plugin's block, by its key (`PluginRuns.keyOf`), within its thread. */
@@ -50,6 +52,7 @@ export function PluginBlockSection({
   onStale,
   onOpenSettings,
   onNeedChange,
+  onShow = true,
 }: PluginBlocksProps & {
   block: PluginBlock;
   runs: PluginRuns;
@@ -60,7 +63,7 @@ export function PluginBlockSection({
 }): React.JSX.Element {
   const key = runs.keyOf(block.slug);
   const [open, setOpen] = useThreadFlag(pluginOpenFlag(key), true);
-  usePluginWant(runs, block.slug, open ? 'data' : null);
+  usePluginWant(runs, block.slug, open && onShow ? 'data' : null);
   const view = usePluginView(runs, block);
   const need = pluginNeedOf(block.state, view.failed);
   useEffect(() => {

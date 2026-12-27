@@ -11771,6 +11771,18 @@ export function Chats({
     offline: pluginsOffline,
     gate: pluginQueue,
   });
+  /** The thread whose inspector was opened: closed, it keeps the plugins' pages with what was typed there. */
+  const [pagesKeptFor, setPagesKeptFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (inspectorOpen) {
+      setPagesKeptFor(activeRunId);
+    }
+  }, [inspectorOpen, activeRunId]);
+  const pluginPagesKept =
+    pagesKeptFor === activeRunId &&
+    threadPlugins.parts.some(({ blocks }) =>
+      blocks.some(({ page }) => page !== null),
+    );
   const [pluginFile, setPluginFile] = useState<OpenPluginFile | null>(null);
   const [pluginLarge, setPluginLarge] = useState<string | null>(null);
   const pluginLargeShown = pluginOfKey(threadPlugins.parts, pluginLarge);
@@ -17956,9 +17968,12 @@ export function Chats({
                         />
                       ) : null}
 
-                      {inspectorOpen && activeRun && runGoals !== undefined ? (
+                      {(inspectorOpen || pluginPagesKept) &&
+                      activeRun &&
+                      runGoals !== undefined ? (
                         <ThreadInspector
                           key={`inspector:${activeRun.id}`}
+                          open={inspectorOpen}
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}

@@ -109,6 +109,7 @@ import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
 import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
 import { pluginOpenFlag } from './plugin-blocks';
+import { PluginPageUrlContext } from './plugin-page-url';
 import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { forgetReviewSends } from './review-sends';
@@ -37826,6 +37827,46 @@ describe('Chats — the plugins above the composer', () => {
     expect(
       document.querySelector('[role="dialog"][aria-label="Deploys"]'),
     ).toBeNull();
+  });
+
+  it('keeps the page of a plugin, with what was typed there, while the panel is closed and its plugins change', async () => {
+    const [block] = (await pluginsApi.listPluginBlocksForRun()).blocks;
+    const page = {
+      ...block!,
+      view: null,
+      page: { id: 'page-1', key: 'k', open: true },
+    };
+    const other = { ...block!, slug: 'backups', name: 'Backups' };
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({
+      blocks: [other, page],
+    });
+    const { client, fireReconnect } = makeClient();
+    const container = await mount(client, undefined, {}, ({ children }) => (
+      <PluginPageUrlContext.Provider value={() => 'about:blank'}>
+        {children}
+      </PluginPageUrlContext.Provider>
+    ));
+    await clickRun(container, 'My chat');
+    const press = (): Promise<void> =>
+      clickEl(container.querySelector('[data-plugin="deploys"]')!);
+    const panel = (): HTMLElement | null =>
+      container.querySelector('[data-slot="thread-inspector"]');
+    const frame = (): Element | null =>
+      container.querySelector('[data-plugin-key="deploys"] iframe');
+    await press();
+    const typedInto = frame();
+    expect(typedInto).not.toBeNull();
+
+    await clickEl(
+      container.querySelector('button[aria-label="Close thread inspector"]')!,
+    );
+    expect(panel()?.hidden).toBe(true);
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({ blocks: [page] });
+    await act(async () => fireReconnect());
+    await press();
+
+    expect(panel()?.hidden).toBe(false);
+    expect(frame()).toBe(typedInto);
   });
 
   it('shows the manager every project’s plugins, and a press opens that project’s block', async () => {

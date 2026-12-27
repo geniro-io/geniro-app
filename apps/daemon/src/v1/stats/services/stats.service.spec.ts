@@ -532,6 +532,46 @@ describe('StatsService (in-memory sqlite)', () => {
       expect(stats.totals.costedTurns).toBe(0);
     });
 
+    it('keeps the estimated part of a request Geniro priced itself', async () => {
+      await record(new Date(2026, 7, 10, 9));
+      await dao.recordSideSpend({
+        runId: 'run-a',
+        memberId: null,
+        occurredAt: new Date(2026, 7, 10, 10),
+        agentKind: 'codex',
+        model: 'gpt-6-luna',
+        cwd: '/work/project',
+        teamName: null,
+        purpose: 'suggested_reply',
+        costUsd: 0.25,
+        estimatedCostUsd: 0.25,
+        inputTokens: 1000,
+        outputTokens: 100,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        thinkingTokens: null,
+        durationMs: null,
+        apiMs: null,
+        ttftMs: null,
+        timeToRequestMs: null,
+        numTurns: null,
+      });
+
+      const stats = await readUsage(
+        new Date(2026, 7, 10),
+        new Date(2026, 7, 11),
+      );
+
+      expect(stats.totals).toMatchObject({
+        costUsd: 1.25,
+        estimatedCostUsd: 0.25,
+      });
+      expect(stats.days[0]!.totals.estimatedCostUsd).toBe(0.25);
+      expect(
+        stats.byPurpose.map((row) => [row.key, row.totals.estimatedCostUsd]),
+      ).toEqual([['suggested_reply', 0.25]]);
+    });
+
     it('counts a reflection’s polled spend under lessons, and a chat’s under none', async () => {
       await recordPolled(
         pricedRun({

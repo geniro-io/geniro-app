@@ -136,6 +136,37 @@ describe('BreakdownCard', () => {
     expect(spent[1]!.getAttribute('title')).toBeNull();
   });
 
+  it('says what the period’s suggested replies cost, and nothing when they cost nothing', () => {
+    const el = render(
+      <BreakdownCard
+        phone={false}
+        purposes={[
+          {
+            key: 'suggested_reply',
+            totals: totals({ turns: 0, costUsd: 0.21 }),
+          },
+        ]}
+        dimensions={dimensions([{ key: 'claude', totals: totals() }])}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="suggested-replies-spend"]')!.textContent,
+    ).toBe('Suggested replies — drafts spent $0.21 in this period.');
+
+    act(() => {
+      root!.render(
+        <BreakdownCard
+          phone={false}
+          purposes={[]}
+          dimensions={dimensions([{ key: 'claude', totals: totals() }])}
+        />,
+      );
+    });
+    expect(
+      el.querySelector('[data-slot="suggested-replies-spend"]'),
+    ).toBeNull();
+  });
+
   it('keeps the dimension you picked while the figures are re-read', () => {
     const groups = dimensions(
       [{ key: 'claude', totals: totals() }],

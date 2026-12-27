@@ -234,9 +234,11 @@ export function addPolledSpend(
   totals: ChatTotalsWire,
   costUsd: number,
   costedTurns: number,
+  estimatedCostUsd: number | null,
 ): void {
   totals.costUsd = (totals.costUsd ?? 0) + costUsd;
   totals.costedTurns += costedTurns;
+  add(totals, 'estimatedCostUsd', estimatedCostUsd);
 }
 
 /** Total every turn in a set of stored `turn_complete` payloads. */

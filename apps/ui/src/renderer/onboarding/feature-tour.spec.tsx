@@ -32,7 +32,8 @@ const FEATURE_TITLES = [
   'And more',
 ];
 
-const REVEAL_LAST_CUE = CHATS_CUES[CHATS_CUES.length - 1]!;
+// The last cue of the Chats scene presses Tab; the block before it appears first.
+const REVEAL_LAST_CUE = CHATS_CUES[CHATS_CUES.length - 2]!;
 
 let container: HTMLDivElement;
 let root: Root | null;

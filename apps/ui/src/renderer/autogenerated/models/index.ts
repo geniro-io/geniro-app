@@ -27011,11 +27011,23 @@ export interface SuggestedReplyFiguresDto {
      */
     costUsd: number | null;
     /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    estimatedCostUsd: number | null;
+    /**
      * true while fewer are asked for, the last ones having gone unused
      * @type {boolean}
      * @memberof SuggestedReplyFiguresDto
      */
     resting: boolean;
+    /**
+     * how many unused in a row make fewer be asked for
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    unusedBeforeRest: number;
 }
 /**
  * 

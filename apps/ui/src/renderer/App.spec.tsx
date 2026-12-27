@@ -576,6 +576,7 @@ describe('App — the first question to main goes unanswered', () => {
               isPackaged: true,
               appVersion: '1.0.0',
               standLaunch: null,
+              twelveHourClock: false,
             })
           : Promise.reject(
               new FetchError(new TypeError('Load failed'), 'no answer'),
@@ -881,6 +882,7 @@ describe('App — What’s new across an in-app update', () => {
           isPackaged: true,
           appVersion: '9.0.0',
           standLaunch: null,
+          twelveHourClock: false,
         }),
       getSettings: () =>
         Promise.resolve({
@@ -938,6 +940,7 @@ describe('App — the Geniro guide', () => {
     isPackaged: true,
     appVersion: '9.0.0',
     standLaunch: null,
+    twelveHourClock: false,
   };
   type Overrides = Parameters<typeof createPreloadStub>[0];
   const WHATS_NEW_RELEASE: ChangelogRelease = {

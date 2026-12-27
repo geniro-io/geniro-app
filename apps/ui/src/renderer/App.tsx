@@ -37,6 +37,7 @@ import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
 import { useNoticeReadingsReport } from './chats/use-notice-readings-report';
 import { nextWaiting, type WaitReading, waitsOnUser } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
+import { setTwelveHourClock } from './clock';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
 import {
   AlertStrip,
@@ -1069,6 +1070,7 @@ export function App(): React.JSX.Element {
         return;
       }
       setStatusError(null);
+      setTwelveHourClock(status.twelveHourClock);
       setMigrating(status.daemon.migrating);
       if (status.onboardingComplete) {
         setPhase('ready');
@@ -2104,7 +2106,7 @@ export function App(): React.JSX.Element {
                                         }}
                                         scheduled={
                                           view === 'scheduled'
-                                            ? (columnToggle) => (
+                                            ? (place) => (
                                                 <Scheduled
                                                   apis={apis}
                                                   client={clientRef.current}
@@ -2119,7 +2121,7 @@ export function App(): React.JSX.Element {
                                                   onOpenThread={
                                                     openThreadFromPage
                                                   }
-                                                  headerLead={columnToggle}
+                                                  place={place}
                                                   phoneHomeSignal={
                                                     homeSignals.scheduled ?? 0
                                                   }

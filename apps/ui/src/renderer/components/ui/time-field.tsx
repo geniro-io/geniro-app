@@ -1,6 +1,7 @@
 import { Clock } from 'lucide-react';
 import * as React from 'react';
 
+import { clockHour, clockWord } from '../../clock';
 import {
   PICKER_CELL_CLASS,
   PICKER_SELECTED_CLASS,
@@ -60,6 +61,7 @@ function centre(list: HTMLElement, option: HTMLElement): void {
  * The one way to pick a time of day: an "HH:MM" field that opens an hour and a
  * minute column. A popover on a desktop, the same columns in a bottom sheet on
  * a phone. Picking an hour keeps the panel open; picking a minute closes it.
+ * It reads in the Mac's clock, 12 or 24 hours; its value never does.
  */
 export function TimeField({
   value,
@@ -85,7 +87,7 @@ export function TimeField({
       id={id}
       label={ariaLabel}
       icon={Clock}
-      text={value === '' ? PLACEHOLDER : value}
+      text={value === '' ? PLACEHOLDER : clockWord(value)}
       placeholder={value === ''}
       disabled={disabled}
       className={className}
@@ -227,7 +229,7 @@ function TimeColumns({
                     'snap-center',
                     selected[column] === part && PICKER_SELECTED_CLASS,
                   )}>
-                  {part}
+                  {column === 'hour' ? clockHour(Number(part)) : part}
                 </div>
               ))}
             </div>

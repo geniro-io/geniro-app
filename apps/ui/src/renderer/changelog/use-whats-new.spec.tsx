@@ -69,6 +69,7 @@ async function mount({
         isPackaged,
         appVersion: current,
         standLaunch: null,
+        twelveHourClock: false,
       }),
     getSettings: () =>
       Promise.resolve({
@@ -190,6 +191,7 @@ describe('useWhatsNew', () => {
           isPackaged: true,
           appVersion: '1.3.0',
           standLaunch: null,
+          twelveHourClock: false,
         }),
       updateSettings: (patch) => {
         writes.push(patch);

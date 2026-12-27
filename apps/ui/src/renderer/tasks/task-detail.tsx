@@ -2,7 +2,6 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarDays,
-  ChevronLeft,
   ChevronRight,
   CircleSlash,
   MessagesSquare,
@@ -13,7 +12,7 @@ import {
   Trash2,
   Workflow,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import type {
   CliDetection,
@@ -42,13 +41,9 @@ import { LocalImageLoaderContext } from '../chats/local-image-loader';
 import { MarkdownContent } from '../chats/markdown-content';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
+import { DetailPage } from '../components/detail-page';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
-import {
-  FLOATING_STATUS_SCROLLER,
-  FloatingStatus,
-  FloatingStatusCard,
-} from '../components/floating-status';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
 import { SaveState } from '../components/save-state';
@@ -56,7 +51,6 @@ import { SideSheet } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { chipVariants } from '../components/ui/chip';
 import { Dialog } from '../components/ui/dialog';
-import { pushEscapeLayer } from '../components/ui/escape-layers';
 import type { MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Spinner } from '../components/ui/spinner';
@@ -1327,90 +1321,31 @@ export function TaskDetail({
 
   return (
     <MenuAnchorContext.Provider value="viewport">
-      <TaskPage
-        banner={banner}
-        active={active}
-        onClose={onClose}
+      <DetailPage
+        slot="task-detail"
         label={`Task: ${task.title}`}
-        header={
+        back={place?.label ?? 'Tasks'}
+        mark={
+          <span className="ml-[6px] shrink-0 font-mono text-[12px] text-hint">
+            {identifier}
+          </span>
+        }
+        actions={
           <>
-            <button
-              type="button"
-              onClick={onClose}
-              className="-ml-[4px] flex min-w-0 shrink cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
-              <ChevronLeft className="size-[14px] shrink-0" aria-hidden />
-              <span className="min-w-0 truncate">
-                {place?.label ?? 'Tasks'}
-              </span>
-            </button>
-            <span className="ml-[6px] shrink-0 font-mono text-[12px] text-hint">
-              {identifier}
-            </span>
-            <span className="ml-auto flex shrink-0 items-center gap-[6px]">
-              {menu}
-              {mainActions}
-            </span>
+            {menu}
+            {mainActions}
           </>
         }
+        status={banner}
+        active={active}
         pageRef={pageRef}
-        side={details}>
+        side={details}
+        onClose={onClose}>
         {main}
         {factsLine}
-      </TaskPage>
+      </DetailPage>
       {deleteConfirm}
     </MenuAnchorContext.Provider>
-  );
-}
-
-/** A task over the whole content of the board: what it is at the left, its details beside it. */
-function TaskPage({
-  banner,
-  header,
-  side,
-  label,
-  active,
-  pageRef,
-  onClose,
-  children,
-}: {
-  banner: React.ReactNode;
-  active: boolean;
-  header: React.ReactNode;
-  side: React.ReactNode;
-  label: string;
-  pageRef: React.RefObject<HTMLDivElement | null>;
-  onClose: () => void;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  const close = useLatestCallback(onClose, []);
-  useEffect(
-    () => (active ? pushEscapeLayer({ close }) : undefined),
-    [active, close],
-  );
-  return (
-    <section
-      data-slot="task-detail"
-      aria-label={label}
-      className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[16px]">
-        {header}
-      </header>
-      <div
-        className={cn(
-          '@container/task min-h-0 flex-1 overflow-y-auto',
-          FLOATING_STATUS_SCROLLER,
-        )}>
-        <div
-          ref={pageRef}
-          className="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_320px] gap-[32px] px-[28px] pt-[22px] pb-[max(80px,var(--floating-status-room,0px))] @max-[760px]/task:grid-cols-[minmax(0,1fr)] @max-[760px]/task:gap-[20px] @max-[760px]/task:px-[20px]">
-          <div className="flex min-w-0 flex-col gap-[22px]">{children}</div>
-          <div className="flex min-w-0 flex-col gap-[16px]">{side}</div>
-        </div>
-      </div>
-      <FloatingStatus>
-        <FloatingStatusCard>{banner}</FloatingStatusCard>
-      </FloatingStatus>
-    </section>
   );
 }
 

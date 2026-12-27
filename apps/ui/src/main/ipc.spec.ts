@@ -195,7 +195,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('electron', () => ({
-  app: { getPath: mocks.getPath },
+  app: { getPath: mocks.getPath, getSystemLocale: () => 'en-US' },
   dialog: {
     showOpenDialog: vi.fn(),
     showSaveDialog: vi.fn(),

@@ -13,7 +13,7 @@ export function RunNowButton({
   pressed,
   pending,
   label,
-  glyph = false,
+  main = false,
   onRunNow,
 }: {
   schedule: Schedule;
@@ -22,20 +22,20 @@ export function RunNowButton({
   /** Another change to this schedule is still on its way. */
   pending: boolean;
   label: string;
-  glyph?: boolean;
-  onRunNow: (schedule: Schedule) => void;
+  /** The page's main action, with its glyph; else a small button of a row. */
+  main?: boolean;
+  onRunNow: () => void;
 }): React.JSX.Element {
   const state = runNowState(schedule, pressed);
   return (
     <Button
       type="button"
-      variant="secondary"
-      size="sm"
+      {...(main ? {} : { variant: 'secondary', size: 'sm' })}
       busy={state === 'loading'}
       disabled={pending || state === 'held'}
       aria-label={label}
-      onClick={() => onRunNow(schedule)}>
-      {glyph ? <Play aria-hidden="true" className="size-[12px]" /> : null}
+      onClick={onRunNow}>
+      {main ? <Play aria-hidden="true" className="size-[14px]" /> : null}
       Run now
     </Button>
   );

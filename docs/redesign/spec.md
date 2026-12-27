@@ -6,6 +6,7 @@
 - The left column of Chats, Tasks and Settings can be put away; each project in Tasks folds its big tasks.
 - Names on screen: Needs you (Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Big task (Epic), Later (Backlog), Phone access (Remote access).
 - Tasks (replaces the header, the row and the task page of the board step): one button holds the views, the saved filters, what to narrow by, list or columns, and Task instructions; Autopilot says its state in words. A row holds the type, the title, one label, the due date, high or urgent priority, the key and one state. A status shows its + on hover and focus, never on a phone. The task and the big task are one scroll with no tabs on both clients, and the task's neighbours are in its ⋯. New task shows Type, Status and Agent; the rest is under Add. On a phone Tasks, Big tasks and Scheduled are one row of tabs.
+- Scheduled (replaces the page and the panel of its step): the open project's schedules, the other projects folded under them, no filter. A row shows the next run or one state with one button; a schedule is a page with no tabs, whose facts open the form at their field; the form reads What to do, Name, When as one sentence, Agent. Times follow the Mac's 12 or 24 hour clock.
 - Phone: a press is at least 44, the create button is a labelled pill over the tabs, and a page covers the whole screen inside the safe area.
 - Hint text: `#686868` light, `#929292` dark, for 4.5:1 on every surface; the mocks draw `#6e6e6e` and `#8f8f8f`.
 

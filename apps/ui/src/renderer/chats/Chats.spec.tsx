@@ -16973,6 +16973,12 @@ describe('Chats queued messages', () => {
 
       window.dispatchEvent(new Event('touchend'));
       await act(async () => {
+        await vi.advanceTimersByTimeAsync(TOUCH_SETTLE_MS * 20);
+      });
+      expect(olderReads()).toBe(0);
+
+      scroller.dispatchEvent(new Event('scrollend'));
+      await act(async () => {
         await vi.advanceTimersByTimeAsync(TOUCH_SETTLE_MS * 3);
       });
       expect(api.listRunItems).toHaveBeenLastCalledWith({

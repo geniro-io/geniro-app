@@ -2142,7 +2142,9 @@ export function Chats({
    * followed (see `createTouchScrollGuard`). Created once: its state is two
    * numbers read from listeners, and nothing re-renders on it.
    */
-  const touchGuardRef = useRef(createTouchScrollGuard());
+  const touchGuardRef = useRef(
+    createTouchScrollGuard('onscrollend' in window),
+  );
   const upwardIntentRef = useRef(createUpwardScrollIntent());
   /**
    * `loadOlder`, or null when this thread has nothing older to load.
@@ -5127,6 +5129,7 @@ export function Chats({
       guard.touchStart(Date.now());
     };
     const onTouchEnd = (): void => guard.touchEnd(Date.now());
+    const onScrollEnd = (): void => guard.scrollEnded();
     const intent = upwardIntentRef.current;
     const onWheel = (event: WheelEvent): void => {
       readerMoves();
@@ -5158,6 +5161,7 @@ export function Chats({
     // guard would then read "touching" until the next touch, and the tail
     // would stop following for good.
     scroller.addEventListener('scroll', onScroll, { passive: true });
+    scroller.addEventListener('scrollend', onScrollEnd, { passive: true });
     scroller.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchend', onTouchEnd, {
       passive: true,
@@ -5177,7 +5181,9 @@ export function Chats({
       if (olderAfterGesture !== null) {
         clearTimeout(olderAfterGesture);
       }
+      guard.scrollEnded();
       scroller.removeEventListener('scroll', onScroll);
+      scroller.removeEventListener('scrollend', onScrollEnd);
       scroller.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchend', onTouchEnd, { capture: true });
       window.removeEventListener('touchcancel', onTouchEnd, { capture: true });

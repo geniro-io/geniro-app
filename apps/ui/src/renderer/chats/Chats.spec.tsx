@@ -32636,12 +32636,12 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       });
     };
     await openNewChat();
-    expect(wherePill(container).textContent).toContain('main');
+    expect(wherePill(container).title).toContain('main');
     await pressBack(container);
 
     branch = 'dev';
     await openNewChat();
-    expect(wherePill(container).textContent).toContain('dev');
+    expect(wherePill(container).title).toContain('dev');
   });
 
   it('opens on the chat LIST as a page of its own, with no back button and the composer off screen', async () => {

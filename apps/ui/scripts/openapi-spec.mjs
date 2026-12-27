@@ -35,11 +35,13 @@ const ELECTRON_BIN = join(REPO_ROOT, 'node_modules', '.bin', 'electron');
 
 /** Give a cold boot room for the schema sync; a warm one is ~1s. */
 const BOOT_TIMEOUT_MS = 60_000;
+/** The daemon builds the document on this first request. */
+const SPEC_TIMEOUT_MS = 120_000;
 
 const fetchSpec = async (baseUrl, token) => {
   const res = await fetch(`${baseUrl}/swagger-api-json`, {
     headers: token ? { authorization: `Bearer ${token}` } : {},
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(SPEC_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(`GET ${baseUrl}/swagger-api-json → ${res.status}`);

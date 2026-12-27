@@ -431,7 +431,7 @@ describe('MemberEventCard', () => {
     const title = el.querySelector('[data-slot="agent-event-title"]');
     const labels = el.querySelector('[data-slot="agent-event-labels"]');
     expect(labels).not.toBeNull();
-    expect(labels?.parentElement).toBe(title?.parentElement);
+    expect(title?.parentElement?.contains(labels)).toBe(true);
     expect(
       el.querySelector<HTMLElement>('[data-slot="agent-event-face"]')?.dataset
         .size,

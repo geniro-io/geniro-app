@@ -66,6 +66,30 @@ export const Compact: Story = {
   args: { compact: true },
 };
 
+export const CompactOnAPhone: Story = {
+  args: { compact: true },
+  render: (args) => (
+    <div className="flex w-[304px] flex-col gap-3">
+      {['QA', 'Peter Parker · Middle Engineer'].map((title) => (
+        <ThreadHead
+          key={title}
+          {...args}
+          identity={{
+            ...args.identity,
+            title,
+            pullRequest: null,
+            status: { attention: 'blocked', text: 'no answer' },
+            agentLabel: 'Claude',
+            boardCard: null,
+            project: null,
+            projectColor: null,
+          }}
+        />
+      ))}
+    </div>
+  ),
+};
+
 export const UnknownThread: Story = {
   args: {
     identity: bareThreadIdentity('A thread this view does not know'),

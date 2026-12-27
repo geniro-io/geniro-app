@@ -93,7 +93,8 @@ function ThreadTitle({
  * the view can open one — its pull request, and the labels its node on the
  * graph wears. Each part's slot is `slot` followed by what it is. Compact, it
  * is one line: a 24px face, then the title, its pull request and its labels,
- * with the aside at the end of that line; it never wraps.
+ * with the aside at the end of that line. Labels with no room beside the title
+ * stand whole on the next line, under it.
  */
 export function ThreadHead({
   identity,
@@ -120,7 +121,7 @@ export function ThreadHead({
   /** Drawn at the end of the title line. */
   aside?: React.ReactNode;
   ringClassName?: string;
-  /** Fold the title onto a second line and run the labels onto more, rather than cut either. */
+  /** Fold the title onto a second line rather than cut it. */
   wrap?: boolean;
   /** The one-line head of a transcript card: the labels share the title's line. */
   compact?: boolean;
@@ -145,7 +146,8 @@ export function ThreadHead({
       slot={slot}
       onOpen={onOpen}
       className={cn(
-        'min-w-0 text-left text-[13px] leading-5 font-semibold text-foreground',
+        'min-w-0 text-left text-[13px] font-semibold text-foreground',
+        compact ? 'leading-6' : 'leading-5',
         wrapped ? 'line-clamp-2 break-words' : 'truncate',
       )}
     />
@@ -175,30 +177,41 @@ export function ThreadHead({
       <ThreadLabelsRow
         view={identity}
         slot={slot}
-        wrap={wrapped}
-        className={compact ? 'shrink-[3]' : undefined}
+        className={compact ? 'contents' : undefined}
       />
     ) : null;
 
   if (compact) {
+    const chips =
+      pullRequest === null && labels === null ? null : (
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          {pullRequest}
+          {labels}
+        </div>
+      );
     return (
       <div
         data-slot={`${slot}-head`}
         data-compact={true}
-        className="flex min-w-0 items-center gap-2">
-        <ThreadFace
-          look={identity.face}
-          slot={`${slot}-face`}
-          ringClassName={ringClassName}
-          size="sm"
-        />
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {title}
-          {titleSuffix}
-          {pullRequest}
-          {labels}
-          {trailing}
+        className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <ThreadFace
+            look={identity.face}
+            slot={`${slot}-face`}
+            ringClassName={ringClassName}
+            size="sm"
+          />
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-0.5',
+              chips !== null && 'flex-wrap',
+            )}>
+            {title}
+            {titleSuffix}
+            {chips}
+          </div>
         </div>
+        {trailing}
       </div>
     );
   }

@@ -111,7 +111,7 @@ function linkPullRequest(url: string, label: React.ReactNode): React.ReactNode {
     <ChatLink
       href={url}
       data-slot="thread-event-pull-request-link"
-      className="shrink-0 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+      className="inline-flex shrink-0 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
       {label}
     </ChatLink>
   );

@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
   defineConfig,
   MikroORM,
@@ -11,10 +14,13 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
+import { tempDir } from '../__tests__/temp-dir';
 import type { AgentEvent } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
+import { answeringPluginNotices } from '../adapters/claude/utils/claude-answering-plugins.utils';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
+import { mapEventToItem } from '../utils/event-to-item';
 import { itemToWire } from '../utils/item-wire';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
@@ -240,6 +246,147 @@ describe('RunNoticeWriter', () => {
           return messages();
         })
         .toEqual([[null, NOTICE.message]]);
+    });
+  });
+
+  describe('the "plugin off" notice', () => {
+    const PLUGIN = 'gitkraken-hooks@gitkraken';
+    let profile: string;
+
+    beforeEach(() => {
+      profile = tempDir('notice-profile-');
+      mkdirSync(join(profile, 'plugins'), { recursive: true });
+      writeFileSync(
+        join(profile, 'plugins', 'known_marketplaces.json'),
+        JSON.stringify({ gitkraken: { source: { source: 'directory' } } }),
+      );
+    });
+
+    const off = (): AgentEvent =>
+      answeringPluginNotices([PLUGIN], profile, {
+        type: 'system',
+        subtype: 'init',
+        plugins: [],
+      })[0]!;
+
+    const rowsOf = async (runId: string): Promise<number> =>
+      (await itemDao.rowsOfKinds(runId, ['system'])).length;
+
+    async function addRun(id: string): Promise<void> {
+      const fork = orm.em.fork();
+      fork.persist(
+        Object.assign(new Run(), { id, status: 'completed' } as Run),
+      );
+      await fork.flush();
+    }
+
+    async function seedEarlierRow(runId: string): Promise<void> {
+      const row = mapEventToItem(off())!;
+      const fork = orm.em.fork();
+      fork.persist(
+        Object.assign(new Item(), {
+          runId,
+          seq: 1,
+          kind: row.kind,
+          role: row.role,
+          payload: JSON.stringify(row.payload),
+        }),
+      );
+      await fork.flush();
+    }
+
+    function launch(): (runId: string) => Promise<void> {
+      const sessions = new AgentSessionRegistry();
+      const writer = new RunNoticeWriter(
+        orm.em,
+        new RunDao(orm.em),
+        itemDao,
+        bus,
+        NO_CALL_INDEX,
+        new ItemSeqAllocator(orm.em, itemDao),
+        sessions,
+        join(profile, 'shown-notices'),
+      );
+      const telling = vi.spyOn(
+        writer as unknown as { once: () => Promise<void> },
+        'once',
+      );
+      const adapter = {
+        getConfig: () => ({ kind: 'claude' }),
+        startSession: () => ({
+          alive: true,
+          closed: new Promise<never>(() => {}),
+          close: () => undefined,
+          startTurn: (
+            _input: unknown,
+            onEvent: (event: AgentEvent) => void,
+          ) => {
+            onEvent(off());
+            return { done: Promise.resolve(), cancel: () => undefined };
+          },
+        }),
+      } as unknown as AgentAdapter;
+      return async (runId) => {
+        sessions.startTurn(
+          runId,
+          adapter,
+          { prompt: 'p', cwd: '/p' },
+          () => undefined,
+        );
+        await telling.mock.results.at(-1)!.value;
+      };
+    }
+
+    it('is one row on this Mac: not for the next thread, after a restart, or once that thread is deleted', async () => {
+      await addRun('run-2');
+      await addRun('run-3');
+      const start = launch();
+      await start('run-1');
+      await start('run-2');
+      expect([await rowsOf('run-1'), await rowsOf('run-2')]).toEqual([1, 0]);
+
+      await launch()('run-2');
+      expect(await rowsOf('run-2')).toBe(0);
+
+      await orm.em.fork().nativeDelete(Item, { runId: 'run-1' });
+      await orm.em.fork().nativeDelete(Run, { id: 'run-1' });
+      await launch()('run-3');
+      expect(await rowsOf('run-3')).toBe(0);
+    });
+
+    it('is not said again to someone a thread told before the update', async () => {
+      await addRun('run-2');
+      await seedEarlierRow('run-1');
+
+      await launch()('run-2');
+
+      expect(await rowsOf('run-2')).toBe(0);
+    });
+
+    it('is still said when the only earlier row sits in a hidden lessons chat', async () => {
+      await addRun('run-2');
+      await orm.em
+        .fork()
+        .nativeUpdate(Run, { id: 'run-1' }, { analysisPurpose: 'lessons' });
+      await seedEarlierRow('run-1');
+
+      await launch()('run-2');
+
+      expect(await rowsOf('run-2')).toBe(1);
+    });
+
+    it('is one row when several threads start at once', async () => {
+      await addRun('run-2');
+      await addRun('run-3');
+      const start = launch();
+
+      await Promise.all(['run-1', 'run-2', 'run-3'].map((id) => start(id)));
+
+      expect(
+        (await rowsOf('run-1')) +
+          (await rowsOf('run-2')) +
+          (await rowsOf('run-3')),
+      ).toBe(1);
     });
   });
 

@@ -1463,6 +1463,7 @@ type AgentEventBody =
       caption?: string;
       /** Names a notice true of the whole run: its thread gets it once, whichever agent says it. */
       oncePerRun?: string;
+      oncePerInstall?: string;
     }
   | {
       /**

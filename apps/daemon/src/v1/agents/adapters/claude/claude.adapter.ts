@@ -3428,7 +3428,9 @@ export class ClaudeAdapter extends AgentAdapter {
       const profileDir = this.profileDir(input.configDir ?? null);
       return (obj) => [
         ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
-        ...answeringPluginNotices(pluginsOff, profileDir, obj),
+        ...(input.readOnly === true
+          ? []
+          : answeringPluginNotices(pluginsOff, profileDir, obj)),
       ];
     }
     const prices = this.costLedger.prices;

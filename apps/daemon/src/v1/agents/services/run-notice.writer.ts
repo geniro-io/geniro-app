@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { appendFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import { environment } from '../../../environments';
 import type { ItemKind } from '../../runs/runs.types';
 import type { AgentEvent } from '../adapters/adapter.types';
 import type { AttachmentWire, HostRowWire } from '../chat.types';
@@ -16,12 +19,15 @@ import { AgentSessionRegistry } from './agent-session.registry';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 
+export const SHOWN_NOTICES_FILE = 'shown-notices';
+
 /** Writes a run-level row for something geniro did outside any turn. */
 @Injectable()
 export class RunNoticeWriter {
   private readonly logger = new Logger(RunNoticeWriter.name);
-  /** The `oncePerRun` notices of this launch: a team's members start at once. */
+  /** The once-only notices of this launch: a team's members start at once. */
   private readonly told = new Set<string>();
+  private readonly shownPath: string;
 
   constructor(
     private readonly em: EntityManager,
@@ -31,35 +37,73 @@ export class RunNoticeWriter {
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
     @Optional() sessions?: AgentSessionRegistry,
+    @Optional() shownPath?: string,
   ) {
+    this.shownPath =
+      shownPath ?? join(environment.userDataDir, SHOWN_NOTICES_FILE);
     if (sessions !== undefined) {
       sessions.tellRunOnce = (runId, notice) => void this.once(runId, notice);
     }
   }
 
-  /** Never throws. The thread is asked too, so a restarted daemon does not repeat the row. */
+  /** Never throws. The rows are asked too, so a restarted daemon does not repeat the row. */
   private async once(runId: string, notice: AgentEvent): Promise<void> {
     const row = mapEventToItem(notice)!;
     const { id } = row.payload as { id: string };
-    const key = `${runId} ${id}`;
+    const perInstall =
+      notice.type === 'notice' && notice.oncePerInstall !== undefined;
+    const key = perInstall ? id : `${runId} ${id}`;
     if (this.told.has(key)) {
       return;
     }
     this.told.add(key);
     try {
-      const rows = await this.itemDao.rowsByPayloadId(runId, ['system'], [id]);
       if (
-        rows.length > 0 ||
-        (await this.write(runId, row.kind, row.role, row.payload))
+        perInstall
+          ? await this.shownOnThisMac(id)
+          : (await this.itemDao.rowsByPayloadId(runId, ['system'], [id]))
+              .length > 0
       ) {
+        return;
+      }
+      if (await this.write(runId, row.kind, row.role, row.payload)) {
+        if (perInstall) {
+          await this.markShown(id);
+        }
         return;
       }
     } catch (err) {
       this.logger.error(
-        `run ${runId} could not look for its ${id} notice: ${err instanceof Error ? err.message : String(err)}`,
+        `run ${runId} ${id} notice: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
     this.told.delete(key);
+  }
+
+  private async shownOnThisMac(id: string): Promise<boolean> {
+    if ((await this.markedShown()).includes(id)) {
+      return true;
+    }
+    if (!(await this.itemDao.openableRunHoldsPayloadId('system', id))) {
+      return false;
+    }
+    await this.markShown(id);
+    return true;
+  }
+
+  private async markedShown(): Promise<string[]> {
+    try {
+      return (await readFile(this.shownPath, 'utf8')).split('\n');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw err;
+    }
+  }
+
+  private async markShown(id: string): Promise<void> {
+    await appendFile(this.shownPath, `${id}\n`);
   }
 
   /** Never throws; a deleted run gets no row. */

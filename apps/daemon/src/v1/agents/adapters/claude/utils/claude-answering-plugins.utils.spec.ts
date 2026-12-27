@@ -177,12 +177,19 @@ describe('ClaudeAdapter — a plugin that answers permission requests', () => {
     expect(startTurn().noticesAfter(['other@market'])).toEqual([
       expect.objectContaining({
         severity: 'info',
-        oncePerRun: `answering-plugin-off:${KEY}`,
+        oncePerInstall: `answering-plugin-off:${KEY}`,
         message: expect.stringContaining(
           'GitKraken will not show these agents',
         ),
       }),
     ]);
+  });
+
+  it('switches it off in a hidden lessons turn too, without spending the one notice there', () => {
+    switchPlugin('home/.claude/settings.json', true);
+    const { settings, noticesAfter } = startTurn({ readOnly: true });
+    expect(settings.enabledPlugins).toEqual({ [KEY]: false });
+    expect(noticesAfter([])).toEqual([]);
   });
 
   // Each row is whether claude 2.1.354 itself loaded the plugin a shared project file switches on.

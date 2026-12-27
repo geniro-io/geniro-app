@@ -63,8 +63,10 @@ export function answeringPluginNotices(
       caption: `${app} ${kept ? 'still answers' : 'plugin off'}`,
       message: kept
         ? `${answers}, and Claude kept it on although Geniro asked to switch it off. It may refuse a request before you answer it here.`
-        : `${answers}, so Geniro switched it off for its own agents in this thread. ${app} will not show these agents. Your Claude settings are unchanged.`,
-      oncePerRun: `answering-plugin-${kept ? 'on' : 'off'}:${key}`,
+        : `${answers}, so Geniro switches it off for its own agents in every thread. ${app} will not show these agents. Your Claude settings are unchanged.`,
+      ...(kept
+        ? { oncePerRun: `answering-plugin-on:${key}` }
+        : { oncePerInstall: `answering-plugin-off:${key}` }),
     };
     return [notice];
   });

@@ -132,6 +132,9 @@ server.on('upgrade', (req, socket) => {
             }),
           ),
         );
+      if (req.url === '/devtools/page/T0' && otherPage.endsWith('#/loading')) {
+        continue;
+      }
       if (message.params?.expression === 'handOver') {
         // The session stays open while the port goes to whoever takes it next.
         process.once('SIGUSR2', reply);

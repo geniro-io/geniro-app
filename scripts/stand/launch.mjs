@@ -312,16 +312,16 @@ async function assertOwner(record) {
   }
 }
 
-async function evaluateOn(target, held) {
+async function evaluateOn(target, held, over) {
   if (held && held.targetId === target.id) {
     return held.session.evaluate(LAUNCH_PROOF_PROBE);
   }
   const session = await cdpSession(target);
-  try {
-    return await session.evaluate(LAUNCH_PROOF_PROBE);
-  } finally {
+  if (over.aborted) {
     session.close();
   }
+  over.addEventListener('abort', () => session.close());
+  return session.evaluate(LAUNCH_PROOF_PROBE);
 }
 
 function readRecordOrRefuse(id) {
@@ -380,9 +380,9 @@ export async function verifyLaunch(id, held) {
     record.kind === 'phone' ? listenerPids(record.ports.gateway) : [];
   const gatewayProc =
     gatewayListeners.length === 1 ? readProcess(gatewayListeners[0]) : null;
-  let refusal;
-  for (const target of pages) {
-    const proof = await evaluateOn(target, held);
+  const over = new AbortController();
+  const prove = async (target) => {
+    const proof = await evaluateOn(target, held, over.signal);
     const problem =
       record.kind === 'phone'
         ? checkPhoneProof({
@@ -393,10 +393,18 @@ export async function verifyLaunch(id, held) {
             gatewayProc,
           })
         : checkAppProof(record, proof);
-    if (!problem) {
-      return { record, targets, target, stand };
+    if (problem) {
+      throw new LaunchRefused(problem);
     }
-    refusal ??= problem;
+    return target;
+  };
+  try {
+    // All at once: a page that is still loading answers nothing for 15 s.
+    const target = await Promise.any(pages.map(prove));
+    return { record, targets, target, stand };
+  } catch (error) {
+    throw error.errors[0];
+  } finally {
+    over.abort();
   }
-  throw new LaunchRefused(refusal);
 }

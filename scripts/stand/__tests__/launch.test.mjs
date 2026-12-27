@@ -248,11 +248,14 @@ describe('the page proof', () => {
 
   const page = (url) => ({ id: url, type: 'page', url });
 
-  it('proves an app on its own window, not on a local page open beside it', () => {
+  it('proves an app on its main window, not on a local page or a window of its own beside it', () => {
     const local = page('http://127.0.0.1:8080/index.html');
     const served = page('http://localhost:5173/test.html');
     const window = page('http://localhost:5173/#/chats');
-    assert.deepEqual(launchPages(record(), [local, served, window]), [window]);
+    const popout = page('http://localhost:5173/#browser-window?run=r1&title=T');
+    assert.deepEqual(launchPages(record(), [local, served, popout, window]), [
+      window,
+    ]);
   });
 
   it('knows the window of each way a stand runs the app', () => {
@@ -642,14 +645,22 @@ describe('cdp.mjs, end to end', () => {
     assert.equal(out.trim(), '42');
   });
 
-  it("drives its own window with the dev server's page open first in the in-app browser", async () => {
-    const id = 'stand-1000000000000009';
-    const fake = await fakeServer('same', id, 0, 'http://localhost:5173/');
-    writeRecord(id, { ports: { cdp: fake.port }, owner: fake.owner });
-    const { code, out, err } = await cdp([id, 'eval', '1']);
-    assert.equal(code, 0, err);
-    assert.equal(out.trim(), '42');
-  });
+  for (const [state, id, otherPage] of [
+    ['open', 'stand-1000000000000009', 'http://localhost:5173/'],
+    [
+      'still loading',
+      'stand-100000000000000a',
+      'http://localhost:5173/#/loading',
+    ],
+  ]) {
+    it(`drives its own window with the dev server's page ${state} first in the in-app browser`, async () => {
+      const fake = await fakeServer(id, id, 0, otherPage);
+      writeRecord(id, { ports: { cdp: fake.port }, owner: fake.owner });
+      const { code, out, err } = await cdp([id, 'eval', '1']);
+      assert.equal(code, 0, err);
+      assert.equal(out.trim(), '42');
+    });
+  }
 
   it('refuses mid-chain when the port changes hands, and sends the new owner nothing', async () => {
     const id = 'stand-1000000000000007';

@@ -1246,13 +1246,19 @@ export function rendererUrlOf(mode, { worktree, bundle, viteUrl }) {
   return pathToFileURL(realOr(page)).href;
 }
 
-/** Whether a CDP target is the window `renderer` (`rendererUrlOf`) names, not another page the app has open. */
+/**
+ * Whether a CDP target is the main window `renderer` (`rendererUrlOf`) names,
+ * whose route is `#/…`: the app's pop-out and hidden windows load `#<view>?…`.
+ */
 export function isRendererTarget(target, renderer) {
   if (target.type !== 'page' || !renderer || !URL.canParse(target.url)) {
     return false;
   }
   const url = new URL(target.url);
   const own = new URL(renderer);
+  if (url.hash !== '' && !url.hash.startsWith('#/')) {
+    return false;
+  }
   if (own.protocol !== 'file:') {
     return url.origin === own.origin && url.pathname === own.pathname;
   }

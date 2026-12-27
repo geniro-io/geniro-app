@@ -34,7 +34,10 @@ import {
   type AnsweredThread,
   SuggestedReplyThreadService,
 } from './suggested-reply-thread.service';
-import { SuggestedReplyWriterService } from './suggested-reply-writer.service';
+import {
+  SuggestedReplyWriterService,
+  writerKey,
+} from './suggested-reply-writer.service';
 
 const THREADS_HELD = 200;
 const ASKS_AT_ONCE = 2;
@@ -99,7 +102,8 @@ export class SuggestedRepliesService implements OnModuleInit {
       return this.none(runId, before, null);
     }
     const { afterSeq } = before;
-    const held = await this.heldFor(before);
+    const pending = this.heldFor(before);
+    const held = await pending;
     // The thread may have moved on while the model was asked.
     const now = await this.readThread(runId);
     if (typeof now === 'string' || now.afterSeq !== afterSeq) {
@@ -112,15 +116,27 @@ export class SuggestedRepliesService implements OnModuleInit {
     if ('none' in held) {
       return this.none(runId, held.none, afterSeq);
     }
-    return held.reported.has('used') || held.reported.has('dismissed')
-      ? this.none(runId, 'dismissed', afterSeq)
-      : {
-          status: 'ready',
-          id: held.id,
-          text: held.text,
-          reason: null,
-          afterSeq,
-        };
+    if (held.reported.has('used') || held.reported.has('dismissed')) {
+      return this.none(runId, 'dismissed', afterSeq);
+    }
+    // Who writes may have changed since the reply was written.
+    const writer = await this.writers.writerFor(now.run, now.memberId);
+    if (typeof writer === 'string') {
+      return this.none(runId, writer, afterSeq);
+    }
+    if (writerKey(writer) !== writerKey(held.writer)) {
+      if (this.threads.get(runId)?.held === pending) {
+        this.threads.delete(runId);
+      }
+      return this.suggest(runId);
+    }
+    return {
+      status: 'ready',
+      id: held.id,
+      text: held.text,
+      reason: null,
+      afterSeq,
+    };
   }
 
   /** Count what became of a reply, each outcome of it once, whichever device tells. */
@@ -160,21 +176,22 @@ export class SuggestedRepliesService implements OnModuleInit {
       now.getDate() - (SUGGESTED_REPLY_FIGURES_DAYS - 1),
     );
     const sums = await this.days.sumsSince(localDateKey(from));
-    const costs = (
-      await this.usage.ofPurposesSince(
-        ['suggested_reply'],
-        from,
-        this.em.fork(),
-      )
-    ).flatMap(({ costUsd }) => costUsd ?? []);
+    const spends = await this.usage.ofPurposesSince(
+      ['suggested_reply'],
+      from,
+      this.em.fork(),
+    );
     return {
       days: SUGGESTED_REPLY_FIGURES_DAYS,
       shown: sums.shown,
       used: sums.used,
       sentAsIs: sums.sent_as_is,
-      costUsd:
-        costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0),
+      costUsd: totalOf(spends.map(({ costUsd }) => costUsd)),
+      estimatedCostUsd: totalOf(
+        spends.map(({ estimatedCostUsd }) => estimatedCostUsd),
+      ),
       resting: await this.isResting(),
+      unusedBeforeRest: UNUSED_BEFORE_REST,
     };
   }
 
@@ -346,6 +363,14 @@ export class SuggestedRepliesService implements OnModuleInit {
     this.logger.debug(`run ${runId}: no suggested reply (${reason})`);
     return { status: 'none', id: null, text: null, reason, afterSeq };
   }
+}
+
+/** Null, never 0, when no row states the figure. */
+function totalOf(figures: readonly (number | null)[]): number | null {
+  const stated = figures.flatMap((figure) => figure ?? []);
+  return stated.length === 0
+    ? null
+    : stated.reduce((sum, figure) => sum + figure, 0);
 }
 
 function spentAnything({ inputTokens, outputTokens }: AgentUsage): boolean {

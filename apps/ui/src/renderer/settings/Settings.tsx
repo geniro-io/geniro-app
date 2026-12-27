@@ -2235,6 +2235,8 @@ export function Settings({
                     </SettingsPanel>
                   </SettingsGroup>
                   <SuggestedRepliesSettingsGroup
+                    apis={apis}
+                    client={client}
                     status={suggestedReplies}
                     agentsApi={apis?.agents ?? null}
                     capabilities={capabilities}

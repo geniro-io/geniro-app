@@ -58,7 +58,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     title: 'Chats',
     oneLiner: 'Give one agent a task and watch it work.',
     description:
-      'Pick the agent, model and folder. Watch its thinking, its task list and the diff it writes; review the changes and comment on any line.',
+      'Pick the agent, model and folder. Watch its thinking, its task list and the diff it writes; review the changes and comment on any line. With a model chosen for suggested replies, your likely next message waits in grey in the field.',
     example:
       '“Add a dark mode toggle” — the agent finds the page, edits it, runs the tests and shows the diff.',
     where: [{ view: 'chats' }],

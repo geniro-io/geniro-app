@@ -79,7 +79,12 @@ export function totalsByRun(
   for (const row of [...withoutTurn].sort((a, b) => b.seq - a.seq)) {
     const costUsd = row.costUsd ?? 0;
     if (costUsd > 0) {
-      addPolledSpend(of(row.runId), costUsd, credit.next(row).turns);
+      addPolledSpend(
+        of(row.runId),
+        costUsd,
+        credit.next(row).turns,
+        row.estimatedCostUsd,
+      );
     }
   }
   return totals;

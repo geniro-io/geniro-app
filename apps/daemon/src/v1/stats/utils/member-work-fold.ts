@@ -121,7 +121,7 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
     const cell = cellOf(row.memberId, row.runId);
     if (isSpendWithoutTurn(row)) {
       if ((row.costUsd ?? 0) > 0) {
-        addPolledSpend(cell.spend, row.costUsd ?? 0, 0);
+        addPolledSpend(cell.spend, row.costUsd ?? 0, 0, row.estimatedCostUsd);
       }
     } else {
       addUsage(cell.spend, row);

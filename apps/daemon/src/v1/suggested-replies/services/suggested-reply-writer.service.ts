@@ -142,7 +142,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
 
   /** Whether this writer failed so recently that it is left alone for now. */
   isPaused(writer: SuggestedReplyWriter): boolean {
-    return this.pauses.waits(keyOf(writer));
+    return this.pauses.waits(writerKey(writer));
   }
 
   /**
@@ -153,7 +153,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     writer: SuggestedReplyWriter,
     outcome: 'answered' | 'passes' | 'refused',
   ): void {
-    this.pauses.note(keyOf(writer), null, outcome === 'answered');
+    this.pauses.note(writerKey(writer), null, outcome === 'answered');
     if (outcome === 'answered') {
       this.unanswered = 0;
     } else if (outcome === 'refused') {
@@ -326,6 +326,11 @@ function isInstalled(agent: AgentKind): boolean {
   return isExecutableOnPath(resolveAgentBinary(agent));
 }
 
-function keyOf({ agent, model, configDir }: SuggestedReplyWriter): string {
+/** Equal for two writers only when they are the same CLI, model and account. */
+export function writerKey({
+  agent,
+  model,
+  configDir,
+}: SuggestedReplyWriter): string {
   return [agent, model, configDir ?? ''].join('\u0000');
 }

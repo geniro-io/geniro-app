@@ -22,6 +22,8 @@ import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
+import type { DaemonApis } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { AGENTS_SETTINGS } from '../settings/catalog/agents';
 import { GENERAL_SETTINGS } from '../settings/catalog/general';
@@ -40,21 +42,33 @@ import {
   MEMORY_AGENT_WRITES,
   REFLECTION_MODES,
 } from '../settings/setting-choices';
+import {
+  type SuggestedRepliesRowProps,
+  SuggestedRepliesRows,
+  type SuggestedRepliesSources,
+} from '../settings/suggested-replies-rows';
+import { useSuggestedRepliesStatus } from '../settings/use-suggested-replies-status';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import { type SettingsWriteQueue, StepRow, useStepSettings } from './step-row';
 
 /**
- * Onboarding's Settings step: the 14 settings that shape how agents work, each
+ * Onboarding's Settings step: the settings that shape how agents work, each
  * with its catalog line and, behind "Why?", the same explanation Settings
  * gives. Every change is written at once, through `enqueue`.
  */
 export function OnboardingSettings({
   enqueue,
   onError,
-}: {
+  apis,
+  client,
+  ...replies
+}: Omit<SuggestedRepliesSources, 'status' | 'agentsApi'> & {
   enqueue: SettingsWriteQueue;
   onError: (message: string) => void;
+  apis: Pick<DaemonApis, 'agents' | 'suggestedReplies'> | null;
+  client: DaemonClient | null;
 }): React.JSX.Element {
+  const repliesStatus = useSuggestedRepliesStatus(apis, client);
   const replyLanguage = useOwnLiveValue('');
   const instructions = useOwnLiveValue('');
   const [remoteReason, setRemoteReason] = useState<string | null>(null);
@@ -233,6 +247,17 @@ export function OnboardingSettings({
               saved={settings.customInstructions ?? ''}
               write={write}
             />
+            <SuggestedRepliesRows
+              {...replies}
+              row={OnboardingRepliesRow}
+              idPrefix="onboarding"
+              status={repliesStatus}
+              agentsApi={apis?.agents ?? null}
+              value={settings.suggestedReplies}
+              profiles={settings}
+              onSave={(patch) => void write({ suggestedReplies: patch })}
+              remote={isRemoteRuntime()}
+            />
           </SettingsPanel>
         </SettingsGroup>
 
@@ -293,6 +318,27 @@ export function OnboardingSettings({
         Everything here is also in Settings.
       </p>
     </div>
+  );
+}
+
+function OnboardingRepliesRow({
+  entry,
+  line,
+  htmlFor,
+  layout,
+  attention,
+  children,
+}: SuggestedRepliesRowProps): React.JSX.Element {
+  return (
+    <StepRow
+      entry={{ ...entry, description: line }}
+      htmlFor={htmlFor}
+      layout={layout}
+      attention={attention}
+      macOnly
+      selfLocked>
+      {children}
+    </StepRow>
   );
 }
 

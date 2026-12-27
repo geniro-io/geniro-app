@@ -87,8 +87,8 @@ export function withManifest(files: PluginFiles, text: string): PluginFiles {
  *
  * A write on the user's press puts the live files first and the approved copy
  * last, and `current` moves by one rename: a crash leaves the old version or the
- * new one, never a mix, and never one approved by accident. Writes are serialized
- * per plugin and back the folder up first.
+ * new one, never a mix, and never one approved by accident. Writes and reads are
+ * serialized per plugin, and a write backs the folder up first.
  */
 @Injectable()
 export class PluginStoreService implements OnApplicationBootstrap {
@@ -145,19 +145,23 @@ export class PluginStoreService implements OnApplicationBootstrap {
   }
 
   /** The plugin as it stands on disk, or null when there is no such folder. */
-  async get(slug: string): Promise<StoredPlugin | null> {
+  get(slug: string): Promise<StoredPlugin | null> {
+    return this.serialized(slug, () => this.standing(slug));
+  }
+
+  async getOrThrow(slug: string): Promise<StoredPlugin> {
+    return found(slug, await this.get(slug));
+  }
+
+  private async standing(slug: string): Promise<StoredPlugin | null> {
     const folder = await this.readFolder(this.pathOf(slug));
     return folder === null
       ? null
       : this.storedOf(slug, folder, await this.approvedOf(slug));
   }
 
-  async getOrThrow(slug: string): Promise<StoredPlugin> {
-    const stored = await this.get(slug);
-    if (stored === null) {
-      throw new NotFoundException('PLUGIN_NOT_FOUND', `No plugin ${slug}`);
-    }
-    return stored;
+  private async standingOrThrow(slug: string): Promise<StoredPlugin> {
+    return found(slug, await this.standing(slug));
   }
 
   /** Make the plugin's folder hold exactly `files`. */
@@ -167,7 +171,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     { baseHash, approve, sample }: PluginWriteOptions,
   ): Promise<StoredPlugin> {
     return this.serialized(slug, async () => {
-      const before = await this.get(slug);
+      const before = await this.standing(slug);
       assertBase(slug, before, baseHash);
       const read = this.read({
         files,
@@ -182,21 +186,21 @@ export class PluginStoreService implements OnApplicationBootstrap {
         await this.recordApproved(slug, files, sample);
       }
       this.events?.publish({ slug });
-      return this.getOrThrow(slug);
+      return this.standingOrThrow(slug);
     });
   }
 
   /** Approve the version the caller saw; refused `PLUGIN_CHANGED` once the folder moved on. */
   approve(slug: string, hash: string): Promise<StoredPlugin> {
     return this.serialized(slug, async () => {
-      const stored = await this.getOrThrow(slug);
+      const stored = await this.standingOrThrow(slug);
       assertBase(slug, stored, hash);
       if (stored.error !== null) {
         throw new BadRequestException('PLUGIN_INVALID', stored.error);
       }
       await this.recordApproved(slug, stored.files, undefined);
       this.events?.publish({ slug });
-      return this.getOrThrow(slug);
+      return this.standingOrThrow(slug);
     });
   }
 
@@ -213,7 +217,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     { keepsApproval }: { keepsApproval: boolean },
   ): Promise<StoredPlugin> {
     return this.serialized(slug, async () => {
-      const stored = await this.getOrThrow(slug);
+      const stored = await this.standingOrThrow(slug);
       assertBase(slug, stored, baseHash);
       if ((await lstat(this.pathOf(slug))).isSymbolicLink()) {
         throw new BadRequestException('PLUGIN_INVALID', stored.error!);
@@ -233,7 +237,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
         await this.recordApproved(slug, files, undefined);
       }
       this.events?.publish({ slug });
-      return this.getOrThrow(slug);
+      return this.standingOrThrow(slug);
     });
   }
 
@@ -509,6 +513,13 @@ export class PluginStoreService implements OnApplicationBootstrap {
       .catch(() => undefined);
     return next;
   }
+}
+
+function found(slug: string, stored: StoredPlugin | null): StoredPlugin {
+  if (stored === null) {
+    throw new NotFoundException('PLUGIN_NOT_FOUND', `No plugin ${slug}`);
+  }
+  return stored;
 }
 
 function unreadable(slug: string, error: unknown): StoredPlugin {

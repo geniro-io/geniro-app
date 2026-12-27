@@ -71,9 +71,11 @@ const ignore = (): void => undefined;
 describe('useThreadPlugins at the manager', () => {
   let answers: Record<string, PluginProjectBlocksDto | Error>;
   let own: PluginBlock[];
-  let cards: ReadonlyMap<string, ProfileColor> | null;
+  let colors: ReadonlyMap<string, ProfileColor> | null;
   let container: HTMLDivElement;
   let notices: (string | null)[];
+  let awaited: boolean;
+  let offline: boolean;
   let announce: () => void;
   let draw: (active: boolean) => Promise<void>;
   const runPlugin = vi.fn<PluginsApi['runPlugin']>();
@@ -97,7 +99,8 @@ describe('useThreadPlugins at the manager', () => {
     runPlugin.mockReset().mockResolvedValue(answerOf('ok'));
     opened.mockReset();
     own = [];
-    cards = null;
+    colors = null;
+    offline = false;
     notices = [];
     const listeners = new Set<() => void>();
     announce = () => {
@@ -141,17 +144,18 @@ describe('useThreadPlugins at the manager', () => {
         onStale: ignore,
         gate,
       });
-      const { parts, known, readers } = useThreadPlugins({
+      const { parts, known, reading, readers } = useThreadPlugins({
         own: { blocks, known: true, failed: false, runs, refresh: ignore },
         everywhere: true,
         projects,
-        colors: cards,
+        colors,
         api,
         client,
         active,
-        offline: false,
+        offline,
         gate,
       });
+      awaited = reading;
       notices = parts.map(({ notice }) => notice);
       return (
         <>
@@ -159,6 +163,7 @@ describe('useThreadPlugins at the manager', () => {
           <PluginStrip
             parts={parts}
             known={known}
+            reading={reading}
             folder="/manager"
             onOpen={opened}
           />
@@ -274,12 +279,15 @@ describe('useThreadPlugins at the manager', () => {
     expect(runPlugin).toHaveBeenCalledTimes(5);
   });
 
-  it('draws a project no card knows in a colour the cards leave free', async () => {
+  it('draws each project in the colour the manager gives it', async () => {
     answers = {
       a: project('a', [plugin('one')]),
       b: project('b', [plugin('two')]),
     };
-    cards = new Map([['b', 'blue']]);
+    colors = new Map([
+      ['a', 'purple'],
+      ['b', 'blue'],
+    ]);
     await draw(true);
 
     expect(
@@ -307,6 +315,15 @@ describe('useThreadPlugins at the manager', () => {
     );
     await settle();
     expect(line()).toEqual(['[A]', 'a/errors', '[B]', 'b/deploys']);
+  });
+
+  it('awaits nothing more once every project failed to answer without a connection, though it shows none yet', async () => {
+    answers = { a: new Error('Failed to fetch') };
+    offline = true;
+    await draw(true);
+
+    expect(line()).toEqual([]);
+    expect(awaited).toBe(false);
   });
 
   it('runs nothing in a project whose folder is gone, and says when a folder changed on screen', async () => {

@@ -102,6 +102,7 @@ function Strip({
     <PluginStrip
       parts={[pluginPart({ blocks, runs })]}
       known
+      reading={false}
       folder={null}
       offline={offline}
       onOpen={noop}
@@ -134,6 +135,7 @@ function ManagerStrip({ count }: { count: number }): React.JSX.Element {
           }),
       )}
       known
+      reading={false}
       folder={null}
       onOpen={noop}
     />

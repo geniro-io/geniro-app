@@ -43,6 +43,8 @@ const TABS: readonly TabStripTab<InspectorTab>[] = [
 ];
 
 export interface ThreadInspectorProps {
+  /** False while it is closed: nothing is drawn, the plugins' pages stay as they were left. */
+  open?: boolean;
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   placement: InspectorPlacement;
@@ -156,6 +158,7 @@ function InspectorBody({
   notes,
 }: Omit<
   ThreadInspectorProps,
+  | 'open'
   | 'tab'
   | 'onTabChange'
   | 'placement'
@@ -188,9 +191,10 @@ function InspectorBody({
  *
  * The plugin blocks stay mounted, hidden, while another tab is shown, so their
  * commands go on for the tab's mark and what the reader typed on a plugin's
- * page stays.
+ * page stays. Closed (`open` false), they stay mounted too and run nothing.
  */
 export function ThreadInspector({
+  open = true,
   tab,
   onTabChange,
   placement,
@@ -237,7 +241,7 @@ export function ThreadInspector({
   );
   usePluginReveal(
     pluginsPanel,
-    shown === 'plugins' ? reveal : null,
+    open && shown === 'plugins' ? reveal : null,
     onRevealed,
   );
   const strip = (
@@ -252,7 +256,7 @@ export function ThreadInspector({
   );
   const body = (
     <>
-      {shown === 'plugins' ? null : (
+      {shown === 'plugins' || !open ? null : (
         <InspectorBody
           tab={shown}
           agents={agents}
@@ -268,10 +272,14 @@ export function ThreadInspector({
           data-tab="plugins"
           hidden={shown !== 'plugins'}
           className={cn(
-            'flex min-h-0 flex-1 flex-col overflow-y-auto',
+            'flex min-h-0 flex-1 flex-col overflow-y-auto [reading-flow:flex-visual]',
             shown !== 'plugins' && 'hidden',
           )}>
-          <PluginBlocks {...pluginProps} onNeedChange={onNeedChange} />
+          <PluginBlocks
+            {...pluginProps}
+            onNeedChange={onNeedChange}
+            onShow={open}
+          />
         </div>
       )}
       <FailedReadsLine reads={failedReads} />
@@ -283,7 +291,11 @@ export function ThreadInspector({
       <div
         data-slot="thread-inspector"
         data-placement="page"
-        className="flex h-full min-h-0 w-full flex-col bg-background">
+        hidden={!open}
+        className={cn(
+          'flex h-full min-h-0 w-full flex-col bg-background',
+          !open && 'hidden',
+        )}>
         <div className="flex min-w-0 shrink-0 items-center gap-1 px-2 pt-2">
           <Button
             type="button"
@@ -309,10 +321,12 @@ export function ThreadInspector({
       data-slot="thread-inspector"
       data-placement="column"
       aria-label="Thread inspector"
+      hidden={!open}
       className={cn(
         'relative flex h-full min-h-0 w-[360px] shrink-0 flex-col bg-sidebar',
         // Drawn over the edge: a border would take 1px of the column's 360.
         'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-px before:bg-border',
+        !open && 'hidden',
       )}>
       <div className="flex h-[46px] shrink-0 items-center gap-[2px] border-b border-border pr-[6px] pl-[8px]">
         {strip}

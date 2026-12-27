@@ -214,6 +214,19 @@ view:
     });
   });
 
+  it.each([
+    ['Календарь релизов', 'kalendar-relizov'],
+    ['Стан збірок', 'stan-zbirok'],
+    ['Өң', 'on'],
+    ['Өңдеу', 'ondeu'],
+    ['Ән', 'an'],
+    ['Људи', 'ljudi'],
+  ])('proposes a readable slug for a plugin named %s', async (name, slug) => {
+    expect(
+      await proposalsIn(chatFolder).prepare('run-1', { ...SAVE, name }),
+    ).toMatchObject({ ok: true, proposal: { name, slug } });
+  });
+
   it('takes the next free slug when the one the name derives is taken', async () => {
     await storePlugin('prod-deploys', STORED_WITH_COMMENT);
 
@@ -258,12 +271,12 @@ view:
     },
   );
 
-  it('never lets a second new plugin whose name has no Latin letters replace the first', async () => {
+  it('never lets a second new plugin whose name holds nothing for a slug replace the first', async () => {
     const proposals = proposalsIn(chatFolder);
-    const first = await proposals.prepare('run-1', { ...SAVE, name: 'Деплои' });
+    const first = await proposals.prepare('run-1', { ...SAVE, name: '发布' });
     const second = await proposals.prepare('run-1', {
       ...SAVE,
-      name: 'Сборки',
+      name: '构建',
     });
     if (!first.ok || !second.ok) {
       throw new Error('a proposal was refused');
@@ -285,8 +298,8 @@ view:
         approve: true,
       }),
     ).rejects.toMatchObject({ errorCode: 'PLUGIN_CHANGED' });
-    expect((await store.get('plugin'))?.plugin?.name).toBe('Деплои');
-    const third = await proposals.prepare('run-1', { ...SAVE, name: 'Сборки' });
+    expect((await store.get('plugin'))?.plugin?.name).toBe('发布');
+    const third = await proposals.prepare('run-1', { ...SAVE, name: '构建' });
     expect(third).toMatchObject({ ok: true, proposal: { slug: 'plugin-2' } });
   });
 

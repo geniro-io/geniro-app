@@ -17,9 +17,11 @@ import {
 export function PluginPartHead({
   part,
   first,
+  offline = false,
 }: {
   part: PluginPart;
   first: boolean;
+  offline?: boolean;
 }): React.JSX.Element | null {
   const { heading, problem, folder } = part;
   if (heading === null) {
@@ -63,6 +65,7 @@ export function PluginPartHead({
               size="sm"
               variant="outline"
               className="shrink-0"
+              disabled={offline}
               onClick={part.refresh}>
               Retry
             </Button>

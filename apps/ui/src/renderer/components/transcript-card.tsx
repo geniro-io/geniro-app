@@ -144,7 +144,7 @@ export function TranscriptCardHeader({
         <span
           data-slot="transcript-card-chips"
           className={cn(
-            'flex min-w-0 shrink items-center gap-1.5',
+            'flex min-w-0 shrink items-center gap-1.5 has-[[data-whole]]:shrink-0',
             gallery && 'max-sm:basis-full',
           )}>
           {chips}

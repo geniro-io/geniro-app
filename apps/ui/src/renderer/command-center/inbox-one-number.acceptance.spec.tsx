@@ -144,6 +144,7 @@ function acceptanceDaemon() {
     onLessonsChanged: unsubscribe,
     onKnowledgeChanged: unsubscribe,
     onProjectsChanged: unsubscribe,
+    onGroupsChanged: unsubscribe,
     onSharesChanged: unsubscribe,
     onSignInsChanged: unsubscribe,
     onCommandCenterChanged: (
@@ -188,6 +189,7 @@ function acceptanceDaemon() {
     },
     teams: { listTeams: () => Promise.resolve([]) },
     projects: { listProjects: () => Promise.resolve([]) },
+    groups: { listRunGroups: () => Promise.resolve([]) },
     chats: {
       readRunState: ({ runId }: { runId: keyof typeof OPEN_REQUESTS }) =>
         Promise.resolve({

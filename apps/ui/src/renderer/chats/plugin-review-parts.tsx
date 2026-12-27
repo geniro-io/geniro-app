@@ -1,7 +1,6 @@
 import { FileText, Image as ImageIcon, TriangleAlert } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
-import type { ThemeId } from '../../shared/themes';
 import type {
   PluginFileContentDto,
   PluginFileEntry,
@@ -18,6 +17,7 @@ import { Tag, type TagHue } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { formatBytes } from '../format-bytes';
+import { useResolvedTheme } from '../theme/apply-theme';
 import { DiffView } from './diff-view';
 import { PluginPageFrame } from './plugin-page-frame';
 import { PluginPageUrlContext } from './plugin-page-url';
@@ -197,38 +197,43 @@ type Read<T> =
   | { kind: 'read'; value: T }
   | { kind: 'failed'; text: string };
 
-/** One reading per `key`, a late one of an earlier key dropped. */
+const READING = { kind: 'reading' } as const;
+
+/** One reading per `key`, a late one of an earlier key dropped; the last one of the same `subject` stays on show meanwhile. */
 function useKeyedRead<T>(
-  key: string | null,
+  key: string,
   read: () => Promise<T>,
+  subject = key,
 ): { state: Read<T>; again: () => void } {
-  const [state, setState] = useState<Read<T>>({ kind: 'reading' });
+  const [held, setHeld] = useState<{ subject: string; state: Read<T> }>({
+    subject,
+    state: READING,
+  });
   const [attempt, setAttempt] = useState(0);
   const latest = useRef(read);
   latest.current = read;
   useEffect(() => {
-    if (key === null) {
-      return;
-    }
     let live = true;
-    setState({ kind: 'reading' });
+    const show = (state: Read<T>): void => {
+      if (live) {
+        setHeld({ subject, state });
+      }
+    };
+    setHeld((shown) =>
+      shown.state.kind === 'read' && shown.subject === subject
+        ? shown
+        : { subject, state: READING },
+    );
     latest.current().then(
-      (value) => {
-        if (live) {
-          setState({ kind: 'read', value });
-        }
-      },
-      (err: unknown) => {
-        if (live) {
-          setState({ kind: 'failed', text: describeDaemonError(err) });
-        }
-      },
+      (value) => show({ kind: 'read', value }),
+      (err: unknown) =>
+        show({ kind: 'failed', text: describeDaemonError(err) }),
     );
     return () => {
       live = false;
     };
-  }, [key, attempt]);
-  return { state, again: () => setAttempt((count) => count + 1) };
+  }, [key, subject, attempt]);
+  return { state: held.state, again: () => setAttempt((count) => count + 1) };
 }
 
 /** One file of a plugin beside the approved one: its diff, its picture, or that it is neither. */
@@ -315,25 +320,33 @@ export function PluginPreview({
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const framed = useContext(PluginPageUrlContext) !== null;
+  const theme = useResolvedTheme();
   const [at] = useState(() => new Date().toISOString());
   const { state, again } = useKeyedRead<{
     preview: PluginPreviewDto;
     picture: PluginPictureDto | null;
-  }>(version, async () => {
-    const preview = await load();
-    if (preview.key !== null && framed) {
-      return { preview, picture: null };
-    }
-    const width = Math.round(box.current?.clientWidth ?? 0);
-    const picture = await api.picturePluginPreview({
-      previewId: preview.id,
-      pluginPictureRequestDto: {
-        width: Math.min(PICTURE_MAX_WIDTH, Math.max(PICTURE_MIN_WIDTH, width)),
-        theme: document.documentElement.dataset.theme as ThemeId,
-      },
-    });
-    return { preview, picture };
-  });
+  }>(
+    `${version}:${theme}`,
+    async () => {
+      const preview = await load();
+      if (preview.key !== null && framed) {
+        return { preview, picture: null };
+      }
+      const width = Math.round(box.current?.clientWidth ?? 0);
+      const picture = await api.picturePluginPreview({
+        previewId: preview.id,
+        pluginPictureRequestDto: {
+          width: Math.min(
+            PICTURE_MAX_WIDTH,
+            Math.max(PICTURE_MIN_WIDTH, width),
+          ),
+          theme,
+        },
+      });
+      return { preview, picture };
+    },
+    version,
+  );
   return (
     <div
       ref={box}

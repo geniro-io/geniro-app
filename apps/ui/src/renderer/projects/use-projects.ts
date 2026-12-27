@@ -27,6 +27,9 @@ export type ProjectRef = Pick<ProjectDto, 'id' | 'name' | 'folder'>;
 export type ProjectTargetRef = ProjectRef &
   Pick<ProjectDto, 'teamSlug' | 'agentId'>;
 
+/** A {@link ProjectTargetRef} with the chat group its chats go to. */
+export type ListedProjectRef = ProjectTargetRef & Pick<ProjectDto, 'groupId'>;
+
 /**
  * Every project as the daemon lists them, narrowed by `read`, read again on
  * every `projects_changed` and after a reconnect, which may have missed one.
@@ -136,22 +139,23 @@ export function useProjects(
   return { projects: value, error, reload, adopt };
 }
 
-const refsOf = (list: ProjectDto[]): ProjectTargetRef[] =>
-  list.map(({ id, name, folder, teamSlug, agentId }) => ({
+const refsOf = (list: ProjectDto[]): ListedProjectRef[] =>
+  list.map(({ id, name, folder, groupId, teamSlug, agentId }) => ({
     id,
     name,
     folder,
+    groupId,
     teamSlug,
     agentId,
   }));
 /**
- * Each project's id, name, folder and default target, unchanged while those
+ * Each project's id, name, folder, chat group and default target, unchanged while those
  * are — so a screen that only picks a project neither re-reads nor re-renders
  * for an edit of a project's texts. Null until the first answer.
  */
 export function useProjectRefs(
   apis: DaemonApis | null,
   client: DaemonClient | null,
-): ProjectTargetRef[] | null {
+): ListedProjectRef[] | null {
   return useProjectList(apis, client, refsOf, textEdit).value;
 }

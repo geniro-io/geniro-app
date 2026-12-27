@@ -1,20 +1,36 @@
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import {
+  HOST_PLUGIN_TOOL,
+  type HostPluginProposal,
+} from '../../v1/agents/chat.types';
+import { pluginCardInput } from '../../v1/agents/utils/host-plugin';
+import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import {
   manifestText,
   PluginStoreService,
   withManifest,
 } from '../../v1/plugins/services/plugin-store.service';
-import type { PluginFiles } from '../../v1/plugins/utils/plugin-folder';
+import {
+  type PluginFiles,
+  pluginFilesHash,
+} from '../../v1/plugins/utils/plugin-folder';
+import { describePluginFiles } from '../../v1/plugins/utils/plugin-review';
 import {
   patchSeededRun,
   standProjectFolder,
   writeBoardProject,
 } from './stand-seed-helpers';
-import { reply, say, turnComplete, writeChat } from './ui-fixtures.seeder';
+import {
+  fixtureId,
+  reply,
+  say,
+  turnComplete,
+  writeChat,
+} from './ui-fixtures.seeder';
 
 const COLLECT = `import { appendFileSync, readFileSync } from 'node:fs';
 
@@ -231,6 +247,91 @@ const shopFolder = (userDataDir: string): string =>
 const billingFolder = (userDataDir: string): string =>
   standProjectFolder(userDataDir, 'plugins-billing');
 
+const PROPOSAL_ID = '5e6f0c1a-7d1b-4c55-9a53-2f0f6f0c7a10';
+
+function deploysSample(): unknown {
+  return {
+    rate: '79%',
+    days: Array.from({ length: 14 }, (_, day) => [
+      1 + (day % 3),
+      day % 5 === 3 ? 1 : 0,
+    ]),
+    deploys: deployRows().slice(0, 4),
+  };
+}
+
+function writeWaitingProposal(
+  em: EntityManager,
+  folder: string,
+  userDataDir: string,
+): void {
+  const files = filesOf({
+    'plugin.yaml': `name: Release calendar\nfolders: [${JSON.stringify(folder)}]\ncommand: cat deploys.json\npage: index.html\n`,
+    'index.html': PAGE,
+    'style.css': STYLE,
+    'app.js': `${SCRIPT}// Reads\u200b the rows.\n`,
+  });
+  const sample = deploysSample();
+  const copies = join(userDataDir, 'plugins', '.proposals');
+  for (const [path, { bytes }] of files) {
+    const target = join(copies, PROPOSAL_ID, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, bytes);
+  }
+  writeFileSync(
+    join(copies, `${PROPOSAL_ID}.sample.json`),
+    JSON.stringify(sample),
+  );
+  const proposal: HostPluginProposal = {
+    id: PROPOSAL_ID,
+    filesHash: pluginFilesHash(files),
+    slug: 'release-calendar',
+    name: 'Release calendar',
+    text: manifestText(files),
+    previousText: null,
+    baseHash: null,
+    command: 'cat deploys.json',
+    folders: [folder],
+    refreshMinutes: 5,
+    timeoutSeconds: 30,
+    buttons: [],
+    view: null,
+    page: 'index.html',
+    sites: [],
+    files: describePluginFiles(null, files),
+    summary: null,
+    places: [],
+    placesKeptOff: [],
+    sample,
+  };
+  const requestId = fixtureId('stand-plugins-card');
+  writeChat(em, {
+    id: 'stand-plugins-proposal',
+    title: 'Show the release calendar beside the chat',
+    minutesAgo: 4,
+    cwd: folder,
+    items: [
+      say('Show the releases as a block here.'),
+      reply('Here is the plugin. It waits for your approval.'),
+      {
+        kind: 'approval_request',
+        payload: {
+          id: requestId,
+          toolName: HOST_PLUGIN_TOOL,
+          input: pluginCardInput(proposal),
+        },
+      },
+    ],
+    extra: {
+      pendingQuestion: serializePendingQuestion({
+        kind: 'plugin',
+        requestId,
+        proposal,
+      }),
+    },
+  });
+}
+
 /** Two projects and their threads, for the plugins {@link savePlugins} writes. */
 export function writePluginThreads(
   em: EntityManager,
@@ -287,6 +388,11 @@ export function writePluginThreads(
       projectSource: 'folder',
     });
   }
+  writeWaitingProposal(em, shop.folder, userDataDir);
+  patchSeededRun(em, 'stand-plugins-proposal', {
+    projectId: shop.id,
+    projectSource: 'folder',
+  });
 }
 
 /**

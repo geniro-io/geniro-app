@@ -161,4 +161,50 @@ describe('PluginReviewDialog', () => {
     await press(dialog.querySelector<HTMLElement>('[role="switch"]')!);
     expect(button(dialog, 'Approve').disabled).toBe(false);
   });
+
+  it.each([
+    ['keeps the tick while the same files are read again', 'h1', false],
+    ['takes the tick back when other files are read', 'h2', true],
+  ])('%s', async (_what, hash, held) => {
+    const files = [{ ...DETAIL.files[1]!, hidden: ['U+200B'] }];
+    detail = { ...DETAIL, files };
+    api.approvePlugin.mockRejectedValue(new Error('Failed to fetch'));
+    const dialog = await open();
+    await press(dialog.querySelector<HTMLElement>('[role="switch"]')!);
+
+    detail = structuredClone({ ...detail, hash });
+    await press(button(dialog, 'Approve'));
+
+    expect(api.readPlugin).toHaveBeenCalledTimes(2);
+    expect(button(dialog, 'Approve').disabled).toBe(held);
+  });
+
+  it('asks for the tick again at every opening', async () => {
+    detail = {
+      ...DETAIL,
+      files: [{ ...DETAIL.files[1]!, hidden: ['U+200B'] }],
+    };
+    const { root } = openRoot();
+    const draw = (shown: boolean): Promise<void> =>
+      act(async () =>
+        root.render(
+          <PluginReviewDialog
+            open={shown}
+            slug="deploys"
+            name="Deploys"
+            api={api as unknown as PluginReviewApi}
+            onClose={vi.fn()}
+          />,
+        ),
+      );
+    const dialog = (): HTMLElement =>
+      document.querySelector<HTMLElement>('[role="dialog"]')!;
+    await draw(true);
+    await press(dialog().querySelector<HTMLElement>('[role="switch"]')!);
+    expect(button(dialog(), 'Approve').disabled).toBe(false);
+
+    await draw(false);
+    await draw(true);
+    expect(button(dialog(), 'Approve').disabled).toBe(true);
+  });
 });

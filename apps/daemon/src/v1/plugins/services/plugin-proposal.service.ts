@@ -39,6 +39,7 @@ import {
   describePluginFiles,
   describePluginSites,
 } from '../utils/plugin-review';
+import { slugOfName } from '../utils/plugin-slug';
 import { readPluginSummary } from '../utils/plugin-summary';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { pluginMatchesFolder } from './plugin-runner.service';
@@ -94,18 +95,6 @@ const FIELDS = [
   'places',
   'buttons',
 ] as const satisfies readonly (keyof SavePluginInput)[];
-
-/** A name made into a free slug: lowercase, dashes, `-2`, `-3`… when taken. */
-export function slugOfName(name: string): string {
-  const base =
-    name
-      .toLowerCase()
-      .normalize('NFKD')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 56) || 'plugin';
-  return /^[a-z0-9]/.test(base) ? base : `p-${base}`;
-}
 
 /**
  * Turns a `save_plugin` call into the card it raises: Geniro's own copy of the

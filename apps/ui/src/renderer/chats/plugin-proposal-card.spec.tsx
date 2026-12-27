@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { openFold, verdictOf } from '../__tests__/receipt';
 import type { DaemonApis } from '../daemon-api';
+import { setThemePreference } from '../theme/apply-theme';
 import { SAVE_PLUGIN } from './geniro-tool';
 import {
   type PluginPageUrl,
@@ -116,6 +117,11 @@ interface RenderProps {
 
 function renderCard(card: PluginCard, props: RenderProps = {}): HTMLDivElement {
   ({ root, container } = openRoot());
+  drawCard(card, props);
+  return container;
+}
+
+function drawCard(card: PluginCard, props: RenderProps = {}): void {
   act(() => {
     root?.render(
       <PluginsApiContext.Provider
@@ -138,7 +144,6 @@ function renderCard(card: PluginCard, props: RenderProps = {}): HTMLDivElement {
       </PluginsApiContext.Provider>,
     );
   });
-  return container;
 }
 
 const openRoot = mountRoots();
@@ -179,18 +184,27 @@ describe('PluginProposalCard', () => {
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
-  it('shows the verdict "Not saved" with the answer when the save did not land', () => {
+  it('says Not saved and the whole reason, folded and open, never that it was approved', () => {
+    const reason =
+      'Its files changed after the card was raised. Ask the agent to propose this plugin again';
     const el = renderCard(CARD, {
       verdict: true,
       outcome: 'not-saved',
-      answer: 'the folder is gone',
+      answer: reason,
     });
+    const said = (): string | null | undefined =>
+      el.querySelector('[data-slot="plugin-not-saved"]')?.textContent;
+
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toBe('Not saved');
+    expect(said()).toBe(reason);
 
     openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('no');
-    expect(verdictOf(el).textContent).toContain(
-      'Not saved — the folder is gone',
-    );
+    expect(verdictOf(el).textContent).toContain('Not saved');
+    expect(said()).toBe(reason);
+    expect(el.textContent).not.toContain('You approved');
   });
 });
 
@@ -292,6 +306,55 @@ describe('PluginProposalCard for a plugin with a page', () => {
     click(el.querySelector<HTMLElement>('[role="switch"]')!);
     click(buttonNamed(el, 'Approve'));
     expect(onRespond).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps the tick while the same card is read again, and takes it back for another copy', () => {
+    const api = folderApi('k');
+    const card = {
+      ...FOLDER_CARD,
+      files: [{ ...FOLDER_CARD.files[0]!, hidden: ['U+202E'] }],
+    };
+    const el = renderCard(card, { api });
+    click(el.querySelector<HTMLElement>('[role="switch"]')!);
+
+    drawCard(structuredClone(card), { api });
+    expect(buttonNamed(el, 'Approve').disabled).toBe(false);
+
+    drawCard({ ...structuredClone(card), proposalId: 'p-2' }, { api });
+    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+  });
+
+  it('draws the picture again in the theme the device goes over to, the old one on show meanwhile', async () => {
+    const api = folderApi(null);
+    const el = renderCard(FOLDER_CARD, { api });
+    await settle();
+    const shown = (): string | undefined =>
+      el.querySelector<HTMLImageElement>('[data-slot="plugin-preview"] img')
+        ?.src;
+    let draw: (picture: { png: string; height: number }) => void = () => {};
+    api.picturePluginPreview.mockReturnValueOnce(
+      new Promise((resolve) => {
+        draw = resolve;
+      }),
+    );
+
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    act(() => setThemePreference('dark'));
+    await settle();
+    expect(api.picturePluginPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        pluginPictureRequestDto: expect.objectContaining({
+          theme: 'dark',
+        }) as unknown,
+      }),
+    );
+    expect(shown()).toBe('data:image/png;base64,AAAA');
+
+    draw({ png: 'BBBB', height: 200 });
+    await settle();
+    expect(shown()).toBe('data:image/png;base64,BBBB');
+    act(() => setThemePreference('light'));
+    vi.unstubAllGlobals();
   });
 
   it('shows a paired device a picture and never frames the page', async () => {

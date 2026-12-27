@@ -845,7 +845,7 @@ export function ProjectDetail({
             </span>
           )
         }
-        phoneWraps
+        wrapTitle
         actions={
           section !== null ? (
             section === 'instructions' || section === 'run-configurations' ? (

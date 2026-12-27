@@ -102,7 +102,7 @@ describe('PageHeader', () => {
         title: 'InternationalPaymentsReconciliationWorkspace',
         titleTail: 'Sample',
         phoneSub: '~/code/payments',
-        phoneWraps: true,
+        wrapTitle: true,
         actions: <button type="button">More</button>,
       });
       const title = host.querySelector('h2')!;

@@ -59,7 +59,7 @@ export function PageHeader({
   column,
   onBack,
   phoneSub,
-  phoneWraps = false,
+  wrapTitle = false,
 }: {
   title: string;
   /** The section's tabs, drawn where the title stands; the title is then for a screen reader alone. */
@@ -81,12 +81,12 @@ export function PageHeader({
   onBack?: () => void;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
-  /** The bar `phoneSub` draws grows with a long title, which wraps instead of being cut: a name the user has to read whole. */
-  phoneWraps?: boolean;
+  /** With `phoneSub`, a phone shows a long title whole on lines of its own, the band growing with it. */
+  wrapTitle?: boolean;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const stacked = phoneSub !== undefined && narrow;
-  const wraps = stacked && phoneWraps;
+  const wraps = stacked && wrapTitle;
   const hasLead = titleLead !== undefined && titleLead !== null;
   const lineHeight = stacked ? 'h-[22px]' : 'h-[28px]';
   const heading = (
@@ -212,7 +212,7 @@ export function PageHeader({
       className={cn(
         '@container/page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]',
         wraps
-          ? 'min-h-[60px]'
+          ? 'min-h-[60px] shrink-0'
           : stacked
             ? 'h-[60px]'
             : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',

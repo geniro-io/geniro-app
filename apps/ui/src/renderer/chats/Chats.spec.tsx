@@ -136,6 +136,7 @@ import {
 } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
+import { CALLEE_REDRAW_MS } from './use-run-stream';
 import { SHELLS_LINGER_MS } from './use-steady-shells';
 import { ASK_AFTER_MS } from './use-suggested-reply';
 import type { WaitReading } from './waiting';
@@ -488,6 +489,15 @@ async function flushChats(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
+    });
+  });
+}
+
+/** Past the wait a callee's rows are drawn after. */
+async function drawCallees(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, CALLEE_REDRAW_MS + 20);
     });
   });
 }
@@ -8300,6 +8310,7 @@ describe('Chats — a team run’s rows that live in a call', () => {
         inCall: 'call-1',
       });
     });
+    await drawCallees();
 
     expect(container.textContent).toContain(
       'expired — the turn ended before an answer',
@@ -8539,7 +8550,7 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
           ),
         );
       });
-      await flushChats();
+      await drawCallees();
 
       expect(faceRinged(container)).toBe(true);
       expect(liveRows(container)).toHaveLength(1);
@@ -9821,6 +9832,7 @@ describe('Chats team runs', () => {
           inCall: '',
         });
       });
+      await drawCallees();
       const button = [...container.querySelectorAll('button')].find(
         (el) => el.textContent === label,
       );
@@ -9942,6 +9954,7 @@ describe('Chats team runs', () => {
           inCall: '',
         });
       });
+      await drawCallees();
 
       await press(container);
 
@@ -10252,6 +10265,7 @@ describe('Chats team runs', () => {
       });
     });
 
+    await drawCallees();
     const card = [
       ...container.querySelectorAll<HTMLElement>(
         '[data-slot="agent-cards"] li',
@@ -10679,6 +10693,7 @@ describe('Chats team runs', () => {
         inCall: 'call-5',
       });
     });
+    await drawCallees();
 
     expect(state()).toBe('Done');
   });
@@ -11178,6 +11193,7 @@ describe('Chats team runs', () => {
         });
       }
     });
+    await drawCallees();
     const block = container.querySelector('[data-role="call-block"]');
     await act(async () => {
       block?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
@@ -29346,6 +29362,7 @@ describe('Chats — running shells', () => {
       });
     });
 
+    await drawCallees();
     expect(teamApi.listTeamRunNodes.mock.calls.length).toBeGreaterThan(reads);
   });
 

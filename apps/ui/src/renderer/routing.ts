@@ -13,7 +13,8 @@ import {
  * its own state (`threadRequest`) without a branch per shape.
  */
 export type Route =
-  | { view: 'chats'; runId: string | null }
+  /** `list` asks for the list of chats itself, whatever thread is open. */
+  | { view: 'chats'; runId: string | null; list?: true }
   | { view: 'agents'; agentId: string | null }
   | { view: 'teams'; slug: string | null }
   | { view: 'tasks'; projectId: string | null }
@@ -120,7 +121,7 @@ export function parseRoute(hash: string): Route | null {
     case LEGACY_STATS_VIEW:
       return { view: 'settings', section: 'usage' };
     case LEGACY_MORE_VIEW:
-      return { view: 'chats', runId: null };
+      return { view: 'chats', runId: null, list: true };
     default:
       return null;
   }

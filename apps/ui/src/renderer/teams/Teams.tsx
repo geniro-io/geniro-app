@@ -2625,7 +2625,7 @@ export function Teams({
         ? 'None'
         : plural(blockRows.length, 'block', 'blocks')
       : [
-          `${inheritedBlocks.length} from ${baseName}${
+          `${inheritedBlocks.length} from ${narrow ? 'the base' : baseName}${
             changedBlocks.length === 0
               ? ''
               : `, ${changedBlocks.length} changed`

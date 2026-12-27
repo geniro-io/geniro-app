@@ -14,6 +14,7 @@ import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { VALUE_ROW_CLASS, ValueRowBody } from '../components/ui/value-row';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { ProjectTargetRef } from '../projects/use-projects';
 import { approvalWords } from './member-words';
 import { ProjectDot } from './project-mark';
@@ -142,6 +143,8 @@ export function TeamAsideRow({
   actionLabel: string;
   onAction: () => void;
 }): React.JSX.Element {
+  // A phone's row has no width for both beside the button.
+  const narrow = useNarrowViewport();
   return (
     <div data-slot="team-aside-row" className={VALUE_ROW_CLASS}>
       {icon === undefined ? null : (
@@ -149,7 +152,7 @@ export function TeamAsideRow({
       )}
       <ValueRowBody
         label={<span className="text-muted-foreground">{label}</span>}
-        value={value}
+        {...(narrow ? { text: value } : { value })}
       />
       <Button
         type="button"

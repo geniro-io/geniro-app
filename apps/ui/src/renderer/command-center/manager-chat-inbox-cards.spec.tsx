@@ -30,6 +30,7 @@ import {
   type ThreadReplySender,
 } from '../chats/thread-reply';
 import { ThreadOpenContext } from '../chats/thread-title';
+import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
 import { ThreadArchiveContext } from '../components/thread-archive';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
@@ -152,6 +153,7 @@ function chatRow(
   rows: { seq: number; row: ThreadMessageRow }[],
   seq: number,
   archived: ThreadArchived | null = null,
+  reply?: ThreadReplySender,
 ): HTMLElement {
   const newest = newestDoneSeqByRun(
     rows.map(({ seq: rowSeq, row }) => ({
@@ -172,7 +174,7 @@ function chatRow(
     throw new Error(`no row ${seq}`);
   }
   return render(
-    <Surfaces board={board}>
+    <Surfaces board={board} reply={reply}>
       <ThreadDoneNewestContext.Provider value={newest}>
         <ThreadDoneFatesContext.Provider value={fates}>
           <ThreadArchivedContext.Provider value={archived}>
@@ -184,7 +186,11 @@ function chatRow(
   );
 }
 
-function galleryCard(board: ThreadBoard, runId: string): HTMLElement {
+function galleryCard(
+  board: ThreadBoard,
+  runId: string,
+  reply?: ThreadReplySender,
+): HTMLElement {
   const [card] = attentionCardsOf({
     requests: [],
     boardCards: [...board.cards.values()],
@@ -204,7 +210,7 @@ function galleryCard(board: ThreadBoard, runId: string): HTMLElement {
     throw new Error(`no Inbox card for ${runId}`);
   }
   return render(
-    <Surfaces board={board}>
+    <Surfaces board={board} reply={reply}>
       <CardLayoutProvider value="gallery">
         <AttentionCardBody
           card={card}
@@ -689,4 +695,79 @@ describe('every manager-chat row keeps what the user did with its own event', ()
       done.push(act);
     });
   });
+});
+
+describe('a suggested reply on a board card', () => {
+  const finished = (): CommandCenterCard =>
+    boardCard('r-restore', {
+      column: 'done',
+      title: 'Restore artifact',
+      report: SUMMARY,
+      outcome: { summary: SUMMARY, needsYou: '' },
+    });
+
+  it.each([
+    ['needs-decision', () => decision('r-restore')],
+    ['finished', finished],
+  ])(
+    'is asked for by a %s card’s Reply in the Inbox, never by the same card in the manager chat',
+    async (_, make) => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      const quiet = (): (() => void) => () => undefined;
+      const suggestReply = vi.fn().mockResolvedValue({
+        status: 'none',
+        id: null,
+        text: null,
+        reason: 'nothing',
+        afterSeq: 1,
+      });
+      const sender: ThreadReplySender = {
+        send: () => Promise.resolve(),
+        upload: () => Promise.resolve(''),
+        suggestions: {
+          api: {
+            suggestReply,
+            reportSuggestedReply: vi.fn(),
+          } as unknown as NonNullable<ThreadReplySender['suggestions']>['api'],
+          client: {
+            onReconnect: quiet,
+            onDisconnect: quiet,
+            onSuggestedRepliesChanged: quiet,
+            onSuggestedReplyClosed: quiet,
+          },
+        },
+      };
+      const openReply = async (scope: HTMLElement): Promise<void> => {
+        await act(async () => {
+          scope
+            .querySelector<HTMLButtonElement>('[data-slot="inbox-card-reply"]')!
+            .click();
+        });
+        expect(document.activeElement).toBe(scope.querySelector('textarea'));
+        await act(
+          () =>
+            new Promise<void>((resolve) => {
+              setTimeout(resolve, ASK_AFTER_MS + 100);
+            }),
+        );
+      };
+      const board = boardOf([make()]);
+
+      await openReply(
+        chatRow(
+          board,
+          [{ seq: 5, row: doneRow('r-restore') }],
+          5,
+          null,
+          sender,
+        ),
+      );
+      expect(suggestReply).not.toHaveBeenCalled();
+
+      await openReply(galleryCard(board, 'r-restore', sender));
+      expect(suggestReply).toHaveBeenCalledExactlyOnceWith({
+        runId: 'r-restore',
+      });
+    },
+  );
 });

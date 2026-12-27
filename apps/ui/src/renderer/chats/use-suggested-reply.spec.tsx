@@ -278,14 +278,33 @@ describe('useSuggestedReply', () => {
     const { now, set } = surface();
     set({});
     await wait();
+    now().suggestion?.onShown?.();
     act(() => now().suggestion!.take());
     set({ empty: false });
     const taken = now().sending(text);
     expect(insert).toHaveBeenCalledWith('Run the tests');
-    expect(outcomes()).toEqual(['used']);
+    expect(outcomes()).toEqual(['shown', 'used']);
 
     taken();
-    expect(outcomes()).toEqual(['used', outcome]);
+    expect(outcomes()).toEqual(['shown', 'used', outcome]);
+  });
+
+  it('counts a reply taken before anybody was told of it as shown, ahead of the use', async () => {
+    let answer!: () => void;
+    reportSuggestedReply.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = () => resolve({ counted: true });
+      }),
+    );
+    const { now, set } = surface();
+    set({});
+    await wait();
+    set({ watched: false });
+    act(() => now().suggestion!.take());
+
+    expect(outcomes()).toEqual(['shown']);
+    await act(async () => answer());
+    expect(outcomes()).toEqual(['shown', 'used']);
   });
 
   it('does not flash the old reply between a send and the agent starting on it', async () => {

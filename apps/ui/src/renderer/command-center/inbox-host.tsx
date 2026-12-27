@@ -714,8 +714,12 @@ export function InboxHost({
     [],
   );
   const replySender = useMemo(
-    (): ThreadReplySender => ({ send: sendReply, upload: uploadReplyFile }),
-    [sendReply, uploadReplyFile],
+    (): ThreadReplySender => ({
+      send: sendReply,
+      upload: uploadReplyFile,
+      suggestions: { api: apis.suggestedReplies, client },
+    }),
+    [sendReply, uploadReplyFile, apis, client],
   );
 
   const dismissalsKnown = noticeStore.notices !== null;
@@ -769,6 +773,7 @@ export function InboxHost({
                     {...pane}
                     chrome={store.chrome}
                     view={store.view}
+                    inboxOpening={store.opening}
                     apis={apis}
                     handle={handle}
                     client={client}

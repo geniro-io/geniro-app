@@ -85,6 +85,7 @@ import {
 } from '../command-center/inbox-stack';
 import {
   EMPTY_INBOX,
+  type InboxOpening,
   type InboxStore,
   needsYouOf,
   NO_CHROME,
@@ -1378,6 +1379,7 @@ const NO_SECTIONS: ReadonlySet<string> = new Set();
 /** The New replies section, folded by its own key. */
 const NO_INBOX = createLiveValue(EMPTY_INBOX);
 const NO_CHROME_VALUE = createLiveValue(NO_CHROME);
+const NO_INBOX_OPENING = createLiveValue<InboxOpening | null>(null);
 /** How often a list of today's chats checks that it is still today. */
 const DAY_CHECK_MS = 60_000;
 
@@ -15187,19 +15189,24 @@ export function Chats({
     dictation.state,
     (state) => state.active !== null,
   );
+  const inboxCovers = useLiveValueFact(
+    inbox?.opening ?? hosted?.inboxOpening ?? NO_INBOX_OPENING,
+    (opening) => opening !== null,
+  );
   const suggestedReply = useSuggestedReply({
     api: apis.suggestedReplies,
     client,
-    runId: isHosted ? null : activeRunId,
+    runId: isHosted && !managerChat ? null : activeRunId,
     answered:
       activeRun !== null &&
       !activeRunArchived &&
       !sendPending &&
-      awaitingRequests.length === 0 &&
+      // The manager chat's relayed questions too: the daemon counts them as open.
+      openRequests.every((item) => openRequestId(item) === null) &&
       (streaming
         ? activeTeamId !== null && rootsIdle.has(activeRun.id)
         : activeRun.status === 'completed'),
-    watched: active && windowWatched && showsRequestedThread,
+    watched: active && windowWatched && showsRequestedThread && !inboxCovers,
     empty:
       fieldEmpty &&
       attachments.attachments.length === 0 &&

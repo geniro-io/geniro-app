@@ -431,7 +431,7 @@ describe('a thread question relayed into the manager chat', () => {
   it('answers through the card’s own verdict, as the thread’s card would', () => {
     const onRespond = renderCard(RELAYED_PERMISSION);
     expect(container.textContent).toContain('rm -rf build');
-    act(() => button('Deny')!.click());
+    act(() => button('Don’t allow')!.click());
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 
@@ -548,7 +548,7 @@ describe('a thread question relayed into the manager chat', () => {
     expect(
       container.querySelector('[data-slot="thread-question-card"]'),
     ).toBeNull();
-    act(() => button('Deny')!.click());
+    act(() => button('Don’t allow')!.click());
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 });

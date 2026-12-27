@@ -218,32 +218,14 @@ function useFocusAfterCardLeaves(
   };
 }
 
-const TAB_LINE_LENGTH = 40;
-
-function shortLine(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > TAB_LINE_LENGTH
-    ? `${line.slice(0, TAB_LINE_LENGTH - 1)}…`
-    : line;
-}
-
-const GOAL_CARD_WORDS: Readonly<Record<string, { tab: string; asks: string }>> =
-  {
-    [GOAL_CHECK_CARD]: { tab: 'Goal check', asks: 'asks to check a goal' },
-    [GOAL_CHANGE_CARD]: { tab: 'Goal change', asks: 'asks to change a goal' },
-  };
+const GOAL_CARD_ASKS: Readonly<Record<string, string>> = {
+  [GOAL_CHECK_CARD]: 'asks to check a goal',
+  [GOAL_CHANGE_CARD]: 'asks to change a goal',
+};
 
 function askedToolOf(item: { payload?: unknown }): string | null {
   const name = (askedOf(item) as { toolName?: unknown } | null)?.toolName;
   return typeof name === 'string' && name !== '' ? name : null;
-}
-
-function toolNameOf(item: { payload?: unknown }): string {
-  const name = askedToolOf(item);
-  if (name === PROPOSE_SCHEDULE) {
-    return 'Schedule';
-  }
-  return name === null ? 'Approval' : (GOAL_CARD_WORDS[name]?.tab ?? name);
 }
 
 /** What a card asking no question is after. */
@@ -253,72 +235,39 @@ function toolAsksOf(item: { payload?: unknown }): string {
     const { input } = askedOf(item) as { input?: unknown };
     return `asks to ${scheduleAskWords(input)}`;
   }
-  return (
-    (name === null ? undefined : GOAL_CARD_WORDS[name]?.asks) ??
-    `asks to run ${toolNameOf(item)}`
-  );
+  return name === null
+    ? 'asks for your approval'
+    : (GOAL_CARD_ASKS[name] ?? `asks to run ${name}`);
 }
 
-const CARD_TAB_NAME = {
+const CARD_NAME = {
   recommendations: 'Recommendations',
   lessons: 'Lessons',
   'sign-ins': 'Sign-ins',
 } as const;
 
-/**
- * Each docked card in words, oldest first, for the arrows that step to it: a
- * question names its questions by their headers, an approval its tool, a
- * recommendations or lessons card what it holds and how many wait. Who asks
- * leads a request's label only when the requests come from more than one asker.
- */
+/** Each docked card in words, oldest first, for the arrows that step to it and for a screen reader. */
 export function dockNamesOf<T extends DockCard>(
   cards: readonly T[],
   askerOf: (request: T) => string | null,
-): { id: string; label: string; title: string }[] {
-  const askers = new Set(
-    cards.filter((card) => card.kind === 'request').map(askerOf),
-  );
-  return cards.map((request) => {
-    if (request.kind !== 'request') {
-      const name = CARD_TAB_NAME[request.kind];
-      return {
-        id: request.id,
-        label: `${name} · ${request.count ?? 0}`,
-        title: `${name} waiting on you`,
-      };
+): { id: string; title: string }[] {
+  return cards.map((card) => {
+    if (card.kind !== 'request') {
+      return { id: card.id, title: `${CARD_NAME[card.kind]} waiting on you` };
     }
-    const questions = questionsOf(request);
-    const asker = askerOf(request);
-    const what =
-      questions.length === 0
-        ? toolNameOf(request)
-        : questions
-            .map((entry, index) =>
-              typeof entry.header === 'string' && entry.header.trim() !== ''
-                ? entry.header.trim()
-                : typeof entry.question === 'string'
-                  ? shortLine(entry.question)
-                  : `Question ${index + 1}`,
-            )
-            .join(' · ');
+    const asker = askerOf(card) ?? 'Agent';
+    const questions = questionsOf(card);
     const first = questions[0]?.question;
-    const asked = typeof first === 'string' ? first : what;
-    const label =
-      askers.size > 1 && asker !== null ? `${asker}: ${what}` : what;
-    if (!waits(request)) {
+    const asked = typeof first === 'string' ? first : 'a question';
+    if (!waits(card)) {
       return {
-        id: request.id,
-        label: `Not sent · ${label}`,
-        title: `Your answer was not sent. ${asker ?? 'Agent'} asked: ${asked}`,
+        id: card.id,
+        title: `Your answer was not sent. ${asker} asked: ${asked}`,
       };
     }
     return {
-      id: request.id,
-      label,
-      title: [
-        asker ?? 'Agent',
-        questions.length === 0 ? toolAsksOf(request) : `asks: ${asked}`,
-      ].join(' '),
+      id: card.id,
+      title: `${asker} ${questions.length === 0 ? toolAsksOf(card) : `asks: ${asked}`}`,
     };
   });
 }
@@ -326,7 +275,7 @@ export function dockNamesOf<T extends DockCard>(
 /**
  * Which docked request is on screen. The first one shown is the newest; after
  * that the choice stays where the user put it, so a request that arrives later
- * only adds a tab. When the shown one leaves (answered or expired), the one
+ * only adds a step. When the shown one leaves (answered or expired), the one
  * that took its place in the list is shown, else the last. Neither pick lands on
  * an answer that was not sent while a card that waits is docked.
  */

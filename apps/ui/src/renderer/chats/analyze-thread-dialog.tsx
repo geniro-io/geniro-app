@@ -392,7 +392,7 @@ export function AnalyzeThreadDialog({
       // whether it started at all.
       closeHeld={starting}
       initialFocus={cancelRef}
-      title={team === null ? 'Analyze thread' : 'Analyze team'}
+      title={team === null ? 'Analyze chat' : 'Analyze team'}
       className="max-w-[480px]">
       <div data-slot="analyze-thread" className="flex flex-col gap-3.5">
         <div className="flex flex-col gap-1">

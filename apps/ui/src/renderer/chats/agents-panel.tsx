@@ -473,8 +473,8 @@ const ANALYSIS_BUTTON: Record<
   { label: string; title: string }
 > = {
   none: {
-    label: 'Analyze thread',
-    title: 'Analyze thread — where the time went, and what to change',
+    label: 'Analyze chat',
+    title: 'Analyze chat — where the time went, and what to change',
   },
   idle: {
     label: 'Open the analysis',
@@ -1122,7 +1122,7 @@ function ConversationSections({
         <ConversationSection
           slot="agent-subagent-section"
           icon={<SubagentIcon aria-hidden="true" className="size-3" />}
-          label="Sub-agents"
+          label="Helpers"
           summary={
             untracked > 0
               ? `${untracked} untracked${running > 0 ? ` · ${running} running` : ''}`
@@ -1140,7 +1140,7 @@ function ConversationSections({
             fold={{ open: settledOpen, onToggle: onToggleSettled }}
             foldSettled={running > 0 || untracked > 0}
             settledCaption={(count) =>
-              `${count} finished sub-agent${count === 1 ? '' : 's'}`
+              `${count} finished helper${count === 1 ? '' : 's'}`
             }
           />
         </ConversationSection>
@@ -1224,8 +1224,8 @@ function InstanceCounts({
       text: String(shown),
       title:
         runningSubagents > 0
-          ? `${runningSubagents} sub-agent${runningSubagents === 1 ? '' : 's'} running`
-          : `${shown} finished sub-agent${shown === 1 ? '' : 's'}`,
+          ? `${runningSubagents} helper${runningSubagents === 1 ? '' : 's'} running`
+          : `${shown} finished helper${shown === 1 ? '' : 's'}`,
     });
   }
   if (instance.shells.length > 0) {
@@ -3267,7 +3267,7 @@ export function AgentsTab({
         {changes.removeDialog}
         {subagentRows.length === 0 ? null : (
           <InspectorSection
-            label="Sub-agents"
+            label="Helpers"
             count={
               subagentUntracked > 0
                 ? `${subagentUntracked} untracked${subagentRunning > 0 ? ` · ${subagentRunning} running` : ''}`
@@ -3277,7 +3277,7 @@ export function AgentsTab({
                     ? `${subagentRunning} running`
                     : `${subagentRows.length} · ${subagentRunning} running`
             }>
-            <InspectorList label="Sub-agents">
+            <InspectorList label="Helpers">
               {subagentShown.map(({ agent, thread }) => (
                 <InspectorRow
                   key={`${agent.id}:${thread.id}`}

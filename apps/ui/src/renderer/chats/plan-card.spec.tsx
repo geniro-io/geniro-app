@@ -216,7 +216,7 @@ describe('PlanCard', () => {
     // A malformed call is still answerable — the same rule a question row
     // carrying no card obeys.
     const el = render(card({ input: { title: 'no steps here' } }));
-    expect(buttonNamed(el, 'Deny')).toBeTruthy();
+    expect(buttonNamed(el, 'Don’t allow')).toBeTruthy();
     expect(el.querySelector('ol')).toBeNull();
   });
 });

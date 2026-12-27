@@ -180,7 +180,7 @@ const FIGURE_HELP: Record<string, { what: string; example: string }> = {
       'You send one message, the agent reads twelve files, edits three and answers → 1 turn, 15 tools.',
   },
   tools: {
-    what: 'How many tool calls the agents themselves made — reads, edits, shell commands, MCP calls. What their sub-agents called is counted apart, under the figure.',
+    what: 'How many tool calls the agents themselves made — reads, edits, shell commands, MCP calls. What their helpers called is counted apart, under the figure.',
     example:
       'An agent that greps a repo, opens nine files and runs the tests has already spent a dozen of these inside a single turn.',
   },
@@ -332,7 +332,7 @@ export function RunWaterfallDialog({
 
   const headerControls = (
     <div className="flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-wrap max-sm:gap-y-[6px]">
-      <span className="shrink-0">Where the run went</span>
+      <span className="shrink-0">Time and cost</span>
       {subtitle === undefined ? null : (
         <span
           data-slot="waterfall-subtitle"
@@ -1270,7 +1270,7 @@ function ToolTable({
                 {split ? 'own' : 'calls'}
               </th>
               {split ? (
-                <th className="h-8 px-3 text-right font-medium">sub-agents</th>
+                <th className="h-8 px-3 text-right font-medium">helpers</th>
               ) : null}
               <th className="h-8 px-3 text-right font-medium">of total</th>
             </tr>

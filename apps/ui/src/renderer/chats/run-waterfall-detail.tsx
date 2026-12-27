@@ -316,7 +316,7 @@ function describe(
         : {
             memberId: delegate.memberId,
             eyebrow: `${laneName(delegate.memberId)} · ${at(delegate.startedAt)}`,
-            title: 'A sub-agent',
+            title: 'A helper',
             rows: [
               { label: 'launched by', value: laneName(delegate.memberId) },
               {

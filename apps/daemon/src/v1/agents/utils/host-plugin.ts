@@ -204,7 +204,7 @@ export function hostPluginResultText(outcome: HostPluginOutcome): string {
     case 'stale':
       return `The user approved the plugin but it could not be saved (${outcome.reason}). Nothing was written; tell the user, and propose it again on their word.`;
     case 'posted':
-      return `The plugin is now on the user’s screen, waiting for them. STOP HERE and end your turn, and do not call this tool again for the same plugin. Their ${outcome.buttons ?? 'Approve or Reject'} arrives as your next user message.`;
+      return `The plugin is now on the user’s screen, waiting for them. STOP HERE and end your turn, and do not call this tool again for the same plugin. Their ${outcome.buttons ?? 'Approve or Decline'} arrives as your next user message.`;
     case 'unavailable':
       return `The plugin could not be put to the user (${outcome.reason}). Nothing was saved; describe it in your reply instead.`;
   }

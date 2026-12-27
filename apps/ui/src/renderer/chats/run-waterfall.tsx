@@ -5,7 +5,7 @@ import { RunWaterfallDialog } from './run-waterfall-dialog';
 import type { RunWaterfallState } from './use-run-waterfall';
 
 /** The popup's title while there is no run to draw, matching the full view's. */
-const TITLE = 'Where the run went';
+const TITLE = 'Time and cost';
 
 /**
  * "Where the run went", opened from the agents panel's control row.

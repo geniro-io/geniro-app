@@ -1311,10 +1311,10 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
     // Without the card there is no other record of the answer — dropping the
     // row unconditionally would erase it from the history.
     expect(renderVerdict({ id: 'req-4', allow: true }, new Set())).toContain(
-      '✓ tool approved',
+      '✓ allowed',
     );
     expect(renderVerdict({ id: 'req-5', allow: false }, new Set())).toContain(
-      '✗ tool denied',
+      '✗ not allowed',
     );
     expect(
       renderVerdict({ id: 'req-6', allow: true, answer: 'Blue' }, new Set()),
@@ -1323,7 +1323,7 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
 
   it('keeps a verdict that carries no request id — nothing can vouch for it', () => {
     expect(renderVerdict({ allow: true }, new Set(['req-1']))).toContain(
-      '✓ tool approved',
+      '✓ allowed',
     );
   });
 });

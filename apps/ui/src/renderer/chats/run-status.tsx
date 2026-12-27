@@ -477,7 +477,7 @@ export const STANDING_ACTIVITY = 'Working…';
  * "background work" rather than "sub-agents", which it said until a SECOND
  * thing could hold a run: a detached command outliving its turn now reads
  * `held` too (see `shellsRunning`), and the daemon names no activity for that
- * case at all — so the sub-agent wording was the sentence a shell-held run
+ * case at all — so the helper wording was the sentence a shell-held run
  * would always have shown, and it would have been false every time. The
  * daemon's own phrase still wins wherever it has one, so nothing that could
  * name the count stops naming it.
@@ -490,7 +490,7 @@ export const HELD_ACTIVITY = 'waiting on background work';
  */
 export function heldActivityOf(unit: RunDto['holdingUnit']): string {
   return unit === 'subagent'
-    ? 'waiting on sub-agents'
+    ? 'waiting on helpers'
     : unit === 'command'
       ? 'waiting on background commands'
       : HELD_ACTIVITY;
@@ -500,14 +500,14 @@ const WAITING_ACTIVITY_PREFIX = 'waiting on ';
 
 /**
  * The daemon's activity phrase as a status label when it says the agent only
- * waits (`waiting on 2 sub-agents` → `Waiting on 2 sub-agents`); null for any
+ * waits (`waiting on 2 sub-agents` → `Waiting on 2 helpers`); null for any
  * other activity.
  */
 export function waitingStatusOf(
   activity: string | null | undefined,
 ): string | null {
   return activity?.startsWith(WAITING_ACTIVITY_PREFIX) === true
-    ? `W${activity.slice(1)}`
+    ? `W${activity.slice(1)}`.replace(/\bsub-agent/, 'helper')
     : null;
 }
 
@@ -532,7 +532,7 @@ export function heldWaitPhrase(
 }
 
 function subagentsPhrase(count: number): string {
-  return `Waiting on ${count} sub-agent${count === 1 ? '' : 's'}`;
+  return `Waiting on ${count} helper${count === 1 ? '' : 's'}`;
 }
 
 function commandsPhrase(count: number): string {
@@ -829,7 +829,7 @@ export function isSettledRunStatus(status: RunStatusKind): boolean {
 export function untrackedExplanation(processEnded: boolean): string {
   return processEnded
     ? 'Its process ended before it reported how it finished.'
-    : 'Tracking was lost. This sub-agent may still be running.';
+    : 'Tracking was lost. This helper may still be running.';
 }
 
 /** {@link untrackedExplanation} in a few words, for a shut card's summary. */

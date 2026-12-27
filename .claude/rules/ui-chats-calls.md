@@ -1,10 +1,11 @@
 ---
-description: Chats page — calls, instances and delegates, the header's working members, system chats (analyses, builder and project chats), the run waterfall
+description: Chats page — calls, instances and delegates, the agents a chat called, system chats (analyses, builder and project chats), the run waterfall
 paths:
   - "apps/ui/src/renderer/chats/call-*"
   - "apps/ui/src/renderer/chats/use-call-*"
   - "apps/ui/src/renderer/chats/use-recent-call-messages*"
   - "apps/ui/src/renderer/chats/working-agent*"
+  - "apps/ui/src/renderer/chats/called-agents*"
   - "apps/ui/src/renderer/chats/working-card-parts*"
   - "apps/ui/src/renderer/chats/conversation-work*"
   - "apps/ui/src/renderer/chats/agent-instances*"
@@ -46,7 +47,7 @@ paths:
 
 ## What an agent is doing
 
-- ONE reading, `AgentStanding` (`chats/agent-standing.ts`), in the words a thread says of itself, on every surface that shows an agent: call rows, the inspector, the Agents chip, the conversation dialog, the header's faces (user decision 2026-12-14). Never a second vocabulary.
+- ONE reading, `AgentStanding` (`chats/agent-standing.ts`), in the words a thread says of itself, on every surface that shows an agent: call rows, the inspector, Called agents, the conversation dialog (user decision 2026-12-14). Never a second vocabulary.
 - `callStanding` reads the callee's own rows first, else the daemon's (`withDaemonCallActivity`). It reads the callee's own thread, never a sub-agent's. A card over several conversations shows the one that says most.
 - A call that returned with a command still running reads `Waiting on a command`; a failed or stopped one stays so. A callee that works again after its call reads working again on the conversation's newest call card only.
 - A working call offers Stop call under its message box, asked first (user decision 2026-12-18). A stalled call's strip has Resume and Stop call, neither asked first.
@@ -54,7 +55,7 @@ paths:
 ## Surfaces (user decisions)
 
 - Calls are rows of ONE Team activity block, never a card per call. The row states its own call's figures; the header only the total over every call (overlapping time counts once).
-- Who works is the header's member avatars. The composer shelf's Agents chip appears only once a member has been called, never for the lead alone (2026-12-21), and rests once every called member has settled. There is no floating working-agents card.
+- Who works is said in Details: Called agents (`called-agents.tsx`), a row only once a member has been called, never for the lead alone. The header has no member faces and the shelf no Agents chip (user decision 2026-12-27).
 - An opened row shows the brief, the callee's newest three steps (never a tool result or a delegate's row; folded once a result stands), the result or the failure's reason, nested calls, sub-agents, a message box and Show the whole conversation, whose dialog reads its own rows without moving the window (`use-call-pages.ts`).
 - A row's figures keep one line on a phone: the chip gives way first (`useCallModelRoom`). Never measure inside a `ResizeObserver` callback that can grow the row.
 - A work block draws the phone's layout in a narrow column too, by container query, never by a measurement in script: opt a `BlockShell` in with `fitsColumn` and write `compact:` / `roomy:` / `tight:` (variants in `global.css`).

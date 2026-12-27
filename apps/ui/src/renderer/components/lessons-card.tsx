@@ -666,7 +666,7 @@ export function LessonsCard({
               aria-hidden="true"
               className="size-[14px] shrink-0 self-center text-muted-foreground"
             />
-            Lessons from this thread
+            Lessons from this chat
           </span>{' '}
           <span className="font-normal text-muted-foreground">
             {countsOf(lessons, outcomes)}

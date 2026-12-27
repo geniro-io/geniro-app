@@ -1990,7 +1990,7 @@ export function subagentTitle(block: SubagentBlockEntry): string {
     // So the identity is what is shown, because it is what is known. Its tail
     // rather than the whole: `toolu_01AD1kjdJCqfkzGRTjn5M6mo` is twenty-odd
     // characters of prefix shared by every row, and it is the end that differs.
-    `Sub-agent ${subagentRef(block.id)}`
+    `Helper ${subagentRef(block.id)}`
   );
 }
 

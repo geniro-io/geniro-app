@@ -14170,7 +14170,9 @@ export function Chats({
   );
   const docked = dockShown.length > 0;
   /** A settled chat with a card still waiting is not done, whatever its last turn says. */
-  const dockDecides = docked && !isWorkingFilterStatus(activeRunStatus);
+  const dockDecides =
+    dockCards.some((card) => card.notSent !== true) &&
+    !isWorkingFilterStatus(activeRunStatus);
   /** The composer shows a model button, so a phone's empty field, which puts it away, offers it in +. */
   const settingsOffered =
     activeRun !== null &&
@@ -17509,7 +17511,11 @@ export function Chats({
                                     contextTokens={activeRun.contextTokens}
                                   />
                                 ) : null}
-                                {composerAlert}
+                                {composerAlert === null ? null : (
+                                  <div data-slot="composer-alert">
+                                    {composerAlert}
+                                  </div>
+                                )}
                               </div>
 
                               {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row
@@ -17984,8 +17990,8 @@ export function Chats({
                                       ? null
                                       : activeRun.cwd,
                                   worktreeOf: taskWorktreeOf,
-                                  configDir: activeRun.configDir,
-                                  configDirPin: activeRun.configDirPin,
+                                  configDir: activeRun.configDir ?? null,
+                                  configDirPin: activeRun.configDirPin ?? null,
                                   project: activeRun.project
                                     ? {
                                         name: activeRun.project.name,
@@ -17997,7 +18003,7 @@ export function Chats({
                                           )?.color ?? null,
                                       }
                                     : null,
-                                  workplace: activeRun.workplace,
+                                  workplace: activeRun.workplace ?? null,
                                 }}
                                 metrics={{
                                   settledMs: threadTotalsShown.ms,
@@ -18044,7 +18050,7 @@ export function Chats({
                                     : 'Set goals')
                                 }
                                 onOpenGoals={openGoalsView}
-                                stages={activeRun.stages}
+                                stages={activeRun.stages ?? null}
                                 onOpenStages={() => openInspector('timeline')}
                                 calledAgents={
                                   activeRun.teamId
@@ -18275,9 +18281,9 @@ export function Chats({
                           // `Sub-agent · sub-agent`, which names nothing twice.
                           detailSubagent
                             ? subagentNamed(detailSubagent)
-                              ? `Sub-agent · ${subagentTitle(detailSubagent)}`
+                              ? `Helper · ${subagentTitle(detailSubagent)}`
                               : subagentTitle(detailSubagent)
-                            : 'Sub-agent'
+                            : 'Helper'
                         }
                         className="max-w-2xl">
                         {detailSubagent ? (
@@ -18330,13 +18336,13 @@ export function Chats({
 
                       <ConfirmDialog
                         open={subagentCancelAsk !== null}
-                        title="Send now and stop the sub-agents?"
+                        title="Send now and stop the helpers?"
                         confirmLabel="Stop them and send"
                         busyLabel="Sending…"
                         onCancel={() => answerCancelAsk(false)}
                         onConfirm={() => answerCancelAsk(true)}>
                         {subagentCancelAsk?.detail ??
-                          'Sending this now cancels the sub-agents still running, and whatever they have not finished is lost.'}{' '}
+                          'Sending this now cancels the helpers still running, and whatever they have not finished is lost.'}{' '}
                         Keep it queued and it goes out when this turn ends.
                       </ConfirmDialog>
 

@@ -474,7 +474,7 @@ export function FolderChangesChip({
       })}>
       <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />
       <span className={cn('shrink-0', SHELF_LABEL_CLASS)}>Changes</span>
-      {figures === null ? null : lines === null ? (
+      {figures === null ? null : lines === null || floor ? (
         <span className="shrink-0 text-muted-foreground tabular-nums">
           {figures.files}
           {floor ? '+' : ''} {noun}

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { DockMessageButton } from './dock-message';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -41,7 +42,7 @@ describe('PinnedRequests with an analysis card beside a question', () => {
     count: 3,
   };
 
-  it('counts both cards and tabs each', () => {
+  it('counts both cards and names each on the step to it', () => {
     act(() => {
       root.render(
         <PinnedRequests
@@ -51,13 +52,19 @@ describe('PinnedRequests with an analysis card beside a question', () => {
         />,
       );
     });
+    const step = (label: string): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`,
+      )!;
 
     expect(toggle().textContent).toContain('Waiting on you · 2 requests');
-    expect(
-      [...container.querySelectorAll('[role="tab"]')].map(
-        (tab) => tab.textContent,
-      ),
-    ).toEqual(['Which colour should the header be?', 'Recommendations · 3']);
+    expect(step('Previous request').title).toBe(
+      'Previous request: Agent asks: Which colour should the header be?',
+    );
+    act(() => step('Previous request').click());
+    expect(step('Next request').title).toBe(
+      'Next request: Recommendations waiting on you',
+    );
   });
 
   it('shows a question that arrives while a card asking nothing is on screen', () => {
@@ -78,9 +85,8 @@ describe('PinnedRequests with an analysis card beside a question', () => {
         );
       });
     const shown = () =>
-      [...container.querySelectorAll<HTMLElement>('[role="tabpanel"]')].find(
-        (panel) => !panel.hidden,
-      )?.textContent;
+      container.querySelector<HTMLElement>('[data-dock-card]:not([hidden])')
+        ?.textContent;
 
     draw([recommendations, lessons]);
     expect(shown()).toBe('pinned-lessons');
@@ -125,5 +131,101 @@ describe('PinnedRequests with an analysis card beside a question', () => {
       draw([older, { ...newer, notSent: true }]);
       expect(shown()).toBe('pinned-newer');
     });
+  });
+});
+
+describe('PinnedRequests sharing the column with the message box', () => {
+  const second = { ...question, id: 'pinned-second-question' };
+
+  const draw = (cards: DockCard[]): void => {
+    act(() => {
+      root.render(
+        <div>
+          {cards.length > 0 ? (
+            <PinnedRequests
+              requests={cards}
+              renderCard={(card) => (
+                <>
+                  <textarea aria-label={card.id} />
+                  <DockMessageButton />
+                </>
+              )}
+              askerOf={() => null}
+            />
+          ) : null}
+          <textarea data-slot="composer-field" />
+        </div>,
+      );
+    });
+  };
+  const field = (): HTMLTextAreaElement =>
+    container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="composer-field"]',
+    )!;
+  const answer = (id: string): HTMLTextAreaElement =>
+    container.querySelector<HTMLTextAreaElement>(`[aria-label="${id}"]`)!;
+  const cardsBox = (): HTMLElement =>
+    container.querySelector<HTMLElement>('[data-slot="pinned-request-cards"]')!;
+  const press = (selector: string): void => {
+    act(() => container.querySelector<HTMLElement>(selector)!.click());
+  };
+
+  it('folds on Write a message instead, focuses the message box and keeps the typed answer for later', () => {
+    draw([question]);
+    answer(question.id).value = 'half an answer';
+
+    press('[data-slot="dock-write-message"]');
+
+    expect(cardsBox().hidden).toBe(true);
+    expect(toggle().hidden).toBe(false);
+    expect(document.activeElement).toBe(field());
+
+    act(() => toggle().click());
+    expect(cardsBox().hidden).toBe(false);
+    expect(answer(question.id).value).toBe('half an answer');
+  });
+
+  it('arrives folded while a message is being typed, leaving the focus in it', () => {
+    draw([]);
+    field().value = 'wait, first';
+    field().focus();
+
+    draw([question]);
+
+    expect(cardsBox().hidden).toBe(true);
+    expect(toggle().hidden).toBe(false);
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('keeps a half-typed answer across a step to another card and back', () => {
+    draw([question, second]);
+    answer(second.id).value = 'half an answer';
+
+    press('button[aria-label="Previous request"]');
+    expect(
+      answer(second.id).closest<HTMLElement>('[data-dock-card]')!.hidden,
+    ).toBe(true);
+    press('button[aria-label="Next request"]');
+
+    expect(answer(second.id).value).toBe('half an answer');
+  });
+
+  it('takes the message box’s place for a question or an approval, not for lessons', () => {
+    const takes = (): boolean =>
+      container
+        .querySelector('[data-slot="pinned-request"]')!
+        .hasAttribute('data-takes-field');
+
+    draw([{ id: 'pinned-takes-lessons', kind: 'lessons', count: 1 }]);
+    expect(takes()).toBe(false);
+
+    draw([
+      {
+        id: 'pinned-takes-approval',
+        kind: 'request',
+        payload: { toolName: 'Bash' },
+      },
+    ]);
+    expect(takes()).toBe(true);
   });
 });

@@ -1954,14 +1954,17 @@ function PermissionCard({
         summary={settledSummary(
           verdictVerb,
           verdictDetail,
-          resource !== null
-            ? settledFold.collapsed && typeof headerTitle === 'string'
-              ? headerTitle
-              : null
-            : changeCard
-              ? proposal
-              : permissionReceiptDetail,
+          notSaved
+            ? null
+            : resource !== null
+              ? settledFold.collapsed && typeof headerTitle === 'string'
+                ? headerTitle
+                : null
+              : changeCard
+                ? proposal
+                : permissionReceiptDetail,
         )}
+        summaryWhole={notSaved}
         icon={headerIcon}
         title={headerTitle}
         meta={headerMeta}

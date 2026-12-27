@@ -331,6 +331,12 @@ describe('a settled card', () => {
       outcome: 'not-saved',
       answer: 'the project changed since claude read it',
     });
+    // A refusal is never cut: the line reads it whole, the title gives way.
+    const verb = el.querySelector('[data-slot="receipt-verb"]')!;
+    expect(verb.getAttribute('data-whole')).toBe('true');
+    expect(verb.textContent).toContain(
+      'the project changed since claude read it',
+    );
     openFold(el);
     expect(verdictOf(el).textContent).toContain('Not deleted');
     expect(verdictOf(el).textContent).not.toContain('Not saved');

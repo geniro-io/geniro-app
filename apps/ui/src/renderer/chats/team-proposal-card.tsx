@@ -418,7 +418,12 @@ function LibraryTeamCard({
         fold={settledFold}
         time={verdictTime}
         outcome={verdict === true && !notSaved}
-        summary={settledSummary(verb, verdictDetail?.replace(/^✓ /, ''), what)}
+        summary={settledSummary(
+          verb,
+          verdictDetail?.replace(/^✓ /, ''),
+          notSaved ? null : what,
+        )}
+        summaryWhole={notSaved}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           proposal.mode === 'create'
@@ -976,7 +981,12 @@ function RunTeamCard({
         fold={settledFold}
         time={verdictTime}
         outcome={verdict === true && outcomeLine.failure === null}
-        summary={settledSummary(verb, verdict ? outcomeLine.text : null, what)}
+        summary={settledSummary(
+          verb,
+          verdict ? outcomeLine.text : null,
+          outcomeLine.failure ?? what,
+        )}
+        summaryWhole={verdict === true && outcomeLine.failure !== null}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           <span id={titleId}>

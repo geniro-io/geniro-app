@@ -38,7 +38,11 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjectRefs } from '../projects/use-projects';
-import { PageBanner, PageBannerSlotContext } from '../settings/page-banner';
+import {
+  PAGE_BANNER_SLOT_CLASS,
+  PageBanner,
+  PageBannerSlotContext,
+} from '../settings/page-banner';
 import { SettingsPhoneHeader } from '../settings/settings-phone-header';
 import {
   SECTION_LABEL,
@@ -206,15 +210,6 @@ export function Stats({
           actions={periodControl}
         />
       )}
-      <div className="relative z-10 h-0">
-        <div
-          ref={setBannerSlot}
-          className={cn(
-            WIDE_PAGE_COLUMN,
-            'pointer-events-none absolute inset-x-0 top-[8px] flex flex-col gap-[8px]',
-          )}
-        />
-      </div>
       <PageBannerSlotContext.Provider value={bannerSlot}>
         <PageBanner>
           {error && data ? (
@@ -236,6 +231,10 @@ export function Stats({
         </PageBanner>
       </PageBannerSlotContext.Provider>
       <div ref={scrollRef} className={PAGE_BODY_SCROLL}>
+        <div
+          ref={setBannerSlot}
+          className={cn(WIDE_PAGE_COLUMN, PAGE_BANNER_SLOT_CLASS)}
+        />
         <div
           className={cn(
             WIDE_PAGE_COLUMN,

@@ -1274,7 +1274,7 @@ describe('TranscriptItem — message rows, delegated work', () => {
         })}
       />,
     );
-    expect(container.textContent).toContain('sub-agent');
+    expect(container.textContent).toContain('helper');
   });
 });
 

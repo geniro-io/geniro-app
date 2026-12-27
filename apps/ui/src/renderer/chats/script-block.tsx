@@ -375,7 +375,7 @@ function ScriptLinkRow({
     link.kind === 'question'
       ? 'Asked you a question'
       : link.kind === 'call'
-        ? `Called ${callee} — open in Team activity`
+        ? `Called ${callee} — open the call`
         : 'Raised a card — open it';
   return (
     <WorkRow

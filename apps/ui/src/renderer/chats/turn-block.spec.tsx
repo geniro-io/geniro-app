@@ -1202,7 +1202,7 @@ describe('TurnBlock — adjacent sub-agents share one block', () => {
     ].filter((shell) =>
       shell
         .querySelector('[data-slot="block-header"]')
-        ?.textContent?.includes('Sub-agents'),
+        ?.textContent?.includes('Helpers'),
     );
   const rowsOf = (group: HTMLElement): (string | null)[] =>
     [...group.querySelectorAll('[data-role="subagent-block"]')].map((row) =>

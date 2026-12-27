@@ -1987,6 +1987,31 @@ describe('a plain question', () => {
     expect(env.CODEX_HOME).toBe('/Users/x/.codex-work');
   });
 
+  it('leaves no tool that starts another agent, sets a goal, sleeps or asks the user, for a title too', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn(stdout);
+    const adapter = adapterWith({ groupSpawnFn });
+    await adapter.askPlain(ask);
+    await adapter.generateTitle({
+      opening: 'The CSV export drops the last row',
+      reply: null,
+      latest: null,
+      model: 'gpt-6-luna',
+      configDir: null,
+    });
+    const asked = calls.filter(({ args }) => args.includes('exec'));
+    expect(asked).toHaveLength(2);
+    for (const { args } of asked) {
+      for (const setting of [
+        'agents.enabled=false',
+        'features.goals=false',
+        'features.sleep_tool=false',
+        'tools.experimental_request_user_input.enabled=false',
+      ]) {
+        expect(args[args.indexOf(setting) - 1]).toBe('-c');
+      }
+    }
+  });
+
   it("keeps the profile's own AGENTS.md from the CLI, and the login where it is", async () => {
     const spawned: [string, readonly string[]][] = [];
     const { groupSpawnFn } = oneshotSpawn(stdout);

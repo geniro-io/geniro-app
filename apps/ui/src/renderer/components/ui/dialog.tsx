@@ -33,6 +33,7 @@ import {
 } from './return-focus';
 import { Spinner } from './spinner';
 import { showInTopLayer } from './top-layer';
+import { PHONE_TOUCH_BAR_CLASS } from './touch-reach';
 import { useBackdropPress } from './use-backdrop-press';
 import { cn } from './utils';
 
@@ -58,7 +59,7 @@ export function DialogPageTitle({
 }): React.JSX.Element {
   return (
     <div className="flex min-w-0 items-center gap-[8px]">
-      <div className="flex min-w-0 flex-1 items-baseline gap-[10px] max-sm:flex-col max-sm:items-stretch max-sm:gap-0">
+      <div className="flex min-w-0 flex-1 items-center gap-[10px] max-sm:flex-col max-sm:items-stretch max-sm:gap-0">
         <span
           title={title}
           className="max-w-full min-w-0 truncate text-[14px] font-semibold max-sm:text-[17px] max-sm:leading-[22px] sm:shrink-0 sm:max-w-[60%]">
@@ -79,7 +80,13 @@ export function DialogPageTitle({
         )}
       </div>
       {children === undefined ? null : (
-        <div className="flex shrink-0 items-center gap-[4px]">{children}</div>
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-[4px]',
+            PHONE_TOUCH_BAR_CLASS,
+          )}>
+          {children}
+        </div>
       )}
     </div>
   );

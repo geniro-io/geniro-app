@@ -209,6 +209,10 @@ const TIP_OFFSET = 16;
 /** The gap kept between the panel and the window's edges. */
 const TIP_MARGIN = 8;
 
+/** A bar is 10px tall: on a phone its press reaches over the whole 44px lane. */
+const PHONE_BAR_REACH_CLASS =
+  'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[17px]';
+
 /** Where a panel `size` long stands on one axis: past the pointer, else before it, else against the window's edge. */
 export function tipEdge(at: number, size: number, room: number): number {
   const past = at + TIP_OFFSET;
@@ -659,7 +663,8 @@ function LaneTrack({
             data-outcome={turn.outcome}
             aria-label={turnLabel(laneName, turn)}
             className={cn(
-              'absolute inset-y-0 overflow-hidden rounded-full',
+              'absolute inset-y-0 rounded-full',
+              PHONE_BAR_REACH_CLASS,
               TURN_OUTCOME_CLASS[turn.outcome],
               markState(
                 sameMark(selected, mark),
@@ -673,17 +678,19 @@ function LaneTrack({
               rows: turnRows(turn, runFrom),
             })}>
             {fill === null ? null : (
-              <span
-                aria-hidden="true"
-                data-slot="waterfall-context"
-                className={cn(
-                  'absolute bottom-0 left-0 h-[3px]',
-                  fill >= CONTEXT_PRESSURE
-                    ? 'bg-destructive'
-                    : 'bg-background/50',
-                )}
-                style={{ width: `${fill * 100}%` }}
-              />
+              <span className="absolute inset-0 overflow-hidden rounded-full">
+                <span
+                  aria-hidden="true"
+                  data-slot="waterfall-context"
+                  className={cn(
+                    'absolute bottom-0 left-0 h-[3px]',
+                    fill >= CONTEXT_PRESSURE
+                      ? 'bg-destructive'
+                      : 'bg-background/50',
+                  )}
+                  style={{ width: `${fill * 100}%` }}
+                />
+              </span>
             )}
           </button>
         );
@@ -815,6 +822,7 @@ function WaitLane({
               }
               className={cn(
                 'absolute inset-y-0 rounded-full bg-attention',
+                PHONE_BAR_REACH_CLASS,
                 markState(sameMark(selected, mark), critical && !lit),
               )}
               style={spot(placed)}

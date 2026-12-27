@@ -100,7 +100,7 @@ export function waterfallInsights(
       id: 'waited',
       tone: 'warning',
       title: `The work stood still ${formatDuration(waitedOnPath)} waiting for you`,
-      detail: `${data.waits.length} ${data.waits.length === 1 ? 'request' : 'requests'}, the longest took ${formatDuration(data.waits[longest]?.durationMs ?? 0)}`,
+      detail: `${data.waits.length} ${data.waits.length === 1 ? 'request' : 'requests'} from the agents`,
       target: { kind: 'wait', index: longest },
     });
   }

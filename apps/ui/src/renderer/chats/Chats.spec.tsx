@@ -7045,7 +7045,7 @@ describe('Chats — the changes chip', () => {
 
     expect(chipOf(container)?.textContent).toBe('Changes');
     expect(chipOf(container)?.title).toContain(
-      'Not signed in to GitHub in gh.',
+      'Not signed in to GitHub on this Mac.',
     );
 
     await act(async () => {
@@ -7053,7 +7053,9 @@ describe('Chats — the changes chip', () => {
     });
 
     const screen = document.querySelector('[role="dialog"]');
-    expect(screen?.textContent).toContain('Not signed in to GitHub in gh.');
+    expect(screen?.textContent).toContain(
+      'Not signed in to GitHub on this Mac.',
+    );
     expect(
       screen
         ?.querySelector('[data-slot="review-scope"]')

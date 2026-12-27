@@ -390,7 +390,7 @@ export const ChangesNotCounted: Story = {
           reading={chipReading(null, {
             pullRequests: 1,
             folders: 0,
-            note: 'Not signed in to GitHub in gh.',
+            note: 'Not signed in to GitHub on this Mac.',
           })}
           onOpen={() => {}}
         />

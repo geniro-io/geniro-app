@@ -195,7 +195,7 @@ function FigureHelp({
       align="start"
       triggerClassName={cn(
         children !== undefined &&
-          'relative rounded-[4px] text-left text-[13px] whitespace-nowrap after:absolute after:-inset-x-[4px] after:-top-[14px] after:-bottom-[14px]',
+          'relative rounded-[4px] text-left text-[13px] whitespace-nowrap after:absolute after:-inset-x-[8px] after:-top-[14px] after:-bottom-[14px]',
       )}
       panelClassName="w-80 p-3"
       trigger={

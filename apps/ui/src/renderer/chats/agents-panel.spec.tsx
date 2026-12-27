@@ -4232,7 +4232,7 @@ describe('ThreadPullRequestsSection — a merge request glab could not read', ()
     );
     expect(
       el.querySelector('[data-slot="pull-request-access"]')?.textContent,
-    ).toBe('Not signed in to gitlab.com in glab.');
+    ).toBe('Not signed in to gitlab.com on this Mac.');
     const detail = el.querySelector('[data-slot="pull-request-list-detail"]');
     expect(detail?.textContent).toBe('!42');
     expect(detail?.classList.contains('text-foreground')).toBe(true);

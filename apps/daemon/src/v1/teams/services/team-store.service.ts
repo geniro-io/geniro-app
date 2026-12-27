@@ -12,7 +12,10 @@ import { parseDocument } from 'yaml';
 
 import { environment } from '../../../environments';
 import { atomicWrite } from '../../../utils/atomic-file';
-import type { FileWrite } from '../../../utils/write-files-together';
+import type {
+  FileWrite,
+  TogetherOptions,
+} from '../../../utils/write-files-together';
 import {
   type AgentDefinition,
   isBasedAgent,
@@ -22,11 +25,16 @@ import {
   type AgentFiles,
   AgentLibraryStore,
 } from '../../agent-library/services/agent-library-store.service';
+import {
+  type BrokenFile,
+  KnownPlaces,
+} from '../../agent-library/utils/known-places';
 import { libraryLock } from '../../agent-library/utils/library-lock';
 import {
   basedOnIt,
   baseRefusal,
   brokenEntry,
+  elsewhereRefusal,
   type LibraryEntry,
   type LibraryLookup,
   type LibraryRefusal,
@@ -123,8 +131,10 @@ export interface TeamStoreOptions {
 export interface TeamFiles {
   teams: Map<string, { document: TeamDocument; source: string }>;
   unreadable: Map<string, string>;
-  /** The unreadable ones, as far as their files still say. */
+  /** The unreadable ones, as far as their files still say or said when they last loaded. */
   broken: LibraryEntry[];
+  /** The unreadable ones nothing is known of. */
+  unplaced: string[];
   agents: AgentFiles;
 }
 
@@ -170,6 +180,7 @@ export class TeamStoreService {
   private readonly logger = new Logger(TeamStoreService.name);
   private readonly dir: string;
   readonly agents: AgentLibraryStore;
+  private readonly places: KnownPlaces;
 
   /** Each library file as last seen here, by slug: what tells an outside edit from our own write. */
   private seen = new Map<string, string>();
@@ -189,6 +200,9 @@ export class TeamStoreService {
           ? {}
           : { agentsDir: `${options.teamsDir}-agents` },
       );
+    this.places = new KnownPlaces(
+      join(this.agents.directory, '.team-places.json'),
+    );
   }
 
   private async fileSignature(slug: string): Promise<string | null> {
@@ -231,6 +245,7 @@ export class TeamStoreService {
   /** Note the library as it stands, so only later changes are announced. */
   async noteLibraryFiles(): Promise<void> {
     await mkdir(this.dir, { recursive: true });
+    await this.agents.recover().catch(() => undefined);
     this.seen = await this.fileSignatures();
     await mkdir(this.agents.directory, { recursive: true });
     await this.agents.noteFiles();
@@ -386,7 +401,7 @@ export class TeamStoreService {
     const agents = await this.agents.files();
     const teams: TeamFiles['teams'] = new Map();
     const unreadable = new Map<string, string>();
-    const broken: LibraryEntry[] = [];
+    const broken: BrokenFile[] = [];
     await Promise.all(
       (await this.slugs()).map(async (slug) => {
         const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
@@ -398,6 +413,7 @@ export class TeamStoreService {
               (await this.exists(path))
             ) {
               unreadable.set(slug, messageOf(error));
+              broken.push({ id: slug, said: null });
             }
             return null;
           },
@@ -409,11 +425,19 @@ export class TeamStoreService {
           teams.set(slug, { document: parseTeamDefinition(source), source });
         } catch (error) {
           unreadable.set(slug, messageOf(error));
-          broken.push(brokenEntry(slug, source));
+          broken.push({ id: slug, said: brokenEntry(slug, source) });
         }
       }),
     );
-    return { teams, unreadable, broken, agents };
+    return {
+      teams,
+      unreadable,
+      ...(await this.places.settle(
+        [...teams].map(([slug, { document }]) => entryOfTeam(slug, document)),
+        broken,
+      )),
+      agents,
+    };
   }
 
   entriesOf(files: TeamFiles): LibraryEntry[] {
@@ -449,6 +473,11 @@ export class TeamStoreService {
       };
     }
     const { definition } = held.document;
+    this.checkUses(
+      files,
+      definition.project ?? null,
+      definition.members.map(({ uses }) => uses),
+    );
     return {
       ...resolveOwnTeam(definition, this.agentReader(files)),
       sources: [
@@ -458,6 +487,24 @@ export class TeamStoreService {
     };
   }
 
+  /** The team a based one stands on, refused when either lives where the other may not reach. */
+  private baseTeamOf(
+    files: TeamFiles,
+    { basedOn, project, changes }: BasedTeamDefinition,
+  ): ResolvedTeam & { sources: string[] } {
+    const base = this.ownTeamOf(files, basedOn);
+    this.refuse(
+      elsewhereRefusal(
+        entryOfTeam(basedOn, files.teams.get(basedOn)!.document),
+        project ?? null,
+      ),
+    );
+    this.checkUses(files, project ?? null, [
+      ...new Set((changes.add ?? []).map(({ uses }) => uses)),
+    ]);
+    return base;
+  }
+
   private agentHash(files: TeamFiles, id: string): string {
     return this.agents.wireOf(files.agents, id).hash;
   }
@@ -465,7 +512,7 @@ export class TeamStoreService {
   /**
    * One team put together from its files. Refuses `TEAM_NOT_FOUND`,
    * `TEAM_YAML_INVALID`, `TEAM_BASE_UNREADABLE`, an agent it names that cannot
-   * be read, and `TEAM_CHANGES_UNREAD`. A based team whose lead is gone comes
+   * be read, a base or an agent that lives in another project, and `TEAM_CHANGES_UNREAD`. A based team whose lead is gone comes
    * without a trigger, so its page can pick one.
    */
   wireOf(files: TeamFiles, slug: string): TeamWire {
@@ -517,7 +564,7 @@ export class TeamStoreService {
         `what ${definition.name} changes could not be read when it was made: ${definition.unread}`,
       );
     }
-    const base = this.ownTeamOf(files, definition.basedOn);
+    const base = this.baseTeamOf(files, definition);
     const resolved = resolveBasedTeam(
       { slug, name: definition.name, projectId },
       base,
@@ -626,11 +673,13 @@ export class TeamStoreService {
     projectId: string | null,
     preferred: string | null,
   ): Promise<LibraryLookup> {
+    const files = await this.files();
     return lookUp(
-      this.entriesOf(await this.files()),
+      this.entriesOf(files),
       slug,
       projectId,
       preferred,
+      files.unplaced,
     );
   }
 
@@ -681,6 +730,7 @@ export class TeamStoreService {
         before: null,
         source: null,
         projectId,
+        insteadOf: null,
       });
       return this.land(landed, writes);
     });
@@ -703,12 +753,18 @@ export class TeamStoreService {
 
   /**
    * Write agents and teams that came with a file, all or none. `plan` works
-   * out from the library as it stands what is written; `undo` takes it back.
+   * out from the library as it stands what is written. `alongside` is part of
+   * the same change: while it runs nothing else writes or hears of the new
+   * entries, and its failure takes them back.
    */
-  async landNew(plan: (files: TeamFiles) => NewLibraryEntries): Promise<{
-    undo: () => Promise<void>;
-  }> {
-    return libraryLock.run(async () => {
+  async landNew(
+    plan: (files: TeamFiles) => NewLibraryEntries,
+    options: Pick<TogetherOptions, 'alongside' | 'onKept'> & {
+      /** Told after the plan; see `AgentLibraryStore.takeInterrupted`. */
+      note?: () => string | undefined;
+    } = {},
+  ): Promise<void> {
+    await libraryLock.run(async () => {
       const files = await this.files();
       const { agents, teams } = plan(files);
       const nextAgents = new Map(files.agents.agents);
@@ -754,22 +810,10 @@ export class TeamStoreService {
           content: nextTeams.get(slug)!.source,
         })),
       ];
-      const announce = async (): Promise<void> => {
-        for (const { slug } of teams) {
-          await this.announce(slug);
-        }
-      };
-      await this.agents.commit(writes);
-      await announce();
-      return {
-        undo: () =>
-          libraryLock.run(async () => {
-            await this.agents.commit(
-              writes.map(({ path }) => ({ path, content: null })),
-            );
-            await announce();
-          }),
-      };
+      await this.agents.commit(writes, { ...options, note: options.note?.() });
+      for (const { slug } of teams) {
+        await this.announce(slug);
+      }
     });
   }
 
@@ -829,15 +873,14 @@ export class TeamStoreService {
           : this.ownTeamOf(files, slug).team.instructionBlocks,
       );
       const document = held?.document;
+      const place = document === undefined ? null : entryOfTeam(slug, document);
       return this.land(
         slug,
         this.writesOf(files, slug, team, {
           before: document?.kind === 'own' ? document.definition : null,
           source: document?.kind === 'own' ? (held?.source ?? null) : null,
-          projectId:
-            document === undefined
-              ? null
-              : entryOfTeam(slug, document).projectId,
+          projectId: place?.projectId ?? null,
+          insteadOf: place?.insteadOf ?? null,
         }),
       );
     });
@@ -1072,6 +1115,7 @@ export class TeamStoreService {
             before: null,
             source: null,
             projectId,
+            insteadOf: projectId === null ? null : entry.insteadOf,
           }),
         );
       }
@@ -1246,10 +1290,7 @@ export class TeamStoreService {
     slug: string,
     definition: BasedTeamDefinition,
   ): Team {
-    const base = this.ownTeamOf(files, definition.basedOn);
-    this.checkUses(files, definition.project ?? null, [
-      ...new Set((definition.changes.add ?? []).map((ref) => ref.uses)),
-    ]);
+    const base = this.baseTeamOf(files, definition);
     return ledTeam(
       resolveBasedTeam(
         { slug, name: definition.name, projectId: definition.project ?? null },
@@ -1328,6 +1369,7 @@ export class TeamStoreService {
       before: OwnTeamDefinition | null;
       source: string | null;
       projectId: string | null;
+      insteadOf: string | null;
     },
   ): FileWrite[] {
     const split = splitTeam(held.before, this.agentReader(files), team);
@@ -1370,6 +1412,7 @@ export class TeamStoreService {
     const definition: OwnTeamDefinition = {
       ...split.shell,
       ...place,
+      ...(held.insteadOf === null ? {} : { insteadOf: held.insteadOf }),
       members: split.members.map(({ id, uses, changes }) =>
         refOf(id, uses ?? newIds.get(id)!, changes),
       ),

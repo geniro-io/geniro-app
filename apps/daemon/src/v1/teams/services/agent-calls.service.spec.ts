@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -210,7 +210,6 @@ describe('AgentCallsService', () => {
 
   async function agents(...ids: string[]): Promise<void> {
     await library.list();
-    const { mkdirSync } = await import('node:fs');
     mkdirSync(join(dir, 'agents'), { recursive: true });
     ids.forEach((id) => agent(id));
   }
@@ -352,6 +351,29 @@ describe('AgentCallsService', () => {
         status: 'error',
         error: expect.stringMatching(/^UNKNOWN_AGENT/),
       });
+    });
+
+    it('refuses a call by the base’s name or handle while the project’s own agent file cannot be opened', async () => {
+      await agents('rosa', 'rosa-web');
+      agent('rosa-web', { name: 'Rosa', project: 'p1', basedOn: 'rosa' });
+      await addRun('c1', { projectId: 'p1' });
+      await addRun('c2', { projectId: 'p2' });
+      await library.files();
+      const path = join(dir, 'agents', 'rosa-web.agent.yaml');
+      rmSync(path);
+      mkdirSync(path);
+
+      for (const named of ['rosa', 'Rosa']) {
+        expect(
+          await service.call('c1', SINGLE_AGENT_NODE, ask(named)),
+        ).toMatchObject({
+          status: 'error',
+          error: expect.stringMatching(/^AGENT_CANNOT_RUN.*rosa-web/),
+        });
+      }
+      expect(
+        await service.call('c2', SINGLE_AGENT_NODE, ask('rosa')),
+      ).toMatchObject({ status: 'pending' });
     });
 
     it('calls nobody from a chat in plan mode', async () => {

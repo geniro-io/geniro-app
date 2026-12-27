@@ -682,19 +682,12 @@ export class TeamOverlayService
     if (found.kind === 'missing') {
       return { slug, base: team, team, overlay: null };
     }
-    const own = project?.teamSlug ?? null;
-    if (
-      own !== null &&
-      found.kind !== 'several' &&
-      own !== found.id &&
-      files.unreadable.has(own) &&
-      !entries.some(({ id }) => id === own)
-    ) {
+    if (found.kind === 'unknown') {
       throw new BaseException('TEAM_OVERLAY_UNREADABLE', 400, {
-        description: `The file of the team that works in this project by default cannot be opened, so nothing says whether it stands in for ${clipCardText(team.name, SENTENCE_NAME_MAX)} here.`,
+        description: `The file of the team ‘${found.file}’ cannot be opened, so nothing says whether it stands in for ${clipCardText(team.name, SENTENCE_NAME_MAX)} here.`,
         fields: [
           detailField(
-            `${underHome(this.store.locate(own).path)}\n${files.unreadable.get(own)}`,
+            `${underHome(this.store.locate(found.file).path)}\n${files.unreadable.get(found.file)}`,
           ),
         ],
       });
@@ -760,19 +753,13 @@ export class TeamOverlayService
       projectId,
       project?.agentId ?? null,
     );
-    const own = project?.agentId ?? null;
-    const unopened = files.agents.unreadable.find(({ id }) => id === own);
-    if (
-      unopened !== undefined &&
-      agentId !== own &&
-      !files.agents.broken.some(({ id }) => id === own)
-    ) {
+    if (found.kind === 'unknown') {
+      const { file } = found;
       throw new BaseException('AGENT_UNREADABLE', 400, {
-        description:
-          'The file of the agent that works in this project by default cannot be opened, so nothing says whether it stands in for this one here.',
+        description: `The file of the agent ‘${file}’ cannot be opened, so nothing says whether it stands in for this one here.`,
         fields: [
           detailField(
-            `${underHome(this.store.agents.pathOf(unopened.id))}\n${unopened.reason}`,
+            `${underHome(this.store.agents.pathOf(file))}\n${files.agents.unreadable.find(({ id }) => id === file)?.reason ?? ''}`,
           ),
         ],
       });

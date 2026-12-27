@@ -273,10 +273,40 @@ describe('a team based on another', () => {
     expect((await store.get('dev-web')).team.instructionBlocks).toEqual(
       before.team.instructionBlocks,
     );
-    expect(await store.lookUp('dev-team', 'p1', null)).toEqual({
-      kind: 'found',
-      id: 'dev-web',
-    });
+    const standsIn = { kind: 'found', id: 'dev-web' };
+    expect(await store.lookUp('dev-team', 'p1', null)).toEqual(standsIn);
+
+    // As a restored version is written: the whole team at once.
+    const whole = (await store.get('dev-web')).team;
+    await store.save('dev-web', { ...whole, instructionBlocks: [] });
+    expect(await store.lookUp('dev-team', 'p1', null)).toEqual(standsIn);
+  });
+
+  it('takes a change of several files back when the daemon stopped in the middle of it', async () => {
+    const path = (id: string) => store.agents.pathOf(id);
+    const texts = () =>
+      Promise.all(['ada', 'grace'].map((id) => readFile(path(id), 'utf8')));
+    const before = await texts();
+    // The first of the two files is written, the second is not, and a third was edited by hand since.
+    const linus = await readFile(path('linus'), 'utf8');
+    await writeFile(
+      join(store.agents.directory, '.writing.json'),
+      JSON.stringify({
+        note: null,
+        files: [
+          { path: path('ada'), before: before[0], wrote: 'name: Other\n' },
+          { path: path('linus'), before: 'name: Old\n', wrote: 'name: New\n' },
+          { path: path('grace'), before: before[1], wrote: 'name: Other\n' },
+        ],
+      }),
+    );
+    await writeFile(path('ada'), 'name: Other\n');
+
+    const next = new TeamStoreService({ teamsDir: dir });
+
+    expect((await next.get('dev-team')).team).toEqual(DEV);
+    expect(await texts()).toEqual(before);
+    expect(await readFile(path('linus'), 'utf8')).toBe(linus);
   });
 
   it('puts each part of a whole save back where it came from and refuses a stale one', async () => {

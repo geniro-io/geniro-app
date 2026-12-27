@@ -1,12 +1,18 @@
 import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
+import { z } from 'zod';
 
 import { atomicWrite } from '../../../utils/atomic-file';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -24,6 +30,7 @@ import {
   exchangedAgent,
   type ExchangeFile,
   exchangeText,
+  type ImportPlan,
   parseExchangeFile,
   planImport,
   sharedBasedTeam,
@@ -35,9 +42,15 @@ import { type TeamFiles, TeamStoreService } from './team-store.service';
 
 const DOCUMENTS_A_PLACE = 200;
 
+/** What an import that never finished may have filed, by where and since when. */
+const InterruptedImportSchema = z.object({
+  place: z.string(),
+  since: z.string(),
+});
+
 /** Agents and teams as one file each, for another Mac. */
 @Injectable()
-export class LibraryExchangeService {
+export class LibraryExchangeService implements OnApplicationBootstrap {
   private readonly logger = new Logger(LibraryExchangeService.name);
 
   constructor(
@@ -46,6 +59,33 @@ export class LibraryExchangeService {
     private readonly projects: ProjectDao,
     private readonly em: EntityManager,
   ) {}
+
+  /** An import a stop cut off leaves no agents or teams, so its documents go too. */
+  async onApplicationBootstrap(): Promise<void> {
+    await this.store.agents.recover().catch(() => undefined);
+    for (const note of this.store.agents.takeInterrupted()) {
+      const cut = InterruptedImportSchema.safeParse(JSON.parse(note));
+      if (cut.success) {
+        await this.takeBack(await this.importedSince(cut.data));
+      }
+    }
+  }
+
+  private async importedSince({
+    place,
+    since,
+  }: z.infer<typeof InterruptedImportSchema>): Promise<string[]> {
+    const { documents } = await this.knowledge.list({
+      place,
+      status: 'waiting',
+      limit: DOCUMENTS_A_PLACE,
+    });
+    return documents.flatMap(({ id, status, createdAt, source }) =>
+      status === 'proposed' && source.actor === 'import' && createdAt >= since
+        ? [id]
+        : [],
+    );
+  }
 
   async options(
     kind: LibraryExchangeKind,
@@ -136,23 +176,64 @@ export class LibraryExchangeService {
         'The file changed since it was opened: open it again',
       );
     }
-    let plan: ReturnType<typeof planImport> | null = null;
-    const landed = await this.store.landNew((files) => {
-      plan = planImport(file, files, new Set(input.use));
-      return plan.entries;
+    let plan: ImportPlan | null = null;
+    let kept: string[] = [];
+    try {
+      await this.store.landNew(
+        (files) => {
+          plan = planImport(file, files, new Set(input.use));
+          return plan.entries;
+        },
+        {
+          note: () =>
+            file.documents.length === 0
+              ? undefined
+              : JSON.stringify({
+                  place: this.documentsPlaceOf(plan!),
+                  since: new Date().toISOString(),
+                }),
+          alongside: () =>
+            this.fileDocuments(file, this.documentsPlaceOf(plan!)),
+          onKept: (paths) => {
+            kept = paths;
+          },
+        },
+      );
+    } catch (error) {
+      if (kept.length === 0) {
+        throw error;
+      }
+      throw new BadRequestException(
+        'LIBRARY_IMPORT_LEFT',
+        `${error instanceof Error ? error.message : String(error)}. These were changed meanwhile and stay: ${kept.map((path) => basename(path)).join(', ')}`,
+      );
+    }
+    const { main, entries } = plan!;
+    return {
+      kind: file.kind,
+      ...main,
+      agents: entries.agents.length,
+      documents: file.documents.length,
+    };
+  }
+
+  private documentsPlaceOf(plan: ImportPlan): string {
+    return placeKeyOf({
+      projectId: null,
+      teamSlug: plan.documentsTeam?.slug ?? null,
     });
-    const { main, documentsTeam, entries } = plan!;
+  }
+
+  /** The documents of a file as proposals in `place`, all or none. */
+  private async fileDocuments(
+    file: ExchangeFile,
+    place: string,
+  ): Promise<void> {
     const made: string[] = [];
     try {
       for (const { handle: _handle, ...text } of file.documents) {
         const outcome = await this.knowledge.create(
-          {
-            ...text,
-            place: placeKeyOf({
-              projectId: null,
-              teamSlug: documentsTeam!.slug,
-            }),
-          },
+          { ...text, place },
           'import',
         );
         if (outcome.kind !== 'applied' && outcome.kind !== 'proposed') {
@@ -167,15 +248,8 @@ export class LibraryExchangeService {
       }
     } catch (error) {
       await this.takeBack(made);
-      await landed.undo();
       throw error;
     }
-    return {
-      kind: file.kind,
-      ...main,
-      agents: entries.agents.length,
-      documents: file.documents.length,
-    };
   }
 
   private async takeBack(documentIds: readonly string[]): Promise<void> {

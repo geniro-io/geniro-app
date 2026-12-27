@@ -1,16 +1,19 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
+  InternalException,
   NotFoundException,
 } from '@packages/common';
 
 import { environment } from '../../../environments';
 import {
   type FileWrite,
+  recoverFilesTogether,
+  type TogetherOptions,
   writeFilesTogether,
 } from '../../../utils/write-files-together';
 import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
@@ -29,11 +32,13 @@ import {
   type SaveSavedAgent,
   type UnreadableAgent,
 } from '../agent-library.types';
+import { type BrokenFile, KnownPlaces } from '../utils/known-places';
 import { libraryLock } from '../utils/library-lock';
 import {
   basedOnIt,
   baseRefusal,
   brokenEntry,
+  elsewhereRefusal,
   type LibraryEntry,
   type LibraryLookup,
   type LibraryRefusal,
@@ -56,8 +61,10 @@ export interface StoredAgent {
 export interface AgentFiles {
   agents: Map<string, StoredAgent>;
   unreadable: UnreadableAgent[];
-  /** The unreadable ones, as far as their files still say. */
+  /** The unreadable ones, as far as their files still say or said when they last loaded. */
   broken: LibraryEntry[];
+  /** The unreadable ones nothing is known of. */
+  unplaced: string[];
 }
 
 export interface AgentLibraryOptions {
@@ -73,7 +80,13 @@ export interface AgentLibraryOptions {
 @Injectable()
 export class AgentLibraryStore {
   readonly directory: string;
+  private readonly logger = new Logger(AgentLibraryStore.name);
+  private readonly journal: string;
+  private readonly places: KnownPlaces;
   private seen = new Map<string, string>();
+  private recovery: Promise<void> | null = null;
+  /** Notes of the changes taken back because the daemon stopped in the middle of them. */
+  private interrupted: string[] = [];
 
   constructor(
     options: AgentLibraryOptions = {},
@@ -81,6 +94,45 @@ export class AgentLibraryStore {
   ) {
     this.directory =
       options.agentsDir ?? join(environment.userDataDir, AGENTS_DIR_NAME);
+    this.journal = join(this.directory, '.writing.json');
+    this.places = new KnownPlaces(join(this.directory, '.places.json'));
+  }
+
+  /**
+   * Take back a change of either library a stop cut off, before anything reads
+   * or writes them. One that cannot be put back is tried again by the next
+   * write, which it refuses.
+   */
+  async recover(): Promise<void> {
+    this.recovery ??= this.takeBackInterrupted().catch((error: unknown) => {
+      this.recovery = null;
+      this.logger.error(
+        `an unfinished change of the library stays: ${messageOf(error)}`,
+      );
+      throw new InternalException(
+        'LIBRARY_UNFINISHED',
+        'An earlier change of your agents and teams was cut off and could not be taken back',
+      );
+    });
+    return this.recovery;
+  }
+
+  /** What {@link recover} took back, told once. */
+  takeInterrupted(): string[] {
+    return this.interrupted.splice(0);
+  }
+
+  private async takeBackInterrupted(): Promise<void> {
+    const taken = await recoverFilesTogether(this.journal);
+    if (taken === null) {
+      return;
+    }
+    this.logger.warn(
+      `took back a change of the library a stop cut off${taken.kept.length === 0 ? '' : `, all but what was written since: ${taken.kept.join(', ')}`}`,
+    );
+    if (taken.note !== null) {
+      this.interrupted.push(taken.note);
+    }
   }
 
   pathOf(id: string): string {
@@ -91,28 +143,43 @@ export class AgentLibraryStore {
   }
 
   async files(): Promise<AgentFiles> {
+    await this.recover().catch(() => undefined);
     const agents = new Map<string, StoredAgent>();
     const unreadable: UnreadableAgent[] = [];
-    const broken: LibraryEntry[] = [];
+    const broken: BrokenFile[] = [];
     for (const id of await this.ids()) {
       let source: string | null = null;
       try {
         source = await readFile(this.pathOf(id), 'utf8');
         agents.set(id, { id, definition: parseAgentYaml(source), source });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        // A link to a file that is gone still holds its name.
+        if (
+          (error as NodeJS.ErrnoException).code !== 'ENOENT' ||
+          (await this.exists(id))
+        ) {
           unreadable.push({
             id,
             path: this.pathOf(id),
             reason: messageOf(error),
           });
-          if (source !== null) {
-            broken.push(brokenEntry(id, source));
-          }
+          broken.push({
+            id,
+            said: source === null ? null : brokenEntry(id, source),
+          });
         }
       }
     }
-    return { agents, unreadable, broken };
+    return {
+      agents,
+      unreadable,
+      ...(await this.places.settle(
+        [...agents.values()].map(({ id, definition }) =>
+          entryOf(id, definition),
+        ),
+        broken,
+      )),
+    };
   }
 
   async list(): Promise<SavedAgentList> {
@@ -140,7 +207,7 @@ export class AgentLibraryStore {
     return this.wireOf(await this.files(), id);
   }
 
-  /** What `id` is with its base applied. Refuses `AGENT_NOT_FOUND`, `AGENT_YAML_INVALID` and `AGENT_BASE_UNREADABLE`. */
+  /** What `id` is with its base applied. Refuses `AGENT_NOT_FOUND`, `AGENT_YAML_INVALID`, `AGENT_BASE_UNREADABLE` and `BASE_ELSEWHERE`. */
   wireOf(files: AgentFiles, id: string): SavedAgentWire {
     const stored = files.agents.get(id);
     if (stored === undefined) {
@@ -174,6 +241,12 @@ export class AgentLibraryStore {
         `${definition.name} is based on '${definition.basedOn}', whose file ${baseFault(files, definition.basedOn)}`,
       );
     }
+    this.refuse(
+      elsewhereRefusal(
+        entryOf(base.id, base.definition),
+        definition.project ?? null,
+      ),
+    );
     const laid = basedAgent(
       agentPartOf(base.definition),
       definition.name,
@@ -215,7 +288,14 @@ export class AgentLibraryStore {
     projectId: string | null,
     preferred: string | null,
   ): Promise<LibraryLookup> {
-    return lookUp(this.entriesOf(await this.files()), id, projectId, preferred);
+    const files = await this.files();
+    return lookUp(
+      this.entriesOf(files),
+      id,
+      projectId,
+      preferred,
+      files.unplaced,
+    );
   }
 
   create(input: CreateSavedAgent): Promise<SavedAgentWire> {
@@ -336,8 +416,18 @@ export class AgentLibraryStore {
   }
 
   /** Write files of both libraries as one change, then say which agents moved. Only under the library lock. */
-  async commit(writes: readonly FileWrite[]): Promise<void> {
-    await writeFilesTogether(writes);
+  async commit(
+    writes: readonly FileWrite[],
+    options: Omit<TogetherOptions, 'journal'> = {},
+  ): Promise<void> {
+    await this.recover();
+    try {
+      await writeFilesTogether(writes, { ...options, journal: this.journal });
+    } catch (error) {
+      // What could not be put back is still in the journal.
+      this.recovery = null;
+      throw error;
+    }
     await this.announce(
       writes
         .filter(({ path }) => path.endsWith(AGENT_SUFFIX))
@@ -373,6 +463,13 @@ export class AgentLibraryStore {
         return id;
       }
     }
+  }
+
+  private async exists(id: string): Promise<boolean> {
+    return lstat(this.pathOf(id)).then(
+      () => true,
+      () => false,
+    );
   }
 
   private async ids(): Promise<string[]> {

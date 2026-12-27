@@ -1,4 +1,11 @@
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -139,6 +146,30 @@ describe('AgentLibraryStore', () => {
     expect(await ids('p1')).toEqual([own.id]);
     await store.save('rosa', { agent: { ...ROSA, model: 'haiku' } });
     expect((await store.get(own.id)).agent.model).toBe('opus');
+  });
+
+  it('refuses an agent whose base was moved to another project by hand', async () => {
+    await store.create({ agent: ROSA });
+    const own = await store.create({ basedOn: 'rosa', name: 'Rosa Docs' });
+    const path = store.pathOf('rosa');
+    await writeFile(path, `${await readFile(path, 'utf8')}project: p2\n`);
+
+    await expect(store.get(own.id)).rejects.toMatchObject({
+      errorCode: 'BASE_ELSEWHERE',
+    });
+    expect((await store.list()).unreadable.map(({ id }) => id)).toEqual([
+      own.id,
+    ]);
+  });
+
+  it('lists a link whose file is gone instead of forgetting the agent', async () => {
+    const { id } = await store.create({ agent: ROSA });
+    await unlink(store.pathOf(id));
+    await symlink(join(dir, 'unmounted'), store.pathOf(id));
+
+    expect((await store.list()).unreadable.map((entry) => entry.id)).toEqual([
+      id,
+    ]);
   });
 
   it('refuses the second of two saves read at the same version', async () => {

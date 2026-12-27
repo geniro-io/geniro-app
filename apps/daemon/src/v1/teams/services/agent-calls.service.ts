@@ -8,7 +8,7 @@ import {
 
 import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
-import { namesOf } from '../../agent-library/utils/library-scope';
+import { lookUp, namesOf } from '../../agent-library/utils/library-scope';
 import {
   type HostRowWire,
   type RowOrigin,
@@ -429,47 +429,60 @@ export class AgentCallsService {
     run: Run,
     named: string,
   ): Promise<SavedAgentWire | Refusal> {
-    const agents = await this.library.visibleIn(run.projectId);
+    const files = await this.library.files();
+    const entries = this.library.entriesOf(files);
     const wanted = named.trim().toLowerCase();
-    const byName = agents.filter(
-      ({ id, agent }) =>
-        id.toLowerCase() === wanted || agent.name.toLowerCase() === wanted,
+    const here = entries.filter(
+      ({ projectId }) => projectId === null || projectId === run.projectId,
     );
-    const exact =
-      byName.find(({ id }) => id.toLowerCase() === wanted) ??
-      (byName.length === 1 ? byName[0] : undefined);
-    if (exact !== undefined) {
-      return exact;
-    }
+    const byId = here.filter(({ id }) => id.toLowerCase() === wanted);
+    const matches =
+      byId.length > 0
+        ? byId
+        : here.filter(({ name }) => name.toLowerCase() === wanted);
     const project =
       run.projectId === null
         ? null
         : await this.projects.getById(run.projectId, this.em.fork());
-    const found = await this.library.lookUp(
-      wanted,
-      run.projectId,
-      project?.agentId ?? null,
+    // A name leads where a start by it would: to the project's own agent in its place.
+    const reached = matches.map(({ id }) =>
+      lookUp(
+        entries,
+        id,
+        run.projectId,
+        project?.agentId ?? null,
+        files.unplaced,
+      ),
     );
-    if (found.kind === 'found') {
-      const agent = agents.find(({ id }) => id === found.id);
-      if (agent !== undefined) {
-        return agent;
-      }
-    }
-    if (found.kind === 'several' || byName.length > 1) {
-      const names =
-        found.kind === 'several'
-          ? namesOf(found.entries)
-          : byName.map(({ id }) => id).join(', ');
+    const several = reached.find((found) => found.kind === 'several');
+    const ids = new Set(
+      reached.flatMap((found) => (found.kind === 'found' ? [found.id] : [])),
+    );
+    if (several !== undefined || ids.size > 1) {
       return refuse(
         'UNKNOWN_AGENT',
-        `'${named}' could be any of ${names} here — name one by its handle`,
+        `'${named}' could be any of ${several === undefined ? [...ids].join(', ') : namesOf(several.entries)} here — name one by its handle`,
       );
     }
-    return refuse(
-      'UNKNOWN_AGENT',
-      `there is no agent '${named}' here — list_agents names those there are`,
-    );
+    const unknown = reached.find((found) => found.kind === 'unknown');
+    if (unknown !== undefined) {
+      return refuse(
+        'AGENT_CANNOT_RUN',
+        `the file of the agent '${unknown.file}' cannot be opened, so nothing says whether it stands in for '${named}' here — tell the user`,
+      );
+    }
+    const [id] = ids;
+    if (id === undefined) {
+      return refuse(
+        'UNKNOWN_AGENT',
+        `there is no agent '${named}' here — list_agents names those there are`,
+      );
+    }
+    try {
+      return this.library.wireOf(files, id);
+    } catch (error) {
+      return refuse('AGENT_CANNOT_RUN', `${messageOf(error)} — tell the user`);
+    }
   }
 
   /** The member a call reaches, brought into the run when it is not there yet; or why not. */

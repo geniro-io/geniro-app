@@ -41,13 +41,28 @@ export type LibraryLookup =
   | { kind: 'found'; id: string }
   | { kind: 'missing' }
   | { kind: 'elsewhere'; id: string }
-  | { kind: 'several'; entries: LibraryEntry[] };
+  | { kind: 'several'; entries: LibraryEntry[] }
+  /** A file nobody could ever open may stand in for it here. */
+  | { kind: 'unknown'; file: string };
 
 export function basedOnIt(
   entries: readonly LibraryEntry[],
   id: string,
 ): LibraryEntry[] {
   return entries.filter((entry) => entry.basedOn === id);
+}
+
+/** Why something living in `projectId` may not use `entry`, or null. */
+export function elsewhereRefusal(
+  entry: Pick<LibraryEntry, 'name' | 'projectId'>,
+  projectId: string | null,
+): LibraryRefusal | null {
+  return entry.projectId === null || entry.projectId === projectId
+    ? null
+    : {
+        code: 'BASE_ELSEWHERE',
+        message: `${entry.name} lives in one project, so only something of that project can be based on it`,
+      };
 }
 
 /** Why `id` may not stand on `basedOn` while living in `projectId`, or null. */
@@ -83,13 +98,7 @@ export function baseRefusal(
       };
     }
   }
-  if (base.projectId !== null && base.projectId !== child.projectId) {
-    return {
-      code: 'BASE_ELSEWHERE',
-      message: `${base.name} lives in one project, so only something of that project can be based on it`,
-    };
-  }
-  return null;
+  return elsewhereRefusal(base, child.projectId);
 }
 
 /** Why `id` may not live in `projectId` while others stand on it, or null. */
@@ -138,13 +147,14 @@ export function standInsOf(
 /**
  * What the name `id` means in `projectId`: the project's own entry based on
  * it, else itself. Several of those: `preferred` (the project's own worker)
- * when it is one of them.
+ * when it is one of them. `unplaced` are files nothing is known of.
  */
 export function lookUp(
   entries: readonly LibraryEntry[],
   id: string,
   projectId: string | null,
   preferred: string | null,
+  unplaced: readonly string[] = [],
 ): LibraryLookup {
   const standIns = standInsOf(entries, id, projectId);
   const chosen =
@@ -161,9 +171,13 @@ export function lookUp(
   if (named === undefined) {
     return { kind: 'missing' };
   }
-  return named.projectId === null || named.projectId === projectId
-    ? { kind: 'found', id }
-    : { kind: 'elsewhere', id };
+  if (named.projectId !== null && named.projectId !== projectId) {
+    return { kind: 'elsewhere', id };
+  }
+  const standsInItself = named.basedOn !== null || named.insteadOf !== null;
+  return projectId !== null && !standsInItself && unplaced.length > 0
+    ? { kind: 'unknown', file: unplaced[0]! }
+    : { kind: 'found', id };
 }
 
 /** What a list drawn in `projectId` offers: shared entries and its own, without a shared one its own stands in for. */

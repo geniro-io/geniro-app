@@ -3,13 +3,18 @@ import { parseDocument } from 'yaml';
 import { z } from 'zod';
 
 import { serializeYaml } from '../../../utils/yaml-merge';
-import type {
-  AgentDefinition,
-  SavedAgent,
-  SavedAgentChanges,
+import {
+  type AgentDefinition,
+  isBasedAgent,
+  type OwnAgentDefinition,
+  type SavedAgent,
+  type SavedAgentChanges,
 } from '../../agent-library/agent-library.types';
 import { baseRefusal } from '../../agent-library/utils/library-scope';
-import { agentPartOf } from '../../agent-library/utils/saved-agent-resolve';
+import {
+  agentPartOf,
+  basedAgent,
+} from '../../agent-library/utils/saved-agent-resolve';
 import { compactChanges } from '../../agent-library/utils/saved-agent-yaml';
 import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import {
@@ -425,6 +430,31 @@ function freeId(wanted: string, taken: Set<string>): string {
   }
 }
 
+/**
+ * What a new agent based on `base` differs in, asking before every step in
+ * each slot of its pool and called by no other agent, whatever the base is set to.
+ */
+function startsAsking(
+  base: OwnAgentDefinition,
+  name: string,
+  sent: SavedAgentChanges,
+): SavedAgentChanges {
+  const { agent } = basedAgent(agentPartOf(base), name, sent);
+  const freed = agent.pool?.some(
+    ({ approval }) => approval !== undefined && approval !== 'ask',
+  );
+  return {
+    ...sent,
+    ...(agent.approval === 'ask'
+      ? {}
+      : { settings: { ...sent.settings, approval: 'ask' as const } }),
+    ...(freed
+      ? { pool: agent.pool!.map((slot) => ({ ...slot, approval: 'ask' })) }
+      : {}),
+    ...(base.callable === true ? { callable: false } : {}),
+  };
+}
+
 function lowered(values: Iterable<string>): Set<string> {
   return new Set([...values].map((value) => value.toLowerCase()));
 }
@@ -461,6 +491,15 @@ export function planImport(
     ),
   );
 
+  const baseHere = (id: string): OwnAgentDefinition => {
+    const definition =
+      files.agents.agents.get(id)?.definition ??
+      entries.agents.find((entry) => entry.id === id)!.definition;
+    return isBasedAgent(definition)
+      ? unreadable(`${definition.name} is itself based on another agent`)
+      : definition;
+  };
+
   const definitionOf = (
     agent: ExchangedAgent,
     name: string,
@@ -472,7 +511,11 @@ export function planImport(
           `${agent.name} is based on '${agent.basedOn}', which the file does not hold`,
         );
       }
-      return { name, basedOn: base, changes: agent.changes };
+      return {
+        name,
+        basedOn: base,
+        changes: startsAsking(baseHere(base), name, agent.changes),
+      };
     }
     const { id: _id, ...own } = agent;
     return { ...own, name, approval: 'ask' };

@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
@@ -37,7 +37,8 @@ function mac(dir: string) {
     undefined,
     agents,
   );
-  let refuse = false;
+  let refuse: (() => void) | null = null;
+  let stopped: Promise<void> | null = null;
   const knowledge = {
     get: (id: string) => {
       const found = documents.find((entry) => entry.id === id);
@@ -49,45 +50,70 @@ function mac(dir: string) {
       Promise.resolve({
         documents: documents
           .filter((entry) => entry.place === place)
-          .map((entry) => ({ ...entry, bodyBytes: 1, approvedAt: null })),
+          .map((entry) => ({
+            ...entry,
+            bodyBytes: 1,
+            approvedAt: null,
+            status: 'proposed',
+            createdAt: new Date().toISOString(),
+            source: { actor: 'import' },
+          })),
         next: null,
       }),
     create: (input: Omit<FiledDocument, 'id'>) => {
-      if (refuse) {
+      if (refuse !== null) {
+        refuse();
         return Promise.resolve({ kind: 'refused' });
       }
       const made = { ...input, id: `d${documents.length + 1}` };
       documents.push(made);
-      return Promise.resolve({
-        kind: 'proposed',
-        document: made,
-        created: true,
-      });
+      const filed = { kind: 'proposed', document: made, created: true };
+      return stopped === null
+        ? Promise.resolve(filed)
+        : stopped.then(() => filed);
     },
-    setStatus: () => Promise.resolve(),
-    remove: (id: string) => {
+    revisions: (id: string) => Promise.resolve({ revisions: [{ id }] }),
+    reject: (id: string) => {
       documents.splice(
         documents.findIndex((entry) => entry.id === id),
         1,
       );
-      return Promise.resolve();
+      return Promise.resolve({ kind: 'rejected' });
     },
   };
-  const exchange = new LibraryExchangeService(
-    store,
-    knowledge as never,
-    { getById: () => Promise.resolve(null) } as never,
-    { fork: () => ({}) } as never,
-  );
+  const exchangeOf = (over: TeamStoreService) =>
+    new LibraryExchangeService(
+      over,
+      knowledge as never,
+      { getById: () => Promise.resolve(null) } as never,
+      { fork: () => ({}) } as never,
+    );
+  const exchange = exchangeOf(store);
   return {
     dir,
     agents,
     store,
     exchange,
     documents,
-    refuseDocuments: () => {
-      refuse = true;
+    refuseDocuments: (meanwhile = () => undefined as void) => {
+      refuse = meanwhile;
     },
+    /** Holds an import where a stop would end it; the answer lets it go. */
+    stopAfterDocuments: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      stopped = promise;
+      return resolve;
+    },
+    /** The same folders as the next launch reads them. */
+    restarted: () =>
+      exchangeOf(
+        new TeamStoreService(
+          { teamsDir: join(dir, 'teams') },
+          undefined,
+          undefined,
+          new AgentLibraryStore({ agentsDir: join(dir, 'agents') }),
+        ),
+      ),
   };
 }
 
@@ -358,6 +384,81 @@ describe('LibraryExchangeService', () => {
 
     expect(filesIn(join(there.dir, 'teams'))).toEqual([]);
     expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
+  });
+
+  it('starts a new based agent in Ask, called by no other agent, whatever its base here is set to', async () => {
+    await here.exchange.exportTo({
+      kind: 'agent',
+      id: 'iris',
+      path: file,
+      documentIds: [],
+    });
+    const { pool, ...rosa } = (await here.agents.get('rosa')).agent;
+    await there.agents.create({
+      agent: {
+        ...rosa,
+        pool: pool!.map((slot) => ({ ...slot, approval: 'auto' as const })),
+      },
+      callable: true,
+    });
+
+    const { items } = await there.exchange.preview({ path: file, use: [] });
+    expect(items.map(({ name, state }) => ({ name, state }))).toEqual([
+      { name: 'Rosa', state: 'same' },
+      { name: 'Iris', state: 'new' },
+    ]);
+    const { id } = await there.exchange.importFrom({ path: file, use: [] });
+
+    const iris = await there.agents.get(id);
+    expect(iris.callable).toBe(false);
+    expect(iris.agent.approval).toBe('ask');
+    expect(iris.agent.pool).toEqual([
+      { agent: 'codex', configDir: '/accounts/two', approval: 'ask' },
+    ]);
+    expect(iris.agent.instructions).toContain('Only the web.');
+  });
+
+  it('keeps nothing new from the others until its documents are filed, nor after a refusal but what was written meanwhile', async () => {
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'docs-desk',
+      path: file,
+      documentIds: ['style'],
+    });
+    const edited = join(there.dir, 'agents', 'grace.agent.yaml');
+    there.refuseDocuments(() => writeFileSync(edited, 'name: Mine\n'));
+
+    await expect(
+      there.exchange.importFrom({ path: file, use: [] }),
+    ).rejects.toThrow('grace.agent.yaml');
+
+    expect(readFileSync(edited, 'utf8')).toBe('name: Mine\n');
+    expect(filesIn(join(there.dir, 'agents'))).toEqual(['grace.agent.yaml']);
+    expect(filesIn(join(there.dir, 'teams'))).toEqual([]);
+  });
+
+  it('leaves neither files nor documents of an import the daemon was stopped in', async () => {
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'docs-desk',
+      path: file,
+      documentIds: ['style'],
+    });
+    const letGo = there.stopAfterDocuments();
+    const cut = there.exchange.importFrom({ path: file, use: [] });
+    await vi.waitFor(() => expect(there.documents).toHaveLength(1));
+
+    const next = there.restarted();
+    await next.onApplicationBootstrap();
+
+    const left = {
+      documents: [...there.documents],
+      teams: filesIn(join(there.dir, 'teams')),
+      agents: filesIn(join(there.dir, 'agents')),
+    };
+    letGo();
+    await cut;
+    expect(left).toEqual({ documents: [], teams: [], agents: [] });
   });
 
   it('refuses a file that changed after it was shown', async () => {

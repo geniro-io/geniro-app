@@ -1180,7 +1180,7 @@ const CallRow = memo(function CallRow({
       className={REVEALABLE_CARD_CLASS}
       leading={
         <MemberAvatar
-          size={22}
+          size={24}
           name={callee}
           colorKey={block.calleeMemberId ?? callee}
           avatar={avatarOf(block.calleeMemberId)}
@@ -1218,7 +1218,7 @@ const CallRow = memo(function CallRow({
           {notes.length === 0 ? null : (
             <div
               data-slot="call-row-notes"
-              className="flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[46px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+              className="flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[48px] text-[12px] text-muted-foreground max-sm:text-[13px]">
               {notes}
             </div>
           )}

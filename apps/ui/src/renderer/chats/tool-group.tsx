@@ -456,7 +456,9 @@ function FileChangeBlock({
 function changeTotalsOf(
   pairs: readonly ToolPair[],
 ): { added: number; removed: number } | null {
-  let totals: { added: number; removed: number } | null = null;
+  let added = 0;
+  let removed = 0;
+  let changed = false;
   for (const pair of pairs) {
     if (toolPairStatus(pair, true) !== 'done') {
       continue;
@@ -478,12 +480,11 @@ function changeTotalsOf(
       continue;
     }
     const lines = lineChanges(change.oldText, change.newText);
-    totals = {
-      added: (totals?.added ?? 0) + lines.added,
-      removed: (totals?.removed ?? 0) + lines.removed,
-    };
+    added += lines.added;
+    removed += lines.removed;
+    changed = true;
   }
-  return totals;
+  return changed ? { added, removed } : null;
 }
 
 /** The one line a stretch of work folds to: what was done, and the lines it changed. */

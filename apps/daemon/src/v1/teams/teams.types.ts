@@ -3113,7 +3113,7 @@ export const FreshSessionBaseSchema = z
       .object({ projectId: z.string().nullable(), name: z.string() })
       .nullable()
       .describe(
-        "The project the starts ran in, else the folder's last segment (projectId null); null when the member has no start",
+        "The project the starts ran in, else the folder's last segment (projectId null); null when the member has neither a start nor a stored breakdown",
       ),
     starts: z
       .number()

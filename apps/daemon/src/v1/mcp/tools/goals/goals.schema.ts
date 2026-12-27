@@ -1,8 +1,9 @@
 import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
 import {
-  GOAL_MEND_RULE,
-  goalClosingStatusesText,
-} from '../../../agents/utils/goal-closing-text';
+  GoalClosingStatusSchema,
+  GoalSourceSchema,
+} from '../../../agents/chat.types';
+import { enumChoices } from '../../code-mode/api-catalog';
 import type { McpToolIndexHint } from '../../mcp.types';
 import { toolInputSchema } from '../tool-args';
 import {
@@ -14,8 +15,8 @@ import {
 export function goalsIndexHint(): McpToolIndexHint {
   return {
     // Generated, the line would drop `source`, which has a default.
-    input: '{action, goals?: [{text, source, check?}]}',
-    note: `close each with {action:"complete",id,status,evidence}: status ${goalClosingStatusesText()}, evidence non-empty; ${GOAL_MEND_RULE}`,
+    input: `{action, goals?: [{text, source: ${enumChoices(GoalSourceSchema.options)}, check?}]}`,
+    note: `close each with {action:"complete",id,status:${enumChoices(GoalClosingStatusSchema.options)},evidence}`,
   };
 }
 

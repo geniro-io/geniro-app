@@ -16,13 +16,14 @@ import {
 } from './team-note.reader';
 
 export function teamNoteIndexHint(): McpToolIndexHint {
-  const { pullRequest, ticket, typed } = TEAM_NOTE_SUBJECT_EXAMPLES;
+  const { pullRequest, ticket } = TEAM_NOTE_SUBJECT_EXAMPLES;
   return {
+    inlineEnums: ['kind'],
     note: TeamNoteKindSchema.options
       .filter(needsSubject)
       .map(
         (kind) =>
-          `${kind} needs subject (${pullRequest}, ${ticket} or ${SUBJECT_TYPED_FORM}): team_note({kind:"${kind}",subject:"${typed[0]}",text:"…"})`,
+          `${kind} needs subject (${pullRequest}, ${ticket} or ${SUBJECT_TYPED_FORM})`,
       )
       .join('; '),
   };

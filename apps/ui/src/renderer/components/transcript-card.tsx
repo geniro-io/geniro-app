@@ -12,8 +12,7 @@ import { cn } from './ui/utils';
  * The one block of the transcript: a tonal ground, radius 10, no border. A card
  * that needs the user carries the straight attention bar and an attention kind
  * icon; in the dock, whose frame it fills, its title says it in the attention
- * ink instead of the bar. A card
- * drawn inside one that already carries the bar draws neither a bar nor a
+ * ink instead of the bar. A card drawn inside one that already carries the bar draws neither a bar nor a
  * ground of its own, so it never covers that bar; the bar also stands above
  * the card's sticky footer.
  */
@@ -136,7 +135,7 @@ export function TranscriptCardHeader({
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
         // The gallery's ✕ stands over the row's end.
         gallery && 'pr-[44px] max-sm:flex-wrap max-sm:gap-y-1 max-sm:pr-[48px]',
-        wrapTitleOnPhone && 'max-sm:py-[8px]',
+        wrapTitleOnPhone && 'max-sm:items-baseline max-sm:py-[7px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         DOCKED_HEAD_CLASS,
         className,
@@ -144,7 +143,10 @@ export function TranscriptCardHeader({
       {icon === undefined ? null : (
         <span
           data-slot="card-kind-icon"
-          className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
+          className={cn(
+            'flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]',
+            wrapTitleOnPhone && 'max-sm:h-[22px] max-sm:self-start',
+          )}>
           {icon}
         </span>
       )}
@@ -152,6 +154,7 @@ export function TranscriptCardHeader({
         wrapOnPhone={wrapTitleOnPhone}
         className={cn(
           'font-medium',
+          wrapTitleOnPhone && 'max-sm:leading-[22px]',
           layout === 'docked' &&
             'group-data-[needs-you]/card:text-attention max-sm:text-[15px]',
           gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',

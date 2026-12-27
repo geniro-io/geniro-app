@@ -17997,7 +17997,6 @@ export function Chats({
                                           )?.color ?? null,
                                       }
                                     : null,
-                                  branch: null,
                                   workplace: activeRun.workplace,
                                 }}
                                 metrics={{
@@ -18045,6 +18044,8 @@ export function Chats({
                                     : 'Set goals')
                                 }
                                 onOpenGoals={openGoalsView}
+                                stages={activeRun.stages}
+                                onOpenStages={() => openInspector('timeline')}
                                 calledAgents={
                                   activeRun.teamId
                                     ? {

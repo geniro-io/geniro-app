@@ -34,13 +34,14 @@ import {
   ReasoningRunFold,
   ThinkingDisclosure,
 } from './thinking-block';
-import { ToolGroup } from './tool-group';
+import { ToolGroup, WorkRunLine } from './tool-group';
 import {
   type CallBlockEntry,
   entryStartSeq,
   groupSubagentRuns,
   isCardEntry,
   type SubagentBlockEntry,
+  type ToolGroupEntry,
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
@@ -52,6 +53,7 @@ import {
 } from './transcript-item';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { JumpMarkContext } from './use-transcript-jump';
+import { withWorkRuns, type WorkStep } from './work-runs';
 
 /**
  * Reasoning inside a turn reads as the standalone reasoning bubble does: 13px,
@@ -118,7 +120,7 @@ export const TurnBlock = memo(function TurnBlock({
       <span
         data-role="subagent-label"
         className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase opacity-70">
-        sub-agent
+        helper
       </span>
     );
   const mark = useContext(JumpMarkContext);
@@ -256,7 +258,9 @@ export const TurnBlock = memo(function TurnBlock({
       );
       calls = [];
     };
-    for (const piece of groupSubagentRuns(withReasoningRuns(entries))) {
+    for (const piece of withWorkRuns(
+      groupSubagentRuns(withReasoningRuns(entries)),
+    )) {
       if (piece.type === 'call-block') {
         calls.push(piece);
         continue;
@@ -264,6 +268,19 @@ export const TurnBlock = memo(function TurnBlock({
       flush();
       if (piece.type === 'subagent-run') {
         pushSubagents(piece.id, piece.blocks);
+        continue;
+      }
+      if (piece.type === 'work-run') {
+        markBefore(piece.steps.flatMap(stepRows));
+        const seq = entryStartSeq(piece.steps[0] as ToolGroupEntry);
+        out.push(
+          <TranscriptRow
+            key={`work:${piece.id}`}
+            className={cn(mark?.key === `work:${seq}` && JUMP_MARK_CLASS)}
+            {...jumpAnchorProps('row', seq, `work:${seq}`)}>
+            <WorkRunLine run={piece} renderStep={renderRow} />
+          </TranscriptRow>,
+        );
         continue;
       }
       markBefore(piece.type === 'reasoning-run' ? piece.entries : [piece]);
@@ -471,6 +488,11 @@ function TurnMessage({ row }: { row: ChatItem }): React.JSX.Element {
       </AnswerBlock>
     </div>
   );
+}
+
+/** The transcript rows one step of a stretch of work holds. */
+function stepRows(step: WorkStep): readonly TranscriptEntry[] {
+  return step.type === 'reasoning-run' ? step.entries : [step];
 }
 
 /** A question or approval card, which a folded part of a turn still shows: an answered one is the record of the decision. */

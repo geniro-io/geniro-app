@@ -192,30 +192,10 @@ function rowStatuses(): (string | null)[] {
   ].map((icon) => icon.getAttribute('data-status'));
 }
 
-/**
- * The OPERATION glyphs on screen — what each settled row says it did.
- *
- * A settled row spends its leading glyph on the operation rather than on a
- * status, so `rowStatuses` above deliberately returns nothing for one: the two
- * helpers read two different marks, and a row carries exactly one of them.
- */
+/** The operation glyphs of the expanded rows — what each settled call did. */
 function rowOperations(): (string | null)[] {
-  return (
-    [...container.querySelectorAll('button[aria-expanded] [data-operation]')]
-      // The group HEADER is an `aria-expanded` button too, and it now carries
-      // operation glyphs of its own — so this helper has to say which of the two
-      // marks it is reading, or a header strip would be reported as row icons.
-      .filter((icon) => icon.closest(HEADER_OPERATIONS) === null)
-      .map((icon) => icon.getAttribute('data-operation'))
-  );
-}
-
-/** The strip on the COLLAPSED header — what the group says it did, as glyphs. */
-const HEADER_OPERATIONS = '[data-slot="tool-group-operations"]';
-
-function headerOperations(): (string | null)[] {
   return [
-    ...container.querySelectorAll(`${HEADER_OPERATIONS} [data-operation]`),
+    ...container.querySelectorAll('button[aria-expanded] [data-operation]'),
   ].map((icon) => icon.getAttribute('data-operation'));
 }
 
@@ -247,26 +227,11 @@ describe('ToolGroup', () => {
 
     // The sender frame around the group names the agent — the summary line
     // itself stays name-free.
-    expect(container.textContent).toContain('Read 1 file · ran 1 command');
+    expect(container.textContent).toContain('Read 1 file, ran 1 command');
     expect(container.textContent).not.toContain('ls -la');
     expect(container.textContent).not.toContain('file-list');
     const header = container.querySelector('button[aria-expanded]');
     expect(header?.getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('shows what it did as glyphs WHILE COLLAPSED, matching its own summary', () => {
-    // The reported gap: the operation icons existed only once a group was
-    // expanded, so the state a reader spends most of their time in — a column
-    // of collapsed rows — was identical grey text they had to read word by word.
-    render(bashGroup());
-
-    const header = container.querySelector('button[aria-expanded]');
-    expect(header?.getAttribute('aria-expanded')).toBe('false');
-    // Collapsed, and the glyphs are already there — in the summary's own order.
-    expect(container.textContent).toContain('Read 1 file · ran 1 command');
-    expect(headerOperations()).toEqual(['read', 'execute']);
-    // …and no ROW has rendered, so these are the header's own.
-    expect(rowOperations()).toEqual([]);
   });
 
   it('expands to one row per tool, and a row expands to the full input + result', () => {
@@ -333,7 +298,7 @@ describe('ToolGroup', () => {
 });
 
 describe('ToolGroup — delegated work', () => {
-  it('says on screen that a group is a sub-agent’s', () => {
+  it('says on screen that a group is a helper’s', () => {
     // The user-visible half of the sub-agent fix. The grouping is pinned in
     // transcript-groups.spec.ts, but the reported complaint was "rows nobody
     // asked for, with nothing explaining where they came from" — that part
@@ -348,7 +313,7 @@ describe('ToolGroup — delegated work', () => {
         }),
       ]),
     );
-    expect(container.textContent).toContain('sub-agent');
+    expect(container.textContent).toContain('helper');
   });
 });
 
@@ -439,9 +404,7 @@ describe('a file edit shows itself', () => {
     render({ ...editGroup(), standalone: true });
 
     expect(container.textContent).not.toContain('Used 1 tool');
-    expect(
-      container.querySelector('[data-slot="tool-group-operations"]'),
-    ).toBeNull();
+    expect(container.querySelector('[data-slot="work-line"]')).toBeNull();
     // The change is still there, and still names what it changed.
     expect(container.querySelector('[data-slot="diff"]')).not.toBeNull();
     expect(container.textContent).toContain('Edit');
@@ -630,7 +593,6 @@ describe('ToolGroup — a call its script stopped before it went out', () => {
 
     const header = container.querySelector('button[aria-expanded]');
     expect(header?.textContent).toBe('1 call not sent');
-    expect(container.querySelector(HEADER_OPERATIONS)).toBeNull();
     click(header);
     const row = container.querySelector('[data-slot="tool-row"]');
     expect(
@@ -648,7 +610,7 @@ describe('ToolGroup — a call its script stopped before it went out', () => {
       ]),
     );
     expect(container.querySelector('button[aria-expanded]')?.textContent).toBe(
-      'Ran 1 command · 1 not sent',
+      'Ran 1 command, 1 not sent',
     );
   });
 });

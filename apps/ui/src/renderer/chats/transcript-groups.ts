@@ -87,12 +87,7 @@ import {
   readTaskAnnouncement,
 } from './task-payload';
 import { readTeamNotePayload, savedTeamNoteSeq } from './team-note-payload';
-import {
-  isAgentToolName,
-  toolKindOf,
-  type ToolOperation,
-  toolOperationOf,
-} from './tool-kind';
+import { isAgentToolName, toolKindOf, toolOperationOf } from './tool-kind';
 import {
   formatToolName,
   resultDiffsOf,
@@ -5517,7 +5512,7 @@ function diffPathOf(result: ChatItem | null): string | null {
 
 /**
  * The collapsed group's one-line summary, Claude/Cursor-style:
- * "Read 4 files · ran 3 commands · edited 1 file".
+ * "Read 4 files, edited 1, ran 3 commands".
  *
  * Every bucket names what the agent DID, because a bare "Used 7 tools" is the
  * one thing a reader cannot act on — seven reads and seven edits are the same
@@ -5659,72 +5654,23 @@ export function toolGroupSummary(pairs: readonly ToolPair[]): string {
   }
   return sent.length === 0
     ? `${plural(unsent, 'call')} not sent`
-    : `${sentSummary(sent)} · ${unsent} not sent`;
+    : `${sentSummary(sent)}, ${unsent} not sent`;
 }
 
 function sentSummary(pairs: readonly ToolPair[]): string {
-  const { spoken, accounted } = foldToolGroup(pairs);
-  const parts = spoken.map((phrase) => phrase.text);
+  const { parts, accounted } = foldToolGroup(pairs);
   if (parts.length === 0 || accounted < pairs.length) {
     parts.unshift(`Used ${plural(pairs.length, 'tool')}`);
-    return parts.join(' · ');
+    return parts.join(', ');
   }
   // The breakdown is now the whole line, so it opens the sentence.
   const [first, ...rest] = parts;
-  return [first!.charAt(0).toUpperCase() + first!.slice(1), ...rest].join(
-    ' · ',
-  );
+  return [first!.charAt(0).toUpperCase() + first!.slice(1), ...rest].join(', ');
 }
 
-/**
- * How many operation glyphs a collapsed group's header carries.
- *
- * Three because the header is a one-line summary sitting in a narrow column and
- * a strip of glyphs long enough to need counting has stopped being a glance —
- * and because the phrases behind them are already spelled out in the sentence
- * beside it, so the icons are an index into that sentence rather than a
- * replacement for it.
- */
-const MAX_GROUP_OPERATION_ICONS = 3;
-
-/**
- * The operations a collapsed group's header should draw glyphs for — the same
- * ones {@link toolGroupSummary} SPEAKS, in the same order, capped.
- *
- * Off the same fold as the sentence, deliberately: a second pass over the pairs
- * is how an icon strip comes to disagree with the words next to it (a group
- * reading "read 2 files" under a terminal glyph). It also means the strip
- * inherits the summary's own honesty rules for free — an operation the sentence
- * cannot account for gets no glyph either, rather than a picture asserting
- * something the text declined to.
- *
- * `delegate`, `delete` and `move` are counted by the fold and never spoken, so
- * they draw nothing here either — see the note beside their phrases.
- */
-export function toolGroupOperations(
-  pairs: readonly ToolPair[],
-): ToolOperation[] {
-  return foldToolGroup(pairs.filter((pair) => !isNotSent(pair)))
-    .spoken.map((phrase) => phrase.operation)
-    .slice(0, MAX_GROUP_OPERATION_ICONS);
-}
-
-/** One thing a group is reported to have done: the operation, and its wording. */
-interface ToolGroupPhrase {
-  operation: ToolOperation;
-  text: string;
-}
-
-/**
- * The ONE pass over a group's pairs, feeding both the header's sentence and its
- * glyphs.
- *
- * Split out of {@link toolGroupSummary} rather than copied so the two readings
- * cannot drift — the same reason `toolOperationOf` is one classifier serving
- * both the summary and the per-row icon.
- */
+/** The pass over a group's pairs behind its sentence. */
 function foldToolGroup(pairs: readonly ToolPair[]): {
-  spoken: ToolGroupPhrase[];
+  parts: string[];
   accounted: number;
 } {
   let commands = 0;
@@ -5824,59 +5770,39 @@ function foldToolGroup(pairs: readonly ToolPair[]): {
         break;
     }
   }
-  const spoken: ToolGroupPhrase[] = [];
+  const parts: string[] = [];
+  let namedFiles = false;
+  const speakFiles = (verb: string, count: number): void => {
+    parts.push(`${verb} ${namedFiles ? String(count) : plural(count, 'file')}`);
+    namedFiles = true;
+  };
   if (opened.size > 0) {
-    spoken.push({
-      operation: 'read',
-      text: `read ${plural(opened.size, 'file')}`,
-    });
+    speakFiles('read', opened.size);
   }
   if (searches > 0) {
-    spoken.push({
-      operation: 'search',
-      text: `searched ${plural(searches, 'time')}`,
-    });
-  }
-  if (commands > 0) {
-    spoken.push({
-      operation: 'execute',
-      text: `ran ${plural(commands, 'command')}`,
-    });
+    parts.push(`searched ${plural(searches, 'time')}`);
   }
   if (edited.size > 0) {
-    spoken.push({
-      operation: 'edit',
-      text: `edited ${plural(edited.size, 'file')}`,
-    });
+    speakFiles('edited', edited.size);
   }
   if (created.size > 0) {
-    spoken.push({
-      operation: 'create',
-      text: `created ${plural(created.size, 'file')}`,
-    });
+    speakFiles('created', created.size);
+  }
+  if (commands > 0) {
+    parts.push(`ran ${plural(commands, 'command')}`);
   }
   if (fetches > 0) {
-    spoken.push({
-      operation: 'fetch',
-      text: `fetched ${plural(fetches, 'page')}`,
-    });
+    parts.push(`fetched ${plural(fetches, 'page')}`);
   }
   // `delegations` is counted into `accounted` and then deliberately NOT
   // spoken: a delegation already renders as its own sub-agent block directly
-  // below this row, so naming it here says the same thing twice — which is
-  // what "Delegated to 5 subagents" sitting over five sub-agent cards actually
-  // looked like. It stays ACCOUNTED for so a group that MIXES delegations with
-  // real work still reads as its breakdown ("Read 3 files") rather than
-  // falling through to the "Used N tools" catch-all. A group of nothing BUT
-  // delegations never reaches a reader at all: `buildSubagentBlocks` strips
-  // those pairs out and drops the emptied group.
+  // below this row, so naming it here says the same thing twice. It stays
+  // ACCOUNTED for so a group that MIXES delegations with real work still reads
+  // as its breakdown rather than falling through to the "Used N tools" line.
   if (mcpCalls > 0) {
-    spoken.push({
-      operation: 'mcp',
-      text: `called ${plural(mcpCalls, 'MCP tool')}`,
-    });
+    parts.push(`called ${plural(mcpCalls, 'MCP tool')}`);
   }
-  return { spoken, accounted };
+  return { parts, accounted };
 }
 
 /** One-line argument preview for a tool row (the command, the path, …). */

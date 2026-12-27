@@ -64,6 +64,25 @@ describe('foldsHolding', () => {
     expect(foldsHolding(entries, 59)).toEqual(['subagent:B']);
   });
 
+  it('opens the stretch of work a row is in before the group holding it', () => {
+    const call = (seq: number, id: string, name: string): ChatItem[] => [
+      row(seq, 'tool_call', { id, name, input: {} }),
+      row(seq + 1, 'tool_result', { id, result: 'ok' }),
+    ];
+    const entries = groupTranscript([
+      ...call(1, 'r', 'Read'),
+      row(3, 'reasoning', { text: 'Next.' }),
+      ...call(4, 'b', 'Bash'),
+    ]);
+
+    expect(foldsHolding(entries, 5)).toEqual([
+      'work:i1',
+      'tools:i4',
+      'tool:i4',
+    ]);
+    expect(foldsHolding(entries, 3)).toEqual(['work:i1', 'thinking:i3']);
+  });
+
   it('names the card a row is in, and answers nothing for a row the transcript does not hold', () => {
     const entries = [
       block(

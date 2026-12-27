@@ -2,17 +2,18 @@ import { createContext, memo, useContext } from 'react';
 
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_ROW_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { type BlockStatus } from './block-shell';
 import { browserToolEntryOf, BrowserToolRow } from './browser-tool-row';
 import { FILE_CHANGE_PREVIEW_ROWS } from './diff-view';
 import { jumpAnchorProps } from './jump-target';
-import { useTurnOver } from './live-row';
+import { RunSettledContext, useTurnOver } from './live-row';
 import { PathText } from './path-text';
 import { NestedThreadContext } from './subagent-context';
 import { useThreadOverride } from './thread-ui-memory';
 import { ToolBodyView } from './tool-body-view';
-import { ToolCallIcon, ToolOperationIcon, toolRowAccent } from './tool-icon';
+import { ToolCallIcon, toolRowAccent } from './tool-icon';
 import { liftedToolElementOf, ToolPairElementView } from './tool-pair-element';
 import {
   formatToolName,
@@ -29,7 +30,6 @@ import {
   showsFileChange,
   toolCallSummary,
   type ToolGroupEntry,
-  toolGroupOperations,
   toolGroupSummary,
   type ToolPair,
   toolPairStatus,
@@ -38,6 +38,14 @@ import { payloadString } from './transcript-item';
 import type { TranscriptNodeMeta } from './transcript-payload';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { JumpMarkContext } from './use-transcript-jump';
+import {
+  isLiftedPair,
+  toolSegments,
+  type WorkRun,
+  workRunFoldKey,
+  workRunPairs,
+  type WorkStep,
+} from './work-runs';
 
 /**
  * Whether a turn's intermediate steps start FOLDED, whatever the app would
@@ -444,6 +452,87 @@ function FileChangeBlock({
   );
 }
 
+/** Lines the successful file changes among `pairs` added and removed, or null when none did. */
+function changeTotalsOf(
+  pairs: readonly ToolPair[],
+): { added: number; removed: number } | null {
+  let totals: { added: number; removed: number } | null = null;
+  for (const pair of pairs) {
+    if (toolPairStatus(pair, true) !== 'done') {
+      continue;
+    }
+    const payload: unknown = pair.call.payload;
+    const input = (payload as { input?: unknown } | null)?.input;
+    const body = toolInputBody(payloadString(payload, 'name') ?? 'tool', input);
+    const answer =
+      (pair.result?.payload as { result?: unknown } | null | undefined)
+        ?.result ?? null;
+    const resultBody = toolResultBody(input, answer);
+    const change =
+      body?.kind === 'diff'
+        ? body
+        : resultBody.kind === 'diff'
+          ? resultBody
+          : null;
+    if (change === null) {
+      continue;
+    }
+    const lines = lineChanges(change.oldText, change.newText);
+    totals = {
+      added: (totals?.added ?? 0) + lines.added,
+      removed: (totals?.removed ?? 0) + lines.removed,
+    };
+  }
+  return totals;
+}
+
+/** The one line a stretch of work folds to: what was done, and the lines it changed. */
+function WorkLineHeader({
+  open,
+  onToggle,
+  pairs,
+  running,
+  helper = false,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  pairs: readonly ToolPair[];
+  running: boolean;
+  /** Says the work is a helper's, where no enclosure names it. */
+  helper?: boolean;
+}): React.JSX.Element {
+  const totals = changeTotalsOf(pairs);
+  const summary = toolGroupSummary(pairs);
+  return (
+    <button
+      type="button"
+      data-slot="work-line"
+      aria-expanded={open}
+      onClick={onToggle}
+      className={cn(
+        'flex w-full min-w-0 items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors focus-outline-inset hover:text-foreground max-sm:text-[13px]',
+        PHONE_TOUCH_ROW_CLASS,
+      )}>
+      <FoldChevron open={open} className="size-3.5" />
+      {helper ? (
+        <span className="shrink-0 text-muted-foreground/70">helper</span>
+      ) : null}
+      <span data-slot="work-line-summary" title={summary} className="truncate">
+        {summary}
+      </span>
+      {totals === null ? null : (
+        <span
+          data-slot="work-line-changes"
+          className="shrink-0 font-mono text-[12px] tabular-nums max-sm:text-[13px]">
+          <span className="text-success">+{totals.added}</span>{' '}
+          <span className="text-destructive">−{totals.removed}</span>
+        </span>
+      )}
+      {running ? <Spinner /> : null}
+    </button>
+  );
+}
+
 /**
  * A collapsed run of tool calls — geniro web's WorkingBlock: a bare
  * summary header ("Used N tools · edited M files…", chevron, a spinner
@@ -472,7 +561,6 @@ const GroupedTools = memo(function GroupedTools({
   const settled = useTurnOver(group.closed);
   const nested = useContext(NestedThreadContext);
   const running = !settled && group.pairs.some((pair) => pair.result === null);
-  const operations = toolGroupOperations(group.pairs);
   // ONE file change, lifted out of the run around it — so there is no run left
   // to summarise. A header here would read `Used 1 tool · edited 1 file` over a
   // row already saying `Edit  src/foo.ts`, and put a second chevron in front of
@@ -493,52 +581,16 @@ const GroupedTools = memo(function GroupedTools({
     <div
       data-role="tool-group"
       className="flex w-full flex-col gap-1.5 text-sm">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOverride(!open)}
-        className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors focus-outline-inset hover:text-foreground">
-        <FoldChevron open={open} className="size-3.5" />
-        {/*
-          Said out loud, because the alternative is what the user reported:
-          rows of commands nobody in this conversation asked for, with nothing
-          on screen explaining where they came from. The parent tool call's id
-          is not shown — it means nothing to a reader — only the fact of the
-          delegation.
-
-          Withheld inside a sub-agent enclosure, whose header already names the
-          delegate: there, every row of the block would repeat it.
-        */}
-        {group.parentToolUseId === null || nested ? null : (
-          <span className="shrink-0 text-muted-foreground/70">sub-agent</span>
-        )}
-        {/*
-          What the group DID, as glyphs, before the sentence that says the same
-          thing in words. The icons existed only once a group was EXPANDED, so
-          the one state a reader spends most of their time looking at — a
-          transcript of collapsed rows — was a column of identical grey text
-          they had to read word by word to scan.
-
-          Drawn from the same fold as the sentence beside them
-          (`toolGroupOperations`), so the strip can never name work the words
-          do not, and capped at three by that function.
-        */}
-        {operations.length > 0 ? (
-          <span
-            data-slot="tool-group-operations"
-            className="flex shrink-0 items-center gap-1">
-            {operations.map((operation) => (
-              <ToolOperationIcon
-                key={operation}
-                operation={operation}
-                className="size-3.5"
-              />
-            ))}
-          </span>
-        ) : null}
-        <span className="truncate">{toolGroupSummary(group.pairs)}</span>
-        {running ? <Spinner /> : null}
-      </button>
+      {/* A helper's work says so, or rows nobody in the conversation asked for
+          have nothing on screen saying where they came from; inside a helper's
+          enclosure the header already names it. */}
+      <WorkLineHeader
+        open={open}
+        onToggle={() => setOverride(!open)}
+        pairs={group.pairs}
+        running={running}
+        helper={group.parentToolUseId !== null && !nested}
+      />
       {open ? (
         <div className="ml-[21px] flex flex-col gap-px text-muted-foreground">
           {toolRowRuns(group.pairs).map(({ first, last, count }) => {
@@ -576,39 +628,73 @@ export const ToolGroup = memo(function ToolGroup({
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element {
   const settled = useTurnOver(group.closed);
-  const lifted = group.pairs.map((pair) =>
-    isNotSent(pair) ? null : liftedToolElementOf(pair),
-  );
-  if (lifted.every((element) => element === null)) {
+  if (!group.pairs.some(isLiftedPair)) {
     return <GroupedTools group={group} />;
   }
-  const rows: React.ReactNode[] = [];
-  let run: ToolPair[] = [];
-  const flush = (): void => {
-    if (run.length === 0) {
-      return;
-    }
-    const id = run[0]!.call.id;
-    rows.push(<GroupedTools key={id} group={{ ...group, id, pairs: run }} />);
-    run = [];
-  };
-  group.pairs.forEach((pair, index) => {
-    const element = lifted[index] ?? null;
-    if (element === null) {
-      run.push(pair);
-      return;
-    }
-    flush();
-    rows.push(
-      <ToolPairElementView
-        key={pair.call.id}
-        pair={pair}
-        element={element}
-        status={toolPairStatus(pair, settled)}
-        nodes={nodes}
-      />,
-    );
-  });
-  flush();
-  return <div className="flex min-w-0 flex-col gap-3">{rows}</div>;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {toolSegments(group).map((segment) => {
+        const [pair] = segment.pairs;
+        const element = isLiftedPair(pair!) ? liftedToolElementOf(pair!) : null;
+        return element === null ? (
+          <GroupedTools key={segment.id} group={segment} />
+        ) : (
+          <ToolPairElementView
+            key={pair!.call.id}
+            pair={pair!}
+            element={element}
+            status={toolPairStatus(pair!, settled)}
+            nodes={nodes}
+          />
+        );
+      })}
+    </div>
+  );
 });
+
+/**
+ * A stretch of work as one line over everything the turn did there. A change to
+ * a file opens it, unless every step is asked to start folded.
+ */
+export function WorkRunLine({
+  run,
+  renderStep,
+}: {
+  run: WorkRun;
+  renderStep: (step: WorkStep) => React.ReactNode;
+}): React.JSX.Element {
+  const [override, setOverride] = useThreadOverride(workRunFoldKey(run));
+  // Before the stretch grew, its first group was this line.
+  const [firstGroup] = useThreadOverride(`tools:${run.id}`);
+  const collapseSteps = useContext(CollapseToolStepsContext);
+  const runSettled = useContext(RunSettledContext) !== null;
+  const pairs = workRunPairs(run);
+  const open =
+    override ??
+    (firstGroup === true || (!collapseSteps && pairs.some(showsFileChange)));
+  const running =
+    !runSettled &&
+    run.steps.some(
+      (step) =>
+        step.type === 'tools' &&
+        !step.closed &&
+        step.pairs.some((pair) => pair.result === null),
+    );
+  return (
+    <div data-role="work-run" className="flex w-full min-w-0 flex-col gap-2.5">
+      <WorkLineHeader
+        open={open}
+        onToggle={() => setOverride(!open)}
+        pairs={pairs}
+        running={running}
+      />
+      {open ? (
+        <div
+          data-slot="work-run-steps"
+          className="ml-[21px] flex min-w-0 flex-col gap-2.5 max-sm:ml-[13px]">
+          {run.steps.map(renderStep)}
+        </div>
+      ) : null}
+    </div>
+  );
+}

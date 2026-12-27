@@ -218,7 +218,7 @@ describe('useSampleRemoval', () => {
     });
     expect(states().project).toBe('running');
     await act(async () => {
-      for (const step of ['configs', 'project-teams', 'project'] as const) {
+      for (const step of ['configs', 'project'] as const) {
         progress.onStep?.(step, 'done');
       }
       progress.onStep?.('team', 'running');
@@ -247,7 +247,6 @@ describe('useSampleRemoval', () => {
     const controller = controllerWith(FULL, async (_plan, progress) => {
       for (const step of [
         'configs',
-        'project-teams',
         'project',
         'team',
         'threads',

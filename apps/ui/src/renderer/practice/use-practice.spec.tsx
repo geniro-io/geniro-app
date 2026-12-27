@@ -733,7 +733,7 @@ describe('usePractice project rule step', () => {
     },
   );
 
-  it('removes the teams made for the sample project before the project itself', async () => {
+  it('leaves the teams made for the sample project to the delete of the project', async () => {
     folderPractice({ projectId: 'p1' }, upToRule);
     projectList = [projectOf({ id: 'p1' })];
     teamList = [{ slug: 'shop-team', name: 'Shop team', projectId: 'p1' }];
@@ -751,11 +751,12 @@ describe('usePractice project rule step', () => {
       });
     });
 
-    expect(deleteTeam).toHaveBeenCalledWith({ slug: 'shop-team' });
+    expect(plan!.projectTeams).toEqual([
+      { slug: 'shop-team', name: 'Shop team' },
+    ]);
     expect(deletedProjects).toEqual(['p1']);
-    expect(steps.indexOf('project-teams:done')).toBeLessThan(
-      steps.indexOf('project:running'),
-    );
+    expect(deleteTeam).not.toHaveBeenCalledWith({ slug: 'shop-team' });
+    expect(steps).toContain('project:done');
   });
 });
 

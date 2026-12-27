@@ -381,4 +381,64 @@ describe('RunMemberSettingsService auto-compact', () => {
     ).resolves.toEqual({ changed: false, reaches: 'now' });
     expect(same.changeRunTeam).not.toHaveBeenCalled();
   });
+
+  describe('how a chat asks, changed after it started', () => {
+    const chat: Team = {
+      ...team,
+      triggers: [{ kind: 'first-message', member: 'lead' }],
+      instructionBlocks: [],
+    };
+
+    it('takes the mode for the agent leading the chat, and holds the agents it called to it', async () => {
+      const t = build({ teamId: 'agent:rosa', teamOrigin: 'agent' }, chat);
+
+      await expect(
+        t.service.changeApproval('run-1', 'lead', { approval: 'ask' }),
+      ).resolves.toEqual({ changed: true, reaches: 'now' });
+
+      const [, next] = t.changeRunTeam.mock.calls[0] as unknown as [
+        string,
+        Team,
+      ];
+      expect(next.members.map(({ approval }) => approval)).toEqual([
+        'ask',
+        'ask',
+      ]);
+    });
+
+    it('never makes a called agent freer than it was', async () => {
+      const asking: Team = {
+        ...chat,
+        members: chat.members.map((one) => ({ ...one, approval: 'ask' })),
+      };
+      const t = build({ teamId: 'agent:rosa', teamOrigin: 'agent' }, asking);
+
+      await t.service.changeApproval('run-1', 'lead', { approval: 'auto' });
+
+      const [, next] = t.changeRunTeam.mock.calls[0] as unknown as [
+        string,
+        Team,
+      ];
+      expect(next.members.map(({ approval }) => approval)).toEqual([
+        'auto',
+        'ask',
+      ]);
+    });
+
+    it('refuses a saved team and any agent but the lead', async () => {
+      await expect(
+        build({ teamOrigin: 'library' as never }, chat).service.changeApproval(
+          'run-1',
+          'lead',
+          { approval: 'ask' },
+        ),
+      ).rejects.toMatchObject({ errorCode: 'APPROVAL_NOT_CHANGED_HERE' });
+      await expect(
+        build(
+          { teamId: 'agent:rosa', teamOrigin: 'agent' },
+          chat,
+        ).service.changeApproval('run-1', 'dev', { approval: 'ask' }),
+      ).rejects.toMatchObject({ errorCode: 'APPROVAL_NOT_CHANGED_HERE' });
+    });
+  });
 });

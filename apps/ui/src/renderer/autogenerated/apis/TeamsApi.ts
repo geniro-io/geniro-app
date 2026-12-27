@@ -43,6 +43,7 @@ import type {
   RecommendationsTextChangeDto,
   ResetWakesCancelledDto,
   RetriedDto,
+  RetryChatDto,
   ReviewSendDto,
   RunDto,
   RunTeamDto,
@@ -53,6 +54,8 @@ import type {
   SendMessageDto,
   SendReviewDto,
   SetPoolMemberResultDto,
+  SetRunMemberApprovalDto,
+  SetRunMemberApprovalResultDto,
   SetRunMemberAutoCompactDto,
   SetRunMemberAutoCompactResultDto,
   SetRunMemberSettingsDto,
@@ -263,6 +266,11 @@ export interface TeamsApiResumeStalledTeamCallRequest {
     callId: string;
 }
 
+export interface TeamsApiRetryAgentChatRequest {
+    runId: string;
+    retryChatDto: RetryChatDto;
+}
+
 export interface TeamsApiSaveTeamRequest {
     slug: string;
     saveTeamDto: SaveTeamDto;
@@ -293,6 +301,12 @@ export interface TeamsApiSendTeamReviewRequest {
 export interface TeamsApiSendTeamRunMessageRequest {
     runId: string;
     sendMessageDto: SendMessageDto;
+}
+
+export interface TeamsApiSetTeamRunMemberApprovalRequest {
+    runId: string;
+    memberId: string;
+    setRunMemberApprovalDto: SetRunMemberApprovalDto;
 }
 
 export interface TeamsApiSetTeamRunMemberAutoCompactRequest {
@@ -2365,6 +2379,61 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async retryAgentChatRaw(requestParameters: TeamsApiRetryAgentChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RetriedDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling retryAgentChat().'
+            );
+        }
+
+        if (requestParameters['retryChatDto'] == null) {
+            throw new runtime.RequiredError(
+                'retryChatDto',
+                'Required parameter "retryChatDto" was null or undefined when calling retryAgentChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/retry`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['retryChatDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async retryAgentChat(requestParameters: TeamsApiRetryAgentChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RetriedDto> {
+        const response = await this.retryAgentChatRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async saveTeamRaw(requestParameters: TeamsApiSaveTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
@@ -2705,6 +2774,69 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async sendTeamRunMessage(requestParameters: TeamsApiSendTeamRunMessageRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ItemDto> {
         const response = await this.sendTeamRunMessageRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberApprovalRaw(requestParameters: TeamsApiSetTeamRunMemberApprovalRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SetRunMemberApprovalResultDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling setTeamRunMemberApproval().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling setTeamRunMemberApproval().'
+            );
+        }
+
+        if (requestParameters['setRunMemberApprovalDto'] == null) {
+            throw new runtime.RequiredError(
+                'setRunMemberApprovalDto',
+                'Required parameter "setRunMemberApprovalDto" was null or undefined when calling setTeamRunMemberApproval().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/members/{memberId}/approval`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['setRunMemberApprovalDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberApproval(requestParameters: TeamsApiSetTeamRunMemberApprovalRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SetRunMemberApprovalResultDto> {
+        const response = await this.setTeamRunMemberApprovalRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

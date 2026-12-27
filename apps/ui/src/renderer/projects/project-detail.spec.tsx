@@ -81,6 +81,7 @@ function page(
           onErrorCleared={vi.fn()}
           onOpenBoard={vi.fn()}
           onOpenTeam={vi.fn()}
+          onNewAgent={vi.fn()}
           onOpenKnowledge={vi.fn()}
           onBack={vi.fn()}
           onRequestDelete={vi.fn()}
@@ -885,6 +886,22 @@ describe('ProjectDetail · saving the instructions', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('ProjectDetail · agents of its own', () => {
+  it('asks for a new agent that lives in this project', async () => {
+    const onNewAgent = vi.fn();
+    const project = aProject({ id: 'p7' });
+    const el = await draw(page(project, apisWith({}), [], { onNewAgent }));
+
+    await act(async () => {
+      [...el.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'New agent')!
+        .click();
+    });
+
+    expect(onNewAgent).toHaveBeenCalledExactlyOnceWith('p7');
   });
 });
 

@@ -50,6 +50,8 @@ export function AgentsPage({
   active,
   openRequest = null,
   onOpenRequestHandled,
+  newAgentIn = null,
+  onNewAgentHandled,
   onAgentShown,
   onShowTeams,
   onOpenTeam,
@@ -63,6 +65,9 @@ export function AgentsPage({
   /** An agent a link asked to open. */
   openRequest?: string | null;
   onOpenRequestHandled?: () => void;
+  /** A project whose page asked for a new agent of its own. */
+  newAgentIn?: string | null;
+  onNewAgentHandled?: () => void;
   onAgentShown?: (agentId: string | null) => void;
   onShowTeams: () => void;
   onOpenTeam: (slug: string) => void;
@@ -86,6 +91,7 @@ export function AgentsPage({
   const [leaving, setLeaving] = useState<{ to: string | null } | null>(null);
   const [newAgent, setNewAgent] = useState<{
     basedOn: SavedAgentWire | null;
+    projectId?: string;
   } | null>(null);
   const [exporting, setExporting] = useState<ExportTarget | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
@@ -114,6 +120,12 @@ export function AgentsPage({
       onOpenRequestHandled?.();
     }
   }, [openRequest, active, select, onOpenRequestHandled]);
+  useEffect(() => {
+    if (newAgentIn !== null && active) {
+      setNewAgent({ basedOn: null, projectId: newAgentIn });
+      onNewAgentHandled?.();
+    }
+  }, [newAgentIn, active, onNewAgentHandled]);
   useEffect(() => {
     onAgentShown?.(selected);
   }, [selected, onAgentShown]);
@@ -322,6 +334,7 @@ export function AgentsPage({
           projects={projects ?? []}
           defaultAgent={defaultMemberAgent(capabilities?.agents ?? [])}
           basedOn={newAgent.basedOn}
+          projectId={newAgent.projectId}
           onClose={() => setNewAgent(null)}
           onCreated={(made) => {
             setNewAgent(null);

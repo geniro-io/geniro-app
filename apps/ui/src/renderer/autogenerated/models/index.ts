@@ -25776,6 +25776,51 @@ export interface SetRunGroupDto {
 /**
  * 
  * @export
+ * @interface SetRunMemberApprovalDto
+ */
+export interface SetRunMemberApprovalDto {
+    /**
+     * How the agent leading the chat asks from its next turn on
+     * @type {ApprovalMode}
+     * @memberof SetRunMemberApprovalDto
+     */
+    approval: ApprovalMode;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SetRunMemberApprovalResultDto
+ */
+export interface SetRunMemberApprovalResultDto {
+    /**
+     * False when it already asked that way
+     * @type {boolean}
+     * @memberof SetRunMemberApprovalResultDto
+     */
+    changed: boolean;
+    /**
+     * `now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it
+     * @type {string}
+     * @memberof SetRunMemberApprovalResultDto
+     */
+    reaches: SetRunMemberApprovalResultDtoReachesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetRunMemberApprovalResultDtoReachesEnum = {
+    Now: 'now',
+    NextPass: 'next-pass'
+} as const;
+export type SetRunMemberApprovalResultDtoReachesEnum = typeof SetRunMemberApprovalResultDtoReachesEnum[keyof typeof SetRunMemberApprovalResultDtoReachesEnum];
+
+/**
+ * 
+ * @export
  * @interface SetRunMemberAutoCompactDto
  */
 export interface SetRunMemberAutoCompactDto {

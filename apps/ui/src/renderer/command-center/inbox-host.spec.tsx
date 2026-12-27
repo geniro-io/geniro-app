@@ -474,6 +474,35 @@ describe('InboxHost — what the cards’ presses reach', () => {
     expect(gallery()!.textContent).not.toContain('the chat is busy');
   });
 
+  it('runs a failed chat a saved agent leads again through its own route', async () => {
+    const retryChat = vi.fn();
+    const retryAgentChat = vi.fn(async () => undefined);
+    const card = boardCard('run-a', { status: 'failed' });
+    fakes.board = boardOf([
+      {
+        ...card,
+        run: { ...card.run, teamId: 'agent:rosa', teamOrigin: 'agent' },
+      },
+    ]);
+    listRead([]);
+    await draw({
+      apis: {
+        chats: { retryChat },
+        teams: { listTeams: async () => [], retryAgentChat },
+      },
+    });
+    await openInbox('failed:run-a');
+    await pastTheGuard();
+
+    await press(inGallery('[data-slot="inbox-card-retry"]'));
+
+    expect(retryAgentChat).toHaveBeenCalledExactlyOnceWith({
+      runId: 'run-a',
+      retryChatDto: {},
+    });
+    expect(retryChat).not.toHaveBeenCalled();
+  });
+
   it('says in a notice why a Retry pressed in the manager chat was refused, and leaves the Inbox closed', async () => {
     fakes.board = boardOf([boardCard('run-f', { status: 'failed' })], {
       manager: managerRun(),

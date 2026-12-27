@@ -11,9 +11,11 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
-import { assertTeamRun } from '../../agents/utils/run-kind';
+import { assertTeamRun, isChatRun } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import type {
+  SetRunMemberApprovalRequest,
+  SetRunMemberApprovalResult,
   SetRunMemberAutoCompactRequest,
   SetRunMemberAutoCompactResult,
   SetRunMemberSettingsRequest,
@@ -21,13 +23,16 @@ import type {
   Team,
   TeamMember,
 } from '../teams.types';
+import { heldTo } from '../utils/approval-order';
 import {
   cliSettingsChanged,
   poolMemberPicked,
   sessionMoveOf,
+  withApproval,
   withAutoCompact,
   withCliSettings,
 } from '../utils/run-member-settings';
+import { triggerMemberId } from '../utils/team-roster';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { RunTeamService } from './run-team.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -115,6 +120,42 @@ export class RunMemberSettingsService {
     return {
       changed: true,
       reaches: await this.write(run, replaceMember(team, updated)),
+    };
+  }
+
+  /**
+   * How a chat asks, changed after it started: its lead takes the mode, and no
+   * agent it called stays freer than it.
+   */
+  async changeApproval(
+    runId: string,
+    memberId: string,
+    { approval }: SetRunMemberApprovalRequest,
+  ): Promise<SetRunMemberApprovalResult> {
+    const { run, team, member } = await this.memberOf(runId, memberId);
+    if (!isChatRun(run) || triggerMemberId(team) !== memberId) {
+      throw new BadRequestException(
+        'APPROVAL_NOT_CHANGED_HERE',
+        'only the agent leading a chat can be told to ask differently: a saved team keeps what each of its agents was given',
+      );
+    }
+    if (
+      [member, ...(member.pool ?? [])].every(
+        (slot) => (slot.approval ?? member.approval) === approval,
+      )
+    ) {
+      return { changed: false, reaches: 'now' };
+    }
+    return {
+      changed: true,
+      reaches: await this.write(run, {
+        ...team,
+        members: team.members.map((entry) =>
+          entry.id === memberId
+            ? withApproval(entry, approval)
+            : heldTo(entry, approval),
+        ),
+      }),
     };
   }
 

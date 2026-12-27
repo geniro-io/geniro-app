@@ -248,7 +248,10 @@ import {
   restatesRunAsWorking,
   terminalStatus,
 } from '../../agents/utils/event-to-item';
-import { assertNothingWithheld } from '../../agents/utils/failed-turn';
+import {
+  assertNothingWithheld,
+  failedTurn,
+} from '../../agents/utils/failed-turn';
 import { firstTurnWindow } from '../../agents/utils/first-turn-window';
 import {
   folderNotRefused,
@@ -285,7 +288,10 @@ import {
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../../agents/utils/mcp-gateway';
-import { messageToResend } from '../../agents/utils/message-to-resend';
+import {
+  messageToResend,
+  resendContent,
+} from '../../agents/utils/message-to-resend';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { offersMonitorTools } from '../../agents/utils/monitor-offer';
 import {
@@ -4386,6 +4392,59 @@ export class TeamExecutorService
   }
 
   /**
+   * Retry in a chat an agent leads: what its failed turn was sent goes out
+   * again in one more pass, as `ChatService.retry` does for a plain chat.
+   */
+  async retryLead(runId: string, seq: number | null): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runTakingTrust(runId, em);
+    if (!isChatRun(run)) {
+      throw new BadRequestException(
+        'NOT_A_CHAT_RUN',
+        'a saved team is told what to do next, not retried',
+      );
+    }
+    this.profiles?.assertOwns(run);
+    if (this.registry.has(runId)) {
+      throw new ConflictException(
+        'RUN_BUSY',
+        'this chat is still working — retry is for a turn that has already failed',
+      );
+    }
+    const lead = triggerMemberId(await this.runTeams.teamOf(run, em));
+    const failed = await failedTurn(this.itemDao, runId, seq, em, lead);
+    assertNothingWithheld(failed?.asked ?? []);
+    const words =
+      failed === null || failed.hostSeq !== null || lead === null
+        ? null
+        : resendContent(this.attachments, runId, failed.asked);
+    if (failed === null || words === null) {
+      throw new ConflictException(
+        'RUN_NOT_RESUMABLE',
+        'there is no message to send again — write your next one and the agent continues from where it left off',
+      );
+    }
+    this.sessions.close(nodeSessionKey(runId, lead!), 'its turn was retried');
+    await this.runDao.noteAttended(run, true, em);
+    await this.walkAgain(
+      em,
+      run,
+      words.text,
+      words.images,
+      null,
+      { leadTurn: true },
+      words.storedText,
+      undefined,
+      {
+        retryOf: failed.errorSeq,
+        beforeHandOff: () => {
+          void this.pullRequestNews?.personActed(runId);
+        },
+      },
+    );
+  }
+
+  /**
    * The same press on a failed CALL: the call is made again, under an id of its
    * own and for the same caller, its callee's CLI told to trust that one
    * folder — in the pass that runs, else in one that starts no turn but that
@@ -4738,6 +4797,7 @@ export class TeamExecutorService
         ...(extras?.answerFor === undefined
           ? {}
           : { answerFor: extras.answerFor }),
+        ...(extras?.retryOf === undefined ? {} : { retryOf: extras.retryOf }),
       },
     );
     if (leadTurn) {

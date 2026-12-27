@@ -28,6 +28,8 @@ import {
   RunTeamSnapshotWireSchema,
   SetPoolMemberRequestSchema,
   SetPoolMemberResultSchema,
+  SetRunMemberApprovalRequestSchema,
+  SetRunMemberApprovalResultSchema,
   SetRunMemberAutoCompactRequestSchema,
   SetRunMemberAutoCompactResultSchema,
   SetRunMemberSettingsRequestSchema,
@@ -290,6 +292,12 @@ export class SetRunMemberSettingsDto extends createZodDto(
 ) {}
 export class SetRunMemberSettingsResultDto extends createZodDto(
   SetRunMemberSettingsResultSchema,
+) {}
+export class SetRunMemberApprovalDto extends createZodDto(
+  SetRunMemberApprovalRequestSchema,
+) {}
+export class SetRunMemberApprovalResultDto extends createZodDto(
+  SetRunMemberApprovalResultSchema,
 ) {}
 export class SetRunMemberAutoCompactDto extends createZodDto(
   SetRunMemberAutoCompactRequestSchema,

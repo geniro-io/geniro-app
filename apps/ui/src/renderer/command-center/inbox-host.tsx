@@ -231,7 +231,11 @@ export function InboxHost({
         .then((teams) => {
           if (live) {
             setTeamFaces(teamFacesOf(teams));
-            setLibraryTeams(teams.map(({ slug, name }) => ({ slug, name })));
+            setLibraryTeams(
+              teams
+                .filter(({ basedOn }) => basedOn === null)
+                .map(({ slug, name }) => ({ slug, name })),
+            );
           }
         })
         .catch(() => undefined);
@@ -555,13 +559,18 @@ export function InboxHost({
       setRetryError(null);
       inAppNotice.dismiss(`thread-retry:${runId}`);
       try {
-        await apis.chats.retryChat({ runId, retryChatDto: {} });
+        const led = (boardCards ?? []).some(
+          ({ run }) => run.id === runId && Boolean(run.teamId),
+        );
+        await (led
+          ? apis.teams.retryAgentChat({ runId, retryChatDto: {} })
+          : apis.chats.retryChat({ runId, retryChatDto: {} }));
         rawBoard.reload();
       } catch (err) {
         onRefused(describeDaemonError(err));
       }
     },
-    [],
+    [apis, boardCards, rawBoard.reload],
   );
   const retryFromChat = useLatestCallback(
     (runId: string): Promise<void> =>

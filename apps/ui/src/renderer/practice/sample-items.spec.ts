@@ -1153,26 +1153,18 @@ describe('removeSampleItems with the sample team', () => {
   const first = (mock: { mock: { invocationCallOrder: number[] } }): number =>
     mock.mock.invocationCallOrder[0] ?? Number.NaN;
 
-  it('deletes the project’s teams, then the project, then the team, then the threads', async () => {
+  it('deletes the project, whose teams go with it, then the team, then the threads', async () => {
     const f = fakes();
     const writesBefore = teamLibraryWrites.get();
 
     await removeSampleItems(f.deps, practice, plan, f.forget);
 
     expect(teamLibraryWrites.get()).toBeGreaterThan(writesBefore);
-    expect(f.teams.deleteTeam.mock.calls).toEqual([
-      [{ slug: 'shop-team' }],
-      [{ slug: 'sample-team' }],
-    ]);
-    expect(first(f.teams.deleteTeam)).toBeLessThan(
-      first(f.projects.deleteProject),
-    );
+    expect(f.teams.deleteTeam.mock.calls).toEqual([[{ slug: 'sample-team' }]]);
     expect(first(f.projects.deleteProject)).toBeLessThan(
-      f.teams.deleteTeam.mock.invocationCallOrder[1]!,
+      first(f.teams.deleteTeam),
     );
-    expect(f.teams.deleteTeam.mock.invocationCallOrder[1]!).toBeLessThan(
-      first(f.chats.deleteChat),
-    );
+    expect(first(f.teams.deleteTeam)).toBeLessThan(first(f.chats.deleteChat));
   });
 
   it('takes the team out of the record once it is deleted', async () => {
@@ -1275,7 +1267,7 @@ describe('a removal step by step', () => {
     },
   };
 
-  it('runs settings, project teams, project, team, threads, groups, folder in that order and reports each', async () => {
+  it('runs settings, project, team, threads, groups, folder in that order and reports each', async () => {
     const f = fakes();
     const seen: string[] = [];
 
@@ -1286,8 +1278,6 @@ describe('a removal step by step', () => {
     expect(seen).toEqual([
       'configs:running',
       'configs:done',
-      'project-teams:running',
-      'project-teams:done',
       'project:running',
       'project:done',
       'team:running',
@@ -1336,7 +1326,7 @@ describe('a removal step by step', () => {
     expect((failure as RemovalStepError).step).toBe('project');
     expect((failure as RemovalStepError).message).toBe('daemon down');
     expect(seen.at(-1)).toBe('project:failed');
-    expect(f.teams.deleteTeam.mock.calls).toEqual([[{ slug: 'shop-team' }]]);
+    expect(f.teams.deleteTeam).not.toHaveBeenCalled();
     expect(f.chats.deleteChat).not.toHaveBeenCalled();
     expect(f.removeFolder).not.toHaveBeenCalled();
   });
@@ -1359,7 +1349,6 @@ describe('a removal step by step', () => {
   it('lists no step for an item that stays', () => {
     expect(removalSteps(full)).toEqual([
       'configs',
-      'project-teams',
       'project',
       'team',
       'threads',

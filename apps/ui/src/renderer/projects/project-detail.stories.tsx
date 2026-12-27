@@ -159,6 +159,7 @@ const meta = {
     onErrorCleared: () => {},
     onOpenBoard: () => {},
     onOpenTeam: () => {},
+    onNewAgent: () => {},
     onOpenKnowledge: () => {},
     onBack: () => {},
     onRequestDelete: () => {},

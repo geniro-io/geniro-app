@@ -265,13 +265,7 @@ export interface RemovalPlan {
 
 /** One step of a removal, in the order removeSampleItems runs them. */
 export type RemovalStepId =
-  | 'configs'
-  | 'project-teams'
-  | 'project'
-  | 'team'
-  | 'threads'
-  | 'groups'
-  | 'folder';
+  'configs' | 'project' | 'team' | 'threads' | 'groups' | 'folder';
 
 /** What the removal dialog shows as one block: the steps it groups. */
 export type RemovalBlockId = 'project' | 'team' | 'threads' | 'folder';
@@ -279,7 +273,6 @@ export type RemovalBlockId = 'project' | 'team' | 'threads' | 'folder';
 export const REMOVAL_BLOCK_OF: Readonly<Record<RemovalStepId, RemovalBlockId>> =
   {
     configs: 'project',
-    'project-teams': 'project',
     project: 'project',
     team: 'team',
     threads: 'threads',
@@ -300,9 +293,6 @@ export function removalSteps(plan: RemovalPlan): RemovalStepId[] {
   if (plan.project !== null) {
     if (plan.configs.length > 0) {
       steps.push('configs');
-    }
-    if (plan.projectTeams.length > 0) {
-      steps.push('project-teams');
     }
     steps.push('project');
   }
@@ -527,12 +517,6 @@ export async function removeSampleItems(
       configIds: sample.configIds.filter((id) => !ids.has(id)),
     }));
   });
-  await run('project-teams', async () => {
-    for (const team of plan.projectTeams) {
-      await ignoringMissing(() => apis.teams.deleteTeam({ slug: team.slug }));
-    }
-    announceTeamsChanged();
-  });
   await run('project', async () => {
     if (project === null) {
       return;
@@ -540,6 +524,9 @@ export async function removeSampleItems(
     await ignoringMissing(() =>
       apis.projects.deleteProject({ projectId: project.id }),
     );
+    if (plan.projectTeams.length > 0) {
+      announceTeamsChanged();
+    }
     await forget((sample) =>
       sample.projectId === project.id ? { ...sample, projectId: null } : sample,
     );

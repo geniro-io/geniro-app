@@ -520,7 +520,9 @@ export function Memory({
       .then((summaries) => {
         if (!cancelled) {
           setLibraryTeamOptions(
-            summaries.map(({ slug, name }) => ({ slug, name })),
+            summaries
+              .filter(({ basedOn }) => basedOn === null)
+              .map(({ slug, name }) => ({ slug, name })),
           );
         }
       })

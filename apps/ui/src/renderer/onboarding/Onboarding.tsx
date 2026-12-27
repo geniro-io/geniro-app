@@ -892,7 +892,7 @@ export function Onboarding({
                     <Info aria-hidden="true" className="size-3.5 shrink-0" />
                     {remote
                       ? 'Profiles are folders on your Mac: add or change them there.'
-                      : 'Using one account per agent? Skip this step — profiles live in Settings → Agents too.'}
+                      : 'Using one account per agent? Skip this step — profiles live in Settings → CLIs too.'}
                   </p>
                 ) : null}
                 {progress.step === 'settings' ? (

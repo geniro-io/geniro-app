@@ -13945,22 +13945,24 @@ export function Chats({
    */
   const retryActiveRun = useMemo(() => {
     const runId = activeRun?.id;
-    // A TEAM run has no single conversation to reopen, and the route says
-    // so with a 400 (`assertChatRun`) — so offering the button there could only
-    // ever produce an error strip. The sidebar lists both kinds in one surface,
-    // which is what makes this reachable.
+    // A saved team's run has no single conversation to reopen, and the daemon
+    // refuses it.
     if (
       runId === undefined ||
       !chatApi ||
+      !teamApi ||
       (activeRun !== null && isTeamThread(activeRun))
     ) {
       return null;
     }
+    const led = Boolean(activeRun?.teamId);
     return (seq: number) => {
       void (async () => {
         const raised = await startHostedTurn(runId);
         try {
-          await chatApi.retryChat({ runId, retryChatDto: { seq } });
+          await (led
+            ? teamApi.retryAgentChat({ runId, retryChatDto: { seq } })
+            : chatApi.retryChat({ runId, retryChatDto: { seq } }));
         } catch (err) {
           if (raised) {
             refuseHostedTurn();
@@ -13969,7 +13971,7 @@ export function Chats({
         }
       })();
     };
-  }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn]);
+  }, [activeRun?.id, chatApi, teamApi, startHostedTurn, refuseHostedTurn]);
   const triedKey = useMemo(
     () => JSON.stringify(triedRows(transcriptRows)),
     [transcriptRows],

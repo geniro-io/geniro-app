@@ -469,7 +469,9 @@ function Overview({
                 </Button>
               )
             }>
-            Pick a longer period, or start a chat.
+            {period === 'all'
+              ? 'Start a chat to see figures here.'
+              : 'Pick a longer period, or start a chat.'}
           </EmptyState>
         </div>
         {pages.length === 0 ? null : (

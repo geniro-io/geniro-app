@@ -136,6 +136,7 @@ import {
 } from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
+import { CALLEE_REDRAW_MS } from './use-run-stream';
 import { SHELLS_LINGER_MS } from './use-steady-shells';
 import { ASK_AFTER_MS } from './use-suggested-reply';
 import type { WaitReading } from './waiting';
@@ -486,6 +487,15 @@ async function flushChats(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
+    });
+  });
+}
+
+/** Past the wait a callee's rows are drawn after. */
+async function drawCallees(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, CALLEE_REDRAW_MS + 20);
     });
   });
 }
@@ -2288,6 +2298,53 @@ describe('Chats — searching one conversation', () => {
     );
   });
 
+  it('reads page after page below a hit until a window too short to scroll reaches the tail', async () => {
+    openAtSmallestPage();
+    const rows = Array.from({ length: SMALL_PAGE * 4 }, (_, seq) =>
+      msg(seq, 'assistant', `row ${seq}.`),
+    );
+    api.listRunItems.mockImplementation(
+      ({
+        afterSeq = -1,
+        beforeSeq = Number.POSITIVE_INFINITY,
+        limit = rows.length,
+        take,
+      }: {
+        afterSeq?: number;
+        beforeSeq?: number;
+        limit?: number;
+        take?: string;
+      }) => {
+        const range = rows.filter(
+          (row) => row.seq > afterSeq && row.seq < beforeSeq,
+        );
+        return Promise.resolve(
+          take === 'oldest' ? range.slice(0, limit) : range.slice(-limit),
+        );
+      },
+    );
+    api.searchChat.mockResolvedValue({
+      hits: [hit(12, 'row 12.')],
+      partialReason: null,
+    });
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    const hits = await search(container, 'row');
+    const transcript = container.querySelector('[data-slot="transcript"]')!;
+    Object.defineProperties(transcript, {
+      clientHeight: { configurable: true, value: 400 },
+      scrollHeight: { configurable: true, value: 402 },
+    });
+
+    await act(async () => {
+      hits[0]!.click();
+    });
+    await flushChats();
+    await flushChats();
+
+    expect(transcript.textContent).toContain(`row ${rows.length - 1}.`);
+  });
+
   it('fetches the window around a hit the loaded page does not hold', async () => {
     // THE milestone's own criterion. Before the fetch-around-seq path a hit
     // older than the newest 1,000 items was an inert row: clicking it scrolled
@@ -2807,7 +2864,16 @@ describe('Chats transcript auto-scroll', () => {
     expect(container.textContent).toContain('a long reply');
   });
 
-  it('reads everything missed after a reconnect for a reader who scrolled up', async () => {
+  const fullNewestPage = () => ({
+    items: Array.from({ length: SMALL_PAGE }, (_, i) =>
+      msg(5000 + i, 'assistant', 'the newest reply'),
+    ),
+    anchors: [],
+    newest: true,
+  });
+
+  it('keeps a reader who scrolled up on their rows when a reconnect missed more than a page', async () => {
+    openAtSmallestPage();
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client, fireDisconnect, fireReconnect } = makeClient();
     const container = await mount(client);
@@ -2823,15 +2889,46 @@ describe('Chats transcript auto-scroll', () => {
       clientHeight: 400,
     });
 
+    api.listRunItems.mockClear();
+    api.listRunItems.mockResolvedValue(fullNewestPage());
+
     await act(async () => {
       fireDisconnect();
       fireReconnect();
     });
 
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
-      runId: 'r1',
-      afterSeq: 0,
+    expect(api.listRunItems).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('hi');
+    expect(container.textContent).not.toContain('the newest reply');
+  });
+
+  it('reads on by itself for a reader a reconnect left at the end of their rows', async () => {
+    openAtSmallestPage();
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const atEnd = { scrollHeight: 4000, clientHeight: 400 };
+    setScrollPosition(container, { scrollTop: 3600, ...atEnd });
+    setScrollPosition(container, { scrollTop: 3450, ...atEnd });
+
+    api.listRunItems.mockClear();
+    api.listRunItems.mockImplementation(({ overflow }) =>
+      Promise.resolve(
+        overflow === undefined
+          ? {
+              items: [msg(1, 'assistant', 'the first row missed')],
+              anchors: [],
+            }
+          : fullNewestPage(),
+      ),
+    );
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
     });
+
+    expect(container.textContent).toContain('the first row missed');
   });
 
   it('stops following when an upward scroll comes from the keyboard', async () => {
@@ -4073,19 +4170,17 @@ describe('Chats transcript auto-scroll', () => {
     api.listRunItems.mockImplementation(
       ({ afterSeq }: { afterSeq?: number }) =>
         afterSeq === undefined
-          ? new Promise((resolve) => {
+          ? Promise.resolve([])
+          : new Promise((resolve) => {
               readNewest = () =>
-                resolve(
-                  Array.from({ length: SMALL_PAGE }, (_, index) =>
+                resolve({
+                  items: Array.from({ length: SMALL_PAGE }, (_, index) =>
                     msg(1000 + index, 'assistant', `reply ${1000 + index}`),
                   ),
-                );
-            })
-          : Promise.resolve(
-              Array.from({ length: SMALL_PAGE + 1 }, (_, index) =>
-                msg(3 + index, 'assistant', `came ${3 + index}`),
-              ),
-            ),
+                  anchors: [],
+                  newest: true,
+                });
+            }),
     );
     const tops = new WeakMap<Element, number>();
     const isScroller = (el: Element): boolean =>
@@ -4364,6 +4459,25 @@ describe('Chats transcript auto-scroll', () => {
         expect.objectContaining({ top: 4400 }),
       );
       expect(newMessagesLine(container)).toBeNull();
+    });
+
+    it('keeps following the tail after a return to a pane made shorter meanwhile, as by the notice of a lost connection', async () => {
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const state = { top: 3600, height: 4000, view: 400 };
+      wireScroller(scrollerOf(container), state);
+
+      await showPage('hidden');
+      state.view = 318;
+      await showPage('visible');
+      scrollToCalls().mockClear();
+      await act(async () => {
+        emitItem(msg(2, 'assistant', 'streamed after the return'));
+      });
+
+      expect(scrollToCalls()).toHaveBeenCalled();
     });
 
     it('keeps a reader who was above the tail where they were, with the line over the first row that came meanwhile', async () => {
@@ -8331,6 +8445,7 @@ describe('Chats — a team run’s rows that live in a call', () => {
         inCall: 'call-1',
       });
     });
+    await drawCallees();
 
     expect(container.textContent).toContain(
       'expired — the turn ended before an answer',
@@ -8512,14 +8627,12 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
           if (args.runId !== 'w1') {
             return [msg(1, 'user', 'hi')];
           }
-          if (args.afterSeq === undefined) {
-            return reopened ? newestPage : openedPage;
+          if (args.beforeSeq !== undefined) {
+            return [];
           }
-          return args.beforeSeq === undefined
-            ? Array.from({ length: SMALL_PAGE + 1 }, (_, index) =>
-                row(10 + index, 'message', 'lead', { text: 'step' }),
-              )
-            : [];
+          return args.afterSeq === undefined
+            ? openedPage
+            : { ...newestPage, newest: true };
         },
       );
       const { client, emitItem } = makeClient();
@@ -8564,7 +8677,7 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
           ),
         );
       });
-      await flushChats();
+      await drawCallees();
 
       expect(liveRows(container)).toHaveLength(1);
       expect(memberBlockHeads(container)).toEqual([]);
@@ -9841,6 +9954,7 @@ describe('Chats team runs', () => {
           inCall: '',
         });
       });
+      await drawCallees();
       const button = [...container.querySelectorAll('button')].find(
         (el) => el.textContent === label,
       );
@@ -9962,6 +10076,7 @@ describe('Chats team runs', () => {
           inCall: '',
         });
       });
+      await drawCallees();
 
       await press(container);
 
@@ -10268,6 +10383,7 @@ describe('Chats team runs', () => {
       });
     });
 
+    await drawCallees();
     const card = [
       ...container.querySelectorAll<HTMLElement>(
         '[data-slot="agent-cards"] li',
@@ -10678,8 +10794,70 @@ describe('Chats team runs', () => {
         inCall: 'call-5',
       });
     });
+    await drawCallees();
 
     expect(state()).toBe('Done');
+  });
+
+  it('redraws no other row of the thread when a callee writes, or its live figures move', async () => {
+    const callee = (
+      seq: number,
+      kind: ChatItem['kind'],
+      callId: string,
+      payload: Record<string, unknown>,
+    ): ChatItem => ({
+      ...wfItem(seq, kind, 'helper'),
+      payload: { ...payload, callId },
+      inCall: callId,
+    });
+    const start = (seq: number, callId: string): ChatItem => ({
+      ...wfItem(seq, 'call_started', 'orch'),
+      payload: { callId, calleeNodeId: 'helper', mode: 'async' },
+    });
+    const said = (seq: number, text: string): ChatItem => ({
+      ...wfItem(seq, 'message', 'orch'),
+      role: 'assistant',
+      payload: { text },
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockImplementation(({ runId }: { runId: string }) =>
+      runId === 'w1'
+        ? [
+            said(1, 'splitting the work'),
+            start(2, 'call-5'),
+            start(3, 'call-6'),
+            callee(4, 'status', 'call-5', { status: 'running' }),
+            callee(5, 'status', 'call-6', { status: 'running' }),
+            said(6, 'both are on it'),
+          ]
+        : [],
+    );
+    const { client, emitItem, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () =>
+      emitItem(callee(7, 'tool_call', 'call-5', { id: 't7', name: 'Bash' })),
+    );
+    await drawCallees();
+    turnBlockRenders.byId.clear();
+
+    await act(async () => {
+      emitItem(callee(8, 'message', 'call-5', { text: 'halfway' }));
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'helper',
+        text: '',
+        ownerKey: 'helper::call-6',
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+        contextTokens: 47_200,
+        contextWindowTokens: 200_000,
+      });
+    });
+    await drawCallees();
+
+    expect(container.textContent).toContain('halfway');
+    expect([...turnBlockRenders.byId]).toEqual([]);
   });
 
   it('lists a call the daemon holds open whose rows are all ABOVE the window as a live instance on the Agents tab', async () => {
@@ -11177,6 +11355,7 @@ describe('Chats team runs', () => {
         });
       }
     });
+    await drawCallees();
     const block = container.querySelector('[data-role="call-block"]');
     await act(async () => {
       block?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
@@ -29157,6 +29336,7 @@ describe('Chats — running shells', () => {
       });
     });
 
+    await drawCallees();
     expect(teamApi.listTeamRunNodes.mock.calls.length).toBeGreaterThan(reads);
   });
 

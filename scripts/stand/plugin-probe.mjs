@@ -12,7 +12,6 @@ import { parseArgs } from 'node:util';
 import {
   LaunchRefused,
   parseLaunchId,
-  proofTarget,
   REFUSED_EXIT_CODE,
   verifyLaunch,
 } from './launch.mjs';
@@ -225,8 +224,8 @@ const framed = (src, name) => `new Promise((done) => {
 })`;
 
 async function inWindow(launchId, work) {
-  const { record, targets } = await verifyLaunch(launchId);
-  const session = await cdpSession(proofTarget(record, targets));
+  const { record, target } = await verifyLaunch(launchId);
+  const session = await cdpSession(target);
   try {
     return await work(session, record);
   } finally {

@@ -7849,6 +7849,7 @@ describe('TeamExecutorService — follow-up messages', () => {
           sessionId: payload.sessionId ?? null,
           contextTokens: payload.usage.contextTokens,
           firstRequestContextTokens: payload.usage.firstRequestContextTokens,
+          firstRequestFromStream: true,
           numTurns: null,
           agent: null,
           model: null,
@@ -26607,12 +26608,12 @@ describe('TeamExecutorService — a member’s context reading', () => {
         }),
       }),
     ]);
-    // Listed from its start row, brief included, though it has no reading.
+    // Listed from its start row, though it has no reading.
     expect(callee?.calls).toEqual([
       expect.objectContaining({
         callId: 'call-1',
         contextTokens: null,
-        start: expect.objectContaining({ title: 'why', message: 'one' }),
+        start: expect.objectContaining({ title: 'why', mode: 'async' }),
       }),
     ]);
 
@@ -27256,7 +27257,6 @@ describe('TeamExecutorService — a member’s context reading', () => {
         start: {
           callerMemberId: 'a',
           title: 'why',
-          message: 'one',
           mode: 'async',
           thread: null,
           // When the call began — the start row's own time — so a client can

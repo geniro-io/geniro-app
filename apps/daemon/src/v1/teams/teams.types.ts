@@ -1631,13 +1631,6 @@ export const RunTeamSnapshotWireSchema = z.object({
 });
 export type RunTeamSnapshotWire = z.infer<typeof RunTeamSnapshotWireSchema>;
 
-/**
- * How much of a call's brief the nodes route repeats. The route is re-read on
- * every settled turn and lists up to 500 calls, so a whole brief each is a
- * payload measured in megabytes; a card draws the brief's first lines.
- */
-export const CALL_START_BRIEF_MAX = 2_000;
-
 /** One call's clock as the daemon folded it — `CallClock` in `utils/call-clock.ts`. */
 export const CallClockWireSchema = z
   .object({
@@ -1682,7 +1675,7 @@ export const NodeStateWireSchema = z.object({
    * rather than one flickering between windows.
    *
    * CAPPED at the newest `CALL_CONTEXT_SNAPSHOT_LIMIT` calls of the run: it
-   * carries the heavy parts (the start brief). A call's FIGURES are never
+   * carries each call's start and context reading. A call's FIGURES are never
    * here — they are in the uncapped {@link callFigures}.
    *
    * Nested, so it carries a `.meta({ id })` of its own to land as a named
@@ -1700,9 +1693,9 @@ export const NodeStateWireSchema = z.object({
           ),
         contextWindowTokens: z.number().nullable(),
         /**
-         * What the call's `call_started` row said — who asked, the title, the
-         * brief (capped at {@link CALL_START_BRIEF_MAX} characters) and the
-         * thread it continued. A client whose loaded window starts after that
+         * What the call's `call_started` row said — who asked, the title and
+         * the thread it continued, never the brief: the route is re-read on
+         * every settled turn and lists up to 500 calls. A client whose loaded window starts after that
          * row rebuilds the call's card from its later rows, and without this
          * the card carried no caller and no title. Null when the run holds no
          * start row for the call.
@@ -1711,7 +1704,6 @@ export const NodeStateWireSchema = z.object({
           .object({
             callerMemberId: z.string().nullable(),
             title: z.string().nullable(),
-            message: z.string().nullable(),
             mode: z.string().nullable(),
             thread: z.string().nullable(),
             /**
@@ -3113,7 +3105,7 @@ export const FreshSessionBaseSchema = z
       .object({ projectId: z.string().nullable(), name: z.string() })
       .nullable()
       .describe(
-        "The project the starts ran in, else the folder's last segment (projectId null); null when the member has no start",
+        "The project the starts ran in, else the folder's last segment (projectId null); null when the member has neither a start nor a stored breakdown",
       ),
     starts: z
       .number()

@@ -81,6 +81,9 @@ export function foldRunCalls(
       calleeMemberId: callField(row.payload, 'calleeNodeId'),
       title: callStartedTitle(row.payload),
       brief: brief === null ? null : brief.slice(0, RUN_CALL_BRIEF_MAX),
+      ...(brief !== null && brief.length > RUN_CALL_BRIEF_MAX
+        ? { briefCut: true }
+        : {}),
       mode: callField(row.payload, 'mode'),
       thread: callField(row.payload, 'thread'),
       callerConversationId: callField(row.payload, 'callerConversationId'),

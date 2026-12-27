@@ -57,6 +57,35 @@ export function namedWorker(input: {
         : null;
 }
 
+/** What an epic gives its tasks: its own settings where a task names nobody, after the task and before the project. */
+export function epicLevel(epic: WorkerFields | null): WorkerFields[] {
+  if (epic === null) {
+    return [];
+  }
+  const {
+    teamSlug,
+    agentId,
+    agentKind,
+    model,
+    effort,
+    modelParameters,
+    approval,
+    configDir,
+  } = epic;
+  return [
+    {
+      teamSlug,
+      agentId,
+      agentKind,
+      model,
+      effort,
+      modelParameters,
+      approval,
+      configDir,
+    },
+  ];
+}
+
 /** What a project gives a card, a schedule or a thread that names nobody. */
 export function projectLevel(project: {
   teamSlug: string | null;

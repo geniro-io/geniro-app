@@ -57,7 +57,7 @@ describe('BOARD_TOOLS — the listing is the whole manual', () => {
       expect(schema).toContain('`in_review` = ');
     }
     const create = tool('create_task');
-    expect(create.inputSchema.required).toEqual(['project', 'title']);
+    expect(create.inputSchema.required).toEqual(['project', 'type', 'title']);
     expect(JSON.stringify(create.inputSchema)).toContain('Default `backlog`');
     expect(create.description).toContain(TASK_RUN_CONFIG_FIELDS.join(', '));
     expect(JSON.stringify(tool('list_tasks').inputSchema)).toContain(

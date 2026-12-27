@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import {
   type ArgSynonyms,
   withSynonymProperties,
@@ -5,6 +7,7 @@ import {
 import {
   CHAT_APPROVAL_MODES,
   type ChatApprovalMode,
+  HOST_PLAN_EPIC_TOOL,
   type HostBoardTool,
 } from '../../agents/chat.types';
 import { AgentKind } from '../../runs/runs.types';
@@ -16,6 +19,7 @@ import {
   TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
+  TASK_HANDOFF_FIELD_MAX,
   TASK_LABEL_MAX,
   TASK_LABELS_MAX,
   TASK_PRIORITIES,
@@ -25,11 +29,14 @@ import {
   TASK_STATUSES,
   TASK_STORED_BYTES_MAX,
   TASK_TITLE_MAX,
+  TASK_TYPES,
   TASK_UPLOAD_MAX_BYTES,
   type TaskPriority,
   type TaskStatus,
+  type TaskType,
 } from '../tasks.types';
 import { MAX_REPORT_IMAGES } from './report-images';
+import { TASK_TYPE_FACTS } from './task-types';
 
 /**
  * The board tools as an agent that has never seen this repository reads them.
@@ -53,6 +60,39 @@ export const TASK_STATUS_MEANINGS: Readonly<Record<TaskStatus, string>> = {
     'could not be done (the report says why); the autopilot also parks a card here after repeated failed runs',
   canceled:
     'not needed any more — closed without being done; it holds no other card back',
+};
+
+const TASK_TYPE_MEANINGS = Object.fromEntries(
+  TASK_TYPES.map((type) => [type, TASK_TYPE_FACTS[type].meaning]),
+) as Record<TaskType, string>;
+
+/** `update_task`'s `handoff`, as an agent writes it. */
+const noteField = z.string().trim().max(TASK_HANDOFF_FIELD_MAX);
+export const HandoffArgsSchema = z.strictObject({
+  changed: noteField.min(1),
+  follow: noteField.default(''),
+  left_plan: noteField.default(''),
+});
+
+const HANDOFF_ARG = {
+  type: 'object',
+  properties: {
+    changed: { type: 'string', description: 'What this task changed.' },
+    follow: {
+      type: 'string',
+      description: 'What the tasks after it must follow or know.',
+    },
+    left_plan: {
+      type: 'string',
+      description: 'Where the work left the plan, or "Nothing".',
+    },
+  },
+  required: ['changed'],
+  additionalProperties: false,
+  description:
+    `The note a task of an epic leaves for the tasks after it, each part at most ${TASK_HANDOFF_FIELD_MAX} characters. ` +
+    'Required to move such a task to `in_review` or `done`: without it the move is refused (HANDOFF_REQUIRED) and ' +
+    'nothing is saved. Sent with `status`, it is saved together with the move. Replaces an earlier note.',
 };
 
 export const TASK_PRIORITY_MEANINGS: Readonly<Record<TaskPriority, string>> = {
@@ -206,6 +246,11 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
       ? ` Pass null to inherit the project's ${field} again; omit to leave it as it is.`
       : ` Omit to inherit the project's ${field} (list_projects shows it) — the usual choice.`;
   return {
+    type: {
+      type: 'string',
+      enum: [...TASK_TYPES],
+      description: `What the card is. ${enumList(TASK_TYPE_MEANINGS)}. A type is not a label: say it here only.${nullable ? ' Omit to leave it as it is.' : ` An \`epic\` is filed with no tasks; propose them with \`${HOST_PLAN_EPIC_TOOL}\`.`}`,
+    },
     title: {
       type: 'string',
       description: `One line naming the work, 1–${TASK_TITLE_MAX} characters after trimming.${nullable ? ' Omit to leave it as it is.' : ''}`,
@@ -245,8 +290,8 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
       maxItems: TASK_BLOCKED_BY_MAX,
       description:
         `The cards this card waits on — each a card key (e.g. "GEN-12") or id of the SAME project, at most ${TASK_BLOCKED_BY_MAX}. ` +
-        'Use it to say "do this only after that": while any of them is not in `done`, an armed autopilot does not ' +
-        'start this card and lists it as blocked by them; it starts the card once all are done. A person’s Run ' +
+        'Use it to say "do this only after that": while any of them is not in `done` or `canceled`, an armed autopilot does not ' +
+        'start this card and lists it as blocked by them; it starts the card once all are closed. A person’s Run ' +
         'press, or a start from the command center, still starts it. Refused, with nothing saved, when a card would ' +
         'wait on itself, on another project’s card, on a card that does not exist, or on a card that already waits ' +
         'on it directly or through others (a loop neither could leave). A deleted card stops blocking.' +
@@ -360,7 +405,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   board_vocabulary: {
     name: 'board_vocabulary',
     description:
-      'The values a card field can take that belong to this machine rather than to the schema: the labels already ' +
+      'The card types with what each is for and must end with, and the values a card field can take that belong to this machine rather than to the schema: the labels already ' +
       'used on the board (and which carry instructions for the agent), the saved teams (slugs), the saved agents (handles), the CLI agents ' +
       'installed with the approval modes each offers, the config directories already in use, and — when you pass ' +
       '`agentKind` — that CLI’s model ids and effort levels, for its default profile and for each named one. `profiles` names ' +
@@ -393,8 +438,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   list_tasks: {
     name: 'list_tasks',
     description:
-      'List cards on the board — key, id, title, column, priority, labels, due date, whether an agent run is ' +
-      'attached, and `waitingOn`: the keys of the cards blocking it that are not done yet (empty when none) — ' +
+      'List cards on the board — key, id, type, title, column, priority, labels, due date, whether an agent run is ' +
+      'attached, `waitingOn`: the keys of the cards blocking it that are not closed yet (empty when none), and, for a ' +
+      'task of an epic, its `epic` and `step`; an epic has its `phase`, `progress` and what it `needsUser` for — ' +
       'ordered by column then position. Use it when you need to find a card (by words, label or ' +
       'column) or see what a board holds before filing a duplicate. Do not use it to read one card in full — ' +
       'get_task does that.',
@@ -403,7 +449,17 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       properties: {
         project: {
           ...PROJECT_ARG,
-          description: `${PROJECT_ARG.description} Omit to list every project's cards.`,
+          description: `${PROJECT_ARG.description} Omit for the project this conversation belongs to; one that belongs to none lists every project's cards.`,
+        },
+        type: {
+          type: 'string',
+          enum: [...TASK_TYPES],
+          description: 'Only cards of this type. Omit for any.',
+        },
+        epic: {
+          type: 'string',
+          description:
+            'Only the tasks of this epic — its key (e.g. "GEN-40") or id. Omit for any.',
         },
         status: {
           type: 'array',
@@ -433,11 +489,14 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   get_task: {
     name: 'get_task',
     description:
-      'Read one card in full: key, title, description, column, priority, labels, due date, `blockedBy` (each card ' +
-      'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not done, so an ' +
+      'Read one card in full: key, type, title, description, column, priority, labels, due date, `blockedBy` (each card ' +
+      'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not closed, so an ' +
       'armed autopilot will not start it), its own run ' +
-      'configuration (null fields inherit the project’s, listed beside them), the agent’s report, its branch, ' +
-      'worktree and run, `workplace` (whether that run works in a worktree of its own or in the folder’s current checkout), attached files (name, path and size of every one) and pull requests. Use it when you need a card’s current state — the user ' +
+      'configuration (a null field inherits the epic’s, for a task of one, then the project’s, listed beside it), the agent’s report, its branch, ' +
+      'worktree and run, `workplace` (whether that run works in a worktree of its own or in the folder’s current checkout), attached files (name, path and size of every one) and pull requests. A task of an epic also has its `epic`, the other tasks ' +
+      'there (`epicTasks`) and the `handoff` note it left; an epic has its `base_revision`, `done_when`, `tasks`, the ' +
+      `\`proposal\` waiting for the user and its last \`check\`, which is what \`${HOST_PLAN_EPIC_TOOL}\` starts from.` +
+      ' Use it when you need a card’s current state — the user ' +
       'can move a card at any time — or its full brief. When this conversation is WORKING a card, omit `task` to ' +
       'read that card. Do not use it to re-read a brief you were given at the start of the conversation.',
     inputSchema: withSynonymProperties(
@@ -459,7 +518,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
     description:
       'File a new card on a project’s board. Use it whenever the user asks to create, file or add a ticket, task ' +
       'or card — never by editing files or calling the daemon’s HTTP API. Every field below is optional except ' +
-      '`project` and `title`; an omitted run-configuration field (' +
+      '`project`, `type` and `title`; an omitted run-configuration field (' +
       TASK_RUN_CONFIG_FIELDS.join(', ') +
       ') INHERITS the project’s, and the answer names what was inherited. New cards go to ' +
       '`backlog` unless you pass `status`. ' +
@@ -484,7 +543,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
           description: `The card's id in another system it was copied from (e.g. a Linear or Jira key), 1–${TASK_SOURCE_REF_MAX} characters. Optional.`,
         },
       },
-      required: ['project', 'title'],
+      required: ['project', 'type', 'title'],
       additionalProperties: false,
     },
   },
@@ -502,6 +561,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       AUTOPILOT_HAZARD +
       ' ' +
       NOT_A_CHECKLIST +
+      ` What an epic holds is changed only through \`${HOST_PLAN_EPIC_TOOL}\`, never here.` +
       ' Do NOT use it to narrate progress while you work — a report is the final account — and do not use it to ' +
       'create a card (create_task) or delete one (delete_task).',
     inputSchema: withSynonymProperties(
@@ -537,6 +597,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
               FILE_LINK_HINT +
               ' Omit to leave the report as it is.',
           },
+          handoff: HANDOFF_ARG,
         },
         additionalProperties: false,
       },

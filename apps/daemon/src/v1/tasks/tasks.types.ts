@@ -763,8 +763,8 @@ export interface ProjectRunStart extends Pick<
   | 'startDirty'
 > {
   projectId: string;
-  /** The epic whose worktree main cut for this run; absent works in the project's folder. */
-  worktreeOf?: string;
+  /** The id main cut this run's own worktree under; absent works in the project's folder. */
+  worktree?: string;
   title: string;
   prompt: string;
   /** The agent or team the request named and its settings, read before the project's. */
@@ -794,6 +794,8 @@ export interface StartEpicRun extends Pick<
   kind: 'plan' | 'check';
   /** Only a check is ever started by the autopilot. */
   startedBy?: 'user' | 'autopilot';
+  /** The id main cut a check's own worktree under; absent works in the project's folder. */
+  worktree?: string;
 }
 
 /** What a saved view of a board keeps. */
@@ -973,6 +975,14 @@ export interface BoardVocabulary {
     /** Keys (or names, for a keyless project) of the projects using it. */
     projects: string[];
     /** Where instructions attached to it apply: `every project`, or keys. */
+    instructionsFor: string[];
+  }[];
+  types: {
+    type: TaskType;
+    name: string;
+    meaning: string;
+    endsWith: string;
+    /** Where instructions of the type apply, as a label's. */
     instructionsFor: string[];
   }[];
   teams: { slug: string; name: string; description: string | null }[];

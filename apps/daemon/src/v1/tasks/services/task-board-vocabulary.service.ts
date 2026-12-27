@@ -20,8 +20,9 @@ import { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
-import type { BoardVocabulary } from '../tasks.types';
+import { type BoardVocabulary, TASK_TYPES } from '../tasks.types';
 import { parseLabels } from '../utils/task-labels';
+import { TASK_TYPE_FACTS } from '../utils/task-types';
 
 /**
  * The `board_vocabulary` answer: the card values that belong to this machine
@@ -80,12 +81,18 @@ export class TaskBoardVocabularyService {
         found.projects.add(nameOf.get(task.projectId) ?? task.projectId);
       }
     }
+    const instructedTypes = new Map<string, Set<string>>();
     for (const row of await this.labelInstructionDao.listForScope(null, em)) {
-      entry(row.label).instructionsFor.add(
+      const scope =
         row.projectId === null
           ? 'every project'
-          : (nameOf.get(row.projectId) ?? row.projectId),
-      );
+          : (nameOf.get(row.projectId) ?? row.projectId);
+      if (row.kind === 'label') {
+        entry(row.label).instructionsFor.add(scope);
+        continue;
+      }
+      const scopes = instructedTypes.get(row.label) ?? new Set();
+      instructedTypes.set(row.label, scopes.add(scope));
     }
 
     const configDirs = new Set<string>();
@@ -131,6 +138,13 @@ export class TaskBoardVocabularyService {
           instructionsFor: [...found.instructionsFor].sort(),
         }))
         .sort((a, b) => b.cards - a.cards || a.label.localeCompare(b.label)),
+      types: TASK_TYPES.map((type) => ({
+        type,
+        name: TASK_TYPE_FACTS[type].name,
+        meaning: TASK_TYPE_FACTS[type].meaning,
+        endsWith: TASK_TYPE_FACTS[type].result,
+        instructionsFor: [...(instructedTypes.get(type) ?? [])].sort(),
+      })),
       teams: teams.map((team) => ({
         slug: team.slug,
         name: team.name,

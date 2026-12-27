@@ -673,16 +673,6 @@ export class TasksService implements OnModuleInit {
     }
   }
 
-  /** Refuse to start an epic: only its tasks are worked, and its plan and check have starts of their own. */
-  async requireRunnable(taskId: string): Promise<void> {
-    if ((await this.require(taskId, this.em.fork())).type === 'epic') {
-      throw new BadRequestException(
-        'EPIC_NOT_RUNNABLE',
-        'an epic is not worked as a task: plan it, or run one of its tasks',
-      );
-    }
-  }
-
   async get(taskId: string): Promise<TaskWire> {
     const em = this.em.fork();
     return this.wireOf(await this.require(taskId, em), em);
@@ -1146,8 +1136,10 @@ export class TasksService implements OnModuleInit {
      * re-opened card was ended again by that same merge.
      */
     doneNoEarlierThan?: Date,
+    /** The note the task leaves, written by the move or not at all. */
+    handoff?: TaskHandoff,
   ): Promise<TaskWire> {
-    return this.applyMove(taskId, move, null, doneNoEarlierThan);
+    return this.applyMove(taskId, move, null, doneNoEarlierThan, handoff);
   }
 
   /** Conditional on `move.from`, as {@link moveStatus} is. */
@@ -1164,6 +1156,7 @@ export class TasksService implements OnModuleInit {
     move: TaskStatusMove,
     position: number | null,
     doneNoEarlierThan?: Date,
+    handoff?: TaskHandoff,
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -1186,6 +1179,7 @@ export class TasksService implements OnModuleInit {
       doneNoEarlierThan !== undefined && doneNoEarlierThan > at
         ? doneNoEarlierThan
         : at;
+    const note = handoff === undefined ? undefined : JSON.stringify(handoff);
     const moved = await this.taskDao.compareAndSetStatus(
       taskId,
       move.from,
@@ -1194,6 +1188,7 @@ export class TasksService implements OnModuleInit {
       at,
       em,
       doneAt,
+      note,
     );
     if (!moved) {
       throw new BadRequestException(
@@ -1211,6 +1206,7 @@ export class TasksService implements OnModuleInit {
     if (move.to === 'done') {
       task.lastDoneAt = doneAt;
     }
+    task.handoff = note ?? task.handoff;
     // A card called Done whose run has already stopped is FINISHED now, and
     // the board may collect its worktree. One called Done while its agent is
     // still working finishes when that run settles, and `TaskSettleService`

@@ -58,10 +58,15 @@ import type { TeamOverlayService } from '../../teams/services/team-overlay.servi
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { EpicCheckDao } from '../dao/epic-check.dao';
+import { EpicPlanDao } from '../dao/epic-plan.dao';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
+import { EpicCheck } from '../entity/epic-check.entity';
+import { EpicPlan } from '../entity/epic-plan.entity';
 import { LabelInstruction } from '../entity/label-instruction.entity';
 import { Task } from '../entity/task.entity';
+import type { EpicWire } from '../epics.types';
 import {
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
@@ -70,6 +75,8 @@ import {
   type TaskStatus,
 } from '../tasks.types';
 import { MAX_REPORT_IMAGES } from '../utils/report-images';
+import { EpicReaderService } from './epic-reader.service';
+import type { EpicsService } from './epics.service';
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskBoardToolService } from './task-board-tool.service';
@@ -126,7 +133,16 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName: ':memory:',
-        entities: [Project, Task, Run, Item, LabelInstruction, RunGroup],
+        entities: [
+          Project,
+          Task,
+          Run,
+          Item,
+          LabelInstruction,
+          RunGroup,
+          EpicPlan,
+          EpicCheck,
+        ],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,
@@ -154,6 +170,12 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     changes = [];
     events.allChanges().subscribe((event) => changes.push(event));
     const attachments = new TaskAttachmentService(ATTACHMENTS_ROOT);
+    const reader = new EpicReaderService(
+      taskDao,
+      new EpicPlanDao(em),
+      new EpicCheckDao(em),
+      runDao,
+    );
     tasks = new TasksService(
       em,
       taskDao,
@@ -162,6 +184,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       attachments,
       runDao,
       fakeLiveWork().liveWork,
+      reader,
     );
     const teams = {
       list: async () => [
@@ -255,6 +278,18 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         folderOf: () => pastedFolder,
         pathOf: (_runId: string, id: string) => join(pastedFolder!, id),
       } as unknown as AttachmentStoreService,
+      {
+        factsFor: (cards: readonly Task[]) =>
+          reader.factsFor(cards, orm.em.fork()),
+        read: async (taskId: string): Promise<EpicWire> => ({
+          taskId,
+          revision: 2,
+          doneWhen: [{ text: 'It works', verdict: null, evidence: null }],
+          proposal: null,
+          lastDeclined: null,
+          check: null,
+        }),
+      } as unknown as EpicsService,
     );
     service.onModuleInit();
     project = await projectDao.create({
@@ -353,6 +388,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     );
 
     const filed = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'x',
       status: 'todo',
@@ -366,6 +402,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it('files a card from a plain chat with its own fields set, through the service the board uses', async () => {
     const answer = await call('create_task', {
+      type: 'task',
       project: 'gen',
       title: '  Board tools for every agent  ',
       description: 'So a chat can file a ticket.',
@@ -411,12 +448,14 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     await arm();
 
     const intake = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'Start me',
       status: 'todo',
       agentKind: 'claude',
     });
     const parked = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'Leave me',
       agentKind: 'claude',
@@ -442,11 +481,16 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     await em.flush();
 
     const own = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'x',
       agentKind: 'claude',
     });
-    const inherited = await call('create_task', { project: 'GEN', title: 'y' });
+    const inherited = await call('create_task', {
+      type: 'task',
+      project: 'GEN',
+      title: 'y',
+    });
 
     // The lead sentence; the card's JSON still lists the project's value
     // beside its own under `runConfiguration`, which is accurate.
@@ -462,6 +506,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   it('refuses an `ask` chat a card in an ARMED intake — the autopilot would run it unattended — and changes nothing', async () => {
     await arm();
     await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'parked',
       agentKind: 'claude',
@@ -470,6 +515,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     const filed = await call(
       'create_task',
       {
+        type: 'task',
         project: 'GEN',
         title: 'start me',
         status: 'todo',
@@ -484,7 +530,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     );
     const backlog = await call(
       'create_task',
-      { project: 'GEN', title: 'fine', agentKind: 'claude' },
+      { type: 'task', project: 'GEN', title: 'fine', agentKind: 'claude' },
       'ask-chat',
     );
 
@@ -509,6 +555,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     'refuses an `ask` chat a change to %s of a card already WAITING in an armed intake',
     async (_what, change) => {
       await call('create_task', {
+        type: 'task',
         project: 'GEN',
         title: 'waiting',
         status: 'todo',
@@ -534,12 +581,12 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   it('refuses an `ask` chat setting a card’s approval to `auto`, and allows the rest', async () => {
     const auto = await call(
       'create_task',
-      { project: 'GEN', title: 'x', approval: 'auto' },
+      { type: 'task', project: 'GEN', title: 'x', approval: 'auto' },
       'ask-chat',
     );
     const ask = await call(
       'create_task',
-      { project: 'GEN', title: 'y', approval: 'ask' },
+      { type: 'task', project: 'GEN', title: 'y', approval: 'ask' },
       'ask-chat',
     );
 
@@ -563,12 +610,12 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   it('refuses a review chat setting a card’s approval to `auto`, and allows `ask`', async () => {
     const auto = await call(
       'create_task',
-      { project: 'GEN', title: 'x', approval: 'auto' },
+      { type: 'task', project: 'GEN', title: 'x', approval: 'auto' },
       'review-chat',
     );
     const ask = await call(
       'create_task',
-      { project: 'GEN', title: 'y', approval: 'ask' },
+      { type: 'task', project: 'GEN', title: 'y', approval: 'ask' },
       'review-chat',
     );
 
@@ -599,6 +646,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     'refuses an `ask` chat a change to an existing card’s run configuration (%s)',
     async (_field, change) => {
       await call('create_task', {
+        type: 'task',
         project: 'GEN',
         title: 'x',
         agentKind: 'claude',
@@ -632,7 +680,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
     const answer = await call(
       'create_task',
-      { project: 'GEN', title: 'x' },
+      { type: 'task', project: 'GEN', title: 'x' },
       'ask-chat',
     );
 
@@ -664,7 +712,13 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
       const answer = await call(
         'create_task',
-        { project: 'GEN', title: 'x', status: 'todo', agentKind: 'claude' },
+        {
+          type: 'task',
+          project: 'GEN',
+          title: 'x',
+          status: 'todo',
+          agentKind: 'claude',
+        },
         runId,
       );
 
@@ -686,7 +740,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
     const answer = await call(
       'create_task',
-      { project: 'GEN', title: 'x', agentKind: 'claude' },
+      { type: 'task', project: 'GEN', title: 'x', agentKind: 'claude' },
       'ask-chat',
     );
 
@@ -696,6 +750,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it('refuses a bad enum by naming the values it allows, and writes nothing', async () => {
     const answer = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'x',
       priority: 'critical',
@@ -708,7 +763,11 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('names the projects when the one asked for does not exist', async () => {
-    const answer = await call('create_task', { project: 'NOPE', title: 'x' });
+    const answer = await call('create_task', {
+      type: 'task',
+      project: 'NOPE',
+      title: 'x',
+    });
 
     expect(answer.isError).toBe(true);
     expect(answer.text).toContain('UNKNOWN_PROJECT');
@@ -717,6 +776,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it('refuses a team the library does not hold, naming the ones it does', async () => {
     const answer = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'x',
       teamSlug: 'ghost',
@@ -727,12 +787,12 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('changes any card by key — fields and column together', async () => {
-    await call('create_task', { project: 'GEN', title: 'old' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'old' });
 
     const answer = await call('update_task', {
       task: 'gen-1',
       title: 'new',
-      labels: ['bug'],
+      labels: ['crash'],
       priority: 'low',
       model: null,
       status: 'in_review',
@@ -745,14 +805,14 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     const [stored] = await taskDao.listAll(orm.em.fork());
     expect(stored).toMatchObject({
       title: 'new',
-      labels: '["bug"]',
+      labels: '["crash"]',
       priority: 'low',
       status: 'in_review',
     });
   });
 
   it('refuses the run-owned fields and leaves the card alone', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'x' });
 
     const answer = await call('update_task', {
       task: 'GEN-1',
@@ -767,7 +827,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('changes nothing when the card moved since the agent read it', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'x' });
 
     const answer = await call('update_task', {
       task: 'GEN-1',
@@ -817,7 +877,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('says what was saved when the move then loses its compare-and-set', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'x' });
     const moveStatus = tasks.moveStatus.bind(tasks);
     tasks.moveStatus = async () => {
       throw new BadRequestException(
@@ -849,8 +909,16 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-task-board-tool-spec-twin',
       taskKey: 'GEN',
     });
-    await call('create_task', { project: project.id, title: 'mine' });
-    await call('create_task', { project: twin.id, title: 'theirs' });
+    await call('create_task', {
+      type: 'task',
+      project: project.id,
+      title: 'mine',
+    });
+    await call('create_task', {
+      type: 'task',
+      project: twin.id,
+      title: 'theirs',
+    });
 
     const answer = await call('update_task', { task: 'GEN-1', title: 'z' });
 
@@ -868,7 +936,11 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-task-board-tool-spec-2g',
       taskKey: '2G',
     });
-    await call('create_task', { project: digits.id, title: 'tile' });
+    await call('create_task', {
+      type: 'task',
+      project: digits.id,
+      title: 'tile',
+    });
 
     const answer = await call('get_task', { task: '2g-1' });
 
@@ -877,7 +949,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('leads an update_task refusal about the call’s shape with the neutral usage line', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'x' });
 
     const unknown = await call('update_task', { task: 'GEN-1', colour: 'red' });
     expect(unknown.text.split('\n')[0]).toBe(UPDATE_USAGE);
@@ -896,7 +968,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     ['id', { id: 'GEN-1' }],
     ['taskId', { taskId: 'GEN-1' }],
   ])('reads a card named by its %s as its task', async (_name, ref) => {
-    await call('create_task', { project: 'GEN', title: 'x' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'x' });
 
     const answer = await call('get_task', ref);
 
@@ -909,7 +981,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     ['id', { id: 'GEN-1' }],
     ['taskId', { taskId: 'GEN-1' }],
   ])('changes a card named by its %s', async (_name, ref) => {
-    await call('create_task', { project: 'GEN', title: 'old' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'old' });
 
     const answer = await call('update_task', { ...ref, title: 'new' });
 
@@ -920,7 +992,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('refuses a card named under two names that disagree, changing neither', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'x' });
 
     const answer = await call('update_task', {
       task: 'GEN-1',
@@ -1178,21 +1250,22 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     await tasks.create({
       projectId: project.id,
       title: 'old',
-      labels: ['Bug'],
+      labels: ['Crawler'],
     });
 
     const answer = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'New one',
-      labels: ['bugs', 'perf'],
+      labels: ['crawlers', 'perf'],
     });
 
     expect(answer.isError).toBe(false);
     expect(answer.text).toContain(
-      'Used the board\'s existing label "Bug" for "bugs".',
+      'Used the board\'s existing label "Crawler" for "crawlers".',
     );
     const created = jsonOf(answer.text) as { id: string };
-    expect((await tasks.get(created.id)).labels).toEqual(['Bug', 'perf']);
+    expect((await tasks.get(created.id)).labels).toEqual(['Crawler', 'perf']);
   });
 
   it('create_task attaches a picture pasted into the conversation, named pasted:1, from the run’s own attachments, shown as pasted-image', async () => {
@@ -1202,6 +1275,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     pastedIds = ['newest.png', 'older.png'];
     try {
       const answer = await call('create_task', {
+        type: 'task',
         project: 'GEN',
         title: 'Fix the header',
         files: ['pasted:1'],
@@ -1225,6 +1299,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     pastedIds = ['newest.png', 'older.jpeg'];
     try {
       const answer = await call('create_task', {
+        type: 'task',
         project: 'GEN',
         title: 'Two shots',
         files: ['pasted:2', 'pasted:1'],
@@ -1255,6 +1330,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     writeFileSync(spec, '# Spec\n' + 'x'.repeat(100_000));
     try {
       const answer = await call('create_task', {
+        type: 'task',
         project: 'GEN',
         title: 'Redesign',
         description: 'Read spec.md, attached.',
@@ -1298,6 +1374,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     const hint = `over the ${TASK_DESCRIPTION_MAX} a brief may hold — write the long text to a Markdown file, attach it through \`files\``;
 
     const created = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'Long',
       description: long,
@@ -1457,6 +1534,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       const stray = shotIn(outside, 'stray.md');
 
       const answer = await call('create_task', {
+        type: 'task',
         project: 'GEN',
         title: 'With files',
         folder: outside,
@@ -1598,22 +1676,28 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it('finds cards by column, label and words', async () => {
     await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'Fix the parser',
-      labels: ['bug'],
+      labels: ['crash'],
     });
     await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'Write docs',
       status: 'todo',
     });
     await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'Parser docs',
-      labels: ['Bug'],
+      labels: ['Crash'],
     });
 
-    const byLabel = await call('list_tasks', { label: 'BUG', query: 'parser' });
+    const byLabel = await call('list_tasks', {
+      label: 'CRASH',
+      query: 'parser',
+    });
     const byStatus = await call('list_tasks', {
       project: 'GEN',
       status: ['todo'],
@@ -1668,7 +1752,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     );
     const filed = await call(
       'create_task',
-      { project: 'GEN', title: 'already closed', status: 'done' },
+      { type: 'task', project: 'GEN', title: 'already closed', status: 'done' },
       'ask-chat',
     );
     expect(filed.isError).toBeFalsy();
@@ -1677,7 +1761,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it('lists the projects with their armed autopilot and card counts', async () => {
     await arm();
-    await call('create_task', { project: 'GEN', title: 'x' });
+    await call('create_task', { type: 'task', project: 'GEN', title: 'x' });
 
     const answer = await call('list_projects', {});
 
@@ -1731,6 +1815,207 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     ]);
   });
 
+  describe('types and epics', () => {
+    const NOTE = {
+      changed: 'The rounding lives in one place',
+      follow: 'Read totals from the new service',
+      left_plan: 'Nothing',
+    };
+    const anEpic = () =>
+      tasks.create({ projectId: project.id, type: 'epic', title: 'Checkout' });
+    const childOf = async (epicId: string, runId: string | null = null) => {
+      const child = await tasks.create({
+        projectId: project.id,
+        parentId: epicId,
+        title: 'Pay in place',
+      });
+      await tasks.moveStatus(child.id, { from: 'backlog', to: 'in_progress' });
+      if (runId !== null) {
+        await runDao.create({
+          id: runId,
+          teamId: null,
+          status: 'running',
+          agentKind: 'claude',
+          taskId: child.id,
+          approval: 'ask',
+          projectId: project.id,
+        });
+        await tasks.update(child.id, { runId });
+      }
+      return child;
+    };
+
+    it('refuses to finish a task of an epic with no note for the next ones, and moves nothing', async () => {
+      const child = await childOf((await anEpic()).id, 'worker');
+
+      for (const status of ['in_review', 'done']) {
+        const answer = await call('update_task', { status }, 'worker');
+        expect(answer.isError).toBe(true);
+        expect(answer.text).toMatch(/^HANDOFF_REQUIRED/);
+      }
+
+      expect((await fresh(child.id))?.status).toBe('in_progress');
+    });
+
+    it('saves the note and the move together, and never one without the other', async () => {
+      const child = await childOf((await anEpic()).id, 'worker');
+
+      const late = await call(
+        'update_task',
+        { status: 'in_review', fromStatus: 'todo', handoff: NOTE },
+        'worker',
+      );
+      expect(late.text).toMatch(/^Nothing changed/);
+      expect((await tasks.get(child.id)).handoff).toBeNull();
+
+      const moved = await call(
+        'update_task',
+        { status: 'in_review', handoff: NOTE },
+        'worker',
+      );
+      expect(moved.isError).toBe(false);
+      expect(await tasks.get(child.id)).toMatchObject({
+        status: 'in_review',
+        handoff: {
+          changed: NOTE.changed,
+          follow: NOTE.follow,
+          leftPlan: NOTE.left_plan,
+        },
+      });
+      expect(
+        (await call('update_task', { status: 'done' }, 'worker')).isError,
+      ).toBe(false);
+    });
+
+    it('asks no note of a task outside an epic', async () => {
+      await working('run-1', 'ask');
+      expect(
+        (await call('update_task', { status: 'in_review' }, 'run-1')).isError,
+      ).toBe(false);
+    });
+
+    it.each(['epic', 'epicId', 'parentId'])(
+      'sends an agent putting a card into an epic by `%s` to plan_epic, on create and on update',
+      async (argument) => {
+        const epic = await anEpic();
+        const task = await tasks.create({ projectId: project.id, title: 'x' });
+
+        const created = await call('create_task', {
+          type: 'task',
+          project: 'GEN',
+          title: 'y',
+          [argument]: epic.id,
+        });
+        const updated = await call('update_task', {
+          task: task.id,
+          [argument]: epic.id,
+        });
+
+        for (const answer of [created, updated]) {
+          expect(answer.isError).toBe(true);
+          expect(answer.text).toMatch(/^EPIC_NEEDS_PLAN/);
+          expect(answer.text).toContain('plan_epic');
+        }
+        expect(
+          (await taskDao.listBoard(project.id, orm.em.fork())).map(
+            ({ parentId }) => parentId,
+          ),
+        ).toEqual([null, null]);
+      },
+    );
+
+    it('files no card without a type, and never lets an agent close an epic', async () => {
+      const untyped = await call('create_task', { project: 'GEN', title: 'x' });
+      expect(untyped.isError).toBe(true);
+      expect(await taskDao.listBoard(project.id, orm.em.fork())).toEqual([]);
+
+      const epic = await anEpic();
+      const closed = await call('update_task', {
+        task: epic.id,
+        status: 'done',
+      });
+      expect(closed.text).toMatch(/^EPIC_USER_CLOSES/);
+      expect((await fresh(epic.id))?.status).toBe('backlog');
+    });
+
+    it('drops a label that only repeats a type, and keeps one that carries instructions', async () => {
+      await new LabelInstructionDao(em).create({
+        projectId: null,
+        label: 'research',
+        instructions: 'Read first.',
+      });
+      const answer = await call('create_task', {
+        type: 'feature',
+        project: 'GEN',
+        title: 'x',
+        labels: ['bug', 'research', 'ui'],
+      });
+      const { id } = jsonOf(answer.text) as { id: string };
+      expect(await tasks.get(id)).toMatchObject({
+        type: 'feature',
+        labels: ['research', 'ui'],
+      });
+    });
+
+    it('lists the board of the project the conversation belongs to, narrowed by type and by epic', async () => {
+      const other = await projectDao.create({
+        name: 'Other',
+        folder: '/tmp/geniro-task-board-tool-other',
+        taskKey: 'OTH',
+      });
+      await tasks.create({ projectId: other.id, title: 'far' });
+      const epic = await anEpic();
+      const child = await childOf(epic.id, 'worker');
+      const titles = async (args: object, runId: string) =>
+        (
+          jsonOf((await call('list_tasks', { ...args }, runId)).text) as {
+            title: string;
+          }[]
+        ).map(({ title }) => title);
+
+      expect(await titles({}, 'worker')).toEqual(['Checkout', 'Pay in place']);
+      expect(await titles({}, 'chat')).toContain('far');
+      expect(await titles({ type: 'epic' }, 'worker')).toEqual(['Checkout']);
+      expect(await titles({ epic: 'gen-1' }, 'chat')).toEqual([child.title]);
+    });
+
+    it('reads an epic with what plan_epic starts from', async () => {
+      const epic = await anEpic();
+      await childOf(epic.id);
+
+      expect(
+        jsonOf((await call('get_task', { task: epic.id })).text),
+      ).toMatchObject({
+        type: 'epic',
+        base_revision: 2,
+        tasks: [{ title: 'Pay in place', type: 'task' }],
+      });
+    });
+
+    it('names a type’s instructions with the types, never among the labels', async () => {
+      await new LabelInstructionDao(em).create({
+        projectId: null,
+        kind: 'type',
+        label: 'bug',
+        instructions: 'Write the failing test first.',
+      });
+
+      const { labels, types } = jsonOf(
+        (await call('board_vocabulary', {})).text,
+      ) as {
+        labels: { label: string }[];
+        types: { type: string; instructionsFor: string[] }[];
+      };
+
+      expect(labels.map(({ label }) => label)).toEqual(['implementation']);
+      expect(
+        types.flatMap(({ type, instructionsFor }) =>
+          instructionsFor.length === 0 ? [] : [[type, instructionsFor]],
+        ),
+      ).toEqual([['bug', ['every project']]]);
+    });
+  });
+
   it('takes project on board_vocabulary, and says it does not narrow the answer', async () => {
     const plain = await call('board_vocabulary', {});
     const answer = await call('board_vocabulary', { project: 'GEN' });
@@ -1742,6 +2027,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it('lists the machine’s vocabulary, and a CLI’s models when asked', async () => {
     await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'x',
       labels: ['implementation', 'ui'],
@@ -1893,6 +2179,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   it('lets an `ask` chat delete a card in an ARMED intake — a delete starts nothing, and the user approved the call', async () => {
     await arm();
     const created = await call('create_task', {
+      type: 'task',
       project: 'GEN',
       title: 'queued',
       status: 'todo',
@@ -1906,7 +2193,11 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('refuses an unknown card and deletes nothing', async () => {
-    await call('create_task', { project: 'GEN', title: 'keep me' });
+    await call('create_task', {
+      type: 'task',
+      project: 'GEN',
+      title: 'keep me',
+    });
     changes.length = 0;
 
     const answer = await call('delete_task', { task: 'GEN-9' });
@@ -1925,8 +2216,12 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-task-board-tool-spec-twin',
       taskKey: 'GEN',
     });
-    await call('create_task', { project: project.id, title: 'a' });
-    await call('create_task', { project: twin.id, title: 'b' });
+    await call('create_task', {
+      type: 'task',
+      project: project.id,
+      title: 'a',
+    });
+    await call('create_task', { type: 'task', project: twin.id, title: 'b' });
 
     const answer = await call('delete_task', { task: 'GEN-1' });
 
@@ -1938,7 +2233,11 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   it('refuses an argument delete_task does not take, and deletes nothing', async () => {
-    await call('create_task', { project: 'GEN', title: 'keep me' });
+    await call('create_task', {
+      type: 'task',
+      project: 'GEN',
+      title: 'keep me',
+    });
 
     const answer = await call('delete_task', { task: 'GEN-1', force: true });
 
@@ -1954,7 +2253,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
     expect(answer.isError).toBe(true);
     expect(answer.text).toContain("unknown argument 'columns'");
-    expect(answer.text).toContain('project, status, label, query, limit');
+    expect(answer.text).toContain(
+      'project, type, epic, status, label, query, limit',
+    );
   });
   describe('blockedBy', () => {
     it('sets blockers by key on create and reads them back with get_task', async () => {
@@ -1964,6 +2265,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       });
 
       const created = await call('create_task', {
+        type: 'task',
         project: 'GEN',
         title: 'part 1',
         blockedBy: ['gen-1'],
@@ -2042,6 +2344,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         const a = await tasks.create({ projectId: project.id, title: 'a' });
 
         const answer = await call('create_task', {
+          type: 'task',
           project: 'GEN',
           title: 'card',
           blockedBy,

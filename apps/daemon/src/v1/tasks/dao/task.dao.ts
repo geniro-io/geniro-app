@@ -365,6 +365,7 @@ export class TaskDao extends BaseDao<Task> {
     at: Date,
     txEm?: EntityManager,
     doneAt: Date = at,
+    handoff?: string,
   ): Promise<boolean> {
     const affected = await this.getRepo(txEm).nativeUpdate(
       { id: taskId, status: from, deletedAt: null },
@@ -373,6 +374,7 @@ export class TaskDao extends BaseDao<Task> {
         position,
         updatedAt: at,
         ...(to === 'done' ? { lastDoneAt: doneAt } : {}),
+        ...(handoff === undefined ? {} : { handoff }),
       },
     );
     return affected === 1;

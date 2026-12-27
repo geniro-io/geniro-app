@@ -14,7 +14,10 @@ import {
   applyArgSynonyms,
   leadWithCall,
 } from '../../../utils/tool-arg-synonyms';
-import type { ChatApprovalMode } from '../../agents/chat.types';
+import {
+  type ChatApprovalMode,
+  HOST_PLAN_EPIC_TOOL,
+} from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
@@ -48,18 +51,24 @@ import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import { createTaskSchema, updateTaskSchema } from '../dto/task.dto';
 import type { Task } from '../entity/task.entity';
+import type { EpicWire } from '../epics.types';
 import {
   AUTOPILOT_PICKUP_SECONDS,
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
   type CardCopyOutcome,
+  isClosedStatus,
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
   TASK_REPORT_MAX,
   TASK_RUN_CONFIG_FIELDS,
   TASK_STATUSES,
+  TASK_TYPES,
+  type TaskHandoff,
   type TaskStatus,
   TaskStatusSchema,
+  type TaskType,
+  TaskTypeSchema,
   type TaskWire,
 } from '../tasks.types';
 import {
@@ -73,6 +82,7 @@ import {
   BOARD_TOOL_SYNONYMS,
   BOARD_TOOLS,
   boardToolArgs,
+  HandoffArgsSchema,
 } from '../utils/board-tools';
 import { cardFileRoots } from '../utils/card-file-roots';
 import { toExistingLabels } from '../utils/label-match';
@@ -85,7 +95,10 @@ import { resolveRunTarget } from '../utils/run-target';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
-import { projectLevel } from '../utils/worker';
+import { typeNamedBy } from '../utils/task-types';
+import { epicLevel, projectLevel } from '../utils/worker';
+import type { EpicWireFacts } from './epic-reader.service';
+import { EpicsService } from './epics.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
 import { TaskRunsService } from './task-runs.service';
@@ -96,7 +109,10 @@ import { TasksService } from './tasks.service';
  * argument its schema lists except the ones that name, move or report.
  */
 const UPDATE_FIELDS = boardToolArgs('update_task').filter(
-  (arg) => !['task', 'status', 'fromStatus', 'report', 'files'].includes(arg),
+  (arg) =>
+    !['task', 'status', 'fromStatus', 'report', 'handoff', 'files'].includes(
+      arg,
+    ),
 );
 
 /**
@@ -183,6 +199,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly labelInstructions: LabelInstructionDao,
     private readonly itemDao?: ItemDao,
     private readonly attachments?: AttachmentStoreService,
+    private readonly epics?: EpicsService,
   ) {}
 
   onModuleInit(): void {
@@ -236,6 +253,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       throw invalidCall(renamed.error);
     }
     const args = renamed.args;
+    if (name === 'create_task' || name === 'update_task') {
+      refuseIntoEpic(args);
+    }
     rejectUnknownArgs(args, boardToolArgs(name));
     switch (name) {
       case 'list_projects':
@@ -245,7 +265,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       case 'board_vocabulary':
         return this.boardVocabulary(args);
       case 'list_tasks':
-        return this.listTasks(args);
+        return this.listTasks(runId, args);
       case 'get_task':
         return this.getTask(runId, args);
       case 'create_task':
@@ -430,13 +450,21 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async listTasks(args: Record<string, unknown>): Promise<string> {
+  private async listTasks(
+    runId: string,
+    args: Record<string, unknown>,
+  ): Promise<string> {
     const em = this.em.fork();
     const projects = await this.projectDao.listAll(em);
     const project =
       args.project === undefined
-        ? null
+        ? await this.ownProject(runId, projects, em)
         : resolveProject(args.project, projects);
+    const type = args.type === undefined ? null : readType(args.type);
+    const epic =
+      args.epic === undefined
+        ? null
+        : await this.resolveTask(args.epic, em, project?.id);
     const statuses = readStatusFilter(args.status);
     const label = optionalText(args.label, 'label')?.toLowerCase() ?? null;
     const query = optionalText(args.query, 'query')?.toLowerCase() ?? null;
@@ -446,10 +474,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const listed =
       project === null
         ? await this.taskDao.listAll(em)
-        : await this.taskDao.listForProject(project.id, em);
+        : await this.taskDao.listBoard(project.id, em);
     const listedById = new Map(listed.map((task) => [task.id, task]));
     const rows = listed
       .filter((task) => statuses === null || statuses.includes(task.status))
+      .filter((task) => type === null || task.type === type)
+      .filter((task) => epic === null || task.parentId === epic.id)
       .filter(
         (task) =>
           label === null ||
@@ -470,6 +500,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
           a.task.position - b.task.position,
       );
     const shown = rows.slice(0, limit);
+    const facts = await this.epics?.factsFor(shown.map(({ task }) => task));
     const lead =
       rows.length === 0
         ? 'No card matches.'
@@ -477,12 +508,18 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
           (rows.length > shown.length
             ? `; showing the first ${shown.length} — narrow the filters or raise \`limit\`.`
             : '.');
+    const scope =
+      args.project === undefined && project !== null
+        ? ` Only project ${projectLabel(project)}, which this conversation belongs to; pass \`project\` for another.`
+        : '';
     return withJson(
-      lead,
+      `${lead}${scope}`,
       shown.map(({ task, key }) => ({
         key,
         id: task.id,
         project: projectLabel(byId.get(task.projectId)),
+        type: task.type,
+        ...epicFieldsOf(task, facts, byId.get(task.projectId)),
         title: task.title,
         status: task.status,
         priority: task.priority,
@@ -507,7 +544,10 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   ): Promise<string> {
     const em = this.em.fork();
     const { task, own } = await this.target(runId, args.task, em);
-    const view = await this.cardView(task.id, em, own);
+    const view = {
+      ...(await this.cardView(task.id, em, own)),
+      ...(await this.epicView(task, em)),
+    };
     return withJson(
       `${view.key ?? 'The card'} is in \`${view.status}\`${own ? ' — it is the card this conversation is working' : ''}.`,
       view,
@@ -536,7 +576,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    fields.type = readType(args.type);
     const taken = await this.reuseLabels(fields, em);
+    const typeLabels = await this.dropTypeLabels(fields, project.id, em);
     refuseLongBrief(fields.description);
     const parsed = createTaskSchema.safeParse({
       ...fields,
@@ -576,9 +618,15 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (copies !== null) {
       notes.push(...copyNotes(copies, 'file'));
     }
-    notes.push(...takenLabelNotes(taken));
-    notes.push(runTargetNote(created, project));
-    notes.push(...startNotes(project, created.status));
+    notes.push(...takenLabelNotes(taken), ...typeLabelNotes(typeLabels));
+    if (created.type === 'epic') {
+      notes.push(
+        `It is an epic: a goal with no tasks yet. Propose them with \`${HOST_PLAN_EPIC_TOOL}\`; the user approves the plan.`,
+      );
+    } else {
+      notes.push(runTargetNote(created, project));
+      notes.push(...startNotes(project, created.status));
+    }
     return withJson(notes.join(' '), view);
   }
 
@@ -603,7 +651,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    if (fields.type !== undefined) {
+      fields.type = readType(fields.type);
+    }
     const taken = await this.reuseLabels(fields, em);
+    const typeLabels = await this.dropTypeLabels(fields, task.projectId, em);
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
       refuseLongBrief(fields.description);
@@ -631,14 +683,16 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     }
     const report = readReport(args.report);
     const files = readFiles(args.files);
+    const handoff = readHandoffArg(args.handoff);
     if (
       patch === null &&
       status === null &&
       report === null &&
+      handoff === null &&
       files === null
     ) {
       throw invalid(
-        `nothing to change — pass at least one of ${[...UPDATE_FIELDS, 'status', 'report', 'files'].join(', ')}`,
+        `nothing to change — pass at least one of ${[...UPDATE_FIELDS, 'status', 'report', 'handoff', 'files'].join(', ')}`,
       );
     }
     if (fromStatus !== null && task.status !== fromStatus) {
@@ -650,10 +704,20 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     }
 
     const moves = status !== null && status !== task.status;
+    if (moves) {
+      refuseEpicMove(task, label);
+      refuseWithoutNote(task, label, status, handoff);
+    }
     // Keyed on where the card ENDS UP, not on whether it moves: a card already
     // waiting in an armed intake is handed to the autopilot as it stands, so
     // rewriting it there is the same start as moving it in.
-    if (patch !== null || report !== null || files !== null || moves) {
+    if (
+      patch !== null ||
+      report !== null ||
+      handoff !== null ||
+      files !== null ||
+      moves
+    ) {
       await this.refuseUnattended(runId, em, {
         project,
         landing: moves ? status : null,
@@ -680,6 +744,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     // been copied onto the card yet if they do.
     if (patch !== null) {
       await this.tasks.update(task.id, patch);
+    }
+    if (handoff !== null && !moves) {
+      await this.tasks.update(task.id, { handoff });
     }
     const notes: string[] = [];
     if (files !== null) {
@@ -736,10 +803,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     let moved: TaskWire | null = null;
     if (moves) {
       try {
-        moved = await this.tasks.moveStatus(task.id, {
-          from: fromStatus ?? task.status,
-          to: status,
-        });
+        moved = await this.tasks.moveStatus(
+          task.id,
+          { from: fromStatus ?? task.status, to: status },
+          undefined,
+          handoff ?? undefined,
+        );
       } catch (err) {
         if (
           err instanceof BaseException &&
@@ -754,6 +823,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    if (handoff !== null) {
+      changed.push('handoff');
+    }
     const done: string[] = [];
     if (changed.length > 0) {
       done.push(`changed ${changed.join(', ')}`);
@@ -764,7 +836,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       done.push(`it was already in \`${status}\``);
     }
     const lead = `Updated ${label}: ${done.join('; ')}`;
-    notes.push(...takenLabelNotes(taken));
+    notes.push(...takenLabelNotes(taken), ...typeLabelNotes(typeLabels));
     notes.push(...startNotes(project, moved?.status ?? task.status));
     const view = await this.cardView(task.id, em, own);
     return withJson([`${lead}.`, ...notes].join(' '), view);
@@ -891,6 +963,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   private async cardView(taskId: string, em: EntityManager, own: boolean) {
     const wire = await this.tasks.get(taskId);
     const project = await this.projectDao.getById(wire.projectId, em);
+    const [ofEpic] = epicLevel(
+      wire.parent === null
+        ? null
+        : await this.taskDao.getById(wire.parent.id, em),
+    );
     return {
       key: taskIdentifier(project?.taskKey ?? null, wire.number),
       id: wire.id,
@@ -898,6 +975,15 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         project === null
           ? null
           : { id: project.id, key: project.taskKey, name: project.name },
+      type: wire.type,
+      epic:
+        wire.parent === null
+          ? null
+          : {
+              key: taskIdentifier(project?.taskKey ?? null, wire.parent.number),
+              id: wire.parent.id,
+              title: wire.parent.title,
+            },
       title: wire.title,
       description: wire.description,
       status: wire.status,
@@ -910,17 +996,24 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         status: blocker.status,
       })),
       waitingOnBlockers: wire.blockedBy.some(
-        (blocker) => blocker.status !== 'done',
+        (blocker) => !isClosedStatus(blocker.status),
       ),
       dueDate: wire.dueDate,
       sourceRef: wire.sourceRef,
       runConfiguration: Object.fromEntries(
         TASK_RUN_CONFIG_FIELDS.map((field) => [
           field,
-          { card: wire[field], project: project?.[field] ?? null },
+          {
+            card: wire[field],
+            ...(ofEpic !== undefined && field in ofEpic
+              ? { epic: ofEpic[field as keyof typeof ofEpic] }
+              : {}),
+            project: project?.[field] ?? null,
+          },
         ]),
       ),
       report: wire.report,
+      handoff: wire.handoff === null ? null : handoffArg(wire.handoff),
       reportedAt: wire.reportedAt,
       runId: wire.runId,
       branch: wire.branch,
@@ -936,6 +1029,78 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       createdAt: wire.createdAt,
       updatedAt: wire.updatedAt,
     };
+  }
+
+  /** What only an epic has, and what a task of one sees of its neighbours. */
+  private async epicView(
+    task: Task,
+    em: EntityManager,
+  ): Promise<Record<string, unknown>> {
+    const epicId = task.type === 'epic' ? task.id : task.parentId;
+    if (epicId === null) {
+      return {};
+    }
+    const project = await this.projectDao.getById(task.projectId, em);
+    const tasks = (await this.taskDao.listOfEpics([epicId], em)).map(
+      (held) => ({
+        key: keyOf(held, project),
+        id: held.id,
+        type: held.type,
+        title: held.title,
+        status: held.status,
+        waitsFor: parseBlockedBy(held.blockedBy),
+        hasNote: held.handoff !== null,
+      }),
+    );
+    if (task.type !== 'epic') {
+      return { epicTasks: tasks };
+    }
+    const epic = await this.epics?.read(task.id);
+    const summary = (await this.tasks.get(task.id)).epic;
+    return {
+      ...(epic === undefined ? {} : planOf(epic)),
+      phase: summary?.phase ?? null,
+      done: summary?.done ?? 0,
+      of: summary?.total ?? 0,
+      tasks,
+    };
+  }
+
+  /** The project a conversation belongs to; null for the manager and a chat of none, which see every board. */
+  private async ownProject(
+    runId: string,
+    projects: readonly Project[],
+    em: EntityManager,
+  ): Promise<Project | null> {
+    const run = await this.runDao.getById(runId, em);
+    return run === null || run.commandCenter === true
+      ? null
+      : (projects.find((project) => project.id === run.projectId) ?? null);
+  }
+
+  /** Take out of `fields` each label that names a type and carries no instructions, and say which. */
+  private async dropTypeLabels(
+    fields: Record<string, unknown>,
+    projectId: string,
+    em: EntityManager,
+  ): Promise<string[]> {
+    const asked: readonly unknown[] = Array.isArray(fields.labels)
+      ? fields.labels
+      : [];
+    const namesType = (label: unknown): label is string =>
+      typeof label === 'string' && typeNamedBy(label) !== null;
+    if (!asked.some(namesType)) {
+      return [];
+    }
+    const instructed = new Set(
+      (await this.labelInstructions.listForScope(projectId, em)).flatMap(
+        (row) => (row.kind === 'label' ? [row.label] : []),
+      ),
+    );
+    const drops = (label: unknown): label is string =>
+      namesType(label) && !instructed.has(label);
+    fields.labels = asked.filter((label) => !drops(label));
+    return asked.filter(drops);
   }
 
   /**
@@ -1218,6 +1383,141 @@ function withRightCall(name: string, answer: BoardAnswer): string {
   return rightCall !== undefined
     ? `${INVALID_PREFIX}${leadWithCall(rightCall, answer.text.slice(INVALID_PREFIX.length))}`
     : answer.text;
+}
+
+const EPIC_ARGS = [
+  'epic',
+  'epicId',
+  'epic_id',
+  'parent',
+  'parentId',
+  'parent_id',
+];
+
+/** What an epic holds is its plan, which a person approves: no agent files a card into one or takes one out. */
+function refuseIntoEpic(args: Record<string, unknown>): void {
+  if (!EPIC_ARGS.some((name) => args[name] !== undefined)) {
+    return;
+  }
+  throw new BoardAnswer(
+    `EPIC_NEEDS_PLAN: an agent does not put a card into an epic or take one out. Nothing was saved. Propose the change with \`${HOST_PLAN_EPIC_TOOL}\`, naming every task the epic should hold; the cards change once the user approves it. get_task on the epic gives its tasks and \`base_revision\`.`,
+    true,
+  );
+}
+
+function refuseEpicMove(task: Task, label: string): void {
+  if (task.type !== 'epic') {
+    return;
+  }
+  throw new BoardAnswer(
+    `EPIC_USER_CLOSES: ${label} is an epic. Its column follows its tasks and only the user closes it. Nothing was changed.`,
+    true,
+  );
+}
+
+function refuseWithoutNote(
+  task: Task,
+  label: string,
+  to: TaskStatus,
+  handoff: TaskHandoff | null,
+): void {
+  if (
+    task.parentId === null ||
+    (to !== 'in_review' && to !== 'done') ||
+    handoff !== null ||
+    task.handoff !== null
+  ) {
+    return;
+  }
+  throw new BoardAnswer(
+    `HANDOFF_REQUIRED: ${label} is a task of an epic, and the tasks after it start from its note. Nothing was saved. Send the same call with \`handoff: {changed, follow, left_plan}\`.`,
+    true,
+  );
+}
+
+function readType(value: unknown): TaskType {
+  const parsed = TaskTypeSchema.safeParse(value);
+  if (!parsed.success) {
+    throw invalid(
+      `'type' must be one of ${TASK_TYPES.join(', ')} — board_vocabulary says what each is for`,
+    );
+  }
+  return parsed.data;
+}
+
+function readHandoffArg(value: unknown): TaskHandoff | null {
+  if (value === undefined) {
+    return null;
+  }
+  const parsed = HandoffArgsSchema.safeParse(value);
+  if (!parsed.success) {
+    throw invalid(`'handoff': ${zodReason(parsed.error)}`);
+  }
+  const { changed, follow, left_plan: leftPlan } = parsed.data;
+  return { changed, follow, leftPlan };
+}
+
+function handoffArg({ changed, follow, leftPlan }: TaskHandoff) {
+  return { changed, follow, left_plan: leftPlan };
+}
+
+function planOf(epic: EpicWire): Record<string, unknown> {
+  return {
+    base_revision: epic.revision,
+    done_when: epic.doneWhen,
+    proposal:
+      epic.proposal === null
+        ? null
+        : {
+            revision: epic.proposal.revision,
+            note: epic.proposal.note,
+            tasks: epic.proposal.items.map(
+              ({ key, type, title, waitsFor, taskId }) => ({
+                key,
+                type,
+                title,
+                waitsFor,
+                isNew: taskId === null,
+              }),
+            ),
+            cancels: epic.proposal.cancels.map(({ id, title }) => ({
+              id,
+              title,
+            })),
+          },
+    check: epic.check,
+  };
+}
+
+function epicFieldsOf(
+  task: Task,
+  facts: EpicWireFacts | undefined,
+  project: Project | undefined,
+): Record<string, unknown> {
+  const summary = facts?.summaries.get(task.id);
+  if (summary !== undefined) {
+    return {
+      phase: summary.phase,
+      progress: `${summary.done} of ${summary.total} done`,
+      needsUser: summary.needs,
+    };
+  }
+  const parent =
+    task.parentId === null ? undefined : facts?.parents.get(task.parentId);
+  return parent === undefined
+    ? {}
+    : {
+        epic:
+          taskIdentifier(project?.taskKey ?? null, parent.number) ?? parent.id,
+        step: facts?.steps.get(task.id) ?? null,
+      };
+}
+
+function typeLabelNotes(dropped: readonly string[]): string[] {
+  return dropped.map(
+    (label) =>
+      `Left out the label "${label}": it names a type and carries no instructions; pass \`type: "${typeNamedBy(label)}"\` instead.`,
+  );
 }
 
 function rejectUnknownArgs(

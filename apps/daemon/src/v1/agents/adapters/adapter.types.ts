@@ -4893,6 +4893,7 @@ export interface AdapterConfig {
     readonly state?: readonly string[];
     readonly leftovers?: readonly string[];
   };
+  readonly installNoticeIds?: readonly string[];
   readonly ollama?: {
     readonly args: readonly string[];
     readonly env: Readonly<Record<string, string>>;

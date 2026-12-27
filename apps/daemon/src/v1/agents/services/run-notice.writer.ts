@@ -11,7 +11,7 @@ import type { AgentEvent } from '../adapters/adapter.types';
 import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
-import { type MappedItem, mapEventToItem } from '../utils/event-to-item';
+import { mapEventToItem, type MappedItem } from '../utils/event-to-item';
 import { literalAnswer, literalMark } from '../utils/literal-answer';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { AgentEventBus } from './agent-events.bus';
@@ -91,6 +91,19 @@ export class RunNoticeWriter {
       await this.markShown(id).catch(report);
     }
     return true;
+  }
+
+  /** Never throws: a launch carries what was already told before anything can delete the rows, and must not stop on it. */
+  async rememberShown(ids: readonly string[]): Promise<void> {
+    for (const id of ids) {
+      try {
+        await this.shownOnThisMac(id);
+      } catch (err) {
+        this.logger.error(
+          `notice ${id} could not be carried over: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
   }
 
   private async shownOnThisMac(id: string): Promise<boolean> {

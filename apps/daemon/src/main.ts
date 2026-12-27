@@ -49,6 +49,7 @@ import { PartialStreamService } from './v1/agents/services/partial-stream.servic
 import { PayloadRefsSweepService } from './v1/agents/services/payload-refs-sweep.service';
 import { ProfileIdentityService } from './v1/agents/services/profile-identity.service';
 import { PullRequestCaptureService } from './v1/agents/services/pull-request-capture.service';
+import { RunNoticeWriter } from './v1/agents/services/run-notice.writer';
 import { StrandedChildReaper } from './v1/agents/services/stranded-child-reaper.service';
 import { StrandedWorkReconcileService } from './v1/agents/services/stranded-work-reconcile.service';
 import { WallWorkService } from './v1/agents/services/wall-work.service';
@@ -459,6 +460,14 @@ bootstrapper.addExtension(
       // `onModuleInit`, inside listen, so they never race this.
       await app.get(TeamLedgerService).sweep();
       reportBootStep('team-ledger');
+
+      await app
+        .get(RunNoticeWriter)
+        .rememberShown(
+          [...app.get(AgentAdapterRegistry).all().values()].flatMap(
+            (adapter) => adapter.getConfig().installNoticeIds ?? [],
+          ),
+        );
 
       // Resolved here, STARTED from `onListening` — see that comment. This is
       // the only line of it that may run before the server is up, and it only

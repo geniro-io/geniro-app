@@ -364,6 +364,50 @@ describe('RunNoticeWriter', () => {
       expect(await rowsOf('run-2')).toBe(0);
     });
 
+    const ID = `answering-plugin-off:${PLUGIN}`;
+
+    const atLaunch = (): RunNoticeWriter =>
+      new RunNoticeWriter(
+        orm.em,
+        new RunDao(orm.em),
+        itemDao,
+        bus,
+        NO_CALL_INDEX,
+        new ItemSeqAllocator(orm.em, itemDao),
+        undefined,
+        join(profile, 'shown-notices'),
+      );
+
+    it('is not said again once the thread that told it before the update is deleted ahead of any new session', async () => {
+      await addRun('run-2');
+      await seedEarlierRow('run-1');
+
+      await atLaunch().rememberShown([ID]);
+      await orm.em.fork().nativeDelete(Item, { runId: 'run-1' });
+      await orm.em.fork().nativeDelete(Run, { id: 'run-1' });
+      await launch()('run-2');
+
+      expect(await rowsOf('run-2')).toBe(0);
+    });
+
+    it('lets a launch go on when the history cannot be read, and tells the next thread', async () => {
+      vi.spyOn(itemDao, 'openableRunHoldsPayloadId').mockRejectedValueOnce(
+        new Error('database is locked'),
+      );
+      const logged = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      await expect(atLaunch().rememberShown([ID])).resolves.toBeUndefined();
+
+      expect(logged).toHaveBeenCalledWith(
+        expect.stringContaining('database is locked'),
+      );
+      logged.mockRestore();
+      await launch()('run-1');
+      expect(await rowsOf('run-1')).toBe(1);
+    });
+
     it('is still said when the only earlier row sits in a hidden lessons chat', async () => {
       await addRun('run-2');
       await orm.em
@@ -404,6 +448,7 @@ describe('RunNoticeWriter', () => {
 
     it('is not said twice when its row was written and the saved mark was not', async () => {
       await addRun('run-2');
+      vi.spyOn(itemDao, 'openableRunHoldsPayloadId').mockResolvedValue(false);
       const unsaved = vi
         .spyOn(
           RunNoticeWriter.prototype as unknown as {

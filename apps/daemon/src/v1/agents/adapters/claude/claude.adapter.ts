@@ -96,6 +96,7 @@ import { readConfigForRewrite } from '../utils/strict-json.utils';
 import { titlePrompt } from '../utils/title-prompt.utils';
 import {
   CLAUDE_AI_CONNECTOR_NAME_PREFIX,
+  CLAUDE_ANSWERING_PLUGINS,
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
   CLAUDE_APPEND_SYSTEM_PROMPT_FLAG,
   CLAUDE_ARTIFACT_ENV,
@@ -219,6 +220,7 @@ import {
 } from './claude-turn.driver';
 import {
   answeringPluginNotices,
+  answeringPluginOffId,
   answeringPluginsOn,
   mainLocalSettingsPath,
 } from './utils/claude-answering-plugins.utils';
@@ -394,6 +396,9 @@ export class ClaudeAdapter extends AgentAdapter {
         state: [CLAUDE_COST_TOTALS_FILE],
         leftovers: ['claude-skills.json'],
       },
+      installNoticeIds: Object.keys(CLAUDE_ANSWERING_PLUGINS).map(
+        answeringPluginOffId,
+      ),
       ollama: {
         args: [],
         env: {

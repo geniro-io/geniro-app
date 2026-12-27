@@ -386,7 +386,13 @@ describe('GET /v1/chats/:runId/items', () => {
     expect(read).toHaveBeenCalledWith(
       'run-1',
       -1,
-      { limit: 200, beforeSeq: undefined, take: undefined, probe: false },
+      {
+        limit: 200,
+        beforeSeq: undefined,
+        take: undefined,
+        probe: false,
+        overflow: undefined,
+      },
       { delegate: 'toolu_a' },
     );
   });

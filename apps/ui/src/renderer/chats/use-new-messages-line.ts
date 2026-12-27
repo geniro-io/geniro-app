@@ -374,6 +374,12 @@ export function useNewMessagesLine({
   const awayRef = useRef<{ runId: string; seq: number } | null>(null);
   /** Where "new" starts once the first row that came while the reader was away is read back after their return. */
   const pendingFromRef = useRef<{ runId: string; seq: number } | null>(null);
+  /** How tall the transcript stood under a reader who left it at its tail. */
+  const tailHeightRef = useRef<number | null>(null);
+  /** A pane made shorter while the reader was away took none of them off the tail. */
+  const standsAtTail = (scroller: HTMLElement): boolean =>
+    isScrolledToBottom(scroller) ||
+    scroller.scrollHeight === tailHeightRef.current;
   /** The row the reader looks at, kept across the commit that moves the line. */
   const placeRef = useRef<ReadingPlace | null>(null);
   const [returnTick, setReturnTick] = useState(0);
@@ -446,7 +452,7 @@ export function useNewMessagesLine({
       if (place !== null) {
         setReturnTick((tick) => tick + 1);
       } else if (scroller) {
-        const atTail = isScrolledToBottom(scroller);
+        const atTail = standsAtTail(scroller);
         followingRef.current = atTail;
         setAboveTail(!atTail);
       }
@@ -489,6 +495,8 @@ export function useNewMessagesLine({
       awayRef.current =
         activeRunId === null ? null : { runId: activeRunId, seq: newestHeld() };
       const scroller = transcriptEndRef.current?.parentElement;
+      tailHeightRef.current =
+        scroller && isScrolledToBottom(scroller) ? scroller.scrollHeight : null;
       leavePlaceRef.current =
         scroller && scroller.clientHeight > COLLAPSED_VIEW_PX
           ? readReadingPlace(scroller)
@@ -670,7 +678,7 @@ export function useNewMessagesLine({
     }
     settlingRef.current = null;
     restoreReadingPlace(scroller, place);
-    const atTail = isScrolledToBottom(scroller);
+    const atTail = standsAtTail(scroller);
     followingRef.current = atTail;
     setAboveTail(!atTail);
   };

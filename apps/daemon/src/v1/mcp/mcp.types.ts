@@ -19,7 +19,12 @@ export type McpToolListing = {
 };
 
 /** What a tool adds to its line of `execute`'s catalog: `input` stands in for the keys its schema needs, `note` follows the line. */
-export type McpToolIndexHint = { input?: string; note?: string };
+export type McpToolIndexHint = {
+  input?: string;
+  /** Keys whose allowed values the generated input prints. */
+  inlineEnums?: readonly string[];
+  note?: string;
+};
 
 /** One picture a tool hands back beside its text: base64 png, as the MCP `image` part carries it. */
 export type McpToolImage = { data: string; mimeType: 'image/png' };

@@ -2082,6 +2082,9 @@ export class ItemDao extends BaseDao<Item> {
         payloadField<number | null>(eb, '$.usage.firstRequestContextTokens').as(
           'first_request_context_tokens',
         ),
+        payloadField<number | null>(eb, '$.usage.firstRequestFromStream').as(
+          'first_request_from_stream',
+        ),
         payloadField<number | null>(eb, '$.usage.numTurns').as('num_turns'),
         payloadField(eb, '$.agentKind').as('agent_kind'),
         payloadField(eb, '$.agentModel').as('agent_model'),
@@ -2102,6 +2105,7 @@ export class ItemDao extends BaseDao<Item> {
       sessionId: row.session_id,
       contextTokens: row.context_tokens,
       firstRequestContextTokens: row.first_request_context_tokens,
+      firstRequestFromStream: Boolean(row.first_request_from_stream),
       numTurns: row.num_turns,
       agent: row.agent_kind,
       model: row.agent_model,
@@ -2778,6 +2782,26 @@ export class ItemDao extends BaseDao<Item> {
         inCall: '',
       },
       { limit: 1, fields: ['seq'], disableIdentityMap: true },
+    );
+    return rows.length > 0;
+  }
+
+  /** Whether more than `count` rows of the run follow `afterSeq`, read off the `(runId, seq)` index. */
+  async hasMoreRowsAfter(
+    runId: string,
+    afterSeq: number,
+    count: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await this.getRepo(txEm).find(
+      { runId, seq: { $gt: afterSeq } },
+      {
+        orderBy: { seq: 'asc' },
+        offset: count,
+        limit: 1,
+        fields: ['seq'],
+        disableIdentityMap: true,
+      },
     );
     return rows.length > 0;
   }

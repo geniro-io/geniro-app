@@ -9273,6 +9273,13 @@ describe("execute's function index", () => {
     'team_note',
   ] as const;
 
+  const ALLOWED_VALUE_LINES = [
+    'goals({action, goals?: [{text, source: "user"|"agent", check?}]}) — close each with {action:"complete",id,status:"achieved"|"not_achieved"|"dropped",evidence}',
+    'team_note({kind: "contract"|"decision"|"fact"|"pitfall"|"pointer", text}) — pointer needs subject (',
+    'move_stage({action: "complete"|"skip"|"reopen", text})',
+    'record_outcome({outcome, summary} | {pr_number, pr_url, draft, acceptance: "accepted"|"changes_requested"|"not_yet"|"not_needed"})',
+  ];
+
   /** The call tools a member with callees is listed, as this endpoint lists them. */
   async function callTools(): Promise<ToolListing[]> {
     const listed = (
@@ -9369,6 +9376,9 @@ describe("execute's function index", () => {
         ),
       ];
       for (const line of lines) {
+        expect(index, combo).toContain(`\n${line}`);
+      }
+      for (const line of ALLOWED_VALUE_LINES) {
         expect(index, combo).toContain(`\n${line}`);
       }
       for (const name of HINTED_TOOLS) {

@@ -1,3 +1,5 @@
+import type { z } from 'zod';
+
 import {
   AgentAskActionSchema,
   AnswerMessageSchema,
@@ -6,7 +8,31 @@ import {
   THREAD_OUTCOME_SUMMARY_MAX,
   ThreadOutcomeKindSchema,
 } from '../../../agents/chat.types';
-import { OUTCOME_SUMMARY_MAX } from './record-outcome.reader';
+import { enumChoices } from '../../code-mode/api-catalog';
+import type { McpToolIndexHint } from '../../mcp.types';
+import {
+  OUTCOME_SUMMARY_MAX,
+  RecordOutcomeArgsSchema,
+  ThreadOutcomeArgsSchema,
+} from './record-outcome.reader';
+
+/** The two records' own required keys; `answer` is named above the index. */
+export function recordOutcomeIndexHint(): McpToolIndexHint {
+  const required = ({ shape }: z.ZodObject): string =>
+    Object.entries<z.ZodType>(shape)
+      .filter(([, field]) => !field.safeParse(undefined).success)
+      .map(([key]) =>
+        key === 'acceptance'
+          ? `${key}: ${enumChoices(RunOutcomeAcceptanceSchema.options)}`
+          : key,
+      )
+      .join(', ');
+  return {
+    input: [ThreadOutcomeArgsSchema, RecordOutcomeArgsSchema]
+      .map((form) => `{${required(form)}}`)
+      .join(' | '),
+  };
+}
 
 /** `record_outcome`'s arguments. */
 export function recordOutcomeSchema(): Record<string, unknown> {

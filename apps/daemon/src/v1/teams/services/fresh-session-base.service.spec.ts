@@ -137,7 +137,8 @@ describe('FreshSessionBaseService', () => {
       sessionId: `${runId}-${fields.memberId ?? 'manager'}`,
       contextTokens: 144_982,
       firstRequestContextTokens: null,
-      numTurns: 3,
+      firstRequestFromStream: true,
+      numTurns: 1,
       agent: 'claude',
       model: 'sonnet',
       poolMember: null,
@@ -184,7 +185,7 @@ describe('FreshSessionBaseService', () => {
       project: { projectId: 'p1', name: 'Geniro' },
       starts: 1,
       baseTokens: 144_982,
-      medianRequests: 3,
+      medianRequests: 1,
       teamBlockTokens: 36_000,
       teamBlockShare: 0.248,
       repoFiles: {
@@ -364,6 +365,64 @@ describe('FreshSessionBaseService', () => {
     expect(manager!.notMeasured.map((part) => part.part)).toEqual(['plugins']);
   });
 
+  it('gives no first request beside a breakdown whose session stored a later one as first', async () => {
+    const answer = await serviceOver(
+      [
+        start('r-geniro', { firstRequestContextTokens: 139_000 }),
+        start('r-geniro', {
+          seq: 9,
+          sessionId: 'r-geniro-manager-stale',
+          firstRequestContextTokens: 144_982,
+          firstRequestFromStream: false,
+          numTurns: 3,
+        }),
+      ],
+      undefined,
+      [storedReading({ sessionId: 'r-geniro-manager-stale' })],
+    ).measure({ slug: 'dev-team', team: TEAM, settings: {} });
+
+    const manager = answer.members.find(
+      (entry) => entry.memberId === 'manager',
+    );
+    expect(manager).toMatchObject({
+      starts: 1,
+      baseTokens: 139_000,
+      contextReading: {
+        firstRequestTokens: null,
+        firstRequestLessCliTotalTokens: null,
+      },
+    });
+  });
+
+  it('keeps the CLI’s breakdown of a member with no measured start in that project', async () => {
+    const answer = await serviceOver(
+      [
+        start('r-geniro', {
+          firstRequestContextTokens: 144_982,
+          firstRequestFromStream: false,
+          numTurns: 3,
+        }),
+        start('r-loose', {}),
+      ],
+      undefined,
+      [storedReading({}), storedReading({ sessionId: 'older' })],
+    ).measure({ slug: 'dev-team', team: TEAM, settings: {} });
+
+    expect(
+      answer.members.filter((entry) => entry.memberId === 'manager'),
+    ).toMatchObject([
+      { project: { name: 'scratch-folder' }, starts: 1, contextReading: null },
+      {
+        project: { projectId: 'p1', name: 'Geniro' },
+        model: 'sonnet',
+        starts: 0,
+        baseTokens: null,
+        contextReading: { cliTotalTokens: 125_000, firstRequestTokens: null },
+        notMeasured: [{ part: 'plugins' }],
+      },
+    ]);
+  });
+
   it('keeps a first request below the CLI’s total as a negative difference, never clamped', async () => {
     const answer = await serviceOver(
       [start('r-geniro', { firstRequestContextTokens: 100_000 })],
@@ -431,7 +490,7 @@ describe('FreshSessionBaseService', () => {
       baseTokens: null,
       cliRemainderTokens: null,
       cliRemainderUnavailableReason:
-        'no fresh session of this member in the runs read',
+        'no fresh session of this member with a measured start in the runs read',
       teamBlockTokens: 12_000,
       teamBlockUnavailableReason: null,
       project: null,

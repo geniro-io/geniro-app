@@ -24,7 +24,7 @@ const PR_URL_MAX = 2048;
 /** A few sentences; refused past it, never cut. */
 export const OUTCOME_SUMMARY_MAX = 1000;
 
-const RecordOutcomeArgsSchema = z
+export const RecordOutcomeArgsSchema = z
   .object({
     pr_number: z.number().int().min(1),
     pr_url: z
@@ -83,7 +83,7 @@ export function recordOutcomeResultText(
   return `Recorded as outcome ${outcome.seq} (${outcome.questionsAsked} ${outcome.questionsAsked === 1 ? 'question' : 'questions'} asked of the user on this run so far).${unmeasured}`;
 }
 
-const ThreadOutcomeArgsSchema = z
+export const ThreadOutcomeArgsSchema = z
   .object({
     outcome: ThreadOutcomeKindSchema,
     summary: z

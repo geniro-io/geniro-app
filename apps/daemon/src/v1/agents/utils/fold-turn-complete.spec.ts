@@ -73,15 +73,18 @@ describe('foldTurnComplete', () => {
         complete({
           contextTokens: 140_000,
           firstRequestContextTokens: 139_000,
+          firstRequestFromStream: true,
         }),
         complete({
           contextTokens: 160_000,
           firstRequestContextTokens: 158_000,
+          firstRequestFromStream: true,
         }),
       ).usage,
     ).toMatchObject({
       contextTokens: 160_000,
       firstRequestContextTokens: 139_000,
+      firstRequestFromStream: true,
     });
     expect(
       foldTurnComplete(

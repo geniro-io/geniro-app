@@ -38,6 +38,7 @@ export function ClampedText({
   onExpandedChange,
   toggleLabel,
   title,
+  cut = false,
 }: {
   text: string;
   lines: 2 | 3 | 4 | 10;
@@ -56,6 +57,8 @@ export function ClampedText({
   onExpandedChange?: (expanded: boolean) => void;
   /** What the in-place toggle says, unfolded or not; Show more / Show less without it. */
   toggleLabel?: (expanded: boolean) => React.ReactNode;
+  /** `text` is only the start of the whole, so the toggle is offered even when it fits. */
+  cut?: boolean;
 }): React.JSX.Element {
   const bodyRef = useRef<HTMLParagraphElement | null>(null);
   const [ownExpanded, setOwnExpanded] = useState(false);
@@ -93,9 +96,9 @@ export function ClampedText({
         {lead}
         {text}
       </p>
-      {overflowing || expanded || actions !== undefined ? (
+      {overflowing || cut || expanded || actions !== undefined ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {overflowing || expanded ? (
+          {overflowing || cut || expanded ? (
             <button
               type="button"
               aria-expanded={onOpen === undefined ? expanded : undefined}

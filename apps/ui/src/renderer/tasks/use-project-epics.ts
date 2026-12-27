@@ -5,10 +5,15 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 
-/**
- * The big tasks of a project that is not the open one, read while `wanted` and
- * again on its changes; null until read. A read that fails keeps the last one.
- */
+export interface ProjectEpics {
+  /** Null until read; a read that fails keeps the last ones. */
+  epics: readonly TaskDto[] | null;
+  /** The newest read that answered failed. */
+  failed: boolean;
+  retry: () => void;
+}
+
+/** The big tasks of a project that is not the open one, read while `wanted` and again on its changes. */
 export function useProjectEpics({
   apis,
   client,
@@ -19,8 +24,9 @@ export function useProjectEpics({
   client: DaemonClient | null;
   projectId: string;
   wanted: boolean;
-}): readonly TaskDto[] | null {
+}): ProjectEpics {
   const [epics, setEpics] = useState<readonly TaskDto[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
   const again = useLatestCallback(() => setNonce((current) => current + 1), []);
   useEffect(() => {
@@ -46,13 +52,18 @@ export function useProjectEpics({
       (tasks) => {
         if (live) {
           setEpics(tasks.filter((task) => task.type === TaskType.Epic));
+          setFailed(false);
         }
       },
-      () => undefined,
+      () => {
+        if (live) {
+          setFailed(true);
+        }
+      },
     );
     return () => {
       live = false;
     };
   }, [apis, projectId, wanted, nonce]);
-  return epics;
+  return { epics, failed, retry: again };
 }

@@ -16,7 +16,7 @@ import type { DaemonClient } from '../daemon-client';
 import { WaitsDot } from './board-state';
 import { EpicRing } from './epic-look';
 import { openEpicsOf } from './open-epics';
-import { useProjectEpics } from './use-project-epics';
+import { type ProjectEpics, useProjectEpics } from './use-project-epics';
 
 const SEARCHABLE_FROM = 8;
 const EPICS_SHOWN = 6;
@@ -251,7 +251,7 @@ function ProjectRows({
     projectId: project.id,
     wanted: unfolded && !open,
   });
-  const epics = openEpics ?? openEpicsOf(read ?? [], epicWaits);
+  const epics = openEpics ?? openEpicsOf(read.epics ?? [], epicWaits);
   const current = section !== null && (section.kind === 'tasks' || !unfolded);
   const marked = waits || (!unfolded && epics.some(epicWaits));
   return (
@@ -310,8 +310,36 @@ function ProjectRows({
           onOpenEpic={onOpenEpic}
         />
       ) : null}
+      {unfolded && !open ? <EpicsRead read={read} /> : null}
     </div>
   );
+}
+
+/** Under another project's big tasks: that they are being read, or could not be. */
+function EpicsRead({ read }: { read: ProjectEpics }): React.JSX.Element | null {
+  if (read.failed) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-[30px] items-center gap-[4px] pr-[4px] pl-[49px] text-[12.5px] text-muted-foreground">
+        <span className="min-w-0 flex-1 leading-[16px]">
+          {read.epics === null ? 'Couldn’t load' : 'Not up to date'}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0"
+          onClick={read.retry}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  return read.epics === null ? (
+    <p className="flex h-[30px] animate-fade-in-late items-center pl-[49px] text-[12.5px] text-hint">
+      Loading…
+    </p>
+  ) : null;
 }
 
 function EpicRows({

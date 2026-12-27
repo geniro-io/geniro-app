@@ -3192,6 +3192,20 @@ describe('App — phone pages and the tab bar', () => {
     expect(location.hash).toBe('#/chats');
   });
 
+  it('sends an open chat back to the list on a link to the page More had, and leaves it open on a plain link to Chats', async () => {
+    const asked = (): string | null | undefined =>
+      container.querySelector('[data-slot="home-signal"]')?.textContent;
+    const before = Number(asked());
+
+    await followLink('#/tasks');
+    await followLink('#/chats');
+    expect(asked()).toBe(String(before));
+
+    await followLink('#/more');
+    expect(asked()).toBe(String(before + 1));
+    expect(location.hash).toBe('#/chats');
+  });
+
   it('keeps the tab bar on a phone chat page, with no thread band above its header', async () => {
     expect(tabBar()).not.toBeNull();
     expect(phoneBand()).toBeNull();

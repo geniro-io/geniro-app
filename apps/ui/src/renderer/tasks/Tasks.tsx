@@ -1067,7 +1067,7 @@ export function Tasks({
           <div className="relative flex min-h-0 flex-1 flex-col">
             {project === null ||
             firstRead ||
-            board.tasks.length === 0 ? null : (
+            (showsEpics ? epics : board.tasks).length === 0 ? null : (
               <CreatePill label={newLabel} onPress={startNew} />
             )}
             <div

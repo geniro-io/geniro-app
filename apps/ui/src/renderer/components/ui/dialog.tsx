@@ -438,6 +438,7 @@ export function Dialog({
         )}
         onClick={(event) => event.stopPropagation()}>
         <div
+          inert={bare}
           className={cn(
             'flex shrink-0 items-center justify-between gap-[8px] border-b border-border',
             fullScreen &&

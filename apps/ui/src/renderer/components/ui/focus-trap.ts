@@ -4,12 +4,15 @@ export const FOCUSABLE_SELECTOR =
 
 /**
  * The controls of `container` Tab visits, in order. A control a roving
- * tabindex has taken out of the tab order (`tabindex="-1"`) is not a stop.
+ * tabindex has taken out of the tab order (`tabindex="-1"`) is not a stop, nor
+ * is one inside an `inert` part.
  */
 export function tabStops(container: HTMLElement): HTMLElement[] {
   return [
     ...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-  ].filter((element) => element.tabIndex >= 0);
+  ].filter(
+    (element) => element.tabIndex >= 0 && element.closest('[inert]') === null,
+  );
 }
 
 /** Marks a last tab stop that stands after a frame: Shift+Tab goes on from it into the frame, which only the browser itself can do. */
@@ -34,7 +37,7 @@ export function trapTab(
   const first = stops[0]!;
   const last = stops[stops.length - 1]!;
   const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
+  if (event.shiftKey && active?.contains(first)) {
     if (!last.hasAttribute(TAB_PASSES_THROUGH)) {
       event.preventDefault();
     }

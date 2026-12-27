@@ -131,11 +131,14 @@ export function ViewPicker({
           variant="secondary"
           aria-label={`View: ${open.label}`}
           className={cn('min-w-0 shrink px-[10px]', className)}>
-          <open.icon aria-hidden />
-          <span className="min-w-0 truncate leading-[18px] @max-[430px]/page-header:sr-only">
+          <open.icon className="@max-[500px]/page-header:hidden" aria-hidden />
+          <span className="min-w-0 truncate leading-[18px] sm:max-w-[min(180px,calc(100cqw-450px))] @max-[500px]/page-header:max-w-[calc(100cqw-344px)] @max-[400px]/page-header:max-w-[calc(100cqw-326px)]">
             {open.label}
           </span>
-          <ChevronDown className="size-[12px] text-hint" aria-hidden />
+          <ChevronDown
+            className="size-[12px] text-hint @max-[400px]/page-header:hidden"
+            aria-hidden
+          />
         </Button>
       )}
     />

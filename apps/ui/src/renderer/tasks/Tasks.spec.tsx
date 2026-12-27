@@ -780,6 +780,25 @@ describe('the column of projects', () => {
 
     expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e2' });
   });
+
+  it('says another project’s big tasks could not be read, and reads them again on Retry', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({ p1: [card()] });
+    mocks.listTasks.mockRejectedValueOnce(new Error('offline'));
+    const el = await board();
+    const failure = (): string | null | undefined =>
+      el.querySelector('[data-slot="tasks-nav"] [role="alert"]')?.textContent;
+
+    await pressButton('Show the big tasks of Other', el);
+    expect(failure()).toContain('Couldn’t load');
+
+    mocks.listTasks.mockResolvedValue([
+      epicCard(EpicPhase.Working, { id: 'e2', projectId: 'p2' }),
+    ]);
+    await pressButton('Retry', el);
+    expect(failure()).toBeUndefined();
+    expect(navRow(el, 'Guest payments')).toBeDefined();
+  });
 });
 
 describe('epics', () => {
@@ -1384,6 +1403,23 @@ describe('deleting a working card from the board', () => {
 describe('on a phone', () => {
   beforeEach(() => {
     stubPhoneViewport();
+  });
+
+  it('offers one New big task, in the empty list or as the pill over a filled one', async () => {
+    const offers = (el: HTMLElement): number =>
+      [...el.querySelectorAll('button')].filter(
+        (button) => button.textContent === 'New big task',
+      ).length;
+    boards({ p1: [card()] });
+    const empty = await board();
+    await pressButton('Big tasks', empty);
+    expect(empty.textContent).toContain('No big tasks yet');
+    expect(offers(empty)).toBe(1);
+
+    boards({ p1: [card(), epicCard(EpicPhase.Working)] });
+    const filled = await board();
+    await pressButton('Big tasks', filled);
+    expect(offers(filled)).toBe(1);
   });
 
   it('reaches the other projects, the views and the filter', async () => {

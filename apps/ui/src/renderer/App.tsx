@@ -467,12 +467,20 @@ export function App(): React.JSX.Element {
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /**
-   * Bumped when the Chats tab is pressed while Chats is on show: the phone's
-   * way back to the chat list, since the tab bar is its only navigation.
+   * Bumped when a view's own tab is pressed while it is on show, or a link asks
+   * for its first page: the phone's way back to the chat list, for one.
    */
   const [homeSignals, setHomeSignals] = useState<
     Partial<Record<AppView, number>>
   >({});
+  const showFirstPage = useLatestCallback(
+    (of: AppView): void =>
+      setHomeSignals((signals) => ({
+        ...signals,
+        [of]: (signals[of] ?? 0) + 1,
+      })),
+    [],
+  );
   /**
    * Whether Settings shows a SECTION rather than its list of sections, on a
    * phone. Here rather than inside Settings for `settingsSection`'s reason:
@@ -1592,6 +1600,9 @@ export function App(): React.JSX.Element {
       if (route.view === 'chats') {
         setManagerOpen(false);
         setThreadRequest(route.runId);
+        if (route.list) {
+          showFirstPage('chats');
+        }
       }
       if (route.view === 'projects') {
         setProjectRequest({
@@ -1630,7 +1641,7 @@ export function App(): React.JSX.Element {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [showFirstPage]);
 
   // Both of these render before the shell exists, so neither has a top row of
   // its own to drag the window by — see `WindowDragStrip`.
@@ -2292,10 +2303,7 @@ export function App(): React.JSX.Element {
                         // page of what it shows, the way a phone's tab bar does.
                         const to = next === sectionOf(view) ? view : next;
                         if (to === view) {
-                          setHomeSignals((signals) => ({
-                            ...signals,
-                            [to]: (signals[to] ?? 0) + 1,
-                          }));
+                          showFirstPage(to);
                           if (to === 'settings' && settingsSectionOpen) {
                             settingsBack();
                           }

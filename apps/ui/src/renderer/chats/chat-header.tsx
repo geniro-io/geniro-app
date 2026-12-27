@@ -58,7 +58,7 @@ import { PaletteDot } from '../components/ui/palette-dot';
 import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
-import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -1000,10 +1000,7 @@ function HeaderMembers({
       title="Agents"
       aria-label="Agents"
       onClick={onOpen}
-      className={cn(
-        'flex shrink-0 rounded-full',
-        PHONE_TOUCH_REACH_TIGHT_CLASS,
-      )}>
+      className={cn('flex shrink-0 rounded-full', PHONE_TOUCH_REACH_CLASS)}>
       {faces}
     </button>
   );
@@ -1036,7 +1033,7 @@ function HeaderIconButton({
       onClick={onPress}
       className={cn(
         'size-[28px] rounded-md',
-        PHONE_TOUCH_REACH_TIGHT_CLASS,
+        PHONE_TOUCH_REACH_CLASS,
         pressed === true && 'bg-accent text-foreground',
       )}>
       <Icon aria-hidden="true" className="size-[16px]" />
@@ -1728,7 +1725,7 @@ export function ChatHeader({
   const sheetRows = allSheetRows.filter((row) => row.run !== undefined);
 
   const menuButton = (phone ? sheetRows.length > 0 : menuGroups.length > 0) ? (
-    <span className="relative inline-flex shrink-0">
+    <span className="relative inline-flex shrink-0 max-sm:ml-[8px]">
       <Button
         ref={menuTrigger}
         type="button"
@@ -1740,7 +1737,7 @@ export function ChatHeader({
         aria-expanded={phone ? sheetOpen : menuOpen}
         data-slot="chat-header-menu"
         onClick={() => (phone ? setSheetOpen(true) : setMenuOpen(true))}
-        className={cn('size-[28px] rounded-md', PHONE_TOUCH_REACH_TIGHT_CLASS)}>
+        className={cn('size-[28px] rounded-md', PHONE_TOUCH_REACH_CLASS)}>
         <Ellipsis aria-hidden="true" className="size-[16px]" />
       </Button>
       {phone ? null : (
@@ -1941,7 +1938,7 @@ export function ChatHeader({
       {phone ? (
         <div
           data-slot="chat-header-phone-actions"
-          className="flex shrink-0 items-center gap-[12px]">
+          className="ml-[2px] flex shrink-0 items-center gap-[12px]">
           {waiting}
           {surface && !statusRoom.asideCleared ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />

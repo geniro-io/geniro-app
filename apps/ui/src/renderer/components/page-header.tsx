@@ -154,7 +154,7 @@ export function PageHeader({
     ) : (
       <div
         className={cn(
-          'ml-auto flex shrink-0 items-center gap-[8px] max-sm:gap-[4px]',
+          'ml-auto flex shrink-0 items-center gap-[8px] sm:@max-[500px]/page-header:gap-[2px] max-sm:gap-[4px]',
           PHONE_TOUCH_BAR_CLASS,
         )}>
         {actions}

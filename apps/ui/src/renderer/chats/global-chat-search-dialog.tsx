@@ -315,7 +315,7 @@ function PhoneSearchPage({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <CoveredAlertStrip modal />
-      <div className="flex shrink-0 items-center gap-[14px] pt-[max(0.5rem,env(safe-area-inset-top))] pr-[8px] pb-[6px] pl-[12px]">
+      <div className="flex shrink-0 items-center gap-[16px] pt-[max(0.5rem,env(safe-area-inset-top))] pr-[8px] pb-[6px] pl-[16px]">
         {field}
         {hint}
         <Button

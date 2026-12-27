@@ -389,7 +389,7 @@ function ConnectionRow({
       actions={
         <>
           {details === null ? null : (
-            <HelpHint subject="what went wrong" align="end">
+            <HelpHint subject="what went wrong" align="end" reach="square">
               <p className="wrap-anywhere">{details}</p>
             </HelpHint>
           )}
@@ -397,7 +397,11 @@ function ConnectionRow({
             type="button"
             variant="secondary"
             size="sm"
-            className={cn(controlClass(actions.wrap), ON_TINT_FILL)}
+            className={cn(
+              controlClass(actions.wrap),
+              ON_TINT_FILL,
+              details !== null && 'max-sm:ml-[6px]',
+            )}
             busy={connection.retrying}
             busyLabel="Retry"
             onClick={() => connection.onRetry()}>

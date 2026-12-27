@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import { knowledgeDb } from '../../knowledge/__tests__/knowledge-db';
+import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { OwnTeamDefinition, Team } from '../teams.types';
 import { LibraryExchangeService } from './library-exchange.service';
 import { TeamStoreService } from './team-store.service';
@@ -28,7 +30,7 @@ interface FiledDocument {
 }
 
 /** One Mac: a library in a folder of its own, and the documents it holds. */
-function mac(dir: string) {
+function mac(dir: string, real?: KnowledgeService) {
   const documents: FiledDocument[] = [];
   const agents = new AgentLibraryStore({ agentsDir: join(dir, 'agents') });
   const store = new TeamStoreService(
@@ -72,6 +74,8 @@ function mac(dir: string) {
         ? Promise.resolve(filed)
         : stopped.then(() => filed);
     },
+    importHandles: (_place: string, wanted: string[]) =>
+      Promise.resolve([...wanted]),
     revisions: (id: string) => Promise.resolve({ revisions: [{ id }] }),
     reject: (id: string) => {
       documents.splice(
@@ -84,7 +88,7 @@ function mac(dir: string) {
   const exchangeOf = (over: TeamStoreService) =>
     new LibraryExchangeService(
       over,
-      knowledge as never,
+      (real ?? knowledge) as never,
       { getById: () => Promise.resolve(null) } as never,
       { fork: () => ({}) } as never,
     );
@@ -459,6 +463,77 @@ describe('LibraryExchangeService', () => {
     letGo();
     await cut;
     expect(left).toEqual({ documents: [], teams: [], agents: [] });
+  });
+
+  const exportDeploySteps = async (): Promise<void> => {
+    here.documents.push({
+      id: 'release-runbook',
+      title: 'Deploy steps',
+      whenToRead: 'Before a deploy',
+      body: 'Tag, then deploy.',
+      place: 'team:docs-desk',
+    });
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'desk-web',
+      path: file,
+      documentIds: ['release-runbook'],
+    });
+  };
+  const DOCS_DESK = { projectId: null, teamSlug: 'docs-desk' };
+
+  it('keeps a document’s handle, which finds it once approved', async () => {
+    const { orm, service } = await knowledgeDb();
+    try {
+      const mine = mac(join(root, 'mine'), service);
+      await exportDeploySteps();
+
+      await mine.exchange.importFrom({ path: file, use: [] });
+      const [proposal] = (
+        await service.list({ place: 'team:docs-desk', status: 'waiting' })
+      ).documents;
+      const [revision] = (await service.revisions(proposal!.id)).revisions;
+      await service.approve(revision!.id);
+
+      expect(
+        (await service.visibleHeads(DOCS_DESK)).map(({ handle }) => handle),
+      ).toEqual(['release-runbook']);
+    } finally {
+      await orm.close();
+    }
+  });
+
+  it('says before Approve which handle a document gets where its own is taken, and imports it so', async () => {
+    const { orm, service } = await knowledgeDb();
+    try {
+      const mine = mac(join(root, 'mine'), service);
+      await exportDeploySteps();
+      await mine.exchange.importFrom({ path: file, use: [] });
+
+      const preview = await mine.exchange.preview({ path: file, use: [] });
+      expect(preview.documents).toMatchObject([
+        {
+          title: 'Deploy steps',
+          handle: 'release-runbook',
+          as: 'release-runbook-2',
+        },
+      ]);
+      await mine.exchange.importFrom({
+        path: file,
+        hash: preview.hash,
+        use: [],
+      });
+
+      expect(
+        (
+          await service.list({ place: 'team:docs-desk', status: 'waiting' })
+        ).documents
+          .map(({ handle }) => handle)
+          .sort(),
+      ).toEqual(['release-runbook', 'release-runbook-2']);
+    } finally {
+      await orm.close();
+    }
   });
 
   it('refuses a file that changed after it was shown', async () => {

@@ -117,7 +117,16 @@ export const LibraryImportPreviewSchema = z.object({
   name: z.string(),
   hash: z.string().describe('The file as read; an import of another refuses'),
   items: z.array(LibraryImportItemSchema),
-  documents: z.array(z.object({ title: z.string(), whenToRead: z.string() })),
+  documents: z.array(
+    z.object({
+      title: z.string(),
+      whenToRead: z.string(),
+      handle: z.string().describe('Its handle in the file'),
+      as: z
+        .string()
+        .describe('The handle it gets here: its own unless that one is taken'),
+    }),
+  ),
   documentsPlace: z
     .string()
     .nullable()

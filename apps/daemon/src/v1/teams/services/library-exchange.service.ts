@@ -152,14 +152,26 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
   }): Promise<LibraryImportPreview> {
     const { file, hash } = await this.read(input.path);
     const plan = planImport(file, await this.store.files(), new Set(input.use));
+    const handles =
+      plan.documentsTeam === null
+        ? []
+        : await this.knowledge.importHandles(
+            placeKeyOf({
+              projectId: null,
+              teamSlug: plan.documentsTeam.slug,
+            }),
+            file.documents.map(({ handle }) => handle),
+          );
     return {
       kind: file.kind,
       name: plan.main.name,
       hash,
       items: plan.items,
-      documents: file.documents.map(({ title, whenToRead }) => ({
+      documents: file.documents.map(({ handle, title, whenToRead }, at) => ({
         title,
         whenToRead,
+        handle,
+        as: handles[at] ?? handle,
       })),
       documentsPlace:
         file.documents.length === 0 ? null : (plan.documentsTeam?.name ?? null),
@@ -231,7 +243,7 @@ export class LibraryExchangeService implements OnApplicationBootstrap {
   ): Promise<void> {
     const made: string[] = [];
     try {
-      for (const { handle: _handle, ...text } of file.documents) {
+      for (const text of file.documents) {
         const outcome = await this.knowledge.create(
           { ...text, place },
           'import',

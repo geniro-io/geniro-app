@@ -22,7 +22,7 @@ alwaysApply: false
 ## Who works
 
 - A project, a card and a schedule name one worker: `teamSlug`, `agentId` (a saved agent) or `agentKind` (a bare CLI), in that order where several are stored; writing one clears the others (`utils/worker.ts`). The first level that names any of them decides (`resolveRunTarget`).
-- Model, approvals and account are fields of a bare CLI only; an agent and a team bring their own. A project holds none: its old columns are read by migration 0009 alone.
+- Model (with its window and parameters), approvals and account are fields of a bare CLI only; an agent and a team bring their own. A project holds none: its old columns are read by migration 0009 alone.
 - A card or a schedule with nobody at either level waits with that reason, and no worktree is cut for it.
 
 ## Cards

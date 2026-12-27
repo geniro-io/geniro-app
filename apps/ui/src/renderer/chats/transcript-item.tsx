@@ -438,8 +438,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
+      // A run's Retry never runs a call's turn again.
       const retry =
-        retryOffer === null || retryOffer.tried.has(item.seq)
+        retryOffer === null || retryOffer.tried.has(item.seq) || item.inCall
           ? null
           : () => retryOffer.retry(item.seq);
       return (

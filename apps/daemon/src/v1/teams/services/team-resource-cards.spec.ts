@@ -135,6 +135,34 @@ describe('ImportTeamCard', () => {
     });
   });
 
+  it('names the handle a document gets instead of its own, before Approve', async () => {
+    const card = new ImportTeamCard(
+      exchange({
+        preview: vi.fn(async () => ({
+          kind: 'team',
+          name: 'Crew',
+          hash: 'h1',
+          items: [added],
+          documents: [
+            {
+              title: 'Deploy steps',
+              whenToRead: '',
+              handle: 'release-runbook',
+              as: 'release-runbook-2',
+            },
+          ],
+          documentsPlace: 'Crew',
+          notApplied: [],
+        })),
+      }),
+      resources(),
+    );
+
+    expect(
+      JSON.stringify(await card.prepare({ path: '/Users/me/crew.yaml' })),
+    ).toContain('release-runbook-2');
+  });
+
   it('imports only the file as the card showed it, and answers not-saved when it changed since', async () => {
     const x = exchange({
       importFrom: vi.fn(async () => {

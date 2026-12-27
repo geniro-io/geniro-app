@@ -726,7 +726,7 @@ export class TeamStoreService {
         );
       }
       const projectId = place.projectId ?? null;
-      const writes = this.writesOf(files, landed, team, {
+      const { writes } = this.planOf(files, landed, team, {
         before: null,
         source: null,
         projectId,
@@ -859,30 +859,101 @@ export class TeamStoreService {
     assertValidTeam(team);
     return libraryLock.run(async () => {
       const files = await this.files();
-      const held = files.teams.get(slug);
       this.assertBase(files, slug, baseHash);
-      if (held?.document.kind === 'based') {
-        throw new BadRequestException(
-          'TEAM_IS_BASED',
-          `${held.document.definition.name} is based on '${held.document.definition.basedOn}': change that team, or what this one keeps of its own`,
-        );
+      return this.land(slug, this.savePlanOf(files, slug, team).writes);
+    });
+  }
+
+  /**
+   * What saving `team` as `slug` would change beside that team, by name: the
+   * other teams that would read differently, and the agents it changes that are
+   * not this team's alone. `unchecked` = a team that could be reached cannot
+   * be read.
+   */
+  async reachOfSave(
+    slug: string,
+    team: Team,
+  ): Promise<{ teams: string[]; agents: string[]; unchecked: boolean }> {
+    assertValidTeam(team);
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const { after } = this.savePlanOf(files, slug, team);
+      const agentIn = (library: TeamFiles, id: string) =>
+        this.agents.wireOf(library.agents, id).agent;
+      const wireIn = (library: TeamFiles, other: string): TeamWire | null => {
+        try {
+          return this.wireOf(library, other);
+        } catch {
+          return null;
+        }
+      };
+      const changed = [...files.agents.agents.keys()].filter((id) => {
+        try {
+          return !sameJson(agentIn(files, id), agentIn(after, id));
+        } catch {
+          return false;
+        }
+      });
+      const teams: string[] = [];
+      const theirs = new Set<string>();
+      let unchecked =
+        changed.length > 0
+          ? files.unreadable.size > 0
+          : files.broken.some(({ basedOn }) => basedOn === slug);
+      for (const [other, { document }] of files.teams) {
+        if (other === slug) {
+          continue;
+        }
+        const now = wireIn(files, other);
+        const next = wireIn(after, other);
+        if (now === null) {
+          unchecked ||=
+            changed.length > 0 ||
+            (document.kind === 'based' && document.definition.basedOn === slug);
+          continue;
+        }
+        if (next === null || !sameJson(now.team, next.team)) {
+          teams.push(now.team.name);
+          Object.values(now.uses).forEach((id) => theirs.add(id));
+        }
       }
-      checkRepeatedBlocks(team.instructionBlocks, () =>
-        held === undefined
-          ? []
-          : this.ownTeamOf(files, slug).team.instructionBlocks,
+      const own = new Set(Object.values(wireIn(after, slug)?.uses ?? {}));
+      return {
+        teams: teams.sort((a, b) => a.localeCompare(b)),
+        agents: changed
+          .filter((id) => theirs.has(id) || !own.has(id))
+          .map((id) => agentIn(files, id).name)
+          .sort((a, b) => a.localeCompare(b)),
+        unchecked,
+      };
+    });
+  }
+
+  /** What `save` writes for a whole team, and the library as it reads once landed. */
+  private savePlanOf(
+    files: TeamFiles,
+    slug: string,
+    team: Team,
+  ): { writes: FileWrite[]; after: TeamFiles } {
+    const held = files.teams.get(slug);
+    if (held?.document.kind === 'based') {
+      throw new BadRequestException(
+        'TEAM_IS_BASED',
+        `${held.document.definition.name} is based on '${held.document.definition.basedOn}': change that team, or what this one keeps of its own`,
       );
-      const document = held?.document;
-      const place = document === undefined ? null : entryOfTeam(slug, document);
-      return this.land(
-        slug,
-        this.writesOf(files, slug, team, {
-          before: document?.kind === 'own' ? document.definition : null,
-          source: document?.kind === 'own' ? (held?.source ?? null) : null,
-          projectId: place?.projectId ?? null,
-          insteadOf: place?.insteadOf ?? null,
-        }),
-      );
+    }
+    checkRepeatedBlocks(team.instructionBlocks, () =>
+      held === undefined
+        ? []
+        : this.ownTeamOf(files, slug).team.instructionBlocks,
+    );
+    const document = held?.document;
+    const place = document === undefined ? null : entryOfTeam(slug, document);
+    return this.planOf(files, slug, team, {
+      before: document?.kind === 'own' ? document.definition : null,
+      source: document?.kind === 'own' ? (held?.source ?? null) : null,
+      projectId: place?.projectId ?? null,
+      insteadOf: place?.insteadOf ?? null,
     });
   }
 
@@ -1111,12 +1182,12 @@ export class TeamStoreService {
         };
         return this.land(
           slug,
-          this.writesOf(files, slug, team, {
+          this.planOf(files, slug, team, {
             before: null,
             source: null,
             projectId,
             insteadOf: projectId === null ? null : entry.insteadOf,
-          }),
+          }).writes,
         );
       }
       const { project: _, ...rest } = held.document.definition;
@@ -1361,7 +1432,7 @@ export class TeamStoreService {
   }
 
   /** A whole team taken apart into its file and its agents', refused unless it reads back exactly as sent. */
-  private writesOf(
+  private planOf(
     files: TeamFiles,
     slug: string,
     team: Team,
@@ -1371,7 +1442,7 @@ export class TeamStoreService {
       projectId: string | null;
       insteadOf: string | null;
     },
-  ): FileWrite[] {
+  ): { writes: FileWrite[]; after: TeamFiles } {
     const split = splitTeam(held.before, this.agentReader(files), team);
     const taken = new Set(split.members.flatMap(({ uses }) => uses ?? []));
     const writes: FileWrite[] = [];
@@ -1429,14 +1500,18 @@ export class TeamStoreService {
         `Team '${slug}' would not read back as it was sent, so nothing was written`,
       );
     }
+    const content = serializeOwnTeam(definition, held.source);
     // The team last: cut off between the two, no file names an agent that is not there yet.
-    return [
-      ...writes,
-      {
-        path: this.fileFor(slug),
-        content: serializeOwnTeam(definition, held.source),
+    return {
+      writes: [...writes, { path: this.fileFor(slug), content }],
+      after: {
+        ...after,
+        teams: new Map(files.teams).set(slug, {
+          document: { kind: 'own', definition },
+          source: content,
+        }),
       },
-    ];
+    };
   }
 
   private async land(

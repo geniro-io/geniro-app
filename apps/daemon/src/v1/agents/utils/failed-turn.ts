@@ -72,6 +72,14 @@ function payloadOf(row: { payload: string }) {
   return asRecord(parseJsonColumn(row.payload)) ?? {};
 }
 
+/** A turn of the chat from before it became a team: what it answered is no later turn's request. */
+function endsPlainTurn(row: { memberId?: string | null; payload: string }) {
+  return (
+    !row.memberId &&
+    !String(payloadOf(row).stopReason ?? '').startsWith('team_')
+  );
+}
+
 /**
  * What the turn that failed at the error row `seq` was asked, or, with no seq,
  * the newest turn that ended in an error. Null when that failure belongs to no
@@ -94,7 +102,10 @@ export async function failedTurn(
     (row) =>
       ownFlow(row, lead) &&
       payloadOf(row).continues !== true &&
-      (lead === null || row.memberId === lead || row.kind === 'error'),
+      (lead === null ||
+        row.memberId === lead ||
+        row.kind === 'error' ||
+        endsPlainTurn(row)),
   );
   const errorSeq =
     seq ?? (endings.at(-1)?.kind === 'error' ? endings.at(-1)!.seq : null);

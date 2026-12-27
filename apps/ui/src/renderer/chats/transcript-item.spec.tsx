@@ -1818,6 +1818,16 @@ describe('TranscriptItem — Retry on a failed turn', () => {
     expect(retryButton()).toBeUndefined();
   });
 
+  it('offers no Retry on a failure inside a call, which a run’s Retry never runs again', () => {
+    render(
+      <RetryContext.Provider value={{ retry: vi.fn(), tried: new Set() }}>
+        <TranscriptItem item={{ ...failed, inCall: 'call-1' }} />
+      </RetryContext.Provider>,
+    );
+
+    expect(retryButton()).toBeUndefined();
+  });
+
   it('reads the tried rows off the rows a retry opened', () => {
     expect(
       triedRows([

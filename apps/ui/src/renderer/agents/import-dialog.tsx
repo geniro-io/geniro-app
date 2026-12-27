@@ -105,6 +105,8 @@ export function ImportDialog({
   const bases =
     preview?.items.filter((item) => item.kind === 'team' && !item.main) ?? [];
   const main = preview?.items.find((item) => item.main) ?? null;
+  const rehandled =
+    preview?.documents.filter(({ handle, as }) => handle !== as) ?? [];
   const added = preview?.items.some(
     (item) =>
       item.kind === 'agent' && item.state !== 'same' && item.state !== 'mine',
@@ -198,6 +200,14 @@ export function ImportDialog({
                 : `The documents go into ${preview.documentsPlace} and wait for your review.`}
             </p>
           )}
+          {rehandled.map((entry, at) => (
+            <p
+              key={`${at}:${entry.as}`}
+              className="m-0 type-description break-words text-muted-foreground">
+              “{entry.title}” gets the handle {entry.as}: {entry.handle} is
+              taken there.
+            </p>
+          ))}
           {main !== null && main.state === 'renamed' ? (
             <p className="m-0 type-description text-muted-foreground">
               You already have a {main.name}; it is not touched.

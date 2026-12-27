@@ -91,6 +91,12 @@ export const CommandCenterCardSchema = z
       .describe(
         "Why a failed thread stopped: its newest error's message; null while it has not failed or no error says why",
       ),
+    retryRefused: z
+      .boolean()
+      .optional()
+      .describe(
+        "True for a failed chat an agent leads whose failed turn holds no message of the user's to send again, so Retry is refused",
+      ),
     contact: z.object({
       lastAt: z
         .string()

@@ -1658,6 +1658,23 @@ export const TeamFiguresWireSchema = TeamStatsWireSchema.pick({
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
 export type TeamFiguresWire = z.infer<typeof TeamFiguresWireSchema>;
 
+/** What restoring a version changes beside its own team. */
+export const TeamVersionReachSchema = z.object({
+  teams: z
+    .array(z.string())
+    .describe('the other teams that would read differently, by name'),
+  agents: z
+    .array(z.string())
+    .describe("the agents it changes that are not this team's alone, by name"),
+  unchecked: z
+    .boolean()
+    .describe(
+      'a team that could be reached cannot be read, so more may change',
+    ),
+});
+// No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
+export type TeamVersionReachWire = z.infer<typeof TeamVersionReachSchema>;
+
 /** A version written back to the library as the team. */
 export const TeamVersionRestoredSchema = z.object({
   slug: z.string(),

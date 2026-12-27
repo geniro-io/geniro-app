@@ -121,6 +121,19 @@ export function freeHandle(handle: string, taken: ReadonlySet<string>): string {
   }
 }
 
+/** The handle each imported document gets, in order: its own, else the next free one. */
+export function importedHandles(
+  wanted: readonly string[],
+  taken: ReadonlySet<string>,
+): string[] {
+  const held = new Set(taken);
+  return wanted.map((handle) => {
+    const given = freeHandle(handleFromTitle(handle), held);
+    held.add(given);
+    return given;
+  });
+}
+
 export type EditsResult =
   { ok: true; body: string } | { ok: false; problems: string[] };
 

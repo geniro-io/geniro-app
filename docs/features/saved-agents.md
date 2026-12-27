@@ -10,7 +10,7 @@ An **agent** is a person you keep: a name and a face, a role, instructions, a CL
 
 ## Agents in a chat
 
-- **Start a chat with one.** In a new chat, pick an agent where you pick a CLI or a team. It brings its own model, approvals and account.
+- **Start a chat with one.** In a new chat, pick an agent where you pick a CLI or a team. It brings its own model, approvals and account. On a schedule, only an agent in **Auto** starts.
 - **Call one from any chat.** Tell a chat "ask Grace to review this" and it calls her, on whatever CLI she runs, and gets her report back. A chat can also look through your agents and pick one that fits. The first call of a plain chat waits for the end of its turn; a command still running holds it, and the chat says so.
 - **Can be called by other agents.** This switch on the agent's page is about agents calling by themselves. You can always have a chat call any agent it can see; a called agent reaches only those with the switch on. It is off for a new agent. Members of one team call each other whatever it says.
 - **Bring one into a team's chat.** The lead can call an agent from outside the team, and you can add one with **Add agent** in the thread's Agents panel. It joins that chat only; the team stays as it was. In a chat that asks for approval you see a card first.
@@ -22,4 +22,4 @@ An **agent** is a person you keep: a name and a face, a role, instructions, a CL
 
 **Export…** writes an agent or a team to one file: the agents, what the team changes on them, its instructions and stages, and the documents you tick. A team based on another takes its base with it. Your accounts, commit addresses and pictures stay on your Mac.
 
-**Import…** opens such a file, or an older team file, and shows what is in it first. An agent you already have is not added twice; one with the same name but other settings is added beside yours, or you keep yours. Imported agents start in **Ask**, cannot be called by other agents until you allow it, and the documents wait for your review. Both open the Mac's own dialogs, so they are greyed on a phone.
+**Import…** opens such a file, or an older team file, and shows what is in it first. An agent you already have is not added twice; one with the same name but other settings is added beside yours, or you keep yours. Imported agents start in **Ask**, cannot be called by other agents until you allow it, and the documents wait for your review. A document keeps its handle; where another document already has it, the window says which one it gets instead. Both open the Mac's own dialogs, so they are greyed on a phone.

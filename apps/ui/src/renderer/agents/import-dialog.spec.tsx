@@ -87,6 +87,29 @@ describe('ImportDialog', () => {
     });
   });
 
+  it('says before Import which document gets another handle', async () => {
+    await open({
+      previewLibraryImport: vi.fn().mockResolvedValue({
+        ...preview('offered'),
+        documents: [
+          {
+            title: 'Deploy steps',
+            whenToRead: 'Before a deploy',
+            handle: 'release-runbook',
+            as: 'release-runbook-2',
+          },
+          { title: 'Tone', whenToRead: 'Writing', handle: 'tone', as: 'tone' },
+        ],
+        documentsPlace: 'Docs Desk',
+      }),
+    });
+
+    expect(document.body.textContent).toContain(
+      '“Deploy steps” gets the handle release-runbook-2: release-runbook is taken there.',
+    );
+    expect(document.body.textContent).not.toContain('“Tone”');
+  });
+
   it('keeps yours out of the choice when the daemon refuses it', async () => {
     await open({
       previewLibraryImport: vi.fn().mockResolvedValue(preview('refused')),

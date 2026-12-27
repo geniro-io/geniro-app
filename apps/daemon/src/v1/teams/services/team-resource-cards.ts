@@ -215,6 +215,12 @@ export class ImportTeamCard
               : [
                   `${preview.documents.length} knowledge document${preview.documents.length === 1 ? '' : 's'} wait for your review in ${preview.documentsPlace ?? preview.name}`,
                 ]),
+            ...preview.documents
+              .filter(({ handle, as }) => handle !== as)
+              .map(
+                ({ title, handle, as }) =>
+                  `“${title}” gets the handle ${as}: ${handle} is taken there`,
+              ),
           ],
         },
       },

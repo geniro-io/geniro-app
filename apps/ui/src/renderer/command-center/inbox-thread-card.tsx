@@ -15,7 +15,7 @@ import {
   ThreadReplyContext,
   useThreadReplyParts,
 } from '../chats/thread-reply';
-import { isTeamThread } from '../chats/thread-row-parts';
+import { canRetryRun } from '../chats/thread-row-parts';
 import { useGoToThread, useThreadIdentity } from '../chats/thread-title';
 import {
   archiveThreadAction,
@@ -120,7 +120,10 @@ export function InboxThreadCard({
       archive: archive !== null,
       unarchive: unarchive !== null,
       retry:
-        kind === 'failed' && onRetry !== undefined && !isTeamThread(card.run),
+        kind === 'failed' &&
+        onRetry !== undefined &&
+        canRetryRun(card.run) &&
+        card.retryRefused !== true,
       'go-to-thread': goTo !== null,
       dismiss: kind === 'unsent' || (dismissals !== null && finishKey !== null),
     },

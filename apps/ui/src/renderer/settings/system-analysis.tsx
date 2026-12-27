@@ -503,9 +503,14 @@ function ReaderRow({
   return (
     <SettingsPanelRow
       {...settingRow(SYSTEM_ANALYSIS_SETTINGS.agent)}
-      description={priceLine(config === null ? undefined : price)}>
+      layout="fit"
+      description={
+        <span className="max-sm:whitespace-nowrap">
+          {priceLine(config === null ? undefined : price)}
+        </span>
+      }>
       {config === null || profiles === null ? null : (
-        <span className="flex min-w-0 flex-wrap items-center gap-[4px] max-sm:max-w-[190px] max-sm:flex-col max-sm:flex-nowrap max-sm:items-end max-sm:gap-[16px]">
+        <span className="flex min-w-0 flex-wrap items-center gap-[4px] max-sm:-my-[3.5px] max-sm:-ml-[8px] max-sm:flex-nowrap max-sm:gap-0">
           <TargetSelect
             value={config.agent}
             teams={[]}

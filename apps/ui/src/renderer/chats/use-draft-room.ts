@@ -1,10 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 
-import { useNarrowViewport } from '../components/use-narrow-viewport';
-import {
-  takesTyping,
-  useSoftKeyboardOpen,
-} from '../components/use-soft-keyboard-open';
 import { capRegion, dockedQuestionRoom } from './question-context-room';
 import { FIELD_ROOM } from './use-keep-field-in-view';
 
@@ -44,9 +39,6 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
     : null;
 }
 
-const answeringIn = (cards: HTMLElement): boolean =>
-  cards.contains(document.activeElement) && takesTyping(document.activeElement);
-
 // Judged by a squeezed answer, the room given changes the squeeze and the two fields trade heights forever.
 function atOwnHeight<T>(cards: HTMLElement, measure: () => T): T {
   const squeezed = [...cards.querySelectorAll('textarea')]
@@ -66,14 +58,14 @@ function atOwnHeight<T>(cards: HTMLElement, measure: () => T): T {
 }
 
 // Layout sizes, never rects: a chat on the command center's graph is drawn scaled.
-function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
+function fitDraft(dock: HTMLElement | null, answering: boolean): void {
   const chat = chatColumnOf(dock);
   const draft = chat === null ? null : draftIn(chat.composer);
   if (chat === null || draft === null) {
     return;
   }
   const { column, transcript, composer, panel, cards } = chat;
-  composer.hidden = false;
+  composer.hidden = answering;
   const others = [...column.children].reduce(
     (total, child) =>
       child instanceof HTMLElement && child !== transcript && child !== dock
@@ -99,11 +91,6 @@ function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
     (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) -
     (others - draft.offsetHeight);
   draft.style.setProperty(DRAFT_ROOM, `${free - Math.min(kept, uncut)}px`);
-  // A window cut by the keyboard has no room for both the answer and the message box.
-  composer.hidden =
-    phoneKeyboard &&
-    answeringIn(cards) &&
-    free - draft.offsetHeight < Math.min(PINNED_CARD_ROOM_PX, uncut);
   if (region) {
     capRegion(region);
   }
@@ -112,15 +99,14 @@ function fitDraft(dock: HTMLElement | null, phoneKeyboard: boolean): void {
 export function useDraftRoom(
   dockRef: RefObject<HTMLElement | null>,
   shown: string,
+  /** Typed in a docked card under a phone's keyboard, which leaves no room for the message box. */
+  answering: boolean,
 ): void {
-  const keyboard = useSoftKeyboardOpen();
-  const phone = useNarrowViewport();
-  const phoneKeyboard = keyboard && phone;
-  const keyboardUp = useRef(phoneKeyboard);
+  const answeringNow = useRef(answering);
   useLayoutEffect(() => {
-    keyboardUp.current = phoneKeyboard;
-    fitDraft(dockRef.current, phoneKeyboard);
-  }, [dockRef, shown, phoneKeyboard]);
+    answeringNow.current = answering;
+    fitDraft(dockRef.current, answering);
+  }, [dockRef, shown, answering]);
 
   // Made once, before the card's observers, so the message box steps aside before the card fits its answer.
   useLayoutEffect(() => {
@@ -131,16 +117,10 @@ export function useDraftRoom(
     }
     const { column, transcript, composer, cards } = chat;
     let frame = 0;
-    const fit = (): void => fitDraft(dock, keyboardUp.current);
+    const fit = (): void => fitDraft(dock, answeringNow.current);
     const refit = (): void => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(fit);
-    };
-    // From the message box to the card the keyboard stays up and nothing resizes.
-    const typingMoved = (): void => {
-      if (keyboardUp.current) {
-        refit();
-      }
     };
     const observer =
       typeof ResizeObserver === 'undefined'
@@ -163,9 +143,7 @@ export function useDraftRoom(
     ]) {
       observer?.observe(element);
     }
-    cards.addEventListener('focusin', typingMoved);
     return () => {
-      cards.removeEventListener('focusin', typingMoved);
       observer?.disconnect();
       cancelAnimationFrame(frame);
       composer.hidden = false;

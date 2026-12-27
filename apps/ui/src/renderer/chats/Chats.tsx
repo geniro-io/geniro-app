@@ -17242,6 +17242,7 @@ export function Chats({
                                 className={cn(
                                   TRANSCRIPT_SCROLL_CLASS,
                                   'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
+                                  'has-[~[data-slot=pinned-request]>[data-answering]]:min-h-0 has-[~[data-slot=pinned-request]>[data-answering]]:py-0',
                                 )}>
                                 {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
@@ -17477,7 +17478,7 @@ export function Chats({
                                 ref={transcriptFloatsRef}
                                 data-slot="transcript-floats"
                                 style={FLOAT_COLUMN_GUTTER}
-                                className="pointer-events-none relative z-10 h-0">
+                                className="pointer-events-none relative z-10 h-0 has-[~[data-slot=pinned-request]>[data-answering]]:hidden">
                                 <JumpToLatest
                                   visible={
                                     (aboveTail || awayFromTail) &&

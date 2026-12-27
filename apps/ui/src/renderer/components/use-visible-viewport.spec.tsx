@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   keepTypedFieldInView,
+  useVisiblePage,
   useVisibleViewport,
 } from './use-visible-viewport';
 
@@ -379,5 +380,113 @@ describe('keepTypedFieldInView', () => {
     act(() => {
       root!.unmount();
     });
+  });
+});
+
+describe('the app’s page while a chat’s field is typed in', () => {
+  function Page(): React.JSX.Element {
+    useVisibleViewport();
+    const { className, style } = useVisiblePage(0);
+    return (
+      <main className={className} style={style}>
+        <textarea data-slot="composer-field" />
+        <div data-slot="pinned-request-cards">
+          <textarea aria-label="Answer" />
+        </div>
+        <input aria-label="Search" />
+        <div data-visible-viewport="">
+          <textarea data-slot="composer-field" aria-label="In a dialog" />
+        </div>
+      </main>
+    );
+  }
+
+  function openPage({
+    ios = true,
+    phone = true,
+  }: { ios?: boolean; phone?: boolean } = {}): FakeViewport {
+    stubDevice({ touch: true, phone });
+    vi.stubGlobal('CSS', { supports: () => ios });
+    const viewport = new FakeViewport();
+    vi.stubGlobal('visualViewport', viewport);
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Page />);
+    });
+    return viewport;
+  }
+
+  const page = (): HTMLElement => container!.querySelector('main')!;
+  const placed = (): boolean => page().className !== '';
+  const at = (selector: string): HTMLElement =>
+    container!.querySelector<HTMLElement>(selector)!;
+
+  function typeIn(viewport: FakeViewport, selector: string): void {
+    act(() => at(selector).focus());
+    act(() => {
+      viewport.height = 369;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+  }
+
+  it.each(['[data-slot="composer-field"]', '[aria-label="Answer"]'])(
+    'stands over the visible part once the keyboard has its room: %s',
+    (selector) => {
+      const viewport = openPage();
+      act(() => at(selector).focus());
+      expect(placed()).toBe(false);
+
+      typeIn(viewport, selector);
+      expect(page().className).toContain('var(--visible-viewport-height');
+
+      act(() => at(selector).blur());
+      expect(placed()).toBe(false);
+    },
+  );
+
+  it.each(['[aria-label="Search"]', '[aria-label="In a dialog"]'])(
+    'stays as it is for a field of another page or of a dialog: %s',
+    (selector) => {
+      typeIn(openPage(), selector);
+
+      expect(placed()).toBe(false);
+    },
+  );
+
+  it('stays as it is on a tablet', () => {
+    typeIn(openPage({ phone: false }), '[aria-label="Answer"]');
+
+    expect(placed()).toBe(false);
+  });
+
+  const press = (selector: string): void => {
+    at(selector).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  };
+
+  it('hides a tapped chat field from iOS for a painted frame, so it scrolls no page to it', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    openPage();
+
+    press('[aria-label="Answer"]');
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('0');
+
+    frames.shift()!(0);
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('0');
+    frames.shift()!(0);
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('');
+  });
+
+  it('leaves every field in sight on other systems, and one outside a chat on iOS', () => {
+    openPage();
+    press('[aria-label="Search"]');
+    expect(at('[aria-label="Search"]').style.opacity).toBe('');
+    act(() => root!.unmount());
+
+    openPage({ ios: false });
+    press('[aria-label="Answer"]');
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('');
   });
 });

@@ -633,7 +633,9 @@ describe('a new task with everything set', () => {
     });
     const settle = (): Promise<void> =>
       act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
       });
     const pickRow = async (words: string): Promise<void> => {
       await act(async () => {

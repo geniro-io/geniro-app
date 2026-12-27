@@ -117,7 +117,7 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
    * Write one run's POLLED spend — its whole set of rows (`polledSpendRows`,
    * one per day and model) — replacing whatever the ledger held for it, or
    * write nothing when nothing moved. Answers whether anything changed, which
-   * is what decides whether an open Usage page is told to re-read.
+   * is what decides whether an open Stats page is told to re-read.
    *
    * An upsert where {@link recordOnce} refuses a second write, because the two
    * mean different things: a turn happens once, while the poll restates the

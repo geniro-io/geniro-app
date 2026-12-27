@@ -35,7 +35,6 @@ export function LibraryHeader({
             {actions}
           </>
         }
-        column={PEOPLE_PAGE_COLUMN}
       />
       {narrow && search !== undefined ? (
         <div className={cn(PEOPLE_PAGE_COLUMN, 'pt-[10px]')}>{search}</div>

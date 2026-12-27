@@ -13,7 +13,7 @@ import {
 
 /**
  * This module is the single point where "the CLI did not report it" becomes
- * null, for both the per-chat metrics panel and the Usage page's ledger. The
+ * null, for both the per-chat metrics panel and the Stats page's ledger. The
  * cases below are the ones that were missing: a PARTIAL payload — the actual
  * cursor-agent shape, where tokens are present and cost, cache and timings are
  * not — and non-numeric values. Without them, defaulting any field to 0 here

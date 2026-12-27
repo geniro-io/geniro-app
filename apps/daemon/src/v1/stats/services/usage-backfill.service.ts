@@ -67,7 +67,7 @@ type ActivityRun = Pick<Run, (typeof ACTIVITY_RUN_FIELDS)[number]>;
  * existed — and repairs the one gap the live recorder cannot close by itself.
  *
  * Two jobs, one sweep. The ledger is newer than the conversations it accounts
- * for, so without this the Usage page would open empty on an install with a
+ * for, so without this the Stats page would open empty on an install with a
  * year of history behind it. And because the recorder writes AFTER the bus
  * publishes, a daemon that dies in that window leaves one turn unrecorded; the
  * next boot picks it up here.
@@ -425,7 +425,7 @@ export class UsageBackfillService implements OnModuleInit {
    * The pull requests one run opened, as ledger facts.
    *
    * A run keeps a pull request's identity and the `seq` of the transcript row it
-   * was captured at, but not WHEN, and the Usage page counts it on the day it
+   * was captured at, but not WHEN, and the Stats page counts it on the day it
    * was opened — so the date is that row's. With the row gone the run's own
    * creation stands in: the earliest day the thread could have opened it, which
    * counts the pull request somewhere rather than dropping it.

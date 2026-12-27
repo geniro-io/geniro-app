@@ -75,7 +75,7 @@ export function SegmentedControl<T extends string>({
         className,
       )}>
       {/* A set too wide for its column scrolls inside itself, never past it. */}
-      <div className="flex min-w-0 flex-auto items-center gap-[2px] overflow-x-auto overflow-y-hidden rounded-lg p-[2px] [scrollbar-width:none] pointer-coarse:-my-[6px] pointer-coarse:py-[8px]">
+      <div className="flex min-w-0 flex-auto items-center gap-[2px] overflow-x-auto overflow-y-hidden rounded-lg p-[2px] [scrollbar-width:none] pointer-coarse:-my-[7px] pointer-coarse:py-[9px]">
         {options.map((option) => (
           <button
             key={option.id}

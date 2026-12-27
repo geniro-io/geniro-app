@@ -36651,10 +36651,10 @@ describe('Chats — Claude Code shortcuts', () => {
     });
 
     it('a chat list put away on the new-chat page stays away until it is asked back', async () => {
-      const { client } = makeClient();
-      const container = await mount(client);
+      const { container } = await openAlpha();
       const button = (label: string): HTMLButtonElement | null =>
         container.querySelector(`button[aria-label="${label}"]`);
+      await act(async () => button('New chat')!.click());
       const hidden = (): boolean =>
         container
           .querySelector('[data-slot="chat-list"]')!

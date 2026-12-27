@@ -323,7 +323,7 @@ describe('UsageEventDao (in-memory sqlite)', () => {
     });
 
     it('answers false and writes nothing when the total has not moved', async () => {
-      // What decides whether an open Usage page is told to re-read.
+      // What decides whether an open Stats page is told to re-read.
       await dao.recordPolledSpend('run-a', [polled()]);
 
       expect(await dao.recordPolledSpend('run-a', [polled()])).toBe(false);

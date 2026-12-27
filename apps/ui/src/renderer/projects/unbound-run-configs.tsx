@@ -7,6 +7,8 @@ import { RunConfigSummary } from '../chats/run-config-picker';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsList, SettingsPanelRow } from '../components/settings-panel';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import type { ProjectRef } from './use-projects';
 
 /**
@@ -47,7 +49,7 @@ export function UnboundRunConfigs({
                   <RunConfigSummary config={config} projectName={null} />
                 </span>
               }>
-              <span className="flex shrink-0 items-center gap-[4px]">
+              <span className="flex shrink-0 items-center gap-[4px] max-sm:gap-[12px]">
                 <ProjectSelect
                   variant="ghost"
                   projects={projects}
@@ -63,7 +65,10 @@ export function UnboundRunConfigs({
                 <ConfirmActionButton
                   variant="ghost"
                   size="icon"
-                  className="shrink-0 rounded-control text-muted-foreground"
+                  className={cn(
+                    'shrink-0 rounded-control text-muted-foreground',
+                    PHONE_TOUCH_REACH_CLASS,
+                  )}
                   aria-label={`Delete ${config.name}`}
                   title="Delete"
                   question={`Delete ${config.name}?`}

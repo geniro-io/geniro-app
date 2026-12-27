@@ -7,17 +7,15 @@ import { useNarrowViewport } from './use-narrow-viewport';
 
 /**
  * The header of a page that is one tab of its section: the tabs stand where a
- * page's title does; a phone draws the section's name and the tabs under it.
+ * page's title does, at one place on every page of the section; a phone draws
+ * the section's name and the tabs under it.
  */
 export function SectionHeader({
   view,
-  column,
   lead,
   actions,
 }: {
   view: AppView;
-  /** The classes of the page's content column, shared with the column under the header. */
-  column: string;
   /** Before the tabs on a wide window: the button that shows a hidden column. */
   lead?: React.ReactNode;
   actions?: React.ReactNode;
@@ -27,7 +25,7 @@ export function SectionHeader({
     <>
       <PageHeader
         title={navItem(phone ? sectionOf(view) : view).label}
-        column={column}
+        column="w-full pr-[14px] pl-[20px] max-sm:px-[16px]"
         actions={actions}
         {...(phone
           ? {}

@@ -915,7 +915,11 @@ export const ChatListItem = memo(function ChatListItem({
                 variant="ghost"
                 size="icon"
                 data-slot="chat-row-more"
-                className={cn(ROW_ACTION_CLASS, PHONE_TOUCH_REACH_CLASS)}
+                className={cn(
+                  ROW_ACTION_CLASS,
+                  PHONE_TOUCH_REACH_CLASS,
+                  'max-sm:after:top-[calc(50%+4px)]',
+                )}
                 aria-label={`More actions for ${label}`}
                 aria-haspopup="menu"
                 title="More actions"

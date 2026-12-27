@@ -33,7 +33,7 @@ export function SectionTabs({
       aria-label={`${navItem(sectionOf(view)).label} pages`}
       data-slot="section-tabs"
       className={cn(
-        'relative flex min-w-0 gap-[2px] overflow-x-auto [scrollbar-width:none] max-sm:shrink-0 max-sm:gap-0 max-sm:border-b max-sm:border-border max-sm:px-[7px] max-[379px]:px-[11px]',
+        'relative flex min-w-0 gap-[2px] overflow-x-auto [scrollbar-width:none] max-sm:shrink-0 max-sm:gap-0 max-sm:border-b max-sm:border-border max-sm:px-[calc(16px-var(--tab-pad))] max-sm:[--tab-pad:9px] max-sm:max-[379px]:[--tab-pad:5px]',
         className,
       )}>
       {sectionPages(view).map((page) => {
@@ -50,9 +50,9 @@ export function SectionTabs({
             onClick={() => onNavigate(page.view)}
             className={cn(
               'relative flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:text-foreground',
-              'max-sm:h-touch max-sm:min-w-touch max-sm:justify-center max-sm:rounded-none max-sm:text-[15px] max-[379px]:px-[5px]',
+              'max-sm:h-touch max-sm:min-w-touch max-sm:justify-center max-sm:rounded-none max-sm:px-[var(--tab-pad)] max-sm:text-[15px]',
               current &&
-                'bg-accent text-foreground max-sm:bg-transparent max-sm:after:absolute max-sm:after:inset-x-[9px] max-[379px]:after:inset-x-[5px] max-sm:after:bottom-0 max-sm:after:h-[2px] max-sm:after:rounded-full max-sm:after:bg-foreground',
+                'bg-accent text-foreground max-sm:bg-transparent max-sm:after:absolute max-sm:after:inset-x-[var(--tab-pad)] max-sm:after:bottom-0 max-sm:after:h-[2px] max-sm:after:rounded-full max-sm:after:bg-foreground',
             )}>
             {page.label}
             {count > 0 ? (

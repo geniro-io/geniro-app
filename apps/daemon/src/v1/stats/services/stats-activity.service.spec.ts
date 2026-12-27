@@ -30,7 +30,7 @@ import { StatsService } from './stats.service';
 import { UsageEventBus } from './usage-events.bus';
 
 /**
- * The threads' activity on the Usage page, end to end: the real ledger and activity
+ * The threads' activity on the Stats page, end to end: the real ledger and activity
  * tables and the real fold, on an in-memory database. The day a fact is filed under is
  * a property of the SQL range and the local-day arithmetic working together, so the
  * assertions read the figures the page would show.

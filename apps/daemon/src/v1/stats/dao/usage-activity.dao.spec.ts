@@ -35,7 +35,7 @@ const ACTIVITY_FIELDS = [
  * Real-driver DAO spec, on the same harness as `usage-event.dao.spec.ts`: MikroORM
  * boots on an in-memory better-sqlite3 database with the real entity and runs the
  * actual SQL. The unique index that refuses a second thread or pull request row is
- * exercised here rather than mirrored, and so is the half-open range the Usage page
+ * exercised here rather than mirrored, and so is the half-open range the Stats page
  * reads.
  */
 describe('UsageActivityDao (in-memory sqlite)', () => {

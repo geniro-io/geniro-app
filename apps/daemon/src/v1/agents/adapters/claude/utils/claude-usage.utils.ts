@@ -43,7 +43,7 @@ import { ClaudeDelegateSpendTracker } from './claude-delegate-spend.utils';
  * session (`costLedger: e.kind === "fork" ? e.root.costLedger : new ecs`).
  *
  * Recording the running total as the turn's own is how a chat that cost $141
- * came to be billed at $1,356 on the Usage page: the ledger SUMS what it is
+ * came to be billed at $1,356 on the Stats page: the ledger SUMS what it is
  * given, so a climbing ladder is added to itself once per rung. This class is
  * what turns the ladder back into steps.
  *
@@ -850,7 +850,7 @@ export function readClaudeUsage(
     contextModel: context.model,
     // THIS TURN's spend, not the session's running total — see
     // {@link ClaudeSessionCostLedger} for the probe and for what summing the
-    // total instead did to the Usage page.
+    // total instead did to the Stats page.
     costUsd: step.costUsd,
     // Absent unless some of the cost was priced here.
     ...(step.estimatedCostUsd === null

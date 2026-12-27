@@ -57,7 +57,7 @@ export function archiveRetentionDaysOf(
   return Number.isInteger(days) ? days : undefined;
 }
 
-/** Settings → Agent apps → Geniro tools, as its segmented control words them. */
+/** Settings → CLIs → Geniro tools, as its segmented control words them. */
 export const GENIRO_TOOLS_OPTIONS: readonly {
   id: Settings['geniroTools'];
   label: string;

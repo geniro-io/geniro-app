@@ -16,7 +16,7 @@ export function SettingsPhoneHeader({
   return (
     <header
       data-slot="settings-phone-header"
-      className="hidden h-[52px] shrink-0 items-start gap-[6px] px-[10px] pt-[7px] max-sm:flex">
+      className="hidden h-[60px] shrink-0 items-start gap-[6px] px-[10px] pt-[13px] max-sm:flex">
       <TitleLine>
         <button
           type="button"

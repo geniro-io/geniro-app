@@ -211,7 +211,7 @@ export function SideSheet({
             : 'relative h-full min-h-0 shrink-0',
           leaving ? 'animate-sheet-out-right' : 'animate-sheet-in-right',
           page &&
-            'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
+            'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pr-[env(safe-area-inset-right)] max-sm:pl-[env(safe-area-inset-left)]',
           page &&
             (tabBarShown ? aboveTabBarClass(heldTabBar) : 'max-sm:bottom-0'),
           page && !tabBarShown && VISIBLE_VIEWPORT_BOX,

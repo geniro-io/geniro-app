@@ -706,7 +706,7 @@ export class NotificationsGateway
     // A recorded turn goes to EVERY client, like `run_status` and for the
     // mirror-image reason: the page that cares is Stats, which belongs to no
     // run's room — it is about all of them at once. It is a handful of bytes
-    // per finished turn, and without it an open Usage page kept showing the
+    // per finished turn, and without it an open Stats page kept showing the
     // totals it was opened on while the agent went on spending. Isolated like
     // its neighbours, so a throw here cannot take transcript delivery with it.
     // The sidebar's GROUP list changed, for every client, on `runs_changed`'s

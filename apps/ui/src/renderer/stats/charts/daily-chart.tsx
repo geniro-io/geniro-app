@@ -12,7 +12,7 @@ import { type FigureColumn, FigureTable } from '../../components/figure-table';
 import { useShowAll } from '../../components/show-all';
 import { Button } from '../../components/ui/button';
 import { SegmentedControl } from '../../components/ui/segmented-control';
-import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../../components/ui/touch-reach';
+import { PHONE_TOUCH_REACH_CLASS } from '../../components/ui/touch-reach';
 import { cn } from '../../components/ui/utils';
 import type { DayPoint } from '../chart-data';
 import {
@@ -321,7 +321,7 @@ function TableButton({
       title="Show as a table"
       aria-pressed={pressed}
       className={cn(
-        PHONE_TOUCH_REACH_TIGHT_CLASS,
+        PHONE_TOUCH_REACH_CLASS,
         pressed && 'bg-accent text-foreground',
       )}
       onClick={onToggle}>

@@ -182,7 +182,7 @@ export function ScheduleRow({
           <RowActionsMenu
             label={`Actions for ${schedule.name}`}
             items={SCHEDULE_MENU_ITEMS}
-            className="ml-auto"
+            className="ml-auto max-sm:after:min-w-touch"
             onSelect={(value) =>
               actions.onMenu(schedule, value as ScheduleMenuAction)
             }

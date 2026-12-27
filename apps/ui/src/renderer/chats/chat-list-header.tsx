@@ -84,7 +84,7 @@ export function ChatListHeader({
     <div data-slot="chat-list-header" className="flex shrink-0 flex-col">
       <div
         className={cn(
-          'flex h-page-header items-center gap-[2px] pr-[8px] pl-[16px]',
+          'flex h-page-header items-center gap-[2px] pr-[8px] pl-[16px] max-sm:h-[52px]',
           PHONE_TOUCH_BAR_CLASS,
         )}>
         <span className="flex min-w-0 flex-1 items-center gap-[8px]">
@@ -171,7 +171,7 @@ export function ChatListHeader({
         filters={filters}
         value={filter}
         onSelect={onFilter}
-        className="pr-[10px] pb-[6px] pl-[12px] max-sm:-mt-[3px] max-sm:px-[14px] max-sm:pt-[5px] max-sm:pb-[11px]"
+        className="pr-[10px] pb-[6px] pl-[12px] max-sm:mt-[-4px] max-sm:mb-0 max-sm:px-[14px] max-sm:pt-[7px] max-sm:pb-[11px]"
       />
     </div>
   );

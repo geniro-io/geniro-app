@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
-import { PEOPLE_PAGE_COLUMN } from './page-header';
 import { SectionHeader } from './section-header';
 import { SideColumnToggle } from './side-column';
 import { Button } from './ui/button';
@@ -11,7 +10,6 @@ const meta = {
   component: SectionHeader,
   args: {
     view: 'knowledge',
-    column: PEOPLE_PAGE_COLUMN,
     actions: <Button type="button">New document</Button>,
   },
 } satisfies Meta<typeof SectionHeader>;

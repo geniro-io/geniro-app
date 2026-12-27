@@ -70,24 +70,24 @@ The transcript shows the stage moves and each call to a member as the run goes. 
 
 ### Task board
 
-A project board for agents: write a card and hit start, let autopilot pick up cards by itself, or give an agent a whole goal as an epic and approve its plan once.
+A project board for agents: write a card and hit start, let autopilot pick up cards by itself, or give an agent a whole goal as a big task and approve its plan once.
 Each card gets its own worktree and branch, unless you switch that off, and runs a chat or a team, and it closes once its pull requests or GitLab merge requests are merged, as it does when its thread is archived. [Task board in detail](docs/features/task-board.md).
 
-<img src="docs/screenshots/tasks-board.png" alt="The Tasks page: one project's tasks grouped by status, each with its type, labels and epic, and the projects and epics in the column on the left" width="100%">
+<img src="docs/screenshots/tasks-board.png" alt="The Tasks page: one project's tasks grouped by status, each with its type, labels and big task, and the projects and big tasks in the column on the left" width="100%">
 
-### Manager and Inbox
+### Manager and Needs you
 
 Everything that waits on you is a stack of cards at the top of your chats, with one number for the whole app.
-Below it stands the manager: one agent that starts, steers and answers your threads in plain words. [Manager and Inbox in detail](docs/features/command-center.md).
+Below it stands the manager: one agent that starts, steers and answers your threads in plain words. [Manager and Needs you in detail](docs/features/command-center.md).
 
-<img src="docs/screenshots/command-center.png" alt="The Chats page: the Inbox as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
+<img src="docs/screenshots/command-center.png" alt="The Chats page: Needs you as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
 
 ### Cost and run analysis
 
-Stats show spend, tokens, cache hits, agent time, lines changed and pull requests, broken down by agent, model, project and thread.
-The thread analyzer studies a finished run, or a team's runs over a period you pick, shows where the time and money went and proposes fixes. A team analysis also reads the team's own instructions and offers to merge repeats, settle contradictions and shorten them, with the size of each change per role. [Stats](docs/features/stats-cost-and-cpu-ram.md) · [Thread analyzer](docs/features/thread-analyzer.md).
+Usage, in Settings, shows spend, tokens, cache hits, agent time, lines changed and pull requests, broken down by agent, model, project and thread.
+The thread analyzer studies a finished run, or a team's runs over a period you pick, shows where the time and money went and proposes fixes. A team analysis also reads the team's own instructions and offers to merge repeats, settle contradictions and shorten them, with the size of each change per role. [Usage](docs/features/stats-cost-and-cpu-ram.md) · [Thread analyzer](docs/features/thread-analyzer.md).
 
-<img src="docs/screenshots/stats.png" alt="The Stats page: spend, agent time, threads and pull requests, cost per turn and turns, a per-day chart, where it went by agent, model, project, team and thread, and tokens and cache" width="100%">
+<img src="docs/screenshots/stats.png" alt="The Usage page: spend, agent time, threads and pull requests, cost per turn and turns, a per-day chart, where it went by agent, model, project, team and thread, and tokens and cache" width="100%">
 
 ### Your phone
 
@@ -135,7 +135,7 @@ The full list: [Local-first, for real](docs/features/local-first.md).
 - [Messages between threads](docs/features/messages-between-threads.md): one thread tells another
 - [Knowledge](docs/features/knowledge.md), [shared memory](docs/features/shared-memory.md), [search by meaning](docs/features/search-by-meaning.md) and [lessons](docs/features/lessons.md)
 - [Review changes](docs/features/review-changes.md): a GitHub-style diff with comments
-- [Fast actions, run configurations and tidy threads](docs/features/fast-actions-and-tidy-threads.md)
+- [Saved prompts, run configurations and tidy threads](docs/features/fast-actions-and-tidy-threads.md)
 - [Keyboard shortcuts](docs/features/keyboard-shortcuts.md) and [local models](docs/features/local-models.md)
 - [Learn by doing](docs/features/learn-by-doing.md): a hands-on practice on sample items
 

@@ -393,7 +393,7 @@ const SLIDE_SHOTS = [
   slide(
     'stats',
     DESK,
-    [{ go: '#/stats' }, { waitText: 'Where it went' }],
+    [{ go: '#/settings/usage' }, { waitText: 'Where it went' }],
     [slot('kpi-tile', 0), slot('kpi-tile', 1), slot('figure-block', 0)],
     [8, 0, 8, 8],
     { width: 498, height: 406 },
@@ -444,7 +444,7 @@ export const SHOTS = [
   {
     name: 'stats',
     out: `${DOCS}/stats.png`,
-    steps: [{ go: '#/stats' }, { waitText: 'Where it went' }],
+    steps: [{ go: '#/settings/usage' }, { waitText: 'Where it went' }],
   },
   {
     name: 'tasks-board',

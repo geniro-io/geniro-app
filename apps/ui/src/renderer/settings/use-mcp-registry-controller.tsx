@@ -95,7 +95,7 @@ function canRecheck(server: McpRegistryServer): boolean {
 /**
  * What a page that lists Geniro's MCP servers does with its `list`: what
  * discovery found in the CLIs, and every action on a server with its busy
- * marks — shared by the Connections page and a project's page.
+ * marks — shared by the MCP servers page and a project's page.
  */
 export function useMcpRegistryController({
   api,

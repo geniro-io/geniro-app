@@ -717,7 +717,7 @@ export function Tasks({
       title={showsEpics ? newLabel : `New task (${primaryKeys('new-task')})`}
       onClick={startNew}>
       <Plus className="size-[14px]" aria-hidden />
-      {newLabel}
+      <span className="@max-[500px]/page-header:sr-only">{newLabel}</span>
     </Button>
   );
 
@@ -1003,7 +1003,6 @@ export function Tasks({
           ) : (
             <SectionHeader
               view="tasks"
-              column="pr-[14px] pl-[20px]"
               lead={columnToggle}
               actions={
                 project === null ? undefined : (

@@ -150,7 +150,7 @@ const MAX_TOOL_GROUPS = 2_000;
  * Every figure it reports comes from rows geniro already stores — nothing here
  * measures anything new, and the money rule is imported rather than restated
  * (`usage-figures.ts`), because two copies of "null means NOT MEASURED" is how
- * this card and the Usage page come to disagree about the same turns.
+ * this card and the Stats page come to disagree about the same turns.
  */
 @Injectable()
 export class ChatWaterfallService {

@@ -82,8 +82,6 @@ import {
 import { useKnowledgePlaces, usePlaceNames } from './use-knowledge-places';
 import { useProposalThread } from './use-proposal-thread';
 
-const COLUMN = 'pr-[14px] pl-[20px] max-sm:pr-[10px] max-sm:pl-[18px]';
-
 const TABLET_QUERY = '(max-width: 1023px)';
 
 /** What another screen asked this one to show. */
@@ -1318,7 +1316,6 @@ export function Knowledge({
       {phone && docOpen ? null : (
         <SectionHeader
           view="knowledge"
-          column={COLUMN}
           actions={
             phone ? (
               <Button

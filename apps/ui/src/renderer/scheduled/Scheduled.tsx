@@ -423,7 +423,6 @@ export function Scheduled({
               {narrow ? null : newButton}
             </>
           }
-          column={COLUMN}
         />
         <div className={PAGE_BODY_SCROLL}>
           <div

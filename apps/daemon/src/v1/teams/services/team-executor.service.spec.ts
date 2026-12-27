@@ -14242,7 +14242,7 @@ describe('TeamExecutorService — agent calls', () => {
 
   it('startRunBySlug records the folder’s start commit on the run row', async () => {
     // What the folder's line totals are measured against: without it a team run counts
-    // as a thread on the Usage page and never contributes a line.
+    // as a thread on the Stats page and never contributes a line.
     const { service, runDao, storeGet } = setup();
     storeGet.mockResolvedValue({ slug: 'lin', team: LINEAR });
 

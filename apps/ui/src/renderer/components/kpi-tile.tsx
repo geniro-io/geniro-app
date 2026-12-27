@@ -178,7 +178,7 @@ const heroTileVariants = cva(
  *
  * - `strip` (the default, Teams' Statistics): a caption, the number in large
  *   tabular type, its trend and a note; a figure nothing measured is a dash.
- * - `hero` (the Usage page): a tile of one fixed height with the caption, the
+ * - `hero` (the Stats page): a tile of one fixed height with the caption, the
  *   figure, a sub-figure and a per-day sparkline. Given `onSelect` it is a
  *   button whose pick is a tone, never a ring. A figure nothing measured reads
  *   "—" with its `reason` instead of a sub-figure; `loading` draws the same

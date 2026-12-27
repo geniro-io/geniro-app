@@ -371,7 +371,6 @@ export function Mcp({
     <div className="relative flex h-full min-h-0 flex-col overflow-clip">
       <SectionHeader
         view="mcp"
-        column={WIDE_PAGE_COLUMN}
         actions={
           <>
             {phone ? recheck : null}

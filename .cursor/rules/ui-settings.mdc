@@ -8,7 +8,7 @@ alwaysApply: false
 
 ## The screen
 
-- Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own.
+- Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). Usage is one of them and draws `stats/Stats.tsx`, a page with a header of its own. A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own.
 - A static row's label, hint and description live once, in `settings/catalog/<section>.ts`, and the row spreads `settingRow(entry)`, so search, onboarding and the screen read one text. A row hidden on a paired device is `desktopOnly`.
 - Memory, Lessons and Knowledge read and write their nested object through `useNestedSetting`: one field a write, read again on `onSettingsChanged`, so a phone and the Mac never put back each other's values.
 - Every settings write goes through `useSettingsSave().track` under the keys it writes, so the header reads Saving…, Saved or Not saved with Retry, and a refused write keeps its Retry until the same key is written again. Free text saves through `useDebouncedPersist`; an unsavable value stays on screen with its error and is never written.

@@ -114,7 +114,7 @@ export function liveRowKind(payload: unknown): LiveRowKind | null {
  * Nobody divides 128 by 60 to find out they have spent two hours.
  *
  * `stats/stats-format.ts` has had an hours-aware `formatDuration` since the
- * Usage page shipped, which is what made this one's absence a genuine
+ * Stats page shipped, which is what made this one's absence a genuine
  * inconsistency rather than a missing feature: the same span read `2h 8m` on
  * one screen and `128m 57s` on another. The two do NOT merge, and the reason is
  * their precision: that one rounds to whole minutes, for totals nobody reads to

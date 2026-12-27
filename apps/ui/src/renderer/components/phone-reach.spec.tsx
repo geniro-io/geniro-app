@@ -71,8 +71,8 @@ describe('the 44px phone press box of a dense toolbar', () => {
     );
 
     const chipRow = el.querySelector('[data-slot="quick-filters"]')!;
-    expect(chipRow.className).toContain('max-sm:-mt-[3px]');
-    expect(chipRow.className).toContain('max-sm:pt-[5px]');
+    expect(chipRow.className).toContain('max-sm:mt-[-4px]');
+    expect(chipRow.className).toContain('max-sm:pt-[7px]');
     expect(chipRow.className).toContain('max-sm:pb-[11px]');
     const bar = el.querySelector(
       'button[aria-label="More list actions"]',
@@ -113,8 +113,8 @@ describe('the 44px phone press box of a dense toolbar', () => {
     }
     const row = el.querySelector('[data-slot="quick-filters"]')!;
     expect(row.className).toContain('overflow-x-auto');
-    expect(row.className).toContain('max-sm:-my-[5px]');
-    expect(row.className).toContain('max-sm:py-[5px]');
+    expect(row.className).toContain('max-sm:-my-[7px]');
+    expect(row.className).toContain('max-sm:py-[7px]');
   });
 
   it('stands under a row ⋯ and a thread card icon, but not under the tile of a stacked footer', () => {

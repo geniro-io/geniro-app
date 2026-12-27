@@ -53,7 +53,7 @@ export type PolledSpendRun = Pick<
  * the two must write identical rows for the same run, or the figure would
  * depend on which of them got there last.
  *
- * - One row per bucket, so the Usage page draws the bill on the DAYS it was
+ * - One row per bucket, so the Stats page draws the bill on the DAYS it was
  *   spent and under the MODELS that spent it. Before, one row per run placed a
  *   month of a team's cursor bill on its last day under no model — the
  *   "By model" list's largest entry was a blank. Rows are keyed

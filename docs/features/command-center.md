@@ -1,23 +1,23 @@
-# 🛰️ Manager and Inbox
+# 🛰️ Manager and Needs you
 
-<img src="../screenshots/command-center.png" alt="The Chats page: the Inbox as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
+<img src="../screenshots/command-center.png" alt="The Chats page: Needs you as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
 
 Everything that waits on you and one agent that runs your threads, both on the **Chats** page.
 
-## Inbox
+## Needs you
 
 - **A stack of cards at the top of your chats.** The top card says who asks and what, how long it has waited, the golden number of everything that needs you and, in grey, what can wait. The edges under it are the next cards. The stack scrolls away with the list and never changes while you scroll; under **Waiting** and **Working** it is one line.
 - **A press only opens the card.** Nothing is sent from the list. Press an answer in the stack and the card opens with that answer marked; it goes when you press **Send answer**. An answer you had already begun is never replaced.
-- **One card at a time.** The open card shows the question, an approval, a finished or failed thread with its report, or one of your own items, with its actions: answer in your own words or with pictures, **Reply**, **Retry**, **Approve**, **Decline**, **Dismiss**, **Archive** with Undo, **Go to thread**. Move with the arrows, ← and → or a swipe. Once a card is dealt with, the next one comes up; after the last one the Inbox closes and the list says **All clear**. A finished or needs-decision card's **Reply** can hold a [suggested reply](chats.md) in grey; **Tab** takes it and **Esc** hides it, and a second **Esc** closes the Inbox. Switch suggested replies off on the Mac and it goes from an open **Reply** too, on every device.
-- **What waits, in order.** Questions and approvals, decisions, failures, your own items, finished threads you have not opened. Memory entries, lessons, knowledge changes, agent sign-ins and updates come last: they can wait and are not in the number. So do finished threads from before Geniro kept track of what you have read. A finished thread leaves the Inbox once you open it, on any device; a decision or a failure stays until you deal with it.
+- **One card at a time.** The open card shows the question, an approval, a finished or failed thread with its report, or one of your own items, with its actions: answer in your own words or with pictures, **Reply**, **Retry**, **Approve**, **Decline**, **Dismiss**, **Archive** with Undo, **Go to thread**. Move with the arrows, ← and → or a swipe. Once a card is dealt with, the next one comes up; after the last one Needs you closes and the list says **All clear**. A finished or needs-decision card's **Reply** can hold a [suggested reply](chats.md) in grey; **Tab** takes it and **Esc** hides it, and a second **Esc** closes Needs you. Switch suggested replies off on the Mac and it goes from an open **Reply** too, on every device.
+- **What waits, in order.** Questions and approvals, decisions, failures, your own items, finished threads you have not opened. Memory entries, lessons, knowledge changes, agent sign-ins and updates come last: they can wait and are not in the number. So do finished threads from before Geniro kept track of what you have read. A finished thread leaves Needs you once you open it, on any device; a decision or a failure stays until you deal with it.
 - **What an agent recorded stands on the card.** "Needs your decision" with the one thing to decide, or "No action needed from you"; the message its agent marked as the answer, its pages by kind with the one to open first marked **Main**, and the whole report behind **Show full report**. Once you reply, the card stops asking and shows **Your reply** and the thread's newest report, marked **Updated**.
-- **A reply that did not go out is kept.** Its thread stays in the Inbox as **Not sent**, with what you wrote and **Retry**, also after a reload or a restart, and **Retry** never sends it twice. Very large pictures may not be kept through a reload; the card says so.
+- **A reply that did not go out is kept.** Its thread stays in Needs you as **Not sent**, with what you wrote and **Retry**, also after a reload or a restart, and **Retry** never sends it twice. Very large pictures may not be kept through a reload; the card says so.
 - **Hide it when you want just the list.** The cards button before the filter puts the stack away and brings it back; while it is away the button carries the number. Each device remembers its own choice.
-- **When something can't be read, it says so.** The stack reads **Inbox did not load** with **Retry**, and no number is shown in place of a wrong one.
+- **When something can't be read, it says so.** The stack reads **Needs you did not load** with **Retry**, and no number is shown in place of a wrong one.
 
 ## One number
 
-The golden number is the same on the stack, on **Chats**, on **Waiting**, in the title bar (**7 need you**), in a thread's header on the phone and on the Dock. It counts things to do, not threads: two questions of one thread are 2. A press on **7 need you**, or ⇧⌘J, goes to the thread that needs you most; when only your own item or the manager's question waits, it opens the Inbox.
+The golden number is the same on the stack, on **Chats**, on **Waiting**, in the title bar (**7 need you**), in a thread's header on the phone and on the Dock. It counts things to do, not threads: two questions of one thread are 2. A press on **7 need you**, or ⇧⌘J, goes to the thread that needs you most; when only your own item or the manager's question waits, it opens Needs you.
 
 ## What each thread asks
 
@@ -46,4 +46,4 @@ The golden number is the same on the stack, on **Chats**, on **Waiting**, in the
 
 ## On your phone
 
-The same stack, rows, manager and number, in the **Chats** tab. The open Inbox fills the screen and closes with ✕ or back. A dot on **More** says something waits in Settings.
+The same stack, rows, manager and number, in the **Chats** tab. The open card fills the screen and closes with ✕ or back. A dot on **Settings** says something waits there.

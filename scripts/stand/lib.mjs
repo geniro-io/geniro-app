@@ -1122,7 +1122,7 @@ export const REACH_PROBE = `(() => {
   return { url: location.hash, theme: document.documentElement.dataset.theme ?? null, vw: W, vh: H, items };
 })()`;
 
-/** What `cdp.mjs reach` prints: the controls whose press area is under 40px either way, the fields apart, and every box that takes a neighbour's. */
+/** What `cdp.mjs reach` prints: the controls whose press area is under 44px either way, the fields apart, and every box that takes a neighbour's. */
 export function summarizeReach(probe, min = REACH_MIN_PX) {
   const open = probe.items.filter((item) => !item.covered);
   const short = (item) => item.pressW < min - 0.5 || item.pressH < min - 0.5;

@@ -508,7 +508,7 @@ export class StatsService {
       },
       em,
     );
-    // The announcement a recorded snapshot makes, so an open Usage page re-reads and
+    // The announcement a recorded snapshot makes, so an open Stats page re-reads and
     // shows the new lines without being reopened.
     this.usageBus.publish({
       runId: input.runId,

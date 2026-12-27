@@ -769,7 +769,7 @@ describe('NotificationsGateway', () => {
       new BrowserBridgeService(),
     );
     const emit = vi.fn();
-    // `to` is the ROOM path; a usage event must never take it — the Usage page
+    // `to` is the ROOM path; a usage event must never take it — the Stats page
     // joins no room, so a roomed emit would reach nobody at all.
     const to = vi.fn(() => ({ emit: vi.fn() }));
     const server = { emit, to } as unknown as Server;

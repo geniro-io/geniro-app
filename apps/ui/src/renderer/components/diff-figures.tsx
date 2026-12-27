@@ -81,7 +81,7 @@ export function DiffFigures({
 
 /**
  * A measured count with the direction it was measured in. A zero has none, so it is drawn bare:
- * "−0" reads as a malformed figure, and it is the rule the Usage page's line figures follow
+ * "−0" reads as a malformed figure, and it is the rule the Stats page's line figures follow
  * (`formatLineCount` in `stats/stats-format.ts`).
  */
 function signedCount(count: number, sign: '+' | '−'): string {

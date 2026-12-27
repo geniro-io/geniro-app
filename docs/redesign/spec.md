@@ -1,5 +1,13 @@
 # Geniro redesign — spec
 
+**Changed 2026-12-27.** These replace what the steps below say about the same things:
+
+- Navigation: five sections on the rail and in the phone's tabs: Chats, Tasks (tabs Tasks, Scheduled), Projects, Agents (tabs Agents, Teams, Knowledge, Connections), Settings (with Usage). No More page.
+- The left column of Chats, Tasks and Settings can be put away; each project in Tasks folds its big tasks.
+- Names on screen: Needs you (Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Big task (Epic), Later (Backlog), Phone access (Remote access).
+- Phone: a press is at least 44, the create button is a labelled pill over the tabs, and a page covers the whole screen inside the safe area.
+- Hint text: `#686868` light, `#929292` dark, for 4.5:1 on every surface; the mocks draw `#6e6e6e` and `#8f8f8f`.
+
 Card GEN-363. The redesign is agreed screen by screen with the user, then implemented in one go after the last screen. This file is the running record: what was shown, what was decided, what the implementation must do. **Repository copy:** start from `README.md`. `references.md` labels every reference screenshot under `shots/`; rejected and alternative drawings, and the screenshots of the app before the redesign (`shots/current*`), are not in the repository. The section "Open questions resolved" near the end overrides earlier steps where they disagree.
 
 - Mock pages: `step-<n>-*.html` in this folder (self-contained; pictures in `shots/`).
@@ -783,7 +791,7 @@ Page `redesign-step-13` (file `step-13-design-system.html`, screenshots `shots/s
 - Text: `#ededed · #171717`, secondary `#a1a1a1 · #616161`, hints `#707070 · #949494`; primary button `#f2f2f2 · #171717`.
 - Type: the system font as today (SF Pro on a Mac; the mocks use Inter at the same sizes); screen title 24/600, phone page title 22/650, page header 14/600, group title 13/600, body 13 (15 on a phone), description 12.5, meta 12, mono 12 without ligatures; tabular figures.
 - Spacing in fours (4, 8, 12, 16, 24, 32); radii 6 tag, 7 button, 8 field and menu item, 10 block, 14 dialog, 16 phone sheet.
-- Heights: title bar 38, page header 46, alert strip 32, button and select 28, field 32, menu item 30, setting row at least 44, phone button 40, phone tab bar 48.
+- Heights: title bar 38, page header 46, alert strip 32, button and select 28, field 32, menu item 30, setting row at least 44, phone button 44, phone tab bar 56 (since 2026-12-27 a phone press is 44, it was 40, and the tab bar 56, it was 48).
 - Buttons: primary, secondary, ghost, danger × default, hover (tone only), pressed (tone only, no shift), focus (2px outline, 2px offset), disabled, busy (spinner, width kept); with an icon, icon-only 28, split button, full-width on a phone.
 - Fields: text (empty, filled, focus, error with a reserved line), textarea, search, select (closed, open), stepper, segmented control, switch (off, on, disabled), radio, checkbox, setting row.
 - Menus: icon, label, a key or a value at the right, a checked item, a submenu arrow, a disabled item, a danger item after a separator; the two-pane "who answers" menu; tooltip and the long "?" explanation.

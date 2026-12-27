@@ -26,7 +26,9 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 **Layout**
 
-- A row on one centre line: `ui/row.tsx`, with no vertical margin on an item. Page header: `page-header`. Whether an edit is saved: `save-state`. Tabs: `tab-strip`.
+- A row on one centre line: `ui/row.tsx`, with no vertical margin on an item. Page header: `page-header`. Whether an edit is saved: `save-state`. Tabs: `tab-strip`. The header of a page that is a tab of its section, with the section's tabs at one place on every page: `section-header`; the tabs alone: `section-tabs`.
+- A phone page's create button: `create-pill`, a labelled pill over the tab bar, never an icon in the header nor a round button; its list takes `CREATE_PILL_ROOM`. An empty state that already holds the button leaves the pill out.
+- A left column the user can put away: `side-column` (`useSideColumnHidden`, `SideColumnToggle`), remembered on the device.
 - Right-edge panel: `side-sheet`. Phone bottom sheet: `ui/bottom-sheet.tsx`. Mounted while leaving: `ui/use-presence.ts`. In-place expand: `ui/expand.tsx`.
 - Library card: `library-card`. A person of a team: `person-card`; one in a chat's team card, `member-row`. A setting that states its value and opens: `ui/value-row.tsx`, its control in place `ValueRowControl`. Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
 - Named section with settings rows: `settings-group` + `SettingsPanelRow`, on every page. An explanation is a "?" (`HelpHint`), never a title tooltip (owner decision 2026-12-17). Side-panel blocks: `panel-section` + `panel-link-row`.

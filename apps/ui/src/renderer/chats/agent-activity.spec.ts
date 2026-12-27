@@ -919,7 +919,7 @@ describe('formatTokens / formatUsd', () => {
   it('compacts a BILLION rather than growing the M figure', () => {
     // Measured on a real 26-day ledger: 16.6e9 cache-read tokens rendered as
     // `16603.4M` — five significant digits under a suffix that had stopped
-    // compacting — and it was the largest figure on the Usage page.
+    // compacting — and it was the largest figure on the Stats page.
     expect(formatTokens(16_603_400_000)).toBe('16.6B');
     expect(formatTokens(2_000_000_000)).toBe('2B');
     // The step is at the billion exactly: one token below it is still an M.

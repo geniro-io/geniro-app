@@ -294,7 +294,7 @@ export function useLineSnapshots({
 
 /**
  * A line-total failure goes to the daemon's log beside everything else the window
- * reports, and never to a banner: the Usage page's own figure is simply one
+ * reports, and never to a banner: the Stats page's own figure is simply one
  * measurement behind until the next turn, and a banner about a background
  * measurement would ask the user to act on nothing.
  */

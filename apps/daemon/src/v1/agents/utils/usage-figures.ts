@@ -14,7 +14,7 @@ import { positive } from './positive-figure';
  * Lives in `v1/agents/utils` — beside `json-util` and `persist-item` — because
  * BOTH consumers are inside the daemon: `services/chat-metrics.service.ts`
  * totals one chat's turns for the context panel, and `v1/stats` totals every
- * run's turns for the Usage page. Two independent implementations of the same
+ * run's turns for the Stats page. Two independent implementations of the same
  * money rule is how the two surfaces come to report different figures for the
  * same turns, and the repo's "extract, never mirror" rule has its twin-parser
  * carve-out only where no shared module can span the two sides. One can here.
@@ -215,7 +215,7 @@ export function workedMsOf(
  * A polled-spend CLI prices nothing on its own wire — measured across a real
  * ledger, 0 of 82 cursor turns carry a cost where 3,359 of 3,359 claude turns
  * do — so the only figure that exists for it is the account-wide poll, which
- * lands on the RUN row as `polledCostCents`. Without this the Usage page
+ * lands on the RUN row as `polledCostCents`. Without this the Stats page
  * reported that spend as nothing at all.
  *
  * It is deliberately NOT {@link addUsage}. That one counts a TURN, and this is

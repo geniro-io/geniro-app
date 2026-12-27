@@ -27,7 +27,7 @@ import { UsageRecorderService } from './usage-recorder.service';
 describe('UsageRecorderService', () => {
   let bus: AgentEventBus;
   let usageBus: UsageEventBus;
-  /** What the ledger bus announced — the live Usage page's only cue. */
+  /** What the ledger bus announced — the live Stats page's only cue. */
   let announced: UsageRecordedEvent[];
   let recorded: UsageEventInput[];
   let recordOnce: ReturnType<typeof vi.fn>;
@@ -205,7 +205,7 @@ describe('UsageRecorderService', () => {
       turn: true,
     });
 
-    // A turn the ledger already holds moves no total, so an open Usage page
+    // A turn the ledger already holds moves no total, so an open Stats page
     // must not be told to re-read for it.
     recordOnce.mockResolvedValueOnce(false);
     bus.publish({ runId: 'run-a', item: usageItem({ seq: 5 }) });
@@ -457,7 +457,7 @@ describe('UsageRecorderService', () => {
         cwd: '/work/project',
         costUsd: 2.5,
       });
-      // …and tells an open Usage page to re-read, dated as the row is.
+      // …and tells an open Stats page to re-read, dated as the row is.
       await vi.waitFor(() =>
         expect(announced).toEqual([
           {

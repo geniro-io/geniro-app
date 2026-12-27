@@ -111,7 +111,7 @@ export function SideSheet({
   back?: { label: string; onBack: () => void };
   /** At the right of the ‹ row, where the actions stand on the page before it. */
   backStatus?: React.ReactNode;
-  /** On a desktop the title takes up to two lines and the text under it three, so what follows stays in view; on a phone the text scrolls past six. */
+  /** The title and the text under it read whole; only a text past 40% of the window scrolls in its place. */
   wrapHead?: boolean;
   className?: string;
   bodyClassName?: string;
@@ -330,7 +330,7 @@ export function SideSheet({
               data-slot="side-sheet-title"
               className={cn(
                 'min-w-0',
-                wrapHead ? 'break-words sm:line-clamp-2' : 'truncate',
+                wrapHead ? 'break-words' : 'truncate',
                 rich
                   ? phonePage
                     ? 'text-[15px] leading-[21px] font-semibold max-sm:text-[17px] max-sm:leading-[24px]'
@@ -344,7 +344,7 @@ export function SideSheet({
                 className={cn(
                   'min-w-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]',
                   wrapHead
-                    ? 'leading-[18px] break-words max-sm:max-h-[108px] max-sm:overflow-y-auto sm:line-clamp-3'
+                    ? 'max-h-[40vh] overflow-y-auto leading-[18px] break-words'
                     : 'truncate',
                 )}>
                 {sub}

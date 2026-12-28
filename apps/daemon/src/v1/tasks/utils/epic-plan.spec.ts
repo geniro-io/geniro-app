@@ -98,7 +98,7 @@ describe('readEpicPlan', () => {
 
   it('refuses a card of another epic or board', () => {
     expect(refusal(read([{ task: 'WEB-99' }]))).toContain(
-      'not a task of this epic',
+      'not a task of this initiative',
     );
   });
 

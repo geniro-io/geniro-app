@@ -150,6 +150,7 @@ export function createPreloadStub(
         isPackaged: false,
         appVersion: '0.0.0-storybook',
         standLaunch: null,
+        twelveHourClock: false,
       });
     },
     getDaemonHandle: (): Promise<DaemonHandle | null> => {

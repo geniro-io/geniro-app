@@ -409,7 +409,7 @@ export function TaskStatusPicker({
   );
 }
 
-/** Everything who-works-on-it controls read: the task's own answer, and the big task's or the project's under it. */
+/** Everything who-works-on-it controls read: the task's own answer, and the initiative's or the project's under it. */
 export function useTaskWorker(
   value: TaskWorkerValue,
   { project, epic = null, capabilitiesApi = null }: TaskFieldsContext,
@@ -419,7 +419,7 @@ export function useTaskWorker(
   target: string | null;
   /** The CLI it runs on; null for a team or a saved agent, whose settings are their own. */
   agentKind: CliKind | null;
-  /** The big task's settings of the same CLI; another CLI's say nothing here. */
+  /** The initiative's settings of the same CLI; another CLI's say nothing here. */
   epicCli: TaskWorkerValue | null;
   approval: RunConfigVocabulary;
 } {
@@ -440,7 +440,7 @@ export function useTaskWorker(
 
 const SAME_AS = {
   project: 'Same as project',
-  epic: 'Same as big task',
+  epic: 'Same as initiative',
 } as const;
 
 /** A set of CLI-bound fields that means nothing to another worker. */
@@ -647,7 +647,7 @@ export function usePermissions(
   );
 }
 
-/** Who works on it and what it may do without asking: a task's own rows, and a big task's for all of its tasks. */
+/** Who works on it and what it may do without asking: a task's own rows, and an initiative's for all of its tasks. */
 export function TaskWorkerRows({
   value,
   onChange,

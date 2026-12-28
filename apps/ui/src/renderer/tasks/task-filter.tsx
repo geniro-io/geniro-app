@@ -68,7 +68,7 @@ export interface TaskFilterProps {
   viewId: string;
   filter: TaskViewFilter;
   labels: readonly string[];
-  /** Lists the project's big tasks as one more thing to show. */
+  /** Lists the project's initiatives as one more thing to show. */
   withEpics?: boolean;
   onView: (viewId: string) => void;
   onFilter: (filter: TaskViewFilter) => void;
@@ -85,7 +85,7 @@ export function TaskFilter({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const words = shownWords(viewId, views.views, filter);
-  const tinted = viewId !== EPICS_VIEW && isFiltering(filter);
+  const tinted = isFiltering(filter);
   return (
     <>
       <FilterButton
@@ -277,7 +277,6 @@ function FilterPanel({
     );
   }
 
-  const inEpics = viewId === EPICS_VIEW;
   const filtering = isFiltering(filter);
   return (
     <div ref={root}>
@@ -314,62 +313,60 @@ function FilterPanel({
             <PanelRow
               icon={<Hexagon />}
               label={VIEW_LABELS[EPICS_VIEW]!}
-              checked={inEpics}
+              checked={false}
               onPress={() => pick(EPICS_VIEW)}
             />
           ) : null}
         </PanelGroup>
-        {inEpics ? null : (
-          <PanelGroup label="Only">
-            <PanelControlRow
-              icon={<MessageCircleQuestion className="text-attention" />}
-              label="What needs me"
-              htmlFor={needsMe}>
-              <Switch
-                id={needsMe}
-                checked={filter.waiting}
-                onCheckedChange={(waiting) => onFilter({ ...filter, waiting })}
-              />
-            </PanelControlRow>
-            <PanelRow
-              icon={<CheckSquare />}
-              label="Type"
-              data-panel-row="types"
-              value={filterValue(
-                filter.types.map((type) => TASK_TYPE_META[type].label),
-              )}
-              opens
-              onPress={() => open({ kind: 'types' }, 'types')}
+        <PanelGroup label="Only">
+          <PanelControlRow
+            icon={<MessageCircleQuestion className="text-attention" />}
+            label="What needs me"
+            htmlFor={needsMe}>
+            <Switch
+              id={needsMe}
+              checked={filter.waiting}
+              onCheckedChange={(waiting) => onFilter({ ...filter, waiting })}
             />
-            {labels.length === 0 ? null : (
-              <PanelRow
-                icon={<TagIcon />}
-                label="Label"
-                data-panel-row="labels"
-                value={filterValue(filter.labels)}
-                opens
-                onPress={() => open({ kind: 'labels' }, 'labels')}
-              />
+          </PanelControlRow>
+          <PanelRow
+            icon={<CheckSquare />}
+            label="Type"
+            data-panel-row="types"
+            value={filterValue(
+              filter.types.map((type) => TASK_TYPE_META[type].label),
             )}
-            <div className="flex items-center gap-[4px] px-[2px] py-[2px] max-sm:min-h-[46px] max-sm:px-[4px]">
-              <Button
-                variant="ghost"
-                className="max-sm:text-[15px]"
-                disabled={!filtering}
-                onClick={() => onFilter(NO_FILTER)}>
-                Clear
-              </Button>
-              <Button
-                variant="ghost"
-                className="max-sm:text-[15px]"
-                data-panel-row="name"
-                disabled={!filtering}
-                onClick={() => open({ kind: 'name', view: null }, 'name')}>
-                Save this filter…
-              </Button>
-            </div>
-          </PanelGroup>
-        )}
+            opens
+            onPress={() => open({ kind: 'types' }, 'types')}
+          />
+          {labels.length === 0 ? null : (
+            <PanelRow
+              icon={<TagIcon />}
+              label="Label"
+              data-panel-row="labels"
+              value={filterValue(filter.labels)}
+              opens
+              onPress={() => open({ kind: 'labels' }, 'labels')}
+            />
+          )}
+          <div className="flex items-center gap-[4px] px-[2px] py-[2px] max-sm:min-h-[46px] max-sm:px-[4px]">
+            <Button
+              variant="ghost"
+              className="max-sm:text-[15px]"
+              disabled={!filtering}
+              onClick={() => onFilter(NO_FILTER)}>
+              Clear
+            </Button>
+            <Button
+              variant="ghost"
+              className="max-sm:text-[15px]"
+              data-panel-row="name"
+              disabled={!filtering}
+              onClick={() => open({ kind: 'name', view: null }, 'name')}>
+              Save this filter…
+            </Button>
+          </div>
+        </PanelGroup>
       </PanelRows>
     </div>
   );

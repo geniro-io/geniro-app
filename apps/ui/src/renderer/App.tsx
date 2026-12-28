@@ -39,6 +39,7 @@ import { useNoticeReadingsReport } from './chats/use-notice-readings-report';
 import { isWindowWatched } from './chats/use-unseen-runs';
 import { nextWaiting, type WaitReading, waitsOnUser } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
+import { setTwelveHourClock } from './clock';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
 import {
   AlertStrip,
@@ -1171,6 +1172,7 @@ export function App(): React.JSX.Element {
         return;
       }
       setStatusError(null);
+      setTwelveHourClock(status.twelveHourClock);
       setMigrating(status.daemon.migrating);
       if (status.onboardingComplete) {
         setPhase('ready');
@@ -2235,29 +2237,24 @@ export function App(): React.JSX.Element {
                                           setView('projects');
                                         }}
                                         scheduled={
-                                          view === 'scheduled'
-                                            ? (columnToggle) => (
-                                                <Scheduled
-                                                  apis={apis}
-                                                  client={clientRef.current}
-                                                  list={schedules}
-                                                  request={scheduleRequest}
-                                                  onRequestHandled={() =>
-                                                    setScheduleRequest(null)
-                                                  }
-                                                  onScheduleShown={
-                                                    setShownScheduleId
-                                                  }
-                                                  onOpenThread={
-                                                    openThreadFromPage
-                                                  }
-                                                  headerLead={columnToggle}
-                                                  phoneHomeSignal={
-                                                    homeSignals.scheduled ?? 0
-                                                  }
-                                                />
-                                              )
-                                            : null
+                                          view === 'scheduled' ? (
+                                            <Scheduled
+                                              apis={apis}
+                                              client={clientRef.current}
+                                              list={schedules}
+                                              request={scheduleRequest}
+                                              onRequestHandled={() =>
+                                                setScheduleRequest(null)
+                                              }
+                                              onScheduleShown={
+                                                setShownScheduleId
+                                              }
+                                              onOpenThread={openThreadFromPage}
+                                              phoneHomeSignal={
+                                                homeSignals.scheduled ?? 0
+                                              }
+                                            />
+                                          ) : null
                                         }
                                       />
                                     ) : null}

@@ -92,7 +92,7 @@ export function TaskPropertyChips({
 }: {
   draft: TaskDraft;
   onChange: (patch: Partial<TaskDraft>) => void;
-  /** A big task has no status, no parent and waits for nothing. */
+  /** An initiative has no status, no parent and waits for nothing. */
   isEpic: boolean;
   epics: readonly TaskParent[];
   blockerCandidates: readonly TaskBlocker[];
@@ -195,7 +195,7 @@ export function TaskPropertyChips({
       : [
           {
             id: 'epic',
-            label: 'Big task',
+            label: 'Initiative',
             icon: <Hexagon />,
             value: draft.parent?.title ?? 'None',
             chip: draft.parent?.title ?? null,
@@ -282,7 +282,7 @@ export function TaskPropertyChips({
                   {
                     value: null,
                     label: epicCli?.approval
-                      ? 'Same as big task'
+                      ? 'Same as initiative'
                       : 'cli default',
                   },
                   ...modes,

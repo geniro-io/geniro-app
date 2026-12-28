@@ -6,14 +6,15 @@ import { runNowState } from './schedule-model';
 
 /**
  * Run now wherever it stands: spinning from the press while a run is on its way
- * or at work, held while that run waits on the user.
+ * or at work, dimmed while that run waits on the user. A press while another
+ * run holds the schedule still reaches `onRunNow`, which says why it is refused.
  */
 export function RunNowButton({
   schedule,
   pressed,
   pending,
   label,
-  glyph = false,
+  main = false,
   onRunNow,
 }: {
   schedule: Schedule;
@@ -22,20 +23,22 @@ export function RunNowButton({
   /** Another change to this schedule is still on its way. */
   pending: boolean;
   label: string;
-  glyph?: boolean;
-  onRunNow: (schedule: Schedule) => void;
+  /** The page's main action, with its glyph; else a small button of a row. */
+  main?: boolean;
+  onRunNow: () => void;
 }): React.JSX.Element {
   const state = runNowState(schedule, pressed);
   return (
     <Button
       type="button"
-      variant="secondary"
-      size="sm"
+      {...(main ? {} : { variant: 'secondary', size: 'sm' })}
       busy={state === 'loading'}
-      disabled={pending || state === 'held'}
+      disabled={pending}
+      aria-disabled={state === 'held' || undefined}
+      onBusyPress={pressed ? undefined : onRunNow}
       aria-label={label}
-      onClick={() => onRunNow(schedule)}>
-      {glyph ? <Play aria-hidden="true" className="size-[12px]" /> : null}
+      onClick={onRunNow}>
+      {main ? <Play aria-hidden="true" className="size-[14px]" /> : null}
       Run now
     </Button>
   );

@@ -282,7 +282,7 @@ export class EpicsService
       if (isClosedStatus(epic.status)) {
         throw new ConflictException(
           'EPIC_CLOSED',
-          'the epic is closed: reopen it before approving a plan',
+          'the initiative is closed: reopen it before approving a plan',
         );
       }
       const project = await this.requireProject(epic.projectId, tx);
@@ -401,7 +401,7 @@ export class EpicsService
     const em = this.em.fork();
     const epic = await this.requireEpic(epicId, em);
     if (isClosedStatus(epic.status)) {
-      throw new EpicRefusal('EPIC_CLOSED', 'the epic is closed');
+      throw new EpicRefusal('EPIC_CLOSED', 'the initiative is closed');
     }
     const project = await this.requireProject(epic.projectId, em);
     const rows = await this.planDao.listOf([epicId], em);
@@ -410,7 +410,7 @@ export class EpicsService
     if (args.base_revision !== base) {
       throw new EpicRefusal(
         'PLAN_CHANGED',
-        `the approved plan is revision ${base} now, not ${args.base_revision}. Read the epic with get_task and propose again; nothing was saved`,
+        `the approved plan is revision ${base} now, not ${args.base_revision}. Read the initiative with get_task and propose again; nothing was saved`,
       );
     }
     const doneWhen =
@@ -418,7 +418,7 @@ export class EpicsService
       (approved === null ? [] : parseLabels(approved.doneWhen));
     if (doneWhen.length === 0) {
       throw invalidPlan(
-        'done_when names no condition, so nobody could tell when the epic is done',
+        'done_when names no condition, so nobody could tell when the initiative is done',
       );
     }
     const held = await this.taskDao.listOfEpics([epicId], em);
@@ -517,7 +517,7 @@ export class EpicsService
       if (check === null || check.epicId !== epic.id) {
         throw new EpicRefusal(
           'CHECK_ONLY',
-          'only the thread Geniro started to check this epic answers for its conditions',
+          'only the thread Geniro started to check this initiative answers for its conditions',
         );
       }
       const criteria = parseLabels(check.criteria);
@@ -533,7 +533,7 @@ export class EpicsService
       if (missing.length > 0 || unknown.length > 0) {
         throw new EpicRefusal(
           'CHECK_INCOMPLETE',
-          `the epic has ${criteria.length} conditions; ${missing.length > 0 ? `unanswered: ${missing.join(', ')}` : `no condition ${unknown.join(', ')}`}`,
+          `the initiative has ${criteria.length} conditions; ${missing.length > 0 ? `unanswered: ${missing.join(', ')}` : `no condition ${unknown.join(', ')}`}`,
         );
       }
       const results = criteria.map((_, index) => byCriterion.get(index + 1)!);
@@ -573,14 +573,14 @@ export class EpicsService
     const em = this.em.fork();
     const epic = await this.requireEpic(epicId, em);
     if (isClosedStatus(epic.status)) {
-      throw new ConflictException('EPIC_CLOSED', 'the epic is closed');
+      throw new ConflictException('EPIC_CLOSED', 'the initiative is closed');
     }
     if (epic.runId !== null) {
       const [run] = await this.runDao.queueFactsOf([epic.runId], em);
       if (run !== undefined && !isTerminalRunStatus(run.status)) {
         throw new ConflictException(
           'EPIC_PLANNING',
-          'an agent is planning this epic already',
+          'an agent is planning this initiative already',
         );
       }
     }
@@ -624,7 +624,7 @@ export class EpicsService
     ) {
       throw new ConflictException(
         'EPIC_NOT_CLOSED',
-        'the whole is checked once every task of the epic is closed',
+        'the whole is checked once every task of the initiative is closed',
       );
     }
     let check: EpicCheck | undefined = (
@@ -633,7 +633,7 @@ export class EpicsService
     if (check?.state === 'running') {
       throw new ConflictException(
         'EPIC_CHECKING',
-        'an agent is checking this epic already',
+        'an agent is checking this initiative already',
       );
     }
     if (check === undefined || check.state !== 'queued') {
@@ -871,7 +871,10 @@ export class EpicsService
       );
     }
     if (found.type !== 'epic') {
-      throw new EpicRefusal('NOT_AN_EPIC', `"${ref}" is a task, not an epic`);
+      throw new EpicRefusal(
+        'NOT_AN_EPIC',
+        `"${ref}" is a task, not an initiative`,
+      );
     }
     return found;
   }
@@ -936,7 +939,7 @@ export class EpicsService
   private async requireEpic(epicId: string, em: EntityManager): Promise<Task> {
     const epic = await this.taskDao.getById(epicId, em);
     if (epic === null || epic.type !== 'epic') {
-      throw new NotFoundException('EPIC_NOT_FOUND', `no epic ${epicId}`);
+      throw new NotFoundException('EPIC_NOT_FOUND', `no initiative ${epicId}`);
     }
     return epic;
   }
@@ -952,7 +955,7 @@ export class EpicsService
     if (plan === undefined) {
       throw new NotFoundException(
         'EPIC_PLAN_NOT_FOUND',
-        `the epic has no plan ${revision}`,
+        `the initiative has no plan ${revision}`,
       );
     }
     return plan;

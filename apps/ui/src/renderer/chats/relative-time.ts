@@ -1,3 +1,5 @@
+import { clockOf } from '../clock';
+
 /**
  * Compact "last activity" label for the chat list: "just now", "5m", "3h",
  * "6d", then a short date ("Jul 12" / "Jul 12, 2025" across years). Pure —
@@ -48,14 +50,6 @@ const shortDateWithYear = lazyFormatter({
   day: 'numeric',
   year: 'numeric',
 });
-const dateTime = lazyFormatter({
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
 
 /** A day as "Jul 12", with its year when it is not this one: "Jul 12, 2025". Empty when unparseable. */
 export function formatShortDate(iso: string, now: number = Date.now()): string {
@@ -77,7 +71,7 @@ export function formatDateTime(iso: string): string {
   if (Number.isNaN(date.getTime())) {
     return '';
   }
-  return dateTime().format(date);
+  return `${shortDateWithYear().format(date)}, ${clockOf(date)}`;
 }
 
 /**
@@ -110,14 +104,10 @@ export function runDatesTitle({
   return lines.join('\n');
 }
 
-/** A message's clock-time metadata line, e.g. "14:07". Empty when unparseable. */
+/** A message's clock-time metadata line on the Mac's own clock: "14:07" or "2:07 PM". Empty when unparseable. */
 export function formatClockTime(iso: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return Number.isNaN(date.getTime()) ? '' : clockOf(date);
 }
 
 /** "14:07" today, "Dec 24, 14:07" on another day. Empty when unparseable. */

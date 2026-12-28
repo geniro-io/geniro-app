@@ -38,7 +38,7 @@ export const PROPERTIES: Readonly<Record<CardProperty, string>> = {
   priority: 'Priority',
   labels: 'Labels',
   due: 'Due date',
-  epic: 'Big task',
+  epic: 'Initiative',
   blocked: 'Can’t start',
   created: 'Created',
 };

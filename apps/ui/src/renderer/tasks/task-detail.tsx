@@ -19,7 +19,7 @@ import {
   Trash2,
   Workflow,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import type {
   CliDetection,
@@ -49,13 +49,9 @@ import { MarkdownContent } from '../chats/markdown-content';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
 import { CopyButton } from '../components/copy-button';
+import { DetailPage } from '../components/detail-page';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
-import {
-  FLOATING_STATUS_SCROLLER,
-  FloatingStatus,
-  FloatingStatusCard,
-} from '../components/floating-status';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
 import { SaveState } from '../components/save-state';
@@ -63,7 +59,6 @@ import { SideSheet } from '../components/side-sheet';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { pushEscapeLayer } from '../components/ui/escape-layers';
 import type { MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Spinner } from '../components/ui/spinner';
@@ -744,7 +739,7 @@ export function TaskDetail({
           : [
               {
                 value: 'epic',
-                label: 'Make it a big task',
+                label: 'Make it an initiative',
                 subLabel: 'An agent proposes how to split it',
                 icon: (
                   <TaskTypeIcon type="epic" named className="size-[14px]" />
@@ -1071,7 +1066,7 @@ export function TaskDetail({
           />
         </div>
       </SideSection>
-      <SideSection name="Big task">
+      <SideSection name="Initiative">
         {epics.length === 0 && task.parent === null ? (
           <span className={cn(SIDE_ROW_CLASS, 'text-hint')}>
             <SideIcon>
@@ -1091,8 +1086,8 @@ export function TaskDetail({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Open the big task"
-                title="Open the big task"
+                aria-label="Open the initiative"
+                title="Open the initiative"
                 className={PHONE_TOUCH_REACH_CLASS}
                 onClick={() => onOpenEpic(epicId)}>
                 <ChevronRight className="size-[14px]" aria-hidden />
@@ -1486,10 +1481,8 @@ export function TaskDetail({
 
   return (
     <MenuAnchorContext.Provider value="viewport">
-      <TaskPage
-        banner={banner}
-        active={active}
-        onClose={onClose}
+      <DetailPage
+        slot="task-detail"
         label={`Task: ${task.title}`}
         header={
           <>
@@ -1537,80 +1530,16 @@ export function TaskDetail({
             </span>
           </>
         }
-        action={leadAction}
+        lead={leadAction}
+        status={banner}
+        active={active}
         pageRef={pageRef}
-        side={details}>
+        side={details}
+        onClose={onClose}>
         {main}
-      </TaskPage>
+      </DetailPage>
       {deleteConfirm}
     </MenuAnchorContext.Provider>
-  );
-}
-
-/**
- * A task over the whole content of the board: its document at the left, the
- * main action and its values in a column beside it, which goes under the
- * document, the action first, where there is no room.
- */
-function TaskPage({
-  banner,
-  header,
-  action,
-  side,
-  label,
-  active,
-  pageRef,
-  onClose,
-  children,
-}: {
-  banner: React.ReactNode;
-  active: boolean;
-  header: React.ReactNode;
-  action: React.ReactNode;
-  side: React.ReactNode;
-  label: string;
-  pageRef: React.RefObject<HTMLDivElement | null>;
-  onClose: () => void;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  const close = useLatestCallback(onClose, []);
-  useEffect(
-    () => (active ? pushEscapeLayer({ close }) : undefined),
-    [active, close],
-  );
-  return (
-    <section
-      data-slot="task-detail"
-      aria-label={label}
-      className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[16px]">
-        {header}
-      </header>
-      <div
-        className={cn(
-          '@container/task min-h-0 flex-1 overflow-y-auto',
-          FLOATING_STATUS_SCROLLER,
-        )}>
-        <div
-          ref={pageRef}
-          className="mx-auto grid max-w-[1080px] grid-cols-[minmax(0,1fr)_264px] grid-rows-[auto_1fr] content-start gap-x-[48px] gap-y-[24px] px-[32px] pt-[28px] pb-[max(80px,var(--floating-status-room,0px))] @max-[700px]/task:grid-cols-[minmax(0,1fr)] @max-[700px]/task:grid-rows-none @max-[700px]/task:px-[20px]">
-          <div
-            data-slot="task-lead-action"
-            className="col-start-2 row-start-1 flex min-w-0 items-start @max-[700px]/task:col-start-1">
-            {action}
-          </div>
-          <div className="col-start-1 row-span-2 row-start-1 flex min-w-0 flex-col gap-[22px] @max-[700px]/task:row-span-1 @max-[700px]/task:row-start-2">
-            {children}
-          </div>
-          <div className="col-start-2 row-start-2 min-w-0 @max-[700px]/task:col-start-1 @max-[700px]/task:row-start-3 @max-[700px]/task:border-t @max-[700px]/task:border-border @max-[700px]/task:pt-[20px]">
-            {side}
-          </div>
-        </div>
-      </div>
-      <FloatingStatus>
-        <FloatingStatusCard>{banner}</FloatingStatusCard>
-      </FloatingStatus>
-    </section>
   );
 }
 

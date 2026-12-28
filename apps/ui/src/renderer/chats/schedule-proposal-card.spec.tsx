@@ -338,9 +338,9 @@ describe('an answered card folded', () => {
   });
 });
 
-it('gives Show prompt a finger’s press area on a phone', async () => {
+it('gives Show more a finger’s press area on a phone', async () => {
   const container = await mount(card({ proposal: asItStands('delete') }));
-  expect(buttonNamed(container, 'Show prompt').className).toContain(
+  expect(buttonNamed(container, 'Show more').className).toContain(
     'max-sm:after:h-touch',
   );
 });
@@ -373,17 +373,17 @@ describe('a card with a long prompt', () => {
     'keeps its prompt toggle in the pinned footer, open or not: %s',
     async (_label, input) => {
       const container = await mount(card({ proposal: input }));
-      const toggle = buttonNamed(container, 'Show prompt');
+      const toggle = buttonNamed(container, 'Show more');
       expect(footerOf(container).contains(toggle)).toBe(true);
       await act(async () => {
         toggle.click();
       });
       expect(
-        footerOf(container).contains(buttonNamed(container, 'Hide prompt')),
+        footerOf(container).contains(buttonNamed(container, 'Show less')),
       ).toBe(true);
       expect(
         [...container.querySelectorAll('button')].filter((button) =>
-          /prompt$/.test(button.textContent),
+          /^Show (more|less)$/.test(button.textContent),
         ),
       ).toHaveLength(1);
     },
@@ -404,10 +404,10 @@ describe('a card with a long prompt', () => {
     );
     expect(shown).toEqual([]);
     await act(async () => {
-      buttonNamed(container, 'Show prompt').click();
+      buttonNamed(container, 'Show more').click();
     });
     expect(shown.map((row) => row.textContent)).toEqual([
-      `Prompt${LONG.prompt}`,
+      `What to do${LONG.prompt}`,
     ]);
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     vi.unstubAllGlobals();
@@ -424,7 +424,7 @@ describe('a card with a long prompt', () => {
         }),
       }),
     );
-    expect(buttonNamed(container, 'Show prompt')).toBeUndefined();
+    expect(buttonNamed(container, 'Show more')).toBeUndefined();
     expect(
       container.querySelector('[data-slot="verdict-consequence"]'),
     ).toBeNull();
@@ -439,7 +439,7 @@ describe('a card with a long prompt', () => {
         .querySelector<HTMLElement>('[data-slot="settled-card-toggle"]')!
         .click();
     });
-    expect(buttonNamed(container, 'Show prompt')).toBeDefined();
+    expect(buttonNamed(container, 'Show more')).toBeDefined();
   });
 
   it.each([

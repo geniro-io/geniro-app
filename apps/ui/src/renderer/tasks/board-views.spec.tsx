@@ -132,7 +132,7 @@ describe('the cards a view shows', () => {
 });
 
 describe('the board’s lists of tasks', () => {
-  it('lists a big task among the others', async () => {
+  it('lists an initiative among the others', async () => {
     window.geniro = createPreloadStub();
     mocks.reconcileTasks.mockResolvedValue([
       aTask(),

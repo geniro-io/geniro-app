@@ -51,7 +51,7 @@ export const EpicPlanItemSchema = z
       .string()
       .nullable()
       .describe(
-        'The team that works on it; with no agent named either, the epic’s or the project’s does',
+        'The team that works on it; with no agent named either, the initiative’s or the project’s does',
       ),
     agentId: z.string().nullable().describe('The saved agent that does'),
     agentKind: AgentKindSchema.nullable().describe('The CLI that does'),
@@ -143,13 +143,17 @@ export const HOST_PLAN_EPIC_REF_MAX = 40;
 
 /** `plan_epic`'s arguments. */
 export const PlanEpicArgsSchema = z.object({
-  epic: z.string().trim().min(1).describe('The epic: its key (WEB-40) or id'),
+  epic: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('The initiative: its key (WEB-40) or id'),
   base_revision: z
     .number()
     .int()
     .min(0)
     .describe(
-      'The approved revision your plan starts from, from get_task: 0 for an epic with no approved plan',
+      'The approved revision your plan starts from, from get_task: 0 for an initiative with no approved plan',
     ),
   note: z
     .string()
@@ -172,7 +176,9 @@ export const PlanEpicArgsSchema = z.object({
           .trim()
           .min(1)
           .optional()
-          .describe('A task the epic already holds, by key or id: it stays'),
+          .describe(
+            'A task the initiative already holds, by key or id: it stays',
+          ),
         ref: z
           .string()
           .trim()
@@ -203,21 +209,25 @@ export const PlanEpicArgsSchema = z.object({
           .nullable()
           .optional()
           .describe(
-            'Who works on it, only when it differs from the epic’s or the project’s: a team’s slug, a saved agent’s id or a CLI, as board_vocabulary lists them; null or omitted takes the epic’s, else the project’s',
+            'Who works on it, only when it differs from the initiative’s or the project’s: a team’s slug, a saved agent’s id or a CLI, as board_vocabulary lists them; null or omitted takes the initiative’s, else the project’s',
           ),
       }),
     )
     .min(1)
     .max(EPIC_PLAN_ITEMS_MAX)
     .describe(
-      'EVERY task the epic should hold, in the order to do them: an open task you leave out is canceled when the user approves',
+      'EVERY task the initiative should hold, in the order to do them: an open task you leave out is canceled when the user approves',
     ),
 });
 export type PlanEpicArgs = z.infer<typeof PlanEpicArgsSchema>;
 
 /** `report_epic_check`'s arguments. */
 export const ReportEpicCheckArgsSchema = z.object({
-  epic: z.string().trim().min(1).describe('The epic: its key (WEB-40) or id'),
+  epic: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('The initiative: its key (WEB-40) or id'),
   results: z
     .array(EpicCheckResultSchema)
     .min(1)

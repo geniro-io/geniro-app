@@ -468,7 +468,7 @@ function LibrarySelect({
 }
 
 /** How a target reads on a closed chip: its face and its name. */
-function targetParts(
+export function targetParts(
   target: string | null,
   {
     agents,

@@ -40,8 +40,8 @@ const labelOfParent = (parent: PageHeaderParent): string =>
  * row takes `column`, the page's own content column (width and side padding),
  * so the title starts where the page's content does. On a phone the band is
  * the page's 52px title row: a 22px title and no hairline. Given `onBack`,
- * the first parent is a press back to it, and a phone draws a ‹ before the
- * title instead of the parents. Given `phoneSub` as well, a phone draws a
+ * the first parent is a press back to it, a ‹ before the parents goes one level
+ * up, and a phone draws the ‹ before the title instead of the parents. Given `phoneSub` as well, a phone draws a
  * detail page's bar: 60px with its hairline, a 17px title over a 13px line
  * that starts under the title's text. The ‹ and the actions centre on the
  * title's line; on a phone each action is a 44px tile or 44px tall. The band is the `page-header` container, so actions can fold
@@ -80,7 +80,7 @@ export function PageHeader({
   actions?: React.ReactNode;
   /** The classes of the page's content column, shared with the column under the header. */
   column: string;
-  /** Back to the nearest parent, which a phone draws as a ‹; a lone or first parent given by name alone is this press too. */
+  /** Back to the nearest parent, drawn as a ‹; a lone or first parent given by name alone is this press too. */
   onBack?: () => void;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
@@ -138,14 +138,14 @@ export function PageHeader({
       <Button
         type="button"
         variant="ghost"
-        size="icon"
+        size="bar"
         aria-label={`Back to ${parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!)}`}
         className={cn(
-          'hidden size-touch max-sm:inline-flex',
-          stacked ? '-ml-[12px]' : '-ml-[8px]',
+          '-mr-[6px] -ml-[7px] max-sm:mr-0',
+          stacked ? 'max-sm:-ml-[12px]' : 'max-sm:-ml-[8px]',
         )}
         onClick={onBack}>
-        <ChevronLeft className="size-[20px]" />
+        <ChevronLeft className="size-[16px] max-sm:size-[20px]" />
       </Button>
     );
   const backSlot =

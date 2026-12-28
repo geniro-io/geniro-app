@@ -13,7 +13,6 @@ import {
   type TargetTeam,
   type TargetTriggerProps,
 } from '../chats/target-select';
-import { Button } from '../components/ui/button';
 import { Chip, ChipChevron } from '../components/ui/chip';
 import { cn } from '../components/ui/utils';
 import {
@@ -56,6 +55,7 @@ export function ProjectWorkerPicker({
   onMakeTeam,
   open,
   onOpenChange,
+  row,
   onPick,
 }: {
   /** The saved project, or a draft of a new one with no id yet. */
@@ -65,8 +65,10 @@ export function ProjectWorkerPicker({
   teams: readonly TargetTeam[];
   agentsApi?: DaemonApis['agents'] | null;
   teamsApi?: DaemonApis['teams'] | null;
-  /** `change` is the press beside the name on the project's page, and the whole row while nobody is named; `chip` stands in a form. */
+  /** `change` is the whole row of the project's page; `chip` stands in a form. */
   look?: 'chip' | 'change';
+  /** What a `change` row says about who is named, before its Change. */
+  row?: React.ReactNode;
   /** Offers a team of the project's own at the list's end. */
   onMakeTeam?: () => void;
   open?: boolean;
@@ -103,6 +105,10 @@ export function ProjectWorkerPicker({
           })}
       align={look === 'change' && value !== '' ? 'end' : 'start'}
       aria-label="Who does the work"
+      // The row's press is positioned against the row, so the box around it must not be.
+      {...(look === 'change' && value !== ''
+        ? { wrapperClassName: 'static flex-1' }
+        : {})}
       onChange={(target) => onPick(projectWorkerPatch(target))}
       renderTrigger={(props, chosen) =>
         look === 'chip' ? (
@@ -110,15 +116,7 @@ export function ProjectWorkerPicker({
         ) : chosen === null ? (
           <ChooseRow props={props} />
         ) : (
-          <Button
-            {...props}
-            variant="ghost"
-            data-tour="project-run-config"
-            data-run-set="true"
-            className="max-sm:text-[15px]">
-            Change
-            <ChevronDown aria-hidden="true" className="size-[14px] text-hint" />
-          </Button>
+          <ChangeRow props={props}>{row}</ChangeRow>
         )
       }
     />
@@ -149,6 +147,35 @@ function WorkerChip({
         <ChipChevron />
       </button>
     </Chip>
+  );
+}
+
+/**
+ * The page's whole row once somebody is named: its press reaches to the row's
+ * edges, under any control the row lays over it.
+ */
+function ChangeRow({
+  props,
+  children,
+}: {
+  props: TargetTriggerProps;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <button
+      {...props}
+      data-tour="project-run-config"
+      data-run-set="true"
+      className={cn(
+        VALUE_ROW_CLASS,
+        'min-h-[50px] flex-1 cursor-pointer gap-[12px] pl-[10px] outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[var(--ring)]',
+      )}>
+      {children}
+      <span className="ml-auto flex shrink-0 items-center gap-[12px] text-muted-foreground">
+        Change
+        <ChevronDown aria-hidden="true" className="size-[14px] text-hint" />
+      </span>
+    </button>
   );
 }
 

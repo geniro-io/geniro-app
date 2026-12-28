@@ -109,6 +109,7 @@ export function TargetSelect({
     onOpenChange,
     defaultOpen,
     renderTrigger,
+    wrapperClassName,
     ...select
   } = props;
   return agents === undefined ? (
@@ -131,6 +132,7 @@ export function TargetSelect({
       onOpenChange={onOpenChange}
       defaultOpen={defaultOpen}
       renderTrigger={renderTrigger}
+      wrapperClassName={wrapperClassName}
     />
   );
 }
@@ -168,6 +170,8 @@ interface LibraryOptions {
     props: TargetTriggerProps,
     chosen: TargetParts,
   ) => React.ReactNode;
+  /** Classes of the box around a drawn control, for one that fills a row. */
+  wrapperClassName?: string;
 }
 
 function CliSelect({
@@ -259,6 +263,7 @@ function LibrarySelect({
   onOpenChange,
   defaultOpen = false,
   renderTrigger,
+  wrapperClassName,
   'aria-label': ariaLabel = 'Who works',
 }: TargetSelectProps &
   LibraryOptions & {
@@ -443,6 +448,7 @@ function LibrarySelect({
       className={cn(
         'relative min-w-0 max-w-full',
         renderTrigger === undefined ? 'inline-flex' : 'block',
+        wrapperClassName,
       )}>
       {renderTrigger === undefined ? (
         <button

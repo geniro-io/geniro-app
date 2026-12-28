@@ -1778,24 +1778,30 @@ describe('Teams — edits made while the chat agent works', () => {
     expect(restore?.disabled).toBe(true);
   });
 
-  it('does not leave over held-back edits — it asks, and leaves only on Discard', async () => {
-    await openBuilder();
-    await startTurn();
-    await edit();
+  it.each([
+    ['the crumb', backToTeams],
+    ['the ‹ before it', () => press('Back to Agents')],
+  ])(
+    'does not leave by %s over held-back edits — it asks, and leaves only on Discard',
+    async (_way, leave) => {
+      await openBuilder();
+      await startTurn();
+      await edit();
 
-    await backToTeams();
+      await leave();
 
-    expect(inBuilder()).toBe(true);
-    expect(document.body.textContent).toContain('Leave without saving?');
-    expect(document.body.textContent).toContain(
-      'The chat agent is still editing this team',
-    );
-    expect(saveTeamDefinition).not.toHaveBeenCalled();
+      expect(inBuilder()).toBe(true);
+      expect(document.body.textContent).toContain('Leave without saving?');
+      expect(document.body.textContent).toContain(
+        'The chat agent is still editing this team',
+      );
+      expect(saveTeamDefinition).not.toHaveBeenCalled();
 
-    await press('Discard changes');
+      await press('Discard changes');
 
-    expect(inBuilder()).toBe(false);
-  });
+      expect(inBuilder()).toBe(false);
+    },
+  );
 });
 
 describe('Teams — a save the daemon refused', () => {

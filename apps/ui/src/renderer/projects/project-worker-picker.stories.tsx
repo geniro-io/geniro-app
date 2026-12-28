@@ -29,6 +29,7 @@ function PickerDemo({
           agents={AGENTS}
           teams={TEAMS}
           look={look}
+          row={<span className="font-medium">Ada</span>}
           onPick={setProject}
         />
       </div>

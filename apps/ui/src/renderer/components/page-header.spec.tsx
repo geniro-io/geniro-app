@@ -37,7 +37,7 @@ function stubPhone(): void {
 }
 
 describe('PageHeader', () => {
-  it('makes the first parent a press back, with a phone ‹ that goes back too', () => {
+  it('makes the first parent a press back, with a ‹ that goes to the same place', () => {
     const onBack = vi.fn();
     const host = mount({ title: 'Dev Team', parents: ['Teams'], onBack });
     const crumb = host.querySelector<HTMLButtonElement>(
@@ -45,11 +45,11 @@ describe('PageHeader', () => {
     )!;
     expect(crumb.textContent).toBe('Teams');
     act(() => crumb.click());
-    const phoneBack = host.querySelector<HTMLButtonElement>(
+    const arrow = host.querySelector<HTMLButtonElement>(
       'button[aria-label="Back to Teams"]',
     )!;
-    expect(phoneBack.className).toContain('max-sm:inline-flex');
-    act(() => phoneBack.click());
+    expect(arrow.className.split(' ')).not.toContain('hidden');
+    act(() => arrow.click());
     expect(onBack).toHaveBeenCalledTimes(2);
   });
 

@@ -1,7 +1,12 @@
 ### Improved
 
 - **Projects:** a card says who does the work and what to know now, such as "2 need you" and "1 working", or only that autopilot stopped
-- **Projects:** a project is one page of rows with their values: who does the work, what agents know and use, how they work
+- **Projects:** a project's page starts with what the project is: its description (or Add a description), folder, task key and how its tasks stand, a press on which opens them
+- **Projects:** under it, who does the work, what agents know and use, and how they work, each row naming what it holds, such as "Code style, Releases, +1"
+- **Projects:** a press anywhere on the Who does the work row changes who does it, and the picture beside it opens the agent or team
+- **Projects:** Knowledge is a link at the foot of the project's page, with how many documents it holds and how many wait for you
+- **Project details:** the folder path is one line that keeps the folder's name in sight and copies the whole path, and the facts stand apart from what you edit
+- A back arrow stands left of the path on every page that has one above it
 - **Projects:** a row that follows Settings says so and names what that means now, such as "Same as Settings · Co-author"
 - **Projects:** deleting a project shows what happens to its memories, documents and connections, one row each, before you press, and says that its Edit by chatting chats go with it
 - **Projects:** setups with no project are one line under the list, which opens them

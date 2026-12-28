@@ -175,7 +175,9 @@ export function Projects({
 
   const queuedIds = useMemo(
     () =>
-      openId === null ? (projects?.map((project) => project.id) ?? []) : [],
+      openId === null
+        ? (projects?.map((project) => project.id) ?? [])
+        : [openId],
     [openId, projects],
   );
   const queues = useProjectQueues(apis, client, queuedIds, openId);
@@ -366,6 +368,7 @@ export function Projects({
                 <ProjectDetail
                   key={shown.id}
                   project={shown}
+                  queue={queues.get(shown.id) ?? null}
                   projects={projects}
                   apis={apis}
                   client={client}

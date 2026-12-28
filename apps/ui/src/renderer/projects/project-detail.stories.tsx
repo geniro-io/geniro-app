@@ -149,6 +149,7 @@ const meta = {
   component: ProjectDetail,
   args: {
     project: BILLING,
+    queue: null,
     projects: [BILLING],
     apis: APIS,
     client: null,

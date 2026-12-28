@@ -26,7 +26,7 @@ export type BoardSection =
   { kind: 'tasks' } | { kind: 'epics' } | { kind: 'epic'; epicId: string };
 
 const ROW_CLASS =
-  'flex h-[30px] min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] transition-colors duration-fast ease-standard is-hover:bg-card focus-outline';
+  'flex h-[30px] min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] transition-colors duration-fast ease-standard is-hover:bg-card focus-outline-inset';
 
 export function AutopilotPaused({
   project,

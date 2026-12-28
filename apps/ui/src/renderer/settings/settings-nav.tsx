@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import type * as React from 'react';
 
 import { CountBadge } from '../components/count-badge';
@@ -135,7 +135,7 @@ function SectionList({
                     aria-current={current ? 'page' : undefined}
                     onClick={() => onOpen(key)}
                     className={cn(
-                      'group/section mx-[8px] flex h-[30px] min-w-0 flex-1 items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-card focus-outline',
+                      'group/section mx-[8px] flex h-[30px] min-w-0 flex-1 items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-card focus-outline-inset',
                       current &&
                         'bg-accent font-medium text-foreground hover:bg-accent',
                       'max-sm:mx-0 max-sm:h-[44px] max-sm:gap-[12px] max-sm:rounded-none max-sm:px-[14px] max-sm:text-[15px] max-sm:font-normal max-sm:text-foreground max-sm:hover:bg-accent',
@@ -154,9 +154,15 @@ function SectionList({
                     {note !== undefined ? (
                       <span
                         data-slot="section-note"
-                        title={countTitles[key]}
-                        className="shrink-0 text-[12px] text-attention max-sm:text-[13px]">
-                        {note}
+                        data-focus-tip=""
+                        role="img"
+                        aria-label={note}
+                        title={note}
+                        className="flex shrink-0 text-attention">
+                        <TriangleAlert
+                          aria-hidden="true"
+                          className="size-[15px] max-sm:size-[17px]"
+                        />
                       </span>
                     ) : narrow && value !== undefined ? (
                       <span className="shrink-0 text-[13px] text-hint">
@@ -230,7 +236,7 @@ function SearchResults({
                 type="button"
                 data-setting-result={entry.id}
                 onClick={() => onPick(entry)}
-                className="mx-[8px] flex min-h-row min-w-0 flex-1 items-center gap-[8px] rounded-control px-[8px] text-left transition-colors duration-fast ease-standard hover:bg-card focus-outline max-sm:mx-0 max-sm:rounded-none max-sm:px-[14px] max-sm:py-[8px] max-sm:hover:bg-accent">
+                className="mx-[8px] flex min-h-row min-w-0 flex-1 items-center gap-[8px] rounded-control px-[8px] text-left transition-colors duration-fast ease-standard hover:bg-card focus-outline-inset max-sm:mx-0 max-sm:rounded-none max-sm:px-[14px] max-sm:py-[8px] max-sm:hover:bg-accent">
                 <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
                   <span className="truncate text-[13px] text-foreground max-sm:text-[15px]">
                     {entry.label}

@@ -1,0 +1,59 @@
+# A machine of your own, played by a container
+
+A Linux machine for `Settings → Machines` and `docs/own-server.md`, on this Mac's Docker: Ubuntu 24.04 with systemd, an SSH server, the real Claude Code and Codex, and a model that answers from a script. No account, no key and no cloud.
+
+```bash
+node scripts/build-server.mjs --arch arm64                                    # release/server/geniro-server-<version>-linux-arm64.tar.gz
+node scripts/remote-stand/remote-stand.mjs up one --archive release/server/geniro-server-0.1.0-linux-arm64.tar.gz
+node scripts/remote-stand/remote-stand.mjs up two --port 2223 --memory 2g      # a second machine
+node scripts/remote-stand/remote-stand.mjs list
+node scripts/remote-stand/remote-stand.mjs down one
+```
+
+`up` prints one JSON line: the container, its address for **Add machine** and the folder of the `ssh` that reaches it. Start the Mac stand with that folder first on `PATH`:
+
+```bash
+PATH="$HOME/.geniro-stands/remote/bin:$PATH" node scripts/stand/boot.mjs <worktree> --built
+```
+
+The key pair, the known hosts and that `ssh` live in `~/.geniro-stands/remote/`. Your own `~/.ssh` is never read.
+
+## The Docker machine is shared
+
+Every project on this Mac runs its containers in one virtual machine.
+
+- Never start, stop, restart or reconfigure it, never `docker system prune`, never touch a container without the label `geniro.remote-stand`.
+- A stand has a memory and a processor limit, no `--privileged` and no Docker socket. `up` refuses when it would leave less than 4 GB of memory or 10 GB of disk to the others.
+- Take a stand down when you are done with it.
+
+## Agents without an account
+
+`fake-model` answers both CLIs on `127.0.0.1:8099` inside the container. Point them at it as the user `geniro`:
+
+```bash
+# ~/.config/geniro/server.env, read when Geniro starts
+ANTHROPIC_BASE_URL=http://127.0.0.1:8099
+CLAUDE_CODE_OAUTH_TOKEN=any-words
+
+# ~/.codex/config.toml
+model_provider = "stand"
+[model_providers.stand]
+name = "stand"
+base_url = "http://127.0.0.1:8099/v1"
+wire_api = "responses"
+```
+
+A message drives the model, one line a step:
+
+| Line | What the agent does |
+| --- | --- |
+| `@@ Bash {"command":"ls"}` | calls that tool with that input |
+| `@@ say Done.` | answers with those words |
+| `@@ slow 120` | writes 120 words, one a second |
+| `@@ fail 529` | answers the call with that status |
+
+## What it does not show
+
+- Codex's own sandbox does not start in a container without more rights, so Ask, Accept edits and Plan fail on its first command there.
+- A real sign-in, a real limit and what the vendors do to a session on a rented address.
+- Losing power: `docker restart` stops the machine in order, `docker kill` cuts it off.

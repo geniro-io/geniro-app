@@ -1,0 +1,10 @@
+[Unit]
+Description=Host keys of this machine alone
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+
+[Install]
+WantedBy=multi-user.target

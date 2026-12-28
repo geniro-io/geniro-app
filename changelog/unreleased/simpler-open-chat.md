@@ -20,4 +20,5 @@
 ### Fixed
 
 - **Permission card:** Show details works on a card that shows a file change too
+- **Phone:** Latest no longer lies on the chat's header while a tall card waits for you
 - **Conversation:** a command you did not allow reads "not allowed", not "Ran 1 command"

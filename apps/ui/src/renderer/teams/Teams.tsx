@@ -3241,7 +3241,7 @@ export function Teams({
           />
         </ValueRows>
       )}
-      <div className="flex flex-col gap-[24px] @min-[640px]/team:grid @min-[640px]/team:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @min-[640px]/team:grid-rows-[auto_1fr] @min-[640px]/team:items-start">
+      <div className="flex flex-col gap-[24px] @min-[640px]/team:grid @min-[640px]/team:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @min-[720px]/team:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @min-[640px]/team:grid-rows-[auto_1fr] @min-[640px]/team:items-start">
         <div className="min-w-0">{stagesBlock}</div>
         <div className="flex min-w-0 flex-col gap-[24px] @min-[640px]/team:col-start-2 @min-[640px]/team:row-span-2 @min-[640px]/team:row-start-1">
           <div className="flex min-w-0 flex-col gap-[12px]">

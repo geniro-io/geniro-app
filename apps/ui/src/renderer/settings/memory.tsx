@@ -96,6 +96,7 @@ import {
 } from './memory-triage-settings';
 import { PageBanner } from './page-banner';
 import { MEMORY_AGENT_WRITES } from './setting-choices';
+import { MemoryPicture } from './setting-pictures';
 import { settingIds, settingRow } from './settings-catalog';
 import { type CheckClient, useMemoryCheck } from './use-memory-check';
 import {
@@ -1207,6 +1208,7 @@ export function Memory({
               }}
             />
           </SettingsPanelRow>
+          <MemoryPicture writes={current.agentWrites} />
           <LearnRow lessons={lessons} onOpen={() => onOpenLessons?.()} />
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.nativeMemoryOff)}

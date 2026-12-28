@@ -119,6 +119,7 @@ import {
   CODEX_USER_INSTRUCTION_FILES,
   CODEX_WAITING_FOR_NETWORK,
 } from './codex.const';
+import { CODEX_MARK } from './codex.mark';
 import type { CodexThreadFacts } from './codex.types';
 import { CodexSession } from './codex-session';
 import type { CodexTurnOptions } from './codex-turn.driver';
@@ -238,7 +239,7 @@ export class CodexAdapter extends AgentAdapter {
           'Signs itself in with your ChatGPT account or an API key — no key to enter here.',
         ],
         icon: 'code',
-        mark: null,
+        mark: CODEX_MARK,
       },
       lightModel: CODEX_LIGHT_MODEL,
       autoCompact: {

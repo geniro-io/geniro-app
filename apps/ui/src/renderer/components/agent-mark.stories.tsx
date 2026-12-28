@@ -10,7 +10,9 @@ const square = (fill: string): string =>
 const meta = {
   title: 'Components/AgentMark',
   component: AgentMarkImage,
-  args: { mark: { light: square('black'), dark: square('white') } },
+  args: {
+    mark: { light: square('black'), dark: square('white'), padded: false },
+  },
 } satisfies Meta<typeof AgentMarkImage>;
 
 export default meta;

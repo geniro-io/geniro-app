@@ -32,6 +32,7 @@ import {
   switchReadsOn,
   useSearchModelState,
 } from './search-model-state';
+import { MeaningSearchPicture } from './setting-pictures';
 import { settingIds, settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 
@@ -443,6 +444,7 @@ export function SearchSettings({
               </>
             )}
           </SettingsPanelRow>
+          <MeaningSearchPicture />
           {meaningOn && !remote ? (
             <>
               <SettingsPanelRow

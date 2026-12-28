@@ -467,6 +467,29 @@
   }
 }
 
+@keyframes settings-fill {
+  0% {
+    transform: scaleX(0);
+  }
+  70%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes settings-press {
+  0%,
+  12% {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+  13%,
+  100% {
+    background-color: var(--accent);
+    color: var(--foreground);
+  }
+}
+
 @utility animate-fade-in {
   animation: fade-in var(--motion-base) var(--motion-ease);
 }

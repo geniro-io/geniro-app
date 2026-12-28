@@ -2680,7 +2680,7 @@ export const AgentIdentityCapabilitySchema = z
     details: z.array(z.string()),
     icon: z.enum(AGENT_ICON_NAMES).meta({ id: 'AgentIconName' }),
     mark: z
-      .object({ light: z.string(), dark: z.string() })
+      .object({ light: z.string(), dark: z.string(), padded: z.boolean() })
       .meta({ id: 'AgentMark' })
       .nullable()
       .describe(

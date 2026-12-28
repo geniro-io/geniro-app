@@ -56,6 +56,7 @@ import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
 import { PageBanner } from './page-banner';
 import { PressRow } from './press-row';
 import { ScriptTurnsRow } from './script-turns-group';
+import { AnalysisPicture } from './setting-pictures';
 import { settingRow } from './settings-catalog';
 import { ToolLogRow, ToolsRow } from './tool-usage-group';
 import {
@@ -345,6 +346,7 @@ export function SystemAnalysisPage({
         title={SYSTEM_ANALYSIS_SETTINGS.lookBack.label}
         settingId={SYSTEM_ANALYSIS_SETTINGS.lookBack.id}>
         <SettingsPanel>
+          <AnalysisPicture />
           <SettingsPanelRow {...settingRow(SYSTEM_ANALYSIS_SETTINGS.period)}>
             <Select
               className="w-auto"

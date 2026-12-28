@@ -164,7 +164,12 @@ import {
   COMMIT_MARKING_OPTIONS,
   GENIRO_TOOLS_OPTIONS,
 } from './setting-choices';
-import { FoldStepsPicture, UpdateChannelPicture } from './setting-pictures';
+import {
+  FoldStepsPicture,
+  IdleAgentPicture,
+  ToolsModePicture,
+  UpdateChannelPicture,
+} from './setting-pictures';
 import {
   settingsWaitingCounts,
   settingsWaitingTitles,
@@ -1997,6 +2002,7 @@ export function Settings({
                               aria-label="Minutes to keep an idle agent running"
                             />
                           </SettingsPanelRow>
+                          <IdleAgentPicture minutes={keptSessionIdleMinutes} />
                           {remote ? null : (
                             <SettingsPanelRow
                               {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
@@ -2065,6 +2071,7 @@ export function Settings({
                               }
                             />
                           </SettingsPanelRow>
+                          <ToolsModePicture mode={geniroTools} />
                           {geniroTools === 'code'
                             ? CODE_MODE_BRIDGES.map(({ bridge, entry }) => (
                                 <SettingsPanelRow

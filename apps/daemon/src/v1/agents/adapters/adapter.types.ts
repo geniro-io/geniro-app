@@ -4844,6 +4844,8 @@ export type AgentIconName = (typeof AGENT_ICON_NAMES)[number];
 export interface AgentMark {
   readonly light: string;
   readonly dark: string;
+  /** The file keeps its owner's clear space round the drawing, so the slot draws it larger. */
+  readonly padded: boolean;
 }
 
 /**

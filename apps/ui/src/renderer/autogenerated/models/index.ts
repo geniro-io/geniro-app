@@ -1179,6 +1179,12 @@ export interface AgentMark {
      * @memberof AgentMark
      */
     dark: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AgentMark
+     */
+    padded: boolean;
 }
 /**
  * 

@@ -894,14 +894,7 @@ const memberRowOf = (name: string): HTMLElement | null =>
 /** Opens one of the team's settings rows. */
 async function openSection(
   section:
-    | 'instructions'
-    | 'stages'
-    | 'knowledge'
-    | 'memory'
-    | 'stats'
-    | 'first-read'
-    | 'based'
-    | 'used-by',
+    'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read' | 'based',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -951,7 +944,6 @@ async function pickMemberAction(name: string, label: string): Promise<void> {
 
 /** Presses the first stage row, which opens the stages editor on that stage. */
 async function openFirstStage(): Promise<void> {
-  await openSection('stages');
   const row = container.querySelector<HTMLButtonElement>(
     '[data-slot="stage-card"]',
   );
@@ -968,11 +960,6 @@ const memberNames = (): (string | undefined)[] =>
   memberRowPresses().map((button) =>
     button.getAttribute('aria-label')?.replace(/^Open /, ''),
   );
-
-/** From a section back to the open team. */
-async function backToTeam(): Promise<void> {
-  await press('Dev Team');
-}
 
 /** The builder's header crumb: back to the team library. */
 async function backToTeams(): Promise<void> {
@@ -1463,14 +1450,18 @@ describe('Teams — the projects that run it', () => {
       ] satisfies LibraryPlace[],
     }));
     await openBuilder();
-    await openSection('used-by');
 
-    const row = [...container.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Manifest'),
-    );
-    await act(async () => row!.click());
+    const links = container.querySelector('[data-slot="foot-links"]');
+    expect(links?.textContent).toContain('Default for Manifest');
+    await act(async () => links!.querySelector('button')!.click());
 
     expect(openProject).toHaveBeenCalledWith('p1');
+  });
+
+  it('draws no line when no project defaults to it', async () => {
+    await openBuilder();
+
+    expect(container.querySelector('[data-slot="foot-links"]')).toBeNull();
   });
 });
 
@@ -2044,6 +2035,23 @@ describe('Teams — an answer that arrives after the builder moved on', () => {
 });
 
 describe('Teams — the members', () => {
+  it('keeps one panel while it shows another member, so it slides in only when it opens', async () => {
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) =>
+      teamFile(
+        teamOf({ members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }] }),
+        { slug, hash: 'loaded-1' },
+      ),
+    );
+    await openBuilder();
+    await selectMember('Lead');
+    const panel = document.querySelector('[data-slot="side-sheet"]');
+
+    await selectMember('QA');
+
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBe(panel);
+    expect(panel?.textContent).toContain('QA');
+  });
+
   const STAGES = [
     {
       id: 'plan',
@@ -2333,7 +2341,6 @@ describe('Teams — who handles the first message', () => {
 
   it('hands the trigger to the member picked', async () => {
     await openBuilder();
-    await openSection('stages');
 
     await press('Starts with Lead');
     await pickOption('QA');
@@ -2368,7 +2375,6 @@ describe('Teams — stages and the lead', () => {
       ),
     );
     await openBuilder();
-    await openSection('stages');
 
     expect(container.querySelector('[data-slot="lead-mode"]')).toBeNull();
     expect(container.querySelector('[aria-label="Who leads"]')).toBeNull();
@@ -2910,6 +2916,24 @@ describe('Teams — a member’s MCP switches', () => {
 });
 
 describe('Teams — a team’s stages', () => {
+  it('keeps one panel while another stage is picked, so it slides in only when it opens', async () => {
+    opens(STAGES);
+    await openBuilder();
+    const cards = (): HTMLButtonElement[] => [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="stage-card"]',
+      ),
+    ];
+    await act(async () => cards()[0]!.click());
+    const panel = document.querySelector('[data-slot="side-sheet"]');
+
+    await act(async () => cards()[1]!.click());
+
+    expect(panel).not.toBeNull();
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBe(panel);
+    expect(stageField('Title').value).toBe(STAGES[1]!.title);
+  });
+
   const STAGES = [
     { id: 'plan', title: 'Plan', goal: 'Plan agreed', next: ['build'] },
     { id: 'build', title: 'Build', goal: 'Built' },
@@ -2988,10 +3012,9 @@ describe('Teams — a team’s stages', () => {
     });
 
     await press('Close');
-    await backToTeam();
     expect(
-      container.querySelector('[data-section-row="stages"]')?.textContent,
-    ).toContain('1 to fix');
+      container.querySelector('[data-slot="stage-card"][data-error]'),
+    ).not.toBeNull();
     await edit();
     await wait(900);
     expect(memberNames()).toContain('Member 2');
@@ -3009,7 +3032,6 @@ describe('Teams — a team’s stages', () => {
   it('adds a stage after the last one and opens it on its title', async () => {
     opens(STAGES);
     await openBuilder();
-    await openSection('stages');
 
     await press('Add stage');
 
@@ -3475,10 +3497,31 @@ describe('Teams — a member’s always-on instruction size', () => {
 });
 
 describe('Teams — the builder header', () => {
+  it('offers Improve from past chats as a button of its own, and no longer in the menu', async () => {
+    await openBuilder();
+    await press('Team actions');
+
+    const rows = [...document.body.querySelectorAll('[role="option"]')].map(
+      (row) => row.textContent?.trim(),
+    );
+    expect(rows.filter((row) => row?.startsWith('Improve'))).toEqual([]);
+    expect(
+      container.querySelectorAll('[aria-label="Improve from past chats"]'),
+    ).toHaveLength(1);
+  });
+
+  it('says nothing about saving until something changes', async () => {
+    await openBuilder();
+
+    const state = container.querySelector('[data-slot="save-state"]')!;
+    expect(state.parentElement!.getAttribute('aria-hidden')).toBe('true');
+    expect(state.parentElement!.classList).toContain('opacity-0');
+  });
+
   it('sets up an analysis of the team’s runs over the last 7 days when it has none, then opens its chat', async () => {
     await openBuilder();
 
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
 
     expect(listTeamAnalyses).toHaveBeenCalledWith({ slug: 'dev-team' });
     expect(
@@ -3504,7 +3547,7 @@ describe('Teams — the builder header', () => {
     ]);
     await paint(true);
     await press('Open Dev Team');
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
     await backToTeams();
     await press('Open Docs');
 
@@ -3520,7 +3563,7 @@ describe('Teams — the builder header', () => {
     }));
     await openBuilder();
 
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
 
     const latest = document.querySelector('[data-slot="team-analysis-latest"]');
     expect(latest?.textContent).toContain('Analysis from');
@@ -3548,7 +3591,7 @@ describe('Teams — the builder header', () => {
     }));
     await openBuilder();
 
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
 
     expect(
       document.querySelector('[data-slot="team-analysis-archived"]')
@@ -5267,7 +5310,6 @@ describe('Teams — the team page', () => {
     expect(
       container.querySelector('[data-slot="team-no-lead"]'),
     ).not.toBeNull();
-    await openSection('stages');
 
     const entry = (): HTMLButtonElement =>
       container.querySelector<HTMLButtonElement>('[data-slot="entry-card"]')!;
@@ -5277,13 +5319,11 @@ describe('Teams — the team page', () => {
     expect(document.getElementById(describedBy)?.textContent).toBe(
       'Choose who takes the first message',
     );
-    await backToTeam();
     await selectMember('QA');
     await typeExtra('Reviews.');
     await wait(900);
     expect(saveTeamChanges).not.toHaveBeenCalled();
 
-    await openSection('stages');
     await act(async () => {
       entry().click();
     });

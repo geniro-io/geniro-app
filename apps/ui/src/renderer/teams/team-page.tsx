@@ -15,14 +15,7 @@ import { useSectionFocus } from '../components/use-section-focus';
 
 /** A part of a team that opens as a page of its own from its row. */
 export type TeamSection =
-  | 'based'
-  | 'stages'
-  | 'instructions'
-  | 'knowledge'
-  | 'memory'
-  | 'stats'
-  | ResultsSection
-  | 'used-by';
+  'based' | 'instructions' | 'knowledge' | 'memory' | 'stats' | ResultsSection;
 
 /** A page behind a row of Results. */
 export type ResultsSection = 'calls' | 'tools' | 'stage-times' | 'first-read';
@@ -42,7 +35,6 @@ export function parentSectionOf(section: TeamSection): TeamSection | null {
 
 export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
   based: 'Followed by',
-  stages: 'Stages',
   instructions: 'Instructions',
   knowledge: 'Knowledge',
   memory: 'Memory',
@@ -51,7 +43,6 @@ export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
   tools: 'Tools and connections',
   'stage-times': 'Stages',
   'first-read': 'What agents read first',
-  'used-by': 'Default for',
 };
 
 /**

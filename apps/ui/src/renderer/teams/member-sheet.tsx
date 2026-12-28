@@ -8,6 +8,7 @@ import { AvatarPicker } from '../components/avatar-picker';
 import type { PendingTexts } from '../components/committed-text';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
+import { FootLinks } from '../components/foot-links';
 import { type AvatarLook, MemberAvatar } from '../components/member-avatar';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { RowActionsMenu } from '../components/row-actions-menu';
@@ -98,6 +99,8 @@ export interface MemberSheetInTeam {
   asleep: string | null;
   /** How it has worked for the team, its reply count and the read that starts as it opens. */
   results: { value?: string; body: React.ReactNode; onShown: () => void };
+  /** The saved agent this member is, or null for one the team wrote itself. */
+  agentName: string | null;
   onOpenAgent: () => void;
 }
 
@@ -511,7 +514,6 @@ export function MemberSheet({
           openRow({ name: 'results' });
         }}
       />
-      <ValueRow label="Name, role and character" onClick={team.onOpenAgent} />
     </ValueRows>
   );
 
@@ -577,6 +579,18 @@ export function MemberSheet({
       <FieldErrors issuesFor={issuesFor} field="pool" />
       {inTeam === null ? null : teamRows(inTeam)}
       {after?.(openRow)}
+      {inTeam === null || inTeam.agentName === null ? null : (
+        <FootLinks
+          lead="Name, role and character are set on"
+          links={[
+            {
+              key: 'agent',
+              label: inTeam.agentName,
+              onPress: inTeam.onOpenAgent,
+            },
+          ]}
+        />
+      )}
     </>
   );
 

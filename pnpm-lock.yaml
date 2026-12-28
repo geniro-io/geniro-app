@@ -104,29 +104,29 @@ importers:
   apps/daemon:
     dependencies:
       '@cfworker/json-schema':
-        specifier: ^4.1.1
-        version: 4.1.1
+        specifier: ^4.2.0
+        version: 4.2.0
       '@huggingface/tokenizers':
         specifier: 0.2.0
         version: 0.2.0
       '@mikro-orm/core':
-        specifier: ^7.2.3
-        version: 7.2.3
+        specifier: ^7.2.16
+        version: 7.2.16
       '@mikro-orm/decorators':
-        specifier: ^7.2.3
-        version: 7.2.3(@mikro-orm/core@7.2.3)(reflect-metadata@0.2.2)
+        specifier: ^7.2.16
+        version: 7.2.16(@mikro-orm/core@7.2.16)(reflect-metadata@0.2.2)
       '@mikro-orm/sqlite':
-        specifier: ^7.2.3
-        version: 7.2.3(@mikro-orm/core@7.2.3)
+        specifier: ^7.2.16
+        version: 7.2.16(@mikro-orm/core@7.2.16)
       '@modelcontextprotocol/client':
-        specifier: 2.5.0
-        version: 2.5.0
+        specifier: 2.6.0
+        version: 2.6.0
       '@modelcontextprotocol/core':
-        specifier: 2.5.0
-        version: 2.5.0
+        specifier: 2.6.0
+        version: 2.6.0
       '@modelcontextprotocol/server':
-        specifier: 2.5.0
-        version: 2.5.0
+        specifier: 2.6.0
+        version: 2.6.0
       '@nestjs/common':
         specifier: ^12.7.6
         version: 12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0)
@@ -161,8 +161,8 @@ importers:
         specifier: ^9.0.0
         version: 9.0.0
       dotenv:
-        specifier: ^18.0.5
-        version: 18.0.5
+        specifier: ^18.0.10
+        version: 18.0.10
       es-module-lexer:
         specifier: ^2.3.2
         version: 2.3.2
@@ -170,8 +170,8 @@ importers:
         specifier: 5.12.10
         version: 5.12.10
       ignore:
-        specifier: ^7.0.12
-        version: 7.0.12
+        specifier: ^7.0.18
+        version: 7.0.18
       nestjs-zod:
         specifier: ~5.4.0
         version: 5.4.0(@nestjs/common@12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0))(@nestjs/swagger@12.2.0(@fastify/static@10.1.12)(@nestjs/common@12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0))(@nestjs/core@12.7.6)(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(typescript@6.0.3))(rxjs@7.8.2)(zod@4.4.3)
@@ -210,11 +210,11 @@ importers:
         version: 4.4.3
     devDependencies:
       '@mikro-orm/seeder':
-        specifier: ^7.2.3
-        version: 7.2.3(@mikro-orm/core@7.2.3)
+        specifier: ^7.2.16
+        version: 7.2.16(@mikro-orm/core@7.2.16)
       '@modelcontextprotocol/server-legacy':
-        specifier: 2.5.0
-        version: 2.5.0(express@5.3.0(supports-color@11.0.0))(supports-color@11.0.0)
+        specifier: 2.6.0
+        version: 2.6.0(express@5.3.0(supports-color@11.0.0))(supports-color@11.0.0)
       '@swc-node/register':
         specifier: ^1.12.1
         version: 1.12.1(@swc/core@1.16.32)(@swc/types@0.1.28)(supports-color@11.0.0)(typescript@6.0.3)
@@ -231,8 +231,8 @@ importers:
         specifier: ^4.1.4
         version: 4.1.4
       kysely:
-        specifier: 0.29.6
-        version: 0.29.6
+        specifier: 0.29.10
+        version: 0.29.10
       socket.io-client:
         specifier: ^4.8.4
         version: 4.8.4(supports-color@11.0.0)
@@ -559,20 +559,20 @@ importers:
   packages/mikroorm:
     dependencies:
       '@mikro-orm/core':
-        specifier: ^7.2.3
-        version: 7.2.3
+        specifier: ^7.2.16
+        version: 7.2.16
       '@mikro-orm/decorators':
-        specifier: ^7.2.3
-        version: 7.2.3(@mikro-orm/core@7.2.3)(reflect-metadata@0.2.2)
+        specifier: ^7.2.16
+        version: 7.2.16(@mikro-orm/core@7.2.16)(reflect-metadata@0.2.2)
       '@mikro-orm/migrations':
-        specifier: ^7.2.3
-        version: 7.2.3(@mikro-orm/core@7.2.3)
+        specifier: ^7.2.16
+        version: 7.2.16(@mikro-orm/core@7.2.16)
       '@mikro-orm/nestjs':
         specifier: ^7.1.0
-        version: 7.1.0(@mikro-orm/core@7.2.3)(@nestjs/common@12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0))(@nestjs/core@12.7.6)(reflect-metadata@0.2.2)
+        version: 7.1.0(@mikro-orm/core@7.2.16)(@nestjs/common@12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0))(@nestjs/core@12.7.6)(reflect-metadata@0.2.2)
       '@mikro-orm/sqlite':
-        specifier: ^7.2.3
-        version: 7.2.3(@mikro-orm/core@7.2.3)
+        specifier: ^7.2.16
+        version: 7.2.16(@mikro-orm/core@7.2.16)
       '@nestjs/common':
         specifier: ^12.7.6
         version: 12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0)
@@ -737,8 +737,8 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@cfworker/json-schema@4.1.1':
-    resolution: {integrity: sha512-gAmrUZSGtKc3AiBL71iNWxDsyUC5uMaKKGdvzYsBoTW/xi42JQHl7eKV2OYzCUqvc+D2RCcf7EXY2iCyFIk6og==}
+  '@cfworker/json-schema@4.2.0':
+    resolution: {integrity: sha512-k6JlpjyFdPKZt9C1FjL2DXIh8ntcPIaPOjlhjv/XvqF5usnJAFaHw3yXB8WOTO9OIjaw40S6Uzfhx7E0ILHzsw==}
 
   '@colors/colors@1.5.0':
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
@@ -1589,8 +1589,8 @@ packages:
   '@microsoft/tsdoc@0.17.1':
     resolution: {integrity: sha512-VHyYyyoH63jFoO3shpw9Zfijk5v/9p/VrClW35z0/q6ooK7sSmxpzOkS4iZPxs3vO4XtBW4H38HRAKkAMIK7DA==}
 
-  '@mikro-orm/core@7.2.3':
-    resolution: {integrity: sha512-c/OHEApYBzfUtr1VoBe5hiTDEV+tHZJifdgF4RlGrmuhuNJCsgWHxdv1ZjI0zzG79B6QdxqQ8ujgGqwLhCzOPg==}
+  '@mikro-orm/core@7.2.16':
+    resolution: {integrity: sha512-l+Ts8DrJGc4tVC3dFJsAvvTI8VfaHQkRya8V/C2Brz3p9Hzh6KVBqMVHyu5nXSzXVQEHieS72v1USzjs6ncNag==}
     engines: {node: '>= 22.17.0'}
     peerDependencies:
       dataloader: 2.2.3
@@ -1598,21 +1598,21 @@ packages:
       dataloader:
         optional: true
 
-  '@mikro-orm/decorators@7.2.3':
-    resolution: {integrity: sha512-tEENXFR2ZNIG337n5kVmSwSCfwOZMBfcC2SBHv2f5JF5tlxsaM6W1A9ptmLEurT/mZJlsTfhNUj2/FXFjmZ7qA==}
+  '@mikro-orm/decorators@7.2.16':
+    resolution: {integrity: sha512-tPmwOMqz9SKfdzik4hKMwtXUqdoqY+yK+HaA2epa9fMEhGJ2lw2ixNJqdha3cLuJnZTA+rEWE6IPVOTdbMfUDA==}
     engines: {node: '>= 22.17.0'}
     peerDependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
       reflect-metadata: ^0.1.0 || ^0.2.0
     peerDependenciesMeta:
       reflect-metadata:
         optional: true
 
-  '@mikro-orm/migrations@7.2.3':
-    resolution: {integrity: sha512-mI1+xP6AJyFyu343bQXK+kiHweMJaYUy2zJlgvxym+PnIRY2PZQqdKE2mSbNOI1tOmwoQgR9kI+6BO7Xjbu6MQ==}
+  '@mikro-orm/migrations@7.2.16':
+    resolution: {integrity: sha512-k+eRZnYlSsebTm+RCOEy7sH6kCPPCBKCNmEy3B2/5XgdI39Xzv4Or/Z8B7zPR0ggVbpr/5qlqUPJ1m1iGgAhVA==}
     engines: {node: '>= 22.17.0'}
     peerDependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
 
   '@mikro-orm/nestjs@7.1.0':
     resolution: {integrity: sha512-S7UXOR4jYtl+lSl23GxQNoWaI3naf5WGUaWMjqZ1o+xcp+fha8une9Yu3qEizZNA+iulE4qA+yaB6sKnA67fbw==}
@@ -1623,34 +1623,34 @@ packages:
       '@nestjs/core': ^11.0.5 || ^12.0.0
       reflect-metadata: ^0.1.0 || ^0.2.0
 
-  '@mikro-orm/seeder@7.2.3':
-    resolution: {integrity: sha512-UWg5rKkoxTbDKmyy8QYb7OUWPoMVcBBacz5m55JYxdMy1II8IvWGbDz973/Id1tffhahS6npX/akXlJB9xDkwQ==}
+  '@mikro-orm/seeder@7.2.16':
+    resolution: {integrity: sha512-6mA5HIhT3l3t/3EP2rSrL/HV3S3P+SFuW5LWJkTGlt9nxsFGsB+pAeOxgEMQs1FHbajb6gEOe+APQRijVXqP1w==}
     engines: {node: '>= 22.17.0'}
     peerDependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
 
-  '@mikro-orm/sql@7.2.3':
-    resolution: {integrity: sha512-lRciF3CGPJbwEyk2yiUHK/7SUgFegt1ULQ9quQ08nvo3hFVnAy25IGxZRgp7hrsTBaNOuRSj+VvBswztqRIrKg==}
+  '@mikro-orm/sql@7.2.16':
+    resolution: {integrity: sha512-GNPt2/3GESMbQcq87Ad7rDTGtbsG8voRNYflbk4gv/EFJtXDCt7xIf6QPgLv7bedmG50T8GInNRb5zlDoUdKCw==}
     engines: {node: '>= 22.17.0'}
     peerDependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
 
-  '@mikro-orm/sqlite@7.2.3':
-    resolution: {integrity: sha512-DmhQ9uU6PXpxrYXwlvO6MK3GdK2mzd7bCcqnGec/n3RrYByGxIvvM7w3UxwWx9DgPmMJGxD0zlGx8tDOgj+SXA==}
+  '@mikro-orm/sqlite@7.2.16':
+    resolution: {integrity: sha512-PUZsAhEyL1XRvGGfEK5PL+pQWYZv7pMMqhS2LNb4if3D/t5lM3OLJFMbu5lls4CdQAP/lUYkFwE1WA8DX6dfTQ==}
     engines: {node: '>= 22.17.0'}
     peerDependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
 
-  '@modelcontextprotocol/client@2.5.0':
-    resolution: {integrity: sha512-timRBD/kfCcYsLoo8IVonaNJmMx5HHBe74gpdCqShZwykkW9XyhUXbvO6M6Fq1KYrs3bOnJ8VKw36hji8lSscQ==}
+  '@modelcontextprotocol/client@2.6.0':
+    resolution: {integrity: sha512-I7lOxh0EitQQ8NkzuA7uQ5iF2adnJerxi0TVoLm5ARl7SnlrzpxeO6oH5QjedITWgndGT/j1gJJeUDLbqPOY3A==}
     engines: {node: '>=20'}
 
-  '@modelcontextprotocol/core@2.5.0':
-    resolution: {integrity: sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A==}
+  '@modelcontextprotocol/core@2.6.0':
+    resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
     engines: {node: '>=20'}
 
-  '@modelcontextprotocol/server-legacy@2.5.0':
-    resolution: {integrity: sha512-Lq4WXH3Z6YxZZgqn0RzFRiJmjBs9YE0nTmH/eLAU71Ne0SE+wJxZqrBBICmY4byVcInH5YLNG8xrSdWoP3ny6A==}
+  '@modelcontextprotocol/server-legacy@2.6.0':
+    resolution: {integrity: sha512-hxvf//ZIFDrlpLZpZhYwhwHugJZEsHijd1ctwq8jyccscBdd0rQ04x3JK4QNwA9a8DaNiMl8/qQaMG/yyRzcYg==}
     engines: {node: '>=20'}
     deprecated: This package is a frozen copy of v1's SSE transport and OAuth Authorization Server helpers for migration purposes only. Use StreamableHTTP from @modelcontextprotocol/server and a dedicated OAuth server in production. Will not receive new features.
     peerDependencies:
@@ -1659,8 +1659,8 @@ packages:
       express:
         optional: true
 
-  '@modelcontextprotocol/server@2.5.0':
-    resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
+  '@modelcontextprotocol/server@2.6.0':
+    resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
     engines: {node: '>=20'}
 
   '@napi-rs/nice-android-arm-eabi@1.1.1':
@@ -3997,8 +3997,8 @@ packages:
   before-after-hook@4.0.0:
     resolution: {integrity: sha512-q6tR3RPqIB1pMiTRMFcZwuG5T8vwp+vUvEG0vuI6B+Rikh5BfPp2fQ82c925FOs+b0lcFQ8CFrL+KbilfZFhOQ==}
 
-  better-sqlite3@13.0.3:
-    resolution: {integrity: sha512-RbOBxmLBG8uvFUc15X9+9SFemKcQ0WBuISBVkpuiaUB2qblC8UWlHEjdWVoZ8AdhSwmoEgsiXKfopX0CQxaACQ==}
+  better-sqlite3@13.2.0:
+    resolution: {integrity: sha512-Z8Q/9x/uNyKxA1v4FNodyItRVRw1TeKBrmj32JhxhR0ceNcBY+wMobt/Bv7M7TzwPAXjnZRtNaEsATnUZSKWZQ==}
     engines: {node: '>=22'}
 
   bidi-js@1.0.3:
@@ -4739,11 +4739,6 @@ packages:
 
   dotenv@18.0.10:
     resolution: {integrity: sha512-89FAA1xchzK2mxVWdr5F/0rldwiueXs6zJM86rO66EzekR1iBdiXRthyG+m5GvkJaFH3C2LESzamTkgndmLT2A==}
-    engines: {node: '>=12'}
-    hasBin: true
-
-  dotenv@18.0.5:
-    resolution: {integrity: sha512-aBrGvt6KhjxbEnatqMWOMidftwsrCiCvqh1yNIGB9QyF0J+VcWkKDMsvYOEm7ZS82oiV+BT1sTOtIlAmUlTpwQ==}
     engines: {node: '>=12'}
     hasBin: true
 
@@ -5576,6 +5571,10 @@ packages:
     resolution: {integrity: sha512-/8UvqAPU9DGTI9k4mxtf49U37Isfwr8Uts96+SBHIkFxPJnHS0Ew4f00sM4Scd8V8EjM0jUNtVDdv1kPdt35lg==}
     engines: {node: '>= 4'}
 
+  ignore@7.0.18:
+    resolution: {integrity: sha512-bI/oTzsM5+A0ZoAToYlhqkGAsbmxf8P2umUxhZXW12h2OzBYmy5BqRITFzd7FIzbS7fK15X4t6JmyzXgzdel+g==}
+    engines: {node: '>= 4'}
+
   immer@11.1.17:
     resolution: {integrity: sha512-8Vu44Y0MuMBlTQz/jQ8HEMYNq/bBqk87MnBwYR5mC8AthfhEXidZ5aT/oA/CUqboa8THKltnD9L3xyqhU/Sy1Q==}
 
@@ -5787,9 +5786,6 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
-  jose@6.2.12:
-    resolution: {integrity: sha512-9NiFmJEex0sy2Dk58j2UGBSHgUs2ypF9eZSu4L6vjOX3Dp96Sw1F3uL+H+D1sx02jZZdzUT0HgvCy59CuvXcWw==}
-
   jose@6.3.1:
     resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
@@ -5876,8 +5872,8 @@ packages:
   koffi@3.5.1:
     resolution: {integrity: sha512-pCmXjnf0KQWd0b6mUwQiN0Rgf5DBqKiCDHa/zxNDFuQIOTg42GZPSXNohER/kvwZNFKxLXmFZz4Frv74VsYOkg==}
 
-  kysely@0.29.6:
-    resolution: {integrity: sha512-hHaB8C/rfzDDtr/t8YZwxAuPJTT0zHyaPoVzcXwDYhYNAgH/4sIfVhi/XLLIY+bL/FqaIJnjATDbi8ObSELmxg==}
+  kysely@0.29.10:
+    resolution: {integrity: sha512-iA90P/U8gpUd2LNn3rm4Y+aZnOdBkN+AWzHHgBPe8tVNC3BtOvmMY1uYngwFSK/bZ71a9b6EXY8hoEwAt2rgNA==}
     engines: {node: '>=22.0.0'}
 
   lazy-val@1.0.5:
@@ -8704,7 +8700,7 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@cfworker/json-schema@4.1.1': {}
+  '@cfworker/json-schema@4.2.0': {}
 
   '@colors/colors@1.5.0':
     optional: true
@@ -9510,60 +9506,60 @@ snapshots:
 
   '@microsoft/tsdoc@0.17.1': {}
 
-  '@mikro-orm/core@7.2.3': {}
+  '@mikro-orm/core@7.2.16': {}
 
-  '@mikro-orm/decorators@7.2.3(@mikro-orm/core@7.2.3)(reflect-metadata@0.2.2)':
+  '@mikro-orm/decorators@7.2.16(@mikro-orm/core@7.2.16)(reflect-metadata@0.2.2)':
     dependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
     optionalDependencies:
       reflect-metadata: 0.2.2
 
-  '@mikro-orm/migrations@7.2.3(@mikro-orm/core@7.2.3)':
+  '@mikro-orm/migrations@7.2.16(@mikro-orm/core@7.2.16)':
     dependencies:
-      '@mikro-orm/core': 7.2.3
-      '@mikro-orm/sql': 7.2.3(@mikro-orm/core@7.2.3)
+      '@mikro-orm/core': 7.2.16
+      '@mikro-orm/sql': 7.2.16(@mikro-orm/core@7.2.16)
 
-  '@mikro-orm/nestjs@7.1.0(@mikro-orm/core@7.2.3)(@nestjs/common@12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0))(@nestjs/core@12.7.6)(reflect-metadata@0.2.2)':
+  '@mikro-orm/nestjs@7.1.0(@mikro-orm/core@7.2.16)(@nestjs/common@12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0))(@nestjs/core@12.7.6)(reflect-metadata@0.2.2)':
     dependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
       '@nestjs/common': 12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0)
       '@nestjs/core': 12.7.6(@nestjs/common@12.7.6(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@11.0.0))(@nestjs/websockets@12.7.6)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       reflect-metadata: 0.2.2
 
-  '@mikro-orm/seeder@7.2.3(@mikro-orm/core@7.2.3)':
+  '@mikro-orm/seeder@7.2.16(@mikro-orm/core@7.2.16)':
     dependencies:
-      '@mikro-orm/core': 7.2.3
+      '@mikro-orm/core': 7.2.16
 
-  '@mikro-orm/sql@7.2.3(@mikro-orm/core@7.2.3)':
+  '@mikro-orm/sql@7.2.16(@mikro-orm/core@7.2.16)':
     dependencies:
-      '@mikro-orm/core': 7.2.3
-      kysely: 0.29.6
+      '@mikro-orm/core': 7.2.16
+      kysely: 0.29.10
 
-  '@mikro-orm/sqlite@7.2.3(@mikro-orm/core@7.2.3)':
+  '@mikro-orm/sqlite@7.2.16(@mikro-orm/core@7.2.16)':
     dependencies:
-      '@mikro-orm/core': 7.2.3
-      '@mikro-orm/sql': 7.2.3(@mikro-orm/core@7.2.3)
-      better-sqlite3: 13.0.3
-      kysely: 0.29.6
+      '@mikro-orm/core': 7.2.16
+      '@mikro-orm/sql': 7.2.16(@mikro-orm/core@7.2.16)
+      better-sqlite3: 13.2.0
+      kysely: 0.29.10
 
-  '@modelcontextprotocol/client@2.5.0':
+  '@modelcontextprotocol/client@2.6.0':
     dependencies:
-      '@modelcontextprotocol/core': 2.5.0
+      '@modelcontextprotocol/core': 2.6.0
       '@opentelemetry/api': 1.9.1
       cross-spawn: 7.0.6
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
-      jose: 6.2.12
+      jose: 6.3.1
       pkce-challenge: 5.0.2
       zod: 4.4.3
 
-  '@modelcontextprotocol/core@2.5.0':
+  '@modelcontextprotocol/core@2.6.0':
     dependencies:
       zod: 4.4.3
 
-  '@modelcontextprotocol/server-legacy@2.5.0(express@5.3.0(supports-color@11.0.0))(supports-color@11.0.0)':
+  '@modelcontextprotocol/server-legacy@2.6.0(express@5.3.0(supports-color@11.0.0))(supports-color@11.0.0)':
     dependencies:
-      '@modelcontextprotocol/core': 2.5.0
+      '@modelcontextprotocol/core': 2.6.0
       content-type: 1.0.5
       cors: 2.8.6
       express-rate-limit: 8.7.6(express@5.3.0(supports-color@11.0.0))(supports-color@11.0.0)
@@ -9575,9 +9571,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@modelcontextprotocol/server@2.5.0':
+  '@modelcontextprotocol/server@2.6.0':
     dependencies:
-      '@modelcontextprotocol/core': 2.5.0
+      '@modelcontextprotocol/core': 2.6.0
       '@opentelemetry/api': 1.9.1
       zod: 4.4.3
 
@@ -11679,7 +11675,7 @@ snapshots:
 
   before-after-hook@4.0.0: {}
 
-  better-sqlite3@13.0.3:
+  better-sqlite3@13.2.0:
     dependencies:
       node-addon-api: 8.9.2
 
@@ -12433,8 +12429,6 @@ snapshots:
   dotenv@17.4.2: {}
 
   dotenv@18.0.10: {}
-
-  dotenv@18.0.5: {}
 
   dunder-proto@1.0.1:
     dependencies:
@@ -13599,6 +13593,8 @@ snapshots:
 
   ignore@7.0.12: {}
 
+  ignore@7.0.18: {}
+
   immer@11.1.17: {}
 
   import-fresh@3.3.1:
@@ -13765,8 +13761,6 @@ snapshots:
 
   jiti@2.7.0: {}
 
-  jose@6.2.12: {}
-
   jose@6.3.1: {}
 
   joycon@3.1.1: {}
@@ -13878,7 +13872,7 @@ snapshots:
       '@koromix/koffi-win32-ia32': 3.5.1
       '@koromix/koffi-win32-x64': 3.5.1
 
-  kysely@0.29.6: {}
+  kysely@0.29.10: {}
 
   lazy-val@1.0.5: {}
 

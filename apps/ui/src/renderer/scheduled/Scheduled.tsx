@@ -7,6 +7,7 @@ import { targetInProject } from '../chats/target-options';
 import { targetParts } from '../chats/target-select';
 import { projectColorsOf } from '../command-center/project-colors';
 import { useNotice } from '../components/action-notice';
+import { useWayBack } from '../components/came-from';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
@@ -194,6 +195,7 @@ export function Scheduled({
   }, [shown, openId, schedules, goneNotice]);
 
   const listRef = useRef<HTMLDivElement | null>(null);
+  const wayBack = useWayBack('scheduled', shownId);
   const closePage = (): void => {
     const row = shownId;
     setOpenId(null);
@@ -208,9 +210,17 @@ export function Scheduled({
   const closeForPhone = usePhoneBackEntry(
     'scheduled',
     phone && shown !== null,
-    () => setOpenId(null),
+    () => {
+      setOpenId(null);
+      wayBack?.go();
+    },
   );
-  const closeDetail = phone ? closeForPhone : closePage;
+  const closeDetail = phone
+    ? closeForPhone
+    : () => {
+        closePage();
+        wayBack?.go();
+      };
   useHomeSignal(phoneHomeSignal, () => {
     if (phone && shown !== null) {
       closeForPhone();
@@ -475,7 +485,7 @@ export function Scheduled({
     />
   );
   const listed = (
-    <div className="flex flex-col px-[8px] pt-[8px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-[4px]">
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col px-[8px] pt-[8px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-[4px]">
       {noProjects ? (
         <EmptyState
           className="py-[96px]"
@@ -608,6 +618,8 @@ export function Scheduled({
           toggling={toggling.has(shown.id)}
           status={banner}
           onClose={closeDetail}
+          onUp={closePage}
+          backLabel={wayBack?.label}
           onAct={act}
           onEditAt={editAt}
           onOpenThread={onOpenThread}

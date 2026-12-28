@@ -89,6 +89,7 @@ import {
   teamFacesOf,
   threadIdentitiesOf,
   threadReportsOf,
+  workingChatsOf,
 } from './card-view';
 import {
   awaitingReplyOf,
@@ -465,6 +466,7 @@ export function InboxHost({
                 need: needs.get(manager.id) ?? null,
               },
         items: userItems.items,
+        working: boardCards === null ? null : workingChatsOf(threadIdentities),
       };
       return {
         ...next,
@@ -482,6 +484,9 @@ export function InboxHost({
         manager: sameJson(next.manager, kept.manager)
           ? kept.manager
           : next.manager,
+        working: sameJson(next.working, kept.working)
+          ? kept.working
+          : next.working,
       };
     });
   }, [

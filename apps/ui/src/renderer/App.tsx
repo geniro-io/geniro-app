@@ -1837,12 +1837,17 @@ export function App(): React.JSX.Element {
                               onOpenChange={setActivityOpen}
                               page={activityPage}
                               onPageChange={setActivityPage}
+                              store={inbox}
                               jobs={backgroundJobs}
                               history={backgroundHistory}
                               processes={appProcesses}
                               slots={agentSlots}
                               onOpenThread={(runId) =>
-                                leaveFor(() => openThreadFromTitleBar(runId))
+                                leaveFor(() =>
+                                  runId === inbox.view.get().manager?.run.id
+                                    ? openManager()
+                                    : openThreadFromTitleBar(runId),
+                                )
                               }
                               onReview={() => leaveFor(openLessonsReview)}
                             />

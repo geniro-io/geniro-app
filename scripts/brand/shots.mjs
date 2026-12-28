@@ -215,6 +215,11 @@ export const ALWAYS_MOCKED = [
     pattern: '*/v1/agents/vocabulary*',
     body: (real) => ({ ...real, models: README_MODELS }),
   },
+  {
+    url: '/v1/library-migration(\\?|$)',
+    pattern: '*/v1/library-migration*',
+    body: () => ({ report: null }),
+  },
 ];
 
 /** A whole turn: the user's message, the card the agent answered with, and the turn's end. */
@@ -232,8 +237,9 @@ const openDetails = [
 ];
 const agentsPanel = [
   openDetails[0],
+  { waitFor: '[data-slot="details-agents"], [data-slot="agent-rows"]' },
   {
-    eval: `document.querySelector('[data-slot="details-agents"] button')?.click()`,
+    eval: `document.querySelector('button[data-slot="details-agents"]')?.click()`,
   },
   { waitFor: '[data-slot="agent-rows"]' },
 ];
@@ -346,7 +352,7 @@ const SLIDE_SHOTS = [
       { waitText: 'Both halves fit together' },
       ...agentsPanel,
     ],
-    [slot('stage-change', 0), slot('block-body', 0), slot('stage-change', 1)],
+    [slot('stage-change', 0), slot('call-card', 0), slot('stage-change', 1)],
     [12, 0, 25, 12],
     { width: 384 },
   ),
@@ -378,7 +384,7 @@ const SLIDE_SHOTS = [
       { waitText: 'Both halves fit together' },
       ...agentsPanel,
     ],
-    [slot('agent-head', 0), slot('agent-head', 3)],
+    [slot('agent-row', 0), slot('agent-row', 3)],
     [4, 8, 4, 8],
   ),
   slide(

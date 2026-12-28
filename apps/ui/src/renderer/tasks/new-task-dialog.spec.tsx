@@ -8,6 +8,7 @@ import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { press, settingRow, valueRow } from '../__tests__/model-chip';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { dayCell } from '../__tests__/picker-dom';
+import { overlaysHoldInput } from '../components/overlay-closers';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import {
   type NewTaskAttachments,
@@ -109,6 +110,7 @@ it('is put away with its page, and comes back with the draft as it stood', () =>
 
   draw(false);
   expect(shown()?.value).toBe('Partial refunds');
+  expect(overlaysHoldInput()).toBe(true);
 });
 
 const typeTitle = (text: string): void => {

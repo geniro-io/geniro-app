@@ -502,6 +502,11 @@ export function NewTaskDialog({
     <Dialog
       open={open && !away}
       onClose={onClose}
+      draft={{
+        unsaved: () => title.get() !== '' || description.get() !== '',
+        asking: false,
+        drop: onClose,
+      }}
       closeHeld={creating}
       fullScreen={phone}
       title={

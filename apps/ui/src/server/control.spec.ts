@@ -1,4 +1,4 @@
-import { mkdtempSync, renameSync, statSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -32,6 +32,7 @@ const control: ServerControl = {
 };
 
 const servers: Server[] = [];
+const dataDirs: string[] = [];
 afterEach(async () => {
   await Promise.all(
     servers.splice(0).map(
@@ -41,10 +42,17 @@ afterEach(async () => {
         }),
     ),
   );
+  for (const dir of dataDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** Short: a socket path has room for about a hundred bytes. */
-const dataDir = () => mkdtempSync('/tmp/gs-');
+function dataDir(): string {
+  const dir = mkdtempSync('/tmp/gs-');
+  dataDirs.push(dir);
+  return dir;
+}
 
 /** A socket file nobody listens on, as a SIGKILL leaves it. */
 async function leaveDeadSocket(path: string): Promise<void> {

@@ -289,16 +289,20 @@ function CardStack({
             <b className="min-w-0 truncate font-semibold text-foreground">
               {stack.who}
             </b>
-            <span className="shrink-0 whitespace-nowrap @max-[244px]:hidden">
-              {stack.verb}
-              {stack.at === null ? null : ' ·'}
-            </span>
-            {stack.at === null ? null : (
-              <span className="shrink-0 whitespace-nowrap tabular-nums">
-                {formatRelativeTime(stack.at)}
+            {/* Only the last wrapped line shows, so the verb gives way to the name and the age stays. */}
+            <span
+              data-slot="inbox-stack-did"
+              className="flex h-[18px] min-w-[48px] flex-1 flex-wrap content-end gap-x-[6px] overflow-clip">
+              <span className="max-w-full truncate">
+                {stack.verb}
+                {stack.at === null ? null : ' ·'}
               </span>
-            )}
-            <span className="flex-1" />
+              {stack.at === null ? null : (
+                <span className="whitespace-nowrap tabular-nums">
+                  {formatRelativeTime(stack.at)}
+                </span>
+              )}
+            </span>
             <StackCount view={view} />
           </div>
           <p className="m-0 mt-[6px] line-clamp-2 text-[13px] leading-[17px] font-semibold text-foreground max-sm:text-[14px] max-sm:leading-[19px]">

@@ -27,7 +27,7 @@ import { SavedAgentsContext } from './run-agents-context';
 const remote = vi.hoisted(() => ({ phone: false }));
 vi.mock('../remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isRemoteRuntime: () => remote.phone,
+  isGuestDevice: () => remote.phone,
 }));
 
 (

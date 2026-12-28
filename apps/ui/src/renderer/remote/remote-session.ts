@@ -1,3 +1,4 @@
+import { OWNER_META } from '../../shared/machines';
 import {
   type PairingRefusal,
   REMOTE_CSRF_HEADER,
@@ -46,6 +47,19 @@ const HAS_PRELOAD_BRIDGE =
  */
 export function isRemoteRuntime(): boolean {
   return !HAS_PRELOAD_BRIDGE;
+}
+
+const OWNER_SESSION =
+  typeof document !== 'undefined' &&
+  document.querySelector(`meta[name="${OWNER_META}"]`) !== null;
+
+/**
+ * A device paired with a code, held to what a paired phone may do. The window
+ * a machine's owner opened over SSH is remote too, but no guest: only what
+ * needs this computer's own dialogs or screen is closed to it.
+ */
+export function isGuestDevice(): boolean {
+  return isRemoteRuntime() && !OWNER_SESSION;
 }
 
 /**

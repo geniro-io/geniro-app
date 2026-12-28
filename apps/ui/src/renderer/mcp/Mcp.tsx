@@ -32,7 +32,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import type { DaemonClient } from '../daemon-client';
 import { ProjectServerRow } from '../projects/project-mcp-servers';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import {
   type CliProfileDir,
   readCliProfileDirs,
@@ -92,7 +92,7 @@ export function Mcp({
   projects: projectsApi = null,
   teams = null,
   client = null,
-  remote = isRemoteRuntime(),
+  remote = isGuestDevice(),
   readProfiles = readCliProfileDirs,
   addRequest = null,
   onAddRequestDone,

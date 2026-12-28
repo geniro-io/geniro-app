@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import { useCliAttention } from '../settings/use-cli-attention';
 import { useCliLogin } from '../use-cli-login';
 import {
@@ -29,7 +29,7 @@ export function useSettingsNotices({
   active,
   manager,
   onOpenMemoryConflicts,
-  remote = isRemoteRuntime(),
+  remote = isGuestDevice(),
 }: {
   apis: DaemonApis;
   client: DaemonClient | null;

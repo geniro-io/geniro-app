@@ -28,6 +28,8 @@ export interface SettingsNavProps {
   countTitles: Partial<Record<SettingsSection, string>>;
   /** The phone list's value at the right ("3 ready", "On"). */
   values: Partial<Record<SettingsSection, string>>;
+  /** Sections of what is switched off. */
+  hidden: readonly SettingsSection[];
   query: LiveValue<string>;
   /** The settings a search text finds; the list reads it as the text is typed. */
   resultsOf: (query: string) => readonly CatalogEntry[];
@@ -102,6 +104,7 @@ function SectionList({
   counts,
   countTitles,
   values,
+  hidden,
 }: SettingsNavProps): React.JSX.Element {
   return (
     <>
@@ -109,56 +112,58 @@ function SectionList({
         <div key={group.title} className="flex flex-col">
           <h2 className={GROUP_HEADING}>{group.title}</h2>
           <ul className={cn('m-0 flex list-none flex-col p-0', PHONE_BLOCK)}>
-            {group.sections.map((key) => {
-              const Icon = SECTION_ICON[key];
-              const current = section === key && (sectionOpen || !narrow);
-              const count = counts[key] ?? 0;
-              const value = values[key];
-              return (
-                <li key={key} className="flex">
-                  <button
-                    type="button"
-                    data-section={key}
-                    aria-current={current ? 'page' : undefined}
-                    onClick={() => onOpen(key)}
-                    className={cn(
-                      'group/section mx-[8px] flex h-[30px] min-w-0 flex-1 items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-card focus-outline',
-                      current &&
-                        'bg-accent font-medium text-foreground hover:bg-accent',
-                      'max-sm:mx-0 max-sm:h-[44px] max-sm:gap-[12px] max-sm:rounded-none max-sm:px-[14px] max-sm:text-[15px] max-sm:font-normal max-sm:text-foreground max-sm:hover:bg-accent',
-                    )}>
-                    <Icon
-                      aria-hidden="true"
+            {group.sections
+              .filter((key) => !hidden.includes(key))
+              .map((key) => {
+                const Icon = SECTION_ICON[key];
+                const current = section === key && (sectionOpen || !narrow);
+                const count = counts[key] ?? 0;
+                const value = values[key];
+                return (
+                  <li key={key} className="flex">
+                    <button
+                      type="button"
+                      data-section={key}
+                      aria-current={current ? 'page' : undefined}
+                      onClick={() => onOpen(key)}
                       className={cn(
-                        'size-[16px] shrink-0 text-hint',
-                        current && 'text-foreground',
-                        'max-sm:text-muted-foreground',
-                      )}
-                    />
-                    <span className="min-w-0 flex-1 truncate">
-                      {SECTION_LABEL[key]}
-                    </span>
-                    {narrow && value !== undefined ? (
-                      <span className="shrink-0 text-[13px] text-hint">
-                        {value}
+                        'group/section mx-[8px] flex h-[30px] min-w-0 flex-1 items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] text-muted-foreground transition-colors duration-fast ease-standard hover:bg-card focus-outline',
+                        current &&
+                          'bg-accent font-medium text-foreground hover:bg-accent',
+                        'max-sm:mx-0 max-sm:h-[44px] max-sm:gap-[12px] max-sm:rounded-none max-sm:px-[14px] max-sm:text-[15px] max-sm:font-normal max-sm:text-foreground max-sm:hover:bg-accent',
+                      )}>
+                      <Icon
+                        aria-hidden="true"
+                        className={cn(
+                          'size-[16px] shrink-0 text-hint',
+                          current && 'text-foreground',
+                          'max-sm:text-muted-foreground',
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {SECTION_LABEL[key]}
                       </span>
-                    ) : null}
-                    {count > 0 ? (
-                      <span
-                        data-slot="section-count"
-                        title={countTitles[key]}
-                        className="flex shrink-0">
-                        <CountBadge count={count} />
-                      </span>
-                    ) : null}
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-[16px] shrink-0 text-hint sm:hidden"
-                    />
-                  </button>
-                </li>
-              );
-            })}
+                      {narrow && value !== undefined ? (
+                        <span className="shrink-0 text-[13px] text-hint">
+                          {value}
+                        </span>
+                      ) : null}
+                      {count > 0 ? (
+                        <span
+                          data-slot="section-count"
+                          title={countTitles[key]}
+                          className="flex shrink-0">
+                          <CountBadge count={count} />
+                        </span>
+                      ) : null}
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-[16px] shrink-0 text-hint sm:hidden"
+                      />
+                    </button>
+                  </li>
+                );
+              })}
           </ul>
         </div>
       ))}

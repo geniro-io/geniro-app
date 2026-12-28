@@ -3781,7 +3781,9 @@ describe('Settings — every catalog row is drawn on its screen', () => {
   };
 
   /** The Settings values a row is drawn from only once they hold a value. */
-  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {};
+  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {
+    'machines.machines': { remoteWorkEnabled: true },
+  };
 
   const LISTENING_REMOTE: RemoteAccessState = {
     enabled: true,
@@ -3828,6 +3830,22 @@ describe('Settings — every catalog row is drawn on its screen', () => {
       ).not.toBeNull();
     },
   );
+});
+
+describe('Settings — remote work', () => {
+  it('shows nothing of machines until it is switched on', async () => {
+    geniro.getSettings.mockResolvedValue(settings);
+    await mount('general');
+    expect(container.querySelector('[data-section="machines"]')).toBeNull();
+
+    await act(async () =>
+      container.querySelector<HTMLElement>('#settings-remote-work')?.click(),
+    );
+    expect(geniro.updateSettings).toHaveBeenCalledWith({
+      remoteWorkEnabled: true,
+    });
+    expect(container.querySelector('[data-section="machines"]')).not.toBeNull();
+  });
 });
 
 describe('Settings — section list values', () => {

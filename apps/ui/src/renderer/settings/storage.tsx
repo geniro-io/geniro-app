@@ -32,7 +32,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import { deleteSpeechModel } from '../dictation/voice-input';
 import { formatBytes } from '../format-bytes';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import { STORAGE_SETTINGS } from './catalog/storage';
 import { type PluginDataApi, PluginDataStorage } from './plugin-data-storage';
 import type { SearchApi } from './search';
@@ -466,7 +466,7 @@ export function Storage({
   api,
   search = null,
   plugins = null,
-  remote = isRemoteRuntime(),
+  remote = isGuestDevice(),
 }: {
   api: StorageClient | null;
   /** What plugins keep between their runs. */

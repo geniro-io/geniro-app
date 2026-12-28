@@ -6,7 +6,7 @@ import type * as remoteSessionModule from '../remote/remote-session';
  */
 export const runtime = { remote: false as boolean | null };
 
-/** The factory for `vi.mock('../remote/remote-session', …)`: `isRemoteRuntime()` answers `runtime.remote`. */
+/** The factory for `vi.mock('../remote/remote-session', …)`: `isRemoteRuntime()` and `isGuestDevice()` answer `runtime.remote`. */
 export async function remoteSessionAsRuntime(
   importOriginal: () => Promise<typeof remoteSessionModule>,
 ): Promise<typeof remoteSessionModule> {
@@ -14,5 +14,6 @@ export async function remoteSessionAsRuntime(
   return {
     ...actual,
     isRemoteRuntime: () => runtime.remote ?? actual.isRemoteRuntime(),
+    isGuestDevice: () => runtime.remote ?? actual.isGuestDevice(),
   };
 }

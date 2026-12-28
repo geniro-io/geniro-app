@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
 
 import { changelogPlugin } from './scripts/changelog.ts';
+import { hostTextPlugin } from './scripts/host-text.ts';
 
 export default defineConfig({
   main: {
@@ -27,6 +28,7 @@ export default defineConfig({
     root: resolve(__dirname, 'src/renderer'),
     plugins: [
       tailwindcss(),
+      hostTextPlugin(),
       react(),
       changelogPlugin(resolve(__dirname, '..', '..')),
     ],

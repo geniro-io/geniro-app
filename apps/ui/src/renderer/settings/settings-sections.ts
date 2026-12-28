@@ -10,6 +10,7 @@ import {
   ScanSearch,
   ScrollText,
   Search,
+  Server,
   Share2,
   SlidersHorizontal,
   Smartphone,
@@ -31,6 +32,7 @@ export type SettingsSection =
   | 'knowledge'
   | 'search'
   | 'remote-access'
+  | 'machines'
   | 'sharing'
   | 'general'
   | 'voice'
@@ -59,7 +61,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
     ],
   },
   { title: 'What agents know', sections: ['memory', 'knowledge', 'search'] },
-  { title: 'Access', sections: ['remote-access', 'sharing'] },
+  { title: 'Access', sections: ['remote-access', 'machines', 'sharing'] },
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] =
@@ -75,6 +77,7 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   knowledge: 'Knowledge',
   search: 'Search',
   'remote-access': 'Remote access',
+  machines: 'Machines',
   sharing: 'Sharing',
   general: 'General',
   voice: 'Voice',
@@ -93,6 +96,7 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   knowledge: BookOpen,
   search: Search,
   'remote-access': Smartphone,
+  machines: Server,
   sharing: Share2,
   general: SlidersHorizontal,
   voice: Mic,
@@ -120,6 +124,8 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
     'How agents find notes, knowledge documents and chats — by their words and by what they mean.',
   'remote-access':
     'Serve this app to your Wi-Fi so a phone can open the same live chats — a device pairs with a code shown here.',
+  machines:
+    'Your own machines that run Geniro while this Mac sleeps. Each opens in a window of its own.',
   sharing:
     'Share a page as an encrypted link anyone holding it can open — uploaded through your own gcloud, aws or command, never a Geniro server.',
   general: 'How the app looks and behaves. Changes are saved automatically.',

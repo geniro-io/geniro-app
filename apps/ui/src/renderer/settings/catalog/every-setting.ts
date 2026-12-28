@@ -6,6 +6,7 @@ import { GENERAL_SETTINGS } from './general';
 import { GIT_COMMITS_SETTINGS } from './git-commits';
 import { INSTRUCTIONS_SETTINGS } from './instructions';
 import { KNOWLEDGE_SETTINGS } from './knowledge';
+import { MACHINES_SETTINGS } from './machines';
 import { MEMORY_SETTINGS } from './memory';
 import { PLUGINS_SETTINGS } from './plugins';
 import { REMOTE_ACCESS_SETTINGS } from './remote-access';
@@ -25,6 +26,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   KNOWLEDGE_SETTINGS,
   SEARCH_SETTINGS,
   REMOTE_ACCESS_SETTINGS,
+  MACHINES_SETTINGS,
   SHARING_SETTINGS,
   GENERAL_SETTINGS,
   VOICE_SETTINGS,

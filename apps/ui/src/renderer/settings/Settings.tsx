@@ -53,6 +53,7 @@ import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -93,7 +94,8 @@ import { formatBytes } from '../format-bytes';
 import type { PracticeController } from '../practice/use-practice';
 import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { serverName } from '../remote/host-name';
+import { isGuestDevice, isRemoteRuntime } from '../remote/remote-session';
 import { rewriteSetting } from '../rewrite-setting';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { useThemePreference } from '../theme/apply-theme';
@@ -127,6 +129,7 @@ import {
 } from './fast-actions';
 import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
+import { Machines } from './machines';
 import { Memory } from './memory';
 import {
   type McpSource,
@@ -446,14 +449,18 @@ export function Settings({
     ...(readyAgents === null ? {} : { agents: `${readyAgents} ready` }),
     ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
   };
+  const [remoteWork, setRemoteWork] = useState(false);
+  // A machine of the user's own keeps no list of others.
+  const machinesShown = remoteWork && serverName() === null;
   const saveState = useSettingsSaveState();
   const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResultsOf = (text: string): readonly CatalogEntry[] =>
     searchSettings(SETTINGS_CATALOG, text, isRemoteRuntime()).filter(
       (entry) =>
-        entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
-        (memoryWaiting ?? 0) > 0,
+        (entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
+          (memoryWaiting ?? 0) > 0) &&
+        (entry.section !== 'machines' || machinesShown),
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // The sections share one scroller; a setting found by search is scrolled to after this.
@@ -646,6 +653,7 @@ export function Settings({
   // port's real state, not the stored `null`.
   const inspectEnabled = resolveDaemonInspect(storedInspect, isPackaged);
   const remote = isRemoteRuntime();
+  const guest = isGuestDevice();
   const notificationLog = useNotificationLog();
   // The app's shared capabilities answer, read once for this whole screen; the
   // per-CLI config-directory slice goes through the pure selector below rather
@@ -660,7 +668,7 @@ export function Settings({
   const hostPreamble = capabilities?.hostPreamble;
 
   useEffect(() => {
-    if (!apis || remote) {
+    if (!apis || guest) {
       return;
     }
     let live = true;
@@ -677,7 +685,7 @@ export function Settings({
     return () => {
       live = false;
     };
-  }, [apis, remote]);
+  }, [apis, guest]);
   const shownKeptSessionLimit =
     keptSessionLimit ?? keptSessionFigures?.automaticLimit ?? null;
   // The per-CLI half of the same block, composed right after the preamble.
@@ -741,6 +749,9 @@ export function Settings({
         binaryPaths.load(s.cliPaths ?? {});
       }
       setRemoteAccessOn(s.remoteAccessEnabled);
+      if (free('remoteWorkEnabled')) {
+        setRemoteWork(s.remoteWorkEnabled);
+      }
       if (free('checkForUpdates')) {
         setCheckForUpdates(s.checkForUpdates);
       }
@@ -1359,6 +1370,13 @@ export function Settings({
     [saveState.save, showError],
   );
 
+  const onToggleRemoteWork = useLatestCallback(
+    (next: boolean): void => {
+      setRemoteWork(next);
+      void persist({ remoteWorkEnabled: next });
+    },
+    [persist],
+  );
   const onToggleDockBadge = useLatestCallback(
     (next: boolean): void => {
       setDockBadge(next);
@@ -1542,6 +1560,7 @@ export function Settings({
           counts={navCounts}
           countTitles={navCountTitles}
           values={navValues}
+          hidden={machinesShown ? [] : ['machines']}
           query={searchQuery}
           resultsOf={searchResultsOf}
           onPick={pickSetting}
@@ -1643,7 +1662,7 @@ export function Settings({
                       onBinaryPathChange={binaryPaths.edit}
                       onBinaryPathCommit={(kind) => void commitBinaryPath(kind)}
                       onBrowse={(kind) => void browse(kind)}
-                      pathLocked={remote}
+                      pathLocked={guest}
                       // Withheld until the daemon answers: `AgentConfigList` renders no
                       // control for an absent handler, which is the honest state on a slow
                       // launch. Passed unconditionally, the button would resolve nothing
@@ -1653,7 +1672,7 @@ export function Settings({
                         apis ? (kind) => void signInToCli(kind) : undefined
                       }
                       onSignOut={
-                        apis && !remote
+                        apis && !guest
                           ? (kind) => void signOutFromCli(kind)
                           : undefined
                       }
@@ -1733,12 +1752,12 @@ export function Settings({
                                   : undefined
                               }
                               onSignOut={
-                                apis && !remote
+                                apis && !guest
                                   ? (dir) => void signOutFromCli(kind, dir)
                                   : undefined
                               }
                               onCreateNew={
-                                apis && !remote
+                                apis && !guest
                                   ? () => setNewConfigFor(kind)
                                   : undefined
                               }
@@ -1876,7 +1895,7 @@ export function Settings({
                         />
                         <span className="text-[12.5px] text-hint">min</span>
                       </SettingsPanelRow>
-                      {remote ? null : (
+                      {guest ? null : (
                         <SettingsPanelRow
                           {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
                           hint={
@@ -2372,6 +2391,22 @@ export function Settings({
                       ) : null}
                     </SettingsPanel>
                   </SettingsGroup>
+                  {remote ? null : (
+                    <SettingsGroup title="Experimental">
+                      <SettingsPanel>
+                        <SettingsPanelRow
+                          {...settingRow(GENERAL_SETTINGS.remoteWork)}
+                          htmlFor="settings-remote-work"
+                          description={GENERAL_SETTINGS.remoteWork.description}>
+                          <Switch
+                            id="settings-remote-work"
+                            checked={remoteWork}
+                            onCheckedChange={onToggleRemoteWork}
+                          />
+                        </SettingsPanelRow>
+                      </SettingsPanel>
+                    </SettingsGroup>
+                  )}
                   <SettingsGroup title="Diagnostics">
                     <SettingsPanel>
                       <SettingsPanelRow
@@ -2411,6 +2446,15 @@ export function Settings({
                 />
               ) : section === 'remote-access' ? (
                 <RemoteAccess onTurnedOff={() => setRemoteAccessOn(false)} />
+              ) : section === 'machines' ? (
+                machinesShown ? (
+                  <Machines />
+                ) : (
+                  <EmptyState>
+                    Machines come with Remote work (experimental). Turn it on in
+                    General.
+                  </EmptyState>
+                )
               ) : section === 'sharing' ? (
                 <Sharing api={apis?.shares ?? null} />
               ) : section === 'storage' ? (

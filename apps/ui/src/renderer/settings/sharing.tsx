@@ -62,7 +62,7 @@ import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { BULK_REVOKE_TIMEOUT_MS, describeDaemonError } from '../daemon-api';
 import { randomId } from '../random-id';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import { SHARING_SETTINGS } from './catalog/sharing';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
@@ -493,7 +493,7 @@ function PlaceRow({
  */
 export function Sharing({
   api,
-  remote = isRemoteRuntime(),
+  remote = isGuestDevice(),
 }: {
   api: SharesClient | null;
   remote?: boolean;

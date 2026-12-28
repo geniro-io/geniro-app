@@ -1,0 +1,57 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import type { MachineView } from '../../shared/machines';
+import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { Machines } from './machines';
+
+const MACHINES: MachineView[] = [
+  {
+    id: 'm-1',
+    name: 'Home server',
+    address: 'me@home-server',
+    geniroId: 'g-1',
+    status: 'ready',
+    version: '1.4.0',
+    problem: null,
+    fix: null,
+  },
+  {
+    id: 'm-2',
+    name: 'A machine with a name long enough to be cut on a phone',
+    address: 'ssh://deploy@build-machine-with-a-long-name.example.net:2222',
+    geniroId: 'g-2',
+    status: 'no-answer',
+    version: null,
+    problem: 'The machine did not accept your SSH key.',
+    fix: 'ssh-copy-id -p 2222 deploy@build-machine-with-a-long-name.example.net',
+  },
+];
+
+function Listed({
+  list,
+  remote = false,
+}: {
+  list: MachineView[];
+  remote?: boolean;
+}): React.JSX.Element {
+  window.geniro = createPreloadStub({
+    listMachines: () => Promise.resolve(list),
+  });
+  return (
+    <div className="max-w-[720px] p-4">
+      <Machines remote={remote} />
+    </div>
+  );
+}
+
+const meta = {
+  title: 'Settings/Machines',
+  component: Listed,
+} satisfies Meta<typeof Listed>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Two: Story = { args: { list: MACHINES } };
+export const Phone: Story = { args: { list: MACHINES, remote: true } };
+export const Empty: Story = { args: { list: [] } };

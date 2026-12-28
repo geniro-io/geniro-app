@@ -126,6 +126,12 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     label: 'Status',
     hint: "Where Geniro's own update stands: up to date, a new version available, downloading, or ready to restart. Check now asks right away; Update now downloads and installs the new version; Restart now closes Geniro, with every running agent, and opens the new version.",
   },
+  remoteWork: {
+    label: 'Remote work (experimental)',
+    description: 'Run Geniro on machines of your own and open them from here.',
+    hint: 'On, Settings gets a Machines page: add a Linux machine that runs Geniro as a service, and open its chats in a window of their own. This Mac then keeps an SSH connection to each machine you added, with your own ssh command and keys. Off, nothing of it shows and nothing connects; the machines you added stay in the list for when you turn it on again.',
+    desktopOnly: true,
+  },
   daemonInspect: {
     label: 'Attach a debugger to the daemon',
     hint: "For developers. Geniro's background service — the part that runs agents and stores chats — is started so Chrome DevTools can attach to it and step through its code. Switching it restarts that service. While it is on, any program on this Mac could run code inside Geniro, so leave it off unless you are debugging Geniro itself.",

@@ -135,7 +135,7 @@ export const TaskRow = memo(function TaskRow({
             {task.title}
           </span>
         </span>
-        <span className="flex w-full min-w-0 items-center gap-[8px] overflow-hidden text-[13px] text-muted-foreground empty:hidden">
+        <span className="flex w-full min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[6px] text-[13px] text-muted-foreground empty:hidden">
           {has('priority') ? (
             <PriorityGlyph priority={task.priority} showNone />
           ) : null}

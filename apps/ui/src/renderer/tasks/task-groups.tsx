@@ -292,7 +292,7 @@ export function TaskList({
             {by === 'none' ? null : (
               <header
                 data-slot="task-group-head"
-                className="sticky top-0 z-[2] flex h-[36px] shrink-0 items-center gap-[8px] bg-muted pr-[10px] pl-[16px] max-sm:h-[40px]">
+                className="sticky top-0 z-[2] flex h-[36px] shrink-0 items-center gap-[8px] bg-muted pr-[10px] pl-[16px] max-sm:h-[44px]">
                 <button
                   type="button"
                   aria-expanded={!folded}
@@ -466,7 +466,7 @@ export function TaskListSkeleton(): React.JSX.Element {
       aria-label="Loading tasks"
       data-slot="task-list-skeleton"
       className="flex flex-col">
-      <div className="flex h-[36px] items-center bg-muted px-[16px] max-sm:h-[40px]">
+      <div className="flex h-[36px] items-center bg-muted px-[16px] max-sm:h-[44px]">
         <Skeleton className="w-[120px]" />
       </div>
       {SKELETON_WIDTHS.map((width) => (

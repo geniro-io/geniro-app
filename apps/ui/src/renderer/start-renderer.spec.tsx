@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => {
     },
     createRoot: vi.fn(() => ({ render: vi.fn(), unmount: vi.fn() })),
     remote: false,
-    pairing: 'paired' as remoteSessionModule.PairingAnswer,
+    pairing: 'paired',
     pairingLost: null as (() => void) | null,
   };
 });

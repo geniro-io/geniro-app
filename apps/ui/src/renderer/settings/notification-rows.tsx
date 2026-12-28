@@ -36,9 +36,10 @@ const EVENT_ENTRY = {
   finished: NOTIFICATIONS_SETTINGS.notifyFinished,
   failed: NOTIFICATIONS_SETTINGS.notifyFailed,
   monitor: NOTIFICATIONS_SETTINGS.notifyMonitor,
+  plugin: NOTIFICATIONS_SETTINGS.notifyPlugin,
 } as const satisfies Record<NotificationEvent, unknown>;
 
-/** One switch per thread event; all of them wait while notifications are off. */
+/** One switch per event; all of them wait while notifications are off. */
 export function NotificationEventRows({
   events,
   enabled,
@@ -241,6 +242,7 @@ const KIND_WORD: Record<NotificationRecord['kind'], string> = {
   finished: 'Finished',
   failed: 'Failed',
   monitor: 'Watching',
+  plugin: 'Plugin message',
   'share-sign-in': 'Sharing sign-in',
   'resource-alert': 'Memory and disk',
   lessons: 'Lessons',

@@ -12,12 +12,13 @@ import {
   type PluginReviewApi,
   PluginReviewDialog,
 } from '../chats/plugin-review-dialog';
+import { PluginScheduleLine } from '../chats/plugin-schedule';
 import { formatRelativeTime } from '../chats/relative-time';
 import { useShowInFinder } from '../chats/use-show-in-finder';
 import { ActionMenu } from '../components/action-menu';
 import { AttentionBar } from '../components/attention-bar';
 import { ClampedText } from '../components/clamped-text';
-import { ConfirmDialog } from '../components/confirm-dialog';
+import { ConfirmChoices, ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
@@ -26,6 +27,7 @@ import { keepIfSame } from '../components/same-read';
 import { SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
 import { Dialog } from '../components/ui/dialog';
 import type { MenuItem } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
@@ -36,6 +38,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { WarnPill } from '../components/warn-pill';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { plural } from '../plural';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { PLUGINS_SETTINGS } from './catalog/plugins';
 import { PageBanner } from './page-banner';
@@ -50,6 +53,7 @@ interface PluginPatch {
   enabled?: boolean;
   folders?: string[];
   places?: PluginSummary['places'];
+  schedule?: NonNullable<PluginSummary['schedule']>;
 }
 
 const NOT_CONNECTED = 'Geniro is still starting. Try again in a moment.';
@@ -151,6 +155,7 @@ export function PluginsSettings({
   const [editingFile, setEditingFile] = useState<PluginSummary | null>(null);
   const [recentFolders, setRecentFolders] = useState<string[]>([]);
   const [asking, setAsking] = useState<PluginSummary | null>(null);
+  const [withData, setWithData] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const finder = useShowInFinder();
@@ -246,7 +251,12 @@ export function PluginsSettings({
     setDeleting(true);
     setAskError(null);
     try {
-      await api.deletePlugin({ slug: plugin.slug });
+      await api.deletePlugin({
+        slug: plugin.slug,
+        ...(withData && plugin.dataId !== null
+          ? { dataId: plugin.dataId }
+          : {}),
+      });
       setAsking(null);
       read();
     } catch (err: unknown) {
@@ -306,10 +316,12 @@ export function PluginsSettings({
                   }
                   onFolders={() => setEditing(plugin)}
                   onReview={() => setReviewing(plugin)}
+                  onSchedule={(schedule) => apply(plugin, { schedule })}
                   onEditFile={() => setEditingFile(plugin)}
                   onFinder={() => finder.show(plugin.path)}
                   onDelete={() => {
                     setAskError(null);
+                    setWithData(false);
                     setAsking(plugin);
                   }}
                 />
@@ -374,6 +386,17 @@ export function PluginsSettings({
           onCancel={() => setAsking(null)}
           onConfirm={() => void confirmDelete(asking)}>
           Its block leaves every chat. A backup of its folder is kept.
+          {asking.dataId === null ? null : (
+            <ConfirmChoices busy={deleting}>
+              <span className="mt-[12px] block">
+                <Checkbox
+                  checked={withData}
+                  onCheckedChange={setWithData}
+                  label={`Also delete its saved data · ${plural(asking.records, 'record', 'records')}`}
+                />
+              </span>
+            </ConfirmChoices>
+          )}
         </ConfirmDialog>
       )}
     </SettingsGroups>
@@ -400,6 +423,7 @@ function PluginRow({
   remote,
   onToggle,
   onPlace,
+  onSchedule,
   onFolders,
   onReview,
   onEditFile,
@@ -410,6 +434,9 @@ function PluginRow({
   remote: boolean;
   onToggle: (enabled: boolean) => void;
   onPlace: (place: PluginSummary['places'][number]) => void;
+  onSchedule: (
+    schedule: NonNullable<PluginSummary['schedule']>,
+  ) => Promise<string | null>;
   onFolders: () => void;
   onReview: () => void;
   onEditFile: () => void;
@@ -437,7 +464,9 @@ function PluginRow({
             action: true,
           },
         ]
-      : []),
+      : plugin.hasSteps && !invalid
+        ? [{ value: 'review', label: 'Review its tools…', action: true }]
+        : []),
     ...(remote
       ? []
       : [{ value: 'finder', label: 'Show in Finder', action: true }]),
@@ -502,6 +531,14 @@ function PluginRow({
               STATE_TEXT[line.tone],
             )}
           />
+          {plugin.schedule === null || invalid ? null : (
+            <PluginScheduleLine
+              name={name}
+              schedule={plugin.schedule}
+              onSave={waiting ? undefined : onSchedule}
+              className="text-[12.5px] max-sm:text-[13px]"
+            />
+          )}
         </span>
         {waiting ? (
           <Button

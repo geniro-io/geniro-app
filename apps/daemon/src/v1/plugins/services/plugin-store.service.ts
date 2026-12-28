@@ -6,6 +6,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -32,9 +33,13 @@ import {
   type StoredPlugin,
 } from '../plugins.types';
 import {
+  type PluginToolsSnapshot,
+  stepFilesError,
+} from '../utils/plugin-agent';
+import {
   type PluginRead,
   readPluginText,
-  withoutPluginPlaces,
+  withoutPluginSettings,
 } from '../utils/plugin-file';
 import {
   copyPluginFiles,
@@ -52,6 +57,9 @@ import { PluginEventBus } from './plugin-events.bus';
 /** Inside `.approved/<slug>/`: one line, the hash of the version that counts. */
 const CURRENT_FILE = 'current';
 const HASH_RE = /^[0-9a-f]{64}$/;
+/** What is kept beside an approved version, `<hash>.<kind>.json`, and goes with it. */
+const SAMPLE_FILE = 'sample';
+const TOOLS_FILE = 'tools';
 const PAGE_CHECKS_KEPT = 200;
 
 export interface PluginStoreOptions {
@@ -66,6 +74,8 @@ export interface PluginWriteOptions {
   approve: boolean;
   /** Data for later previews; left out, the version it replaces hands its own on. */
   sample?: unknown;
+  /** The tools of its agent steps as the user approved them; left out, handed on likewise. */
+  tools?: PluginToolsSnapshot;
 }
 
 export function manifestText(files: PluginFiles): string {
@@ -168,7 +178,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
   write(
     slug: string,
     files: PluginFiles,
-    { baseHash, approve, sample }: PluginWriteOptions,
+    { baseHash, approve, sample, tools }: PluginWriteOptions,
   ): Promise<StoredPlugin> {
     return this.serialized(slug, async () => {
       const before = await this.standing(slug);
@@ -183,7 +193,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
       }
       await this.replace(slug, files, before);
       if (approve) {
-        await this.recordApproved(slug, files, sample);
+        await this.recordApproved(slug, files, { sample, tools });
       }
       this.events?.publish({ slug });
       return this.standingOrThrow(slug);
@@ -191,14 +201,18 @@ export class PluginStoreService implements OnApplicationBootstrap {
   }
 
   /** Approve the version the caller saw; refused `PLUGIN_CHANGED` once the folder moved on. */
-  approve(slug: string, hash: string): Promise<StoredPlugin> {
+  approve(
+    slug: string,
+    hash: string,
+    tools?: PluginToolsSnapshot,
+  ): Promise<StoredPlugin> {
     return this.serialized(slug, async () => {
       const stored = await this.standingOrThrow(slug);
       assertBase(slug, stored, hash);
       if (stored.error !== null) {
         throw new BadRequestException('PLUGIN_INVALID', stored.error);
       }
-      await this.recordApproved(slug, stored.files, undefined);
+      await this.recordApproved(slug, stored.files, { tools });
       this.events?.publish({ slug });
       return this.standingOrThrow(slug);
     });
@@ -234,7 +248,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
       await this.backUp(slug, stored.files);
       await atomicWrite(join(this.pathOf(slug), PLUGIN_MANIFEST), text);
       if (keepsApproval && stored.state === 'approved') {
-        await this.recordApproved(slug, files, undefined);
+        await this.recordApproved(slug, files, {});
       }
       this.events?.publish({ slug });
       return this.standingOrThrow(slug);
@@ -261,6 +275,48 @@ export class PluginStoreService implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * Whether the approved plugin's folder is gone, or another one took its place
+   * while nobody looked; its approved copy goes with it, since a new folder of
+   * its name is another plugin.
+   */
+  dropRemoved(slug: string): Promise<boolean> {
+    return this.serialized(slug, async () => {
+      const gone = await lstat(this.pathOf(slug)).then(
+        () => false,
+        (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
+      );
+      // An unmounted or unreadable plugins folder says nothing about one plugin.
+      const removed = gone
+        ? await readdir(this.dir).then(
+            () => true,
+            () => false,
+          )
+        : await this.isAnother(slug);
+      if (removed) {
+        await removePluginFolder(this.approvedDir(slug));
+      }
+      return removed;
+    });
+  }
+
+  /** Whether the folder was made after the last approval and holds something else: Geniro and an editor change files in place. */
+  private async isAnother(slug: string): Promise<boolean> {
+    const [folder, approved] = await Promise.all([
+      stat(this.pathOf(slug)).catch(() => null),
+      stat(join(this.approvedDir(slug), CURRENT_FILE)).catch(() => null),
+    ]);
+    if (
+      folder === null ||
+      approved === null ||
+      folder.birthtimeMs <= approved.mtimeMs
+    ) {
+      return false;
+    }
+    const stored = await this.standing(slug).catch(() => null);
+    return stored !== null && stored.state !== 'approved';
+  }
+
   /** Keep an approved version's files on disk while a command started from them runs. */
   hold(slug: string, hash: string): () => void {
     const key = join(slug, hash);
@@ -282,19 +338,53 @@ export class PluginStoreService implements OnApplicationBootstrap {
   async sampleOf(slug: string, hash: string): Promise<unknown> {
     try {
       return JSON.parse(
-        await readFile(this.samplePath(slug, hash), 'utf8'),
+        await readFile(this.besidePath(slug, hash, SAMPLE_FILE), 'utf8'),
       ) as unknown;
     } catch {
       return undefined;
     }
   }
 
-  /** Files checked as a plugin: the manifest, then the page it names. */
+  /** The tools of the approved version's agent steps as last looked up, or null. */
+  async toolsOf(
+    slug: string,
+    hash: string,
+  ): Promise<PluginToolsSnapshot | null> {
+    try {
+      return JSON.parse(
+        await readFile(this.besidePath(slug, hash, TOOLS_FILE), 'utf8'),
+      ) as PluginToolsSnapshot;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keep tools looked up anew for the version that stands approved. */
+  keepTools(
+    slug: string,
+    hash: string,
+    tools: PluginToolsSnapshot,
+  ): Promise<void> {
+    return this.serialized(slug, async () => {
+      if ((await this.standing(slug))?.approved?.hash === hash) {
+        await atomicWrite(
+          this.besidePath(slug, hash, TOOLS_FILE),
+          JSON.stringify(tools),
+        );
+      }
+    });
+  }
+
+  /** Files checked as a plugin: the manifest, its steps' files, then the page it names. */
   read({ files, hash, error }: PluginFolderReading): PluginRead {
     if (error !== null) {
       return { ok: false, error };
     }
     const read = readPluginText(manifestText(files));
+    const stepError = read.ok ? stepFilesError(files, read.plugin) : null;
+    if (stepError !== null) {
+      return { ok: false, error: stepError };
+    }
     if (!read.ok || read.plugin.page === undefined) {
       return read;
     }
@@ -360,7 +450,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     return {
       hash,
       contentHash: pluginFilesHash(
-        withManifest(folder.files, withoutPluginPlaces(text)),
+        withManifest(folder.files, withoutPluginSettings(text)),
       ),
       dir,
       files: folder.files,
@@ -402,7 +492,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
   private async recordApproved(
     slug: string,
     files: PluginFiles,
-    sample: unknown,
+    { sample, tools }: Pick<PluginWriteOptions, 'sample' | 'tools'>,
   ): Promise<void> {
     const base = this.approvedDir(slug);
     const hash = pluginFilesHash(files);
@@ -420,8 +510,17 @@ export class PluginStoreService implements OnApplicationBootstrap {
     if (kept !== undefined) {
       const text = JSON.stringify(kept);
       if (text.length <= PLUGIN_SAMPLE_MAX_CHARS) {
-        await atomicWrite(this.samplePath(slug, hash), text);
+        await atomicWrite(this.besidePath(slug, hash, SAMPLE_FILE), text);
       }
+    }
+    const looked =
+      tools ??
+      (previous === null ? null : await this.toolsOf(slug, previous.hash));
+    if (looked !== null) {
+      await atomicWrite(
+        this.besidePath(slug, hash, TOOLS_FILE),
+        JSON.stringify(looked),
+      );
     }
     await atomicWrite(join(base, CURRENT_FILE), `${hash}\n`);
     await this.sweepApproved(slug);
@@ -450,8 +549,8 @@ export class PluginStoreService implements OnApplicationBootstrap {
     return join(this.dir, APPROVED_COPY_DIR, slug);
   }
 
-  private samplePath(slug: string, hash: string): string {
-    return join(this.approvedDir(slug), `${hash}.sample.json`);
+  private besidePath(slug: string, hash: string, kind: string): string {
+    return join(this.approvedDir(slug), `${hash}.${kind}.json`);
   }
 
   /** Copy the folder to `.backups/<slug>.<time>/`. */

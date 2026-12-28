@@ -20,6 +20,7 @@ import { RevealCallBlockContext, RevealCallContext } from './call-block';
 import {
   type CalleeContextResolver,
   CalleeContextResolverContext,
+  useSteadyResolver,
 } from './call-context';
 import {
   CallConversationContext,
@@ -72,6 +73,11 @@ import {
   type NotSentMessages,
   NotSentMessagesContext,
 } from './not-sent-messages';
+import {
+  NO_PLUGIN_PROJECTS,
+  type PluginProjects,
+  PluginProjectsContext,
+} from './plugin-host-context';
 import {
   ArtifactAnswersContext,
   type ArtifactAnswersStore,
@@ -218,6 +224,8 @@ export interface TranscriptValues {
   stoppedMonitors?: StoppedMonitors | null;
   /** Where the New messages line stands, and the room it left — see `NewMessagesContext`. */
   newMessages?: NewMessagesMarks;
+  /** The projects a plugin's message names — see `PluginProjectsContext`. */
+  pluginProjects?: PluginProjects;
 }
 
 /**
@@ -415,10 +423,11 @@ export function ChatProviders({
   children: React.ReactNode;
 }): React.JSX.Element {
   const liveDelegates = useLiveDelegates(liveText);
+  const steadyCallContext = useSteadyResolver(callContext);
   return (
     <CliLoginContext.Provider value={signIn}>
       <RetryContext.Provider value={retry}>
-        <CalleeContextResolverContext.Provider value={callContext}>
+        <CalleeContextResolverContext.Provider value={steadyCallContext}>
           <ApprovalRequestBodyContext.Provider value={approvalRequestBody}>
             <LiveDelegatesContext.Provider value={liveDelegates}>
               <LiveTextStoreContext.Provider value={liveStore}>
@@ -616,6 +625,7 @@ export function TranscriptContexts({
   dockedCards = NO_DOCKED_CARDS,
   stoppedMonitors = null,
   newMessages = NO_NEW_MESSAGES,
+  pluginProjects = NO_PLUGIN_PROJECTS,
   children,
 }: TranscriptValues & { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -669,7 +679,12 @@ export function TranscriptContexts({
                                                               value={
                                                                 newMessages
                                                               }>
-                                                              {children}
+                                                              <PluginProjectsContext.Provider
+                                                                value={
+                                                                  pluginProjects
+                                                                }>
+                                                                {children}
+                                                              </PluginProjectsContext.Provider>
                                                             </NewMessagesContext.Provider>
                                                           </StoppedMonitorsContext.Provider>
                                                         </StoppedBillsContext.Provider>

@@ -199,6 +199,25 @@ describe('AnswerForUserService', () => {
     expect(sent[0]?.images).toHaveLength(1);
   });
 
+  it('counts an answer to a question from when it was asked, so it never names what came after', async () => {
+    await userSays('this is not needed', 1);
+    await db.seedItem(MANAGER, seq++, at(2), 'approval_request', {
+      id: 'ask-1',
+      toolName: 'ask_user_question',
+      questions: [{ ...BACKOFF, options: [option('Item 1: not needed')] }],
+    });
+    await db.seedItem(MANAGER, seq++, at(9), 'approval_verdict', {
+      id: 'ask-1',
+      allow: true,
+      answer: 'Item 1: not needed',
+    });
+
+    expect(await service.saidThisTurn(MANAGER)).toEqual([
+      { text: 'Item 1: not needed', saidAt: at(2).getTime() },
+      { text: 'this is not needed', saidAt: at(1).getTime() },
+    ]);
+  });
+
   it('says so when the agent has not taken the answer yet', async () => {
     await asks('card-1', [BACKOFF]);
     await userSays('take exponential');

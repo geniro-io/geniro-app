@@ -63,6 +63,7 @@ export function MemberCardFoot({
   return (
     <>
       <span
+        data-slot="member-model-words"
         className={cn(
           'min-w-0 truncate',
           marks.length > 0 && !own.has('account') && 'max-sm:hidden',

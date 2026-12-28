@@ -10,12 +10,18 @@ import { useNarrowViewport } from './use-narrow-viewport';
 export const PHONE_ROWS_CLASS =
   'max-sm:flex max-sm:flex-col max-sm:gap-0 max-sm:divide-y max-sm:divide-border max-sm:overflow-hidden max-sm:rounded-card max-sm:bg-card max-sm:shadow-panel-sm';
 
-/** People as cards: two to a row, three from 1500px, by the window alone, and each with room for two lines of what they do, so that a panel opening beside them moves none; one block of rows on a phone. */
+/**
+ * People as cards: two to a row, three from 1500px, by the window alone, and
+ * each with room for two lines of what they do, so that a panel opening beside
+ * them moves none; one a line as a `list`; one block of rows on a phone.
+ */
 export function PersonGrid({
   label,
+  layout = 'grid',
   children,
 }: {
   label: string;
+  layout?: 'grid' | 'list';
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -23,7 +29,10 @@ export function PersonGrid({
       aria-label={label}
       data-slot="person-grid"
       className={cn(
-        'm-0 grid list-none grid-cols-2 gap-[12px] p-0 min-[1500px]:grid-cols-3',
+        'm-0 list-none p-0',
+        layout === 'grid'
+          ? 'grid grid-cols-2 gap-[12px] min-[1500px]:grid-cols-3'
+          : 'flex flex-col gap-[8px]',
         PHONE_ROWS_CLASS,
       )}>
       {children}
@@ -48,6 +57,7 @@ export function PersonCard({
   jobTitle,
   foot,
   selected = false,
+  layout = 'card',
   data,
 }: {
   /** The accessible name of the card's press, `Open Tess`. */
@@ -67,9 +77,13 @@ export function PersonCard({
   jobTitle?: string;
   foot?: React.ReactNode;
   selected?: boolean;
+  /** `row` states what they run on after the name, and gives it up in a narrow `team` container. */
+  layout?: 'card' | 'row';
   data?: Readonly<Record<`data-${string}`, string>>;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
+  const row = layout === 'row' && !narrow;
+  const footed = foot !== undefined && foot !== null;
   return (
     <NavListItem
       active={false}
@@ -85,14 +99,18 @@ export function PersonCard({
         'max-sm:focus-visible:outline-offset-[-2px]',
       )}
       className={cn(
-        'min-h-[112px] min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
+        'min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
+        row ? 'min-h-[64px] justify-center py-[11px]' : 'min-h-[112px]',
         CARD_HOVER_CLASS,
         'is-hover:[&_[data-slot=tag]]:bg-card',
         selected &&
           'bg-accent ring-1 ring-inset ring-field-border [&_[data-slot=tag]]:bg-card',
       )}
-      contentClassName="flex h-full flex-row gap-[12px] max-sm:h-auto max-sm:items-center">
-      <span className="flex shrink-0">{avatar(narrow ? 40 : 44)}</span>
+      contentClassName={cn(
+        'flex h-full flex-row gap-[12px] max-sm:h-auto max-sm:items-center',
+        row && 'h-auto items-center',
+      )}>
+      <span className="flex shrink-0">{avatar(narrow || row ? 40 : 44)}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
         <span className="flex min-w-0 items-baseline gap-[8px] text-[14px] leading-[20px] max-sm:text-[15px] max-sm:leading-[1.45]">
           <span
@@ -108,6 +126,13 @@ export function PersonCard({
               {aside}
             </span>
           ) : null}
+          {row && footed ? (
+            <span
+              data-slot="person-foot"
+              className="ml-auto flex max-w-[55%] min-w-0 shrink-0 items-center justify-end gap-[6px] self-center pl-[4px] text-[12px] leading-[17px] text-muted-foreground @min-[720px]/team:@max-[900px]/team:[&_[data-slot=member-model-words]]:hidden">
+              {foot}
+            </span>
+          ) : null}
         </span>
         {job || mark ? (
           <span
@@ -116,7 +141,7 @@ export function PersonCard({
             <span
               className={cn(
                 'min-w-0',
-                mark ? 'truncate' : 'line-clamp-2 break-words',
+                mark || row ? 'truncate' : 'line-clamp-2 break-words',
               )}>
               {job}
             </span>
@@ -125,7 +150,7 @@ export function PersonCard({
             ) : null}
           </span>
         ) : null}
-        {foot === undefined || foot === null ? null : (
+        {!footed || row ? null : (
           <span
             data-slot="person-foot"
             className="mt-auto flex min-w-0 items-center gap-[6px] pt-[5px] text-[12px] leading-[17px] text-muted-foreground max-sm:pt-0 max-sm:text-[13px]">

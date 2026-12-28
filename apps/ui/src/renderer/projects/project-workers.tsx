@@ -274,7 +274,7 @@ export function ProjectWorkers({
         <div
           data-slot="project-worker-row"
           className={cn(
-            'relative flex min-w-0 items-center rounded-card',
+            'relative flex min-w-0 items-center rounded-t-card only:rounded-card',
             !nobody &&
               'pl-[14px] transition-colors duration-fast ease-standard is-hover:bg-accent/50',
           )}>

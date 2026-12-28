@@ -105,6 +105,10 @@ export function ProjectWorkerPicker({
           })}
       align={look === 'change' && value !== '' ? 'end' : 'start'}
       aria-label="Who does the work"
+      // The row's press is positioned against the row, so the box around it must not be.
+      {...(look === 'change' && value !== ''
+        ? { wrapperClassName: 'static flex-1' }
+        : {})}
       onChange={(target) => onPick(projectWorkerPatch(target))}
       renderTrigger={(props, chosen) =>
         look === 'chip' ? (

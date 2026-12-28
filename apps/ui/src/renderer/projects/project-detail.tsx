@@ -134,8 +134,9 @@ function NamesValue({
     <span className="flex min-w-0 whitespace-pre">
       <span className="truncate">
         {names.length === 0 ? none : names.slice(0, NAMED_IN_A_ROW).join(', ')}
+        {more > 0 ? ',' : ''}
       </span>
-      {more > 0 ? <span className="shrink-0">{`, +${more}`}</span> : null}
+      {more > 0 ? <span className="shrink-0">{` +${more}`}</span> : null}
       {after === undefined ? null : (
         <span className="shrink-0">{` · ${after}`}</span>
       )}
@@ -653,7 +654,7 @@ export function ProjectDetail({
           type="button"
           data-slot="project-knowledge"
           className={cn(
-            'cursor-pointer rounded-sm text-left text-muted-foreground underline decoration-[var(--hint)] underline-offset-[3px] focus-outline is-hover:text-foreground',
+            'cursor-pointer rounded-sm text-left text-[length:inherit] font-normal text-muted-foreground underline decoration-[var(--hint)] underline-offset-[3px] focus-outline is-hover:text-foreground',
             PHONE_TOUCH_REACH_CLASS,
           )}
           onClick={() => onOpenKnowledge(project.id)}>
@@ -789,7 +790,10 @@ export function ProjectDetail({
   const editByChatting = (
     <>
       <MessagesSquare className="size-[14px]" aria-hidden />
-      Edit by chatting
+      {/* A narrow window keeps the project's name whole instead of these words. */}
+      <span className="sm:@max-[600px]/page-header:hidden">
+        Edit by chatting
+      </span>
       {chatWaits ? (
         <span
           data-slot="chat-awaiting-mark"

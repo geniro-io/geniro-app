@@ -63,7 +63,7 @@ export function ProjectAbout({
             variant="ghost"
             size="bar"
             aria-label="Edit project details"
-            className="-mt-[3px] -mr-[7px] ml-auto shrink-0 max-sm:-mt-[11px] max-sm:-mr-[14px]"
+            className="-mt-[3px] -mr-[7px] ml-auto shrink-0 max-sm:-mt-[11px] max-sm:-mr-[12px]"
             onClick={onEdit}>
             <Pencil aria-hidden className="size-[14px] max-sm:size-[18px]" />
           </Button>
@@ -95,7 +95,7 @@ export function ProjectAbout({
             data-slot="project-task-counts"
             title="Open tasks"
             className={cn(
-              'flex min-h-[24px] flex-wrap items-center gap-x-[12px] rounded-md text-left tabular-nums focus-outline is-hover:text-foreground',
+              'flex min-h-[24px] flex-wrap items-center gap-x-[12px] rounded-md text-left text-[length:inherit] font-normal tabular-nums focus-outline is-hover:text-foreground',
               'cursor-pointer',
               PHONE_TOUCH_REACH_CLASS,
             )}

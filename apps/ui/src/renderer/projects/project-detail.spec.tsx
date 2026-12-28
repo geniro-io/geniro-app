@@ -1040,6 +1040,9 @@ describe('ProjectDetail · who does the work', () => {
 
     expect(change.textContent).toContain('Review crew');
     expect(change.className).toContain('after:inset-0');
+    expect(change.closest('[data-slot="target-select"]')!.className).toContain(
+      'static',
+    );
     expect(row.querySelector('button button')).toBeNull();
     expect(row.querySelectorAll('button')).toHaveLength(2);
     await act(async () => change.click());

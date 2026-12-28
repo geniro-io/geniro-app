@@ -17,7 +17,6 @@ import { browserWindowHash } from '../shared/browser-window-route';
 import {
   type DaemonHandle,
   IPC,
-  type Settings,
   TRAFFIC_LIGHT_INSET,
 } from '../shared/contracts';
 import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
@@ -25,17 +24,10 @@ import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
-  FIRST_READING_MAX_AGE_MS,
-  shareAccountReadings,
-} from './account-readings-push';
-import { AgentOptionsPush } from './agent-options-push';
-import {
   installApplicationMenu,
   sendPageChord,
   showInMainWindow,
 } from './app-menu';
-import { appSettingsSnapshotOf } from './app-settings';
-import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
   type ArtifactPreviewDeps,
@@ -50,9 +42,7 @@ import {
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
-import { readClis } from './cli-detect';
 import { sweepCodeStampLeftovers } from './code-stamp';
-import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
 import { DaemonKeepAlive } from './daemon-keepalive';
 import type { DaemonQuitCause } from './daemon-pidfile';
@@ -67,16 +57,12 @@ import {
 import { installFetchDispatcher } from './fetch-dispatcher';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
-import { geniroToolsConfigOf, GeniroToolsPush } from './geniro-tools-push';
+import { pushFirstAccountReading } from './first-account-reading';
 import { countChangedFiles, readGitStamp } from './git-info';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
-import { KeptSessionConfigPush } from './kept-session-config-push';
-import { KnowledgeConfigPush } from './knowledge-config-push';
-import { LessonsConfigPush } from './lessons-config-push';
 import { flushWindowsThen } from './line-measurement-flush';
-import { memoryConfigOf, MemoryConfigPush } from './memory-config-push';
 import {
   applyFakeMicrophone,
   askMicrophoneAccess,
@@ -100,23 +86,14 @@ import { dockBadge } from './notifications/dock-badge';
 import { NotificationService } from './notifications/notifications.service';
 import { daemonAdmitsSite } from './plugin-site-admission';
 import { adoptLoginShellPath } from './process-path';
-import {
-  pullRequestFixConfigOf,
-  PullRequestFixConfigPush,
-} from './pull-request-fix-config-push';
 import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
 import { PullRequestMerger } from './pull-request-merge';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
 import { RemoteAccess } from './remote/remote-access';
-import { ResourceAlertsConfigPush } from './resource-alerts-config-push';
 import { ScheduleConductor } from './schedule-conductor';
-import {
-  type SearchConfig,
-  searchConfigOf,
-  SearchConfigPush,
-} from './search-config-push';
+import { type SearchConfig, searchConfigOf } from './search-config-push';
 import searchModelManifest from './search-model/search-model.manifest.json';
 import { SearchModelService } from './search-model/search-model.service';
 import {
@@ -131,26 +108,17 @@ import {
   updateSettings,
 } from './settings';
 import { migrateSettingsFile } from './settings-migrations';
+import { SettingsPushes } from './settings-pushes';
 import {
   settingsWritten,
   type SettingsWrittenEffect,
 } from './settings-written';
-import { ShareConfigPush } from './share-config-push';
-import {
-  type SpeechConfig,
-  speechConfigOf,
-  SpeechConfigPush,
-} from './speech-config-push';
+import { type SpeechConfig, speechConfigOf } from './speech-config-push';
 import speechModelManifest from './speech-model/speech-model.manifest.json';
 import { SpeechModelService } from './speech-model/speech-model.service';
-import {
-  suggestedRepliesConfigOf,
-  SuggestedRepliesConfigPush,
-} from './suggested-replies-config-push';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
-import { ToolUsageConfigPush } from './tool-usage-config-push';
 import { reportUncaughtErrors } from './uncaught-error-report';
 import {
   discardEditsQuestion,
@@ -277,150 +245,15 @@ reportUncaughtErrors((message, context) => {
     source: 'main-process',
   });
 });
-/**
- * The sharing settings live in settings.json and the daemon holds them in
- * memory only, so every daemon is told on start, after a restart from
- * Settings, and after any write that changed them.
- */
-const shareConfigPush = new ShareConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'share-config',
-  });
-});
-/**
- * The kept-session idle window and limit, the same way: the daemon holds it in memory
- * (an hour until the first push), so every daemon is told on start, after a
- * restart from Settings, and after any write that changed it.
- */
-const keptSessionConfigPush = new KeptSessionConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'kept-session-config',
-  });
-});
-/**
- * The tool log's retention, the same way: the daemon deletes nothing until the
- * first push, so every daemon is told on start and after any write that changed it.
- */
-const toolUsageConfigPush = new ToolUsageConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'tool-usage-config',
-  });
-});
-const agentOptionsPush = new AgentOptionsPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'agent-options',
-  });
-});
-const geniroToolsPush = new GeniroToolsPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'geniro-tools',
-  });
-});
-const commandCenterInstructionsPush = new CommandCenterInstructionsPush(
-  (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'command-center-instructions',
-    });
+const settingsPushes = new SettingsPushes({
+  report: (source, message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, { source });
   },
-);
-/**
- * The memory settings, the same way: the daemon holds them in memory (memory
- * on, agent writes active until the first push), so every daemon is told on
- * start, after a restart from Settings, and after any write that changed them.
- */
-const memoryConfigPush = new MemoryConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'memory-config',
-  });
-});
-/**
- * The search switch and the models it searches with, the same way: the daemon
- * holds them in memory, so every daemon is told on start and after each change.
- */
-const searchConfigPush = new SearchConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'search-config',
-  });
-});
-const speechConfigPush = new SpeechConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'speech-config',
-  });
-});
-const lessonsConfigPush = new LessonsConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'lessons-config',
-  });
-});
-const suggestedRepliesConfigPush = new SuggestedRepliesConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'suggested-replies-config',
-  });
-});
-const knowledgeConfigPush = new KnowledgeConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'knowledge-config',
-  });
-});
-const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'resource-alerts-config',
-  });
-});
-const pullRequestFixConfigPush = new PullRequestFixConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'pull-request-follow',
-  });
-});
-const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'app-settings-snapshot',
-  });
+  searchConfig: () => searchConfigNow(),
+  speechConfig: () => speechConfigNow(),
 });
 const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
-  (settings, handle) =>
-    appSettingsSnapshotPush.pushIfChanged(
-      handle,
-      appSettingsSnapshotOf(settings),
-    ),
-  (settings, handle) => shareConfigPush.pushIfChanged(handle, settings.sharing),
-  (settings, handle) =>
-    keptSessionConfigPush.pushIfChanged(handle, {
-      idleMinutes: settings.keptSessionIdleMinutes,
-      limit: settings.keptSessionLimit,
-    }),
-  (settings, handle) =>
-    toolUsageConfigPush.pushIfChanged(handle, {
-      toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
-    }),
-  (settings, handle) =>
-    agentOptionsPush.pushIfChanged(handle, { options: settings.agentOptions }),
-  (settings, handle) =>
-    geniroToolsPush.pushIfChanged(handle, geniroToolsConfigOf(settings)),
-  (settings, handle) =>
-    commandCenterInstructionsPush.pushIfChanged(handle, {
-      instructions: settings.commandCenterInstructions,
-    }),
-  (settings, handle) =>
-    memoryConfigPush.pushIfChanged(handle, memoryConfigOf(settings)),
-  (settings, handle) =>
-    lessonsConfigPush.pushIfChanged(handle, settings.lessons),
-  (settings, handle) =>
-    suggestedRepliesConfigPush.pushIfChanged(
-      handle,
-      suggestedRepliesConfigOf(settings.suggestedReplies),
-    ),
-  (settings, handle) =>
-    knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
-  (settings, handle) =>
-    resourceAlertsConfigPush.pushIfChanged(handle, settings.resourceAlerts),
-  (settings, handle) => {
-    const config = pullRequestFixConfigOf(settings);
-    return config === null
-      ? undefined
-      : pullRequestFixConfigPush.pushIfChanged(handle, config);
-  },
-  () => pushSearchConfig(),
+  ...settingsPushes.effects(),
   (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
   () => dockBadge.refresh(),
 ];
@@ -461,7 +294,7 @@ const searchModel = new SearchModelService({
       modelsDir: join(app.getPath('userData'), SEARCH_MODEL_DIR_NAME),
     }).download(manifest, input),
   pendingIndexComplete: () =>
-    searchConfigPush.pendingIndexComplete(supervisor.getHandle()),
+    settingsPushes.search.pendingIndexComplete(supervisor.getHandle()),
   pushConfig: () => pushSearchConfig(),
   broadcast: (state) => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -492,8 +325,12 @@ const speechModel = new SpeechModelService({
       modelsDir: join(app.getPath('userData'), SPEECH_MODEL_DIR_NAME),
     }).download(manifest, input),
   pushConfig: () =>
-    speechConfigPush.pushIfChanged(supervisor.getHandle(), speechConfigNow()),
-  busyModelDir: () => speechConfigPush.busyModelDir(supervisor.getHandle()),
+    settingsPushes.speech.pushIfChanged(
+      supervisor.getHandle(),
+      speechConfigNow(),
+    ),
+  busyModelDir: () =>
+    settingsPushes.speech.busyModelDir(supervisor.getHandle()),
   broadcast: (state) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
@@ -1189,7 +1026,7 @@ function searchConfigNow(): SearchConfig {
 
 /** Hands the daemon the search settings; resolves true once it holds them. */
 function pushSearchConfig(): Promise<boolean> {
-  return searchConfigPush.pushIfChanged(
+  return settingsPushes.search.pushIfChanged(
     supervisor.getHandle(),
     searchConfigNow(),
   );
@@ -1202,54 +1039,8 @@ function speechConfigNow(): SpeechConfig {
 /** Hand a daemon that just came up every setting it holds in memory only. */
 function pushDaemonConfig(handle: DaemonHandle): void {
   const settings = readSettings();
-  void shareConfigPush.push(handle, settings.sharing);
-  void keptSessionConfigPush.push(handle, {
-    idleMinutes: settings.keptSessionIdleMinutes,
-    limit: settings.keptSessionLimit,
-  });
-  void toolUsageConfigPush.push(handle, {
-    toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
-  });
-  void agentOptionsPush.push(handle, { options: settings.agentOptions });
-  void geniroToolsPush.push(handle, geniroToolsConfigOf(settings));
-  void commandCenterInstructionsPush.push(handle, {
-    instructions: settings.commandCenterInstructions,
-  });
-  void memoryConfigPush.push(handle, memoryConfigOf(settings));
-  void searchConfigPush.push(handle, searchConfigNow());
-  void speechConfigPush.push(handle, speechConfigNow());
-  void lessonsConfigPush.push(handle, settings.lessons);
-  void suggestedRepliesConfigPush.push(
-    handle,
-    suggestedRepliesConfigOf(settings.suggestedReplies),
-  );
-  void knowledgeConfigPush.push(handle, settings.knowledge);
-  void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
-  const pullRequestFixes = pullRequestFixConfigOf(settings);
-  if (pullRequestFixes !== null) {
-    void pullRequestFixConfigPush.push(handle, pullRequestFixes);
-  }
-  void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
+  settingsPushes.pushAll(handle, settings);
   void pushFirstAccountReading(handle, settings);
-}
-
-/** The daemon holds queued messages back until it has read who is signed in. */
-async function pushFirstAccountReading(
-  handle: DaemonHandle,
-  settings: Settings,
-): Promise<void> {
-  const report = (message: string): void => {
-    void reportMainLog(handle, 'warn', message, { source: 'account-readings' });
-  };
-  try {
-    await shareAccountReadings(
-      handle,
-      await readClis(settings, FIRST_READING_MAX_AGE_MS),
-      report,
-    );
-  } catch (error) {
-    report(`the agents could not be read: ${String(error)}`);
-  }
 }
 
 /**

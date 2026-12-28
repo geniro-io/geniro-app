@@ -23,46 +23,14 @@ const membersOf = (count: number): TeamFileDto['team']['members'] =>
     approval: 'ask',
   }));
 
-const teamOf = (count: number): TeamFileDto => ({
-  slug: 'dev-team',
-  hash: 'h1',
-  projectId: null,
-  basedOn: null,
-  insteadOf: null,
-  uses: {},
-  orphans: [],
-  asleep: [],
-  memberChanges: {},
-  changes: null,
-  under: {
-    name: null,
-    lead: null,
-    members: [],
-    baseCount: 0,
-    uses: {},
-    instructionBlocks: [],
-    extraInstructions: {},
-  },
-  team: {
-    name: 'Dev Team',
-    members: membersOf(count),
-    triggers: [{ kind: 'first-message', member: 'm0' }],
-    instructionBlocks: [],
-  },
-});
-
 function WorkersDemo({
   members = 4,
   own = 0,
   worker = 'team',
-  loaded = true,
-  failed = null,
 }: {
   members?: number;
   own?: number;
   worker?: 'team' | 'agent' | 'nobody';
-  loaded?: boolean;
-  failed?: string | null;
 }): React.JSX.Element {
   const agents = [
     aSavedAgent('ada', { name: 'Ada · Engineer' }),
@@ -91,11 +59,6 @@ function WorkersDemo({
             portrait: membersOf(members).map(({ id, name }) => ({ id, name })),
           },
         ]}
-        read={{
-          team: loaded ? teamOf(members) : null,
-          failed,
-          retry: () => undefined,
-        }}
         picker={(row) => (
           <Button
             variant="ghost"
@@ -106,7 +69,6 @@ function WorkersDemo({
         )}
         onOpenTeam={() => undefined}
         onOpenAgent={() => undefined}
-        onOpenPeople={() => undefined}
         onOpenOwnAgents={() => undefined}
         onNewAgent={() => undefined}
       />
@@ -128,10 +90,3 @@ export const ATeam: Story = {};
 export const ManyPeople: Story = { args: { members: 7, own: 12 } };
 
 export const OneAgent: Story = { args: { worker: 'agent' } };
-
-/** The room is the team's own, so nothing moves once it is read. */
-export const Loading: Story = { args: { loaded: false } };
-
-export const Failed: Story = {
-  args: { loaded: false, failed: 'Geniro is not answering.' },
-};

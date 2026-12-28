@@ -3,7 +3,7 @@
 - **Projects:** a card says who does the work and what to know now, such as "2 need you" and "1 working", or only that autopilot stopped
 - **Projects:** a project's page starts with what the project is: its description (or Add a description), folder, task key and how its tasks stand, a press on which opens them
 - **Projects:** under it, who does the work, what agents know and use, and how they work, each row naming what it holds, such as "Code style, Releases, +1"
-- **Projects:** a press anywhere on the Who does the work row changes who does it, and the picture beside it opens the agent or team
+- **Projects:** a press anywhere on the Who does the work row changes who does it, and the picture beside it opens the agent or team. The team's own agents are no longer listed there; its page has them
 - **Projects:** Knowledge is a link at the foot of the project's page, with how many documents it holds and how many wait for you
 - **Project details:** the folder path is one line that keeps the folder's name in sight and copies the whole path, and the facts stand apart from what you edit
 - A back arrow stands left of the path on every page that has one above it

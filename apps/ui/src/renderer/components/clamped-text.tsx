@@ -6,6 +6,8 @@ import { FoldChevron } from './ui/fold-chevron';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
+const EMPTY_LINES = /\n(?:[ \t]*\n)+/g;
+
 const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
   variants: {
     clamp: {
@@ -21,7 +23,8 @@ const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
 /**
  * Text held to a few lines, with a › Show more / ⌄ Show less toggle that
  * appears only when the text is cut, pressed 44px tall on a phone. Given `onOpen`, the toggle opens the whole text
- * elsewhere instead of unfolding it in place. Given `expanded`, whether it is
+ * elsewhere instead of unfolding it in place. Cut text drops its empty lines,
+ * so the … always ends a line with words. Given `expanded`, whether it is
  * unfolded is the caller's, told through `onExpandedChange`.
  */
 export function ClampedText({
@@ -70,7 +73,9 @@ export function ClampedText({
       onExpandedChange(!expanded);
     }
   };
-  const [overflowing, setOverflowing] = useState(false);
+  const [reading, setReading] = useState({ cut: false, width: 0, round: 0 });
+  const overflowing = reading.cut;
+  const squeezed = overflowing && !expanded;
 
   useLayoutEffect(() => {
     if (expanded) {
@@ -80,8 +85,19 @@ export function ClampedText({
     if (body === null) {
       return;
     }
-    return watchClampedBody(body, setOverflowing);
-  }, [expanded, text]);
+    return watchClampedBody(body, (isCut) => {
+      const width = body.clientWidth;
+      setReading((last) => {
+        if (!last.cut || isCut) {
+          return { ...last, cut: isCut, width };
+        }
+        // Without its empty lines the text may fit; another width asks again with them.
+        return last.width === width
+          ? last
+          : { cut: false, width, round: last.round + 1 };
+      });
+    });
+  }, [expanded, text, reading.round]);
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -94,7 +110,7 @@ export function ClampedText({
           className,
         )}>
         {lead}
-        {text}
+        {squeezed ? text.replace(EMPTY_LINES, '\n') : text}
       </p>
       {overflowing || cut || expanded || actions !== undefined ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

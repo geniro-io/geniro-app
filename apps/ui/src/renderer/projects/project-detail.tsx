@@ -83,7 +83,6 @@ import { ProjectMoreMenu } from './project-more-menu';
 import {
   MakeProjectTeamDialog,
   ProjectAgentPeople,
-  ProjectTeamPeople,
   useProjectTeam,
 } from './project-people';
 import { ProjectRunConfigs } from './project-run-configs';
@@ -110,8 +109,8 @@ const SECTION_TITLE: Record<ProjectSection, string> = {
   'run-configurations': 'Saved setups',
 };
 
-/** What the page can turn to: a section, or on a phone the people behind a row. */
-type PagePart = ProjectSection | 'people' | 'own-agents';
+/** What the page can turn to: a section, or on a phone the agents of this project alone. */
+type PagePart = ProjectSection | 'own-agents';
 
 const NO_TOOLS_READ: readonly string[] = [];
 
@@ -510,7 +509,6 @@ export function ProjectDetail({
         project={project}
         agents={sources.agents}
         teams={sources.teams}
-        read={projectTeam}
         picker={(row) => (
           <ProjectWorkerPicker
             look="change"
@@ -528,7 +526,6 @@ export function ProjectDetail({
         )}
         onOpenTeam={onOpenTeam}
         onOpenAgent={openAgent}
-        onOpenPeople={() => setSection('people')}
         onOpenOwnAgents={() => setSection('own-agents')}
         onNewAgent={() => onNewAgent(project.id)}
       />
@@ -707,26 +704,6 @@ export function ProjectDetail({
             onError={failed}
           />
         );
-      case 'people':
-        return (
-          <>
-            <ProjectTeamPeople
-              read={projectTeam}
-              agentsApi={apis?.agents ?? null}
-              configProfiles={configProfiles}
-              onOpenTeam={onOpenTeam}
-            />
-            {sharedTeam === null || apis === null ? null : (
-              <Button
-                type="button"
-                variant="secondary"
-                size="touch"
-                onClick={() => setMakingTeam(true)}>
-                Make a team for this project…
-              </Button>
-            )}
-          </>
-        );
       case 'own-agents':
         return (
           <ProjectAgentPeople
@@ -742,13 +719,7 @@ export function ProjectDetail({
     }
   };
   const partTitle = (shown: PagePart): string =>
-    shown === 'people'
-      ? (team?.team.name ??
-        sources.teams.find((entry) => entry.slug === teamSlug)?.name ??
-        'Agents')
-      : shown === 'own-agents'
-        ? 'Agents only here'
-        : SECTION_TITLE[shown];
+    shown === 'own-agents' ? 'Agents only here' : SECTION_TITLE[shown];
 
   const content = (): React.JSX.Element => (
     <>

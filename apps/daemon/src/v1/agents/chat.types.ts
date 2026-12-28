@@ -4552,7 +4552,8 @@ export type PausedSpan = z.infer<typeof PausedSpanSchema>;
  * WRAPPED in an object rather than answering `ChatTotals` at the root:
  * {@link ChatTotalsWireSchema} carries `.meta({ id })`, and nestjs-zod would
  * register the component under that id while the response still pointed at the
- * DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
+ * DTO class name — the dangling `$ref` `setupSwagger` fails the document
+ * request on.
  */
 export const ChatTotalsResponseSchema = z.object({
   totals: ChatTotalsWireSchema,
@@ -4668,8 +4669,9 @@ export const ChatMetricsWireSchema = z.object({
 });
 // No `.meta({ id })` on this one: it is a RESPONSE DTO ROOT, and nestjs-zod
 // would then register the component under the id while the route still points
-// at the DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
-// The nested shapes above carry ids precisely because they are not roots.
+// at the DTO class name — the dangling `$ref` `setupSwagger` fails the document
+// request on. The nested shapes above carry ids precisely because they are not
+// roots.
 export type ChatMetricsWire = z.infer<typeof ChatMetricsWireSchema>;
 
 /**
@@ -4863,7 +4865,7 @@ export type ChatSearchHit = z.infer<typeof ChatSearchHitSchema>;
  *
  * No `.meta({ id })` on this root: nestjs-zod would then register the component
  * under that id while the response still points at the DTO class name, and
- * `setupSwagger` fails the boot on the dangling `$ref`.
+ * `setupSwagger` fails the document request on the dangling `$ref`.
  */
 export const ChatSearchResultSchema = z.object({
   hits: z.array(ChatSearchHitSchema),
@@ -4995,7 +4997,7 @@ export type ChatTimelineEvent = z.infer<typeof ChatTimelineEventSchema>;
  *
  * No `.meta({ id })` on this root: nestjs-zod would register the component
  * under that id while the response still points at the DTO class name, and
- * `setupSwagger` fails the boot on the dangling `$ref`.
+ * `setupSwagger` fails the document request on the dangling `$ref`.
  */
 export const ChatTimelineWireSchema = z.object({
   markers: z.array(ChatTimelineMarkerSchema),
@@ -9665,7 +9667,7 @@ export type ChatExportCallWire = z.infer<typeof ChatExportCallSchema>;
  *
  * `items` inlines {@link ItemWireSchema} rather than referencing it as a named
  * component: that schema is `ItemDto`'s ROOT, so giving it `.meta({ id })` is
- * the dangling `$ref` `setupSwagger` fails the boot on.
+ * the dangling `$ref` `setupSwagger` fails the document request on.
  *
  * No `.meta({ id })` on this one either — it is a response DTO root.
  */
@@ -10139,8 +10141,8 @@ export const AgentEffortListingWireSchema = z
       .describe('Why there are no levels; null when there are.'),
   })
   // Named, like its siblings: a part of `AgentVocabularyWireSchema`, never a
-  // response root (an id on a root is the dangling `$ref` `setupSwagger`
-  // fails the boot on).
+  // response root (an id on a root is the dangling `$ref` `setupSwagger` fails
+  // the document request on).
   .meta({ id: 'AgentEffortListing' });
 /**
  * One context-window size a model can be run at.
@@ -11235,7 +11237,7 @@ export const RUN_GROUP_NAME_MAX = 60;
  * No `.meta({ id })` on this ROOT: it backs an array response DTO, and an id
  * here would register the component under that name while the array response
  * still points at the DTO class — the dangling `$ref` `setupSwagger` fails the
- * boot on.
+ * document request on.
  */
 export const RunGroupWireSchema = z.object({
   id: z.string(),
@@ -12394,8 +12396,9 @@ export const AgentSessionListingWireSchema = z.object({
 });
 // No `.meta({ id })` on this one: it is a RESPONSE DTO ROOT, and nestjs-zod
 // would then register the component under the id while the route still points
-// at the DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
-// The nested row above carries an id precisely because it is not a root.
+// at the DTO class name — the dangling `$ref` `setupSwagger` fails the document
+// request on. The nested row above carries an id precisely because it is not a
+// root.
 export type AgentSessionListingWire = z.infer<
   typeof AgentSessionListingWireSchema
 >;

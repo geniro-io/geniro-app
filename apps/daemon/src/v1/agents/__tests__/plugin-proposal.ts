@@ -32,6 +32,9 @@ export function pluginProposal(
     summary: null,
     places: [],
     placesKeptOff: [],
+    agent: null,
+    schedule: null,
+    message: null,
     sample: null,
     ...change,
   };

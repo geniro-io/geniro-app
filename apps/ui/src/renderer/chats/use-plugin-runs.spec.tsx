@@ -40,6 +40,7 @@ const LATER = '2026-11-25T10:07:00.000Z';
 interface FakeApi {
   runPlugin: Mock<PluginRunsApi['runPlugin']>;
   pressPluginButton: Mock<PluginRunsApi['pressPluginButton']>;
+  checkPluginNow: Mock<PluginRunsApi['checkPluginNow']>;
 }
 
 const fakeApi = (
@@ -48,6 +49,9 @@ const fakeApi = (
   runPlugin: vi.fn<PluginRunsApi['runPlugin']>(answer),
   pressPluginButton: vi.fn<PluginRunsApi['pressPluginButton']>(async () =>
     pluginPress(),
+  ),
+  checkPluginNow: vi.fn<PluginRunsApi['checkPluginNow']>(async () =>
+    pluginPress({ buttonId: 'check' }),
   ),
 });
 

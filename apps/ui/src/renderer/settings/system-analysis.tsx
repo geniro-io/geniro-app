@@ -346,7 +346,9 @@ export function SystemAnalysisPage({
         title={SYSTEM_ANALYSIS_SETTINGS.lookBack.label}
         settingId={SYSTEM_ANALYSIS_SETTINGS.lookBack.id}>
         <SettingsPanel>
-          <AnalysisPicture />
+          <SettingsPanelRow layout="block">
+            <AnalysisPicture />
+          </SettingsPanelRow>
           <SettingsPanelRow {...settingRow(SYSTEM_ANALYSIS_SETTINGS.period)}>
             <Select
               className="w-auto"

@@ -972,24 +972,58 @@ describe('Settings updates section', () => {
       updateChannel: 'beta',
     });
     await mount('general');
-    const trigger = (): HTMLButtonElement =>
-      container.querySelector<HTMLButtonElement>('#settings-update-channel')!;
-    expect(trigger().textContent).toBe('Beta');
-
-    await act(async () => trigger().click());
-    const options = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    const cards = (): HTMLButtonElement[] => [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '#settings-update-channel [role="radio"]',
+      ),
     ];
-    expect(options.map((option) => option.textContent)).toEqual([
-      'Stable',
-      'Beta',
+    const read = (): (string | null)[][] =>
+      cards().map((card) => [
+        card.textContent,
+        card.getAttribute('aria-checked'),
+      ]);
+    expect(read()).toEqual([
+      ['Stable', 'false'],
+      ['Beta', 'true'],
     ]);
-    await act(async () => options[0]!.click());
+
+    await act(async () => cards()[0]!.click());
 
     expect(geniro.updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ updateChannel: 'stable' }),
     );
-    expect(trigger().textContent).toBe('Stable');
+    expect(read()).toEqual([
+      ['Stable', 'true'],
+      ['Beta', 'false'],
+    ]);
+  });
+
+  it('offers the agent’s steps Shown or Folded, Folded being the setting on', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...(await geniro.getSettings()),
+      collapseToolSteps: false,
+    });
+    await mount('general');
+    const card = (name: string): HTMLButtonElement =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '#settings-collapse-tool-steps [role="radio"]',
+        ),
+      ].find((candidate) => candidate.textContent === name)!;
+    expect(card('Shown').getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => card('Folded').click());
+
+    expect(geniro.updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ collapseToolSteps: true }),
+    );
+    expect(card('Folded').getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => card('Shown').click());
+
+    expect(geniro.updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ collapseToolSteps: false }),
+    );
   });
 
   it('auto-saves the update toggle on flip — no Save button', async () => {
@@ -1767,25 +1801,39 @@ describe('Settings instructions — typing redraws the field, not the screen', (
 });
 
 describe('Settings — Geniro tools', () => {
-  const toolsSelect = (): HTMLButtonElement =>
-    container.querySelector<HTMLButtonElement>('#settings-geniro-tools')!;
+  const toolsCards = (): HTMLButtonElement[] => [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      '#settings-geniro-tools [role="radio"]',
+    ),
+  ];
+  const chosenTools = (): string | null | undefined =>
+    toolsCards().find((card) => card.getAttribute('aria-checked') === 'true')
+      ?.textContent;
 
   it('offers scripts as the default and saves one by one as the whole choice', async () => {
     await mount('agents');
 
-    expect(toolsSelect().textContent).toBe('With scripts');
+    expect(toolsCards().map((card) => card.textContent)).toEqual([
+      'With scripts',
+      'One by one',
+    ]);
+    expect(chosenTools()).toBe('With scripts');
 
-    await act(async () => toolsSelect().click());
-    await act(async () =>
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((option) => option.textContent === 'One by one')!
-        .click(),
-    );
+    await act(async () => toolsCards()[1]!.click());
 
     expect(geniro.updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ geniroTools: 'classic' }),
     );
-    expect(toolsSelect().textContent).toBe('One by one');
+    expect(chosenTools()).toBe('One by one');
+    for (const bridge of ['files', 'shell', 'edits'] as const) {
+      expect(bridgeSwitch(bridge)).toBeNull();
+    }
+
+    await act(async () => toolsCards()[0]!.click());
+
+    for (const bridge of ['files', 'shell', 'edits'] as const) {
+      expect(bridgeSwitch(bridge)).not.toBeNull();
+    }
   });
 
   const bridgeSwitch = (
@@ -2680,7 +2728,7 @@ describe('Settings appearance section', () => {
   function swatches(): HTMLButtonElement[] {
     return [
       ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="theme-picker"] button',
+        '[role="radiogroup"][aria-label="Theme"] button',
       ),
     ];
   }
@@ -3556,7 +3604,9 @@ describe('Settings — what another device saves', () => {
       await tick();
     };
     await flip('#settings-check-updates');
-    await flip('#settings-collapse-tool-steps');
+    await flip(
+      '#settings-collapse-tool-steps [role="radio"][aria-checked="false"]',
+    );
 
     expect(headState()).toBe('error');
     expect(store.get().checkForUpdates).toBe(true);

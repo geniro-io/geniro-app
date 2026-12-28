@@ -1471,6 +1471,23 @@ describe('Memory and the agent apps’ own memory', () => {
   const toggle = () =>
     document.querySelector<HTMLElement>('#settings-memory-native-off')!;
 
+  it('saves who approves a new note as the card picked for it', async () => {
+    install({ ...DEFAULT_SETTINGS.memory, agentWrites: 'active' });
+    await render();
+    const card = (name: string): HTMLButtonElement =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="radiogroup"][aria-label="New notes from agents"] [role="radio"]',
+        ),
+      ].find((candidate) => candidate.textContent === name)!;
+    expect(card('Saved at once').getAttribute('aria-checked')).toBe('true');
+
+    await press(card('Ask me first'));
+
+    expect(writes).toEqual([{ memory: { agentWrites: 'pending' } }]);
+    expect(card('Ask me first').getAttribute('aria-checked')).toBe('true');
+  });
+
   it('turns the apps’ own memory off when its switch is put on, and back on when it is put off', async () => {
     install({ ...DEFAULT_SETTINGS.memory, nativeMemoryOff: false });
     await render();

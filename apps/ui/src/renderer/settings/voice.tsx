@@ -39,7 +39,6 @@ import {
 import { formatBytes } from '../format-bytes';
 import { VOICE_SETTINGS } from './catalog/voice';
 import { PageBanner } from './page-banner';
-import { VoiceShortcutPicture } from './setting-pictures';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 import { forgetStorageReading } from './storage';
@@ -449,7 +448,6 @@ export function VoiceSettings(): React.JSX.Element {
           <SettingsPanelRow {...settingRow(VOICE_SETTINGS.shortcut)}>
             <Kbd variant="tone">{primaryKeys('dictate')}</Kbd>
           </SettingsPanelRow>
-          <VoiceShortcutPicture />
         </SettingsPanel>
         <p
           data-slot="macos-dictation-note"

@@ -93,7 +93,9 @@ const settingsPanelRow = cva(
        * its value: on a phone it stands on its label's line while both fit
        * whole, and on a line of its own under the words when they do not. `block` is for content that IS
        * the width — a textarea, a run of swatches — where the label sits above
-       * it and nothing is right-aligned.
+       * it and nothing is right-aligned. `cards` is a choice drawn as cards: at
+       * the right while the panel is wide, across it under the words once the
+       * panel is narrow, whatever the window.
        */
       layout: {
         inline: 'items-center gap-[16px]',
@@ -101,6 +103,8 @@ const settingsPanelRow = cva(
           'items-center gap-[16px] max-sm:flex-col max-sm:items-stretch max-sm:gap-[8px]',
         fit: 'items-center gap-[16px] max-sm:flex-wrap max-sm:content-center max-sm:items-start max-sm:gap-x-[4px] max-sm:gap-y-[8px]',
         block: 'flex-col justify-center gap-[8px]',
+        cards:
+          'items-center gap-[16px] @max-[520px]:flex-col @max-[520px]:items-stretch @max-[520px]:gap-[8px] @max-[520px]:pb-[14px]',
       },
     },
     defaultVariants: { layout: 'inline' },
@@ -114,6 +118,7 @@ const settingsPanelHeading = cva('flex min-w-min flex-col gap-[2px]', {
       choice: 'flex-1 max-sm:flex-none',
       fit: 'flex-1 max-sm:flex-auto max-sm:[&>*:not(:first-child)]:w-0 max-sm:[&>*:not(:first-child)]:min-w-full',
       block: '',
+      cards: 'flex-1 @max-[520px]:flex-none',
     },
   },
   defaultVariants: { layout: 'inline' },
@@ -131,6 +136,7 @@ const settingsPanelControl = cva(
         choice: 'shrink-0 justify-end max-sm:justify-start',
         fit: 'justify-end',
         block: 'w-full flex-col items-stretch',
+        cards: 'shrink-0 justify-end @max-[520px]:w-full',
       },
     },
     defaultVariants: { layout: 'inline' },
@@ -155,6 +161,7 @@ export function SettingsPanelRow({
   htmlFor,
   description,
   hint,
+  hintPicture,
   error,
   layout,
   settingId,
@@ -170,6 +177,8 @@ export function SettingsPanelRow({
   description?: React.ReactNode;
   /** A longer explanation behind a "?" after the label, shown on hover or keyboard focus. */
   hint?: React.ReactNode;
+  /** A drawing above the words behind the "?", for the eye only. */
+  hintPicture?: React.ReactNode;
   /** What is wrong with the value, in the description's place while it stands. */
   error?: React.ReactNode;
   /**
@@ -203,6 +212,9 @@ export function SettingsPanelRow({
                 subject={label}
                 slot="settings-panel-hint"
                 reach={htmlFor === undefined ? 'words' : 'tight'}>
+                {hintPicture === undefined ? null : (
+                  <div className="mb-[2px]">{hintPicture}</div>
+                )}
                 {typeof hint === 'string' ? (
                   hint
                     .split('\n\n')

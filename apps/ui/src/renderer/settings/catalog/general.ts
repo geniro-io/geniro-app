@@ -3,6 +3,7 @@ import { defineSettings } from '../settings-catalog';
 export const GENERAL_SETTINGS = defineSettings('general', {
   theme: {
     label: 'Theme',
+    description: 'System follows your device.',
     words: 'appearance look colour color light dark',
     why: 'Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset.',
   },

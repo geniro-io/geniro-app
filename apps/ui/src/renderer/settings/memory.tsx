@@ -53,6 +53,7 @@ import { MemoryLeaveQuestion } from '../components/memory-leave-question';
 import { MemoryRow } from '../components/memory-row';
 import { MemorySortPanel } from '../components/memory-sort-panel';
 import { MEMORY_TYPES, memoryTypeLabel } from '../components/memory-types';
+import { PicturePicker } from '../components/picture-picker';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SearchField } from '../components/search-panel';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
@@ -63,7 +64,6 @@ import {
 } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
-import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -96,7 +96,7 @@ import {
 } from './memory-triage-settings';
 import { PageBanner } from './page-banner';
 import { MEMORY_AGENT_WRITES } from './setting-choices';
-import { MemoryPicture } from './setting-pictures';
+import { AGENT_WRITES_PICTURES } from './setting-pictures';
 import { settingIds, settingRow } from './settings-catalog';
 import { type CheckClient, useMemoryCheck } from './use-memory-check';
 import {
@@ -136,6 +136,11 @@ interface ProjectOption {
   name: string;
 }
 
+const AGENT_WRITES_CARDS = MEMORY_AGENT_WRITES.map(({ id, label }) => ({
+  value: id,
+  label,
+  picture: AGENT_WRITES_PICTURES[id],
+}));
 const NO_TRIAGE_AGENTS: readonly AgentKind[] = [];
 const NO_LESSONS: readonly LessonProposal[] = [];
 const NO_PROJECTS: readonly ProjectOption[] = [];
@@ -1184,31 +1189,17 @@ export function Memory({
               onCheckedChange={(on) => saveSettings({ enabled: on })}
             />
           </SettingsPanelRow>
-          <SettingsPanelRow {...settingRow(MEMORY_SETTINGS.agentNotes)}>
-            <Select
-              aria-label={MEMORY_SETTINGS.agentNotes.label}
-              className="w-auto"
-              groups={[
-                {
-                  items: MEMORY_AGENT_WRITES.map(({ id, label }) => ({
-                    value: id,
-                    label,
-                  })),
-                },
-              ]}
+          <SettingsPanelRow
+            {...settingRow(MEMORY_SETTINGS.agentNotes)}
+            layout="cards">
+            <PicturePicker
+              label={MEMORY_SETTINGS.agentNotes.label}
               value={current.agentWrites}
+              options={AGENT_WRITES_CARDS}
               disabled={memory === null}
-              onValueChange={(value) => {
-                const agentWrites = MEMORY_AGENT_WRITES.find(
-                  ({ id }) => id === value,
-                )?.id;
-                if (agentWrites !== undefined) {
-                  saveSettings({ agentWrites });
-                }
-              }}
+              onSelect={(agentWrites) => saveSettings({ agentWrites })}
             />
           </SettingsPanelRow>
-          <MemoryPicture writes={current.agentWrites} />
           <LearnRow lessons={lessons} onOpen={() => onOpenLessons?.()} />
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.nativeMemoryOff)}

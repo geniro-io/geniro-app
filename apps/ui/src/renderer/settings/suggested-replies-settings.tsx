@@ -12,8 +12,6 @@ import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useLiveDaemonRead } from '../use-live-daemon-read';
-import { GENERAL_SETTINGS } from './catalog/general';
-import { SuggestedReplyPicture } from './setting-pictures';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 import {
@@ -123,22 +121,17 @@ function SettingsRepliesRow({
   children,
 }: SuggestedRepliesRowProps): React.JSX.Element {
   return (
-    <>
-      <SettingsPanelRow
-        {...settingRow(entry)}
-        htmlFor={htmlFor}
-        layout={layout}
-        attention={attention}
-        description={line}>
-        {valueOnPhone === undefined ? (
-          children
-        ) : (
-          <OnYourMacValue value={valueOnPhone} />
-        )}
-      </SettingsPanelRow>
-      {entry === GENERAL_SETTINGS.suggestedReplies ? (
-        <SuggestedReplyPicture />
-      ) : null}
-    </>
+    <SettingsPanelRow
+      {...settingRow(entry)}
+      htmlFor={htmlFor}
+      layout={layout}
+      attention={attention}
+      description={line}>
+      {valueOnPhone === undefined ? (
+        children
+      ) : (
+        <OnYourMacValue value={valueOnPhone} />
+      )}
+    </SettingsPanelRow>
   );
 }

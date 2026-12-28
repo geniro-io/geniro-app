@@ -416,6 +416,7 @@ export function SearchSettings({
         <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(SEARCH_SETTINGS.searchByMeaning)}
+            hintPicture={<MeaningSearchPicture />}
             {...(remote ? { hint: undefined } : {})}
             settingId={
               meaningOn
@@ -444,7 +445,6 @@ export function SearchSettings({
               </>
             )}
           </SettingsPanelRow>
-          <MeaningSearchPicture />
           {meaningOn && !remote ? (
             <>
               <SettingsPanelRow

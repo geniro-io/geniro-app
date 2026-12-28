@@ -36,7 +36,7 @@ function render(
 function swatches(): HTMLButtonElement[] {
   return [
     ...container.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="theme-picker"] button',
+      '[role="radiogroup"][aria-label="Theme"] button',
     ),
   ];
 }

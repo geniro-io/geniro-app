@@ -68,6 +68,7 @@ import {
 } from '../components/mcp-migration-dialog';
 import { OnYourMacValue } from '../components/on-your-mac-value';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import { PicturePicker } from '../components/picture-picker';
 import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
@@ -165,10 +166,9 @@ import {
   GENIRO_TOOLS_OPTIONS,
 } from './setting-choices';
 import {
-  FoldStepsPicture,
-  IdleAgentPicture,
-  ToolsModePicture,
-  UpdateChannelPicture,
+  FOLD_STEPS_PICTURES,
+  TOOLS_MODE_PICTURES,
+  UPDATE_CHANNEL_PICTURES,
 } from './setting-pictures';
 import {
   settingsWaitingCounts,
@@ -265,6 +265,24 @@ function savableInstructions(value: string): boolean {
 }
 
 type AgentOptions = Partial<Record<CliKind, Record<string, boolean>>>;
+
+const TOOLS_MODE_CARDS = GENIRO_TOOLS_OPTIONS.map(({ id, label }) => ({
+  value: id,
+  label,
+  picture: TOOLS_MODE_PICTURES[id],
+}));
+
+/** Fold the agent’s steps as its two cards: Folded is the setting on. */
+const FOLD_STEPS_CARDS = [
+  { value: 'shown', label: 'Shown', picture: FOLD_STEPS_PICTURES.shown },
+  { value: 'folded', label: 'Folded', picture: FOLD_STEPS_PICTURES.folded },
+] as const;
+
+const UPDATE_CHANNEL_CARDS = UPDATE_CHANNEL_OPTIONS.map(({ id, label }) => ({
+  value: id,
+  label,
+  picture: UPDATE_CHANNEL_PICTURES[id],
+}));
 
 const CODE_MODE_BRIDGES: readonly {
   bridge: keyof CodeModeBridgesSettings;
@@ -2002,7 +2020,6 @@ export function Settings({
                               aria-label="Minutes to keep an idle agent running"
                             />
                           </SettingsPanelRow>
-                          <IdleAgentPicture minutes={keptSessionIdleMinutes} />
                           {remote ? null : (
                             <SettingsPanelRow
                               {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
@@ -2051,27 +2068,15 @@ export function Settings({
                         <SettingsPanel>
                           <SettingsPanelRow
                             {...settingRow(AGENTS_SETTINGS.geniroTools)}
-                            htmlFor="settings-geniro-tools">
-                            <Select
+                            layout="cards">
+                            <PicturePicker
                               id="settings-geniro-tools"
-                              className="w-auto"
-                              aria-label={AGENTS_SETTINGS.geniroTools.label}
-                              groups={[
-                                {
-                                  items: GENIRO_TOOLS_OPTIONS.map(
-                                    ({ id, label }) => ({ value: id, label }),
-                                  ),
-                                },
-                              ]}
+                              label={AGENTS_SETTINGS.geniroTools.label}
                               value={geniroTools}
-                              onValueChange={(next) =>
-                                onGeniroToolsChange(
-                                  next as SettingsShape['geniroTools'],
-                                )
-                              }
+                              options={TOOLS_MODE_CARDS}
+                              onSelect={onGeniroToolsChange}
                             />
                           </SettingsPanelRow>
-                          <ToolsModePicture mode={geniroTools} />
                           {geniroTools === 'code'
                             ? CODE_MODE_BRIDGES.map(({ bridge, entry }) => (
                                 <SettingsPanelRow
@@ -2169,7 +2174,7 @@ export function Settings({
                         <SettingsPanel>
                           <SettingsPanelRow
                             {...settingRow(GENERAL_SETTINGS.theme)}
-                            layout="block">
+                            layout="cards">
                             <ThemePicker
                               value={theme}
                               onSelect={onThemeChange}
@@ -2181,14 +2186,17 @@ export function Settings({
                         <SettingsPanel>
                           <SettingsPanelRow
                             {...settingRow(GENERAL_SETTINGS.collapseToolSteps)}
-                            htmlFor="settings-collapse-tool-steps">
-                            <Switch
+                            layout="cards">
+                            <PicturePicker
                               id="settings-collapse-tool-steps"
-                              checked={collapseToolSteps}
-                              onCheckedChange={onToggleCollapseToolSteps}
+                              label={GENERAL_SETTINGS.collapseToolSteps.label}
+                              value={collapseToolSteps ? 'folded' : 'shown'}
+                              options={FOLD_STEPS_CARDS}
+                              onSelect={(next) =>
+                                onToggleCollapseToolSteps(next === 'folded')
+                              }
                             />
                           </SettingsPanelRow>
-                          <FoldStepsPicture />
                           <SettingsPanelRow
                             {...settingRow(GENERAL_SETTINGS.historyPageSize)}
                             htmlFor="settings-history-page-size"
@@ -2322,7 +2330,7 @@ export function Settings({
                           {remote ? null : (
                             <SettingsPanelRow
                               {...settingRow(GENERAL_SETTINGS.updateChannel)}
-                              htmlFor="settings-update-channel"
+                              layout="cards"
                               description={
                                 heldBetaNote(
                                   updateChannel,
@@ -2330,27 +2338,15 @@ export function Settings({
                                   update.state,
                                 ) ?? GENERAL_SETTINGS.updateChannel.description
                               }>
-                              <Select
+                              <PicturePicker
                                 id="settings-update-channel"
-                                className="w-auto"
-                                aria-label={
-                                  GENERAL_SETTINGS.updateChannel.label
-                                }
-                                groups={[
-                                  {
-                                    items: UPDATE_CHANNEL_OPTIONS.map(
-                                      ({ id, label }) => ({ value: id, label }),
-                                    ),
-                                  },
-                                ]}
+                                label={GENERAL_SETTINGS.updateChannel.label}
                                 value={updateChannel}
-                                onValueChange={(next) =>
-                                  onUpdateChannelChange(next as UpdateChannel)
-                                }
+                                options={UPDATE_CHANNEL_CARDS}
+                                onSelect={onUpdateChannelChange}
                               />
                             </SettingsPanelRow>
                           )}
-                          {remote ? null : <UpdateChannelPicture />}
                         </SettingsPanel>
                       </SettingsGroup>
                       <SettingsGroup title="Help">

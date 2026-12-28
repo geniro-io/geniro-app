@@ -402,91 +402,49 @@
   }
 }
 
-/* The drawings under some settings (`settings/setting-pictures.tsx`). */
-/* The two states never show at once: one is gone before the other appears. */
-@keyframes settings-steps-open {
-  0%,
-  35% {
-    opacity: 1;
-  }
-  40%,
-  90% {
-    opacity: 0;
-  }
-  95%,
-  100% {
-    opacity: 1;
-  }
-}
-
-@keyframes settings-steps-folded {
-  0%,
-  40% {
-    opacity: 0;
-  }
-  45%,
-  85% {
-    opacity: 1;
-  }
-  90%,
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes settings-ghost {
-  0%,
-  20% {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  35%,
-  90% {
-    opacity: 1;
-    transform: none;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes settings-dot {
+/* The pictures of the settings' choices (`settings/setting-pictures.tsx`). */
+@keyframes settings-pick-go {
   0% {
-    transform: scale(0);
+    left: 0;
+    opacity: 1;
   }
-  8% {
-    transform: scale(1.25);
+  45% {
+    left: calc(100% - 6px);
+    opacity: 1;
   }
-  12%,
-  85% {
-    transform: scale(1);
-  }
-  95%,
+  46%,
   100% {
-    transform: scale(0);
+    left: calc(100% - 6px);
+    opacity: 0;
   }
 }
 
-@keyframes settings-fill {
-  0% {
-    transform: scaleX(0);
-  }
-  70%,
-  100% {
-    transform: scaleX(1);
-  }
-}
-
-@keyframes settings-press {
+@keyframes settings-pick-go-next {
   0%,
-  12% {
-    background-color: var(--primary);
-    color: var(--primary-foreground);
+  54% {
+    left: 0;
+    opacity: 0;
   }
-  13%,
+  55% {
+    left: 0;
+    opacity: 1;
+  }
+  99% {
+    left: calc(100% - 6px);
+    opacity: 1;
+  }
   100% {
-    background-color: var(--accent);
-    color: var(--foreground);
+    opacity: 0;
+  }
+}
+
+@keyframes settings-pick-in {
+  0% {
+    opacity: 0.15;
+  }
+  20%,
+  100% {
+    opacity: 1;
   }
 }
 

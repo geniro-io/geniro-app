@@ -26,6 +26,10 @@ import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
+import {
+  asksForSecret,
+  storedCardQuestions,
+} from '../../agents/utils/card-questions';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
@@ -87,6 +91,19 @@ interface Relay {
   relayId: string;
   threadRunId: string;
   threadRequestId: string;
+  /** Its answer is never written into the manager's chat. */
+  secret: boolean;
+}
+
+function asksSecretly(questions: unknown): boolean {
+  return asksForSecret(storedCardQuestions(questions));
+}
+
+function recordedAnswer(
+  relay: Relay,
+  answer: string | undefined,
+): { answer?: string } {
+  return answer === undefined || relay.secret ? {} : { answer };
 }
 
 /** Whether `done` settles, either way, within `ms`. */
@@ -344,7 +361,12 @@ export class CommandCenterNotifyService
         );
         continue;
       }
-      const relay: Relay = { managerRunId, relayId, ...target };
+      const relay: Relay = {
+        managerRunId,
+        relayId,
+        ...target,
+        secret: asksSecretly(asRecord(payload?.input)?.questions),
+      };
       this.relays.set(
         relayKey(target.threadRunId, target.threadRequestId),
         relay,
@@ -782,6 +804,7 @@ export class CommandCenterNotifyService
         relayId: this.approvals.mintCardId(HOST_THREAD_QUESTION_CARD),
         threadRunId: run.id,
         threadRequestId: entry.requestId,
+        secret: asksSecretly(payload.questions),
       };
       const input: ThreadQuestionCardInput = {
         threadRunId: run.id,
@@ -843,7 +866,7 @@ export class CommandCenterNotifyService
       optionId,
       'desktop',
     );
-    const fields = answer === undefined ? {} : { answer };
+    const fields = recordedAnswer(relay, answer);
     if (accepted) {
       void this.recordReceipt(
         relay,

@@ -39,6 +39,7 @@ const REQUEST = 'req-1';
 const ASK_INPUT = { questions: [{ question: 'Which cache?' }] };
 const QUESTIONS = [{ question: 'Which cache?' }];
 const OPTIONS = [{ id: 'redis', label: 'Redis' }];
+const SECRET_QUESTIONS = [{ question: 'Token?', secret: true, options: [] }];
 
 type Db = Awaited<ReturnType<typeof commandCenterDb>>;
 type Wake = Parameters<HostWakeBus['publish']>[0];
@@ -2015,6 +2016,57 @@ describe('CommandCenterNotifyService', () => {
         'thread_question#kept',
         true,
         { answer: 'yes', outcome: 'delivered' },
+      ),
+    );
+  });
+
+  it('sends a secret answer to the thread and leaves it out of the manager chat', async () => {
+    const respond = vi.fn<Responder>(() => true);
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, status: 'running' });
+    await openQuestion(THREAD, respond, { questions: SECRET_QUESTIONS });
+    await service.review(THREAD);
+
+    const { relayId, respondToCard } = firstRelay();
+    respondToCard(true, 'typed-by-the-user');
+
+    expect(respond).toHaveBeenCalledWith(true, 'typed-by-the-user');
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        relayId,
+        true,
+        { outcome: 'delivered' },
+      ),
+    );
+  });
+
+  it('leaves a secret answer out of the manager chat on a card kept over a restart', async () => {
+    const respond = vi.fn<Responder>(() => true);
+    await db.seedItem(MANAGER, 1, new Date(), 'approval_request', {
+      id: 'thread_question#kept',
+      toolName: 'thread_question',
+      input: {
+        threadRunId: THREAD,
+        threadRequestId: REQUEST,
+        questions: SECRET_QUESTIONS,
+      },
+    });
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, status: 'completed' });
+    await openQuestion(THREAD, respond, { questions: SECRET_QUESTIONS });
+
+    service.onApplicationBootstrap();
+    await vi.waitFor(() => expect(trackOwnedCard).toHaveBeenCalledTimes(1));
+    trackOwnedCard.mock.calls[0]?.[3](true, 'typed-by-the-user');
+
+    expect(respond).toHaveBeenCalledWith(true, 'typed-by-the-user');
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        'thread_question#kept',
+        true,
+        { outcome: 'delivered' },
       ),
     );
   });

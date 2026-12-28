@@ -127,27 +127,60 @@ function commitsAdding(root: string, dir: string): Map<string, string> {
   return added;
 }
 
-function lowestTag(
-  root: string,
-  tags: readonly string[],
-  shape: RegExp,
-): FragmentRelease | null {
-  const tag = tags.filter((t) => shape.test(t)).sort(compareVersions)[0];
-  if (tag === undefined) {
-    return null;
-  }
-  const date = git(root, ['log', '-1', '--format=%cs', tag]).trim();
-  return { version: tag.slice(1), date };
+interface TaggedCommit extends FragmentRelease {
+  tag: string;
+  commit: string;
 }
 
-function releasesContaining(root: string, commit: string): ChangeReleases {
-  const tags = git(root, ['tag', '--contains', commit, '--list', 'v*'])
+function readTags(root: string): TaggedCommit[] {
+  return git(root, [
+    'for-each-ref',
+    '--format=%(refname:strip=2) %(objectname) %(committerdate:short) %(*objectname) %(*committerdate:short)',
+    'refs/tags/v*',
+  ])
     .split('\n')
-    .map((tag) => tag.trim());
-  return {
-    beta: lowestTag(root, tags, BETA_TAG),
-    stable: lowestTag(root, tags, RELEASE_TAG),
-  };
+    .filter((line) => line !== '')
+    .map((line) => {
+      const [tag = '', own = '', ownDate = '', ...annotated] = line
+        .split(' ')
+        .filter((field) => field !== '');
+      // An annotated tag has no committer date of its own.
+      const [commit, date] =
+        annotated.length > 0 ? [ownDate, annotated[0]!] : [own, ownDate];
+      return { tag, commit, date, version: tag.slice(1) };
+    });
+}
+
+function readParents(root: string): Map<string, string[]> {
+  const lines = git(root, ['rev-list', '--parents', '--tags=v*']).split('\n');
+  return new Map(
+    lines.map((line) => {
+      const [commit = '', ...parents] = line.split(' ');
+      return [commit, parents];
+    }),
+  );
+}
+
+/** For every commit a tag of this shape carries, the lowest such tag. */
+function lowestTags(
+  tags: readonly TaggedCommit[],
+  parents: ReadonlyMap<string, readonly string[]>,
+  shape: RegExp,
+): Map<string, FragmentRelease> {
+  const lowest = new Map<string, FragmentRelease>();
+  const ascending = tags
+    .filter(({ tag }) => shape.test(tag))
+    .sort((a, b) => compareVersions(a.tag, b.tag));
+  for (const { commit, version, date } of ascending) {
+    const pending = [commit];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      if (!lowest.has(next)) {
+        lowest.set(next, { version, date });
+        pending.push(...(parents.get(next) ?? []));
+      }
+    }
+  }
+  return lowest;
 }
 
 const NOT_RELEASED: ChangeReleases = { beta: null, stable: null };
@@ -168,16 +201,23 @@ export function resolveChangeReleases(
   );
   try {
     const added = commitsAdding(root, dir);
-    const byCommit = new Map<string, ChangeReleases>();
+    const tags = readTags(root);
+    if (tags.length === 0) {
+      return resolved;
+    }
+    // One walk of the history: a git process per fragment held the build and
+    // the test runner for over a minute.
+    const parents = readParents(root);
+    const betas = lowestTags(tags, parents, BETA_TAG);
+    const stables = lowestTags(tags, parents, RELEASE_TAG);
     for (const path of paths) {
       const commit = added.get(path);
-      if (commit === undefined) {
-        continue;
+      if (commit !== undefined) {
+        resolved.set(path, {
+          beta: betas.get(commit) ?? null,
+          stable: stables.get(commit) ?? null,
+        });
       }
-      if (!byCommit.has(commit)) {
-        byCommit.set(commit, releasesContaining(root, commit));
-      }
-      resolved.set(path, byCommit.get(commit) ?? NOT_RELEASED);
     }
   } catch {
     return new Map(paths.map((path) => [path, NOT_RELEASED]));

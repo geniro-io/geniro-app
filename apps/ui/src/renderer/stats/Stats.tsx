@@ -167,8 +167,11 @@ export function Stats({
       ) : (
         <PageHeader
           title={SECTION_LABEL.usage}
-          titleLead={headerLead}
-          column={WIDE_PAGE_COLUMN}
+          edgeLead={headerLead}
+          column={cn(
+            WIDE_PAGE_COLUMN,
+            headerLead ? '@max-[1160px]/page-header:pl-[44px]' : undefined,
+          )}
           saveState={
             dates === null || !data ? null : (
               <span

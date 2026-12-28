@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   isStaleBundleError,
+  readAhead,
   recoverFromStaleBundles,
   reloadForNewBundle,
 } from './stale-bundle';
@@ -102,6 +103,19 @@ describe('recoverFromStaleBundles', () => {
     Reflect.set(event, 'payload', payload);
     return event;
   }
+
+  it('reloads nothing for a page read ahead that nobody opened', async () => {
+    const reload = vi.fn();
+    const stop = recoverFromStaleBundles(window, reload);
+    await readAhead(async () => {
+      window.dispatchEvent(
+        preloadError(new TypeError('Importing a module script failed.')),
+      );
+      throw new TypeError('Importing a module script failed.');
+    });
+    expect(reload).not.toHaveBeenCalled();
+    stop();
+  });
 
   it('reloads when vite reports a chunk the server no longer has, without swallowing the error', () => {
     const reload = vi.fn();

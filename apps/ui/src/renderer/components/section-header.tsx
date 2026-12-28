@@ -3,6 +3,7 @@ import type React from 'react';
 import { type AppView, navItem, sectionOf } from './nav-rail';
 import { PageHeader } from './page-header';
 import { SectionTabs } from './section-tabs';
+import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
 /**
@@ -21,17 +22,26 @@ export function SectionHeader({
   actions?: React.ReactNode;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
+  const leading = lead !== undefined && lead !== null;
   return (
     <>
       <PageHeader
         title={navItem(phone ? sectionOf(view) : view).label}
-        column="w-full pr-[14px] pl-[20px] max-sm:px-[16px]"
+        column={cn(
+          'w-full pr-[14px] max-sm:px-[16px]',
+          leading ? 'pl-[8px]' : 'pl-[20px]',
+        )}
         actions={actions}
         {...(phone
           ? {}
           : {
               titleLead: lead,
-              tabs: <SectionTabs view={view} className="-ml-[9px]" />,
+              tabs: (
+                <SectionTabs
+                  view={view}
+                  className={leading ? undefined : '-ml-[9px]'}
+                />
+              ),
             })}
       />
       {phone ? <SectionTabs view={view} /> : null}

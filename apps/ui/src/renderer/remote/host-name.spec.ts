@@ -12,6 +12,14 @@ describe('hostText', () => {
     );
   });
 
+  it('says where a server keeps a key: it has no Keychain', () => {
+    const text = 'The key goes straight to the macOS Keychain.';
+    expect(hostText(text, null)).toBe(text);
+    expect(hostText(text, 'box')).toBe(
+      'The key goes straight to a private file on box.',
+    );
+  });
+
   it('leaves other words that start the same', () => {
     expect(hostText('Take your Machine to the MacBook', 'box')).toBe(
       'Take your Machine to the MacBook',

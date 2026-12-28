@@ -20,6 +20,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
+import { SECRETS_NOUN } from '../../../utils/host-noun';
 import {
   MCP_SIGN_IN_OFFER_AUTHS,
   type McpOAuthClient,
@@ -46,8 +47,7 @@ const CLIENT_REFUSALS: ReadonlySet<string> = new Set([
   'invalid_client',
   'unauthorized_client',
 ]);
-const KEYCHAIN_SAVE_FAILED =
-  'Geniro could not save the sign-in to the macOS Keychain.';
+const KEYCHAIN_SAVE_FAILED = `Geniro could not save the sign-in to ${SECRETS_NOUN}.`;
 const SIGNED_OUT_DURING_SIGN_IN = 'You signed out before this sign-in finished';
 const OTHER_ISSUER =
   'The sign-in came back from a different provider than the one Geniro opened';

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { SECRETS_NOUN } from '../../../../utils/host-noun';
 import {
   MCP_AUTH_KINDS,
   MCP_TRANSPORTS,
@@ -45,7 +46,7 @@ export const saveMcpServerArgsSchema = z
       .max(50)
       .optional()
       .describe(
-        "A command server's env names whose values are keys: the user types each on the MCP servers page, and it is kept in the macOS Keychain. A remote server refuses it",
+        `A command server's env names whose values are keys: the user types each on the MCP servers page, and it is kept in ${SECRETS_NOUN}. A remote server refuses it`,
       ),
     url: z
       .url()
@@ -64,7 +65,7 @@ export const saveMcpServerArgsSchema = z
       .max(50)
       .optional()
       .describe(
-        "A remote server's header names whose values are keys (Authorization and the like): the user types each on the MCP servers page, and it is kept in the macOS Keychain. A command server refuses them",
+        `A remote server's header names whose values are keys (Authorization and the like): the user types each on the MCP servers page, and it is kept in ${SECRETS_NOUN}. A command server refuses them`,
       ),
     auth: z
       .enum(MCP_AUTH_KINDS)

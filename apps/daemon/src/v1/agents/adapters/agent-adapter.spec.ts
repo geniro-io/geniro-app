@@ -49,7 +49,10 @@ const ADAPTERS: { name: string; adapter: AgentAdapter }[] = [
       vocabularyStore: freshVocabularyStore(),
     }),
   },
-  { name: 'codex', adapter: new CodexAdapter({ clientVersion: '1.0.0' }) },
+  {
+    name: 'codex',
+    adapter: new CodexAdapter({ clientVersion: '1.0.0', platform: 'darwin' }),
+  },
 ];
 
 /**

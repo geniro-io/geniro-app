@@ -23,5 +23,10 @@ export function serverName(): string | null {
 export function hostText(text: string, name = SERVER_NAME): string {
   return name === null
     ? text
-    : text.replace(/\b(?:your|this|the) Mac\b/gi, () => name);
+    : text
+        .replace(
+          /(?:\bthe )?(?:\bmacOS )?\bKeychain\b/g,
+          () => `a private file on ${name}`,
+        )
+        .replace(/\b(?:your|this|the) Mac\b/gi, () => name);
 }

@@ -10,6 +10,7 @@ import {
 import { BadRequestException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { SECRETS_NOUN } from '../../../utils/host-noun';
 import { buildChildEnv } from '../../agents/utils/child-env';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import { allTools } from '../../mcp/utils/gateway-tool-names';
@@ -230,7 +231,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     if (missing.length > 0) {
       return this.state(
         'keys_missing',
-        `${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} not in the Keychain`,
+        `${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} not in ${SECRETS_NOUN}`,
         missing,
         null,
         null,

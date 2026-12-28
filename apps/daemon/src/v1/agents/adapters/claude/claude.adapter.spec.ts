@@ -4639,6 +4639,7 @@ function recordingClaude(): {
     });
   };
   const adapter = new ClaudeAdapter({
+    platform: 'darwin',
     groupSpawnFn: spawnAnswering('', 4242, record),
     execFileFn: ((
       _command: string,

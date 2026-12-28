@@ -2,7 +2,7 @@ import ts from 'typescript';
 import type { Plugin } from 'vite';
 
 /** The same words `hostText` replaces, in `src/renderer/remote/host-name.ts`. */
-const NAMES_A_MAC = /\b(?:your|this|the) Mac\b/i;
+const NAMES_A_MAC = /\b(?:[Yy]our|[Tt]his|[Tt]he) Mac\b|\bKeychain\b/;
 const HOST_NAME_MODULE = /\/renderer\/remote\/host-name\.ts$/;
 
 /**

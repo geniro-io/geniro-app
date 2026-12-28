@@ -2242,6 +2242,7 @@ const RELEASE_REPORT = [
 function writeBoard(
   em: EntityManager,
   web: Parameters<typeof writeBoardCard>[1],
+  api: Parameters<typeof writeBoardCard>[1],
   offlineRunId: string,
 ): void {
   const at = new Date(Date.now() - 6 * 86_400_000);
@@ -2379,8 +2380,48 @@ function writeBoard(
       unstarted: true,
     },
   ];
+  const apiCards: Parameters<typeof writeBoardCard>[2][] = [
+    {
+      key: 'readme-api-1',
+      type: 'feature',
+      number: 1,
+      status: 'in_progress',
+      title: 'Rate limits per API key',
+      description:
+        'One noisy key no longer slows down the others: each key has its own limit.',
+      priority: 'medium',
+      labels: ['limits'],
+      unstarted: true,
+    },
+    {
+      key: 'readme-api-2',
+      type: 'bug',
+      number: 2,
+      status: 'todo',
+      title: 'Paging skips a row when items are deleted',
+      description:
+        'A page asked for after a delete starts one row late; page by id instead.',
+      priority: 'high',
+      labels: ['orders'],
+      unstarted: true,
+    },
+    {
+      key: 'readme-api-3',
+      type: 'improvement',
+      number: 3,
+      status: 'todo',
+      title: 'Describe every error code in the reference',
+      description: 'Each code says what went wrong and what to send instead.',
+      priority: 'low',
+      labels: ['docs'],
+      unstarted: true,
+    },
+  ];
   for (const card of cards) {
     writeBoardCard(em, web, card, at);
+  }
+  for (const card of apiCards) {
+    writeBoardCard(em, api, card, at);
   }
 }
 
@@ -2664,7 +2705,7 @@ export function writeReadme(
       name: 'acme-api',
       taskKey: 'API',
       folder: ACME_API,
-      taskCounter: 0,
+      taskCounter: 3,
       description: 'The public API and the payment webhooks.',
       autopilotEnabled: false,
     },
@@ -2922,7 +2963,7 @@ export function writeReadme(
   });
   writeSchedules(em, web.id);
 
-  writeBoard(em, web, offline);
+  writeBoard(em, web, api, offline);
   writeSpendHistory(em);
   writeReadmeSettings(userDataDir);
   writePairedPhone(userDataDir);

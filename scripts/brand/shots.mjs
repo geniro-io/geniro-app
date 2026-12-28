@@ -378,7 +378,7 @@ const SLIDE_SHOTS = [
       { go: `#/tasks/${WEB_PROJECT}` },
       { waitText: 'Release dashboard for v2.4' },
     ],
-    [slot('tasks-view')],
+    [slot('tasks-page')],
     0,
     { width: 500, height: 398 },
   ),
@@ -451,9 +451,9 @@ export const SHOTS = [
     out: `${DOCS}/tasks-board.png`,
     steps: [
       { eval: `localStorage.setItem('geniro:board:types-notice', '1')` },
-      { go: `#/tasks/${WEB_PROJECT}` },
+      { go: '#/tasks' },
       { waitText: 'Release dashboard for v2.4' },
-      { waitText: 'Checkout never loses an order' },
+      { waitText: 'Rate limits per API key' },
     ],
   },
   {

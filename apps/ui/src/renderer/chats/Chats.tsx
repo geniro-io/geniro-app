@@ -15605,6 +15605,11 @@ export function Chats({
     return { ...around, branch: git?.branch };
   }, []);
   const sendPending = pendingSends.boxes.has(composerBox);
+  const queueOffered =
+    composerButton?.label === 'Queue' &&
+    !sendPending &&
+    !attachBusy &&
+    (!streaming || hasContent);
   const fieldEmpty = useComposerTextFact(composerText, (text) => text === '');
   const dictating = useLiveValueFact(
     dictation.state,
@@ -17684,8 +17689,7 @@ export function Chats({
                                     ) : !streaming ||
                                       hasContent ||
                                       attachBusy ? (
-                                      composerButton?.label === 'Queue' &&
-                                      !attachBusy ? (
+                                      queueOffered ? (
                                         <QueueButton
                                           value="queue"
                                           label="Queue"
@@ -17751,7 +17755,7 @@ export function Chats({
                                     <>
                                       {hosted?.hideRunSettings ===
                                       true ? null : (
-                                        <ModelSlot>
+                                        <ModelSlot tight={queueOffered}>
                                           <WhoChip
                                             openRequest={
                                               composerSettingsRequest
@@ -17877,7 +17881,7 @@ export function Chats({
                                         memberSettingsOffer.targetOf(
                                           wfNodes.triggers[0]!.id,
                                         ) !== null ? (
-                                        <ModelSlot>
+                                        <ModelSlot tight={queueOffered}>
                                           <RunMemberChip
                                             memberId={wfNodes.triggers[0]!.id}
                                             offer={memberSettingsOffer}
@@ -17888,7 +17892,7 @@ export function Chats({
                                           />
                                         </ModelSlot>
                                       ) : (
-                                        <ModelSlot>
+                                        <ModelSlot tight={queueOffered}>
                                           <WhoChip
                                             who={wfNodes.triggers[0]!.name}
                                           />

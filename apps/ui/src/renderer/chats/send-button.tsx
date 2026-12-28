@@ -74,13 +74,21 @@ export function SendButton({
   );
 }
 
+/** On a phone the arrow is 40px wide and its 44px press box takes 4px of the gap before Stop, whose own box takes the rest. */
+export const QUEUE_ARROW_CLASS =
+  'max-sm:w-[40px] max-sm:after:left-[22px] max-sm:after:w-touch';
+
 /** The send of a thread at work: it queues, and its menu sends at once. */
 export function QueueButton(
-  props: Omit<ComponentProps<typeof SplitButton>, 'held'>,
+  props: Omit<ComponentProps<typeof SplitButton>, 'held' | 'menuClassName'>,
 ): React.JSX.Element {
   return (
     <span data-sends="" className="contents">
-      <SplitButton {...props} held={use(SendHeldContext)} />
+      <SplitButton
+        {...props}
+        held={use(SendHeldContext)}
+        menuClassName={QUEUE_ARROW_CLASS}
+      />
     </span>
   );
 }

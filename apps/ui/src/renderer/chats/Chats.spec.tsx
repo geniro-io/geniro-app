@@ -107,6 +107,7 @@ import type * as chatHeaderModule from './chat-header';
 import type * as chatListItemModule from './chat-list-item';
 import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
+import { TIGHT_MODEL_CLASS } from './composer-model-slot';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
 import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
@@ -117,6 +118,7 @@ import { forgetReadingPlaces } from './reading-places';
 import { forgetReviewSends } from './review-sends';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
+import { QUEUE_ARROW_CLASS } from './send-button';
 import { forgetHeldNotes, holdNotes } from './thread-notes-held';
 import { writeReplyDraft } from './thread-reply';
 import {
@@ -17610,6 +17612,25 @@ describe('Chats queued messages', () => {
       container.querySelector('[aria-label="Queued messages"]'),
     ).toBeNull();
     expect(composerButton(container, 'Stop')).not.toBeNull();
+  });
+
+  it('gives the arrow beside Queue a 44px press on a phone and makes the model chip give way to it, only while Queue stands', async () => {
+    const chipGivesWay = (container: HTMLElement): boolean =>
+      TIGHT_MODEL_CLASS.split(' ').every((name) =>
+        container
+          .querySelector('[data-slot="composer-model"]')!
+          .classList.contains(name),
+      );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(chipGivesWay(container)).toBe(false);
+    await type(container, 'queued question');
+    expect([
+      ...container.querySelector('button[aria-label="More ways to send"]')!
+        .classList,
+    ]).toEqual(expect.arrayContaining(QUEUE_ARROW_CLASS.split(' ')));
+    expect(chipGivesWay(container)).toBe(true);
   });
 
   it('draws a drained message in the thread in the commit its queue row leaves, not when the daemon’s live row comes ahead of its answer', async () => {

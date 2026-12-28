@@ -10,15 +10,19 @@ import { childRefs } from '../../agents/utils/a2ui/a2ui-apply';
 import { readA2uiMessages } from '../../agents/utils/a2ui/a2ui-validate';
 import {
   type Plugin,
+  PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX,
   PLUGIN_FORMAT,
   PLUGIN_INPUT_PREFIX,
   PLUGIN_PLACES,
   PLUGIN_REFUSED_COMPONENTS,
+  PLUGIN_STEP_TIMEOUT_MS,
   type PluginButtonFile,
   type PluginButtonWire,
   type PluginFile,
   PluginFileSchema,
   type PluginPlace,
+  type PluginScheduleFile,
+  type PluginStepFile,
 } from '../plugins.types';
 import { readPluginSite } from './plugin-sites';
 
@@ -42,6 +46,8 @@ const KEY_ORDER = [
   'summary',
   'places',
   'buttons',
+  'schedule',
+  'message',
 ] as const satisfies readonly (keyof PluginFile)[];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -155,7 +161,24 @@ export function pluginButtonWire({
   confirm,
   env,
 }: PluginButtonFile): PluginButtonWire {
-  return { id, command, confirm, env: env ?? {} };
+  return { id, command: command ?? null, confirm, env: env ?? {} };
+}
+
+/** The button Geniro itself offers as Check now, on the schedule's or the message's behalf. */
+export function pluginCheckButton(
+  plugin: Pick<PluginFile, 'schedule' | 'message' | 'buttons'>,
+): PluginButtonFile | null {
+  const id = plugin.schedule?.press ?? plugin.message?.from;
+  return plugin.buttons.find((button) => button.id === id) ?? null;
+}
+
+/** Every agent step of a plugin, with the button it belongs to. */
+export function pluginSteps(
+  plugin: Pick<PluginFile, 'buttons'>,
+): { buttonId: string; step: PluginStepFile }[] {
+  return plugin.buttons.flatMap(({ id, agent }) =>
+    (agent ?? []).map((step) => ({ buttonId: id, step })),
+  );
 }
 
 /** Where a plugin asks to stand besides the Plugins tab: both places for a summary that names none. */
@@ -169,24 +192,106 @@ export function pluginPlaces(
       );
 }
 
+function leavesFolder(path: string): boolean {
+  return (
+    path.startsWith('/') ||
+    path.split('/').some((part) => part === '' || part === '.' || part === '..')
+  );
+}
+
 function pagePathError(page: string): string | null {
   if (!/\.html$/i.test(page)) {
     return '/page: must name an .html file';
   }
-  return page.startsWith('/') ||
-    page.split('/').some((part) => part === '' || part === '.' || part === '..')
+  return leavesFolder(page)
     ? "/page: must be a path inside the plugin's folder"
     : null;
 }
 
+function stepError(button: PluginButtonFile, at: string): string | null {
+  const steps = button.agent ?? [];
+  if (button.command === undefined && steps.length !== 1) {
+    return steps.length === 0
+      ? `${at}: give a command, an agent step or both`
+      : `${at}/command: with several agent steps a command must put their answers together`;
+  }
+  const stepMinutes = PLUGIN_STEP_TIMEOUT_MS / 60_000;
+  const left = PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX - steps.length * stepMinutes;
+  if (button.command !== undefined && button.timeout_minutes > left) {
+    return `${at}/timeout_minutes: at most ${left} here, since a press ends within ${PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX} and each agent step may take ${stepMinutes}`;
+  }
+  const ids = new Set<string>();
+  for (const [index, step] of steps.entries()) {
+    const stepAt = `${at}/agent/${index}`;
+    if (ids.has(step.id)) {
+      return `${stepAt}/id: "${step.id}" is used by another step`;
+    }
+    ids.add(step.id);
+    for (const field of ['prompt', 'result'] as const) {
+      if (leavesFolder(step[field])) {
+        return `${stepAt}/${field}: must be a path inside the plugin's folder`;
+      }
+    }
+  }
+  return null;
+}
+
+/** Whether Geniro may press this button with nobody there: it asks nothing and needs no row. */
+function pressedAloneError(
+  file: PluginFile,
+  id: string,
+  at: string,
+): string | null {
+  const button = file.buttons.find((candidate) => candidate.id === id);
+  if (button === undefined) {
+    return `${at}: names no button in \`buttons\``;
+  }
+  if (button.confirm) {
+    return `${at}: a button with confirm: true needs a person to confirm it`;
+  }
+  return Object.keys(button.env ?? {}).length > 0
+    ? `${at}: a button with env needs the row or the data the user pressed on`
+    : null;
+}
+
+function messageError({ message, buttons }: PluginFile): string | null {
+  if (message === undefined) {
+    return null;
+  }
+  for (const [index, { press }] of message.buttons.entries()) {
+    const at = `/message/buttons/${index}/press`;
+    const button = buttons.find((candidate) => candidate.id === press);
+    if (button === undefined) {
+      return `${at}: names no button in \`buttons\``;
+    }
+    for (const source of Object.values(button.env ?? {})) {
+      if (source.startsWith(PLUGIN_INPUT_PREFIX)) {
+        return `${at}: a button of the message takes no typed text`;
+      }
+      if (
+        source.split('/').includes('*') &&
+        !source.startsWith(`${message.items}/*`)
+      ) {
+        return `${at}: * must be a row of the message, as in ${message.items}/*/id`;
+      }
+    }
+  }
+  return null;
+}
+
 function buttonSourceError(file: PluginFile): string | null {
+  const ofMessage = new Set(file.message?.buttons.map(({ press }) => press));
   for (const [index, button] of file.buttons.entries()) {
+    const wrongStep = stepError(button, `/buttons/${index}`);
+    if (wrongStep !== null) {
+      return wrongStep;
+    }
     for (const [name, source] of Object.entries(button.env ?? {})) {
       const at = `/buttons/${index}/env/${name}`;
       const rows = source.split('/').filter((part) => part === '*').length;
       const typed = source.startsWith(PLUGIN_INPUT_PREFIX);
-      if (file.page === undefined && rows > 0) {
-        return `${at}: * is the row pressed, which only a plugin with a page can say`;
+      if (file.page === undefined && rows > 0 && !ofMessage.has(button.id)) {
+        return `${at}: * is the row pressed, which only a plugin with a page or a button of its message can say`;
       }
       if (file.page === undefined && typed) {
         return `${at}: input: is a field of the page, and this plugin has none`;
@@ -223,7 +328,19 @@ function manifestError(file: PluginFile): string | null {
   }
   return (
     (file.page === undefined ? null : pagePathError(file.page)) ??
-    buttonSourceError(file)
+    buttonSourceError(file) ??
+    (file.schedule === undefined
+      ? null
+      : pressedAloneError(file, file.schedule.press, '/schedule/press')) ??
+    (file.message === undefined
+      ? null
+      : pressedAloneError(file, file.message.from, '/message/from')) ??
+    (file.schedule !== undefined &&
+    file.message !== undefined &&
+    file.schedule.press !== file.message.from
+      ? '/message/from: must be the button schedule.press names, or its runs would write no message'
+      : null) ??
+    messageError(file)
   );
 }
 
@@ -356,6 +473,7 @@ export interface PluginSettingsChange {
   enabled?: boolean;
   folders?: string[];
   places?: PluginPlace[];
+  schedule?: Partial<Pick<PluginScheduleFile, 'on' | 'days' | 'times'>>;
 }
 
 /** `text` with only those settings changed, comments kept. */
@@ -373,15 +491,25 @@ export function withPluginSettings(
   if (change.places !== undefined) {
     doc.set('places', change.places);
   }
+  for (const [key, value] of Object.entries(change.schedule ?? {})) {
+    if (value !== undefined) {
+      doc.setIn(['schedule', key], value);
+    }
+  }
   return doc.toString();
 }
 
-/** `text` without `places`, which changes nothing about what runs or what is drawn. */
-export function withoutPluginPlaces(text: string): string {
+/** `text` without `places` and when it runs by itself, which change nothing about what runs or what is drawn. */
+export function withoutPluginSettings(text: string): string {
   const doc = parseDocument(text);
   if (doc.errors.length > 0 || !isMap(doc.contents)) {
     return text;
   }
   doc.delete('places');
+  if (isMap(doc.get('schedule'))) {
+    for (const key of ['on', 'days', 'times']) {
+      doc.deleteIn(['schedule', key]);
+    }
+  }
   return doc.toString();
 }

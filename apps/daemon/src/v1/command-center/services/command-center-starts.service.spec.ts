@@ -323,6 +323,29 @@ describe('CommandCenterStartsService', () => {
     });
   });
 
+  it('queues no thread from a plugin’s item whose answer could not be kept, and wakes nobody for it', async () => {
+    const asked = {
+      managerRunId: MANAGER,
+      projectId: PROJECT_ID,
+      title: 'Reply',
+      brief: 'Reply to Ann',
+    };
+    const starts = new CommandCenterThreadStartDao(db.em);
+
+    await expect(
+      service.startFromPlugin(asked, () => Promise.reject(new Error('locked'))),
+    ).rejects.toThrow('locked');
+    expect(await starts.listWaiting()).toEqual([]);
+    expect(publishChanged).not.toHaveBeenCalled();
+
+    let kept: string | null = null;
+    await service.startFromPlugin(asked, async (startId) => {
+      kept = startId;
+    });
+    expect(await starts.read(kept!)).toMatchObject({ fromPlugin: true });
+    expect(publishChanged).toHaveBeenCalledTimes(1);
+  });
+
   describe('start', () => {
     it('starts an auto-approved card at once, with no Start card to answer', async () => {
       const answer = await service.start(AUTO_MANAGER, input());

@@ -99,7 +99,10 @@ function withPlugins(
 
 /** The thread around the panel, which owns the runs of its plugins. */
 function Thread(props: ThreadInspectorProps): React.JSX.Element {
-  const api = useMemo(() => ({ runPlugin, pressPluginButton: vi.fn() }), []);
+  const api = useMemo(
+    () => ({ runPlugin, pressPluginButton: vi.fn(), checkPluginNow: vi.fn() }),
+    [],
+  );
   const [part] = props.plugins.parts;
   const runs = usePluginRuns({
     place: { runId: 'run-1' },

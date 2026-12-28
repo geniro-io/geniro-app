@@ -70,7 +70,7 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
   - A command center start names no approval of its own, so the user's default applies, never `auto`. A worktree that cannot be made and a refusal waiting will not change (a 4xx other than 409, and a checkout that is not free) are reported to `POST /v1/command-center/starts/:startId/failed`, which ends the request and wakes the manager.
 - **Schedules**: `daemon-schedules.md`.
 - **Agent-changed settings** (`app-settings.ts`): only `APP_SETTINGS_MASK` is pushed, never `cliPaths`, `daemonInspect` or `sharing`. A card's change is applied by the one window that wins it, compared key by key with the card's "was" value in one synchronous write, under the remote policy `updateSettings` has. Search by meaning goes first, through `searchModel.setEnabled`, and a failure there writes nothing. The window then sends the outcome as `card_report`, which the agent's call waits for.
-- **Daemon keepalive** holds one authenticated socket while a project is armed, a schedule is enabled or an approved start waits, so the idle exit does not fire with every window closed. An unauthenticated client is not counted.
+- **Daemon keepalive** holds one authenticated socket while a project is armed, a schedule is enabled, a plugin's schedule has a run ahead or an approved start waits, so the idle exit does not fire with every window closed. An unauthenticated client is not counted.
 - **Keep awake** (`keep-awake.ts`) polls `GET /v1/agents/activity`, never a socket, which would hold the daemon off its idle exit. A failed reading never starts a hold; it never holds the display.
 
 ## Daemon supervision

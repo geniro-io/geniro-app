@@ -639,6 +639,9 @@ const PLUGIN_RUNS_API: PluginRunsApi = {
   pressPluginButton: async () => {
     throw new Error('Not run in the catalog');
   },
+  checkPluginNow: async () => {
+    throw new Error('Not run in the catalog');
+  },
 };
 
 const noop = (): void => undefined;

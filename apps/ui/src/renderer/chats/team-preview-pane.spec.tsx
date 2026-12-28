@@ -61,7 +61,7 @@ function render(load: TeamLoad, summary: TargetTeam = SUMMARY): HTMLDivElement {
 const openRoot = mountRoots();
 
 describe('TeamPreviewPane', () => {
-  it('clamps a description to two lines and draws the stage chain when there are stages', () => {
+  it('shows a description in full and draws the stage chain when there are stages', () => {
     const el = render({
       status: 'ready',
       team: {
@@ -77,7 +77,7 @@ describe('TeamPreviewPane', () => {
     expect(description?.textContent).toBe(
       'Ships a release: scopes it, builds it and tags it.',
     );
-    expect(description?.className).toContain('line-clamp-2');
+    expect(description?.className).not.toContain('line-clamp');
     expect(el.textContent).toContain('Plan→Ship');
   });
 

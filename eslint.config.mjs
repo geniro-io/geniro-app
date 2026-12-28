@@ -187,6 +187,27 @@ const config = defineConfig([
     },
   },
   {
+    // A machine's window shows another computer's page. What main tells its
+    // windows, the daemon's token among it, goes to `ownWindows()` alone.
+    files: ['apps/ui/src/main/**/*.ts'],
+    ignores: [
+      '**/*.spec.ts',
+      'apps/ui/src/main/machines/own-windows.ts',
+      'apps/ui/src/main/native-appearance.ts',
+    ],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'BrowserWindow',
+          property: 'getAllWindows',
+          message:
+            'This also returns windows showing another machine: use ownWindows() from main/machines/own-windows.ts.',
+        },
+      ],
+    },
+  },
+  {
     files: [
       '**/*.spec.ts',
       '**/*.spec.tsx',

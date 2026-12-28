@@ -136,8 +136,8 @@ import {
   LINE_FLUSH_RESTART_TIMEOUT_MS,
   lineMeasurementFlush,
 } from './line-measurement-flush';
-import { ownWindows } from './machines/machine-windows';
 import type { MachinesService } from './machines/machines.service';
+import { ownWindows } from './machines/own-windows';
 import { applyTheme } from './native-appearance';
 import { dockBadge } from './notifications/dock-badge';
 import { appNotificationLog } from './notifications/notification-log';
@@ -354,7 +354,7 @@ export function registerIpc(
   // always the file's current state, never a value captured at registration.
   const notifications = new NotificationService(readSettings);
   appNotificationLog.onChange(() => {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onNotificationLog);
       }
@@ -369,7 +369,7 @@ export function registerIpc(
       });
     },
     broadcast: (state) => {
-      for (const win of BrowserWindow.getAllWindows()) {
+      for (const win of ownWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send(IPC.onCliUpdates, state);
         }
@@ -439,7 +439,7 @@ export function registerIpc(
       () => supervisor.restart(),
       LINE_FLUSH_RESTART_TIMEOUT_MS,
     );
-    for (const window of BrowserWindow.getAllWindows()) {
+    for (const window of ownWindows()) {
       window.webContents.send(IPC.onDaemonRestarted, handle);
     }
     afterRestart?.(handle);
@@ -488,7 +488,7 @@ export function registerIpc(
   // Every window and every paired device hears how the start stands, so one
   // asked for anywhere reads as starting everywhere.
   const announceStart = (phase: DaemonStartPhase): void => {
-    notifyDaemonStarting(BrowserWindow.getAllWindows(), phase);
+    notifyDaemonStarting(ownWindows(), phase);
     remoteAccess?.().daemonStarting(phase);
   };
   handle(

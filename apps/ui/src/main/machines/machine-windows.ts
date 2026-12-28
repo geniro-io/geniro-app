@@ -1,12 +1,6 @@
 import { createServer } from 'node:net';
 
-import {
-  BrowserWindow,
-  dialog,
-  type Session,
-  session,
-  type WebContents,
-} from 'electron';
+import { BrowserWindow, dialog, type Session, session } from 'electron';
 
 import type { Machine, MachineIdentity } from '../../shared/machines';
 import { MACHINE_ROUTE_IDENTITY } from '../../shared/machines';
@@ -19,6 +13,7 @@ import type { EgressProxy } from '../browser/egress-proxy';
 import { raiseWindow, showWindow } from '../headless';
 import { installSessionProxy } from '../network-lockdown';
 import { siteAdmitted } from '../plugin-site-admission';
+import { markMachineContents } from './own-windows';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const COOKIE_LIFE_S = 365 * 24 * 60 * 60;
@@ -28,15 +23,6 @@ const CLOSE_WAIT_MS = 2_000;
 /** Above the ports of the daemon, the gateway and the stands. */
 const FIRST_PORT = 48_200;
 const PORTS = 800;
-
-const machineContents = new WeakSet<WebContents>();
-
-/** The windows whose page is this app's own: a machine's window answers nothing main asks. */
-export function ownWindows(): BrowserWindow[] {
-  return BrowserWindow.getAllWindows().filter(
-    (win) => !win.isDestroyed() && !machineContents.has(win.webContents),
-  );
-}
 
 export interface MachineWindowsDeps {
   /** What every window of the app gets: links, menu, the pinned top frame. */
@@ -91,7 +77,7 @@ export class MachineWindows {
         sandbox: true,
       },
     });
-    machineContents.add(win.webContents);
+    markMachineContents(win.webContents);
     const entry = { win, origin };
     this.windows.set(machine.id, entry);
     this.deps.guard(win);
@@ -178,11 +164,6 @@ export class MachineWindows {
 
   async forget(machineId: string): Promise<void> {
     await sessionOf(machineId).clearStorageData();
-  }
-
-  /** Whether these contents show a machine, whose site may never ask for the user's certificates. */
-  isMachine(contents: WebContents): boolean {
-    return machineContents.has(contents);
   }
 
   private async preparedSession(machineId: string): Promise<Session> {

@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { dialog } from 'electron';
+import { dialog, type WebContents } from 'electron';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ZodError } from 'zod';
 
@@ -15,6 +15,7 @@ import { type RemoteAccessState, TUNNEL_OFF } from '../shared/remote';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
+import { markMachineContents } from './machines/own-windows';
 import { appNotificationLog } from './notifications/notification-log';
 import type { PullRequestMerger } from './pull-request-merge';
 import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
@@ -763,6 +764,31 @@ describe('registerIpc daemon configuration refresh', () => {
       ([channel]) => channel === IPC.onDaemonRestarted,
     );
     expect(restarted).toHaveLength(2);
+  });
+
+  it('never tells a window of another machine the restarted daemon’s token', async () => {
+    const own = { id: 1, send: mocks.sendToWindow };
+    const machine = { id: 2, send: vi.fn() };
+    markMachineContents(machine as unknown as WebContents);
+    mocks.getAllWindows.mockReturnValue(
+      [own, machine].map((webContents) => ({
+        isDestroyed: () => false,
+        webContents,
+      })),
+    );
+    onTestFinished(() => {
+      mocks.getAllWindows.mockReset();
+    });
+
+    await handler(IPC.completeOnboarding)(event, {
+      cliPaths: { 'cursor-agent': '/opt/cursor-agent' },
+    });
+
+    expect(mocks.sendToWindow).toHaveBeenCalledWith(
+      IPC.onDaemonRestarted,
+      expect.objectContaining({ token: 'token' }),
+    );
+    expect(machine.send).not.toHaveBeenCalled();
   });
 
   it('restarts only after onboarding settings are committed', async () => {

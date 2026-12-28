@@ -68,9 +68,9 @@ import {
   freePortFor,
   machineIdentity,
   MachineWindows,
-  ownWindows,
 } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
+import { isMachineContents, ownWindows } from './machines/own-windows';
 import { userSsh } from './machines/ssh';
 import {
   applyFakeMicrophone,
@@ -217,8 +217,7 @@ installWebContentsLockdown(app);
 refuseClientCertificates(
   app,
   (contents) =>
-    contents.session === session.defaultSession ||
-    machineWindows.isMachine(contents),
+    contents.session === session.defaultSession || isMachineContents(contents),
 );
 
 /** Absolute path to the app icon (the lightbulb-robot mascot). */
@@ -314,7 +313,7 @@ const machines = new MachinesService({
 onSettingsWritten((settings) => {
   machines.sync();
   settingsWritten(settings, {
-    windows: () => BrowserWindow.getAllWindows(),
+    windows: ownWindows,
     handle: () => supervisor.getHandle(),
     reportAnnounce: (message) => {
       void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -352,7 +351,7 @@ const searchModel = new SearchModelService({
     settingsPushes.search.pendingIndexComplete(supervisor.getHandle()),
   pushConfig: () => pushSearchConfig(),
   broadcast: (state) => {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onSearchModelState, state);
       }
@@ -387,7 +386,7 @@ const speechModel = new SpeechModelService({
   busyModelDir: () =>
     settingsPushes.speech.busyModelDir(supervisor.getHandle()),
   broadcast: (state) => {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onSpeechModelState, state);
       }

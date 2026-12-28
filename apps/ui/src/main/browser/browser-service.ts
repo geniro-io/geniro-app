@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
+import type { BrowserWindow } from 'electron';
 import {
   app,
-  BrowserWindow,
   clipboard,
   dialog,
   type HandlerDetails,
@@ -31,6 +31,7 @@ import {
 } from '../../shared/contracts';
 import { installContextMenu } from '../context-menu';
 import { raiseWindow } from '../headless';
+import { ownWindows } from '../machines/own-windows';
 import { type AgentOp } from './browser-agent-op';
 import type {
   ArtifactPreviewPages,
@@ -1165,7 +1166,7 @@ export class BrowserService {
   }
 
   private emitState(event: BrowserStateEvent): void {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onBrowserState, event);
       }

@@ -53,6 +53,7 @@ export function PluginBlockSection({
   onOpenSettings,
   onNeedChange,
   onShow = true,
+  alone = false,
 }: PluginBlocksProps & {
   block: PluginBlock;
   runs: PluginRuns;
@@ -60,9 +61,12 @@ export function PluginBlockSection({
   notice?: string | null;
   /** The daemon refused the block for its files' state: read the blocks again. */
   onStale: () => void;
+  /** It has the page to itself, so there is nothing to fold it for. */
+  alone?: boolean;
 }): React.JSX.Element {
   const key = runs.keyOf(block.slug);
-  const [open, setOpen] = useThreadFlag(pluginOpenFlag(key), true);
+  const [unfolded, setUnfolded] = useThreadFlag(pluginOpenFlag(key), true);
+  const open = alone || unfolded;
   usePluginWant(runs, block.slug, open && onShow ? 'data' : null);
   const view = usePluginView(runs, block);
   const need = pluginNeedOf(block.state, view.failed);
@@ -78,7 +82,7 @@ export function PluginBlockSection({
       label={block.name}
       count={count ?? undefined}
       open={open}
-      onToggle={() => setOpen((current) => !current)}
+      onToggle={alone ? undefined : () => setUnfolded((current) => !current)}
       action={
         <PluginActions
           block={block}
@@ -165,6 +169,7 @@ export function PluginBlocks({
                       runs={part.runs}
                       notice={part.notice}
                       onStale={part.refresh}
+                      alone={part.runs.keyOf(block.slug) === only}
                       {...props}
                     />
                   </div>

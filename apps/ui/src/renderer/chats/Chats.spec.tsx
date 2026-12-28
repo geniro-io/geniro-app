@@ -107,7 +107,12 @@ import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
-import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
+import {
+  AGENTS_PANEL_COLLAPSED_FLAG,
+  revealInspectorView,
+  setInspectorItem,
+  setInspectorOpen,
+} from './panel-flags';
 import { pluginOpenFlag } from './plugin-blocks';
 import { PluginPageUrlContext } from './plugin-page-url';
 import { READ_REPORT_EVERY_MS } from './read-reports';
@@ -1018,6 +1023,32 @@ async function expandAgentsPanel(container: HTMLElement): Promise<void> {
  * Open the thread's notes popup from the agents panel's control row and hand
  * back its field — the notes live in a popup, not in the column.
  */
+/** Leaves the chat's Details open on an agent's page: the only agent's, or the one named. */
+function openAgentPage(runId: string, agentId?: string): void {
+  revealInspectorView(runId, 'agents');
+  if (agentId !== undefined) {
+    setInspectorItem(runId, 'agents', [agentId], agentId);
+  }
+}
+
+/** Presses the named agent in the open Details, going back to the agents first. */
+async function pickAgent(container: HTMLElement, name: string): Promise<void> {
+  const back = container.querySelector<HTMLElement>(
+    '[data-slot="thread-inspector"] button[aria-label="Back"]',
+  );
+  if (container.querySelector('[data-slot="agent-card"]') !== null) {
+    await clickEl(back!);
+  }
+  if (container.querySelector('[data-slot="agent-row"]') === null) {
+    await clickEl(detailsRow(container, 'details-agents')!);
+  }
+  await clickEl(
+    [
+      ...container.querySelectorAll<HTMLElement>('[data-slot="agent-row"]'),
+    ].find((row) => row.textContent?.includes(name))!,
+  );
+}
+
 async function openThreadNotes(
   container: HTMLElement,
 ): Promise<HTMLTextAreaElement> {
@@ -1166,11 +1197,13 @@ const detailsClock = (container: HTMLElement): string =>
 /** The commands the open chat runs, unfolded in its Details. */
 async function runningCommands(container: HTMLElement): Promise<HTMLElement[]> {
   const row = detailsRow(container, 'details-commands');
-  if (row?.querySelector('[data-slot="shell-row"]') === null) {
-    await clickEl(row.querySelector('button')!);
+  if (row !== null) {
+    await clickEl(row);
   }
   return [
-    ...(row?.querySelectorAll<HTMLElement>('[data-slot="shell-row"]') ?? []),
+    ...container.querySelectorAll<HTMLElement>(
+      '[data-view="commands"] [data-slot="shell-row"]',
+    ),
   ];
 }
 
@@ -1395,6 +1428,8 @@ beforeEach(() => {
   forgetThread('w1');
   forgetThread('r1');
   forgetThread('r2');
+  forgetThread('w2');
+  forgetThread('w9');
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('geniro.readMark.')) {
       localStorage.removeItem(key);
@@ -1909,9 +1944,7 @@ describe('Chats — the chat browser column', () => {
 
     const transcript = container.querySelector('[data-slot="transcript"]')!;
     const column = container.querySelector('[data-slot="browser-column"]');
-    const panel = container.querySelector(
-      'aside[aria-label="Thread inspector"]',
-    )!;
+    const panel = container.querySelector('aside[aria-label="Details"]')!;
 
     expect(column).not.toBeNull();
     expect(
@@ -1942,9 +1975,7 @@ describe('Chats — the chat browser column', () => {
     await clickRun(container, 'My chat');
 
     const columns = container.querySelectorAll('[data-slot="browser-column"]');
-    const panel = container.querySelector(
-      'aside[aria-label="Thread inspector"]',
-    )!;
+    const panel = container.querySelector('aside[aria-label="Details"]')!;
     expect(columns).toHaveLength(1);
     expect(panel.previousElementSibling).toBe(columns[0]);
     expect(panel.parentElement!.lastElementChild).toBe(panel);
@@ -2019,15 +2050,13 @@ describe('Chats — room for the inspector', () => {
     stubGridWidth(700);
     const container = await opened();
 
-    expect(
-      container.querySelector('aside[aria-label="Thread inspector"]'),
-    ).toBeNull();
+    expect(container.querySelector('aside[aria-label="Details"]')).toBeNull();
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).not.toBe(true);
 
-    await pickHeaderAction(container, 'Timeline');
+    await pickHeaderAction(container, 'History');
     expect(
       container.querySelector(
-        '[data-slot="thread-inspector"][data-placement="column"] [data-slot="thread-inspector-tab"]',
+        '[data-slot="thread-inspector"][data-placement="column"] [data-slot="thread-inspector-view"]',
       ),
     ).not.toBeNull();
     expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
@@ -2050,7 +2079,7 @@ describe('Chats — room for the inspector', () => {
     expect(classesOf(list())).not.toContain('hidden');
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(true);
 
-    await pickHeaderAction(container, 'Timeline');
+    await pickHeaderAction(container, 'History');
     expect(
       container.querySelector(
         '[data-slot="thread-inspector"][data-placement="column"]',
@@ -2470,10 +2499,10 @@ describe('Chats — searching one conversation', () => {
     expect(marked[0]!.textContent).toContain('the needle output');
   });
 
-  it('reads the timeline only once the inspector Timeline tab shows it, and jumps the transcript from a row', async () => {
+  it('reads the timeline only once the Details show the history, and jumps the transcript from a row', async () => {
     // The timeline's drawing is pinned in `thread-timeline.spec.tsx`. What only
     // this spec reaches is the wiring: the read is gated on the window, the
-    // panel's icon opens it on Timeline, and a row's press closes the window
+    // Details' row opens it, and a row's press closes the window
     // and reaches `jumpToSeq` with its seq.
     api.listRunItems.mockResolvedValue([
       msg(900, 'user', 'the first ask'),
@@ -2495,20 +2524,12 @@ describe('Chats — searching one conversation', () => {
     await clickRun(container, 'My chat');
     expect(api.readChatTimeline).not.toHaveBeenCalled();
 
-    const timelineTab = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="thread-inspector"] button',
-      ),
-    ].find((button) => button.textContent?.startsWith('Timeline'));
-    expect(timelineTab).not.toBe(undefined);
-    await act(async () => {
-      timelineTab!.click();
-    });
+    await clickEl(document.querySelector('[data-slot="details-history"]')!);
     expect(api.readChatTimeline).toHaveBeenCalled();
     expect(
-      document.querySelector<HTMLElement>('[data-slot="thread-inspector-tab"]')
-        ?.dataset.tab,
-    ).toBe('timeline');
+      document.querySelector<HTMLElement>('[data-slot="thread-inspector-view"]')
+        ?.dataset.view,
+    ).toBe('history');
 
     const rows = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>(
@@ -2538,7 +2559,7 @@ describe('Chats — searching one conversation', () => {
   });
 
   it.each(['changes', 'context'])(
-    'a thread saved on the removed %s tab opens the inspector on Agents',
+    'a thread saved on the removed %s tab opens the Details on their list',
     async (removedTab) => {
       api.listRunItems.mockResolvedValue([msg(900, 'user', 'the first ask')]);
       writeThreadFlag('r1', `inspector:tab:${removedTab}`, true);
@@ -2549,11 +2570,10 @@ describe('Chats — searching one conversation', () => {
         await clickRun(container, 'My chat');
 
         expect(
-          document.body.querySelector('[data-slot="agents-tab"]'),
-        ).not.toBeNull();
-        expect(
-          document.body.querySelector('[data-slot="thread-inspector-tab"]'),
-        ).toBeNull();
+          document.body.querySelector<HTMLElement>(
+            '[data-slot="thread-inspector-view"]',
+          )?.dataset.view,
+        ).toBe('list');
       } finally {
         forgetThread('r1');
       }
@@ -5387,12 +5407,12 @@ describe('Chats transcript auto-scroll', () => {
 
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('r1', true);
+    openAgentPage('r1');
     await clickRun(container, 'My chat');
 
     expect(
       container.querySelector(
-        '[data-slot="agent-cards"] [data-slot="agent-spend"]',
+        '[data-slot="agent-card"] [data-slot="agent-spend"]',
       )?.textContent,
     ).toBe('$37.81');
   });
@@ -5531,7 +5551,7 @@ describe('Chats transcript auto-scroll', () => {
 
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('r1', true);
+    openAgentPage('r1');
     await clickRun(container, 'My chat');
 
     const meter = (): Element | null =>
@@ -5557,7 +5577,7 @@ describe('Chats transcript auto-scroll', () => {
         ?.textContent,
     ).toBe('708kof 1M · 71%');
     expect(
-      container.querySelector('[data-slot="agent-cards"]')?.textContent,
+      container.querySelector('[data-slot="agent-card"]')?.textContent,
     ).not.toContain('733k');
     expect(document.body.textContent).not.toContain('97%');
   });
@@ -6894,7 +6914,7 @@ describe('Chats — the shelf’s pull requests', () => {
 
     expect(
       container.querySelector(
-        '[data-slot="thread-inspector"] [data-slot="thread-inspector-tab"][data-tab="pulls"]',
+        '[data-slot="thread-inspector"] [data-slot="thread-inspector-view"][data-view="pulls"]',
       ),
     ).not.toBeNull();
   });
@@ -8612,15 +8632,8 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
       .map((header) => header.textContent ?? '')
       .filter((text) => text.includes('Builder'));
   const panelCard = (container: HTMLElement): HTMLElement | undefined =>
-    [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="agent-cards"] > li',
-      ),
-    ].find((card) =>
-      card
-        .querySelector('[data-slot="agent-title"]')
-        ?.textContent?.includes('Builder'),
-    );
+    container.querySelector<HTMLElement>('[data-slot="agent-card"]') ??
+    undefined;
 
   it.each([
     ['desktop', false],
@@ -8663,7 +8676,7 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
       );
       const { client, emitItem } = makeClient();
       const container = await mount(client);
-      setInspectorOpen('w1', true);
+      openAgentPage('w1', 'builder');
       await clickRun(container, 'Dev team');
       await flushChats();
 
@@ -9811,17 +9824,16 @@ describe('Chats team runs', () => {
     });
     const { client, emitRunStatus } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'orch');
     await clickRun(container, 'Review team');
     const workingRows = (): string =>
       [...container.querySelectorAll('.live-row-in')]
         .map((row) => row.textContent)
         .join(' ');
     const card = (): string | null | undefined =>
-      [...container.querySelectorAll('[data-slot="agent-cards"] > li')]
-        .map((each) => each.querySelector('[data-slot="agent-title"]'))
-        .find((title) => title?.textContent?.includes('Orch'))
-        ?.querySelector('[data-slot="agent-status"]')?.textContent;
+      container.querySelector(
+        '[data-slot="agent-card"] [data-slot="agent-status"]',
+      )?.textContent;
     const pill = (): string | null | undefined =>
       container.querySelector('[data-slot="thread-status"]')?.textContent;
 
@@ -10383,7 +10395,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem, emitLiveText } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -10410,12 +10422,10 @@ describe('Chats team runs', () => {
     });
 
     await drawCallees();
-    const card = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="agent-cards"] li',
-      ),
-    ].find((row) => row.textContent?.includes('helper'));
-    expect(card).toBeDefined();
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="agent-card"]',
+    );
+    expect(card).not.toBeNull();
     // The CARD's own reading, not the thread row's below it — that one has
     // always had the figure, and reading either would pin nothing.
     expect(
@@ -10432,7 +10442,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem, emitLiveText } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -10542,7 +10552,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
     await act(async () => {
       emitItem({
@@ -10657,20 +10667,21 @@ describe('Chats team runs', () => {
       setInspectorOpen('w1', true);
       await clickRun(container, 'Review team');
 
-      const card = (name: string): string | null | undefined =>
-        [...container.querySelectorAll('[data-slot="agent-cards"] > li')]
-          .map((each) => each.querySelector('[data-slot="agent-title"]'))
-          .find((title) => title?.textContent?.includes(name))
-          ?.querySelector('[data-slot="agent-status"]')?.textContent;
+      const card = async (name: string): Promise<string | null | undefined> => {
+        await pickAgent(container, name);
+        return container.querySelector(
+          '[data-slot="agent-card"] [data-slot="agent-status"]',
+        )?.textContent;
+      };
       expect(
         container.querySelector('[data-slot="thread-status"]')?.textContent,
       ).toContain(thread);
-      expect(card('Orch')).toBe(lead);
-      expect(card('Helper')).toBe(agent);
+      expect(await card('Orch')).toBe(lead);
+      expect(await card('Helper')).toBe(agent);
     },
   );
 
-  it('lists the agents it called in Details, and counts who works', async () => {
+  it('lists the calls under the agents in Details', async () => {
     api.readRunState.mockResolvedValue({
       ...emptyRunState(),
       calls: [
@@ -10684,7 +10695,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    revealInspectorView('w1', 'agents');
     await clickRun(container, 'Review team');
     await act(async () => {
       emitItem({
@@ -10703,10 +10714,9 @@ describe('Chats team runs', () => {
       });
     });
 
-    const called = detailsRow(container, 'details-called-agents')!;
-    expect(called.textContent).toContain('1 working');
-    await clickEl(called.querySelector('button')!);
-    expect(called.textContent).toContain('Capture the visuals');
+    expect(
+      container.querySelector('aside[aria-label="Details"]')!.textContent,
+    ).toContain('Capture the visuals');
   });
 
   it('opens the call’s whole conversation in a popup from "Show the whole conversation" on its opened row', async () => {
@@ -10893,7 +10903,7 @@ describe('Chats team runs', () => {
     expect([...turnBlockRenders.byId]).toEqual([]);
   });
 
-  it('lists a call the daemon holds open whose rows are all ABOVE the window as a live instance on the Agents tab', async () => {
+  it('lists a call the daemon holds open whose rows are all ABOVE the window as a live conversation of its agent', async () => {
     api.readRunState.mockResolvedValue({
       ...emptyRunState(),
       calls: [heldCall('call-9', 'running', 40)],
@@ -10912,7 +10922,7 @@ describe('Chats team runs', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
     for (let tick = 0; tick < 5; tick += 1) {
       await act(async () => {
@@ -10930,11 +10940,11 @@ describe('Chats team runs', () => {
     ).toBe('true');
   });
 
-  it('writes to a member through its running call: the Agents tab’s Message opens that call’s card, where its message box is', async () => {
+  it('writes to a member through its running call: Message on its page opens that call’s card, where its message box is', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
     await act(async () => {
       emitItem({
@@ -11162,7 +11172,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     const instance = container.querySelector<HTMLElement>(
@@ -11224,7 +11234,7 @@ describe('Chats team runs', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     const ids = [
@@ -11235,7 +11245,7 @@ describe('Chats team runs', () => {
     expect(ids).toEqual(['call-9', 'call-11']);
     // Nor does the window name the model it ran on — the node's row does.
     expect(
-      container.querySelector('[data-slot="agent-cards"]')?.textContent,
+      container.querySelector('[data-slot="agent-card"]')?.textContent,
     ).toContain('claude-opus-5-5');
   });
 
@@ -11298,7 +11308,7 @@ describe('Chats team runs', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     const work = [
@@ -11464,7 +11474,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     const instance = container.querySelector<HTMLElement>(
@@ -11547,7 +11557,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -11580,7 +11590,7 @@ describe('Chats team runs', () => {
     expect(instances.map((node) => node.dataset.instanceId)).toHaveLength(1);
     expect(
       instances[0]!
-        .closest('[data-slot="agent-cards"] > li')
+        .closest('[data-slot="agent-card"]')
         ?.querySelector('[data-slot="agent-spend"]')?.textContent,
     ).toBe('$5.00');
   });
@@ -11638,7 +11648,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'helper');
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -11653,12 +11663,10 @@ describe('Chats team runs', () => {
       });
     });
 
-    const card = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="agent-cards"] li',
-      ),
-    ].find((row) => row.textContent?.includes('helper'));
-    expect(card).toBeDefined();
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="agent-card"]',
+    );
+    expect(card).not.toBeNull();
     expect(
       card!
         .querySelector('[data-slot="agent-card-context"] button')
@@ -11701,9 +11709,7 @@ describe('Chats team runs', () => {
     });
     const helperCard = (): HTMLElement | undefined =>
       [
-        ...container.querySelectorAll<HTMLElement>(
-          '[data-slot="agent-cards"] li',
-        ),
+        ...container.querySelectorAll<HTMLElement>('[data-slot="agent-card"]'),
       ].find((row) => row.textContent?.includes('helper'));
     expect(
       helperCard()?.querySelector('[data-status="queued"]'),
@@ -12695,7 +12701,7 @@ describe('Chats — the whole-run reads a thread’s own rows move', () => {
 
   /** Opens the inspector's Timeline tab, from the header's Timeline action. */
   async function openTimeline(container: HTMLElement): Promise<void> {
-    await pickHeaderAction(container, 'Timeline');
+    await pickHeaderAction(container, 'History');
     await flushChats();
   }
 
@@ -12806,37 +12812,16 @@ describe('Chats — the whole-run reads a thread’s own rows move', () => {
 });
 
 describe('Chats — handing a conversation to the user', () => {
-  /** The panel's action: open the side panel, expand the agent, press it. */
+  /** The agent page's "Open in Terminal". */
   async function pressOpenInCli(
     container: HTMLElement,
     agentLabel: string,
-    threadId = 'main',
   ): Promise<void> {
-    const toggle = container.querySelector(
-      'button[aria-label="Open side panel"]',
+    await clickEl(
+      container.querySelector(
+        `button[aria-label="Open terminal for ${agentLabel}"]`,
+      )!,
     );
-    if (toggle) {
-      await act(async () => {
-        toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-    }
-    // An agent with a SOLE main thread shows its button on the card; one with
-    // several threads still has to be expanded first.
-    await act(async () => {
-      container
-        .querySelector(`button[aria-label="${agentLabel} threads"]`)
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await act(async () => {
-      const open =
-        container.querySelector(
-          `button[aria-label="Open terminal for ${agentLabel} — ${threadId}"]`,
-        ) ??
-        container.querySelector(
-          `button[aria-label="Open terminal for ${agentLabel}"]`,
-        );
-      open?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
   }
 
   const command = {
@@ -12854,8 +12839,9 @@ describe('Chats — handing a conversation to the user', () => {
     // because the CLI starts when the button is pressed.
     handoffApi.resolveHandoff.mockResolvedValue(command);
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
-    setInspectorOpen('r1', true);
+    openAgentPage('r1');
     await clickRun(container, 'My chat');
 
     await pressOpenInCli(container, 'claude');
@@ -12980,8 +12966,9 @@ describe('Chats — handing a conversation to the user', () => {
     ]);
     handoffApi.resolveHandoff.mockResolvedValue(command);
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1');
     await clickRun(container, 'Review team');
 
     await pressOpenInCli(container, 'agent-1');
@@ -13004,8 +12991,9 @@ describe('Chats — handing a conversation to the user', () => {
       unavailableReason: 'cursor-agent would open an empty chat',
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
-    setInspectorOpen('r1', true);
+    openAgentPage('r1');
     await clickRun(container, 'My chat');
 
     await pressOpenInCli(container, 'claude');
@@ -13026,15 +13014,10 @@ describe('Chats — handing a conversation to the user', () => {
     // on this screen.
     handoffApi.resolveHandoff.mockResolvedValue(command);
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
-    setInspectorOpen('r1', true);
+    openAgentPage('r1');
     await clickRun(container, 'My chat');
-    await act(async () => {
-      container
-        .querySelector('button[aria-label="Open side panel"]')
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
     // The hint hangs off the wrapper's mouseenter, not the button's.
     await act(async () => {
       container
@@ -19605,9 +19588,11 @@ describe('Chats run composer chips', () => {
     setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     const place = detailsRow(container, 'details-place')!;
-    await clickEl(place.querySelector('button')!);
+    await clickEl(place);
 
-    expect(place.textContent).toContain('In the current checkout');
+    expect(
+      container.querySelector('[data-slot="details-place-facts"]')!.textContent,
+    ).toContain('In the current checkout');
   });
 
   it('a chat says its agent and folder in Details, and neither in its header', async () => {
@@ -19622,9 +19607,10 @@ describe('Chats run composer chips', () => {
     ).not.toContain('proj');
     const place = detailsRow(container, 'details-place')!;
     expect(place.textContent).toContain('proj');
-    await clickEl(place.querySelector('button')!);
-    expect(place.textContent).toContain('/proj');
-    expect(place.textContent).toContain('claude');
+    await clickEl(place);
+    const facts = container.querySelector('[data-slot="details-place-facts"]')!;
+    expect(facts.textContent).toContain('/proj');
+    expect(facts.textContent).toContain('claude');
     expect(composerButton(container, 'Send')).not.toBeNull();
   });
 
@@ -19925,8 +19911,8 @@ describe('Chats run composer chips', () => {
     const refuse = refuseLate(teamApi.setTeamRunPoolMember);
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
-    setInspectorOpen('w2', true);
+    openAgentPage('w1');
+    openAgentPage('w2');
     await clickRun(container, 'Thread A');
     await flushChats();
     await clickEl(
@@ -21369,7 +21355,7 @@ describe('Chats sidebar list', () => {
         await vi.advanceTimersByTimeAsync(700);
       });
       await clickEl(
-        container.querySelector('button[aria-label="Close thread inspector"]')!,
+        container.querySelector('button[aria-label="Close details"]')!,
       );
       expect(document.body.textContent).toContain('Your notes are not saved');
 
@@ -21404,7 +21390,7 @@ describe('Chats sidebar list', () => {
       await clickRun(container, 'My chat');
       await openThreadNotes(container);
       await clickEl(
-        container.querySelector('button[aria-label="Close thread inspector"]')!,
+        container.querySelector('button[aria-label="Close details"]')!,
       );
       expect(document.body.textContent).toContain('Your notes are not saved');
 
@@ -21580,13 +21566,13 @@ describe('Chats sidebar list', () => {
     expect(api.readRunWaterfall).toHaveBeenCalledWith({ runId: 'r1' });
   });
 
-  it('polls the thread processes only while the inspector’s Agents tab shows them', async () => {
+  it('polls the thread processes only while the Details show them', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const { client } = makeClient();
       const container = await mount(client);
       expect(api.readRunProcesses).not.toHaveBeenCalled();
-      setInspectorOpen('r1', true);
+      revealInspectorView('r1', 'commands');
       await clickRun(container, 'My chat');
 
       expect(api.readRunProcesses).toHaveBeenCalledWith({ runId: 'r1' });
@@ -21600,15 +21586,13 @@ describe('Chats sidebar list', () => {
       );
 
       await clickEl(
-        container.querySelector('button[aria-label="Close thread inspector"]')!,
+        container.querySelector('button[aria-label="Close details"]')!,
       );
       const reads = api.readRunProcesses.mock.calls.length;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(PROCESS_POLL_MS * 3);
       });
-      expect(
-        container.querySelector('aside[aria-label="Thread inspector"]'),
-      ).toBeNull();
+      expect(container.querySelector('aside[aria-label="Details"]')).toBeNull();
       expect(api.readRunProcesses).toHaveBeenCalledTimes(reads);
     } finally {
       vi.useRealTimers();
@@ -23363,18 +23347,12 @@ describe('Chats sidebar list', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    revealInspectorView('w1', 'agents');
     await clickRun(container, 'Old run');
 
-    const cards = [
-      ...container.querySelectorAll('[data-slot="agent-cards"] li'),
-    ].map((card) => card.textContent ?? '');
     expect(
-      cards.some((text) => text.includes('Engineer as the run started')),
-    ).toBe(true);
-    expect(cards.some((text) => text.includes('Renamed in the library'))).toBe(
-      false,
-    );
+      container.querySelector('aside[aria-label="Details"] h2')?.textContent,
+    ).toBe('Engineer as the run started');
     expect(teamApi.getTeamRunSnapshot).toHaveBeenCalledWith({
       runId: 'w1',
     });
@@ -23410,10 +23388,10 @@ describe('Chats sidebar list', () => {
     );
     const { client, emitRunsChanged } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    revealInspectorView('w1', 'agents');
     await clickRun(container, 'Live run');
     const cards = () =>
-      [...container.querySelectorAll('[data-slot="agent-cards"] li')].map(
+      [...container.querySelectorAll('[data-slot="agent-row"]')].map(
         (card) => card.textContent ?? '',
       );
     expect(cards().some((text) => text.includes('Critic'))).toBe(true);
@@ -23449,7 +23427,7 @@ describe('Chats sidebar list', () => {
         {children}
       </ReconnectContext.Provider>
     ));
-    setInspectorOpen('w1', true);
+    revealInspectorView('w1', 'agents');
     await clickRun(container, 'My chat');
     const lost = new FetchError(
       new TypeError('Failed to fetch'),
@@ -23480,7 +23458,7 @@ describe('Chats sidebar list', () => {
     });
     await flushChats();
 
-    const cards = container.querySelectorAll('[data-slot="agent-cards"] li');
+    const cards = container.querySelectorAll('[data-slot="agent-row"]');
     expect([...cards].map((card) => card.textContent).join()).toMatch(
       /Engineer.*Critic.*Poet/,
     );
@@ -23528,7 +23506,7 @@ describe('Chats sidebar list', () => {
     });
     const { client, emitItem, emitLiveText } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    revealInspectorView('w1', 'agents');
     await clickRun(container, 'Big team');
 
     // The header carries NO per-agent chips — the panel is the agents
@@ -23558,19 +23536,13 @@ describe('Chats sidebar list', () => {
         createdAt: 'now',
       });
     });
-    const panel = container.querySelector(
-      'aside[aria-label="Thread inspector"]',
-    )!;
-    const workerRowEl = [...panel.querySelectorAll('li')].find((row) =>
+    const panel = container.querySelector('aside[aria-label="Details"]')!;
+    const agentRows = (): Element[] => [
+      ...panel.querySelectorAll('[data-slot="agent-row"]'),
+    ];
+    const workerRowEl = agentRows().find((row) =>
       row.textContent?.includes('Worker A'),
     )!;
-    // The live-turn COUNT is the thread list's header now, and this agent has
-    // only its own conversation — no calls, no delegates — so it has no list and
-    // no count to show. What still says "at work" is the spinner and the status,
-    // which is what this asserts; that two starts and one settle leave one turn
-    // live is pinned on the derivation itself (`agent-activity.spec.ts`), and the
-    // header's rendering of it in `agents-panel.spec.tsx`.
-    expect(workerRowEl.textContent).not.toContain('2 active');
     expect(workerRowEl.textContent).toContain('Working');
     expect(workerRowEl.querySelector('.spinner-frames')).not.toBeNull();
 
@@ -23603,14 +23575,13 @@ describe('Chats sidebar list', () => {
         createdAt: 'now',
       });
     });
-    const rows = [...panel.querySelectorAll('li')].map(
-      (row) => row.textContent,
-    );
+    const rows = agentRows().map((row) => row.textContent);
     expect(rows).toHaveLength(4);
     const workerRow = rows.find((text) => text?.includes('Worker A'));
     // One of its two turns settled — one still live, usage + ring recorded.
     expect(workerRow).toContain('Working');
-    // The window the CLI reported on that item rides all the way to the card.
+    await pickAgent(container, 'Worker A');
+    // The window the CLI reported on that item rides all the way to the page.
     // Read off the meter's accessible name, not the card's text: the figures
     // are hover-only now, and 45.2k of the reported 1M window is 5% — 23% is
     // what the old flat 200k default gave.
@@ -23645,11 +23616,13 @@ describe('Chats sidebar list', () => {
         spentCostUsd: null,
       });
     });
+    await pickAgent(container, 'Worker B');
     expect(
       panel.querySelector(
         'button[aria-label="Context 60% full — 120k of 200k"]',
       ),
     ).not.toBeNull();
+    await pickAgent(container, 'Worker A');
     // Worker A keeps the window ITS OWN turn reported — 1M, not Worker B's
     // 200k. A run-scoped window would have redrawn both against whichever
     // node reported last.
@@ -23658,16 +23631,6 @@ describe('Chats sidebar list', () => {
         'button[aria-label="Context 5% full — 45.2k of 1M, $0.23 spent"]',
       ),
     ).not.toBeNull();
-
-    // And there is no ✕ to close it with: the panel is part of the chat
-    // screen, so a control that could remove it would leave nothing to bring
-    // it back — the header's toggle went with it.
-    expect(
-      panel.querySelector('button[aria-label="Close agents panel"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('button[aria-label="Open side panel"]'),
-    ).toBeNull();
   });
 
   it('draws a team node’s ring from the DAEMON row, and yields to a live delta', async () => {
@@ -23732,12 +23695,10 @@ describe('Chats sidebar list', () => {
     ]);
     const { client, emitLiveText } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'w-a');
     await clickRun(container, 'Big team');
 
-    const panel = container.querySelector(
-      'aside[aria-label="Thread inspector"]',
-    )!;
+    const panel = container.querySelector('aside[aria-label="Details"]')!;
     // No live delta and no settled turn in the transcript — without the row
     // this node would draw no ring at all, which is the reported blank.
     expect(
@@ -23834,7 +23795,7 @@ describe('Chats sidebar list', () => {
     ]);
     const { client, emitLiveText } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('w1', true);
+    openAgentPage('w1', 'w-a');
     await clickRun(container, 'Big team');
 
     // TWO rings now carry the root's reading — the agent card's and the
@@ -25739,15 +25700,7 @@ describe('Chats — signing a server in', () => {
   async function reachSignIn(
     container: HTMLElement,
   ): Promise<HTMLButtonElement> {
-    await act(async () => {
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
-        ),
-      ]
-        .find((button) => button.textContent === 'Manage')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await clickEl(detailsRow(container, 'details-connections')!);
     return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => button.textContent?.trim() === 'Sign in',
     )!;
@@ -25879,15 +25832,7 @@ describe('Chats — signing a server in', () => {
     const container = await mount(client);
     setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
-    await act(async () => {
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
-        ),
-      ]
-        .find((button) => button.textContent === 'Manage')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await clickEl(detailsRow(container, 'details-connections')!);
 
     const asked = agentsApi.listAgentMcpServers.mock.calls.map(
       (call) => (call[0] as { configDir?: string | null }).configDir,
@@ -26523,25 +26468,6 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
    * The Agents panel needs no opening — it stands beside every chat. Kept as a
    * no-op await so the MCP tests below still read as a sequence of steps.
    */
-  async function openAgentsPanel(container: HTMLElement): Promise<void> {
-    await act(async () => {
-      expect(
-        container.querySelector('aside[aria-label="Thread inspector"]'),
-      ).not.toBeNull();
-    });
-  }
-
-  /** A solo chat's MCP trigger: its MCP servers section's Manage. */
-  function mcpTrigger(container: HTMLElement): HTMLButtonElement | null {
-    return (
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
-        ),
-      ].find((button) => button.textContent === 'Manage') ?? null
-    );
-  }
-
   it('leaves the next chat’s list closed, and its servers undialled', async () => {
     // The disclosure is keyed by AGENT id, and every single-agent chat's agent
     // carries the same sentinel id — so the open flag set on one chat is still
@@ -26560,12 +26486,7 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
 
     setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
-    await openAgentsPanel(container);
-    await act(async () => {
-      mcpTrigger(container)!.dispatchEvent(
-        new MouseEvent('click', { bubbles: true }),
-      );
-    });
+    await clickEl(detailsRow(container, 'details-connections')!);
     // The folder the user DID ask about.
     expect(agentsApi.listAgentMcpServers).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: '/proj-a' }),
@@ -26969,12 +26890,11 @@ describe('Chats — what the status badge says the run is doing', () => {
     api.listRunItems.mockResolvedValue([msg(900, 'user', 'hi')]);
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('r1', true);
+    revealInspectorView('r1', 'helpers');
     await clickRun(container, 'My chat');
 
     expect(
-      container.querySelector('aside[aria-label="Thread inspector"]')
-        ?.textContent,
+      container.querySelector('aside[aria-label="Details"]')?.textContent,
     ).toContain('Reviewer');
   });
 
@@ -27024,7 +26944,7 @@ describe('Chats — what the status badge says the run is doing', () => {
     );
     const { client } = makeClient();
     const container = await mount(client);
-    setInspectorOpen('r1', true);
+    revealInspectorView('r1', 'helpers');
     await clickRun(container, 'My chat');
     expect(api.listRunItems).toHaveBeenCalledWith({
       runId: 'r1',
@@ -27035,7 +26955,7 @@ describe('Chats — what the status badge says the run is doing', () => {
     await act(async () => {
       [
         ...container.querySelectorAll<HTMLElement>(
-          'aside[aria-label="Thread inspector"] button',
+          'aside[aria-label="Details"] button',
         ),
       ]
         .find((button) => button.textContent?.includes('Reviewer'))!
@@ -29001,22 +28921,19 @@ describe('Chats — running shells', () => {
     expect(detailsRow(container, 'details-commands')?.textContent).toContain(
       '1',
     );
-    // …and the panel's own section, over the SAME reading, so a `1` up there
-    // cannot sit over an empty card down here.
     expect(
-      container.querySelector('[data-slot="agent-shell-list"]')?.textContent,
+      (await runningCommands(container)).map((row) => row.textContent).join(),
     ).toContain('pnpm build');
   });
 
   describe('the open output window', () => {
     const openOutput = async (container: HTMLElement): Promise<void> => {
-      await act(async () => {
-        container
-          .querySelector<HTMLElement>(
-            '[data-slot="agent-shell-list"] button[data-slot="shell-output"]',
-          )!
-          .click();
-      });
+      await runningCommands(container);
+      await clickEl(
+        container.querySelector(
+          '[data-view="commands"] button[data-slot="shell-output"]',
+        )!,
+      );
     };
     const outputDialog = (): HTMLElement =>
       [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
@@ -29132,7 +29049,7 @@ describe('Chats — running shells', () => {
       '1',
     );
     expect(
-      container.querySelector('[data-slot="agent-shell-list"]')?.textContent,
+      (await runningCommands(container)).map((row) => row.textContent).join(),
     ).toContain('pnpm test');
   });
 
@@ -29357,7 +29274,7 @@ describe('Chats — running shells', () => {
     }[] =>
       [
         ...container.querySelectorAll(
-          '[data-slot="details-commands"] [data-slot="shell-row"]',
+          '[data-view="commands"] [data-slot="shell-row"]',
         ),
       ].map((r) => ({
         text: r.textContent ?? '',
@@ -29442,16 +29359,6 @@ describe('Chats — running shells', () => {
       c.bash('sh-24', 'pnpm test', 'call-24'),
     ]);
 
-    const engineerCard = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="agent-cards"] > li',
-      ),
-    ].find((card) => card.textContent?.includes('Engineer'));
-    expect(engineerCard).toBeDefined();
-    expect(
-      engineerCard!.querySelectorAll('[data-slot="agent-instance"]'),
-    ).toHaveLength(1);
-
     const rows = c.shelfRows(container);
     expect(rows).toHaveLength(2);
     expect(rows.some((r) => r.text.includes('pnpm build'))).toBe(false);
@@ -29465,6 +29372,12 @@ describe('Chats — running shells', () => {
     expect(rows.find((r) => r.text.includes('pnpm test'))?.agent).toBe(
       'Engineer · call-24',
     );
+
+    await clickEl(container.querySelector('button[aria-label="Back"]')!);
+    await pickAgent(container, 'Engineer');
+    expect(
+      container.querySelectorAll('[data-slot="agent-instance"]'),
+    ).toHaveLength(1);
   });
 
   it('says a detached command outlived its call once the call that started it has finished', async () => {
@@ -29479,14 +29392,15 @@ describe('Chats — running shells', () => {
       c.row('shell_open', 'eng', { id: 'sh-bg' }),
       ...c.settled('call-22'),
     ]);
-
     const rows = c.shelfRows(container);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.agent).toBe('Engineer · call-22');
     expect(rows[0]!.kind).toBe('left running');
     expect(rows[0]!.text.toLowerCase()).toContain('left running');
-    // The agents panel names the same command the same way, under the
-    // call's own instance.
+    await clickEl(container.querySelector('button[aria-label="Back"]')!);
+    await pickAgent(container, 'Engineer');
+    // The agent's page names the same command the same way, under the
+    // call's own conversation.
     act(() => {
       container
         .querySelector<HTMLButtonElement>(
@@ -29536,7 +29450,7 @@ describe('Chats — running shells', () => {
       '1',
     );
     expect(
-      container.querySelector('[data-slot="agent-shell-list"]')?.textContent,
+      (await runningCommands(container)).map((row) => row.textContent).join(),
     ).toContain('pnpm dev');
   });
 
@@ -29866,9 +29780,8 @@ describe('Chats — background sub-agents', () => {
     setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     expect(
-      container.querySelector('aside[aria-label="Thread inspector"]')
-        ?.textContent,
-    ).toContain('Helpers1 running');
+      container.querySelector('aside[aria-label="Details"]')?.textContent,
+    ).toContain('Helpers1 · 1 running');
     const block = container.querySelector('[data-role="subagent-block"]');
     expect(block?.textContent).toContain('running');
     expect(block?.textContent).not.toContain('untracked');
@@ -31004,20 +30917,21 @@ describe('Chats — the pages a thread publishes', () => {
   }
 
   const panel = (container: HTMLElement): HTMLElement | null =>
-    container.querySelector<HTMLElement>('[aria-label="Artifacts"]');
+    container.querySelector<HTMLElement>('[data-view="pages"]');
 
   it('lists a page the moment it is published', async () => {
     const { client, emitItem } = makeClient();
     const container = await mount(client);
     setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
-    expect(panel(container)).toBeNull();
+    expect(detailsRow(container, 'details-pages')).toBeNull();
 
     await act(async () => {
       emitItem(artifactCall(3));
       emitItem(artifactResult(4));
     });
 
+    await clickEl(detailsRow(container, 'details-pages')!);
     const section = panel(container);
     expect(section).not.toBeNull();
     expect(section!.textContent).toContain('Coverage Audit');
@@ -33187,7 +33101,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       () =>
         container
           .querySelector<HTMLButtonElement>(
-            'button[aria-label="Back to the thread"]',
+            'button[aria-label="Back to the chat"]',
           )!
           .click(),
       'the panel’s back button',
@@ -34944,9 +34858,7 @@ describe('Chats — what the list on show leaves out', () => {
     });
     await vi.waitFor(() => expect(api.setRunNotes).toHaveBeenCalled());
 
-    await clickEl(
-      document.querySelector('[role="tab"][aria-selected="false"]')!,
-    );
+    await clickEl(container.querySelector('button[aria-label="Back"]')!);
 
     expect((await openThreadNotes(container)).value).toBe(
       'old note + important',
@@ -36073,7 +35985,7 @@ describe('Chats — one hosted conversation', () => {
         () =>
           container
             .querySelector<HTMLButtonElement>(
-              'button[aria-label="Back to the thread"]',
+              'button[aria-label="Back to the chat"]',
             )!
             .click(),
         'the panel’s back button',
@@ -37909,7 +37821,7 @@ describe('Chats — the plugins above the composer', () => {
 
     expect(
       container.querySelector(
-        '[data-tab="plugins"]:not([hidden]) [data-plugin-key="deploys"]',
+        '[data-view="plugins"]:not([hidden]) [data-plugin-key="deploys"]',
       )?.textContent,
     ).toContain('Every deploy');
     expect(pluginsApi.runPlugin).toHaveBeenCalledTimes(1);
@@ -37993,7 +37905,7 @@ describe('Chats — the plugins above the composer', () => {
     expect(typedInto).not.toBeNull();
 
     await clickEl(
-      container.querySelector('button[aria-label="Close thread inspector"]')!,
+      container.querySelector('button[aria-label="Close details"]')!,
     );
     expect(panel()?.hidden).toBe(true);
     pluginsApi.listPluginBlocksForRun.mockResolvedValue({ blocks: [page] });
@@ -38055,7 +37967,7 @@ describe('Chats — the plugins above the composer', () => {
 
     expect(
       container.querySelector(
-        '[data-tab="plugins"]:not([hidden]) [aria-label="Shop"] [data-plugin-key="p1/deploys"]',
+        '[data-view="plugins"]:not([hidden]) [aria-label="Shop"] [data-plugin-key="p1/deploys"]',
       )?.textContent,
     ).toContain('Every deploy');
     expect(

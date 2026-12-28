@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentCards } from '../__fixtures__/agent-cards';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type { AgentDisplay } from '../chats/agent-activity';
-import { AgentsTab } from '../chats/agents-panel';
 import { ThreadFindBar } from '../chats/thread-find-bar';
 import { FastActionsPane } from '../settings/fast-actions';
 import {
@@ -89,7 +89,7 @@ describe('the 44px pitch of a phone icon cluster', () => {
 
   it('gives an instance row its fold toggle, ring and terminal in 40px boxes, 6px from its other cells', () => {
     const el = render(
-      <AgentsTab
+      <AgentCards
         terminalReasons={new Map([['claude', null]])}
         agents={[agent({})]}
         onOpenThread={vi.fn()}

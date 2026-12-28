@@ -124,12 +124,9 @@ const kinds = (): (string | undefined)[] =>
   rows().map((row) => row.dataset.kind);
 const choose = (label: string): void => {
   act(() =>
-    document.querySelector<HTMLButtonElement>('[data-menu-trigger]')?.click(),
-  );
-  act(() =>
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((option) => option.textContent?.includes(label))
-      ?.click(),
+    [...document.querySelectorAll<HTMLElement>('button')]
+      .find((option) => option.textContent === label)!
+      .click(),
   );
 };
 
@@ -183,7 +180,7 @@ describe('ThreadTimeline', () => {
     expect(message!.textContent).toContain('3 messages');
   });
 
-  it('shows calls, notes, pages, goals and plain approvals only with Everything, remembered for the thread', () => {
+  it('shows calls, notes, pages, goals and plain approvals only with All, remembered for the thread', () => {
     render({
       timeline: state({
         events: [
@@ -198,7 +195,7 @@ describe('ThreadTimeline', () => {
     });
     expect(kinds()).toEqual(['stage']);
 
-    choose('Everything');
+    choose('All');
 
     expect(new Set(kinds())).toEqual(
       new Set(['stage', 'call', 'note', 'page', 'approval', 'goal']),
@@ -206,7 +203,7 @@ describe('ThreadTimeline', () => {
     expect(readThreadFlag('run-1', 'timeline:everything')).toBe(true);
   });
 
-  it('jumps to a row’s transcript seq, and an achieved goal opens the Goals tab instead', () => {
+  it('jumps to a row’s transcript seq, and an achieved goal opens the goals instead', () => {
     const onJump = vi.fn();
     const onShowGoals = vi.fn();
     render({
@@ -217,7 +214,7 @@ describe('ThreadTimeline', () => {
         events: [event({ kind: 'goal', seq: null, text: 'ship', at: ago(1) })],
       }),
     });
-    choose('Everything');
+    choose('All');
 
     act(() =>
       document

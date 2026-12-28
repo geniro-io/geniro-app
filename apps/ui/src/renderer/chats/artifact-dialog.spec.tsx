@@ -335,13 +335,22 @@ describe('ArtifactDialog — the header', () => {
       [...document.body.querySelectorAll('button')].find(
         (button) => button.textContent === name,
       );
-    await act(async () =>
-      document.body
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Save Migration plan as an HTML file"]',
-        )!
-        .click(),
-    );
+    const menuRow = async (): Promise<HTMLButtonElement> => {
+      await act(async () =>
+        document.body
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="More for Migration plan"]',
+          )!
+          .click(),
+      );
+      return [
+        ...document.body.querySelectorAll<HTMLButtonElement>(
+          '[role="menuitem"]',
+        ),
+      ].find((each) => each.textContent === 'Save as an HTML file')!;
+    };
+    const save = await menuRow();
+    await act(async () => save.click());
     const retry = named('Try again')!;
     expect(retry).toBeDefined();
     retry.focus();
@@ -353,11 +362,7 @@ describe('ArtifactDialog — the header', () => {
     expect(retry.textContent).toBe('Try again');
     expect(document.activeElement).toBe(retry);
     expect(buildArtifactFile).toHaveBeenCalledTimes(2);
-    const headerSave = document.body.querySelector<HTMLButtonElement>(
-      'button[aria-label="Save Migration plan as an HTML file"]',
-    )!;
-    expect(headerSave.hasAttribute('aria-busy')).toBe(false);
-    expect(isHeldButton(headerSave)).toBe(true);
+    expect(isHeldButton(await menuRow())).toBe(true);
 
     await act(async () => read.settle('<html></html>'));
     expect(downloadInBrowser).toHaveBeenCalledTimes(1);

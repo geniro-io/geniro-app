@@ -147,7 +147,7 @@ describe('ChatHeader', () => {
       'Analyze chat…',
       'Save lessons now',
       'Export to a file',
-      'Timeline',
+      'History',
       'Time and cost',
       'Processes',
       'Notes',
@@ -394,7 +394,6 @@ describe('ChatHeader — on a phone', () => {
         unsentComments={1}
         pullRequestCount={28}
         onOpenPullRequests={vi.fn()}
-        timelineSummary="5 of 8 goals"
         place={chat}
       />,
     );
@@ -405,7 +404,6 @@ describe('ChatHeader — on a phone', () => {
       rows.find((row) => row.textContent?.includes(label))?.textContent ?? '';
     expect(text('Changes')).toContain('3 files · 1 comment not sent');
     expect(text('Pull requests')).toContain('28');
-    expect(text('Timeline')).toContain('5 of 8 goals');
     act(() =>
       rows
         .find((row) => row.textContent?.includes('Pin to top of group'))!

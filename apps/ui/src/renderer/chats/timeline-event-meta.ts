@@ -35,7 +35,7 @@ import { readGoalEvent } from './system-row-view';
 interface KindMeta {
   icon: LucideIcon;
   tone: TimelineTone;
-  /** Shown under Key steps; the rest only under Everything. */
+  /** Shown under Highlights; the rest only under All. */
   key: boolean;
 }
 
@@ -161,7 +161,7 @@ export function eventLook(event: ChatTimelineEvent): {
   return KIND_META[event.kind];
 }
 
-/** Whether an event is shown with Key steps, not only with Everything. */
+/** Whether an event is shown with Highlights, not only with All. */
 export function isKeyEvent(event: ChatTimelineEvent): boolean {
   return KIND_META[event.kind].key;
 }

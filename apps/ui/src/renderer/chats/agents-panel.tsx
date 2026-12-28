@@ -182,7 +182,6 @@ import {
   waitStateOf,
 } from './waiting';
 import { WorkflowPanelRow } from './workflow-block';
-import { workingAgentsSummary } from './working-agents';
 
 /**
  * The right side panel: every agent of the active run with its live status,
@@ -1136,7 +1135,7 @@ function ConversationSections({
         <ConversationSection
           slot="agent-shell-section"
           icon={<TerminalIcon aria-hidden="true" className="size-3" />}
-          label="Terminals"
+          label="Running commands"
           summary={`${shells.length} running`}
           open={shellsOpen}
           onToggle={() => toggle('shells', shellsOpen)}>
@@ -1152,7 +1151,7 @@ function ConversationSections({
         <ConversationSection
           slot="agent-task-list"
           icon={<TaskIcon />}
-          label="Tasks"
+          label="Steps"
           summary={
             <>
               <TaskCount done={progress.done} total={progress.total} />
@@ -1218,7 +1217,7 @@ function InstanceCounts({
       id: 'shells',
       icon: <TerminalIcon aria-hidden="true" className="size-3" />,
       text: String(instance.shells.length),
-      title: `${instance.shells.length} terminal${instance.shells.length === 1 ? '' : 's'} running`,
+      title: `${instance.shells.length} command${instance.shells.length === 1 ? '' : 's'} running`,
     });
   }
   if (instance.tasks.length > 0) {
@@ -2214,6 +2213,9 @@ export function connectionsFigure(
   }
   const off = servers.filter((server) => !server.on).length;
   const on = servers.length - off;
+  if (servers.length === 0) {
+    return 'None';
+  }
   return off === 0 ? `${on} on` : `${on} on · ${off} off`;
 }
 
@@ -2963,9 +2965,7 @@ export function AgentsPage({
       )}
       {failure}
       {called === null || called.rows.length === 0 ? null : (
-        <InspectorSection
-          label="Calls"
-          count={workingAgentsSummary(called.rows)}>
+        <InspectorSection label="Calls">
           <CalledAgents {...called} />
         </InspectorSection>
       )}
@@ -3041,74 +3041,79 @@ export function HelpersPage({
   const allShown = folds.get('subagents-all') === true;
   const live = rows.filter(({ thread }) => subagentIsLive(thread)).length;
   const shown = allShown ? rows : rows.slice(0, Math.max(SUBAGENT_ROWS, live));
+  const list = (
+    <>
+      <DetailsGroup className="px-[12px]">
+        <InspectorList label="Helpers">
+          {shown.map(({ agent, thread }) => (
+            <InspectorRow
+              key={`${agent.id}:${thread.id}`}
+              icon={SubagentIcon}
+              detail={
+                thread.subagent === undefined ? null : (
+                  <SubagentFacts
+                    block={thread.subagent}
+                    running={thread.status === 'running'}
+                    className="pb-[4px] pl-[24px]"
+                  />
+                )
+              }
+              trailing={
+                <span
+                  data-slot="untracked-status"
+                  title={
+                    thread.status === 'untracked'
+                      ? untrackedExplanation(thread.processEnded === true)
+                      : undefined
+                  }
+                  className="flex">
+                  <RunStatusIcon
+                    status={thread.status}
+                    className="size-[14px]"
+                  />
+                </span>
+              }>
+              {onOpenSubagent ? (
+                <button
+                  type="button"
+                  className={cn(
+                    'min-w-0 max-w-full truncate rounded-sm text-left text-[12.5px] font-normal transition-colors is-hover:text-foreground focus-outline max-sm:text-[15px]',
+                    PHONE_TOUCH_REACH_TALL_CLASS,
+                  )}
+                  title={`Open ${thread.label}'s timeline and conversation`}
+                  onClick={() => onOpenSubagent(thread.id)}>
+                  {thread.label}
+                </button>
+              ) : (
+                thread.label
+              )}
+            </InspectorRow>
+          ))}
+        </InspectorList>
+      </DetailsGroup>
+      {rows.length > shown.length || allShown ? (
+        <button
+          type="button"
+          data-slot="helpers-more"
+          aria-expanded={allShown}
+          className={cn(
+            INSPECTOR_LINK_CLASS,
+            PHONE_TOUCH_REACH_CLASS,
+            'mt-[6px] ml-[4px] self-start',
+          )}
+          onClick={() => folds.set('subagents-all', !allShown)}>
+          {allShown ? 'Show fewer' : `Show ${rows.length - shown.length} more`}
+        </button>
+      ) : null}
+    </>
+  );
   return (
     <>
-      {rows.length === 0 ? null : (
+      {rows.length === 0 ? null : workflows.length === 0 ? (
+        list
+      ) : (
         <InspectorSection label="Helpers" count={helpersFigure(rows, [])}>
-          <DetailsGroup className="px-[12px]">
-            <InspectorList label="Helpers">
-              {shown.map(({ agent, thread }) => (
-                <InspectorRow
-                  key={`${agent.id}:${thread.id}`}
-                  icon={SubagentIcon}
-                  detail={
-                    thread.subagent === undefined ? null : (
-                      <SubagentFacts
-                        block={thread.subagent}
-                        running={thread.status === 'running'}
-                        className="pb-[4px] pl-[24px]"
-                      />
-                    )
-                  }
-                  trailing={
-                    <span
-                      data-slot="untracked-status"
-                      title={
-                        thread.status === 'untracked'
-                          ? untrackedExplanation(thread.processEnded === true)
-                          : undefined
-                      }
-                      className="flex">
-                      <RunStatusIcon
-                        status={thread.status}
-                        className="size-[14px]"
-                      />
-                    </span>
-                  }>
-                  {onOpenSubagent ? (
-                    <button
-                      type="button"
-                      className={cn(
-                        'min-w-0 max-w-full truncate rounded-sm text-left text-[12.5px] font-normal transition-colors is-hover:text-foreground focus-outline max-sm:text-[15px]',
-                        PHONE_TOUCH_REACH_TALL_CLASS,
-                      )}
-                      title={`Open ${thread.label}'s timeline and conversation`}
-                      onClick={() => onOpenSubagent(thread.id)}>
-                      {thread.label}
-                    </button>
-                  ) : (
-                    thread.label
-                  )}
-                </InspectorRow>
-              ))}
-            </InspectorList>
-          </DetailsGroup>
-          {rows.length > shown.length || allShown ? (
-            <button
-              type="button"
-              data-slot="helpers-more"
-              aria-expanded={allShown}
-              className={cn(
-                INSPECTOR_LINK_CLASS,
-                PHONE_TOUCH_REACH_CLASS,
-                'mt-[6px] ml-[4px] self-start',
-              )}
-              onClick={() => folds.set('subagents-all', !allShown)}>
-              {allShown
-                ? 'Show fewer'
-                : `Show ${rows.length - shown.length} more`}
-            </button>
-          ) : null}
+          {list}
         </InspectorSection>
       )}
       {workflows.length > 0 && onRevealWorkflow !== undefined ? (

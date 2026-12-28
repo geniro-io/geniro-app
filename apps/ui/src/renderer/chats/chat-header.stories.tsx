@@ -35,7 +35,6 @@ const meta = {
     onArchive: () => undefined,
     fixPullRequests: { on: true, disabled: false, toggle: () => undefined },
     onOpenGoals: () => undefined,
-    timelineSummary: '5 of 8 goals',
   },
   decorators: [
     (story) => (

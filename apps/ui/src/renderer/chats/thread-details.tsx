@@ -20,7 +20,7 @@ import {
   Timer,
   UsersRound,
 } from 'lucide-react';
-import { type ReactNode, useContext } from 'react';
+import { Fragment, type ReactNode, useContext } from 'react';
 
 import type {
   ProfileColor,
@@ -206,7 +206,12 @@ function PlaceFact({
         {name}
       </span>
       <span className="min-w-0 flex-1 break-words text-foreground select-text">
-        {value}
+        {value.split(/(?<=\/)/).map((part, index) => (
+          <Fragment key={index}>
+            {part}
+            <wbr />
+          </Fragment>
+        ))}
       </span>
     </li>
   );

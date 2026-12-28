@@ -8,7 +8,7 @@ import { LoadFailed } from '../components/load-state';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { groupTimelineDays } from '../components/timeline-days';
 import { TimelineEventRow } from '../components/timeline-event-row';
-import { Select } from '../components/ui/select';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { useSecondNow } from '../components/use-second-tick';
@@ -68,28 +68,22 @@ export function TimelineDensity(): React.JSX.Element {
     false,
   );
   return (
-    <Select
-      groups={[
-        {
-          items: [
-            { value: 'key', label: 'Key steps' },
-            { value: 'everything', label: 'Everything' },
-          ],
-        },
+    <SegmentedControl
+      ariaLabel="Which events to show"
+      options={[
+        { id: 'key', label: 'Highlights' },
+        { id: 'everything', label: 'All' },
       ]}
       value={everything ? 'everything' : 'key'}
-      onValueChange={(id) => setEverything(id === 'everything')}
-      variant="ghost"
-      className="h-[24px]"
-      aria-label="Which events to show"
+      onSelect={(id) => setEverything(id === 'everything')}
     />
   );
 }
 
 /**
- * The inspector Timeline tab's events: the user's messages and what happened on
+ * The History page's events: the user's messages and what happened on
  * the thread, newest first, by day, on one rail, the older ones behind Show all.
- * Key steps by default; Everything adds the calls, notes, pages, goals and
+ * Highlights by default; All adds the calls, notes, pages, goals and
  * plain approvals. Both choices are remembered per thread.
  */
 export function ThreadTimeline({

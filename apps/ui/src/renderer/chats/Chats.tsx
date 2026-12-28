@@ -1046,7 +1046,7 @@ function stageTitleOf(progress: StageProgress | null): string | null {
         null);
 }
 
-function progressSummaryOf(goals: RunGoals | undefined): string | null {
+function goalsFigureOf(goals: RunGoals | undefined): string | null {
   if (goals === undefined || goals.goals.length === 0) {
     return null;
   }
@@ -1055,9 +1055,7 @@ function progressSummaryOf(goals: RunGoals | undefined): string | null {
     return `${proof.proven} of ${proof.counted} proven`;
   }
   const { achieved, counted } = goalCounts(goals.goals);
-  return counted === 0
-    ? 'Every goal dropped'
-    : `${achieved} of ${counted} goals`;
+  return counted === 0 ? 'Every goal dropped' : `${achieved} of ${counted}`;
 }
 
 function terminalColorOf(tone: string | null): ProfileColor | null {
@@ -17162,7 +17160,6 @@ export function Chats({
                                   ? undefined
                                   : toggleFolderTerminal
                               }
-                              timelineSummary={progressSummaryOf(runGoals)}
                               proof={proofCount(runGoals?.goals ?? [])}
                               onOpenGoals={openGoalsView}
                             />
@@ -18114,7 +18111,7 @@ export function Chats({
                               onOpen: openChatChanges,
                             },
                             goals:
-                              progressSummaryOf(runGoals) ??
+                              goalsFigureOf(runGoals) ??
                               (runGoals.actions === undefined
                                 ? null
                                 : 'Set goals'),

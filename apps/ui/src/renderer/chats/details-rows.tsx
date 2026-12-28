@@ -5,7 +5,7 @@ import { cn } from '../components/ui/utils';
 import { ChatLink } from './browser/chat-link';
 
 export const DETAILS_ROW_CLASS =
-  'flex min-h-[34px] w-full min-w-0 items-center gap-[10px] rounded-card px-[12px] text-left text-[13px] font-normal text-foreground no-underline max-sm:min-h-[52px] max-sm:gap-[12px] max-sm:px-[14px] max-sm:text-[16px]';
+  'flex min-h-[34px] w-full min-w-0 items-center gap-[10px] rounded-card px-[12px] text-left text-[13px] font-normal text-foreground no-underline max-sm:min-h-[52px] max-sm:rounded-none max-sm:gap-[12px] max-sm:px-[14px] max-sm:text-[16px]';
 export const DETAILS_PRESS_CLASS =
   'cursor-pointer transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent disabled:cursor-default disabled:bg-transparent';
 
@@ -24,7 +24,7 @@ export function DetailsGroup({
   className,
   children,
 }: {
-  /** Names the group for assistive tech, and over it with `heading` in the children. */
+  /** Names the group for assistive tech. */
   label?: string;
   slot?: string;
   className?: string;
@@ -36,7 +36,7 @@ export function DetailsGroup({
       aria-label={label}
       data-slot={slot ?? 'details-group'}
       className={cn(
-        'flex shrink-0 flex-col rounded-card bg-card py-[3px] shadow-panel-sm empty:hidden max-sm:py-0 max-sm:[&>*+*]:border-t max-sm:[&>*+*]:border-border',
+        'flex shrink-0 flex-col rounded-card bg-card py-[3px] shadow-panel-sm empty:hidden max-sm:overflow-hidden max-sm:py-0 max-sm:[&>*+*]:border-t max-sm:[&>*+*]:border-border',
         className,
       )}>
       {children}

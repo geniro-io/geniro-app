@@ -350,7 +350,6 @@ export function ChatHeader({
   onUnarchive,
   onSearch,
   onTimeline,
-  timelineSummary = null,
   onTimeAndCost,
   onProcesses,
   onNotes,
@@ -415,8 +414,6 @@ export function ChatHeader({
   onUnarchive?: () => void;
   onSearch?: () => void;
   onTimeline?: () => void;
-  /** How far the goals are, e.g. "5 of 8 goals". */
-  timelineSummary?: string | null;
   onTimeAndCost?: () => void;
   onProcesses?: () => void;
   onNotes?: () => void;
@@ -603,10 +600,9 @@ export function ChatHeader({
     [
       {
         value: 'timeline',
-        label: 'Timeline',
+        label: 'History',
         icon: History,
         run: onTimeline,
-        hint: timelineSummary ?? undefined,
       },
       {
         value: 'time-and-cost',

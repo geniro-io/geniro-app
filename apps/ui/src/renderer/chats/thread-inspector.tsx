@@ -342,7 +342,11 @@ export function ThreadInspector({
       case 'steps':
         return <StepsPage steps={details.steps} />;
       case 'pulls':
-        return <ThreadPullRequestsSection {...pullRequests} />;
+        return (
+          <DetailsGroup className="px-[8px] py-[6px] max-sm:px-[12px]">
+            <ThreadPullRequestsSection {...pullRequests} />
+          </DetailsGroup>
+        );
       case 'pages':
         return <PagesPage {...pages} />;
       case 'agents':

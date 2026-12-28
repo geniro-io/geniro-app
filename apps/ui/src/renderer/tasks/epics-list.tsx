@@ -141,20 +141,21 @@ function EpicRow({
         <span className="flex h-[22px] items-center">
           <EpicRing epic={epic} size={20} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
+        <span className="flex min-w-0 flex-1 flex-col">
           <span className="line-clamp-2 text-[17px]/[22px] wrap-anywhere">
             {epic.title}
           </span>
-          <span className="flex min-h-[22px] min-w-0 items-start gap-[10px] text-[13px]/[20px] text-muted-foreground">
-            <RowStateMark state={state} taskKey={taskKey} />
-            <span className="line-clamp-2 min-w-0">{line}</span>
-            {project === null ? null : (
-              <ProjectPill
-                project={project}
-                className="ml-auto min-w-[40px] shrink-[100]"
-              />
-            )}
+          <span className="line-clamp-2 text-[13px]/[20px] text-muted-foreground">
+            {line}
           </span>
+          {project === null && state === null ? null : (
+            <span className="mt-[5px] flex min-w-0 items-center gap-[8px]">
+              {project === null ? null : (
+                <ProjectPill project={project} className="min-w-[40px]" />
+              )}
+              <RowStateMark state={state} taskKey={taskKey} />
+            </span>
+          )}
         </span>
       </button>
     );

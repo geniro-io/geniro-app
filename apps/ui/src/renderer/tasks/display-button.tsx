@@ -68,11 +68,11 @@ export function DisplayButton(props: DisplayButtonProps): React.JSX.Element {
           className="size-[14px] max-sm:size-[17px]"
           aria-hidden
         />
-        <span className="@max-[700px]/page-header:hidden max-[379px]:hidden">
+        <span className="@max-[700px]/page-header:hidden max-sm:hidden">
           Display
         </span>
         <ChevronDown
-          className="size-[12px] text-hint @max-[700px]/page-header:hidden max-[379px]:hidden"
+          className="size-[12px] text-hint @max-[700px]/page-header:hidden max-sm:hidden"
           aria-hidden
         />
       </Button>

@@ -480,8 +480,9 @@ export const SHOTS = [
     steps: [
       { go: '#/teams/dev-team' },
       { waitFor: '[data-slot="person-card"]' },
-      { click: '[data-section-row="stages"]' },
-      { waitFor: '[data-slot="team-stages"]' },
+      { click: '[data-slot="stage-card"]' },
+      { waitText: 'What to do' },
+      { hover: [1100, 20] },
     ],
   },
   {

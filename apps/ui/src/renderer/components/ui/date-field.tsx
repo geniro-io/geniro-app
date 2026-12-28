@@ -7,6 +7,7 @@ import {
   PICKER_SELECTED_CLASS,
   PickerField,
 } from './picker-field';
+import { PHONE_TOUCH_REACH_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 const PLACEHOLDER = 'Pick a date';
@@ -299,6 +300,7 @@ function DayGrid({
           type="button"
           variant="ghost"
           size="icon"
+          className={PHONE_TOUCH_REACH_CLASS}
           aria-label="Previous month"
           disabled={earliest}
           onClick={() => {
@@ -315,6 +317,7 @@ function DayGrid({
           type="button"
           variant="ghost"
           size="icon"
+          className={PHONE_TOUCH_REACH_CLASS}
           aria-label="Next month"
           disabled={latest}
           onClick={() => {

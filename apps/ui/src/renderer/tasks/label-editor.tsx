@@ -8,6 +8,7 @@ import {
   useOwnLiveValue,
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { TaskLabel, TaskLabelRemove } from './task-chip';
 import { labelDotClass } from './task-labels';
@@ -76,7 +77,7 @@ export function LabelEditor({
   return (
     <div
       ref={root}
-      className="flex flex-wrap items-center gap-1.5 max-sm:gap-y-[20px]"
+      className="flex min-w-0 flex-wrap items-center gap-[8px] max-sm:gap-y-[20px]"
       onKeyDown={(event) => {
         if (
           event.key !== 'Escape' ||
@@ -99,6 +100,9 @@ export function LabelEditor({
         draft.set('');
         setAdding(false);
       }}>
+      {labels.length > 0 || typing ? null : (
+        <span className="text-hint">None</span>
+      )}
       {labels.map((label) => (
         // The SAME pill the card draws (`task-label.tsx`), plus the one thing
         // an editor adds. Two renderings of one label is how the panel came to
@@ -109,10 +113,7 @@ export function LabelEditor({
         // it gives every bare button an explicit font-size, which outranks an
         // ancestor's, so the × would otherwise sit at base size inside a chip
         // sized for small text.
-        <TaskLabel
-          key={label}
-          label={label}
-          className="pr-0.5 [&_button]:text-[11px]">
+        <TaskLabel key={label} label={label} className="[&_button]:text-[11px]">
           <TaskLabelRemove
             label={label}
             onRemove={() => {
@@ -130,7 +131,7 @@ export function LabelEditor({
           maxLength={LABEL_MAX}
           aria-label="New label"
           placeholder="Add a label"
-          className="w-32 text-xs"
+          className="w-[150px]"
           onBlur={(event) => {
             // Tab onto a suggestion or a chip's × is not leaving the editor.
             if (!root.current?.contains(event.relatedTarget)) {
@@ -147,13 +148,14 @@ export function LabelEditor({
       ) : (
         <Button
           variant="ghost"
-          size="sm"
-          className="gap-1 px-2 text-xs text-muted-foreground"
+          size="icon"
+          aria-label="Add a label"
+          title="Add a label"
+          className={PHONE_TOUCH_REACH_CLASS}
           onClick={() => {
             setAdding(true);
           }}>
-          <Plus className="size-3" aria-hidden />
-          Label
+          <Plus className="size-[14px]" aria-hidden />
         </Button>
       )}
 
@@ -204,16 +206,16 @@ function LabelSuggestions({
     return null;
   }
   return (
-    <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
-      <span className="text-[10px] tracking-wide text-muted-foreground uppercase">
-        existing
+    <div className="flex w-full flex-wrap items-center gap-[6px] pt-[4px] max-sm:gap-[10px]">
+      <span className="w-full text-[12px] text-hint max-sm:text-[13px]">
+        Used in this project
       </span>
       {shown.map((label) => (
         <button
           key={label}
           type="button"
           aria-label={`Add label ${label}`}
-          className="flex items-center gap-1.5 rounded-full border border-dashed border-border py-0.5 pr-2 pl-2 text-xs text-muted-foreground hover:border-solid hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="flex items-center gap-1.5 rounded-full border border-dashed border-border py-0.5 pr-2 pl-2 text-[12.5px] text-muted-foreground transition-colors focus-outline is-hover:border-solid is-hover:bg-accent is-hover:text-foreground max-sm:min-h-[34px] max-sm:px-[12px] max-sm:text-[14px]"
           // A press keeps focus where it was, so several can be picked in a row
           // and a tap raises no keyboard. WebKit focuses no button on a press,
           // so the field's blur would commit and unmount this before its click.
@@ -233,7 +235,7 @@ function LabelSuggestions({
       {offered.length > shown.length ? (
         // Said out loud, so a label that exists but is not on screen does
         // not read as one that does not exist — typing narrows the set.
-        <span className="text-xs text-muted-foreground">
+        <span className="text-[12px] text-muted-foreground max-sm:text-[13px]">
           +{offered.length - shown.length} more — keep typing
         </span>
       ) : null}

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ConfirmDialog } from '../components/confirm-dialog';
 
 /**
- * Asks before a card is deleted — the confirmation the panel's ⋯ menu opens for
+ * Asks before a task is deleted — the confirmation the panel's ⋯ menu opens for
  * Delete task. The thread the card was worked in stays in Chats.
  *
  * A failure stays in the dialog with its reason; a success is the caller's to
@@ -56,9 +56,9 @@ export function TaskDeleteConfirm({
       }}>
       {working
         ? inCheckout
-          ? 'An agent is working this task. Deleting it stops the agent first. The project folder and every change in it stay, and so does the thread in Chats.'
-          : 'An agent is working this task. Deleting it stops the agent first, since the card’s worktree goes with the card. The thread stays in Chats.'
-        : 'The card and its files’ links go. A thread it was worked in stays in Chats.'}
+          ? 'An agent is working this task. Deleting it stops the agent first. The project folder and every change in it stay, and so does the chat.'
+          : 'An agent is working this task. Deleting it stops the agent first, since the task’s separate copy goes with it. The chat stays.'
+        : 'The task and the links to its files go. Its chat stays.'}
     </ConfirmDialog>
   );
 }

@@ -17,7 +17,6 @@ import { isClosed, taskStatusMeta } from './task-status';
 /** The daemon's own bound (`TASK_BLOCKED_BY_MAX` in `v1/tasks/tasks.types.ts`). */
 const BLOCKERS_MAX = 50;
 
-/** How many cards are offered at once while adding; typing narrows the set. */
 const CANDIDATES_MAX = 8;
 
 /** A blocker's name on screen: its key, else its title. */
@@ -33,7 +32,6 @@ function needleOf(text: string): string {
   return text.trim().toLowerCase();
 }
 
-/** The other cards a pick may still add, narrowed by the needle. */
 function offeredCards(
   candidates: readonly TaskBlocker[],
   ids: readonly string[],
@@ -49,7 +47,7 @@ function offeredCards(
   );
 }
 
-/** Of a card's blockers, the ones not yet done — what the autopilot waits on. */
+/** Of a task's blockers, the ones not yet done: what the autopilot waits for. */
 export function unfinishedBlockers(
   blockers: readonly TaskBlocker[],
 ): TaskBlocker[] {
@@ -57,8 +55,8 @@ export function unfinishedBlockers(
 }
 
 /**
- * The cards a card waits on, and the editor for them. `candidates` are the
- * other cards of the same project; whether a pick would close a loop is the
+ * The tasks this one starts after, and the editor for them. `candidates` are the
+ * other tasks of the same project; whether a pick would close a loop is the
  * daemon's to refuse, with the reason.
  */
 export function TaskBlockersEditor({
@@ -66,13 +64,17 @@ export function TaskBlockersEditor({
   candidates,
   taskKey = null,
   onChange,
+  alwaysAdding = false,
 }: {
   blockers: readonly TaskBlocker[];
   candidates: readonly TaskBlocker[];
   taskKey?: string | null;
   onChange: (ids: string[]) => void;
+  /** A panel opened to pick: the field is there at once. */
+  alwaysAdding?: boolean;
 }): React.JSX.Element {
-  const [adding, setAdding] = useState(false);
+  const [pressed, setAdding] = useState(false);
+  const adding = alwaysAdding || pressed;
   const draft = useOwnLiveValue('');
   const ids = blockers.map((blocker) => blocker.id);
 
@@ -87,7 +89,7 @@ export function TaskBlockersEditor({
   };
 
   return (
-    <div className="flex w-full flex-col gap-1">
+    <div className="flex w-full min-w-0 flex-col gap-[4px]">
       {blockers.map((blocker) => {
         const status = taskStatusMeta(blocker.status);
         const name = blockerName(taskKey, blocker);
@@ -95,17 +97,19 @@ export function TaskBlockersEditor({
           <div
             key={blocker.id}
             data-slot="task-blocker"
-            className="flex min-w-0 items-center gap-1.5 text-xs">
+            className="flex min-h-[28px] min-w-0 items-center gap-[7px] max-sm:min-h-[36px]">
             <status.icon
-              className={cn('size-3.5 shrink-0', status.className)}
+              className={cn('size-[14px] shrink-0', status.className)}
               aria-label={status.label}
             />
             {name === blocker.title ? null : (
-              <span className="shrink-0 font-mono text-muted-foreground">
+              <span className="shrink-0 font-mono text-[12px] text-muted-foreground">
                 {name}
               </span>
             )}
-            <span className="min-w-0 flex-1 truncate">{blocker.title}</span>
+            <span title={blocker.title} className="min-w-0 flex-1 truncate">
+              {blocker.title}
+            </span>
             <Button
               variant="ghost"
               size="icon"
@@ -113,7 +117,7 @@ export function TaskBlockersEditor({
                 'shrink-0 text-muted-foreground',
                 PHONE_TOUCH_REACH_CLASS,
               )}
-              aria-label={`Stop waiting on ${name}`}
+              aria-label={`Do not start after ${name}`}
               onClick={() => {
                 onChange(ids.filter((id) => id !== blocker.id));
               }}>
@@ -126,10 +130,9 @@ export function TaskBlockersEditor({
       {blockers.length >= BLOCKERS_MAX ? null : adding ? (
         <LiveInput
           text={draft}
-          autoFocus
-          aria-label="Find a card to wait on"
-          placeholder="Key or title"
-          className="text-xs"
+          autoFocus={!alwaysAdding}
+          aria-label="Find a task to start after"
+          placeholder="Find a task"
           onBlur={close}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -144,7 +147,7 @@ export function TaskBlockersEditor({
                 pick(first.id);
               }
             }
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && !alwaysAdding) {
               // Consumed: this field sits inside the task popup, which closes
               // on Escape.
               event.preventDefault();
@@ -154,17 +157,26 @@ export function TaskBlockersEditor({
           }}
         />
       ) : (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="gap-1 self-start px-2 text-xs text-muted-foreground"
-          disabled={candidates.every((card) => ids.includes(card.id))}
-          onClick={() => {
-            setAdding(true);
-          }}>
-          <Plus className="size-3" aria-hidden />
-          Add
-        </Button>
+        <span className="flex min-h-[28px] items-center gap-[6px]">
+          {blockers.length === 0 ? (
+            <span className="text-hint">None</span>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Add a task to start after"
+            title="Add a task to start after"
+            className={cn(
+              PHONE_TOUCH_REACH_CLASS,
+              blockers.length > 0 && '-ml-[7px]',
+            )}
+            disabled={candidates.every((card) => ids.includes(card.id))}
+            onClick={() => {
+              setAdding(true);
+            }}>
+            <Plus className="size-[14px]" aria-hidden />
+          </Button>
+        </span>
       )}
 
       {adding ? (
@@ -180,7 +192,6 @@ export function TaskBlockersEditor({
   );
 }
 
-/** The cards a typed draft narrows, offered while a blocker is being added. */
 function BlockerCandidates({
   candidates,
   ids,
@@ -198,7 +209,7 @@ function BlockerCandidates({
   const offered = offeredCards(candidates, ids, taskKey, needle);
   const shown = offered.slice(0, CANDIDATES_MAX);
   return (
-    <div className="flex flex-col gap-0.5" role="listbox" aria-label="Cards">
+    <div className="flex flex-col gap-0.5" role="listbox" aria-label="Tasks">
       {shown.map((card) => {
         const status = taskStatusMeta(card.status);
         const name = blockerName(taskKey, card);
@@ -208,7 +219,7 @@ function BlockerCandidates({
             type="button"
             role="option"
             aria-selected={false}
-            className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="flex min-h-[30px] min-w-0 cursor-pointer items-center gap-[7px] rounded-md px-[6px] text-left text-[13px] focus-outline-inset is-hover:bg-accent max-sm:min-h-touch max-sm:text-[15px]"
             // Keeps the input focused, or its blur would close the list
             // before this click lands.
             onMouseDown={(event) => {
@@ -218,11 +229,11 @@ function BlockerCandidates({
               onPick(card.id);
             }}>
             <status.icon
-              className={cn('size-3.5 shrink-0', status.className)}
+              className={cn('size-[14px] shrink-0', status.className)}
               aria-hidden
             />
             {name === card.title ? null : (
-              <span className="shrink-0 font-mono text-muted-foreground">
+              <span className="shrink-0 font-mono text-[12px] text-muted-foreground">
                 {name}
               </span>
             )}
@@ -231,12 +242,12 @@ function BlockerCandidates({
         );
       })}
       {shown.length === 0 ? (
-        <span className="px-1.5 py-1 text-xs text-muted-foreground">
-          No card matches
+        <span className="px-[6px] py-[5px] text-muted-foreground">
+          No task matches
         </span>
       ) : null}
       {offered.length > shown.length ? (
-        <span className="px-1.5 text-xs text-muted-foreground">
+        <span className="px-[6px] text-[12px] text-muted-foreground max-sm:text-[13px]">
           +{offered.length - shown.length} more — keep typing
         </span>
       ) : null}

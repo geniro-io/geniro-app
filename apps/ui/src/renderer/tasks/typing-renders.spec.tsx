@@ -5,15 +5,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type * as taskFieldsModule from './task-fields';
 
-const renders = vi.hoisted(() => ({ basicRows: 0 }));
+const renders = vi.hoisted(() => ({ workerRows: 0 }));
 
 vi.mock('./task-fields', async (importOriginal) => {
   const actual = await importOriginal<typeof taskFieldsModule>();
   return {
     ...actual,
-    TaskBasicRows: (props: Parameters<typeof actual.TaskBasicRows>[0]) => {
-      renders.basicRows += 1;
-      return actual.TaskBasicRows(props);
+    TaskWorkerRows: (props: Parameters<typeof actual.TaskWorkerRows>[0]) => {
+      renders.workerRows += 1;
+      return actual.TaskWorkerRows(props);
     },
   };
 });
@@ -73,12 +73,12 @@ describe('typing redraws the field, not the card around it', () => {
     });
     const field =
       document.body.querySelector<HTMLTextAreaElement>('#task-description')!;
-    const before = renders.basicRows;
+    const before = renders.workerRows;
     expect(before).toBeGreaterThan(0);
 
     typeInto(field, 'abcd');
 
-    expect(renders.basicRows).toBe(before);
+    expect(renders.workerRows).toBe(before);
     act(() => {
       [...document.body.querySelectorAll('button')]
         .find((button) => button.textContent?.trim() === 'Save')!
@@ -107,12 +107,12 @@ describe('typing redraws the field, not the card around it', () => {
     const field = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Task title"]',
     )!;
-    const before = renders.basicRows;
+    const before = renders.workerRows;
     expect(before).toBeGreaterThan(0);
 
     typeInto(field, 'abcd');
 
-    expect(renders.basicRows).toBe(before);
+    expect(renders.workerRows).toBe(before);
     act(() => {
       field.blur();
     });

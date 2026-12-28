@@ -636,12 +636,7 @@ describe('useBoard', () => {
           (container!.querySelector(selector) as HTMLButtonElement).click();
         });
       };
-      const addLabel = [...container.querySelectorAll('button')].find(
-        (node) => node.textContent?.trim() === 'Label',
-      ) as HTMLButtonElement;
-      act(() => {
-        addLabel.click();
-      });
+      press('[aria-label="Add a label"]');
       press('[aria-label="Add label bug"]');
       press('[aria-label="Add label ui"]');
 

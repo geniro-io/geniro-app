@@ -755,9 +755,9 @@ export function useBoard(
     notice.show({
       id: `worktree-kept:${taskId}`,
       icon: createElement(FolderGit2),
-      title: `Worktree kept: ${title ?? 'a finished card'}`,
+      title: `Separate copy kept: ${title ?? 'a finished task'}`,
       detail: why,
-      detailHint: `${why}. Settings → Storage lists the worktree.`,
+      detailHint: `${why}. Settings → Storage lists it.`,
     });
   };
   const settleWorktreeRef = useRef(settleWorktree);

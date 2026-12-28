@@ -38,9 +38,7 @@ function editor(
 }
 
 const addButton = (el: HTMLElement): HTMLButtonElement =>
-  [...el.querySelectorAll('button')].find((node) =>
-    (node.textContent ?? '').includes('Label'),
-  ) as HTMLButtonElement;
+  el.querySelector<HTMLButtonElement>('[aria-label="Add a label"]')!;
 
 const field = (el: HTMLElement): HTMLInputElement =>
   el.querySelector('input[aria-label="New label"]') as HTMLInputElement;

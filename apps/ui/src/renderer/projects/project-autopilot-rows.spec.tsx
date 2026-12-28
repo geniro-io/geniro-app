@@ -34,9 +34,9 @@ describe('ProjectAutopilotRows', () => {
   it('shows the consequences, the column and the cap before the switch is pressed, unchanged by it', () => {
     const off = rows({ autopilotEnabled: false });
 
-    expect(off.textContent).toContain('approve their own commands');
+    expect(off.textContent).toContain('without asking you');
     expect(off.textContent).toContain('Takes tasks from');
-    expect(off.textContent).toContain('Runs at once');
+    expect(off.textContent).toContain('Tasks at the same time');
     expect(rows({ autopilotEnabled: true }).textContent).toBe(off.textContent);
   });
 
@@ -45,7 +45,7 @@ describe('ProjectAutopilotRows', () => {
     const el = rows({ autopilotEnabled: false }, onUpdate);
     act(() => {
       el.querySelector<HTMLButtonElement>(
-        '[aria-label="Intake column"]',
+        '[aria-label="Takes tasks from"]',
       )!.click();
     });
     const options = [
@@ -68,7 +68,7 @@ describe('ProjectAutopilotRows', () => {
     });
 
     expect(
-      el.querySelector('[aria-label="Intake column"]')?.textContent,
+      el.querySelector('[aria-label="Takes tasks from"]')?.textContent,
     ).toContain('Done');
     expect(el.textContent).toContain('Autopilot takes no tasks from Done');
   });

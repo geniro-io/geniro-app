@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
 import type { AppView } from './nav-rail';
-import { SectionNavContext } from './section-nav';
+import { PagePartsContext, SectionNavContext } from './section-nav';
 import { SectionTabs } from './section-tabs';
 
 function Tabs({ start }: { start: AppView }): React.JSX.Element {
@@ -37,6 +37,33 @@ export const Sheet: Story = {
         <Tabs start="tasks" />
       </div>
     </ThemePair>
+  ),
+};
+
+function TabsWithParts(): React.JSX.Element {
+  const [part, setPart] = useState('tasks');
+  return (
+    <PagePartsContext.Provider
+      value={{
+        view: 'tasks',
+        parts: [
+          { id: 'tasks', label: 'Tasks', waits: false },
+          { id: 'epics', label: 'Big tasks', waits: true },
+        ],
+        current: part,
+        onSelect: setPart,
+      }}>
+      <Tabs start="tasks" />
+    </PagePartsContext.Provider>
+  );
+}
+
+/** Tasks draws its big tasks as a tab of their own in a phone-wide window. */
+export const PhoneParts: Story = {
+  render: () => (
+    <PhoneWidth>
+      <TabsWithParts />
+    </PhoneWidth>
   ),
 };
 

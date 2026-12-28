@@ -8,14 +8,14 @@ export const WORKPLACE_META: Record<
   { label: string; shortLabel: string; icon: LucideIcon; hint: string }
 > = {
   worktree: {
-    label: 'In a worktree',
-    shortLabel: 'Worktree',
+    label: 'In a separate copy',
+    shortLabel: 'Separate copy',
     icon: FolderGit2,
-    hint: 'Its agent works in a git worktree and on a branch of its own.',
+    hint: 'Its agent works in its own copy of the project, on a branch of its own.',
   },
   checkout: {
-    label: 'In the current checkout',
-    shortLabel: 'Checkout',
+    label: 'In the project folder',
+    shortLabel: 'Project folder',
     icon: FolderOpen,
     hint: 'Its agent works straight in the project folder, on the branch checked out there.',
   },
@@ -33,25 +33,4 @@ export function getsWorktree(
   project: Pick<ProjectDto, 'createWorktree'>,
 ): boolean {
   return task.createWorktree ?? project.createWorktree;
-}
-
-/**
- * Where a card works, as its board card says it: where its last run did, else
- * where its next one will. Null for a card in its attached thread's folder, and
- * for one not run yet that will get a worktree as every card of its project does.
- */
-export function cardWorkplace(
-  task: Pick<TaskDto, 'createWorktree' | 'workplace' | 'runAttached'>,
-  project: Pick<ProjectDto, 'createWorktree'> | null,
-): TaskRunPlace | null {
-  if (task.runAttached) {
-    return null;
-  }
-  if (task.workplace !== null || project === null) {
-    return task.workplace;
-  }
-  if (!getsWorktree(task, project)) {
-    return 'checkout';
-  }
-  return project.createWorktree ? null : 'worktree';
 }

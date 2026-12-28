@@ -1,6 +1,8 @@
 import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { SearchField } from '../components/search-panel';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { cn } from '../components/ui/utils';
@@ -27,6 +29,7 @@ export function BoardMenu({
   trigger,
   align = 'end',
   stayOpen = false,
+  search,
 }: {
   label: string;
   groups: BoardMenuGroup[];
@@ -35,6 +38,8 @@ export function BoardMenu({
   align?: 'start' | 'end';
   /** Picks that toggle: the menu stays for the next one. */
   stayOpen?: boolean;
+  /** Given, the sheet's choices can be searched; its actions stay. */
+  search?: string;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
@@ -62,6 +67,7 @@ export function BoardMenu({
           done={stayOpen}>
           <SheetMenu
             groups={groups}
+            search={search}
             onSelect={(value, closes) => pick(value, closes || !stayOpen)}
           />
         </BottomSheet>
@@ -82,20 +88,42 @@ export function BoardMenu({
   );
 }
 
+const SHEET_ROW_PX = 46;
+
 function SheetMenu({
   groups,
+  search,
   onSelect,
 }: {
   groups: BoardMenuGroup[];
+  search: string | undefined;
   onSelect: (value: string, closes: boolean) => void;
 }): React.JSX.Element {
+  const query = useOwnLiveValue('');
+  const needle = useLiveValueFact(query, (text) => text.trim().toLowerCase());
+  const fits = (item: MenuItem): boolean =>
+    item.action === true || item.label.toLowerCase().includes(needle);
   return (
     <div role="menu" className="flex flex-col gap-[8px]">
+      {search === undefined ? null : (
+        <SearchField
+          query={query}
+          label={search}
+          placeholder={search}
+          clearable
+          className="mx-[4px] shrink-0"
+        />
+      )}
       {groups.map((group, index) => (
         <div
           key={group.label ?? index}
           role="group"
           aria-label={group.label}
+          style={
+            search === undefined
+              ? undefined
+              : { minHeight: group.items.length * SHEET_ROW_PX }
+          }
           className={cn(
             'flex flex-col',
             index > 0 && 'border-t border-border pt-[8px]',
@@ -105,7 +133,12 @@ function SheetMenu({
               {group.label}
             </span>
           )}
-          {group.items.map((item) => (
+          {group.items.some(fits) ? null : (
+            <span className="px-[12px] py-[12px] text-[15px] text-hint">
+              Nothing matches
+            </span>
+          )}
+          {group.items.filter(fits).map((item) => (
             <button
               key={item.value}
               type="button"

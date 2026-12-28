@@ -93,9 +93,7 @@ describe('AgentsAtWork and AgentsOnStandby', () => {
     mount('paused');
 
     expect(document.body.textContent).toContain('Paused · 0 of 2 running');
-    expect(document.body.textContent).toContain(
-      'Autopilot hit your usage limit',
-    );
+    expect(document.body.textContent).toContain('Your usage limit is reached');
     expect(document.body.textContent).toContain('3 waiting for a slot');
     expect(all('agent-slots-project')).toHaveLength(2);
     expect(document.body.textContent).not.toContain('No slot is in use.');

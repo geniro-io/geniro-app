@@ -46,7 +46,7 @@ export function EpicTitle({
         type="button"
         aria-label={`Edit title: ${epic.title}`}
         onClick={editor.start}
-        className="-mx-[4px] min-w-0 cursor-pointer self-start rounded-md max-sm:min-h-touch px-[4px] text-left text-[20px] leading-[27px] font-semibold wrap-anywhere transition-colors focus-outline is-hover:bg-accent">
+        className="-mx-[4px] min-w-0 cursor-pointer self-start rounded-md px-[4px] text-left text-[20px] leading-[27px] font-semibold wrap-anywhere max-sm:-my-[8px] max-sm:py-[8px] max-sm:text-[22px]/[28px] transition-colors focus-outline is-hover:bg-accent">
         {epic.title}
       </button>
     );
@@ -121,8 +121,11 @@ export function EpicGoal({
         What should be true once this big task is done?
       </button>
     ) : (
-      <div className="group/goal flex max-w-[68ch] min-w-0 items-start gap-[6px] text-[14px] leading-[21px] text-muted-foreground">
-        <MarkdownContent content={epic.description} className="min-w-0" />
+      <div className="group/goal flex min-w-0 items-start justify-between gap-[6px] text-[14px] leading-[21px] text-muted-foreground max-sm:text-[16px]/[23px]">
+        <MarkdownContent
+          content={epic.description}
+          className="max-w-[68ch] min-w-0"
+        />
         <Button
           variant="ghost"
           size="icon"
@@ -173,7 +176,7 @@ export function EpicGoal({
           {trouble === 'changed'
             ? 'Save anyway'
             : trouble === 'refused'
-              ? 'Retry'
+              ? 'Try again'
               : 'Save'}
         </Button>
       </div>

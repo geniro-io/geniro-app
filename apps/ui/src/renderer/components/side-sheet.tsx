@@ -71,6 +71,7 @@ export function SideSheet({
 }: {
   open: boolean;
   onClose: () => void;
+  /** Null where the content brings a title of its own: no head is drawn, `phoneBar` closes the page. */
   title: React.ReactNode;
   /** The accessible name when the title is a node rather than text. */
   label?: string;
@@ -289,9 +290,10 @@ export function SideSheet({
           </div>
         )}
         <div
+          hidden={title === null}
           data-slot="side-sheet-head"
           className={cn(
-            'flex shrink-0 items-center gap-[12px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]',
+            'flex shrink-0 items-center gap-[12px] pt-[14px] pr-[12px] pb-[10px] pl-[16px] [&[hidden]]:hidden',
             !rich && 'gap-[8px]',
             back !== undefined && 'gap-[8px] pl-[10px]',
             phonePage && 'max-sm:px-[16px] max-sm:pt-[14px] max-sm:pb-[14px]',

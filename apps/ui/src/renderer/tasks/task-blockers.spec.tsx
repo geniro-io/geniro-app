@@ -43,10 +43,8 @@ function type(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-const button = (el: HTMLElement, text: string): HTMLButtonElement =>
-  [...el.querySelectorAll('button')].find((node) =>
-    (node.textContent ?? '').includes(text),
-  ) as HTMLButtonElement;
+const labelled = <T extends HTMLElement>(el: HTMLElement, name: string): T =>
+  el.querySelector<T>(`[aria-label="${name}"]`)!;
 
 describe('TaskBlockersEditor', () => {
   it('lists each blocker with its key and title, and removes one', () => {
@@ -67,9 +65,7 @@ describe('TaskBlockersEditor', () => {
     ).toEqual(['GEN-1design system', 'GEN-2part 1']);
 
     act(() => {
-      (
-        el.querySelector('[aria-label="Stop waiting on GEN-1"]') as HTMLElement
-      ).click();
+      labelled(el, 'Do not start after GEN-1').click();
     });
     expect(onChange).toHaveBeenCalledWith(['b']);
   });
@@ -86,17 +82,14 @@ describe('TaskBlockersEditor', () => {
     );
 
     act(() => {
-      button(el, 'Add').click();
+      labelled(el, 'Add a task to start after').click();
     });
     const options = () =>
       [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent);
     expect(options()).toEqual(['GEN-2part 1', 'GEN-3docs']);
 
     act(() => {
-      type(
-        el.querySelector('input[aria-label="Find a card to wait on"]')!,
-        'gen-3',
-      );
+      type(labelled(el, 'Find a task to start after'), 'gen-3');
     });
     expect(options()).toEqual(['GEN-3docs']);
 

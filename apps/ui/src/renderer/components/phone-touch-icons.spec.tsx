@@ -5,6 +5,7 @@ import { AgentCards } from '../__fixtures__/agent-cards';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type { AgentDisplay } from '../chats/agent-activity';
 import { ThreadFindBar } from '../chats/thread-find-bar';
+import { DateCalendar } from './ui/date-field';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
   PHONE_TOUCH_CLUSTER_WRAP_CLASS,
@@ -121,6 +122,16 @@ describe('the 44px pitch of a phone icon cluster', () => {
 });
 
 describe('the 44px phone press of a small icon in its own component', () => {
+  it("reaches past the month arrows of a date's calendar", () => {
+    const el = render(<DateCalendar value="2026-05-14" onChange={vi.fn()} />);
+
+    for (const label of ['Previous month', 'Next month']) {
+      expect(names(el.querySelector(`button[aria-label="${label}"]`))).toEqual(
+        expect.arrayContaining(REACH),
+      );
+    }
+  });
+
   it("spreads the find bar's previous, next and close to a 40px pitch", () => {
     const el = render(
       <ThreadFindBar

@@ -19616,7 +19616,7 @@ describe('Chats run composer chips', () => {
 
     expect(
       container.querySelector('[data-slot="details-place-facts"]')!.textContent,
-    ).toContain('In the current checkout');
+    ).toContain('In the project folder');
   });
 
   it('a chat says its agent and folder in Details, and neither in its header', async () => {

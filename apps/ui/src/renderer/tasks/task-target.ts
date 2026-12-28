@@ -87,48 +87,14 @@ export function targetLabel(
   return teams.find((wf) => wf.slug === slug)?.name ?? slug;
 }
 
-/** What the Permissions row of a board's run settings says while a team runs the card. */
-export const TEAM_APPROVAL_TEXT = "Don't ask, for every member";
-export const AGENT_APPROVAL_TEXT = "Don't ask";
-
-/** Whether this card works as the project does: it names nobody, or the same one. */
-export function inheritsProjectRunConfig(
-  ownTarget: string | null,
-  projectTarget: string | null,
-): boolean {
-  return ownTarget === null || ownTarget === projectTarget;
-}
-
-const OWN_RUN_FIELDS = [
-  'model',
-  'effort',
-  'contextWindow',
-  'approval',
-  'configDir',
-  'folder',
-  'createWorktree',
-] as const;
-
-/** A card's run fields: each one left null takes the project's. */
-export type RunConfigFields = RunTargetFields &
-  Partial<Record<(typeof OWN_RUN_FIELDS)[number], unknown>> & {
-    modelParameters?: Readonly<Record<string, unknown>>;
-  };
-
-/** Where a card's run configuration comes from, as the New task dialog says it. */
-export type RunConfigSource = 'project' | 'partly' | 'task';
+/** The permissions of a team or a saved agent on a task, which are their own. */
+export const NEVER_ASKS = {
+  label: 'Don’t ask',
+  hint: 'Agents on a task run their commands without asking you',
+} as const;
 
 /** What a card that names nobody inherits who works it from. */
 export type WorkerLevel = 'project' | 'epic';
-
-export function runConfigHint(
-  source: RunConfigSource,
-  from: WorkerLevel,
-): string {
-  return source === 'task'
-    ? 'set on this task'
-    : `${source === 'partly' ? 'partly ' : ''}from the ${from}`;
-}
 
 /** Who works a card that names nobody: its epic's worker where the epic names one, else the project's. */
 export function workerAbove(
@@ -139,19 +105,4 @@ export function workerAbove(
   return target === null
     ? { target: projectTarget, from: 'project' }
     : { target, from: 'epic' };
-}
-
-export function runConfigSource(
-  row: RunConfigFields,
-  projectTarget: string | null,
-): RunConfigSource {
-  const ownTarget = targetOf(row);
-  if (!inheritsProjectRunConfig(ownTarget, projectTarget)) {
-    return 'task';
-  }
-  const ownsAny =
-    ownTarget !== null ||
-    OWN_RUN_FIELDS.some((field) => (row[field] ?? null) !== null) ||
-    Object.keys(row.modelParameters ?? {}).length > 0;
-  return ownsAny ? 'partly' : 'project';
 }

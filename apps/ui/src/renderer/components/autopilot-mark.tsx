@@ -48,14 +48,14 @@ export function autopilotResumesAt(
   });
 }
 
-/** Whether the project's saved intake column is Done, which the autopilot takes nothing from. */
+/** Whether the list the project takes tasks from is Done, which the autopilot takes nothing from. */
 export function autopilotIntakeClosed(project: ProjectDto): boolean {
   return project.autopilotIntakeStatus === TaskStatus.Done;
 }
 
-/** What a project saved with Done as its intake column is told, armed or not. */
+/** What a project saved with Done as its list is told, armed or not. */
 export const INTAKE_CLOSED_SENTENCE =
-  'Autopilot takes no tasks from Done, where work is closed. Pick another intake column.';
+  'Autopilot takes no tasks from Done, where work is finished. Pick another list.';
 
 /**
  * Why an armed project's autopilot starts nothing right now and what happens
@@ -69,12 +69,43 @@ export function autopilotPauseSentence(project: ProjectDto): string | null {
     return INTAKE_CLOSED_SENTENCE;
   }
   if (project.autopilotFailureStreak >= FAILURE_BREAKER_THRESHOLD) {
-    return `Autopilot stopped itself: ${project.autopilotFailureStreak} runs failed one after another, so it is no longer starting anything here.`;
+    return `Autopilot stopped: ${project.autopilotFailureStreak} tasks failed one after another.`;
   }
   const resumesAt = autopilotResumesAt(project);
   return resumesAt === null
     ? null
-    : `Autopilot hit your usage limit, so it starts nothing here until ${resumesAt}, then goes on by itself.`;
+    : `Your usage limit is reached. Autopilot waits until ${resumesAt}, then goes on by itself.`;
+}
+
+/** What a project's autopilot does now, in the words of its button. */
+export function autopilotWords(project: ProjectDto): string {
+  if (!project.autopilotEnabled) {
+    return 'Autopilot off';
+  }
+  if (autopilotIntakeClosed(project)) {
+    return 'Autopilot needs a list';
+  }
+  if (project.autopilotFailureStreak >= FAILURE_BREAKER_THRESHOLD) {
+    return 'Autopilot stopped';
+  }
+  const resumesAt = autopilotResumesAt(project, 'short');
+  return resumesAt === null
+    ? 'Autopilot on'
+    : `Autopilot waits until ${resumesAt}`;
+}
+
+/** The list whose tasks the autopilot starts without a press, and when it does while it waits for the usage limit; null where nothing starts by itself. */
+export function autopilotTakes(
+  project: ProjectDto,
+): { status: string; after: string | null } | null {
+  return !project.autopilotEnabled ||
+    autopilotIntakeClosed(project) ||
+    project.autopilotFailureStreak >= FAILURE_BREAKER_THRESHOLD
+    ? null
+    : {
+        status: project.autopilotIntakeStatus,
+        after: autopilotResumesAt(project, 'short'),
+      };
 }
 
 /** Whether a project's tasks start by themselves now, and what a paused one waits for. */

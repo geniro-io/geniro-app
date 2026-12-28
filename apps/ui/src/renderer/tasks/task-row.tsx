@@ -13,7 +13,16 @@ import { type RowState, RowStateMark, rowStateWords } from './board-state';
 import { doneWords } from './epic-look';
 import { PriorityGlyph } from './priority-glyph';
 import { taskIdentifier } from './task-identifier';
-import { DueMark, EpicProgress, LabelPills, ParentPill } from './task-parts';
+import {
+  type CardFacts,
+  type CardProject,
+  DueMark,
+  EpicProgress,
+  LabelPill,
+  LabelPills,
+  ParentPill,
+  ProjectPill,
+} from './task-parts';
 import { priorityMeta } from './task-priority';
 import { isClosed, taskStatusMeta } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
@@ -22,6 +31,8 @@ import { TASK_TYPE_META } from './task-types';
 export interface TaskRowProps {
   task: TaskDto;
   taskKey: string | null;
+  /** Its project, where the list holds several. */
+  project?: CardProject | null;
   state: RowState | null;
   /** Who works it, as a face; a card of a column alone draws it. */
   face?: React.ReactNode;
@@ -42,6 +53,7 @@ export function taskWords(
   task: TaskDto,
   taskKey: string | null,
   state: RowState | null,
+  project: CardProject | null = null,
 ): string {
   return [
     taskIdentifier(taskKey, task.number),
@@ -53,6 +65,7 @@ export function taskWords(
     task.priority === 'none' ? null : priorityMeta(task.priority).label,
     task.labels.length === 0 ? null : `labels ${task.labels.join(', ')}`,
     task.parent === null ? null : `initiative ${task.parent.title}`,
+    project === null ? null : `project ${project.name}`,
   ]
     .filter((part) => part !== null)
     .join(' — ');
@@ -89,6 +102,7 @@ export function StatusGlyph({ status }: { status: string }): React.JSX.Element {
 export const TaskRow = memo(function TaskRow({
   task,
   taskKey,
+  project = null,
   state: rowState,
   display = DEFAULT_DISPLAY,
   selected = false,
@@ -113,7 +127,7 @@ export const TaskRow = memo(function TaskRow({
     type: 'button' as const,
     'data-task-id': task.id,
     'data-board-row': true,
-    'aria-label': taskWords(task, taskKey, rowState),
+    'aria-label': taskWords(task, taskKey, rowState, project),
     onClick: () => onOpen(task.id),
     onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) =>
       onKeyDown?.(event, task.id),
@@ -135,16 +149,29 @@ export const TaskRow = memo(function TaskRow({
             {task.title}
           </span>
         </span>
-        <span className="flex w-full min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[6px] text-[13px] text-muted-foreground empty:hidden">
+        <span className="flex w-full min-w-0 items-center gap-[8px] text-[13px] whitespace-nowrap text-muted-foreground empty:hidden">
           {has('priority') ? (
             <PriorityGlyph priority={task.priority} showNone />
           ) : null}
           {identifier === null ? null : (
             <span className="shrink-0">{identifier}</span>
           )}
-          <EpicProgress task={task} />
-          <RowStateMark state={state} taskKey={taskKey} />
-          {has('labels') ? <LabelPills labels={task.labels} /> : null}
+          {state === null ? (
+            <EpicProgress task={task} />
+          ) : (
+            <RowStateMark state={state} taskKey={taskKey} />
+          )}
+          {project !== null ? (
+            <ProjectPill
+              project={project}
+              className="min-w-[40px] shrink-[100]"
+            />
+          ) : has('labels') && task.labels[0] !== undefined ? (
+            <LabelPill
+              label={task.labels[0]}
+              className="min-w-[40px] shrink-[100]"
+            />
+          ) : null}
           {has('due') ? <DueMark task={task} className="ml-auto" /> : null}
         </span>
       </button>
@@ -194,13 +221,27 @@ export const TaskRow = memo(function TaskRow({
       </span>
       <span className="flex min-w-0 shrink-0 items-center gap-[6px]">
         {has('labels') ? (
-          <span className="flex min-w-0 @max-[560px]/board:hidden">
+          <span
+            className={cn(
+              'flex min-w-0',
+              project === null
+                ? '@max-[560px]/board:hidden'
+                : '@max-[760px]/board:hidden',
+            )}>
             <LabelPills labels={task.labels} />
           </span>
         ) : null}
         {has('epic') ? (
-          <ParentPill task={task} className="@max-[760px]/board:hidden" />
+          <ParentPill
+            task={task}
+            className={
+              project === null
+                ? '@max-[760px]/board:hidden'
+                : '@max-[1100px]/board:hidden'
+            }
+          />
         ) : null}
+        {project === null ? null : <ProjectPill project={project} />}
         <RowStateMark state={state} taskKey={taskKey} />
         {has('due') ? (
           <DueMark task={task} className="min-w-[46px] text-right" />
@@ -212,12 +253,14 @@ export const TaskRow = memo(function TaskRow({
 
 /** Room for the longest key of a list, so that every key stands in one column. */
 export function keyColumn(
-  tasks: readonly Pick<TaskDto, 'number'>[],
-  taskKey: string | null,
+  tasks: readonly Pick<TaskDto, 'number' | 'projectId'>[],
+  taskKeyOf: CardFacts['taskKeyOf'],
 ): React.CSSProperties {
   const longest = Math.max(
     0,
-    ...tasks.map((task) => taskIdentifier(taskKey, task.number)?.length ?? 0),
+    ...tasks.map(
+      (task) => taskIdentifier(taskKeyOf(task), task.number)?.length ?? 0,
+    ),
   );
   return { '--task-key-width': `${longest * 7}px` } as React.CSSProperties;
 }

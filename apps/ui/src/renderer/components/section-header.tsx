@@ -7,7 +7,8 @@ import { SectionLead } from './side-column';
 import { useNarrowViewport } from './use-narrow-viewport';
 
 /** The header's own row on every page of a section. */
-export const SECTION_HEADER_COLUMN = 'w-full pr-[14px] pl-[20px] max-sm:px-[16px]';
+export const SECTION_HEADER_COLUMN =
+  'w-full pr-[14px] pl-[20px] max-sm:px-[16px]';
 
 /**
  * The header of a page that is one of several in its section: the page's name,
@@ -18,22 +19,31 @@ export function SectionHeader({
   view,
   actions,
   actionsGiveWay = false,
+  phoneTitle,
 }: {
   view: AppView;
   actions?: React.ReactNode;
   /** The actions shrink in their own order, and the name stays whole. */
   actionsGiveWay?: boolean;
+  /** What a phone's header holds instead of the section's name. */
+  phoneTitle?: React.ReactNode;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   return (
     <>
-      <PageHeader
-        title={navItem(phone ? sectionOf(view) : view).label}
-        lead={<SectionLead view={view} />}
-        column={SECTION_HEADER_COLUMN}
-        actions={actions}
-        actionsGiveWay={actionsGiveWay}
-      />
+      {phone && phoneTitle !== undefined ? (
+        <header className="flex h-[52px] shrink-0 items-center px-[8px]">
+          {phoneTitle}
+        </header>
+      ) : (
+        <PageHeader
+          title={navItem(phone ? sectionOf(view) : view).label}
+          lead={<SectionLead view={view} />}
+          column={SECTION_HEADER_COLUMN}
+          actions={actions}
+          actionsGiveWay={actionsGiveWay}
+        />
+      )}
       {phone ? <SectionTabs view={view} /> : null}
     </>
   );

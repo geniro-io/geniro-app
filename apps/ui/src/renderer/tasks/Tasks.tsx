@@ -1,25 +1,26 @@
+import { Hexagon, ListFilter, Plus } from 'lucide-react';
 import {
-  ChevronDown,
-  FolderGit2,
-  Hexagon,
-  KanbanSquare,
-  ListFilter,
-  Plus,
-} from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type {
   CliDetection,
   CliKind,
   ConfigProfile,
   DaemonHandle,
-  ProfileColor,
 } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
 import { AgentIdentityContext } from '../agent-identity';
 import { useSavedAgents } from '../agents/use-saved-agents';
 import {
   InstructionKind,
+  type LabelInstructionDto,
+  type ProjectDto,
   type TaskDto,
   type TaskParent,
   TaskStatus,
@@ -32,7 +33,7 @@ import {
   createInboxStore,
   type InboxStore,
 } from '../command-center/inbox-store';
-import { projectColorsOf } from '../command-center/project-colors';
+import { useProjectColors } from '../command-center/project-colors';
 import { useNotice } from '../components/action-notice';
 import {
   autopilotPauseSentence,
@@ -49,26 +50,19 @@ import {
   FloatingStatus,
   FloatingStatusCard,
 } from '../components/floating-status';
+import { type ListPlace } from '../components/list-pager';
 import { useLiveValueFact } from '../components/live-value';
 import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
+import { type AppView, navItem } from '../components/nav-rail';
+import { pickedAmong, ProjectFilter } from '../components/project-filter';
 import { SectionHeader } from '../components/section-header';
-import {
-  type PageParts,
-  PagePartsContext,
-  SectionNavContext,
-} from '../components/section-nav';
-import { SectionTabs } from '../components/section-tabs';
-import {
-  SideColumnToggle,
-  useSideColumnHidden,
-} from '../components/side-column';
 import { SideSheetHost } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
-import { PaletteDot } from '../components/ui/palette-dot';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { cn } from '../components/ui/utils';
 import { typingAt, useShortcuts } from '../components/use-global-chord';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePersistedFlag } from '../components/use-persisted-flag';
@@ -84,9 +78,8 @@ import {
   PROJECT_MEANING_MORE,
 } from '../projects/project-meaning';
 import { useTeamLibrary } from '../teams/use-team-library';
-import { AutopilotControl } from './autopilot-control';
+import { AutopilotControl, StoppedAutopilots } from './autopilot-control';
 import { blockedDetails, blockedSentence } from './blocked-words';
-import { BoardCrumbs } from './board-crumbs';
 import {
   type BoardDisplay,
   groupedBy,
@@ -94,20 +87,16 @@ import {
   ordered,
   useBoardDisplay,
 } from './board-display';
-import { BoardMenu } from './board-menu';
-import { needOf, rowStateOf, WaitsDot } from './board-state';
+import { needOf, rowStateOf } from './board-state';
 import {
   ACTIVE_VIEW,
   ALL_VIEW,
   BACKLOG_VIEW,
   columnsOf,
-  EPICS_VIEW,
   isFiltering,
   NO_FILTER,
   passesFilter,
   tasksOfView,
-  VIEW_LABELS,
-  viewLabel,
 } from './board-views';
 import { DisplayButton } from './display-button';
 import { EpicPage } from './epic-page';
@@ -116,18 +105,19 @@ import { EpicsList } from './epics-list';
 import { NewProjectDialog } from './new-project-dialog';
 import { NewTaskDialog, useProjectGoneUnderDialog } from './new-task-dialog';
 import { openEpicsOf } from './open-epics';
+import type { ProjectFact } from './project-fact';
 import { RunTaskDialog } from './run-task-dialog';
 import { blockerName, unfinishedBlockers } from './task-blockers';
-import { TASK_POPUP_KEY, TaskDetail, type TaskPlace } from './task-detail';
+import { TASK_POPUP_KEY, TaskDetail } from './task-detail';
 import type { TaskFieldsContext } from './task-fields';
 import { TaskFilter } from './task-filter';
 import { TaskColumns, TaskList, TaskListSkeleton } from './task-groups';
-import type { CardFacts } from './task-parts';
+import { taskIdentifier } from './task-identifier';
+import type { CardFacts, CardProject } from './task-parts';
 import { movable } from './task-row';
 import { isClosed } from './task-status';
 import { targetLabel, targetOf, workerAbove } from './task-target';
 import { TASK_TYPE_META } from './task-types';
-import { type BoardSection, SEARCHABLE_FROM, TasksNav } from './tasks-nav';
 import {
   type InstructionSubject,
   TypesLabelsDialog,
@@ -146,53 +136,65 @@ const MOVE_ORDER: readonly string[] = [
   TaskStatus.Done,
 ];
 
+/** The project the last task was created in, which a new one starts from while all are listed. */
+const NEW_TASK_PROJECT_KEY = 'geniro:tasks:new-project';
+
+const BUILT_IN_VIEWS: readonly string[] = [ALL_VIEW, ACTIVE_VIEW, BACKLOG_VIEW];
+
 /** Said once per device to whoever had tasks before every task had a type. */
-const FIRST_OPEN: { section: BoardSection; viewId: string } = {
-  section: { kind: 'tasks' },
-  viewId: ACTIVE_VIEW,
-};
 const TYPES_NOTICE_KEY = 'geniro:board:types-notice';
 
-/** A project to open on, and a card of it to show when it is there. */
+/** A project to list alone, or one card to open wherever the list stands. */
 export interface BoardRequest {
   projectId: string;
   taskId?: string;
 }
 
 interface NewTaskDraft {
+  projectId: string | null;
+  /** The project is the user's to choose in the dialog. */
+  choosesProject: boolean;
   status: string;
   type: TaskType;
   parent: TaskParent | null;
 }
 
-/** The Tasks page: one project's cards as a list or a board, its epics, and a card on a page of its own. */
+/** The Tasks and Initiatives pages: every project's cards or one project's, and a card or an initiative on a page of its own. What a card shows and runs with comes from the card's own project, never from the one picked. */
 export function Tasks({
   handle,
   client,
+  page,
   active,
+  homeSignal = 0,
+  chosenProjectId,
+  onChooseProject,
+  onWaitsChange,
   inbox,
   onOpenThread,
   projectRequest = null,
   onProjectRequestHandled,
   onOpenProjectPage,
-  scheduled = null,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
+  page: 'tasks' | 'initiatives';
   /** The shell keeps this page mounted; a hidden one answers no key. */
   active: boolean;
+  /** Counts the presses of the page's own name, which show its list. */
+  homeSignal?: number;
+  /** The project the Tasks section is narrowed to; null for all of them. */
+  chosenProjectId: string | null;
+  onChooseProject: (projectId: string | null) => void;
+  /** Which of the two pages holds something that waits for the user. */
+  onWaitsChange?: (waits: Partial<Record<AppView, boolean>>) => void;
   /** What waits on the user, read once for the whole app. */
   inbox?: InboxStore;
   onOpenThread?: (runId: string) => void;
-  /** Inbound and one-shot: another page asked for this project, or one card of it. */
+  /** Inbound and one-shot: another page asked for this project, or one card. */
   projectRequest?: BoardRequest | null;
   onProjectRequestHandled?: () => void;
   onOpenProjectPage?: (projectId: string) => void;
-  /** The section's other page, drawn in place of the board and its projects column. */
-  scheduled?: React.ReactNode;
 }): React.JSX.Element {
-  const [columnHidden, setColumnHidden] = useSideColumnHidden('tasks');
-  const { onNavigate } = useContext(SectionNavContext);
   const [apis, setApis] = useState<DaemonApis | null>(null);
   useEffect(() => {
     setApis(handle ? createDaemonApis(handle) : null);
@@ -207,35 +209,55 @@ export function Tasks({
   const board = useBoard(apis, client);
   const phone = useNarrowViewport();
   const [opensInPopup] = usePersistedFlag(TASK_POPUP_KEY, false);
-  const projectId = board.selectedProjectId;
-  const project = board.projects.find((row) => row.id === projectId) ?? null;
-  const taskKey = project?.taskKey ?? null;
+  const { projects } = board;
+  const picked = pickedAmong(projects, chosenProjectId);
+  const pickedId = picked?.id ?? null;
+  const projectById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
+  const taskKeyOf = useLatestCallback(
+    ({ projectId }: Pick<TaskDto, 'projectId'>): string | null =>
+      projectById.get(projectId)?.taskKey ?? null,
+    [projectById],
+  );
+  /** Every project's cards: an open one is found here, whatever is listed. */
+  const cards = useMemo(
+    () => board.tasks.filter((task) => projectById.has(task.projectId)),
+    [board.tasks, projectById],
+  );
+  const listedCards = useMemo(
+    () =>
+      pickedId === null
+        ? cards
+        : cards.filter((task) => task.projectId === pickedId),
+    [cards, pickedId],
+  );
 
-  const [section, setSection] = useState<BoardSection>({ kind: 'tasks' });
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [openEpicId, setOpenEpicId] = useState<string | null>(null);
   const [viewId, setViewId] = useState(ACTIVE_VIEW);
   const [filter, setFilter] = useState<TaskViewFilter>(NO_FILTER);
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
-  const [display, setDisplay] = useBoardDisplay(projectId);
-  const views = useTaskViews(apis, client, projectId);
-  const onOpen = useRef(FIRST_OPEN);
+  const [display, setDisplay] = useBoardDisplay(pickedId);
+  const views = useTaskViews(apis, client, pickedId);
+  const viewGone =
+    !BUILT_IN_VIEWS.includes(viewId) &&
+    (pickedId === null ||
+      (views.read && !views.views.some((view) => view.id === viewId)));
   useEffect(() => {
-    setSection(onOpen.current.section);
-    setViewId(onOpen.current.viewId);
-    onOpen.current = FIRST_OPEN;
-    setOpenTaskId(null);
-    setFilter(NO_FILTER);
-    setFolds({});
-  }, [projectId]);
-  useEffect(() => {
-    if (
-      views.read &&
-      ![ALL_VIEW, ACTIVE_VIEW, BACKLOG_VIEW].includes(viewId) &&
-      !views.views.some((view) => view.id === viewId)
-    ) {
+    if (viewGone) {
       setViewId(ACTIVE_VIEW);
+      setFilter(NO_FILTER);
     }
-  }, [views.read, views.views, viewId]);
+  }, [viewGone]);
+  /** The project whose autopilot was picked among the stopped ones: its settings open with it, once. */
+  const [autopilotOf, setAutopilotOf] = useState<string | null>(null);
+  useEffect(() => {
+    if (autopilotOf !== null && autopilotOf === pickedId) {
+      setAutopilotOf(null);
+    }
+  }, [autopilotOf, pickedId]);
 
   const refreshProjects = board.refreshProjects;
   useEffect(() => {
@@ -245,20 +267,16 @@ export function Tasks({
   }, [active, refreshProjects]);
 
   const epics = useMemo(
-    () => board.tasks.filter((task) => task.type === TaskType.Epic),
-    [board.tasks],
+    () => cards.filter((task) => task.type === TaskType.Epic),
+    [cards],
   );
   const work = useMemo(
-    () => board.tasks.filter((task) => task.type !== TaskType.Epic),
-    [board.tasks],
+    () => cards.filter((task) => task.type !== TaskType.Epic),
+    [cards],
   );
   const openEpic = useLatestCallback((epicId: string): void => {
     setOpenTaskId(null);
-    setSection((current) => ({
-      kind: 'epic',
-      epicId,
-      from: current.kind === 'epic' ? current.from : current.kind,
-    }));
+    setOpenEpicId(epicId);
   }, []);
   const openTask = useLatestCallback(
     (taskId: string): void => {
@@ -270,41 +288,62 @@ export function Tasks({
     },
     [epics, openEpic],
   );
-  const [ownRequest, setOwnRequest] = useState<BoardRequest | null>(null);
   useBoardRequest({
-    request: projectRequest ?? ownRequest,
-    board,
-    onHandled: () => {
-      setOwnRequest(null);
-      onProjectRequestHandled?.();
+    request: projectRequest,
+    cards,
+    loading: board.loading || !board.projectsLoaded,
+    onRefresh: board.refreshTasks,
+    onHandled: onProjectRequestHandled,
+    onOpenProject: (projectId) => {
+      onChooseProject(projectId);
+      setViewId(ACTIVE_VIEW);
+      setFilter(NO_FILTER);
+      setOpenTaskId(null);
+      setOpenEpicId(null);
     },
-    onOpenTask: openTask,
+    onOpenCard: (cardId) => {
+      setOpenEpicId(null);
+      openTask(cardId);
+    },
   });
 
-  const activeByTask = useMemo(
-    () => new Map(board.activeTasks.map((row) => [row.id, row])),
-    [board.activeTasks],
-  );
-  const blockedById = useMemo(
-    () => new Map(board.blocked.map((row) => [row.id, row])),
-    [board.blocked],
-  );
+  const { activeByTask, blockedById } = useMemo(() => {
+    const queues = [...board.queues.values()];
+    return {
+      activeByTask: new Map(
+        queues.flatMap((queue) => queue.working).map((row) => [row.id, row]),
+      ),
+      blockedById: new Map(
+        queues.flatMap((queue) => queue.blocked).map((row) => [row.id, row]),
+      ),
+    };
+  }, [board.queues]);
   const { teams } = useTeamLibrary(apis?.teams ?? null, { enabled: active });
   const { agents } = useSavedAgents(apis?.agentLibrary ?? null, {
     enabled: active,
   });
   const loadTeam = teamLoaderOf(apis?.teams);
-  const projectTarget = project === null ? null : targetOf(project);
+  const projectTargetOf = useLatestCallback(
+    (projectId: string): string | null => {
+      const project = projectById.get(projectId);
+      return project === undefined ? null : targetOf(project);
+    },
+    [projectById],
+  );
   const epicById = useMemo(
     () => new Map(epics.map((epic) => [epic.id, epic])),
     [epics],
   );
   const startsAfter = useLatestCallback(
-    (taskId: string): string[] =>
-      unfinishedBlockers(
-        board.tasks.find((task) => task.id === taskId)?.blockedBy ?? [],
-      ).map((blocker) => blockerName(taskKey, blocker)),
-    [board.tasks, taskKey],
+    (taskId: string): string[] => {
+      const task = cards.find((card) => card.id === taskId);
+      return task === undefined
+        ? []
+        : unfinishedBlockers(task.blockedBy).map((blocker) =>
+            blockerName(taskKeyOf(task), blocker),
+          );
+    },
+    [cards, taskKeyOf],
   );
   const identities = useContext(AgentIdentityContext);
   const faceOf = useMemo(() => {
@@ -312,8 +351,10 @@ export function Tasks({
     return (task: TaskDto): React.ReactNode => {
       const target =
         targetOf(task) ??
-        workerAbove(epicById.get(task.parent?.id ?? '') ?? null, projectTarget)
-          .target;
+        workerAbove(
+          epicById.get(task.parent?.id ?? '') ?? null,
+          projectTargetOf(task.projectId),
+        ).target;
       if (target === null) {
         return null;
       }
@@ -331,10 +372,23 @@ export function Tasks({
       }
       return faces.get(target);
     };
-  }, [epicById, projectTarget, agents, teams, identities]);
+  }, [epicById, projectTargetOf, agents, teams, identities]);
+  const colors = useProjectColors(projects);
+  const named = useMemo(
+    () =>
+      new Map(
+        projects.map(({ id, name }): [string, CardProject] => [
+          id,
+          { id, name, color: colors.get(id) },
+        ]),
+      ),
+    [projects, colors],
+  );
   const facts = useMemo(
     (): CardFacts => ({
-      taskKey,
+      taskKeyOf,
+      projectOf: ({ projectId }) =>
+        pickedId === null ? (named.get(projectId) ?? null) : null,
       faceOf,
       stateOf: (task) => {
         const blocked = blockedById.get(task.id);
@@ -348,7 +402,16 @@ export function Tasks({
         });
       },
     }),
-    [taskKey, faceOf, needs, activeByTask, blockedById, startsAfter],
+    [
+      taskKeyOf,
+      pickedId,
+      named,
+      faceOf,
+      needs,
+      activeByTask,
+      blockedById,
+      startsAfter,
+    ],
   );
   const waitsForUser = useLatestCallback(
     (task: TaskDto): boolean => needOf(task, needs) !== null,
@@ -356,17 +419,18 @@ export function Tasks({
   );
 
   const inView = useMemo(
-    () => tasksOfView(board.tasks, viewId, views.views, waitsForUser),
-    [board.tasks, viewId, views.views, waitsForUser],
+    () => tasksOfView(listedCards, viewId, views.views, waitsForUser),
+    [listedCards, viewId, views.views, waitsForUser],
   );
-  const shown = useMemo(
-    () =>
-      ordered(
-        inView.filter((task) => passesFilter(task, filter, waitsForUser)),
-        display.ordering,
-      ),
-    [inView, filter, waitsForUser, display.ordering],
-  );
+  const shown = useMemo(() => {
+    const passing = inView.filter((task) =>
+      passesFilter(task, filter, waitsForUser),
+    );
+    return ordered(
+      pickedId === null ? ordered(passing, 'created') : passing,
+      display.ordering,
+    );
+  }, [inView, filter, waitsForUser, pickedId, display.ordering]);
   const drawn = useMemo(
     (): BoardDisplay => (phone ? { ...display, layout: 'list' } : display),
     [phone, display],
@@ -376,39 +440,60 @@ export function Tasks({
   const handOrdered = display.ordering === 'manual' && by === 'status';
 
   const openTaskRow = work.find((row) => row.id === openTaskId) ?? null;
-  const epicRow =
-    section.kind === 'epic'
-      ? (epics.find((epic) => epic.id === section.epicId) ?? null)
-      : null;
+  const epicRow = epics.find((epic) => epic.id === openEpicId) ?? null;
   useEffect(() => {
-    if (section.kind === 'epic' && epicRow === null && !board.loading) {
-      setSection({ kind: 'epics' });
+    if (openEpicId !== null && epicRow === null && !board.loading) {
+      setOpenEpicId(null);
     }
-  }, [section, epicRow, board.loading]);
+  }, [openEpicId, epicRow, board.loading]);
   const tasksOfEpic = (epicId: string): TaskDto[] =>
     work.filter((task) => task.parent?.id === epicId);
-  const openEpics = useMemo(
-    () => openEpicsOf(epics, waitsForUser),
-    [epics, waitsForUser],
-  );
-  const epicChoices = useMemo(
+  const listedEpics = useMemo(
     () =>
-      openEpics.map(({ id, number, title }): TaskParent => ({
-        id,
-        number,
-        title,
-      })),
-    [openEpics],
+      ordered(
+        listedCards.filter((task) => task.type === TaskType.Epic),
+        'created',
+      ).sort((a, b) => Number(waitsForUser(b)) - Number(waitsForUser(a))),
+    [listedCards, waitsForUser],
   );
+  const epicChoicesIn = (projectId: string): TaskParent[] =>
+    openEpicsOf(
+      epics.filter((epic) => epic.projectId === projectId),
+      waitsForUser,
+    ).map(({ id, number, title }) => ({ id, number, title }));
+
+  const tasksWait = useMemo(
+    () =>
+      listedCards.some(
+        (task) => task.type !== TaskType.Epic && waitsForUser(task),
+      ),
+    [listedCards, waitsForUser],
+  );
+  const epicsWait = listedEpics.some(waitsForUser);
+  const reportWaits = useLatestCallback(
+    (waits: Partial<Record<AppView, boolean>>) => onWaitsChange?.(waits),
+    [],
+  );
+  useEffect(() => {
+    reportWaits({ tasks: tasksWait, initiatives: epicsWait });
+  }, [tasksWait, epicsWait, reportWaits]);
 
   const pageRef = useRef<HTMLDivElement | null>(null);
   const focusRow = useRowFocus(pageRef, board.tasks);
+  /** Places by hand belong to one project: while all are listed a move changes the status alone. */
+  const placeTask = useLatestCallback(
+    (taskId: string, status: string, before: string | null): Promise<void> =>
+      pickedId === null
+        ? board.moveTask(taskId, status)
+        : board.placeTask(taskId, status, before),
+    [pickedId, board.moveTask, board.placeTask],
+  );
   const placeKeyboardTask = useLatestCallback(
     (taskId: string, status: string, before: string | null): void => {
       focusRow(taskId);
-      void board.placeTask(taskId, status, before).then(() => focusRow(taskId));
+      void placeTask(taskId, status, before).then(() => focusRow(taskId));
     },
-    [board.placeTask, focusRow],
+    [placeTask, focusRow],
   );
   const onTaskKeyDown = useLatestCallback(
     (event: React.KeyboardEvent<HTMLButtonElement>, taskId: string): void => {
@@ -484,13 +569,22 @@ export function Tasks({
   const [runTaskId, setRunTaskId] = useState<string | null>(null);
   const [draft, setDraft] = useState<NewTaskDraft | null>(null);
   const [draftKept, setDraftKept] = useState<NewTaskDraft>({
+    projectId: null,
+    choosesProject: false,
     status: TaskStatus.Backlog,
     type: TaskType.Task,
     parent: null,
   });
   const openNew = useLatestCallback(
-    (from: Partial<NewTaskDraft> = {}): void => {
+    (from: Partial<Omit<NewTaskDraft, 'choosesProject'>> = {}): void => {
+      const last = localStorage.getItem(NEW_TASK_PROJECT_KEY);
       const next = {
+        projectId:
+          pickedId ??
+          projects.find((project) => project.id === last)?.id ??
+          projects[0]?.id ??
+          null,
+        choosesProject: pickedId === null && from.projectId === undefined,
         status: TaskStatus.Backlog,
         type: TaskType.Task,
         parent: null,
@@ -499,25 +593,26 @@ export function Tasks({
       setDraftKept(next);
       setDraft(next);
     },
-    [],
+    [pickedId, projects],
   );
+  const draftProject =
+    projectById.get(draftKept.projectId ?? '') ?? picked ?? projects[0] ?? null;
   const [typesOpen, setTypesOpen] = useState<{
     subject: InstructionSubject | null;
+    projectId: string | null;
   } | null>(null);
-  const { instructions, instructionsChanged } = useInstructions(
-    apis,
-    active,
-    projectId,
-  );
+  const { instructions, instructionsChanged } = useInstructions(apis, active);
+  const openInstructions = (): void =>
+    setTypesOpen({ subject: null, projectId: pickedId });
   useTypesNotice(
-    active && !board.loading && projectId !== null,
+    active && !board.loading && projects.length > 0,
     board.tasks.length > 0,
-    () => setTypesOpen({ subject: null }),
+    openInstructions,
   );
   useShortcuts(
     {
       'new-task': (event) => {
-        if (typingAt(event.target) || project === null || draft !== null) {
+        if (typingAt(event.target) || projects.length === 0 || draft !== null) {
           return false;
         }
         openNew();
@@ -527,32 +622,47 @@ export function Tasks({
     active,
   );
 
-  const labels = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const task of board.tasks) {
-      for (const label of task.labels) {
-        counts.set(label, (counts.get(label) ?? 0) + 1);
+  /** The labels in use in one project, or in all of them, with how many tasks have each. */
+  const labelsIn = useMemo(() => {
+    const read = new Map<string | null, { label: string; count: number }[]>();
+    return (projectId: string | null): { label: string; count: number }[] => {
+      const known = read.get(projectId);
+      if (known !== undefined) {
+        return known;
       }
-    }
-    return [...counts]
-      .map(([label, count]) => ({ label, count }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [board.tasks]);
-  const knownLabels = useMemo(
-    () =>
-      [
-        ...new Set([
-          ...labels.map((row) => row.label),
-          ...instructions
-            .filter((row) => row.kind === InstructionKind.Label)
-            .map((row) => row.label),
-        ]),
-      ].sort((a, b) => a.localeCompare(b)),
-    [labels, instructions],
-  );
+      const counts = new Map<string, number>();
+      for (const task of cards) {
+        if (projectId === null || task.projectId === projectId) {
+          for (const label of task.labels) {
+            counts.set(label, (counts.get(label) ?? 0) + 1);
+          }
+        }
+      }
+      const labels = [...counts]
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      read.set(projectId, labels);
+      return labels;
+    };
+  }, [cards]);
+  /** The instructions an agent of a project gets: that project's own and those for every one. */
+  const instructionsIn = (projectId: string): typeof instructions =>
+    instructions.filter(
+      (row) => row.projectId === null || row.projectId === projectId,
+    );
+  const knownLabelsIn = (projectId: string | null): string[] =>
+    [
+      ...new Set([
+        ...labelsIn(projectId).map((row) => row.label),
+        ...(projectId === null ? instructions : instructionsIn(projectId))
+          .filter((row) => row.kind === InstructionKind.Label)
+          .map((row) => row.label),
+      ]),
+    ].sort((a, b) => a.localeCompare(b));
   const readsOf = (task: TaskDto): InstructionSubject[] => {
+    const held = instructionsIn(task.projectId);
     const has = (kind: InstructionKind, name: string): boolean =>
-      instructions.some(
+      held.some(
         (row) =>
           row.kind === kind && row.label.toLowerCase() === name.toLowerCase(),
       );
@@ -567,18 +677,11 @@ export function Tasks({
   };
 
   const planEpic = usePlanEpic();
-  const colors = useMemo(
-    () =>
-      new Map(
-        projectColorsOf(board.projects).map(({ id, color }) => [id, color]),
-      ),
-    [board.projects],
-  );
   const notice = useNotice();
   const projectGone = useProjectGoneUnderDialog(
     draft !== null,
-    project,
-    board.projects,
+    draftProject,
+    projects,
   );
 
   const closeTask = useLatestCallback((): void => {
@@ -588,12 +691,7 @@ export function Tasks({
       focusRow(id);
     }
   }, [openTaskId, focusRow]);
-  const wayBack = useWayBack(
-    'tasks',
-    scheduled !== null
-      ? null
-      : (openTaskId ?? (section.kind === 'epic' ? section.epicId : null)),
-  );
+  const wayBack = useWayBack('tasks', openTaskId ?? openEpicId);
   const backFromTask = (): void => {
     closeTask();
     wayBack?.go();
@@ -604,10 +702,15 @@ export function Tasks({
     active && cardCoversBoard,
     backFromTask,
   );
+  const closeEpic = useLatestCallback((): void => {
+    const id = openEpicId;
+    setOpenEpicId(null);
+    if (id !== null) {
+      focusRow(id);
+    }
+  }, [openEpicId, focusRow]);
   const leaveEpic = (): void => {
-    setSection((current) => ({
-      kind: current.kind === 'epic' ? current.from : 'epics',
-    }));
+    closeEpic();
     wayBack?.go();
   };
   const leaveEpicForPhone = usePhoneBackEntry(
@@ -616,6 +719,17 @@ export function Tasks({
     leaveEpic,
   );
   const closeCard = cardCoversBoard ? closeCardForPhone : backFromTask;
+  useHomeSignal(homeSignal, () => {
+    if (cardCoversBoard) {
+      setOpenEpicId(null);
+      closeCardForPhone();
+    } else if (phone && epicRow !== null) {
+      leaveEpicForPhone();
+    } else {
+      setOpenTaskId(null);
+      setOpenEpicId(null);
+    }
+  });
 
   const startDetailsOf = (taskId: string): string | null => {
     const blocked = blockedById.get(taskId);
@@ -623,22 +737,31 @@ export function Tasks({
       ? null
       : blockedDetails(blocked, startsAfter(taskId));
   };
-  const blockersFor = (
-    task: TaskDto | null,
+  /** Only a task of the same project can be waited for. */
+  const blockersIn = (
+    projectId: string,
+    except?: string,
   ): Pick<TaskDto, 'id' | 'number' | 'title' | 'status'>[] =>
     work
-      .filter((row) => row.id !== task?.id)
+      .filter((row) => row.projectId === projectId && row.id !== except)
       .map(({ id, number, title, status }) => ({ id, number, title, status }));
   const namesAroundTask = useLatestCallback(
     (): NamesAround => ({
-      project: project?.name,
+      project: projectById.get(openTaskRow?.projectId ?? '')?.name,
       branch: openTaskRow?.branch,
     }),
     [],
   );
   const namesAroundNewTask = useLatestCallback(
-    (): NamesAround => ({ project: project?.name }),
+    (): NamesAround => ({ project: draftProject?.name }),
     [],
+  );
+
+  const cardCovers = openTaskRow !== null && !opensInPopup;
+  const listHidden = !phone && (cardCovers || epicRow !== null);
+  const { scroller, keepPlace } = useScrollPerPage(
+    page,
+    listHidden || (phone && epicRow !== null),
   );
 
   if (!handle) {
@@ -648,76 +771,25 @@ export function Tasks({
   const errorOnCard =
     openTaskRow !== null && board.errorTaskId === openTaskRow.id;
   const firstRead = board.loading && board.tasks.length === 0;
-  const tasksWait = work.some(waitsForUser);
-  const epicsWait = epics.some(waitsForUser);
-  const showsEpics = section.kind === 'epics';
-  const columnToggle =
-    phone || !columnHidden ? null : (
-      <SideColumnToggle column="tasks" hidden onChange={setColumnHidden} />
-    );
-  const showBoard = (): void => {
-    if (scheduled !== null) {
-      onNavigate('tasks');
-    }
-  };
-  /** A project's name shows all its tasks, whatever narrowed the list before. */
-  const showProject = (id: string): void => {
-    if (id === projectId) {
-      setOpenTaskId(null);
-      setSection({ kind: 'tasks' });
-      setViewId(ALL_VIEW);
-      setFilter(NO_FILTER);
-    } else {
-      onOpen.current = { section: { kind: 'tasks' }, viewId: ALL_VIEW };
-      board.selectProject(id);
-    }
-    showBoard();
-  };
-  const showEpicsOf = (id: string): void => {
-    if (id === projectId) {
-      setOpenTaskId(null);
-      setSection({ kind: 'epics' });
-    } else {
-      onOpen.current = { section: { kind: 'epics' }, viewId: ACTIVE_VIEW };
-      board.selectProject(id);
-    }
-    showBoard();
-  };
-  const parts: PageParts = {
-    view: 'tasks',
-    parts: [
-      { id: 'tasks', label: 'Tasks', icon: KanbanSquare, waits: tasksWait },
-      {
-        id: 'epics',
-        label: VIEW_LABELS[EPICS_VIEW]!,
-        icon: Hexagon,
-        waits: epicsWait,
-      },
-    ],
-    current: showsEpics ? 'epics' : 'tasks',
-    onSelect: (id) => {
-      setSection({ kind: id === 'epics' ? 'epics' : 'tasks' });
-      showBoard();
-    },
-  };
-  const failure = board.error ?? views.error;
+  const showsEpics = page === 'initiatives';
+  const listFailure =
+    board.error !== null &&
+    (board.errorProjectId === null ||
+      pickedId === null ||
+      board.errorProjectId === pickedId)
+      ? board.error
+      : null;
+  const failure = listFailure ?? views.error;
 
-  const show = (
+  const showFilter = (
     <TaskFilter
-      key={projectId}
+      key={pickedId}
       views={views}
       viewId={viewId}
       filter={filter}
-      labels={knownLabels}
-      withEpics={!phone}
-      onView={(next) => {
-        if (next === EPICS_VIEW) {
-          setSection({ kind: 'epics' });
-          return;
-        }
-        setViewId(next);
-        setSection({ kind: 'tasks' });
-      }}
+      labels={knownLabelsIn(pickedId)}
+      savable={picked !== null}
+      onView={setViewId}
       onFilter={setFilter}
       onDeleted={(view) =>
         notice.show({
@@ -734,16 +806,29 @@ export function Tasks({
       display={drawn}
       onDisplay={setDisplay}
       listOnly={phone}
-      onOpenInstructions={() => setTypesOpen({ subject: null })}
+      allProjects={picked === null}
+      onOpenInstructions={openInstructions}
     />
   );
+  const queue = picked === null ? null : (board.queues.get(picked.id) ?? null);
   const autopilot =
-    project === null ? null : (
+    picked === null ? (
+      <StoppedAutopilots
+        projects={projects}
+        colors={colors}
+        onPick={(projectId) => {
+          setAutopilotOf(projectId);
+          onChooseProject(projectId);
+        }}
+      />
+    ) : (
       <AutopilotControl
-        project={project}
-        blocked={board.queue?.blocked ?? []}
-        waiting={board.queue?.waiting ?? null}
-        running={board.queue === null ? null : board.activeTasks.length}
+        key={picked.id}
+        project={picked}
+        defaultOpen={autopilotOf === picked.id}
+        blocked={queue?.blocked ?? []}
+        waiting={queue?.waiting ?? null}
+        running={queue?.working.length ?? null}
         startsAfter={startsAfter}
         onOpenTask={openTask}
         onChooseAgent={(taskId) => {
@@ -756,26 +841,53 @@ export function Tasks({
           if (own || onOpenProjectPage === undefined) {
             openTask(taskId);
           } else {
-            onOpenProjectPage(project.id);
+            onOpenProjectPage(picked.id);
           }
         }}
         {...(onOpenProjectPage === undefined
           ? {}
-          : { onOpenProjectSettings: () => onOpenProjectPage(project.id) })}
+          : { onOpenProjectSettings: () => onOpenProjectPage(picked.id) })}
         onUpdate={(patch) => {
-          void board.updateAutopilot(patch);
+          void board.updateAutopilot(picked.id, patch);
         }}
         onRearm={() => {
-          void board.rearmAutopilot();
+          void board.rearmAutopilot(picked.id);
         }}
         teams={teams}
         agents={agents}
       />
     );
-  const fieldsContext: TaskFieldsContext = {
+  const projectFilter = (
+    <ProjectFilter
+      variant="named"
+      projects={projects}
+      picked={picked}
+      colors={colors}
+      onChoose={onChooseProject}
+      hintOf={({ id }) => (boardsWaiting.has(id) ? 'Waits for you' : undefined)}
+      subLabelOf={(project) =>
+        autopilotPauseSentence(project) === null
+          ? undefined
+          : autopilotWords(project)
+      }
+      waits={
+        picked !== null &&
+        projects.some(({ id }) => id !== picked.id && boardsWaiting.has(id))
+          ? 'Another project waits for you'
+          : null
+      }
+      actions={{
+        ...(onOpenProjectPage === undefined
+          ? {}
+          : { onOpenProject: onOpenProjectPage }),
+        onNewProject: () => setNewProjectOpen(true),
+      }}
+    />
+  );
+  const fieldsContextOf = (project: ProjectDto | null): TaskFieldsContext => ({
     project: {
-      projectId,
-      target: projectTarget,
+      projectId: project?.id ?? null,
+      target: project === null ? null : targetOf(project),
       folder: project?.folder ?? null,
       createWorktree: project?.createWorktree ?? true,
     },
@@ -787,7 +899,15 @@ export function Tasks({
     capabilitiesApi: apis?.capabilities ?? null,
     recentConfigDirs,
     configProfiles,
-  };
+  });
+  const projectFactOf = (projectId: string): ProjectFact => ({
+    name: projectById.get(projectId)?.name ?? 'Project',
+    color: colors.get(projectId),
+    onOpen:
+      onOpenProjectPage === undefined
+        ? undefined
+        : () => onOpenProjectPage(projectId),
+  });
   const newLabel = showsEpics ? 'New initiative' : 'New task';
   const startNew = (): void =>
     openNew(showsEpics ? { type: TaskType.Epic } : {});
@@ -803,7 +923,9 @@ export function Tasks({
   const nothing = (
     <EmptyState
       className="py-[96px]"
-      heading={`No tasks in ${project?.name ?? 'this project'} yet`}
+      heading={
+        picked === null ? 'No tasks yet' : `No tasks in ${picked.name} yet`
+      }
       actions={
         <>
           <Button onClick={() => openNew()}>
@@ -838,7 +960,7 @@ export function Tasks({
     onOpenTask: openTask,
     onAddTask: (from: { status?: string; type?: TaskType }) => openNew(from),
     onPlaceTask: (taskId: string, status: string, before: string | null) => {
-      void board.placeTask(taskId, status, before);
+      void placeTask(taskId, status, before);
     },
     onTaskKeyDown,
   };
@@ -851,11 +973,13 @@ export function Tasks({
       />
     ) : firstRead ? (
       <TaskListSkeleton />
-    ) : board.tasks.length === 0 ? (
-      nothing
     ) : showsEpics ? (
       <EpicsList
-        epics={epics}
+        epics={listedEpics}
+        projectName={picked?.name ?? null}
+        {...(picked === null || projects.length === 1
+          ? {}
+          : { onShowAllProjects: () => onChooseProject(null) })}
         facts={facts}
         workingOf={(epicId) =>
           tasksOfEpic(epicId).filter((task) => activeByTask.has(task.id))
@@ -863,6 +987,8 @@ export function Tasks({
         onOpen={openEpic}
         onNew={() => openNew({ type: TaskType.Epic })}
       />
+    ) : listedCards.length === 0 ? (
+      nothing
     ) : shown.length === 0 &&
       (drawn.layout === 'list' ||
         inView.length === 0 ||
@@ -892,25 +1018,24 @@ export function Tasks({
       />
     );
 
-  const cardCovers = openTaskRow !== null && !opensInPopup;
-  const listHidden = !phone && (cardCovers || epicRow !== null);
-  const fromEpic = section.kind === 'epic' ? section.epicId : null;
+  const pageName = navItem(page).label;
   const neighbours =
-    fromEpic === null
+    epicRow === null
       ? [...new Set(groups.flatMap((group) => group.tasks))].filter(movable)
-      : tasksOfEpic(fromEpic);
+      : tasksOfEpic(epicRow.id);
   const place = placeOf(
     openTaskId,
     neighbours,
-    fromEpic === null
-      ? showsEpics
-        ? 'Initiatives'
-        : viewLabel(viewId, views.views)
-      : 'Initiative',
+    epicRow === null
+      ? pageName
+      : (taskIdentifier(taskKeyOf(epicRow), epicRow.number) ?? 'Initiative'),
     setOpenTaskId,
   );
+  const openProject =
+    openTaskRow === null ? null : projectById.get(openTaskRow.projectId);
 
   const runTask = work.find((row) => row.id === runTaskId) ?? null;
+  const runProject = projectById.get(runTask?.projectId ?? '') ?? null;
   const card =
     openTaskRow === null ? null : (
       <NamesAroundContext value={namesAroundTask}>
@@ -920,7 +1045,7 @@ export function Tasks({
           task={openTaskRow}
           place={place}
           state={facts.stateOf(openTaskRow)}
-          epics={epicChoices}
+          epics={epicChoicesIn(openTaskRow.projectId)}
           notes={notesFor(openTaskRow, tasksOfEpic)}
           reads={readsOf(openTaskRow).map((subject) =>
             subject.kind === 'type'
@@ -928,7 +1053,10 @@ export function Tasks({
               : subject.name,
           )}
           onOpenReads={() =>
-            setTypesOpen({ subject: readsOf(openTaskRow).at(-1) ?? null })
+            setTypesOpen({
+              subject: readsOf(openTaskRow).at(-1) ?? null,
+              projectId: openTaskRow.projectId,
+            })
           }
           onOpenTask={openTask}
           onOpenEpic={openEpic}
@@ -946,14 +1074,15 @@ export function Tasks({
                 },
               })}
           working={activeByTask.has(openTaskRow.id)}
-          projectTaskKey={taskKey}
-          projectFolder={project?.folder ?? null}
-          projectCreatesWorktree={project?.createWorktree ?? true}
+          project={projectFactOf(openTaskRow.projectId)}
+          projectTaskKey={taskKeyOf(openTaskRow)}
+          projectFolder={openProject?.folder ?? null}
+          projectCreatesWorktree={openProject?.createWorktree ?? true}
           startDetails={startDetailsOf(openTaskRow.id)}
-          projectTarget={projectTarget}
+          projectTarget={projectTargetOf(openTaskRow.projectId)}
           epic={epicById.get(openTaskRow.parent?.id ?? '') ?? null}
-          knownLabels={knownLabels}
-          blockerCandidates={blockersFor(openTaskRow)}
+          knownLabels={knownLabelsIn(openTaskRow.projectId)}
+          blockerCandidates={blockersIn(openTaskRow.projectId, openTaskRow.id)}
           teams={teams}
           agents={agents}
           loadTeam={loadTeam}
@@ -1008,313 +1137,245 @@ export function Tasks({
     );
 
   return (
-    <PagePartsContext value={parts}>
+    <div
+      ref={pageRef}
+      data-slot="tasks-page"
+      onKeyDown={moveBetweenRows}
+      className="relative flex h-full min-h-0">
       <div
-        ref={pageRef}
-        data-slot="tasks-page"
-        onKeyDown={moveBetweenRows}
-        className="relative flex h-full min-h-0">
-        {phone || columnHidden || scheduled !== null ? null : (
-          <TasksNav
-            apis={apis}
-            client={client}
-            projects={board.projects}
-            colors={colors}
-            loading={!board.projectsLoaded}
-            failed={!board.projectsLoaded && board.projectsError !== null}
-            onRetry={board.refreshProjects}
-            selectedProjectId={projectId}
-            section={section}
-            epics={openEpics}
-            tasksWait={tasksWait}
-            epicWaits={waitsForUser}
-            projectWaits={(id) => boardsWaiting.has(id)}
-            onOpenProject={showProject}
-            onOpenEpics={showEpicsOf}
-            onOpenEpic={(id, epicId) => {
-              if (id === projectId) {
-                openEpic(epicId);
-              } else {
-                setOwnRequest({ projectId: id, taskId: epicId });
-              }
-              showBoard();
-            }}
-            {...(onOpenProjectPage === undefined ? {} : { onOpenProjectPage })}
-            onNewProject={() => setNewProjectOpen(true)}
-            onHide={() => setColumnHidden(true)}
-          />
-        )}
-        {scheduled === null ? null : (
-          <div className="flex min-w-0 flex-1 flex-col">{scheduled}</div>
-        )}
+        inert={cardCoversBoard}
+        className="@container/board relative flex min-w-0 flex-1 flex-col">
         <div
-          inert={cardCoversBoard}
-          hidden={scheduled !== null}
-          className="@container/board relative flex min-w-0 flex-1 flex-col [&[hidden]]:hidden">
-          <div
-            hidden={listHidden || (phone && epicRow !== null)}
-            className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
-            {phone ? (
-              <>
-                <header className="flex h-[52px] shrink-0 items-center gap-[4px] px-[8px]">
-                  <ProjectSheet
-                    board={board}
-                    colors={colors}
-                    waits={(id) => boardsWaiting.has(id)}
-                    onOpenProject={showProject}
-                    {...(onOpenProjectPage === undefined
-                      ? {}
-                      : { onOpenProjectPage })}
-                    onNewProject={() => setNewProjectOpen(true)}
-                  />
-                </header>
-                <SectionTabs view="tasks" />
-              </>
-            ) : showsEpics && project !== null ? (
-              <header className="@container/page-header flex h-page-header shrink-0 items-center gap-[8px] border-b border-border pr-[14px] pl-[20px]">
-                {columnToggle}
-                <BoardCrumbs
-                  back={{
-                    label: project.name,
-                    onPress: () => showProject(project.id),
-                  }}
-                  parents={[
-                    {
-                      label: project.name,
-                      onPress: () => showProject(project.id),
-                    },
-                  ]}>
-                  <h1 className="truncate text-[13px] font-semibold text-foreground">
-                    {VIEW_LABELS[EPICS_VIEW]}
-                  </h1>
-                </BoardCrumbs>
-                <span className="ml-auto flex shrink-0 items-center gap-[6px]">
-                  {autopilot}
-                  {newButton}
-                </span>
-              </header>
-            ) : (
-              <SectionHeader
-                view="tasks"
-                lead={columnToggle}
-                actions={
-                  project === null ? undefined : (
+          hidden={listHidden || (phone && epicRow !== null)}
+          className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
+          <SectionHeader
+            view={page}
+            actionsGiveWay
+            {...(projects.length === 0 ? {} : { phoneTitle: projectFilter })}
+            actions={
+              projects.length === 0 ? undefined : (
+                <>
+                  {projectFilter}
+                  {showsEpics ? null : (
                     <>
-                      {show}
+                      {showFilter}
                       {displayButton}
                       {autopilot}
-                      {newButton}
                     </>
+                  )}
+                  {newButton}
+                </>
+              )
+            }
+          />
+          {phone && !showsEpics && projects.length > 0 ? (
+            <div className="flex h-[52px] shrink-0 items-center justify-between gap-[8px] px-[8px]">
+              <span className="flex min-w-0 items-center gap-[2px]">
+                {showFilter}
+                {displayButton}
+              </span>
+              {autopilot}
+            </div>
+          ) : null}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {projects.length === 0 ||
+            firstRead ||
+            (showsEpics ? listedEpics : listedCards).length === 0 ? null : (
+              <CreatePill label={newLabel} onPress={startNew} />
+            )}
+            <div
+              ref={scroller}
+              onScroll={keepPlace}
+              className={cn(
+                'min-h-0 flex-1 overflow-auto',
+                FLOATING_STATUS_SCROLLER,
+                CREATE_PILL_ROOM,
+              )}>
+              <DataState
+                what="projects"
+                data={board.projectsLoaded ? board.projects : null}
+                error={board.projectsError}
+                loading="Loading projects…"
+                onRetry={board.refreshProjects}>
+                {(read) =>
+                  read.length === 0 ? (
+                    <EmptyState
+                      className="py-[96px]"
+                      heading="No projects yet"
+                      actions={
+                        <Button onClick={() => setNewProjectOpen(true)}>
+                          <Plus aria-hidden />
+                          New project
+                        </Button>
+                      }>
+                      {PROJECT_MEANING} {PROJECT_MEANING_MORE}
+                    </EmptyState>
+                  ) : (
+                    listed
                   )
                 }
-              />
-            )}
-            {phone && project !== null ? (
-              <div className="flex h-[52px] shrink-0 items-center justify-between gap-[8px] px-[8px]">
-                {showsEpics ? (
-                  <span />
-                ) : (
-                  <span className="flex min-w-0 items-center gap-[2px]">
-                    {show}
-                    {displayButton}
-                  </span>
-                )}
-                {autopilot}
-              </div>
-            ) : null}
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              {project === null ||
-              firstRead ||
-              (showsEpics ? epics : board.tasks).length === 0 ? null : (
-                <CreatePill label={newLabel} onPress={startNew} />
-              )}
-              <div
-                className={cn(
-                  'min-h-0 flex-1 overflow-auto',
-                  FLOATING_STATUS_SCROLLER,
-                  CREATE_PILL_ROOM,
-                )}>
-                <DataState
-                  what="projects"
-                  data={board.projectsLoaded ? board.projects : null}
-                  error={board.projectsError}
-                  loading="Loading projects…"
-                  onRetry={board.refreshProjects}>
-                  {(projects) =>
-                    projects.length === 0 ? (
-                      <EmptyState
-                        className="py-[96px]"
-                        heading="No projects yet"
-                        actions={
-                          <Button onClick={() => setNewProjectOpen(true)}>
-                            <Plus aria-hidden />
-                            New project
-                          </Button>
-                        }>
-                        {PROJECT_MEANING} {PROJECT_MEANING_MORE}
-                      </EmptyState>
-                    ) : (
-                      listed
-                    )
-                  }
-                </DataState>
-              </div>
-              <FloatingStatus>
-                <FloatingStatusCard>
-                  {failure !== null && !errorOnCard ? (
-                    <ErrorBanner
-                      message={failure}
-                      detail={board.error === null ? null : board.errorDetail}
-                      onDismiss={() => {
-                        board.dismissError();
-                        views.dismissError();
-                      }}
-                    />
-                  ) : null}
-                </FloatingStatusCard>
-              </FloatingStatus>
+              </DataState>
             </div>
+            <FloatingStatus>
+              <FloatingStatusCard>
+                {failure !== null && !errorOnCard ? (
+                  <ErrorBanner
+                    message={failure}
+                    detail={board.error === null ? null : board.errorDetail}
+                    onDismiss={() => {
+                      board.dismissError();
+                      views.dismissError();
+                    }}
+                  />
+                ) : null}
+              </FloatingStatusCard>
+            </FloatingStatus>
           </div>
-          {epicRow !== null && (phone || !cardCovers) ? (
-            <OpenEpic
-              key={epicRow.id}
-              apis={apis}
-              client={client}
-              board={board}
-              epic={epicRow}
-              tasks={tasksOfEpic(epicRow.id)}
-              facts={facts}
-              workerContext={fieldsContext}
-              knownLabels={knownLabels}
-              onLeave={phone ? leaveEpicForPhone : leaveEpic}
-              backLabel={
-                wayBack?.label ??
-                (section.kind === 'epic' && section.from === 'tasks'
-                  ? 'Tasks'
-                  : 'Initiatives')
-              }
-              onOpenProject={() => showProject(epicRow.projectId)}
-              onOpenEpics={() => showEpicsOf(epicRow.projectId)}
-              onOpenTask={openTask}
-              onAddTask={() =>
-                openNew({
-                  status: TaskStatus.Todo,
-                  parent: {
-                    id: epicRow.id,
-                    number: epicRow.number,
-                    title: epicRow.title,
-                  },
-                })
-              }
-              {...(onOpenThread === undefined ? {} : { onOpenThread })}
-            />
-          ) : null}
-          {phone ? null : card}
         </div>
-        {phone && scheduled === null && card !== null ? (
-          <SideSheetHost>{card}</SideSheetHost>
+        {epicRow !== null && (phone || !cardCovers) ? (
+          <OpenEpic
+            key={epicRow.id}
+            apis={apis}
+            client={client}
+            board={board}
+            epic={epicRow}
+            tasks={tasksOfEpic(epicRow.id)}
+            facts={facts}
+            workerContext={fieldsContextOf(
+              projectById.get(epicRow.projectId) ?? null,
+            )}
+            knownLabels={knownLabelsIn(epicRow.projectId)}
+            active={active}
+            project={projectFactOf(epicRow.projectId)}
+            back={{
+              list: pageName,
+              onList: phone ? leaveEpicForPhone : closeEpic,
+              label: wayBack?.label,
+              onPress: phone ? leaveEpicForPhone : leaveEpic,
+            }}
+            onOpenTask={openTask}
+            onAddTask={() =>
+              openNew({
+                projectId: epicRow.projectId,
+                status: TaskStatus.Todo,
+                parent: {
+                  id: epicRow.id,
+                  number: epicRow.number,
+                  title: epicRow.title,
+                },
+              })
+            }
+            {...(onOpenThread === undefined ? {} : { onOpenThread })}
+          />
         ) : null}
-        <RunTaskDialog
-          open={runTaskId !== null}
-          task={runTask}
-          taskKey={taskKey}
-          projectTarget={
-            workerAbove(
-              epicById.get(runTask?.parent?.id ?? '') ?? null,
-              projectTarget,
-            ).target
-          }
-          projectCreatesWorktree={project?.createWorktree ?? true}
-          projectFolder={project?.folder ?? null}
-          teams={teams}
-          agents={agents}
-          starting={runTaskId !== null && board.startingTaskIds.has(runTaskId)}
-          onClose={() => setRunTaskId(null)}
-          refusal={
-            runTaskId !== null && board.errorTaskId === runTaskId
-              ? board.error
-              : null
-          }
-          onRun={async (prompt, confirmed) => {
-            const taskId = runTaskId;
-            if (taskId === null) {
-              return false;
-            }
-            const started = await board.runTask(taskId, prompt, confirmed);
-            if (started) {
-              setRunTaskId((current) => (current === taskId ? null : current));
-            }
-            return started;
-          }}
-        />
-        <TypesLabelsDialog
-          open={typesOpen !== null}
-          initial={typesOpen?.subject ?? null}
-          onClose={() => setTypesOpen(null)}
-          api={apis?.labelInstructions ?? null}
-          project={project}
-          labels={labels}
-          onChanged={instructionsChanged}
-        />
-        <NewProjectDialog
-          open={newProjectOpen}
-          teams={teams}
-          agents={agents}
-          agentsApi={apis?.agents ?? null}
-          teamsApi={apis?.teams ?? null}
-          onClose={() => setNewProjectOpen(false)}
-          onCreate={async (input) => {
-            await board.createProject(input);
-            setNewProjectOpen(false);
-          }}
-        />
-        {project === null ? null : (
-          <NamesAroundContext value={namesAroundNewTask}>
-            <NewTaskDialog
-              open={draft !== null}
-              status={draftKept.status}
-              type={draftKept.type}
-              parent={draftKept.parent}
-              epics={epicChoices}
-              blockerCandidates={blockersFor(null)}
-              taskKey={taskKey}
-              autopilot={autopilotTakes(project)}
-              projectName={project.name}
-              goneProject={projectGone.gone}
-              knownLabels={knownLabels}
-              {...(projectGone.gone === null
-                ? {}
-                : {
-                    projectChoice: {
-                      projects: board.projects,
-                      projectId: project.id,
-                      onChange: (next: string) => {
-                        projectGone.settle();
-                        board.selectProject(next);
-                      },
-                    },
-                  })}
-              epicWorker={(epicId) => epicById.get(epicId) ?? null}
-              context={fieldsContext}
-              onClose={() => setDraft(null)}
-              onCreate={async (input, staged, plan) => {
-                const created = await board.createTask(
-                  { projectId: project.id, ...input },
-                  staged,
-                  () => setDraft(null),
-                );
-                if (created.type === TaskType.Epic) {
-                  openEpic(created.id);
-                  if (plan) {
-                    void planEpic(created.id);
-                  }
-                }
-              }}
-            />
-          </NamesAroundContext>
-        )}
+        {phone ? null : card}
       </div>
-    </PagePartsContext>
+      {phone && card !== null ? <SideSheetHost>{card}</SideSheetHost> : null}
+      <RunTaskDialog
+        open={runTaskId !== null}
+        task={runTask}
+        taskKey={runProject?.taskKey ?? null}
+        projectTarget={
+          workerAbove(
+            epicById.get(runTask?.parent?.id ?? '') ?? null,
+            runProject === null ? null : targetOf(runProject),
+          ).target
+        }
+        projectCreatesWorktree={runProject?.createWorktree ?? true}
+        projectFolder={runProject?.folder ?? null}
+        teams={teams}
+        agents={agents}
+        starting={runTaskId !== null && board.startingTaskIds.has(runTaskId)}
+        onClose={() => setRunTaskId(null)}
+        refusal={
+          runTaskId !== null && board.errorTaskId === runTaskId
+            ? board.error
+            : null
+        }
+        onRun={async (prompt, confirmed) => {
+          const taskId = runTaskId;
+          if (taskId === null) {
+            return false;
+          }
+          const started = await board.runTask(taskId, prompt, confirmed);
+          if (started) {
+            setRunTaskId((current) => (current === taskId ? null : current));
+          }
+          return started;
+        }}
+      />
+      <TypesLabelsDialog
+        open={typesOpen !== null}
+        initial={typesOpen?.subject ?? null}
+        onClose={() => setTypesOpen(null)}
+        api={apis?.labelInstructions ?? null}
+        project={projectById.get(typesOpen?.projectId ?? '') ?? null}
+        labels={labelsIn(typesOpen?.projectId ?? null)}
+        onChanged={instructionsChanged}
+      />
+      <NewProjectDialog
+        open={newProjectOpen}
+        teams={teams}
+        agents={agents}
+        agentsApi={apis?.agents ?? null}
+        teamsApi={apis?.teams ?? null}
+        onClose={() => setNewProjectOpen(false)}
+        onCreate={async (input) => {
+          const made = await board.createProject(input);
+          setNewProjectOpen(false);
+          onChooseProject(made.id);
+        }}
+      />
+      {draftProject === null ? null : (
+        <NamesAroundContext value={namesAroundNewTask}>
+          <NewTaskDialog
+            open={draft !== null}
+            status={draftKept.status}
+            type={draftKept.type}
+            parent={draftKept.parent}
+            epics={epicChoicesIn(draftProject.id)}
+            blockerCandidates={blockersIn(draftProject.id)}
+            taskKey={draftProject.taskKey}
+            autopilot={autopilotTakes(draftProject)}
+            projectName={draftProject.name}
+            goneProject={projectGone.gone}
+            knownLabels={knownLabelsIn(draftProject.id)}
+            {...(projectGone.gone === null && !draftKept.choosesProject
+              ? {}
+              : {
+                  projectChoice: {
+                    projects,
+                    projectId: draftProject.id,
+                    onChange: (next: string) => {
+                      projectGone.settle();
+                      setDraftKept((current) => ({
+                        ...current,
+                        projectId: next,
+                      }));
+                    },
+                  },
+                })}
+            epicWorker={(epicId) => epicById.get(epicId) ?? null}
+            context={fieldsContextOf(draftProject)}
+            onClose={() => setDraft(null)}
+            onCreate={async (input, staged, plan) => {
+              const created = await board.createTask(
+                { projectId: draftProject.id, ...input },
+                staged,
+                () => setDraft(null),
+              );
+              localStorage.setItem(NEW_TASK_PROJECT_KEY, draftProject.id);
+              if (created.type === TaskType.Epic) {
+                openEpic(created.id);
+                if (plan) {
+                  void planEpic(created.id);
+                }
+              }
+            }}
+          />
+        </NamesAroundContext>
+      )}
+    </div>
   );
 }
 
@@ -1354,7 +1415,7 @@ function placeOf(
   neighbours: readonly TaskDto[],
   label: string,
   onOpen: (taskId: string) => void,
-): TaskPlace {
+): ListPlace {
   const index = neighbours.findIndex((task) => task.id === taskId);
   const step = (by: number): (() => void) | null => {
     const next = index === -1 ? undefined : neighbours[index + by];
@@ -1369,7 +1430,7 @@ function placeOf(
   };
 }
 
-/** Up and down go through what is listed: the column's rows, or the rows of the open list. */
+/** Up and down go through the rows of the open list. */
 function moveBetweenRows(event: React.KeyboardEvent<HTMLElement>): void {
   if (
     (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') ||
@@ -1377,20 +1438,13 @@ function moveBetweenRows(event: React.KeyboardEvent<HTMLElement>): void {
     event.metaKey ||
     event.ctrlKey ||
     event.defaultPrevented ||
-    !(event.target instanceof HTMLElement)
+    !(event.target instanceof HTMLElement) ||
+    !event.target.matches('[data-board-row]')
   ) {
     return;
   }
-  const kind = event.target.matches('[data-nav-row]')
-    ? '[data-nav-row]'
-    : event.target.matches('[data-board-row]')
-      ? '[data-board-row]'
-      : null;
-  if (kind === null) {
-    return;
-  }
   const rows = [
-    ...event.currentTarget.querySelectorAll<HTMLElement>(kind),
+    ...event.currentTarget.querySelectorAll<HTMLElement>('[data-board-row]'),
   ].filter((row) => row.closest('[hidden]') === null);
   const next =
     rows[rows.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1)];
@@ -1435,74 +1489,109 @@ function useRowFocus(
   }, []);
 }
 
-/** Opens what another page asked for, once its project's cards were read. */
+/** Each of the two pages keeps its own place in the one scroller they share. */
+function useScrollPerPage(
+  page: string,
+  hidden: boolean,
+): {
+  scroller: React.RefObject<HTMLDivElement | null>;
+  keepPlace: () => void;
+} {
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const places = useRef<Record<string, number>>({});
+  useLayoutEffect(() => {
+    if (!hidden && scroller.current !== null) {
+      scroller.current.scrollTop = places.current[page] ?? 0;
+    }
+  }, [page, hidden]);
+  return {
+    scroller,
+    keepPlace: useLatestCallback((): void => {
+      if (!hidden && scroller.current !== null) {
+        places.current[page] = scroller.current.scrollTop;
+      }
+    }, [page, hidden]),
+  };
+}
+
+/** Opens what another page asked for: a project's list, or one card once it was read, whatever the list shows. */
 function useBoardRequest({
   request,
-  board,
+  cards,
+  loading,
+  onRefresh,
   onHandled,
-  onOpenTask,
+  onOpenProject,
+  onOpenCard,
 }: {
   request: BoardRequest | null;
-  board: BoardApi;
+  cards: readonly TaskDto[];
+  loading: boolean;
+  onRefresh: () => void;
   onHandled: (() => void) | undefined;
-  onOpenTask: (taskId: string) => void;
+  onOpenProject: (projectId: string) => void;
+  onOpenCard: (cardId: string) => void;
 }): void {
-  const [wanted, setWanted] = useState<BoardRequest | null>(null);
-  const sawLoad = useRef(false);
+  const [wanted, setWanted] = useState<string | null>(null);
+  const reread = useRef(false);
+  const openProject = useLatestCallback(onOpenProject, []);
+  const openCard = useLatestCallback(onOpenCard, []);
+  const refresh = useLatestCallback(onRefresh, []);
   const handled = useLatestCallback(() => onHandled?.(), []);
-  const { selectProject, tasks, loading } = board;
   useEffect(() => {
     if (request === null) {
       return;
     }
-    selectProject(request.projectId);
-    if (request.taskId !== undefined) {
-      sawLoad.current = false;
-      setWanted(request);
+    if (request.taskId === undefined) {
+      setWanted(null);
+      openProject(request.projectId);
+    } else {
+      reread.current = false;
+      setWanted(request.taskId);
     }
     handled();
-  }, [request, selectProject, handled]);
+  }, [request, openProject, handled]);
   useEffect(() => {
-    if (wanted?.taskId === undefined) {
+    if (wanted === null) {
       return;
     }
-    if (
-      tasks.some(
-        (row) => row.id === wanted.taskId && row.projectId === wanted.projectId,
-      )
-    ) {
-      onOpenTask(wanted.taskId);
+    if (cards.some((card) => card.id === wanted)) {
+      openCard(wanted);
       setWanted(null);
-    } else if (loading) {
-      sawLoad.current = true;
-    } else if (sawLoad.current) {
-      setWanted(null);
+    } else if (!loading) {
+      if (reread.current) {
+        setWanted(null);
+      } else {
+        reread.current = true;
+        refresh();
+      }
     }
-  }, [wanted, loading, tasks, onOpenTask]);
+  }, [wanted, loading, cards, openCard, refresh]);
 }
 
-/** Which types and labels carry instructions in this project. */
+/** Which types and labels carry instructions, and in which project; null for every one. */
+type InstructionRow = Pick<LabelInstructionDto, 'kind' | 'label' | 'projectId'>;
+
 function useInstructions(
   apis: DaemonApis | null,
   active: boolean,
-  projectId: string | null,
 ): {
-  instructions: readonly { kind: InstructionKind; label: string }[];
+  instructions: readonly InstructionRow[];
   instructionsChanged: () => void;
 } {
-  const [instructions, setInstructions] = useState<
-    readonly { kind: InstructionKind; label: string }[]
-  >([]);
+  const [instructions, setInstructions] = useState<readonly InstructionRow[]>(
+    [],
+  );
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
-    if (!active || apis === null || projectId === null) {
+    if (!active || apis === null) {
       return;
     }
     let current = true;
-    apis.labelInstructions.listLabelInstructions({ projectId }).then(
+    apis.labelInstructions.listLabelInstructions({}).then(
       (rows) => {
         if (current) {
-          setInstructions(rows.map(({ kind, label }) => ({ kind, label })));
+          setInstructions(rows);
         }
       },
       () => {
@@ -1514,7 +1603,7 @@ function useInstructions(
     return () => {
       current = false;
     };
-  }, [active, apis, projectId, nonce]);
+  }, [active, apis, nonce]);
   return {
     instructions,
     instructionsChanged: () => setNonce((held) => held + 1),
@@ -1545,111 +1634,13 @@ function useTypesNotice(
   }, [ready, hasTasks, notice, open]);
 }
 
-/** A phone's way to every project: the header names the open one, a press lists them all. */
-function ProjectSheet({
-  board,
-  colors,
-  waits,
-  onOpenProject,
-  onOpenProjectPage,
-  onNewProject,
-}: {
-  board: BoardApi;
-  colors: ReadonlyMap<string, ProfileColor>;
-  waits: (projectId: string) => boolean;
-  onOpenProject: (projectId: string) => void;
-  onOpenProjectPage?: (projectId: string) => void;
-  onNewProject: () => void;
-}): React.JSX.Element {
-  const open =
-    board.projects.find((row) => row.id === board.selectedProjectId) ?? null;
-  const color = open === null ? undefined : colors.get(open.id);
-  return (
-    <BoardMenu
-      label="Projects"
-      align="start"
-      {...(board.projects.length < SEARCHABLE_FROM
-        ? {}
-        : { search: 'Find a project' })}
-      groups={[
-        {
-          items: board.projects.map((row) => {
-            const dot = colors.get(row.id);
-            return {
-              value: row.id,
-              label: row.name,
-              ...(autopilotPauseSentence(row) === null
-                ? {}
-                : { subLabel: autopilotWords(row) }),
-              icon:
-                dot === undefined ? undefined : (
-                  <PaletteDot color={dot} size="sm" />
-                ),
-              checked: row.id === board.selectedProjectId,
-              trailing: waits(row.id) ? <WaitsDot /> : null,
-            };
-          }),
-        },
-        {
-          items: [
-            ...(open === null || onOpenProjectPage === undefined
-              ? []
-              : [
-                  {
-                    value: OPEN_PAGE,
-                    label: `Open ${open.name}`,
-                    icon: <FolderGit2 className="size-[16px]" aria-hidden />,
-                    action: true,
-                  },
-                ]),
-            {
-              value: NEW_PROJECT,
-              label: 'New project…',
-              icon: <Plus className="size-[16px]" aria-hidden />,
-              action: true,
-            },
-          ],
-        },
-      ]}
-      onSelect={(value) => {
-        if (value === NEW_PROJECT) {
-          onNewProject();
-        } else if (value === OPEN_PAGE) {
-          if (open !== null) {
-            onOpenProjectPage?.(open.id);
-          }
-        } else {
-          onOpenProject(value);
-        }
-      }}
-      trigger={(props) => (
-        <button
-          {...props}
-          type="button"
-          aria-label={`Project: ${open?.name ?? 'none'}`}
-          className="flex h-touch min-w-0 cursor-pointer items-center gap-[8px] rounded-control px-[8px] text-[19px] font-semibold focus-outline">
-          {color === undefined ? null : <PaletteDot color={color} size="sm" />}
-          <span className="min-w-0 truncate">{open?.name ?? 'Tasks'}</span>
-          <ChevronDown className="size-[14px] shrink-0 text-hint" aria-hidden />
-        </button>
-      )}
-    />
-  );
-}
-
-const OPEN_PAGE = '__open-project-page__';
-const NEW_PROJECT = '__new-project__';
-
 function OpenEpic({
   apis,
   client,
   board,
   epic,
   tasks,
-  backLabel,
-  onLeave,
-  onOpenProject,
-  onOpenEpics,
+  back,
   ...page
 }: {
   apis: DaemonApis | null;
@@ -1657,14 +1648,12 @@ function OpenEpic({
   board: BoardApi;
   epic: TaskDto;
   tasks: readonly TaskDto[];
-  /** Where `onLeave` goes. */
-  backLabel: string;
-  onLeave: () => void;
-  onOpenProject: () => void;
-  onOpenEpics: () => void;
 } & Pick<
   React.ComponentProps<typeof EpicPage>,
   | 'facts'
+  | 'active'
+  | 'back'
+  | 'project'
   | 'workerContext'
   | 'knownLabels'
   | 'onOpenTask'
@@ -1705,18 +1694,11 @@ function OpenEpic({
       onResumeAutopilot={() => {
         void (project?.autopilotEnabled === true
           ? board.rearmAutopilot(epic.projectId)
-          : board.updateAutopilot({ autopilotEnabled: true }, epic.projectId));
+          : board.updateAutopilot(epic.projectId, { autopilotEnabled: true }));
       }}
       refused={refused}
       onDismissRefused={board.dismissError}
-      back={{
-        label: backLabel,
-        onPress: onLeave,
-      }}
-      parents={[
-        { label: project?.name ?? 'Project', onPress: onOpenProject },
-        { label: 'Initiatives', onPress: onOpenEpics },
-      ]}
+      back={back}
       onChange={(patch) => {
         void board.updateTask(epic.id, patch);
       }}
@@ -1726,7 +1708,7 @@ function OpenEpic({
       onDelete={async () => {
         const outcome = await board.deleteTask(epic.id);
         if (outcome === 'deleted') {
-          onLeave();
+          back.onPress();
         }
         return outcome === 'deleted';
       }}

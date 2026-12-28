@@ -50,6 +50,23 @@ export const DEFAULT_DISPLAY: BoardDisplay = {
   hidden: [],
 };
 
+/** How every project's tasks are drawn while no project is picked. */
+export const DEFAULT_ALL_DISPLAY: BoardDisplay = {
+  ...DEFAULT_DISPLAY,
+  ordering: 'priority',
+};
+
+/** The orders a list offers: places by hand of different projects say nothing of each other. */
+export function orderingsOf(
+  allProjects: boolean,
+): Readonly<Partial<Record<Ordering, string>>> {
+  if (!allProjects) {
+    return ORDERINGS;
+  }
+  const { manual: _, ...rest } = ORDERINGS;
+  return rest;
+}
+
 /** The grouping on screen: the columns of a board are always statuses. */
 export function groupingOf({ layout, grouping }: BoardDisplay): Grouping {
   return layout === 'board' ? 'status' : grouping;
@@ -143,10 +160,13 @@ export function groupedBy(
 /** The group of tasks without a label; a label itself is never empty. */
 export const NO_LABEL = '';
 
-export function isDefaultDisplay(display: BoardDisplay): boolean {
+export function isDefaultDisplay(
+  display: BoardDisplay,
+  standard: BoardDisplay = DEFAULT_DISPLAY,
+): boolean {
   return (
-    display.grouping === DEFAULT_DISPLAY.grouping &&
-    display.ordering === DEFAULT_DISPLAY.ordering &&
+    display.grouping === standard.grouping &&
+    display.ordering === standard.ordering &&
     display.hidden.length === 0
   );
 }
@@ -155,6 +175,8 @@ const LAYOUT_KEY = 'geniro:board:layout:';
 const DISPLAY_KEY = 'geniro:board:display:';
 
 function readDisplay(projectId: string): BoardDisplay {
+  const all = projectId === '';
+  const standard = all ? DEFAULT_ALL_DISPLAY : DEFAULT_DISPLAY;
   let kept: Partial<Record<keyof BoardDisplay, unknown>>;
   try {
     const parsed: unknown = JSON.parse(
@@ -177,8 +199,12 @@ function readDisplay(projectId: string): BoardDisplay {
       localStorage.getItem(`${LAYOUT_KEY}${projectId}`) === 'board'
         ? 'board'
         : 'list',
-    grouping: one(kept.grouping, GROUPINGS, DEFAULT_DISPLAY.grouping),
-    ordering: one(kept.ordering, ORDERINGS, DEFAULT_DISPLAY.ordering),
+    grouping: one(kept.grouping, GROUPINGS, standard.grouping),
+    ordering: one(
+      all && kept.ordering === 'manual' ? null : kept.ordering,
+      ORDERINGS,
+      standard.ordering,
+    ),
     hidden: Array.isArray(kept.hidden)
       ? kept.hidden.filter(
           (name): name is CardProperty =>
@@ -188,7 +214,7 @@ function readDisplay(projectId: string): BoardDisplay {
   };
 }
 
-/** How the open project is drawn, kept for each project on this device. */
+/** How a project's tasks are drawn, kept for each project on this device, and for all of them (null) apart. */
 export function useBoardDisplay(
   projectId: string | null,
 ): [BoardDisplay, (next: Partial<BoardDisplay>) => void] {

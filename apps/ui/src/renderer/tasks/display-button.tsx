@@ -16,10 +16,12 @@ import {
   type BoardDisplay,
   type BoardLayout,
   type CardProperty,
+  DEFAULT_ALL_DISPLAY,
   DEFAULT_DISPLAY,
   GROUPINGS,
   isDefaultDisplay,
   ORDERINGS,
+  orderingsOf,
   PROPERTIES,
 } from './board-display';
 import {
@@ -35,6 +37,8 @@ export interface DisplayButtonProps {
   onDisplay: (next: Partial<BoardDisplay>) => void;
   /** A phone has the list alone. */
   listOnly: boolean;
+  /** Every project is listed: no order by hand. */
+  allProjects?: boolean;
   onOpenInstructions: () => void;
 }
 
@@ -56,7 +60,7 @@ export function DisplayButton(props: DisplayButtonProps): React.JSX.Element {
         aria-expanded={open}
         aria-label="Display"
         className={cn(
-          'shrink-0 text-foreground max-sm:text-[15px]',
+          'text-foreground max-sm:text-[15px]',
           open && 'bg-accent',
         )}
         onClick={() => setOpen((current) => !current)}>
@@ -87,6 +91,7 @@ function DisplayPanel({
   display,
   onDisplay,
   listOnly,
+  allProjects = false,
   onOpenInstructions,
   onClose,
 }: DisplayButtonProps & { onClose: () => void }): React.JSX.Element {
@@ -123,7 +128,7 @@ function DisplayPanel({
     ) : (
       <Choices
         title="Ordering"
-        names={ORDERINGS}
+        names={orderingsOf(allProjects)}
         value={display.ordering}
         onBack={back}
         onPick={(ordering) => {
@@ -133,7 +138,8 @@ function DisplayPanel({
       />
     );
   }
-  const note = moveNote(display, board);
+  const standard = allProjects ? DEFAULT_ALL_DISPLAY : DEFAULT_DISPLAY;
+  const note = moveNote(display, board, allProjects);
   return (
     <div ref={root}>
       {listOnly ? null : (
@@ -223,13 +229,13 @@ function DisplayPanel({
               onOpenInstructions();
             }}
           />
-          {isDefaultDisplay(display) ? null : (
+          {isDefaultDisplay(display, standard) ? null : (
             <div className="px-[2px] py-[2px] max-sm:px-[4px]">
               <Button
                 variant="ghost"
                 className="max-sm:text-[15px]"
                 onClick={() =>
-                  onDisplay({ ...DEFAULT_DISPLAY, layout: display.layout })
+                  onDisplay({ ...standard, layout: display.layout })
                 }>
                 Reset
               </Button>
@@ -245,9 +251,13 @@ function DisplayPanel({
 function moveNote(
   { grouping, ordering }: BoardDisplay,
   board: boolean,
+  allProjects: boolean,
 ): string | null {
   if (!board && grouping !== 'status') {
     return 'Tasks are dragged while they are grouped by status. What an agent starts next does not change.';
+  }
+  if (allProjects) {
+    return 'Dragging changes the status only. What an agent starts next follows the manual order of its project.';
   }
   return ordering === 'manual'
     ? null
@@ -262,7 +272,7 @@ function Choices<T extends string>({
   onPick,
 }: {
   title: string;
-  names: Readonly<Record<T, string>>;
+  names: Readonly<Partial<Record<T, string>>>;
   value: T;
   onBack: () => void;
   onPick: (value: T) => void;
@@ -273,7 +283,7 @@ function Choices<T extends string>({
         {(Object.keys(names) as T[]).map((name) => (
           <PanelRow
             key={name}
-            label={names[name]}
+            label={names[name]!}
             checked={name === value}
             onPress={() => onPick(name)}
           />

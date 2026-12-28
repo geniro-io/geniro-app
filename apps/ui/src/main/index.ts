@@ -64,11 +64,8 @@ import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
 import { flushWindowsThen } from './line-measurement-flush';
-import {
-  freePortFor,
-  machineIdentity,
-  MachineWindows,
-} from './machines/machine-windows';
+import { machineIdentity, openRelay } from './machines/machine-relay';
+import { MachineWindows } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
 import { isMachineContents, ownWindows } from './machines/own-windows';
 import { userSsh } from './machines/ssh';
@@ -291,7 +288,7 @@ const machines = new MachinesService({
     updateSettings({ machines: list });
   },
   ssh: userSsh,
-  freePort: freePortFor,
+  relay: openRelay,
   identity: machineIdentity,
   session: machineWindows,
   windows: machineWindows,

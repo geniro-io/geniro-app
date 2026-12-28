@@ -113,7 +113,12 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 `main/machines/`: other Geniros of the user's, each opened over their own `ssh` (`network-constraints.md`, item 12). All of it waits on `Settings.remoteWorkEnabled`; turning it off closes the tunnels and the windows.
 
 - A machine is known by the `geniroId` it answered with when it was added, never by its address: SSH vouches for the machine, not for the Geniro behind the port. It is compared before a session is asked for and on every check.
-- One tunnel per machine, a child of this app whose far side reads our stdin, so it ends with the app however that ends. Its local port is the same every time, because the page's stored data belongs to an origin.
+- One tunnel per machine, a child of this app whose far side reads our stdin, so it ends with the app however that ends. `ssh` opens no port of this Mac: it listens on a socket in a 0700 folder.
+- The window's port is the app's own (`machine-relay.ts`), the same every time, because the page's stored data belongs to an origin. Every connection asks who is at the other end before a byte of the window's goes there, and without a tunnel a page gets a waiting note and anything else is cut. So a session never reaches whatever took a port over.
+- `SSH_LIMITS` turns off what the user's ssh config shares by itself: agent, screen, ticket, forwarded ports. Address, key and route stay theirs.
+- Removing a machine, or turning remote work off, aborts what is still under way (`Live.work`): every step checks the signal after its wait, before it saves, stores or opens anything.
+- What a machine answers goes through `machine-answers.ts`; no word of it becomes part of a command.
+- Main tells and asks its own windows alone, through `ownWindows()` (`own-windows.ts`), never `BrowserWindow.getAllWindows()`.
 - Each window has a partition of its own, no preload and no way to open a window but through the shared guards: it is a page of another computer, never this app's renderer.
 - The window's session is an owner's device of that server, made over SSH when the window has none that still counts. It is kept only as the cookie of the machine's own partition (`persist:machine-<id>`), cleared when the machine is removed.
 - Only a protocol outside what this app speaks makes a machine `needs-update`; a different version opens.

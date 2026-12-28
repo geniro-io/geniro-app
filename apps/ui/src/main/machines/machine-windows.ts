@@ -1,18 +1,15 @@
-import { createServer } from 'node:net';
-
 import { BrowserWindow, dialog, type Session, session } from 'electron';
 
-import type { Machine, MachineIdentity } from '../../shared/machines';
-import { MACHINE_ROUTE_IDENTITY } from '../../shared/machines';
+import type { Machine } from '../../shared/machines';
 import {
   REMOTE_ROUTE_SESSION,
   REMOTE_SESSION_COOKIE,
-  type RemoteSessionState,
 } from '../../shared/remote';
 import type { EgressProxy } from '../browser/egress-proxy';
 import { raiseWindow, showWindow } from '../headless';
 import { installSessionProxy } from '../network-lockdown';
 import { siteAdmitted } from '../plugin-site-admission';
+import { readSession } from './machine-answers';
 import { markMachineContents } from './own-windows';
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -20,9 +17,6 @@ const COOKIE_LIFE_S = 365 * 24 * 60 * 60;
 const RELOAD_AFTER_FAILURE_MS = 3_000;
 /** How long a quit waits for a page to put its drafts away. */
 const CLOSE_WAIT_MS = 2_000;
-/** Above the ports of the daemon, the gateway and the stands. */
-const FIRST_PORT = 48_200;
-const PORTS = 800;
 
 export interface MachineWindowsDeps {
   /** What every window of the app gets: links, menu, the pinned top frame. */
@@ -47,7 +41,12 @@ export class MachineWindows {
 
   constructor(private readonly deps: MachineWindowsDeps) {}
 
-  async open(machine: Machine, localPort: number): Promise<void> {
+  async open(
+    machine: Machine,
+    localPort: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    signal.throwIfAborted();
     const origin = originOf(localPort);
     const known = this.windows.get(machine.id);
     if (known !== undefined && !known.win.isDestroyed()) {
@@ -59,6 +58,7 @@ export class MachineWindows {
       return;
     }
     const own = await this.preparedSession(machine.id);
+    signal.throwIfAborted();
     const title = `Geniro — ${machine.name}`;
     const win = new BrowserWindow({
       width: 1440,
@@ -111,6 +111,9 @@ export class MachineWindows {
 
   close(machineId: string): void {
     this.windows.get(machineId)?.win.destroy();
+    const proxy = this.proxies.get(machineId);
+    this.proxies.delete(machineId);
+    void proxy?.then((started) => started?.close());
   }
 
   /** The app quits: the pages may keep their drafts, and ask nothing. */
@@ -139,12 +142,15 @@ export class MachineWindows {
       `${originOf(localPort)}${REMOTE_ROUTE_SESSION}`,
       {
         headers: { cookie },
+        redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
-    );
-    return (
-      response.ok && ((await response.json()) as RemoteSessionState).paired
-    );
+    ).catch((error: unknown) => {
+      throw new Error('This machine stopped answering. Try again.', {
+        cause: error,
+      });
+    });
+    return response.ok && readSession(await response.text()).paired;
   }
 
   async keep(
@@ -223,42 +229,4 @@ function mayDiscard(win: BrowserWindow): boolean {
       message: 'Close without saving your changes?',
     }) === 0
   );
-}
-
-export async function machineIdentity(
-  localPort: number,
-): Promise<MachineIdentity> {
-  const response = await fetch(
-    `${originOf(localPort)}${MACHINE_ROUTE_IDENTITY}`,
-    { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' },
-  );
-  if (!response.ok) {
-    throw new Error(`answered ${response.status}`);
-  }
-  return (await response.json()) as MachineIdentity;
-}
-
-/** The machine's own port here, so its page finds its drafts again; the next free one when it is taken. */
-export async function freePortFor(machineId: string): Promise<number> {
-  const first = [...machineId].reduce(
-    (hash, char) => (hash * 31 + char.charCodeAt(0)) % PORTS,
-    0,
-  );
-  for (let step = 0; step < PORTS; step += 1) {
-    const port = FIRST_PORT + ((first + step) % PORTS);
-    if (await isFree(port)) {
-      return port;
-    }
-  }
-  throw new Error('no free port on this Mac for the machine');
-}
-
-function isFree(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.once('error', () => resolve(false));
-    probe.listen(port, '127.0.0.1', () => {
-      probe.close(() => resolve(true));
-    });
-  });
 }

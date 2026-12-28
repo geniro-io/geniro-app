@@ -56,12 +56,16 @@ export interface MachineServiceStatus {
   identity: MachineIdentity | null;
   /** Its gateway's port, on its own loopback address. */
   port: number;
-  /** Which archive updates it: `arm64` or `x64`. */
+  /** Which archive updates it, one of {@link MACHINE_ARCHIVES}. */
   arch: string;
   proxyHosts: readonly string[];
   /** Why the service cannot work yet, or null. */
   problem: string | null;
 }
+
+/** The Linux archives a release carries; the name of one is never taken from what a machine says. */
+export const MACHINE_ARCHIVES = ['arm64', 'x64'] as const;
+export type MachineArchive = (typeof MACHINE_ARCHIVES)[number];
 
 export type MachineStatus =
   | 'unchecked'

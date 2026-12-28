@@ -655,12 +655,13 @@ export class RemoteGateway {
       req.method === 'GET'
     ) {
       const identity = server.identity();
-      this.writeResult(
-        res,
-        identity === null
-          ? { status: 503, body: { error: 'starting' } }
-          : { status: 200, body: identity },
-      );
+      const body = JSON.stringify(identity ?? { error: 'starting' });
+      // With a length: the app on a Mac goes on using this connection (`machine-relay.ts`).
+      res.writeHead(identity === null ? 503 : 200, {
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+      });
+      res.end(body);
       return;
     }
     if (url.pathname === REMOTE_ROUTE_SESSION && req.method === 'GET') {

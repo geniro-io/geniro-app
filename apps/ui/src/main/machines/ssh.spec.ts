@@ -1,7 +1,98 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseSshAddress } from '../../shared/machines';
-import { sshFailure } from './ssh';
+import { resolveBinary } from '../resolve-binary';
+import { sshFailure, userSsh } from './ssh';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/** An ssh config that shares everything OpenSSH can share, and the real `ssh` printing what it made of it. */
+function sharingProfile(): void {
+  const dir = mkdtempSync(join(tmpdir(), 'geniro-ssh-profile-'));
+  const config = join(dir, 'config');
+  writeFileSync(
+    config,
+    `Host *
+  ForwardAgent yes
+  ForwardX11 yes
+  ForwardX11Trusted yes
+  GSSAPIDelegateCredentials yes
+  LocalForward 9911 127.0.0.1:80
+  RemoteForward 9922 127.0.0.1:22
+  DynamicForward 1080
+  Tunnel yes
+  PermitLocalCommand yes
+  LocalCommand touch /tmp/never
+  ControlMaster auto
+  ControlPersist 10m
+  ControlPath /tmp/shared
+Host box
+  HostName box.example.net
+  User ann
+  ProxyJump jump.example.net
+  IdentityFile /keys/box
+`,
+  );
+  writeFileSync(
+    join(dir, 'ssh'),
+    `#!/bin/sh\nexec '${resolveBinary('ssh')}' -G -F '${config}' "$@"\n`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+}
+
+describe('a connection of Geniro’s own', () => {
+  it('shares no agent, screen, ticket or port, whatever the user’s ssh config turns on, and keeps their route and key', async () => {
+    sharingProfile();
+    const { signal } = new AbortController();
+
+    const used = (await userSsh.run('box:2222', 'geniro status', signal))
+      .trim()
+      .split('\n');
+
+    expect(used).toEqual(
+      expect.arrayContaining([
+        'user ann',
+        'hostname box.example.net',
+        'port 2222',
+        'proxyjump jump.example.net',
+        'identityfile /keys/box',
+        'forwardagent no',
+        'forwardx11 no',
+        'gssapidelegatecredentials no',
+        'permitlocalcommand no',
+        'tunnel false',
+      ]),
+    );
+    expect(
+      used.filter((line) =>
+        /^(local|remote|dynamic)forward |^control(master|persist|path) (?!false|no)/.test(
+          line,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('ends at once when its work is given up', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-ssh-slow-'));
+    writeFileSync(join(dir, 'ssh'), '#!/bin/sh\nexec sleep 600\n', {
+      mode: 0o755,
+    });
+    vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+    const work = new AbortController();
+
+    const asked = userSsh.run('box', 'geniro status', work.signal);
+    work.abort();
+
+    await expect(asked).rejects.toThrow('aborted');
+  });
+});
 
 describe('parseSshAddress', () => {
   it('reads what a user types after ssh', () => {

@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders, Server } from 'node:http';
 import { createServer, request as httpRequest } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -19,6 +20,8 @@ import {
   denyRemotely,
   IpcRegistry,
 } from '../ipc-registry';
+import { openRelay } from '../machines/machine-relay';
+import type { Tunnel } from '../machines/ssh';
 import { DeviceRegistry } from './device-registry';
 import { RemoteGateway, type ServerGateway } from './gateway';
 import { Pairing } from './pairing';
@@ -124,9 +127,33 @@ async function serverGateway(
   return { port, deviceRegistry, ipcRegistry };
 }
 
+/** The way a Mac takes to a server, without the SSH in between. */
+const directTunnel = (port: number): Tunnel => ({
+  isOpen: () => true,
+  connect: () => connect(port, '127.0.0.1'),
+  close: () => undefined,
+});
+
 const cookie = (token: string) => `${REMOTE_SESSION_COOKIE}=${token}`;
 
 describe('a server gateway', () => {
+  it('says who it is on the connection a Mac’s window then goes on using', async () => {
+    const { port } = await serverGateway();
+    const seen: string[] = [];
+    const tunnel = directTunnel(port);
+    const relay = await openRelay('a-machine', {
+      tunnel: () => tunnel,
+      admits: ({ geniroId }) => {
+        seen.push(geniroId);
+        return true;
+      },
+    });
+    stops.push(async () => relay.close());
+
+    expect((await ask(relay.port, '/')).status).toBe(200);
+    expect(seen).toEqual(['g-1']);
+  });
+
   it('answers a loopback name on any port, and exactly the names the user wrote down', async () => {
     const { port } = await serverGateway();
     const status = async (host: string) =>

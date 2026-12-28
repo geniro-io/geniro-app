@@ -139,9 +139,10 @@ User decision 2026-12-26. Mechanics: `plugins.md`.
 
 User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_.
 
-- Only machines the user added in Settings → Machines, at the address they typed, through their own `ssh` command, keys and configuration. Geniro reads, writes and keeps none of them, and never answers a question `ssh` asks (`BatchMode`).
+- Only machines the user added in Settings → Machines, at the address they typed, through their own `ssh` command, keys and configuration. Geniro reads, writes and keeps none of them, and never answers a question `ssh` asks (`BatchMode`). Such a connection forwards no agent, screen, ticket or port, whatever that configuration says.
 - Only while `Settings.remoteWorkEnabled` is on (off by default): off, no tunnel stands and nothing is checked.
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
+- Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
 - Nothing of this Mac's is sent there: no chat, setting, key or token.
 
 ## LAN gateway

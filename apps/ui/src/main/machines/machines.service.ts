@@ -5,14 +5,19 @@ import {
   type AddMachineResult,
   type Machine,
   MACHINE_PROTOCOL,
+  type MachineArchive,
   type MachineIdentity,
-  type MachinePairing,
-  type MachineServiceStatus,
   type MachineStatus,
   type MachineView,
   MAX_MACHINES,
   parseSshAddress,
 } from '../../shared/machines';
+import {
+  type MachineStatusAnswer,
+  readPairing,
+  readStatus,
+} from './machine-answers';
+import type { MachineRelay, MachineRelayDeps } from './machine-relay';
 import { type MachineSsh, SshError, sshWords, type Tunnel } from './ssh';
 
 /** How often a connected machine is asked whether it still answers. */
@@ -23,16 +28,19 @@ export const SILENCE_MS = 30_000;
 const MAX_RETRY_MS = 60_000;
 const TICK_MS = 5_000;
 
+const OFF = 'Remote work is off in Settings → General.';
+const REMOVED = 'This machine is not in the list any more.';
+
 export interface MachinesDeps {
   /** Whether `Remote work (experimental)` is on. */
   enabled: () => boolean;
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
   ssh: MachineSsh;
-  /** The same port for a machine at every launch: its window's saved data belongs to it. */
-  freePort: (machineId: string) => Promise<number>;
+  /** The port of this Mac the machine's window asks. */
+  relay: (machineId: string, deps: MachineRelayDeps) => Promise<MachineRelay>;
   /** Which Geniro answers behind the tunnel; sends nothing of the user's. */
-  identity: (localPort: number) => Promise<MachineIdentity>;
+  identity: (tunnel: Tunnel) => Promise<MachineIdentity>;
   session: {
     /** Whether the window of this machine is already let in. */
     holds: (machineId: string, localPort: number) => Promise<boolean>;
@@ -44,7 +52,11 @@ export interface MachinesDeps {
     forget: (machineId: string) => Promise<void>;
   };
   windows: {
-    open: (machine: Machine, localPort: number) => Promise<void>;
+    open: (
+      machine: Machine,
+      localPort: number,
+      signal: AbortSignal,
+    ) => Promise<void>;
     close: (machineId: string) => void;
   };
   /** How this Mac is named in the machine's list of devices. */
@@ -60,13 +72,16 @@ interface Live {
   version: string | null;
   problem: string | null;
   fix: string | null;
-  arch: string;
+  arch: MachineArchive | null;
   tunnel: Tunnel | null;
-  localPort: number | null;
+  relay: MachineRelay | null;
   lastAnswerAt: number | null;
   failures: number;
   nextTryAt: number;
   connecting: Promise<void> | null;
+  opening: Promise<void> | null;
+  /** Ends every step still under way when the machine is removed or remote work is turned off. */
+  readonly work: AbortController;
 }
 
 /** The machines of the user's own: their list, whether each answers, and their windows. */
@@ -74,6 +89,7 @@ export class MachinesService {
   private readonly live = new Map<string, Live>();
   private readonly now: () => number;
   private timer: NodeJS.Timeout | null = null;
+  private adding = new AbortController();
 
   constructor(private readonly deps: MachinesDeps) {
     this.now = deps.now ?? Date.now;
@@ -97,11 +113,11 @@ export class MachinesService {
       clearInterval(this.timer);
       this.timer = null;
     }
-    for (const [id, live] of this.live) {
-      this.deps.windows.close(id);
-      live.tunnel?.close();
+    this.adding.abort(new Error(OFF));
+    this.adding = new AbortController();
+    for (const id of [...this.live.keys()]) {
+      this.drop(id, OFF);
     }
-    this.live.clear();
   }
 
   /** The Mac woke up or changed networks: ask every machine at once. */
@@ -122,6 +138,7 @@ export class MachinesService {
 
   async add(input: AddMachineInput): Promise<AddMachineResult> {
     this.requireEnabled();
+    const { signal } = this.adding;
     const refuse = (problem: string, fix: string | null = null) =>
       ({ ok: false, problem, fix }) as const;
     if (parseSshAddress(input.address) === null) {
@@ -132,13 +149,15 @@ export class MachinesService {
     if (this.deps.machines().length >= MAX_MACHINES) {
       return refuse(`The list holds ${MAX_MACHINES} machines at most.`);
     }
-    let service: MachineServiceStatus;
+    let service: MachineStatusAnswer;
     try {
-      service = await this.askService(input.address);
+      service = await this.askService(input.address, signal);
     } catch (error) {
+      signal.throwIfAborted();
       const { message, fix } = failureOf(error);
       return refuse(message, fix);
     }
+    signal.throwIfAborted();
     if (service.identity === null) {
       return refuse(
         service.problem ?? 'Geniro is starting there. Try again in a moment.',
@@ -163,10 +182,11 @@ export class MachinesService {
   }
 
   async remove(id: string): Promise<void> {
-    this.deps.windows.close(id);
-    this.live.get(id)?.tunnel?.close();
-    this.live.delete(id);
+    const opening = this.live.get(id)?.opening;
+    this.drop(id, REMOVED);
     this.deps.save(this.deps.machines().filter((machine) => machine.id !== id));
+    // A session it was about to store must be forgotten too.
+    await opening?.catch(() => undefined);
     await this.deps.session.forget(id);
     this.deps.changed();
   }
@@ -176,39 +196,90 @@ export class MachinesService {
     this.requireEnabled();
     const machine = this.deps.machines().find((known) => known.id === id);
     if (machine === undefined) {
-      throw new Error('This machine is not in the list any more.');
+      throw new Error(REMOVED);
     }
     const live = this.liveOf(id);
+    live.opening ??= this.openOnce(machine, live)
+      .catch((error: unknown) => {
+        live.work.signal.throwIfAborted();
+        throw error;
+      })
+      .finally(() => {
+        live.opening = null;
+      });
+    return live.opening;
+  }
+
+  private async openOnce(machine: Machine, live: Live): Promise<void> {
+    const { signal } = live.work;
     if (live.status !== 'ready' || live.tunnel?.isOpen() !== true) {
       await this.connect(machine);
     }
-    const { localPort } = live;
-    if (live.status !== 'ready' || localPort === null) {
-      throw new Error(live.problem ?? 'This machine does not answer.');
-    }
-    // Asked again right before the session goes there: the port may have changed hands since the last check.
-    const identity = await this.deps.identity(localPort);
-    if (!this.accept(machine, live, identity)) {
-      throw new Error(live.problem ?? 'This machine does not answer.');
-    }
-    if (!(await this.deps.session.holds(id, localPort))) {
-      const pairing = JSON.parse(
+    this.requireReady(live);
+    const relay = await this.relayOf(machine, live);
+    this.requireReady(live);
+    const paired = await this.deps.session.holds(machine.id, relay.port);
+    this.requireReady(live);
+    if (!paired) {
+      const pairing = readPairing(
         await this.deps.ssh.run(
           machine.address,
           `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}`,
+          signal,
         ),
-      ) as MachinePairing;
-      if (!this.accept(machine, live, pairing)) {
-        throw new Error(live.problem ?? 'This machine does not answer.');
-      }
-      await this.deps.session.keep(id, localPort, pairing.sessionToken);
+      );
+      this.accept(machine, live, pairing);
+      this.requireReady(live);
+      await this.deps.session.keep(
+        machine.id,
+        relay.port,
+        pairing.sessionToken,
+      );
+      this.requireReady(live);
     }
-    await this.deps.windows.open(machine, localPort);
+    await this.deps.windows.open(machine, relay.port, signal);
+  }
+
+  private async relayOf(machine: Machine, live: Live): Promise<MachineRelay> {
+    if (live.relay !== null) {
+      return live.relay;
+    }
+    const relay = await this.deps.relay(machine.id, {
+      tunnel: () =>
+        live.status === 'ready' && live.tunnel?.isOpen() === true
+          ? live.tunnel
+          : null,
+      admits: (identity) => this.accept(machine, live, identity),
+    });
+    if (live.work.signal.aborted) {
+      relay.close();
+    } else {
+      live.relay = relay;
+    }
+    return relay;
+  }
+
+  private requireReady(live: Live): void {
+    live.work.signal.throwIfAborted();
+    if (live.status !== 'ready') {
+      throw new Error(live.problem ?? 'This machine does not answer.');
+    }
+  }
+
+  private drop(id: string, reason: string): void {
+    this.deps.windows.close(id);
+    const live = this.live.get(id);
+    if (live !== undefined) {
+      this.live.delete(id);
+      live.work.abort(new Error(reason));
+      live.relay?.close();
+      live.tunnel?.close();
+    }
   }
 
   private requireEnabled(): void {
     if (!this.deps.enabled()) {
-      throw new Error('Remote work is off in Settings → General.');
+      throw new Error(OFF);
     }
   }
 
@@ -229,9 +300,9 @@ export class MachinesService {
       if (now < live.nextTryAt || live.connecting !== null) {
         continue;
       }
-      if (live.tunnel?.isOpen() === true && live.localPort !== null) {
+      if (live.tunnel?.isOpen() === true) {
         live.nextTryAt = now + CHECK_EVERY_MS;
-        void this.check(machine, live, live.localPort);
+        void this.check(machine, live, live.tunnel);
       } else {
         void this.connect(machine).catch(() => undefined);
       }
@@ -241,16 +312,16 @@ export class MachinesService {
   private async check(
     machine: Machine,
     live: Live,
-    localPort: number,
+    tunnel: Tunnel,
   ): Promise<void> {
     let identity: MachineIdentity;
     try {
-      identity = await this.deps.identity(localPort);
+      identity = await this.deps.identity(tunnel);
     } catch {
       // One lost answer is not silence: the tick judges it by the clock.
       return;
     }
-    if (this.live.get(machine.id) === live) {
+    if (live.tunnel === tunnel) {
       this.accept(machine, live, identity);
     }
   }
@@ -265,11 +336,13 @@ export class MachinesService {
   }
 
   private async connectOnce(machine: Machine, live: Live): Promise<void> {
+    const { signal } = live.work;
     if (live.status === 'unchecked') {
       this.set(live, { status: 'connecting' });
     }
     try {
-      const service = await this.askService(machine.address);
+      const service = await this.askService(machine.address, signal);
+      signal.throwIfAborted();
       live.arch = service.arch;
       if (service.identity === null) {
         throw new SshError(service.problem ?? 'Geniro is starting there.');
@@ -278,10 +351,8 @@ export class MachinesService {
         this.retryLater(live);
         return;
       }
-      const localPort = await this.deps.freePort(machine.id);
       const tunnel = await this.deps.ssh.tunnel(
         machine.address,
-        localPort,
         service.port,
         () => {
           if (live.tunnel === tunnel) {
@@ -289,21 +360,25 @@ export class MachinesService {
             live.nextTryAt = 0;
           }
         },
+        signal,
       );
-      if (this.live.get(machine.id) !== live) {
+      try {
+        const identity = await this.deps.identity(tunnel);
+        signal.throwIfAborted();
+        if (!this.accept(machine, live, identity)) {
+          tunnel.close();
+          this.retryLater(live);
+          return;
+        }
+      } catch (error) {
         tunnel.close();
-        return;
+        throw error;
       }
-      live.tunnel?.close();
       live.tunnel = tunnel;
-      live.localPort = localPort;
-      if (this.accept(machine, live, await this.deps.identity(localPort))) {
-        live.failures = 0;
-        live.nextTryAt = this.now() + CHECK_EVERY_MS;
-      } else {
-        this.retryLater(live);
-      }
+      live.failures = 0;
+      live.nextTryAt = this.now() + CHECK_EVERY_MS;
     } catch (error) {
+      signal.throwIfAborted();
       const failure = failureOf(error);
       this.deps.log(`machine ${machine.id}: ${failure.message}`);
       this.retryLater(live);
@@ -317,13 +392,13 @@ export class MachinesService {
     }
   }
 
-  private async askService(address: string): Promise<MachineServiceStatus> {
-    const answer = await this.deps.ssh.run(address, 'geniro status --json');
-    try {
-      return JSON.parse(answer) as MachineServiceStatus;
-    } catch {
-      throw new SshError('The geniro command there answered something else.');
-    }
+  private async askService(
+    address: string,
+    signal: AbortSignal,
+  ): Promise<MachineStatusAnswer> {
+    return readStatus(
+      await this.deps.ssh.run(address, 'geniro status --json', signal),
+    );
   }
 
   /**
@@ -336,6 +411,9 @@ export class MachinesService {
     identity: MachineIdentity,
     answered = true,
   ): boolean {
+    if (live.work.signal.aborted) {
+      return false;
+    }
     const refusal = this.refusalOf(machine, live, identity);
     if (refusal !== null) {
       this.deps.windows.close(machine.id);
@@ -370,15 +448,10 @@ export class MachinesService {
       };
     }
     if (protocol < MACHINE_PROTOCOL) {
-      const archive = `geniro-server-${this.deps.appVersion}-linux-${live.arch}`;
-      const { destination, port } = parseSshAddress(machine.address) ?? {
-        destination: machine.address,
-        port: null,
-      };
       return {
         status: 'needs-update',
         problem: 'Geniro there is too old for this app. Your chats stay there.',
-        fix: `scp ${port === null ? '' : `-P ${port} `}${archive}.tar.gz ${destination}: && ssh -t ${sshWords(machine.address)} 'tar -xzf ${archive}.tar.gz && ./${archive}/install.sh'`,
+        fix: this.updateCommand(machine, live.arch),
       };
     }
     if (protocol > MACHINE_PROTOCOL) {
@@ -390,6 +463,19 @@ export class MachinesService {
       };
     }
     return null;
+  }
+
+  private updateCommand(
+    machine: Machine,
+    arch: MachineArchive | null,
+  ): string | null {
+    const target = parseSshAddress(machine.address);
+    if (arch === null || target === null) {
+      return null;
+    }
+    const archive = `geniro-server-${this.deps.appVersion}-linux-${arch}`;
+    const port = target.port === null ? '' : `-P ${target.port} `;
+    return `scp ${port}${archive}.tar.gz ${target.destination}: && ssh -t ${sshWords(machine.address)} 'tar -xzf ${archive}.tar.gz && ./${archive}/install.sh'`;
   }
 
   private silent(live: Live, failure: SshError): void {
@@ -427,13 +513,15 @@ export class MachinesService {
       version: null,
       problem: null,
       fix: null,
-      arch: 'x64',
+      arch: null,
       tunnel: null,
-      localPort: null,
+      relay: null,
       lastAnswerAt: null,
       failures: 0,
       nextTryAt: 0,
       connecting: null,
+      opening: null,
+      work: new AbortController(),
     };
     this.live.set(id, live);
     return live;

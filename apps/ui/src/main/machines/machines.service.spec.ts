@@ -5,13 +5,26 @@ import {
   MACHINE_PROTOCOL,
   type MachineIdentity,
 } from '../../shared/machines';
+import type { MachineRelayDeps } from './machine-relay';
 import {
   CHECK_EVERY_MS,
   type MachinesDeps,
   MachinesService,
   SILENCE_MS,
 } from './machines.service';
-import { SshError } from './ssh';
+import { SshError, type Tunnel } from './ssh';
+
+/** What a machine's opening waits for, in order. */
+const STEPS = [
+  'status',
+  'tunnel',
+  'identity',
+  'relay',
+  'holds',
+  'pair',
+  'keep',
+] as const;
+type Step = (typeof STEPS)[number];
 
 const BOX: Machine = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -37,7 +50,22 @@ function world(machines: Machine[] = [BOX]) {
     closed: [] as string[],
     commands: [] as string[],
     tunnels: 0,
+    openTunnels: 0,
+    openRelays: 0,
     dropTunnel: () => undefined as void,
+    relay: null as MachineRelayDeps | null,
+    /** Fields a machine may answer `geniro status --json` with instead. */
+    status: {} as Record<string, unknown>,
+    /** The step held until `release`. */
+    held: null as Step | null,
+    reached: () => undefined as void,
+    released: Promise.resolve(),
+  };
+  const at = async (step: Step): Promise<void> => {
+    if (state.held === step) {
+      state.reached();
+      await state.released;
+    }
   };
   const answer = (): MachineIdentity => {
     if (state.there === null) {
@@ -54,40 +82,70 @@ function world(machines: Machine[] = [BOX]) {
     ssh: {
       run: async (_address, command) => {
         state.commands.push(command);
+        await at(command.startsWith('geniro pair') ? 'pair' : 'status');
         const identity = answer();
         return JSON.stringify(
           command.startsWith('geniro pair')
-            ? { ...identity, port: 47617, sessionToken: 'token' }
+            ? {
+                ...identity,
+                port: 47617,
+                sessionToken: 'a-session-token-of-its-own',
+              }
             : {
                 identity,
                 port: 47617,
                 arch: 'arm64',
                 proxyHosts: [],
                 problem: null,
+                ...state.status,
               },
         );
       },
-      tunnel: async (_address, _local, _remote, onClosed) => {
+      tunnel: async (_address, _remote, onClosed) => {
         answer();
+        await at('tunnel');
         state.tunnels += 1;
+        state.openTunnels += 1;
         let open = true;
-        state.dropTunnel = () => {
+        const end = (): void => {
+          state.openTunnels -= open ? 1 : 0;
           open = false;
+        };
+        state.dropTunnel = () => {
+          end();
           onClosed();
         };
         return {
           isOpen: () => open,
-          close: () => {
-            open = false;
+          connect: () => {
+            throw new Error('nothing connects here');
           },
+          close: end,
         };
       },
     },
-    freePort: async () => 48_300,
-    identity: async () => state.behindTunnel ?? answer(),
+    relay: async (_id, relayDeps) => {
+      await at('relay');
+      state.relay = relayDeps;
+      state.openRelays += 1;
+      return {
+        port: 48_300,
+        close: () => {
+          state.openRelays -= 1;
+        },
+      };
+    },
+    identity: async () => {
+      await at('identity');
+      return state.behindTunnel ?? answer();
+    },
     session: {
-      holds: async (id) => state.paired.has(id),
+      holds: async (id) => {
+        await at('holds');
+        return state.paired.has(id);
+      },
       keep: async (id) => {
+        await at('keep');
         state.paired.add(id);
       },
       forget: async (id) => {
@@ -108,6 +166,23 @@ function world(machines: Machine[] = [BOX]) {
     log: () => undefined,
   };
   return { state, service: new MachinesService(deps) };
+}
+
+/** Starts an opening and stops it at `step`; `release` lets it go on. */
+async function openedUpTo(step: Step) {
+  const { state, service } = world();
+  let release = (): void => undefined;
+  state.held = step;
+  state.released = new Promise((resolve) => {
+    release = resolve;
+  });
+  const reached = new Promise<void>((resolve) => {
+    state.reached = resolve;
+  });
+  const opening = service.open(BOX.id);
+  opening.catch(() => undefined);
+  await reached;
+  return { state, service, opening, release };
 }
 
 beforeEach(() => {
@@ -274,4 +349,125 @@ describe('MachinesService', () => {
     expect(state.closed).toContain(BOX.id);
     expect(state.machines).toHaveLength(1);
   });
+
+  it.each(STEPS)(
+    'opens nothing once remote work is turned off while it waits for %s',
+    async (step) => {
+      const { state, service, opening, release } = await openedUpTo(step);
+
+      state.enabled = false;
+      service.sync();
+      state.enabled = true;
+      state.held = null;
+      release();
+
+      await expect(opening).rejects.toThrow('Remote work is off');
+      expect(state.opened).toEqual([]);
+      expect(state).toMatchObject({ openTunnels: 0, openRelays: 0 });
+      service.sync();
+      await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS);
+      expect(state.opened).toEqual([]);
+      service.stop();
+    },
+  );
+
+  it.each(STEPS)(
+    'keeps no session of a machine removed while its opening waits for %s',
+    async (step) => {
+      const { state, service, opening, release } = await openedUpTo(step);
+
+      const removed = service.remove(BOX.id);
+      release();
+      await removed;
+
+      await expect(opening).rejects.toThrow('not in the list any more');
+      expect(state.opened).toEqual([]);
+      expect(state.paired.size).toBe(0);
+      expect(state).toMatchObject({ openTunnels: 0, openRelays: 0 });
+    },
+  );
+
+  it('adds nothing once remote work is turned off while the machine is asked', async () => {
+    const { state, service } = world([]);
+    let release = (): void => undefined;
+    state.held = 'status';
+    state.released = new Promise((resolve) => {
+      release = resolve;
+    });
+    const adding = service.add({ name: 'Box', address: 'me@box' });
+
+    state.enabled = false;
+    service.sync();
+    state.enabled = true;
+    service.sync();
+    release();
+
+    await expect(adding).rejects.toThrow('Remote work is off');
+    expect(state.machines).toEqual([]);
+    service.stop();
+  });
+
+  it('gives the window no way to the machine from the loss of the tunnel until the same Geniro answers again', async () => {
+    const { state, service } = world();
+    service.sync();
+    await service.open(BOX.id);
+    const way = (): Tunnel | null | undefined => state.relay?.tunnel();
+    expect(way()).not.toBeNull();
+
+    state.dropTunnel();
+    expect(way()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(way()).not.toBeNull();
+
+    const other = {
+      geniroId: 'someone-else',
+      protocol: MACHINE_PROTOCOL,
+      version: '1.0.0',
+    };
+    expect(state.relay?.admits(other)).toBe(false);
+    expect(way()).toBeNull();
+    expect(state.closed).toContain(BOX.id);
+    service.stop();
+  });
+
+  it('offers no command built of what a machine says', async () => {
+    const { state, service } = world();
+    state.there = {
+      geniroId: 'geniro-box',
+      protocol: MACHINE_PROTOCOL - 1,
+      version: '0.9.0',
+    };
+    state.status = { arch: "x64.tar.gz x; touch /tmp/owned; '" };
+
+    await expect(service.open(BOX.id)).rejects.toThrow('too old');
+    expect(service.list()[0]).toMatchObject({
+      status: 'needs-update',
+      fix: null,
+    });
+  });
+
+  it.each([
+    ['no protocol', { identity: { geniroId: 'geniro-box', version: '1' } }],
+    [
+      'a protocol in words',
+      { identity: { geniroId: 'geniro-box', protocol: '1', version: '1' } },
+    ],
+    ['a port that is not one', { port: '22 -o ProxyCommand=x' }],
+  ])(
+    'refuses an answer with %s, in words and with no command',
+    async (_what, status) => {
+      const { state, service } = world([]);
+      state.status = status;
+
+      await expect(
+        service.add({ name: 'Box', address: 'me@box' }),
+      ).resolves.toEqual({
+        ok: false,
+        problem: expect.stringContaining('does not understand'),
+        fix: null,
+      });
+      expect(state.machines).toEqual([]);
+    },
+  );
 });

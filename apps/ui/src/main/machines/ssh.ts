@@ -1,4 +1,8 @@
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { connect, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { parseSshAddress, type SshTarget } from '../../shared/machines';
 import { neutralEnv } from '../probe-env';
@@ -23,17 +27,23 @@ export class SshError extends Error {
 export interface Tunnel {
   /** Whether requests may still go through it. */
   isOpen: () => boolean;
+  /** A new connection to the port the tunnel was opened to. */
+  connect: () => Socket;
   close: () => void;
 }
 
 /** What the machines need of `ssh`; the user's own program and configuration, never a key of ours. */
 export interface MachineSsh {
-  run: (address: string, command: string) => Promise<string>;
+  run: (
+    address: string,
+    command: string,
+    signal: AbortSignal,
+  ) => Promise<string>;
   tunnel: (
     address: string,
-    localPort: number,
     remotePort: number,
     onClosed: () => void,
+    signal: AbortSignal,
   ) => Promise<Tunnel>;
 }
 
@@ -55,35 +65,56 @@ export function sshWords(address: string): string {
   return port === null ? destination : `-p ${port} ${destination}`;
 }
 
-function spawnSsh(address: string, options: string[], command: string) {
-  const { destination, port } = targetOf(address);
+/**
+ * What a connection of ours never carries, whatever the user's ssh config turns
+ * on for the ones they open: their agent, their screen, their Kerberos ticket,
+ * their forwarded ports. The address, the key and the route stay theirs.
+ */
+export const SSH_LIMITS = [
+  // Nobody is here to answer: a question of ssh's own must be a failure.
+  'BatchMode=yes',
+  'ForwardAgent=no',
+  'ForwardX11=no',
+  'ForwardX11Trusted=no',
+  'GSSAPIDelegateCredentials=no',
+  'ClearAllForwardings=yes',
+  'Tunnel=no',
+  'PermitLocalCommand=no',
+  'RemoteCommand=none',
+  // A connection shared with the user's terminal would outlive ours, or end with theirs.
+  'ControlPersist=no',
+] as const;
+
+function sshBinary(): string {
   const binary = resolveBinary('ssh');
   if (binary === null) {
     throw new SshError('This Mac has no ssh program.');
   }
+  return binary;
+}
+
+function spawnSsh(
+  address: string,
+  options: readonly string[],
+  command: string,
+  signal: AbortSignal,
+) {
+  const { destination, port } = targetOf(address);
   const child = spawn(
-    binary,
+    sshBinary(),
     [
       '-T',
-      // Nobody is here to answer: a question of ssh's own must be a failure.
-      '-o',
-      'BatchMode=yes',
-      '-o',
-      `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
-      // A connection shared with the user's terminal would outlive ours, or end with theirs.
-      '-o',
-      'ControlMaster=no',
-      '-o',
-      'ControlPath=none',
-      '-o',
-      'RemoteCommand=none',
-      ...options,
+      ...[
+        ...SSH_LIMITS,
+        `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
+        ...options,
+      ].flatMap((option) => ['-o', option]),
       ...(port === null ? [] : ['-p', String(port)]),
       '--',
       destination,
       command,
     ],
-    { env: neutralEnv(), stdio: ['pipe', 'pipe', 'pipe'] },
+    { env: neutralEnv(), stdio: ['pipe', 'pipe', 'pipe'], signal },
   );
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (text: string) => {
@@ -93,9 +124,18 @@ function spawnSsh(address: string, options: string[], command: string) {
   return { child, said: () => stderr };
 }
 
-function run(address: string, command: string): Promise<string> {
+function run(
+  address: string,
+  command: string,
+  signal: AbortSignal,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    const { child, said } = spawnSsh(address, [], command);
+    const { child, said } = spawnSsh(
+      address,
+      ['ControlMaster=no', 'ControlPath=none'],
+      command,
+      signal,
+    );
     child.stdin.end();
     let stdout = '';
     let timedOut = false;
@@ -126,56 +166,124 @@ function run(address: string, command: string): Promise<string> {
 }
 
 /**
- * Carries `localPort` of this Mac to `remotePort` of the machine's loopback.
- * The remote `cat` holds it open and ends with our end of its input, so a
- * tunnel never outlives the app, however the app went.
+ * Carries a socket of this Mac, in a folder only this user may enter, to
+ * `remotePort` of the machine's loopback. The forwarding is asked of a running
+ * connection of our own: named on its command line, it would go with the ones
+ * `ClearAllForwardings` takes out of the user's config. The remote `cat` holds
+ * the connection open and ends with our end of its input, so a tunnel never
+ * outlives the app, however the app went.
  */
-function tunnel(
+async function tunnel(
   address: string,
-  localPort: number,
   remotePort: number,
   onClosed: () => void,
+  signal: AbortSignal,
 ): Promise<Tunnel> {
-  return new Promise((resolve, reject) => {
+  const folder = mkdtempSync(join(tmpdir(), 'geniro-'));
+  const control = join(folder, 'c');
+  const socket = join(folder, 's');
+  const cleared = (): void => rmSync(folder, { recursive: true, force: true });
+  try {
+    const { child, ended } = await openConnection(address, control, signal);
+    try {
+      await forward(control, `${socket}:127.0.0.1:${remotePort}`, signal);
+    } catch (error) {
+      child.kill('SIGTERM');
+      throw error;
+    }
+    let open = true;
+    void ended.then(() => {
+      open = false;
+      cleared();
+      onClosed();
+    });
+    return {
+      isOpen: () => open,
+      connect: () => connect(socket),
+      close: () => {
+        open = false;
+        child.kill('SIGTERM');
+      },
+    };
+  } catch (error) {
+    cleared();
+    throw error;
+  }
+}
+
+function openConnection(address: string, control: string, signal: AbortSignal) {
+  return new Promise<{
+    child: ReturnType<typeof spawnSsh>['child'];
+    ended: Promise<void>;
+  }>((resolve, reject) => {
     const { child, said } = spawnSsh(
       address,
       [
-        '-o',
-        'ExitOnForwardFailure=yes',
-        '-o',
+        'ControlMaster=yes',
+        `ControlPath=${control}`,
         'ServerAliveInterval=10',
-        '-o',
         'ServerAliveCountMax=2',
-        '-L',
-        `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
       ],
       `echo ${TUNNEL_READY}; exec cat >/dev/null`,
+      signal,
     );
-    let open = false;
     let stdout = '';
+    let ready = false;
     const timer = setTimeout(() => child.kill('SIGKILL'), RUN_TIMEOUT_MS);
-    child.stdout.setEncoding('utf8').on('data', (text: string) => {
-      if (open) {
-        return;
-      }
-      stdout += text;
-      if (stdout.includes(TUNNEL_READY)) {
-        open = true;
+    const ended = new Promise<void>((settle) => {
+      child.on('close', (code) => {
         clearTimeout(timer);
-        resolve({ isOpen: () => open, close: () => child.kill('SIGTERM') });
-      }
+        settle();
+        reject(sshFailure(address, code, said()));
+      });
     });
     child.on('error', (error) => {
       clearTimeout(timer);
       reject(error);
     });
+    child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      if (ready) {
+        return;
+      }
+      stdout = `${stdout}${text}`.slice(-MAX_OUTPUT_CHARS);
+      if (stdout.includes(TUNNEL_READY)) {
+        ready = true;
+        clearTimeout(timer);
+        resolve({ child, ended });
+      }
+    });
+  });
+}
+
+/** Asks our own running connection for one forwarding; reads no config and reaches no machine. */
+function forward(
+  control: string,
+  forwarding: string,
+  signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      sshBinary(),
+      [
+        '-F',
+        '/dev/null',
+        '-S',
+        control,
+        '-O',
+        'forward',
+        '-L',
+        forwarding,
+        '--',
+        'geniro',
+      ],
+      { env: neutralEnv(), stdio: 'ignore', signal, timeout: RUN_TIMEOUT_MS },
+    );
+    child.on('error', reject);
     child.on('close', (code) => {
-      clearTimeout(timer);
-      if (open) {
-        open = false;
-        onClosed();
+      if (code === 0) {
+        resolve();
       } else {
-        reject(sshFailure(address, code, said()));
+        reject(new SshError('ssh could not open the way to Geniro there.'));
       }
     });
   });
@@ -216,9 +324,6 @@ export function sshFailure(
       'The machine did not accept your SSH key. A connection that asks for a password does not work here.',
       `ssh-copy-id ${sshWords(address)}`,
     );
-  }
-  if (/address already in use|cannot listen to port/i.test(stderr)) {
-    return new SshError('The port for this machine is taken on this Mac.');
   }
   return new SshError(`Nothing answers at ${address}.`);
 }

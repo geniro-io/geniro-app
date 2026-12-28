@@ -7,7 +7,7 @@ import {
   questionRequest,
 } from '../__fixtures__/open-requests';
 import { bareThreadIdentity } from '../components/thread-head';
-import { inboxStackOf, threadNeedsOf } from './inbox-words';
+import { edgesUnder, inboxStackOf, threadNeedsOf } from './inbox-words';
 import type { AttentionCard } from './use-attention-cards';
 
 const question = (runId: string, requestId: string): AttentionCard => ({
@@ -93,7 +93,6 @@ describe('inboxStackOf', () => {
       {
         ...bareThreadIdentity('Billing export'),
         agentLabel: 'Claude',
-        project: 'Shop',
       },
     ],
   ]);
@@ -110,7 +109,8 @@ describe('inboxStackOf', () => {
       line: 'Which colour do you want?',
       title: 'Billing export',
       options: ['Red', 'Blue'],
-      project: 'Shop',
+      urgent: true,
+      behind: ['decision'],
     });
   });
 
@@ -134,12 +134,17 @@ describe('inboxStackOf', () => {
     expect(inboxStackOf([approval('t1')], identities)?.options).toEqual([]);
   });
 
-  it('names what no chat stands behind, and draws nothing for no card', () => {
+  it('marks neither a finished chat nor what can wait as urgent', () => {
+    expect(inboxStackOf([finished('t1')], identities)?.urgent).toBe(false);
     expect(inboxStackOf([review], identities)).toMatchObject({
+      urgent: false,
       who: 'Geniro',
       title: 'Lesson to review',
-      project: null,
     });
+  });
+
+  it('shows the edges of as many cards as are behind, up to three, and nothing for no card', () => {
+    expect([1, 2, 3, 7, 8, 40].map(edgesUnder)).toEqual([0, 1, 2, 2, 3, 3]);
     expect(inboxStackOf([], identities)).toBeNull();
   });
 });

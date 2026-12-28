@@ -307,7 +307,7 @@ async function expectEveryPlaceToShow(needsYou: number): Promise<void> {
     chats: textOf('chats-count'),
     dock: setDockBadge.mock.lastCall,
   }).toEqual({
-    stack: `2 can wait${needsYou}`,
+    stack: `${needsYou}+2`,
     titleBar: `${needsYou} need you`,
     chats: String(needsYou),
     dock: [needsYou],

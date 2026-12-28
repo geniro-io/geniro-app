@@ -81,6 +81,7 @@ import {
   type AgentTaskGroup,
   TaskGroupRows,
   TaskIcon,
+  TaskRows,
   TaskScrollRows,
 } from './task-list';
 import type { AgentTaskRow } from './task-payload';
@@ -1113,11 +1114,14 @@ export function TaskListChip({
    */
   live: boolean;
 }): React.JSX.Element | null {
+  const phone = useNarrowViewport();
   if (total === 0) {
     return null;
   }
   const lists = groups === undefined || groups.length < 2 ? 0 : groups.length;
   const across = lists === 0 ? '' : ` across ${lists} lists`;
+  const heading = lists === 0 ? 'Steps' : 'Steps of every agent';
+  const summary = `${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`;
   return (
     <HoverPopover
       slot="open-tasks"
@@ -1129,6 +1133,7 @@ export function TaskListChip({
           : `Steps of every agent · ${done} of ${total} done${across}`
       }
       panelLabel="Steps"
+      sheetTitle={`${heading} · ${summary}`}
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -1156,14 +1161,23 @@ export function TaskListChip({
           </span>
         </>
       }>
-      <ShelfPanelHeader
-        title={lists === 0 ? 'Steps' : 'Steps of every agent'}
-        summary={`${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`}
-      />
-      {groups === undefined ? (
-        <TaskScrollRows tasks={tasks} live={live} />
+      {phone ? (
+        <div className="px-[12px]">
+          {groups === undefined ? (
+            <TaskRows tasks={tasks} live={live} />
+          ) : (
+            <TaskGroupRows groups={groups} live={live} bounded={false} />
+          )}
+        </div>
       ) : (
-        <TaskGroupRows groups={groups} live={live} />
+        <>
+          <ShelfPanelHeader title={heading} summary={summary} />
+          {groups === undefined ? (
+            <TaskScrollRows tasks={tasks} live={live} />
+          ) : (
+            <TaskGroupRows groups={groups} live={live} />
+          )}
+        </>
       )}
     </HoverPopover>
   );

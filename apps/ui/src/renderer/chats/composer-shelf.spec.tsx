@@ -815,6 +815,58 @@ describe('TaskListChip', () => {
   });
 });
 
+describe('TaskListChip on a phone', () => {
+  const task = (id: string): AgentTaskRow => ({
+    id,
+    title: `step ${id}`,
+    status: 'pending',
+    activeForm: null,
+  });
+  const sheetOf = async (chip: React.ReactElement): Promise<HTMLElement> => {
+    stubPhoneViewport();
+    await press(mount(chip), 'open-tasks');
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    return document.querySelector<HTMLElement>('[data-slot="bottom-sheet"]')!;
+  };
+
+  it('opens the steps as a sheet that names and counts them once and scrolls as one', async () => {
+    const sheet = await sheetOf(
+      <TaskListChip
+        done={1}
+        total={2}
+        tasks={[task('1'), task('2')]}
+        live={false}
+      />,
+    );
+    expect(sheet.textContent).toBe('Steps · 1 of 2 donestep 1step 2');
+    expect(sheet.querySelector('[data-slot="task-scroll-rows"]')).toBeNull();
+  });
+
+  it('keeps every agent’s steps under its name in the one sheet', async () => {
+    const sheet = await sheetOf(
+      <TaskListChip
+        done={0}
+        total={2}
+        tasks={[]}
+        groups={[
+          { agentId: 'manager', agentName: 'Manager', tasks: [task('1')] },
+          { agentId: 'engineer', agentName: 'Engineer', tasks: [task('2')] },
+        ]}
+        live={false}
+      />,
+    );
+    expect(
+      sheet.querySelector('[data-slot="bottom-sheet-title"]')!.textContent,
+    ).toBe('Steps of every agent · 0 of 2 done · 2 lists');
+    expect(
+      [...sheet.querySelectorAll('[data-slot="task-group"]')].map(
+        (group) => group.textContent,
+      ),
+    ).toEqual(['Manager0/1step 1', 'Engineer0/1step 2']);
+    expect(sheet.querySelector('[data-slot="task-scroll-rows"]')).toBeNull();
+  });
+});
+
 describe('every shelf chip', () => {
   it('sizes its label on the BUTTON, where an inherited size cannot reach', () => {
     // `global.css`'s base rule sets `button { font-size: var(--text-base) }`,

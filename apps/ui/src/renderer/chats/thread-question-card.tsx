@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   CircleCheck,
   CircleSlash,
   CircleX,
@@ -13,15 +14,26 @@ import {
   StateGlyph,
 } from '../components/state-mark';
 import { ThreadCardActions } from '../components/thread-card-actions';
-import { bareThreadIdentity, ThreadHead } from '../components/thread-head';
+import { ThreadFace } from '../components/thread-face';
+import {
+  bareThreadIdentity,
+  ThreadHead,
+  type ThreadIdentity,
+} from '../components/thread-head';
 import {
   DOCKED_HEAD_CLASS,
+  TITLE_BESIDE_CONTROLS_CLASS,
   TranscriptCard,
   useCardLayout,
+  WRAPPED_HEAD_CLASS,
 } from '../components/transcript-card';
 import { Row, RowText } from '../components/ui/row';
-import { PHONE_TOUCH_CLUSTER_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { EventLine, type EventTone } from './agent-event-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
 import {
@@ -256,10 +268,87 @@ export function ThreadRequestHead({
   );
 }
 
+function DockStateGlyph({ state }: { state: MarkState }): React.JSX.Element {
+  const word = STATE_GLYPH[state].word;
+  return (
+    <span
+      role="img"
+      aria-label={word}
+      title={word}
+      data-slot="thread-question-state"
+      className="inline-flex">
+      <StateGlyph state={state} />
+    </span>
+  );
+}
+
+/**
+ * The docked header on a phone: the thread's whole name, folded beside and
+ * under the dock's controls rather than cut, with its state and the way in at
+ * the end of its words. The name and the way in are one press.
+ */
+function ThreadRequestPhoneHead({
+  identity,
+  state,
+  onOpen,
+}: {
+  identity: ThreadIdentity;
+  state: MarkState;
+  onOpen: (() => void) | null;
+}): React.JSX.Element {
+  const nameClass = cn(
+    'min-w-0 flex-1 text-left text-[13px] leading-[24px] font-semibold break-words text-foreground max-sm:before:h-[24px]',
+    TITLE_BESIDE_CONTROLS_CLASS,
+  );
+  const name = (
+    <>
+      {identity.title}{' '}
+      <span className="ml-[3px] inline-flex h-[24px] items-center gap-[6px] align-top">
+        <DockStateGlyph state={state} />
+        {onOpen === null ? null : (
+          <ArrowUpRight
+            aria-hidden="true"
+            className="size-[14px] text-muted-foreground"
+          />
+        )}
+      </span>
+    </>
+  );
+  return (
+    <div
+      data-slot="thread-question-head"
+      data-compact={true}
+      className={cn(
+        'flex min-w-0 items-start gap-[8px] py-[6px] pl-[12px]',
+        DOCKED_HEAD_CLASS,
+        WRAPPED_HEAD_CLASS,
+      )}>
+      <ThreadFace look={identity.face} slot="thread-question-face" size="sm" />
+      {onOpen === null ? (
+        <div data-slot="thread-question-title" className={nameClass}>
+          {name}
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-slot="thread-question-title"
+          title={`Go to ${identity.title}`}
+          onClick={onOpen}
+          className={cn(
+            nameClass,
+            PHONE_TOUCH_REACH_TALL_CLASS,
+            'cursor-pointer rounded-sm focus-outline',
+          )}>
+          {name}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * A docked card's own header row: the thread's face and title, the card's
- * count of questions (left to the question tabs on a phone, so the title keeps
- * the room) and its state as a glyph after the title, and its way in as an icon
+ * count of questions (left to the question tabs on a phone) and its state as a glyph after the title, and its way in as an icon
  * button at the row's right end, set as a window head sets its own. The chips
  * and the question label are left out; the state word is the glyph's name.
  */
@@ -277,9 +366,14 @@ function ThreadRequestDockHead({
   meta: string | null;
 }): React.JSX.Element {
   const known = useThreadIdentity(threadRunId);
-  const open = useContext(ThreadOpenContext);
+  const goTo = useGoToThread(threadRunId);
+  const phone = useNarrowViewport();
   const identity = known ?? bareThreadIdentity(title);
-  const word = STATE_GLYPH[state].word;
+  if (phone) {
+    return (
+      <ThreadRequestPhoneHead identity={identity} state={state} onOpen={goTo} />
+    );
+  }
   return (
     <div
       className={cn(
@@ -291,22 +385,15 @@ function ThreadRequestDockHead({
         slot="thread-question"
         compact
         showChips={false}
-        onOpen={open === null ? undefined : () => open(threadRunId)}
+        onOpen={goTo ?? undefined}
         titleSuffix={
           <span className="flex shrink-0 items-center gap-1.5">
             {meta === null ? null : (
-              <span className="text-[12px] whitespace-nowrap text-hint max-sm:hidden">
+              <span className="text-[12px] whitespace-nowrap text-hint">
                 {meta}
               </span>
             )}
-            <span
-              role="img"
-              aria-label={word}
-              title={word}
-              data-slot="thread-question-state"
-              className="inline-flex">
-              <StateGlyph state={state} />
-            </span>
+            <DockStateGlyph state={state} />
           </span>
         }
         aside={

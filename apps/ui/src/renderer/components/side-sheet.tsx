@@ -65,6 +65,8 @@ export function SideSheet({
   phoneBar,
   phonePage = false,
   back,
+  backStatus,
+  wrapHead = false,
   className,
   bodyClassName,
   children,
@@ -108,6 +110,10 @@ export function SideSheet({
    * to the page before it, and so does Escape; the actions and × step aside.
    */
   back?: { label: string; onBack: () => void };
+  /** At the right of the ‹ row, where the actions stand on the page before it. */
+  backStatus?: React.ReactNode;
+  /** The title and the text under it read whole; only a text past 40% of the window scrolls in its place. */
+  wrapHead?: boolean;
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -182,7 +188,7 @@ export function SideSheet({
     return null;
   }
 
-  const rich = lead !== undefined || sub !== undefined;
+  const rich = lead !== undefined || sub !== undefined || phonePage;
 
   return (
     <>
@@ -215,7 +221,12 @@ export function SideSheet({
             'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pr-[env(safe-area-inset-right)] max-sm:pl-[env(safe-area-inset-left)]',
           page &&
             (tabBarShown ? aboveTabBarClass(heldTabBar) : 'max-sm:bottom-0'),
-          page && !tabBarShown && VISIBLE_VIEWPORT_BOX,
+          page &&
+            !tabBarShown && [
+              VISIBLE_VIEWPORT_BOX,
+              // Safari draws the page under its floating bars, below what it calls visible.
+              'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:top-full max-sm:after:h-screen max-sm:after:bg-background',
+            ],
           className,
         )}>
         {resizeHandle}
@@ -296,6 +307,7 @@ export function SideSheet({
             'flex shrink-0 items-center gap-[12px] pt-[14px] pr-[12px] pb-[10px] pl-[16px] [&[hidden]]:hidden',
             !rich && 'gap-[8px]',
             back !== undefined && 'gap-[8px] pl-[10px]',
+            wrapHead && sub !== undefined && 'items-start',
             phonePage && 'max-sm:px-[16px] max-sm:pt-[14px] max-sm:pb-[14px]',
           )}>
           {back !== undefined || phonePage ? (
@@ -319,7 +331,8 @@ export function SideSheet({
             <div
               data-slot="side-sheet-title"
               className={cn(
-                'min-w-0 truncate',
+                'min-w-0',
+                wrapHead ? 'break-words' : 'truncate',
                 rich
                   ? phonePage
                     ? 'text-[15px] leading-[21px] font-semibold max-sm:text-[17px] max-sm:leading-[24px]'
@@ -329,7 +342,13 @@ export function SideSheet({
               {title}
             </div>
             {sub === undefined ? null : (
-              <div className="min-w-0 truncate text-[12.5px] text-muted-foreground">
+              <div
+                className={cn(
+                  'min-w-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]',
+                  wrapHead
+                    ? 'max-h-[40vh] overflow-y-auto leading-[18px] break-words'
+                    : 'truncate',
+                )}>
                 {sub}
               </div>
             )}
@@ -356,6 +375,11 @@ export function SideSheet({
               <X className="size-[16px]" />
             </Button>
           </div>
+          {back === undefined || backStatus === undefined ? null : (
+            <div className="flex shrink-0 items-center pr-[4px]">
+              {backStatus}
+            </div>
+          )}
         </div>
         {banner === undefined ? null : (
           <div className="shrink-0 px-[16px] pb-[10px]">{banner}</div>

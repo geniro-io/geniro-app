@@ -6,10 +6,10 @@ import { ValueRow, ValueRows } from '../components/ui/value-row';
 import type { AgentPlacesRead } from './use-agent-places';
 
 const KIND_WORDS: Record<LibraryPlace['kind'], string> = {
-  agent: 'Based on it',
+  agent: 'Follows it',
   team: 'Team',
   project: 'Project',
-  task: 'Card',
+  task: 'Task',
   schedule: 'Scheduled task',
   'run-config': 'Saved setup',
 };

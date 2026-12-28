@@ -192,20 +192,32 @@ export function ValueRowControl({
   );
 }
 
-/** The block value rows stand in: one card, a hairline between rows, menus inside it free of its rounded corners. */
+/** The block value rows stand in: one card, a hairline between rows, menus inside it free of its rounded corners; `title` names it from above. */
 export function ValueRows({
+  title,
   children,
   className,
 }: {
+  title?: string;
   children: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
-  return (
+  const rows = (
     <MenuAnchorContext.Provider value="viewport">
       <SettingsPanel
         className={cn('overflow-hidden shadow-panel-sm', className)}>
         {children}
       </SettingsPanel>
     </MenuAnchorContext.Provider>
+  );
+  return title === undefined ? (
+    rows
+  ) : (
+    <section aria-label={title} className="flex min-w-0 flex-col gap-[6px]">
+      <h3 className="m-0 px-[2px] text-[12px] leading-[16px] font-normal text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
+        {title}
+      </h3>
+      {rows}
+    </section>
   );
 }

@@ -33,6 +33,8 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 
 ## Places and names
 
+- A name is one stored string, "Name · Job title" (`splitName` / `joinName` in `teams/member-person.ts`), and two fields on screen (user decision 2026-12-27). Opening an agent never writes: an odd spacing in an old name stays until one of the fields is edited, and the placeholder of an empty job title is never saved.
+
 - An agent or a team lives in every project or in one. One of another project's is `UNKNOWN_AGENT` / not listed there; a shared team cannot name a project's agent. This is checked when a file is assembled too, so an edit by hand is refused by name (`BASE_ELSEWHERE`, `TEAM_AGENT_ELSEWHERE`) and never runs.
 - In a project that has its own team based on a shared one, the shared one is not offered, and its slug means the project's team (`lookUp`). Cards, schedules, run configurations and calls keep the slug they were given. Two based on the same one with neither the project's default is refused, naming both.
 - `insteadOf` keeps that standing for one made independent, through every later save but a move to every project.

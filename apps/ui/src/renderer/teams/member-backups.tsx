@@ -247,7 +247,7 @@ export function MemberBackups({
   );
 }
 
-/** One backup's own settings: what it runs, its approvals and the servers it gets. */
+/** One backup's own settings: what it runs, its permissions and the connections it gets. */
 export function MemberBackup({
   index,
   backup,
@@ -440,11 +440,11 @@ function BackupTools({
       data-slot="backup-tools"
       className="@container flex flex-col divide-y divide-border rounded-card bg-card shadow-panel-sm">
       {mcp.invalidConfigDir === null ? (
-        <ValueRowControl label="MCP servers">
+        <ValueRowControl label="Connections">
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
-            title={`MCP servers — backup ${number}`}
+            title={`Connections — backup ${number}`}
             open={mcpOpen}
             onOpenChange={setMcpOpen}
             listing={withNodeSwitches(

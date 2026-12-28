@@ -198,7 +198,7 @@ export function AvatarPicker({
     <div
       role="radiogroup"
       aria-label="Colour"
-      className="flex flex-wrap items-center gap-1.5">
+      className="flex flex-wrap items-center gap-1.5 max-sm:grid max-sm:grid-cols-4 max-sm:justify-items-center max-sm:gap-0">
       {AVATAR_TONES.map((option: AvatarTone) => (
         <button
           key={option}
@@ -206,10 +206,7 @@ export function AvatarPicker({
           role="radio"
           aria-checked={option === tone}
           aria-label={`Colour ${option.slice(-1)}`}
-          className={cn(
-            'size-6 rounded-full text-xs ring-offset-2 ring-offset-popover transition-shadow outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-foreground/70',
-            toneClass(option),
-          )}
+          className="group flex size-6 items-center justify-center rounded-full outline-none max-sm:size-touch"
           onClick={() =>
             choose({
               kind: kind === 'picture' ? 'initials' : kind,
@@ -218,14 +215,23 @@ export function AvatarPicker({
                 ? { value: value.value }
                 : {}),
             })
-          }
-        />
+          }>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'size-6 rounded-full ring-offset-2 ring-offset-popover transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-ring group-aria-checked:ring-2 group-aria-checked:ring-foreground/70',
+              toneClass(option),
+            )}
+          />
+        </button>
       ))}
     </div>
   );
 
   return (
-    <div data-slot="avatar-picker" className="flex w-72 flex-col gap-4">
+    <div
+      data-slot="avatar-picker"
+      className="flex w-72 flex-col gap-4 max-sm:w-full max-sm:min-w-72">
       <div className="flex items-center gap-3">
         <MemberAvatar
           name={name}
@@ -269,14 +275,14 @@ export function AvatarPicker({
           <div
             role="listbox"
             aria-label="Emoji"
-            className="grid grid-cols-8 gap-1">
+            className="grid grid-cols-8 gap-1 max-sm:grid-cols-6 max-sm:justify-items-center">
             {EMOJI.map((emoji) => (
               <button
                 key={emoji}
                 type="button"
                 role="option"
                 aria-selected={value?.kind === 'emoji' && value.value === emoji}
-                className="flex size-8 items-center justify-center rounded-control text-lg transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-selected:bg-accent"
+                className="flex size-8 items-center justify-center rounded-control text-lg max-sm:size-touch transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-selected:bg-accent"
                 onClick={() => choose({ kind: 'emoji', value: emoji })}>
                 {emoji}
               </button>
@@ -304,7 +310,7 @@ export function AvatarPicker({
             <ImagePlus aria-hidden="true" />
             Choose a picture
           </Button>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground max-sm:text-[13px]">
             PNG, JPEG, WebP or GIF. Cropped to a square from the centre.
           </p>
           {error ? (

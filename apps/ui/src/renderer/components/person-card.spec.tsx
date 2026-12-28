@@ -12,7 +12,7 @@ import { PersonCard } from './person-card';
 const openRoot = mountRoots();
 
 describe('PersonCard', () => {
-  it('on a phone, moves what a person runs on under a long name instead of cutting the name', () => {
+  it('keeps a long name ahead of the job title beside it, and gives what they do two lines', () => {
     const { root, container } = openRoot();
     act(() =>
       root.render(
@@ -21,22 +21,19 @@ describe('PersonCard', () => {
           onOpen={() => undefined}
           avatar={() => null}
           name="The One Above All"
+          aside="Advisor of the whole platform team"
           job="Advisor who answers only when the user asks for it"
           foot="gpt-6.3-astra"
         />,
       ),
     );
 
-    const foot = container.querySelector('[data-slot="person-foot"]')!;
-    const job = container.querySelector(
-      '[title="The One Above All"]',
-    )!.nextElementSibling!;
-    expect(foot.parentElement!.className.split(' ')).toContain(
-      'max-sm:flex-wrap',
+    const name = container.querySelector('[title="The One Above All"]')!;
+    expect(name.nextElementSibling!.className.split(' ')).toContain(
+      'shrink-[9999]',
     );
-    expect(foot.className).not.toMatch(/max-sm:(max-)?w-/);
-    expect(job.className.split(' ')).toEqual(
-      expect.arrayContaining(['max-sm:w-0', 'max-sm:min-w-full']),
-    );
+    expect(
+      name.parentElement!.nextElementSibling!.firstElementChild!.className,
+    ).toContain('line-clamp-2');
   });
 });

@@ -8,13 +8,12 @@ import {
   LibraryNewButton,
 } from './library-header';
 import { useOwnLiveValue } from './live-value';
-import { SearchField } from './search-panel';
 import { SectionNavContext } from './section-nav';
 
 const actions = (
   <>
-    <LibraryImportAction menuLabel="Agents actions" onImport={() => {}} />
     <LibraryNewButton label="New agent" onPress={() => {}} />
+    <LibraryImportAction menuLabel="More agent actions" onImport={() => {}} />
   </>
 );
 
@@ -35,16 +34,7 @@ function Header({ search = false }: { search?: boolean }): React.JSX.Element {
       <LibraryHeader
         view={tab}
         actions={actions}
-        search={
-          search ? (
-            <SearchField
-              query={query}
-              label="Search agents"
-              placeholder="Search agents"
-              className="w-[200px] max-sm:w-full"
-            />
-          ) : undefined
-        }
+        {...(search ? { search: { query, label: 'Search agents' } } : {})}
       />
     </SectionNavContext.Provider>
   );

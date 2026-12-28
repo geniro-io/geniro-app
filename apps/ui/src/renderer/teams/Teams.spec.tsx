@@ -2585,7 +2585,7 @@ describe('Teams — what a member’s panel says about its approvals and backups
 
     expect(
       document.querySelector('[data-slot="member-approval-note"]')?.textContent,
-    ).toContain('This CLI does not offer');
+    ).toContain('This agent app does not offer');
   });
 
   it('says nothing there while the CLI offers the mode', async () => {
@@ -5439,9 +5439,7 @@ describe('the Mac’s file dialogs on a paired phone', () => {
     window.geniro = createPreloadStub({ pickTeamImport });
     await openLibrary();
 
-    const button = [...document.body.querySelectorAll('button')].find(
-      (entry) => entry.textContent === 'Import…',
-    )!;
+    const button = await openImportRow();
     await act(async () => {
       button.click();
     });
@@ -5740,7 +5738,7 @@ describe('Teams — agents a team is made of', () => {
     await act(async () =>
       document
         .querySelector<HTMLButtonElement>(
-          '[role="dialog"] [aria-label="Lives in"]',
+          '[role="dialog"] [aria-label="Available in"]',
         )!
         .click(),
     );

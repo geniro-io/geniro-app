@@ -34,8 +34,8 @@ function UnsureMark({ note }: { note: string }): React.JSX.Element {
 const NO_PROFILES: readonly ConfigProfile[] = [];
 
 /**
- * The foot of a member's card: the model it runs on and an account other than
- * the default. What differs from `below` is bold, and `marks` name the rest in
+ * The foot of a member's card: the app and model it runs on and an account
+ * other than the default. What differs from `below` is bold, and `marks` name the rest in
  * a tag at the right. A member that needs setting up says that instead.
  */
 export function MemberCardFoot({
@@ -89,7 +89,7 @@ export function MemberCardFoot({
             own.has('model') && ownClass,
             marks.length > 0 && 'max-sm:hidden',
           )}>
-          <MemberModelName agentsApi={agentsApi} runsOn={member} />
+          <MemberModelName agentsApi={agentsApi} runsOn={member} withAgent />
         </span>
         {member.configDir === undefined && !own.has('account') ? null : (
           <>
@@ -106,7 +106,7 @@ export function MemberCardFoot({
       </span>
       {marks.length === 0 ? null : (
         // The tag gives way before the model does; on a phone the model gives way whole.
-        <span className="ml-auto flex min-w-0 shrink-[100] max-sm:max-w-full max-sm:shrink-0">
+        <span className="ml-auto flex min-w-[64px] justify-end shrink-[100] max-sm:max-w-full max-sm:shrink-0">
           <Tag className="min-w-0 shrink" title={marks.join(', ')}>
             <span className="truncate">{marks.join(', ')}</span>
           </Tag>

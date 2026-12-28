@@ -97,7 +97,7 @@ export function SearchField({
         text={query}
         aria-label={label}
         className={cn(
-          'bg-card pl-[32px] shadow-none',
+          'bg-card pl-[32px] text-ellipsis shadow-none',
           clearable && 'pr-[30px] max-sm:pr-[36px]',
           inputClassName,
         )}

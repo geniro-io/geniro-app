@@ -79,12 +79,14 @@ function mount({
   inherited,
   onChange = vi.fn(),
   allowCustom = false,
+  look,
 }: {
   value: AgentModelChoice;
   agentsApi: DaemonApis['agents'];
   inherited?: InheritedModelSettings;
   onChange?: (next: AgentModelChoice) => void;
   allowCustom?: boolean;
+  look?: 'row';
 }): void {
   root = openRoot().root;
   act(() => {
@@ -98,6 +100,7 @@ function mount({
         recentConfigDirs={{}}
         configProfiles={[]}
         allowCustom={allowCustom}
+        {...(look === undefined ? {} : { look })}
         {...(inherited === undefined ? {} : { inherited })}
       />,
     );
@@ -215,6 +218,25 @@ describe('ChoiceModelSettings — a stored id the CLI lists under an alias', () 
       '[aria-label="Custom model id"]',
     );
     expect(field?.value).toBe('claude-experimental-9');
+  });
+
+  it('names such an id once on a settings row, and opens its field on Custom…', async () => {
+    mount({
+      value: { ...OWN, model: 'claude-experimental-9', contextWindow: null },
+      agentsApi: agentsListing(ALIASED),
+      allowCustom: true,
+      look: 'row',
+    });
+    await flush();
+    const field = (): HTMLInputElement | null =>
+      document.body.querySelector('[aria-label="Custom model id"]');
+    expect(field()).toBeNull();
+
+    openModelChip();
+    press(settingRow('Model'));
+    press(valueRow('Custom…'));
+    expect(field()?.value).toBe('claude-experimental-9');
+    expect(document.activeElement).toBe(field());
   });
 });
 

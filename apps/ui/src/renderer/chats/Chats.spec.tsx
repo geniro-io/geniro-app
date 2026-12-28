@@ -28285,6 +28285,17 @@ describe('Chats — a screenshot pasted into a question answer', () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const PNG_B64 = Buffer.from(PNG).toString('base64');
 
+  // jsdom decodes no picture, and a phone attaches only one that opens.
+  beforeEach(() => {
+    vi.stubGlobal('createImageBitmap', () =>
+      Promise.resolve({ width: 10, height: 10, close: () => {} }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   const question = (requestId: string): ChatItem => ({
     id: `r1-q-${requestId}`,
     runId: 'r1',
@@ -34718,13 +34729,16 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     return {
       release: async () => {
         await act(async () => {
-          for (const resolve of waiting.splice(0)) {
-            resolve();
-          }
-          // One macrotask drains every microtask the read chains through.
-          await new Promise((resolve) => {
-            setTimeout(resolve, 0);
-          });
+          // Images are read one at a time, so each release lets the next begin.
+          do {
+            for (const resolve of waiting.splice(0)) {
+              resolve();
+            }
+            // One macrotask drains every microtask the read chains through.
+            await new Promise((resolve) => {
+              setTimeout(resolve, 0);
+            });
+          } while (waiting.length > 0);
         });
       },
     };

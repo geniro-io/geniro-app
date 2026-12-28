@@ -45,6 +45,19 @@ function tooLarge(file: File, limit: number, shrunk = false): string {
   return `${file.name || 'image'} is larger than ${limit / 1024 / 1024}MB${shrunk ? ' even after shrinking' : ''}`;
 }
 
+/** How {@link useAttachments}' `addFiles` treats a picture that cannot travel as it is. */
+export interface PickedImageOptions {
+  /** Take in a picture over the size cap and shrink it, as a paste does. */
+  shrink?: boolean;
+  /**
+   * Take in any image type, and none on trust: one that does not open here, or
+   * cannot be brought within the cap, is handed back instead of showing an
+   * error. Called once, when every picture has been read, with all that was not
+   * staged, in the order picked.
+   */
+  giveBack?: (files: File[]) => void;
+}
+
 /** One image staged in the composer, not yet sent. */
 export interface StagedAttachment {
   /** Local-only id — the daemon mints the durable one when the message lands. */
@@ -131,15 +144,26 @@ export const readAsBase64 = (file: Blob): Promise<string> =>
  */
 async function readNormalized(
   file: File,
-  mediaType: AttachmentMediaType,
   codec: ImageCodec,
+  mustOpen: boolean,
 ): Promise<{ mediaType: AttachmentMediaType; data: string }> {
+  const mediaType = ACCEPTED.includes(file.type)
+    ? (file.type as AttachmentMediaType)
+    : null;
   const image = await normalizeImage(
     file,
     mediaType,
     MAX_ATTACHMENT_BYTES,
     codec,
-  ).catch(() => ({ mediaType, blob: file }));
+  ).catch(async (err: unknown) => {
+    if (mediaType === null) {
+      throw err;
+    }
+    if (mustOpen) {
+      (await codec.decode(file)).close();
+    }
+    return { mediaType, blob: file };
+  });
   if (image.blob.size > MAX_ATTACHMENT_BYTES) {
     throw new Error(tooLarge(file, MAX_ATTACHMENT_BYTES, image.blob !== file));
   }
@@ -200,11 +224,11 @@ export function useAttachments(
    * bytes, and hand back the rest — a document, a type the model refuses, or a
    * picture over the size cap — for the caller to attach some other way (its
    * path, or an upload). Unlike a paste, nothing here is refused: a picked file
-   * always has somewhere to go, so a picture over the cap travels whole.
-   * `shrink` is for a field with no such other way: it takes that picture in as
-   * a paste does.
+   * always has somewhere to go, so a picture over the cap travels whole unless
+   * {@link PickedImageOptions} says otherwise. With `giveBack` the rest comes
+   * back there, and here only when there is no picture to read first.
    */
-  addFiles: (files: readonly File[], options?: { shrink?: boolean }) => File[];
+  addFiles: (files: readonly File[], options?: PickedImageOptions) => File[];
   remove: (key: string) => void;
   /**
    * Take images off the stage — only the ones named when `keys` is given.
@@ -248,14 +272,21 @@ export function useAttachments(
   routingRef.current = routing;
 
   const stage = useLatestCallback(
-    (files: readonly File[], owner?: number): void => {
+    (
+      files: readonly File[],
+      {
+        owner,
+        giveBack,
+      }: { owner?: number; giveBack?: PickedImageOptions['giveBack'] } = {},
+    ): void => {
       setError(null);
       // Whose draft this paste was made into, captured NOW for the reason the
       // tab owner below is: by the time the read lands the user may be in
       // another thread.
       const routed = routingRef.current?.current() ?? null;
+      const accepted: File[] = [];
       for (const file of files) {
-        if (!ACCEPTED.includes(file.type)) {
+        if (giveBack === undefined && !ACCEPTED.includes(file.type)) {
           setError(`${file.type} images are not supported`);
           continue;
         }
@@ -264,9 +295,16 @@ export function useAttachments(
           setError(tooLarge(file, limit));
           continue;
         }
-        const id = nextReadRef.current++;
-        setPending((current) => [...current, { id, routed }]);
-        void readNormalized(file, file.type as AttachmentMediaType, codec)
+        accepted.push(file);
+      }
+      if (accepted.length === 0) {
+        return;
+      }
+      const id = nextReadRef.current++;
+      setPending((current) => [...current, { id, routed }]);
+      const unread: File[] = [];
+      const read = (file: File): Promise<void> =>
+        readNormalized(file, codec, giveBack !== undefined)
           .then(({ mediaType, data: base64 }) => {
             const landed = (length: number): StagedAttachment => ({
               // A pasted screenshot has no name and two pastes of the same
@@ -309,14 +347,22 @@ export function useAttachments(
             });
           })
           .catch((err: unknown) => {
+            if (giveBack !== undefined) {
+              unread.push(file);
+              return;
+            }
             setError(
               err instanceof Error ? err.message : 'could not read image',
             );
-          })
-          .finally(() => {
-            setPending((current) => current.filter((read) => read.id !== id));
           });
-      }
+      // One at a time: several decoded photos at once can exhaust a phone.
+      void (async () => {
+        for (const file of accepted) {
+          await read(file);
+        }
+        giveBack?.(unread);
+        setPending((current) => current.filter((entry) => entry.id !== id));
+      })();
     },
     [codec],
   );
@@ -329,7 +375,7 @@ export function useAttachments(
       if (files.length === 0) {
         return false;
       }
-      stage(files, owner);
+      stage(files, { owner });
       return true;
     },
     [stage],
@@ -338,17 +384,27 @@ export function useAttachments(
   const addFiles = useLatestCallback(
     (
       files: readonly File[],
-      { shrink = false }: { shrink?: boolean } = {},
+      { shrink = false, giveBack }: PickedImageOptions = {},
     ): File[] => {
       const images = files.filter(
         (file) =>
-          ACCEPTED.includes(file.type) &&
+          (ACCEPTED.includes(file.type) ||
+            (giveBack !== undefined && file.type.startsWith('image/'))) &&
           file.size <= (shrink ? sourceLimitOf(file) : MAX_ATTACHMENT_BYTES),
       );
-      if (images.length > 0) {
-        stage(images);
+      const rest = files.filter((file) => !images.includes(file));
+      if (images.length === 0) {
+        return rest;
       }
-      return files.filter((file) => !images.includes(file));
+      if (giveBack === undefined) {
+        stage(images);
+        return rest;
+      }
+      stage(images, {
+        giveBack: (unread) =>
+          giveBack(files.filter((file) => [...rest, ...unread].includes(file))),
+      });
+      return [];
     },
     [stage],
   );

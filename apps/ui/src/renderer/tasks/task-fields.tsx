@@ -30,7 +30,7 @@ import { Select } from '../components/ui/select';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { foldersOnTheMac } from '../remote/on-your-mac';
 import { useSharedCapabilities } from '../use-capabilities';
 import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
@@ -715,7 +715,7 @@ export function TaskPlaceRows({
   context: TaskFieldsContext;
 }): React.JSX.Element {
   const { project, cutsWorktrees = true } = context;
-  const remote = isRemoteRuntime();
+  const remote = foldersOnTheMac();
   // Where this card's runs are cut from: its own folder, else the project's.
   const folder = value.folder ?? project.folder;
   return (

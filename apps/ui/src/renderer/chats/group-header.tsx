@@ -22,8 +22,7 @@ import {
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
-import { ON_YOUR_MAC } from '../remote/on-your-mac';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { foldersOnTheMac, ON_YOUR_MAC } from '../remote/on-your-mac';
 import { shortenPath } from './directory-select';
 import {
   GROUP_COLOR_LABEL,
@@ -140,7 +139,7 @@ export const GroupHeader = memo(function GroupHeader({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const macOnly = isRemoteRuntime();
+  const macOnly = foldersOnTheMac();
   // `?? null` rather than a bare read: a daemon older than this field answers
   // with no key at all, and `undefined === null` is false — so every group read
   // as though its team rule were already set, and the panel said so.

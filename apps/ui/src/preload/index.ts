@@ -512,6 +512,10 @@ const api: GeniroApi = {
     return () =>
       ipcRenderer.removeListener(IPC.onNotificationActivated, handler);
   },
+  resolveFolder: (path) =>
+    ipcRenderer.invoke(IPC.resolveFolder, path) as ReturnType<
+      GeniroApi['resolveFolder']
+    >,
   listMachines: () =>
     ipcRenderer.invoke(IPC.listMachines) as ReturnType<
       GeniroApi['listMachines']

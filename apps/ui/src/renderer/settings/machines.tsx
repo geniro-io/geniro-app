@@ -191,7 +191,7 @@ function MachineRow({
             <RowText title={machine.name} className="text-[13px] font-medium">
               {machine.name}
             </RowText>
-            <span className="shrink-0">
+            <span className="flex shrink-0">
               <StatusDot tone={tone} word={word} />
             </span>
           </span>

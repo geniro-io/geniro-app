@@ -693,6 +693,10 @@ export function createPreloadStub(
     },
     onNotificationActivated: () => noSubscription('onNotificationActivated'),
 
+    resolveFolder: (path) => {
+      note('resolveFolder');
+      return Promise.resolve(path);
+    },
     listMachines: () => {
       note('listMachines');
       return Promise.resolve([]);

@@ -1,3 +1,4 @@
+import { serverName } from './host-name';
 import { isRemoteRuntime } from './remote-session';
 
 /** What a control says where it is greyed because the dialog it opens is the Mac's. */
@@ -13,4 +14,17 @@ export const BROWSE_ON_YOUR_MAC = 'Type the path — Browse is on your Mac.';
  */
 export function macDialogRow(): { disabled?: true; hint?: string } {
   return isRemoteRuntime() ? { disabled: true, hint: ON_YOUR_MAC } : {};
+}
+
+/**
+ * Whether a folder can be chosen only on the Mac. Not on the page of a machine
+ * without a window: it asks for the path itself (`folder-prompt.ts`).
+ */
+export function foldersOnTheMac(): boolean {
+  return isRemoteRuntime() && serverName() === null;
+}
+
+/** {@link macDialogRow} for a row that opens the folder dialog alone. */
+export function folderDialogRow(): { disabled?: true; hint?: string } {
+  return foldersOnTheMac() ? macDialogRow() : {};
 }

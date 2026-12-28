@@ -45,7 +45,7 @@ import {
   ValueRowBody,
 } from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { macDialogRow } from '../remote/on-your-mac';
+import { folderDialogRow } from '../remote/on-your-mac';
 import { formatTokens } from './agent-activity';
 import { approvalOptions } from './approval-mode-select';
 import {
@@ -545,7 +545,7 @@ export function modelSettingsRows(
               label: 'Choose config directory…',
               icon: <FolderOpen />,
               action: true,
-              ...macDialogRow(),
+              ...folderDialogRow(),
             },
           ],
         },

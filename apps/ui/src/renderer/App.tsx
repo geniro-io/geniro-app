@@ -104,6 +104,7 @@ import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
 import type { ProjectsRequest } from './projects/Projects';
+import { FolderPromptDialog } from './remote/folder-prompt-dialog';
 import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';
 import { isRemoteRuntime, macAnswers } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
@@ -2303,6 +2304,7 @@ export function App(): React.JSX.Element {
                             ) : null}
                           </div>
                           <NoticeHost />
+                          <FolderPromptDialog />
                         </TaskOpenContext.Provider>
                       </main>
                       {practiceShown && !showStartup ? (

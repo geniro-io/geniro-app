@@ -262,6 +262,8 @@ const machineSchema = z.strictObject({
   geniroId: z.string().min(1).max(64),
 });
 
+export const typedPathSchema = z.string().trim().min(1).max(4096);
+
 export const machineIdSchema = machineSchema.shape.id;
 
 /** The address is judged by the service, which has a sentence for a wrong one. */

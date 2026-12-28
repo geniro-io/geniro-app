@@ -1616,7 +1616,9 @@ export function Settings({
                 'flex flex-col gap-[20px] pt-[16px] pb-[32px] max-sm:gap-[18px] max-sm:pt-[4px]',
               )}>
               <p className="text-[13px] leading-[1.5] text-muted-foreground max-sm:hidden">
-                {SECTION_LEAD[section]}
+                {section === 'remote-access' && serverName() !== null
+                  ? 'The devices that may open this Geniro.'
+                  : SECTION_LEAD[section]}
               </p>
               {!settingsRead && OWN_SECTIONS.includes(section) ? (
                 settingsReadError === null ? (
@@ -1937,15 +1939,17 @@ export function Settings({
                           )}
                         </SettingsPanelRow>
                       )}
-                      <SettingsPanelRow
-                        {...settingRow(AGENTS_SETTINGS.preventSleep)}
-                        htmlFor="settings-prevent-sleep">
-                        <Switch
-                          id="settings-prevent-sleep"
-                          checked={preventSleepWhileWorking}
-                          onCheckedChange={onTogglePreventSleep}
-                        />
-                      </SettingsPanelRow>
+                      {serverName() === null && (
+                        <SettingsPanelRow
+                          {...settingRow(AGENTS_SETTINGS.preventSleep)}
+                          htmlFor="settings-prevent-sleep">
+                          <Switch
+                            id="settings-prevent-sleep"
+                            checked={preventSleepWhileWorking}
+                            onCheckedChange={onTogglePreventSleep}
+                          />
+                        </SettingsPanelRow>
+                      )}
                     </SettingsPanel>
                   </SettingsGroup>
                 </SettingsGroups>

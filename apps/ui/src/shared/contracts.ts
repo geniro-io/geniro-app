@@ -3362,6 +3362,8 @@ export interface GeniroApi {
    * to agree on.
    */
   getRemoteAccess(): Promise<RemoteAccessState>;
+  /** The folder a typed path names on the computer running geniro; rejects with why it cannot be used. */
+  resolveFolder(path: string): Promise<string>;
   /** The user's own machines and whether each answers; none while remote work is off. */
   listMachines(): Promise<MachineView[]>;
   onMachinesChanged(listener: () => void): () => void;
@@ -3651,6 +3653,7 @@ export const IPC = {
   setDockBadge: 'geniro:setDockBadge',
   onNotificationActivated: 'geniro:onNotificationActivated',
   getRemoteAccess: 'geniro:getRemoteAccess',
+  resolveFolder: 'geniro:resolveFolder',
   listMachines: 'geniro:listMachines',
   onMachinesChanged: 'geniro:onMachinesChanged',
   addMachine: 'geniro:addMachine',

@@ -8,6 +8,7 @@ import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
 import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
+import { isGuestDevice } from '../remote/remote-session';
 import { branchMenuGroups } from './branch-select';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 import {
@@ -158,7 +159,7 @@ export function WherePill({
                     icon: <GitBranch />,
                     hint: branch ?? undefined,
                     disabled: branchSwitching,
-                    ...macDialogRow(),
+                    ...(isGuestDevice() ? macDialogRow() : {}),
                     submenu: {
                       value: branch ?? undefined,
                       groups: branchMenuGroups(git),

@@ -126,6 +126,7 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  typedPathSchema,
   unsavedEditsSchema,
   voiceInputEnabledSchema,
   workFolderFlagSchema,
@@ -162,6 +163,7 @@ import { readFileLines } from './read-file-lines';
 import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import { isExecutable } from './resolve-binary';
+import { resolveFolder } from './resolve-folder';
 import { revealPath } from './reveal-path';
 import { readFoldersInUse } from './run-folders';
 import { saveArtifact } from './save-artifact';
@@ -505,6 +507,10 @@ export function registerIpc(
     },
   );
 
+  // Asked by the page of a machine without a window, which has no picker to open.
+  handle(IPC.resolveFolder, ALLOW_REMOTELY, (_event, path: unknown) =>
+    resolveFolder(typedPathSchema.parse(path)),
+  );
   handle(
     IPC.pickProjectFolder,
     denyRemotely('opens a native folder picker on the computer running geniro'),

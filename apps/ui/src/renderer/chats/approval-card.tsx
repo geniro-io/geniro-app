@@ -117,6 +117,7 @@ import {
   SettledCardHeader,
   settledSummary,
   useCardFold,
+  useFoldFocus,
   useSettledFold,
 } from './settled-fold';
 import { TeamProposalCard } from './team-proposal-card';
@@ -825,6 +826,8 @@ function QuestionCard({
   const docked = layout === 'docked';
   const relayed = useContext(DockedRelayContext);
   const collapsed = gallery || docked ? false : folded;
+  const ownFocus = useFoldFocus(collapsed);
+  const { toggleRef, keepFocus } = fold?.focus ?? ownFocus;
   // One tab per question, and only while the card can still be answered —
   // a settled card is a transcript row, so it lists every question instead.
   const showTabs = pending && questions.length > 1;
@@ -1157,18 +1160,22 @@ function QuestionCard({
     />
   );
   const settledLine = collapsed && settled;
-  const toggleFold = (): void => setCollapsed(!collapsed);
+  const toggleFold = (): void => {
+    keepFocus();
+    setCollapsed(!collapsed);
+  };
   // The whole header is the fold control, the way every other transcript
   // fold is — a lone chevron at the far edge of a pinned card is a small
   // target for the one press that gets the card out of the way.
   const foldButton = (content: React.ReactNode) => (
     <button
+      ref={toggleRef}
       type="button"
       data-slot="question-card-toggle"
       aria-expanded={!collapsed}
       title={collapsed ? 'Show the question' : 'Collapse the question'}
       onClick={toggleFold}
-      className="block w-full min-w-0 cursor-pointer text-left focus-outline">
+      className="block w-full min-w-0 cursor-pointer rounded-t-card text-left focus-outline-inset">
       {content}
     </button>
   );
@@ -1223,6 +1230,7 @@ function QuestionCard({
             open={false}
             onToggle={toggleFold}
             slot="question-card-toggle"
+            toggleRef={toggleRef}
             title={`${settledQuestion}\n${summary}`}
           />
           {attachmentCards}
@@ -2702,6 +2710,7 @@ function RelayedRequestCard({
     asksQuestion ? questionMemoryKey(requestId) : cardFoldKey(requestId),
     verdict,
   );
+  const focus = useFoldFocus(collapsed);
   const known = useThreadIdentity(relay.threadRunId);
   const composerPictures = useContext(ComposerPicturesContext);
   const docked = useCardLayout() === 'docked';
@@ -2710,6 +2719,7 @@ function RelayedRequestCard({
     collapsed,
     setCollapsed,
     askedBy: known?.title ?? relay.threadTitle,
+    focus,
   };
   return (
     <ThreadQuestionCard

@@ -115,6 +115,7 @@ function ToolName({ name }: { name: string }): React.JSX.Element {
 type ToolRowResult =
   | { kind: 'failed' }
   | { kind: 'notSent' }
+  | { kind: 'refused' }
   | { kind: 'changed'; added: number; removed: number };
 
 function toolRowResultOf(
@@ -124,6 +125,9 @@ function toolRowResultOf(
 ): ToolRowResult | null {
   if (isNotSent(pair)) {
     return { kind: 'notSent' };
+  }
+  if (pair.heldBack === 'refused') {
+    return { kind: 'refused' };
   }
   if (status === 'error') {
     return { kind: 'failed' };
@@ -293,11 +297,12 @@ function ToolRow({
             ×{repeats}
           </span>
         ) : null}
-        {outcome === null ? null : outcome.kind === 'notSent' ? (
+        {outcome === null ? null : outcome.kind === 'notSent' ||
+          outcome.kind === 'refused' ? (
           <span
             data-slot="tool-row-result"
             className="ml-auto shrink-0 pl-2 text-muted-foreground">
-            not sent
+            {outcome.kind === 'refused' ? 'not allowed' : 'not sent'}
           </span>
         ) : outcome.kind === 'failed' ? (
           <span

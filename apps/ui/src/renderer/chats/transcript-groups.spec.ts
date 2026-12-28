@@ -4065,6 +4065,72 @@ describe('toolGroupSummary', () => {
     });
   });
 
+  describe('a call its permission request kept from running', () => {
+    const command = { command: 'printf QA' };
+    const asks = (id: string, input: unknown = command): ChatItem =>
+      item('approval_request', { id, toolName: 'Bash', input });
+    const answers = (id: string, allow: boolean): ChatItem =>
+      item('approval_verdict', { id, allow });
+    const error = (id: string): ChatItem =>
+      item('tool_result', { id, name: null, result: 'Denied', isError: true });
+    const summaryOf = (...rows: ChatItem[]): string =>
+      groupTranscript(rows)
+        .filter((entry) => entry.type === 'tools')
+        .map((entry) => toolGroupSummary(entry.pairs))
+        .join(' | ');
+
+    it('says a refused command was not allowed, never that it ran', () => {
+      expect(
+        summaryOf(
+          call('Bash', 't1', command),
+          asks('q1'),
+          answers('q1', false),
+          error('t1'),
+        ),
+      ).toBe('1 command not allowed');
+    });
+
+    it('says an allowed command ran', () => {
+      expect(
+        summaryOf(
+          call('Bash', 't1', command),
+          asks('q1'),
+          answers('q1', true),
+          result('t1'),
+        ),
+      ).toBe('Ran 1 command');
+    });
+
+    it('claims nothing ran while the request still waits', () => {
+      expect(summaryOf(call('Bash', 't1', command), asks('q1'))).toBe(
+        '1 command not run',
+      );
+    });
+
+    it('refuses the command that was asked about, not the one beside it', () => {
+      const pairs = groupTranscript([
+        call('Bash', 't1', { command: 'rm -rf build' }),
+        call('Bash', 't2', { command: 'ls' }),
+        asks('q1', { command: 'rm -rf build' }),
+        answers('q1', false),
+        error('t1'),
+        result('t2'),
+      ])
+        .filter((entry) => entry.type === 'tools')
+        .flatMap((entry) => entry.pairs);
+      expect(toolGroupSummary(pairs)).toBe('Ran 1 command, 1 not allowed');
+      expect(
+        pairs.map((pair) => [
+          (pair.call.payload as { id: string }).id,
+          pair.heldBack,
+        ]),
+      ).toEqual([
+        ['t1', 'refused'],
+        ['t2', undefined],
+      ]);
+    });
+  });
+
   it('reports a group of file reads as reads, not as a bare tool count', () => {
     // The line the user photographed read "Used 7 tools · ran 3 commands" for
     // four Reads and three Bashes — the reads were invisible.

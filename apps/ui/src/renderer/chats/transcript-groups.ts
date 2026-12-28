@@ -168,6 +168,8 @@ function isCallEnvelopeResult(payload: unknown): boolean {
 export interface ToolPair {
   call: ChatItem;
   result: ChatItem | null;
+  /** Its permission request kept it from running: refused, or not answered yet. */
+  heldBack?: 'refused' | 'unanswered';
   /**
    * An `execute` call's script calls, in the order they were made: the rows the
    * daemon tagged with its id, folded here and never drawn in the flow. Set on
@@ -3387,6 +3389,81 @@ function foldOneMore(
   ]);
 }
 
+/** The nearest earlier unanswered call that `request` asks about: same tool, member, sub-agent and call. */
+function callAskedAbout(
+  unanswered: ReadonlyMap<string, ChatItem>,
+  request: ChatItem,
+  toolName: string,
+  input?: string,
+): string | null {
+  const open = [...unanswered.entries()]
+    .reverse()
+    .find(
+      ([, call]) =>
+        payloadString(call.payload, 'name') === toolName &&
+        call.memberId === request.memberId &&
+        subagentIdOf(call) === subagentIdOf(request) &&
+        (call.inCall ?? null) === (request.inCall ?? null) &&
+        (input === undefined || inputTextOf(call) === input),
+    );
+  return open?.[0] ?? null;
+}
+
+function inputTextOf(row: ChatItem): string {
+  return JSON.stringify(
+    (row.payload as { input?: unknown } | null)?.input ?? null,
+  );
+}
+
+/**
+ * The calls a permission request kept from running: refused by the user, or
+ * still without an answer and a result. Matched on the arguments too, since an
+ * agent may ask about several calls of one tool at once.
+ */
+function heldBackCallsOf(
+  items: readonly ChatItem[],
+): Map<string, 'refused' | 'unanswered'> {
+  const unanswered = new Map<string, ChatItem>();
+  const askedAbout = new Map<string, string>();
+  const heldBack = new Map<string, 'refused' | 'unanswered'>();
+  for (const item of items) {
+    const id = payloadString(item.payload, 'id');
+    if (id === null) {
+      continue;
+    }
+    if (item.kind === 'tool_call') {
+      unanswered.set(id, item);
+    } else if (item.kind === 'tool_result') {
+      unanswered.delete(id);
+      if (heldBack.get(id) === 'unanswered') {
+        heldBack.delete(id);
+      }
+    } else if (item.kind === 'approval_request') {
+      const toolName = payloadString(item.payload, 'toolName');
+      const call =
+        toolName === null
+          ? null
+          : callAskedAbout(unanswered, item, toolName, inputTextOf(item));
+      if (call !== null) {
+        unanswered.delete(call);
+        askedAbout.set(id, call);
+        heldBack.set(call, 'unanswered');
+      }
+    } else if (item.kind === 'approval_verdict') {
+      const call = askedAbout.get(id);
+      if (call === undefined) {
+        continue;
+      }
+      if ((item.payload as { allow?: unknown }).allow === true) {
+        heldBack.delete(call);
+      } else {
+        heldBack.set(call, 'refused');
+      }
+    }
+  }
+  return heldBack;
+}
+
 /**
  * The tool calls a question card speaks for: for each `approval_request` that
  * carries questions, the nearest earlier unanswered call of the same tool by
@@ -3424,18 +3501,10 @@ export function questionToolCallIdsOf(items: readonly ChatItem[]): Set<string> {
     ) {
       continue;
     }
-    const open = [...unanswered.entries()]
-      .reverse()
-      .find(
-        ([, call]) =>
-          payloadString(call.payload, 'name') === payload.toolName &&
-          call.memberId === item.memberId &&
-          subagentIdOf(call) === subagentIdOf(item) &&
-          (call.inCall ?? null) === (item.inCall ?? null),
-      );
-    if (open !== undefined) {
-      claimed.add(open[0]);
-      unanswered.delete(open[0]);
+    const call = callAskedAbout(unanswered, item, payload.toolName);
+    if (call !== null) {
+      claimed.add(call);
+      unanswered.delete(call);
     }
   }
   return claimed;
@@ -3754,6 +3823,7 @@ export function groupTranscript(
     }
   }
   const questionToolCallIds = questionToolCallIdsOf(items);
+  const heldBackCalls = heldBackCallsOf(items);
   // A `team_note` or `record_outcome` call is hidden because its row tells the
   // story — but a REFUSED one writes no row, so its call and the refusal stay
   // on screen.
@@ -3935,7 +4005,12 @@ export function groupTranscript(
         }
         continue;
       }
-      const pair: ToolPair = { call: item, result: null };
+      const heldBack = callId === null ? undefined : heldBackCalls.get(callId);
+      const pair: ToolPair = {
+        call: item,
+        result: null,
+        ...(heldBack === undefined ? {} : { heldBack }),
+      };
       if (callId) {
         pairsByCallId.set(callId, pair);
       }
@@ -5481,7 +5556,11 @@ export function toolPairStatus(pair: ToolPair, settled: boolean): BlockStatus {
     outcome?: unknown;
   } | null;
   // TWIN PARSER: `outcome` of the daemon's `tool_result` event.
-  if (payload?.outcome === 'stopped' || isNotSent(pair)) {
+  if (
+    payload?.outcome === 'stopped' ||
+    pair.heldBack === 'refused' ||
+    isNotSent(pair)
+  ) {
     return 'stopped';
   }
   return payload?.isError === true ? 'error' : 'done';
@@ -5647,14 +5726,44 @@ export function pullFileChangesOutOfGroups(
 }
 
 export function toolGroupSummary(pairs: readonly ToolPair[]): string {
-  const sent = pairs.filter((pair) => !isNotSent(pair));
-  const unsent = pairs.length - sent.length;
-  if (unsent === 0) {
-    return sentSummary(sent);
+  const ran: ToolPair[] = [];
+  const others = new Map<string, ToolPair[]>();
+  for (const pair of pairs) {
+    const fate = unrunFateOf(pair);
+    if (fate === null) {
+      ran.push(pair);
+    } else {
+      others.set(fate, [...(others.get(fate) ?? []), pair]);
+    }
   }
-  return sent.length === 0
-    ? `${plural(unsent, 'call')} not sent`
-    : `${sentSummary(sent)}, ${unsent} not sent`;
+  const parts = ran.length === 0 ? [] : [sentSummary(ran)];
+  for (const [fate, held] of others) {
+    parts.push(
+      `${parts.length === 0 ? plural(held.length, unrunNounOf(held)) : String(held.length)} ${fate}`,
+    );
+  }
+  return parts.join(', ');
+}
+
+/** Why a call never ran, in the summary's words; null for one that ran. */
+function unrunFateOf(pair: ToolPair): string | null {
+  if (isNotSent(pair)) {
+    return 'not sent';
+  }
+  return pair.heldBack === 'refused'
+    ? 'not allowed'
+    : pair.heldBack === 'unanswered'
+      ? 'not run'
+      : null;
+}
+
+function unrunNounOf(pairs: readonly ToolPair[]): string {
+  return pairs.every(
+    (pair) =>
+      !isNotSent(pair) && toolOperationOf(pair.call.payload) === 'execute',
+  )
+    ? 'command'
+    : 'call';
 }
 
 function sentSummary(pairs: readonly ToolPair[]): string {

@@ -20,3 +20,4 @@
 ### Fixed
 
 - **Permission card:** Show details works on a card that shows a file change too
+- **Conversation:** a command you did not allow reads "not allowed", not "Ran 1 command"

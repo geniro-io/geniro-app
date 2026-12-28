@@ -1043,7 +1043,7 @@ export function Storage({
     STORAGE_SETTINGS.total.id,
     STORAGE_SETTINGS.canBeFreed.id,
     STORAGE_SETTINGS.everythingElse.id,
-    STORAGE_SETTINGS.pluginData.id,
+    ...(plugins === null ? [] : [STORAGE_SETTINGS.pluginData.id]),
     ...[...canBeFreed, ...everythingElse].map((row) => row.key),
   ]);
   if (asked !== null && !askedInAppFiles && !listed.has(asked.id)) {

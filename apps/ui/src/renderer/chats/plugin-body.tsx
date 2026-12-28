@@ -13,6 +13,7 @@ import { cn } from '../components/ui/utils';
 import { SurfaceBody } from './a2ui-components';
 import { pointerGet } from './a2ui-model';
 import { shortenPath } from './directory-select';
+import { PluginCheckLine } from './plugin-check-line';
 import { PluginPageFrame } from './plugin-page-frame';
 import {
   PluginPressStatus,
@@ -169,7 +170,7 @@ function pressStatuses(block: PluginBlock, view: PluginView): PressStatus[] {
             text: note.text,
           },
         ]),
-    ...(sending && pressing !== null
+    ...(sending && pressing !== null && pressing !== block.check
       ? [
           {
             key: 'sending',
@@ -181,7 +182,13 @@ function pressStatuses(block: PluginBlock, view: PluginView): PressStatus[] {
         ]
       : []),
     ...view.presses
-      .filter(({ buttonId }) => !(sending && buttonId === pressing))
+      .filter(
+        ({ buttonId, onMessage, error }) =>
+          // How a check went stands on its own line, and an answer that worked on its item.
+          buttonId !== block.check &&
+          !(onMessage && error === null) &&
+          !(sending && buttonId === pressing),
+      )
       .sort(byNewest)
       .map((press) =>
         pressStatusOf(press, labelOf(press.buttonId, press.item)),
@@ -303,10 +310,11 @@ export function PluginBody({
   const waiting = result === null && failure === null;
   const typed = (confirming?.values ?? []).filter((value) => value.typed);
 
+  const verb = block.check === null ? 'checked' : 'updated';
   const checked =
     newest === null
-      ? 'not checked yet'
-      : `checked ${formatRelativeTime(newest.at)}`;
+      ? `not ${verb} yet`
+      : `${verb} ${formatRelativeTime(newest.at)}`;
   const review =
     block.state === 'changed' || block.state === 'unapproved' ? (
       <Button
@@ -363,6 +371,7 @@ export function PluginBody({
             </span>
           ))}
       </div>
+      <PluginCheckLine block={block} runs={runs} offline={offline} />
       {block.state === 'invalid' && block.error !== null ? (
         <PluginFailure title="The files do not read" text={block.error} />
       ) : null}
@@ -493,13 +502,21 @@ export function PluginBody({
           }
         }}>
         <div className="flex flex-col gap-2">
-          <span>
-            Plugin {block.name} runs this in{' '}
-            <span className="break-all">{shortenPath(block.folder)}</span>:
-          </span>
-          <pre className="m-0 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground">
-            {confirming?.button.command}
-          </pre>
+          {(confirming?.button.command ?? null) === null ? (
+            <span>
+              Plugin {block.name} asks an agent to read its MCP servers.
+            </span>
+          ) : (
+            <>
+              <span>
+                Plugin {block.name} runs this in{' '}
+                <span className="break-all">{shortenPath(block.folder)}</span>:
+              </span>
+              <pre className="m-0 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground">
+                {confirming?.button.command}
+              </pre>
+            </>
+          )}
           {confirming === null || confirming.values.length === 0 ? null : (
             <>
               <span>With these values from the block:</span>

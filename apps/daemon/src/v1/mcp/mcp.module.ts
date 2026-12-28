@@ -56,6 +56,7 @@ import { McpAgentToolsService } from '../mcp-registry/services/mcp-agent-tools.s
 import { MemoryModule } from '../memory/memory.module';
 import { MemoryService } from '../memory/services/memory.service';
 import { PluginsModule } from '../plugins/plugins.module';
+import { PluginItemsService } from '../plugins/services/plugin-items.service';
 import { PluginProposalService } from '../plugins/services/plugin-proposal.service';
 import { SchedulesModule } from '../schedules/schedules.module';
 import { ScheduleProposalsService } from '../schedules/services/schedule-proposals.service';
@@ -179,6 +180,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         reviewComments: ReviewCommentsService,
         pluginCards: PluginProposalBroker,
         pluginProposals: PluginProposalService,
+        pluginItems: PluginItemsService,
         chatTeams: ChatTeamService,
         questionPages: QuestionAttachmentsService,
         resourceCards: ResourceCardBroker,
@@ -248,6 +250,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           reviewComments,
           pluginCards,
           pluginProposals,
+          pluginItems,
           chatTeams,
           questionPages,
           resourceCards,
@@ -316,6 +319,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         ReviewCommentsService,
         PluginProposalBroker,
         PluginProposalService,
+        PluginItemsService,
         ChatTeamService,
         QuestionAttachmentsService,
         ResourceCardBroker,

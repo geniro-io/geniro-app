@@ -1284,6 +1284,26 @@ export class ChatMetricsService implements OnModuleInit {
     );
   }
 
+  /** When a spent window of this account opens again, as far as it was read; null while none is spent. */
+  knownPlanSpent(
+    agentKind: AgentKind,
+    configDir: string | null,
+    model: string,
+  ): { resetsAt: string | null } | null {
+    const spent = this.knownWindows(agentKind, configDir, model).filter(
+      (window) => window.percent >= 100,
+    );
+    return spent.length === 0
+      ? null
+      : {
+          resetsAt:
+            spent
+              .flatMap(({ resetsAt }) => resetsAt ?? [])
+              .sort()
+              .at(-1) ?? null,
+        };
+  }
+
   /**
    * How much of its allowance this account has used, in percent of the fullest
    * plan window that covers `model`, by the newest reading any chat took; null
@@ -1294,20 +1314,28 @@ export class ChatMetricsService implements OnModuleInit {
     configDir: string | null,
     model: string,
   ): number | null {
+    const used = this.knownWindows(agentKind, configDir, model).map(
+      (window) => window.percent,
+    );
+    return used.length === 0 ? null : Math.max(...used);
+  }
+
+  private knownWindows(
+    agentKind: AgentKind,
+    configDir: string | null,
+    model: string,
+  ) {
     const known = this.planLedger.settle(
       this.accountIn(agentKind, configDir, null)?.key ?? null,
       null,
       Date.now(),
     );
     const adapter = this.adapters.for(agentKind);
-    const used = (known?.plan.windows ?? [])
-      .filter(
-        (window) =>
-          adapter.planWindowCovers(window, model) &&
-          !(Date.parse(window.resetsAt ?? '') <= Date.now()),
-      )
-      .map((window) => window.percent);
-    return used.length === 0 ? null : Math.max(...used);
+    return (known?.plan.windows ?? []).filter(
+      (window) =>
+        adapter.planWindowCovers(window, model) &&
+        !(Date.parse(window.resetsAt ?? '') <= Date.now()),
+    );
   }
 
   /**

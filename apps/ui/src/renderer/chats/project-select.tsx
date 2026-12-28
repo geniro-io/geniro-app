@@ -40,16 +40,18 @@ function namesakePlaces(
   return places;
 }
 
-/** The project menu's one group: none first, then every project. */
+/** The project menu's one group: none first, unless one must be picked, then every project. */
 export function projectMenuGroups(
   projects: readonly Pick<ProjectDto, 'id' | 'name' | 'folder'>[],
-  noneLabel: string,
+  noneLabel: string | null,
 ): MenuGroup[] {
   const places = namesakePlaces(projects);
   return [
     {
       items: [
-        { value: PROJECT_NONE, label: noneLabel },
+        ...(noneLabel === null
+          ? []
+          : [{ value: PROJECT_NONE, label: noneLabel }]),
         ...projects.map((project) => ({
           value: project.id,
           label: project.name,

@@ -487,6 +487,7 @@ export const notificationEventsSchema = z.strictObject({
   finished: z.boolean(),
   failed: z.boolean(),
   monitor: z.boolean(),
+  plugin: z.boolean(),
 } satisfies Record<NotificationEvent, z.ZodBoolean>);
 
 /**
@@ -1179,9 +1180,11 @@ export const notificationSchema = z
     (notification) =>
       notification.runId !== '' ||
       notification.kind === 'resource-alert' ||
+      notification.kind === 'plugin' ||
       isScheduleNotification(notification.kind),
     {
-      message: 'only a resource alert or a schedule banner may name no thread',
+      message:
+        'only a resource alert, a plugin or a schedule banner may name no thread',
       path: ['runId'],
     },
   )

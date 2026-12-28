@@ -235,6 +235,43 @@ export class CommandCenterStartsService
     return { status: 'card_shown', taskId: task.id, identifier };
   }
 
+  /**
+   * Start a thread the user confirmed on a plugin's item: approved already, with
+   * no card in the chat. The manager is told neither its words nor its failure,
+   * which the item itself shows; once it runs it joins the roster as any thread.
+   * `keep` writes the item's answer in the same transaction, so a restart never
+   * leaves a queued start on an item that still offers one.
+   */
+  async startFromPlugin(
+    input: {
+      managerRunId: string;
+      projectId: string;
+      title: string;
+      brief: string;
+    },
+    keep: (startId: string, tx: EntityManager) => Promise<void>,
+  ): Promise<void> {
+    const at = new Date();
+    await this.em.fork().transactional(async (tx) => {
+      const row = await this.threadStarts.create(
+        {
+          ...input,
+          agentKind: null,
+          teamSlug: null,
+          agentId: null,
+          note: null,
+          watch: false,
+          fromPlugin: true,
+          requestedAt: at,
+          approvedAt: at,
+        },
+        tx,
+      );
+      await keep(row.id, tx);
+    });
+    this.events.publishChanged([input.managerRunId], 'start');
+  }
+
   /** Every approved start not yet started, for Electron main's drain. */
   async approvedStarts(): Promise<CommandCenterStart[]> {
     const em = this.em.fork();
@@ -372,7 +409,7 @@ export class CommandCenterStartsService
           teamSlug: row.teamSlug,
           agentId: row.agentId,
         },
-        startedBy: 'manager',
+        startedBy: row.fromPlugin ? 'user' : 'manager',
       }));
     } catch (error) {
       await this.threadStarts.release(startId);
@@ -437,6 +474,9 @@ export class CommandCenterStartsService
       return;
     }
     this.events.publishChanged([row.managerRunId], 'start');
+    if (row.fromPlugin) {
+      return;
+    }
     this.wakes.publish(
       managerWake(
         row.managerRunId,

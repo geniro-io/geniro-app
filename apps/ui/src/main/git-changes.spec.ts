@@ -14,7 +14,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   addBareOrigin,
@@ -73,6 +81,31 @@ describe('readChangesSince — more than one call may return', () => {
       ['z.ts', 1, true],
     ]);
   });
+});
+
+describe('readChangesSince — a server’s token file', () => {
+  it.each(['untracked', 'tracked'])(
+    'lists it without a word of its text when the home folder is a repository (%s)',
+    async (kind) => {
+      const file = join(dir, 'server.env');
+      vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      if (kind === 'tracked') {
+        writeFileSync(file, 'PORT=1\n');
+      }
+      const sha = initRepo();
+      writeFileSync(file, 'TOKEN=synthetic-token-marker\n');
+
+      const answer = await readChangesSince(dir, sha);
+
+      expect(answer.changes).toMatchObject([
+        { path: 'server.env', diff: null },
+      ]);
+      expect(JSON.stringify(answer)).not.toContain('synthetic-token-marker');
+    },
+  );
 });
 
 describe('readChangesSince', () => {

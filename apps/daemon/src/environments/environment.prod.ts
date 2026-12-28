@@ -55,6 +55,9 @@ export const environment = () => {
     userDataDir,
     dbPath: join(userDataDir, 'geniro.db'),
     pidfilePath: join(userDataDir, DAEMON_PIDFILE_NAME),
+    // NOT `getEnv`: a path. The file a server keeps its agents' tokens in, as
+    // `apps/ui/src/server/config.ts` found it; null on a Mac, which has none.
+    serverEnvFile: process.env.GENIRO_SERVER_ENV_FILE?.trim() || null,
 
     // lifecycle
     //

@@ -61,6 +61,23 @@ export function isGeniroOwnData(
   return !target.some((spelling) => within(spelling, notOwn));
 }
 
+/**
+ * Whether a path opens a file Geniro keeps a credential in outside its data
+ * folder, under whatever name: a link to it, a hard link, its real path.
+ */
+export function isGeniroCredentialFile(
+  path: string,
+  files: readonly string[],
+): boolean {
+  const target = spellingsOf(path);
+  const place = placeOf(path);
+  return files.some(
+    (file) =>
+      spellingsOf(file).some((spelling) => target.includes(spelling)) ||
+      (place !== null && place === placeOf(file)),
+  );
+}
+
 function within(path: string, folders: readonly string[]): boolean {
   if (folders.some((folder) => isWithinDirectory(path, folder))) {
     return true;

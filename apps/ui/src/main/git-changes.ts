@@ -19,6 +19,7 @@ import {
   IGNORE_SUBMODULE_WORKTREES,
   readSafeConfig,
 } from './git-safe-config';
+import { isServerEnvFile } from './server-env-file';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -920,6 +921,12 @@ async function readChanges(
       added,
       removed: added === null ? null : 0,
     });
+  }
+
+  for (const change of changes) {
+    if (change.diff !== null && isServerEnvFile(join(root, change.path))) {
+      change.diff = null;
+    }
   }
 
   changes.sort((a, b) => a.path.localeCompare(b.path));

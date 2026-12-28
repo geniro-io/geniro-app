@@ -8,7 +8,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   FILE_LINES_MAX,
@@ -65,6 +73,20 @@ function expectRefused(result: unknown): void {
 
 describe('readFileLines', () => {
   describe('the working copy', () => {
+    it('refuses a server’s token file, by its own name and through a link', async () => {
+      const file = join(dir, 'server.env');
+      vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      initGitRepo(dir);
+      writeFileSync(file, 'TOKEN=synthetic-token-marker\n');
+      symlinkSync(file, join(dir, 'notes.txt'));
+
+      expectRefused(await readFileLines(request({ path: 'server.env' })));
+      expectRefused(await readFileLines(request()));
+    });
+
     it('answers the lines asked for, with the line count of the whole file', async () => {
       initGitRepo(dir);
       writeFileSync(join(dir, 'notes.txt'), numbered(10));

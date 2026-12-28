@@ -9,6 +9,7 @@ import {
   type ReadFileLinesRequest,
 } from '../shared/contracts';
 import { git, openRepository } from './git-changes';
+import { isServerEnvFile } from './server-env-file';
 
 const BINARY_PROBE_BYTES = 8_000;
 
@@ -45,6 +46,11 @@ async function readWorktreeFile(root: string, path: string): Promise<Content> {
     file.startsWith(gitDir + sep)
   ) {
     return { refusal: 'That path is outside the repository’s files.' };
+  }
+  if (isServerEnvFile(file)) {
+    return {
+      refusal: 'This file holds the keys of Geniro here and is never shown.',
+    };
   }
   let handle;
   try {

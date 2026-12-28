@@ -29,7 +29,10 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { isWithinFolders } from '../utils/artifact-image-policy';
 import { fsErrorCode } from '../utils/fs-error-code';
-import { isGeniroOwnData } from '../utils/geniro-own-data';
+import {
+  isGeniroCredentialFile,
+  isGeniroOwnData,
+} from '../utils/geniro-own-data';
 import { localMediaRoots } from '../utils/local-media-roots';
 import { scriptReadRoots } from '../utils/read-roots';
 import { isSensitivePath } from '../utils/sensitive-path';
@@ -91,6 +94,10 @@ export class LocalFileService {
   /** Geniro's own data folder, whose files are never shown. */
   protected readonly dataFolder: string = environment.userDataDir;
 
+  /** Geniro's own files with a credential in them that live elsewhere: never shown, in a work folder or not. */
+  protected readonly credentialFiles: readonly string[] =
+    environment.serverEnvFile === null ? [] : [environment.serverEnvFile];
+
   constructor(
     private readonly em: EntityManager,
     private readonly runs: RunDao,
@@ -131,6 +138,12 @@ export class LocalFileService {
       );
     }
     const real = this.realPathOf(asked);
+    if (isGeniroCredentialFile(real, this.credentialFiles)) {
+      throw new ForbiddenException(
+        'FILE_GENIRO_OWN_DATA',
+        `${asked} holds the keys of Geniro on this machine and is never shown`,
+      );
+    }
     if (
       isGeniroOwnData(asked, this.dataFolder, roots) ||
       isGeniroOwnData(real, this.dataFolder, roots)

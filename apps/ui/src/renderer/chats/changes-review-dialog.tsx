@@ -1946,14 +1946,11 @@ function GroupHeading({
             rel="noreferrer"
             title={`Open on ${hostNameOf(root.result.ref)}`}
             aria-label={`Open ${pullRequestHeading(root.result.ref)} on ${hostNameOf(root.result.ref)}`}
-            className="flex size-[24px] shrink-0 items-center justify-center rounded-md text-muted-foreground focus-outline is-hover:bg-accent max-sm:-my-[10px] max-sm:-mr-[10px] max-sm:size-touch max-sm:focus-visible:outline-offset-[-2px]">
+            className="relative flex size-[24px] shrink-0 items-center justify-center rounded-md text-muted-foreground focus-outline is-hover:bg-accent max-sm:after:absolute max-sm:after:-top-[8px] max-sm:after:left-1/2 max-sm:after:size-touch max-sm:after:-translate-x-1/2">
             <ExternalLink className="size-[14px]" aria-hidden />
           </a>
         ) : (
-          <span
-            aria-hidden="true"
-            className="size-[24px] shrink-0 max-sm:w-[34px]"
-          />
+          <span aria-hidden="true" className="size-[24px] shrink-0" />
         )}
       </Row>
       <p className="type-meta pl-[22px] text-muted-foreground">

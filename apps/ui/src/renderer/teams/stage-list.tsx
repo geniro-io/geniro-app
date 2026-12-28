@@ -22,7 +22,7 @@ import {
 import { MAX_TEAM_STAGES, type StageIssue, stageTitle } from './stage-validate';
 
 const ROW =
-  'relative flex min-h-[54px] w-full min-w-0 items-center gap-[12px] px-[14px] py-[7px] text-left text-[13px] font-normal transition-colors duration-fast ease-standard focus-outline-inset disabled:opacity-60 max-sm:min-h-[60px] max-sm:text-[15px] is-hover:bg-accent is-hover:[&_[data-slot=stage-node]>.bg-accent]:bg-card';
+  'relative isolate flex min-h-[54px] w-full min-w-0 items-center gap-[12px] px-[14px] py-[7px] text-left text-[13px] font-normal transition-colors duration-fast ease-standard focus-outline-inset disabled:opacity-60 max-sm:min-h-[60px] max-sm:text-[15px] is-hover:bg-accent is-hover:[&_[data-slot=stage-node]>.bg-accent]:bg-card';
 
 /** Where a row's owners stand: a column of its own while there is room for names. */
 const OWNERS =
@@ -54,14 +54,14 @@ function Rail({
       {first && last ? null : (
         <span
           className={cn(
-            'pointer-events-none absolute left-[25px] w-px bg-field-border',
+            'pointer-events-none absolute left-[25px] -z-10 w-px bg-field-border',
             first ? 'top-1/2' : 'top-0',
             last ? 'bottom-1/2' : 'bottom-0',
           )}
         />
       )}
       {branch ? (
-        <span className="pointer-events-none absolute top-1/2 left-[25px] h-px w-[11px] bg-field-border" />
+        <span className="pointer-events-none absolute top-1/2 left-[25px] -z-10 h-px w-[11px] bg-field-border" />
       ) : null}
     </span>
   );

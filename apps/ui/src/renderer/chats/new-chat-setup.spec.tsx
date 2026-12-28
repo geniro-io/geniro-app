@@ -33,6 +33,7 @@ function render(props: {
       <NewChatSetup
         phone={props.phone}
         where={<span data-testid="where" />}
+        who={<span data-testid="who" />}
         composer={<div data-testid="composer" />}
         setups={<span data-testid="setups" />}
         notice={props.notice}
@@ -80,6 +81,16 @@ describe('NewChatSetup notice', () => {
     expect(container.querySelector('h2')!.classList.contains('invisible')).toBe(
       true,
     );
+  });
+});
+
+describe('NewChatSetup on a phone', () => {
+  it('gives the agent pill a line of its own where both do not fit, rather than cutting both', () => {
+    render({ phone: true });
+
+    const row = part('where').parentElement!;
+    expect(part('who').parentElement).toBe(row);
+    expect(row.classList.contains('flex-wrap')).toBe(true);
   });
 });
 

@@ -4,9 +4,9 @@ import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
-/** One line of two pills: the agent's keeps its words, so it gives up its glyph and its effort. */
+/** The two pills, side by side where both fit whole, else one under the other. The agent's gives up its glyph and its effort. */
 const PHONE_PILLS_CLASS =
-  'grid max-w-full grid-cols-[fit-content(55%)_minmax(0,auto)] gap-[8px] [&_[data-slot=who-chip]>.contents>:nth-child(n+3)]:hidden [&_[data-slot=who-chip]>svg:first-child]:hidden';
+  'flex max-w-full flex-wrap gap-x-[8px] gap-y-[10px] [&>*]:max-w-full [&>*]:min-w-0 [&_[data-slot=who-chip]]:shrink [&_[data-slot=who-chip]>.contents>:nth-child(n+3)]:hidden [&_[data-slot=who-chip]>svg:first-child]:hidden';
 
 /**
  * The new-chat screen's layout: the question, the composer box, then the saved

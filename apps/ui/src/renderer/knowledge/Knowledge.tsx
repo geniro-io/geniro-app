@@ -1200,20 +1200,18 @@ export function Knowledge({
   });
   const queued =
     queue !== null && queue.entries.some((entry) => entry.id === shownId);
-  /** A document opened from outside the list takes its place in it, once the list holds it. */
-  const takePlace = useLatestCallback(() => {
+  // A document opened from outside the list takes its place once the list holds it.
+  useEffect(() => {
+    if (shownId === null || queued) {
+      return;
+    }
     const block = [blocks.card, blocks.rest].find((candidate) =>
       candidate.documents.some((row) => row.id === shownId),
     );
     if (block !== undefined) {
       setQueue(queueOf(block));
     }
-  }, [blocks, shownId]);
-  useEffect(() => {
-    if (shownId !== null && !queued) {
-      takePlace();
-    }
-  }, [shownId, queued, list.documents, list.waiting, placesSettled, takePlace]);
+  });
 
   const at =
     queue === null

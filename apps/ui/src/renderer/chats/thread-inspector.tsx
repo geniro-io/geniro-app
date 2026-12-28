@@ -36,7 +36,7 @@ import { NotesBody } from './notes-dialog';
 import type { InspectorView } from './panel-flags';
 import { PluginBlocks } from './plugin-blocks';
 import { pluginOfKey } from './plugin-parts';
-import { ProcessesSection } from './run-processes';
+import { RunProcesses } from './run-processes';
 import { ShellRows } from './shell-list';
 import { TaskCount, TaskRows } from './task-list';
 import { taskProgress } from './task-payload';
@@ -51,6 +51,7 @@ import {
 import { usePluginReveal } from './use-plugin-reveal';
 import type { FailedRead } from './use-run-daemon-read';
 import type { RunProcessesState } from './use-run-processes';
+import { WaitingMessageRows } from './waiting-messages-strip';
 
 /**
  * Where the Details stand: beside the thread as a column of their own, or as
@@ -70,6 +71,7 @@ const TITLES: Record<InspectorView, string> = {
   notes: 'Notes',
   commands: 'Running commands',
   watching: 'Watching',
+  messages: 'Waiting messages',
   place: 'Where it works',
   plugins: 'Plugins',
 };
@@ -114,6 +116,12 @@ export interface ThreadInspectorProps {
   processes?: RunProcessesState;
   onProcessesShown?: (shown: boolean) => void;
   watching: ComponentProps<typeof MonitorRows>;
+  /** The messages of other chats that wait for this one's next turn. */
+  messages: ComponentProps<typeof WaitingMessageRows>;
+  /** Opens what the chat's agent runs on, from the list on a phone. */
+  onOpenAgentSettings?: () => void;
+  /** What can be done to the chat, at the foot of the list on a phone. */
+  actions?: ReactNode;
   /** Why the last switch of a connection did not land. */
   mcpToggleError?: string | null;
   onDismissMcpToggleError?: () => void;
@@ -177,11 +185,16 @@ function CommandsPage({
         <ShellRows {...commands} whole />
       </DetailsGroup>
       {processes === undefined ? null : (
-        <ProcessesSection
-          data={processes.data}
-          error={processes.error}
-          onStopDetached={processes.stopDetached}
-        />
+        <InspectorSection label="Processes">
+          <DetailsGroup className="p-[12px]">
+            <RunProcesses
+              data={processes.data}
+              loading={processes.loading}
+              error={processes.error}
+              onStopDetached={processes.stopDetached}
+            />
+          </DetailsGroup>
+        </InspectorSection>
       )}
     </>
   );
@@ -243,6 +256,9 @@ export function ThreadInspector({
   processes,
   onProcessesShown,
   watching,
+  messages,
+  onOpenAgentSettings,
+  actions = null,
   mcpToggleError = null,
   onDismissMcpToggleError,
   failedReads = NO_FAILED_READS,
@@ -270,6 +286,7 @@ export function ThreadInspector({
     pulls: pullRequests.results.length === 0,
     pages: pageCount === 0,
     helpers: helpersValue === null,
+    messages: messages.messages.length === 0,
     plugins: !hasPlugins,
   };
   const shown: InspectorView = missing[view] === true ? 'list' : view;
@@ -312,32 +329,47 @@ export function ThreadInspector({
   );
 
   const solo = agents.agents.length === 1 ? agents.agents[0]! : null;
+  const lead =
+    solo ?? agents.agents.find(({ id }) => id === agents.leadId) ?? null;
   const page = (): ReactNode => {
     switch (shown) {
       case 'list':
         return (
-          <ThreadDetails
-            {...details}
-            onOpen={onOpen}
-            stepsOpen={!phone}
-            pullRequests={pullRequests.results}
-            pages={pageCount}
-            agents={agentsFigure(agents.agents)}
-            helpers={helpersValue}
-            notes={notesFigure(notes)}
-            commands={commands.shells}
-            watching={watching.monitors.length}
-            connections={
-              solo !== null && hasConnections(solo, agents)
-                ? {
-                    value: connectionsFigure(solo, agents),
-                    onOpen: () => setConnectionsOpen(true),
-                  }
-                : null
-            }
-            plugins={plugins.parts}
-            pluginsOffline={plugins.offline}
-          />
+          <>
+            <ThreadDetails
+              {...details}
+              messages={messages.messages.length}
+              agentSettings={
+                !phone || lead === null || onOpenAgentSettings === undefined
+                  ? null
+                  : {
+                      kind: lead.agent,
+                      model: lead.model,
+                      onOpen: onOpenAgentSettings,
+                    }
+              }
+              onOpen={onOpen}
+              stepsOpen={!phone}
+              pullRequests={pullRequests.results}
+              pages={pageCount}
+              agents={agentsFigure(agents.agents)}
+              helpers={helpersValue}
+              notes={notesFigure(notes)}
+              commands={commands.shells}
+              watching={watching.monitors.length}
+              connections={
+                solo !== null && hasConnections(solo, agents)
+                  ? {
+                      value: connectionsFigure(solo, agents),
+                      onOpen: () => setConnectionsOpen(true),
+                    }
+                  : null
+              }
+              plugins={plugins.parts}
+              pluginsOffline={plugins.offline}
+            />
+            {phone ? actions : null}
+          </>
         );
       case 'steps':
         return <StepsPage steps={details.steps} />;
@@ -389,6 +421,8 @@ export function ThreadInspector({
             <MonitorRows {...watching} />
           </DetailsGroup>
         );
+      case 'messages':
+        return <WaitingMessageRows {...messages} />;
       case 'place':
         return <PlaceFacts place={details.place} />;
       case 'plugins':

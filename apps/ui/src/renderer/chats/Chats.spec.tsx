@@ -401,7 +401,6 @@ vi.mock('../debug/report-ui-errors', async (importOriginal) => ({
 // Counts the chat screen's own renders through a child it redraws on every one.
 const chatHeaderRenders = vi.hoisted(() => ({
   count: 0,
-  changesCount: null as number | null | undefined,
 }));
 vi.mock('./chat-header', async (importOriginal) => {
   const actual = await importOriginal<typeof chatHeaderModule>();
@@ -412,7 +411,6 @@ vi.mock('./chat-header', async (importOriginal) => {
       props: Parameters<typeof actual.ChatHeader>[0],
     ) {
       chatHeaderRenders.count += 1;
-      chatHeaderRenders.changesCount = props.changesCount;
       return createElement(actual.ChatHeader, props);
     },
   };
@@ -1177,13 +1175,13 @@ async function pickHeaderAction(
   await clickEl(option);
 }
 
-/** A row of the phone's ⋯ sheet, by how it starts. */
-const sheetRow = (label: string): HTMLElement =>
+/** An action at the foot of a phone's Details, where ⋯ leads, by how it starts. */
+const footAction = (label: string): HTMLButtonElement | undefined =>
   [
-    ...document.querySelectorAll<HTMLElement>(
-      '[data-slot="composer-panel-row"]',
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="chat-actions"] button',
     ),
-  ].find((row) => row.textContent?.startsWith(label))!;
+  ].find((row) => row.textContent?.startsWith(label));
 
 /** A row of the open chat's Details, in the side panel. */
 const detailsRow = (container: HTMLElement, slot: string): HTMLElement | null =>
@@ -7389,13 +7387,12 @@ describe('Chats — the changes chip', () => {
     expect(chipOf(container)?.title).toContain('gh is not installed');
   });
 
-  it('draws no chip for a thread with no pull request and no changes, and counts none on the phone', async () => {
+  it('draws no chip for a thread with no pull request and no changes, and no Changes row in its Details', async () => {
     window.geniro.getPullRequestsByRef = vi.fn(async () => []);
     window.geniro.getChangesSince = vi.fn(async () => ({
       ...goneFolder,
       unavailableReason: null,
     }));
-    chatHeaderRenders.changesCount = undefined;
 
     const container = await openMergedThread({
       cwd: '/proj',
@@ -7403,7 +7400,9 @@ describe('Chats — the changes chip', () => {
     });
 
     expect(chipOf(container)).toBeNull();
-    expect(chatHeaderRenders.changesCount).toBe(0);
+    await clickEl(container.querySelector('button[aria-label="Details"]')!);
+    expect(detailsRow(container, 'details-notes')).not.toBeNull();
+    expect(detailsRow(container, 'details-changes')).toBeNull();
   });
 
   it('draws the changes of a pull request on a thread opened off the sidebar’s list, its folder gone', async () => {
@@ -7433,14 +7432,14 @@ describe('Chats — the changes chip', () => {
     );
     window.geniro.getPullRequestsByRef = getPullRequestsByRef;
     const { client } = makeClient();
-    await mount(client, undefined, { openRunId: 'r1' });
+    const container = await mount(client, undefined, { openRunId: 'r1' });
     await flushChats();
     await flushChats();
 
     expect(getPullRequestsByRef).toHaveBeenCalledWith([
       expect.objectContaining({ number: 87, url: mergedUrl }),
     ]);
-    expect(chatHeaderRenders.changesCount).toBe(3);
+    expect(chipOf(container)?.textContent).toContain('+10');
   });
 });
 
@@ -32468,7 +32467,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(listHidden(container)).toBe(false);
   });
 
-  it('gives the keyboard to More actions once a search opened from the actions sheet closes', async () => {
+  it('gives the keyboard to More actions once a search opened from the Details closes', async () => {
     stubNarrowMatchMedia(true);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client } = makeClient();
@@ -32479,16 +32478,10 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     )!;
     more.focus();
     await clickEl(more);
-    const row = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="bottom-sheet"] button',
-      ),
-    ].find((button) => button.textContent?.startsWith('Search in this chat'))!;
+    const row = footAction('Search in this chat')!;
     row.focus();
     await clickEl(row);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull(),
-    );
+    expect(document.querySelector('[data-slot="thread-inspector"]')).toBeNull();
 
     await act(async () => {
       document
@@ -32499,19 +32492,37 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(document.activeElement).toBe(more);
   });
 
-  it('the phone actions sheet’s Changes row opens the review screen', async () => {
+  it('opens the review screen from the Changes row of a phone’s Details', async () => {
     stubNarrowMatchMedia(true);
+    window.geniro.getChangesSince = vi.fn(async () => ({
+      changes: [
+        {
+          path: 'src/a.ts',
+          status: 'modified' as const,
+          oldPath: null,
+          diff: null,
+          added: 2,
+          removed: 1,
+        },
+      ],
+      truncated: false,
+      unavailableReason: null,
+      movedOffStart: false,
+      upstreamBase: null,
+      baseSha: null,
+      pullRequest: null,
+    }));
+    api.listChats.mockResolvedValue([
+      { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
+    ]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
+    await flushChats();
     await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
-    const changes = [
-      ...document.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.startsWith('Changes'));
-    expect(changes).toBeDefined();
-    await clickEl(changes!);
+    await clickEl(detailsRow(container, 'details-changes')!);
 
     expect(
       document.querySelector('[data-slot="dialog-title"]')?.textContent,
@@ -32520,16 +32531,34 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
   it('closes the review screen when another screen is chosen, so it never stands over that screen', async () => {
     stubNarrowMatchMedia(true);
+    window.geniro.getChangesSince = vi.fn(async () => ({
+      changes: [
+        {
+          path: 'src/a.ts',
+          status: 'modified' as const,
+          oldPath: null,
+          diff: null,
+          added: 2,
+          removed: 1,
+        },
+      ],
+      truncated: false,
+      unavailableReason: null,
+      movedOffStart: false,
+      upstreamBase: null,
+      baseSha: null,
+      pullRequest: null,
+    }));
+    api.listChats.mockResolvedValue([
+      { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
+    ]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
+    await flushChats();
     await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
-    await clickEl(
-      [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-        (button) => button.textContent?.startsWith('Changes'),
-      )!,
-    );
+    await clickEl(detailsRow(container, 'details-changes')!);
     expect(
       document.querySelector('[data-slot="dialog-title"]')?.textContent,
     ).toContain('Changes');
@@ -32634,7 +32663,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(panel()).toBeNull();
   });
 
-  it('closes the archive question of a thread page on the first platform back, and the thread on the next', async () => {
+  it('steps back from the archive question to the Details it was asked in, to the chat, to the list', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
@@ -32657,9 +32686,15 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
     expect(listHidden(container)).toBe(true);
     expect(document.body.textContent).not.toContain('Archive this chat?');
+    const details = (): Element | null =>
+      container.querySelector('[data-slot="thread-inspector"]');
+    expect(details()).not.toBeNull();
 
-    await afterPopstate(() => history.back(), 'the next platform back');
-    // The sheet Archive was picked in left its entry, which this Back passes.
+    await afterPopstate(() => history.back(), 'out of the Details');
+    expect(details()).toBeNull();
+    expect(listHidden(container)).toBe(true);
+
+    await afterPopstate(() => history.back(), 'out of the thread');
     await act(async () => {
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 20);
@@ -33134,7 +33169,6 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       );
 
     await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
-    await clickEl(sheetRow('Details'));
     expect(inspectorPage()).not.toBeNull();
 
     await afterPopstate(
@@ -33176,7 +33210,6 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       container.querySelector('[data-slot="thread-inspector"] h2')?.textContent;
 
     await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
-    await clickEl(sheetRow('Details'));
     await pickAgent(container, 'Grace');
     expect(title()).toBe('Grace');
 
@@ -36053,7 +36086,6 @@ describe('Chats — one hosted conversation', () => {
           .closest('section')!;
 
       await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
-      await clickEl(sheetRow('Details'));
 
       expect(inspector()?.dataset.placement).toBe('page');
       expect(conversation().classList.contains('hidden')).toBe(true);

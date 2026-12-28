@@ -226,9 +226,6 @@ export function FileViewerDialog({
     reading.kind === 'missing' || reading.kind === 'protected'
       ? []
       : [
-          ...(narrow && text !== null
-            ? [{ value: 'contents', label: copyLabel }]
-            : []),
           { value: 'path', label: 'Copy path' },
           { value: 'finder', label: 'Show in Finder', ...onMac },
           ...(text === null
@@ -237,9 +234,6 @@ export function FileViewerDialog({
         ];
   const onMenu = (value: string): void => {
     switch (value) {
-      case 'contents':
-        copy(text ?? '', 'Contents');
-        return;
       case 'path':
         copy(path, 'Path');
         return;
@@ -267,12 +261,11 @@ export function FileViewerDialog({
       title={
         <DialogPageTitle
           title={name}
+          cutMiddle
           detail={folder === '' ? null : <MiddleCutText text={folder} />}>
           {copiedNote}
           {narrow ? null : viewSwitch}
-          {narrow || text === null ? null : (
-            <CopyButton text={text} label={copyLabel} />
-          )}
+          {text === null ? null : <CopyButton text={text} label={copyLabel} />}
           {menu.length === 0 ? null : (
             <HandsOffFocus className="contents">
               <RowActionsMenu

@@ -470,6 +470,24 @@ describe('FileViewerDialog — actions by client', () => {
     Reflect.deleteProperty(navigator, 'clipboard');
   });
 
+  it('keeps Copy contents in sight on a phone, out of ⋯', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    await open('/repo/report.md', () =>
+      Promise.resolve(answer({ text: '# Report' })),
+    );
+
+    expect(
+      document.querySelector('button[aria-label="Copy contents"]'),
+    ).not.toBeNull();
+    expect(await menuLabels()).not.toContain('Copy contents');
+    vi.unstubAllGlobals();
+  });
+
   it('gives a folder and a binary file the way to Finder where they stand', async () => {
     for (const state of ['folder', 'binary'] as const) {
       await open(`/repo/${state}`, () => Promise.resolve(answer({ state })));

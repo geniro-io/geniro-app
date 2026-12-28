@@ -49,6 +49,7 @@ import {
   type GoalChecksContext,
   NO_CHECK_CARDS,
 } from './goal-check';
+import { EMPTY_CHECK_DRAFT, type GoalCheckDraft } from './goal-drafts';
 import { GoalConfirm, GoalShownDetails, GoalShownLine } from './goal-evidence';
 import { GoalForm } from './goal-form';
 import { GoalStateMark } from './goal-marks';
@@ -82,21 +83,6 @@ export interface GoalsActions {
   runCheck: (goalId: string, shown: RunGoalCheckRunDto) => Promise<unknown>;
   stopCheck: (goalId: string) => Promise<unknown>;
 }
-
-/** The add form's command and mark, kept by the owner beside the goal's text. */
-export interface GoalCheckDraft {
-  open: boolean;
-  kind: GoalCheckKind;
-  command: string;
-  neverStale: boolean;
-}
-
-export const EMPTY_CHECK_DRAFT: GoalCheckDraft = {
-  open: false,
-  kind: GoalCheckKind.Command,
-  command: '',
-  neverStale: false,
-};
 
 const NO_CONTEXT: GoalChecksContext = {
   runId: null,

@@ -13,6 +13,7 @@ export type InspectorView =
   | 'notes'
   | 'commands'
   | 'watching'
+  | 'messages'
   | 'place'
   | 'plugins';
 
@@ -56,6 +57,7 @@ export const INSPECTOR_VIEWS: readonly InspectorView[] = [
   'notes',
   'commands',
   'watching',
+  'messages',
   'place',
   'plugins',
 ];

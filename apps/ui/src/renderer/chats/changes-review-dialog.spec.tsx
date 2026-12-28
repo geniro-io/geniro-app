@@ -19,6 +19,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { createLiveValue } from '../components/live-value';
+import { overlaysHoldInput } from '../components/overlay-closers';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
@@ -1917,6 +1918,24 @@ describe('ChangesReviewDialog — the file filter', () => {
     expect(renderCounts.buttons).toBe(before);
     expect(list()).toContain('a.ts');
     expect(list()).not.toContain('b.ts');
+  });
+});
+
+describe('ChangesReviewDialog — leaving for another section', () => {
+  it('asks about a comment being typed, never about a search for a file', async () => {
+    await mount(screen());
+    await typeIntoFilter(
+      document.querySelector<HTMLInputElement>(
+        'input[aria-label="Find a file"]',
+      )!,
+      'src/a',
+    );
+    expect(overlaysHoldInput()).toBe(false);
+
+    const field = document.createElement('textarea');
+    document.querySelector('[data-slot="review-feed"]')!.append(field);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(overlaysHoldInput()).toBe(true);
   });
 });
 

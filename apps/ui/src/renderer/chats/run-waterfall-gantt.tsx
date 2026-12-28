@@ -209,9 +209,80 @@ const TIP_OFFSET = 16;
 /** The gap kept between the panel and the window's edges. */
 const TIP_MARGIN = 8;
 
-/** A bar is 10px tall: on a phone its press reaches over the whole 44px lane. */
-const PHONE_BAR_REACH_CLASS =
-  'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[17px]';
+/** One mark of a lane: a press of its own, or on a phone, where {@link LanePress} takes the lane's, only drawn. */
+function Mark({
+  narrow,
+  'aria-label': label,
+  onClick,
+  ...rest
+}: React.ComponentProps<'button'> & {
+  narrow: boolean;
+  onClick: React.MouseEventHandler<HTMLElement>;
+}): React.JSX.Element {
+  return narrow ? (
+    <span
+      aria-hidden="true"
+      data-slot={(rest as { 'data-slot'?: string })['data-slot']}
+      data-mark={(rest as { 'data-mark'?: string })['data-mark']}
+      className={rest.className}
+      style={rest.style}>
+      {rest.children}
+    </span>
+  ) : (
+    <button type="button" aria-label={label} onClick={onClick} {...rest} />
+  );
+}
+
+/** The mark drawn nearest to a point of its lane. */
+function nearestMark(
+  marks: readonly { mark: WaterfallMark; placed: Placed }[],
+  pct: number,
+): WaterfallMark | null {
+  const away = ({ leftPct, widthPct }: Placed): number =>
+    Math.max(leftPct - pct, pct - leftPct - widthPct, 0);
+  let nearest: { mark: WaterfallMark; placed: Placed } | null = null;
+  for (const each of marks) {
+    if (nearest === null || away(each.placed) < away(nearest.placed)) {
+      nearest = each;
+    }
+  }
+  return nearest?.mark ?? null;
+}
+
+/**
+ * A phone's press on a lane, 44px tall and as long as the lane: it picks the
+ * mark nearest to the finger, since a short one is a few pixels wide. The
+ * details under the chart step to the ones beside it.
+ */
+function LanePress({
+  label,
+  marks,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  marks: readonly { mark: WaterfallMark; placed: Placed }[];
+  selected: WaterfallMark | null;
+  onSelect: (mark: WaterfallMark | null) => void;
+}): React.JSX.Element | null {
+  return marks.length === 0 ? null : (
+    <button
+      type="button"
+      data-slot="waterfall-lane-press"
+      aria-label={label}
+      className="absolute inset-x-0 -inset-y-[17px] z-30 cursor-pointer rounded-md focus-outline"
+      onMouseMove={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        const mark = nearestMark(
+          marks,
+          pctWithin(event.currentTarget, event.clientX) ?? 0,
+        );
+        onSelect(sameMark(selected, mark) ? null : mark);
+      }}
+    />
+  );
+}
 
 /** Where a panel `size` long stands on one axis: past the pointer, else before it, else against the window's edge. */
 export function tipEdge(at: number, size: number, room: number): number {
@@ -399,6 +470,7 @@ export function Gantt({
               />
               <LaneTrack
                 data={data}
+                narrow={narrow}
                 lane={lane}
                 turns={turns.get(lane.memberId) ?? []}
                 runFrom={runFrom}
@@ -548,6 +620,7 @@ function markState(selected: boolean, offPath: boolean): string {
  */
 function LaneTrack({
   data,
+  narrow,
   lane,
   turns,
   runFrom,
@@ -562,6 +635,7 @@ function LaneTrack({
   atOf,
 }: {
   data: RunWaterfallDto;
+  narrow: boolean;
   lane: RunWaterfallLane;
   turns: readonly Indexed<RunWaterfallTurn>[];
   runFrom: number;
@@ -655,8 +729,8 @@ function LaneTrack({
         const start = Date.parse(turn.startedAt);
         const fill = turnContextFill(turn);
         return (
-          <button
-            type="button"
+          <Mark
+            narrow={narrow}
             key={`t-${at}`}
             data-slot="waterfall-turn"
             data-mark={markKey(mark)}
@@ -664,7 +738,6 @@ function LaneTrack({
             aria-label={turnLabel(laneName, turn)}
             className={cn(
               'absolute inset-y-0 rounded-full',
-              PHONE_BAR_REACH_CLASS,
               TURN_OUTCOME_CLASS[turn.outcome],
               markState(
                 sameMark(selected, mark),
@@ -692,9 +765,22 @@ function LaneTrack({
                 />
               </span>
             )}
-          </button>
+          </Mark>
         );
       })}
+      {narrow ? (
+        <LanePress
+          label={`Pick a reply of ${laneName}`}
+          marks={turns.flatMap(({ item, index }) => {
+            const placed = placeIn(item.startedAt, item.durationMs, view);
+            return placed === null
+              ? []
+              : [{ mark: { kind: 'turn', index } as const, placed }];
+          })}
+          selected={selected}
+          onSelect={onSelect}
+        />
+      ) : null}
 
       {critical ? (
         <PathUnderline
@@ -812,8 +898,8 @@ function WaitLane({
             start + wait.durationMs,
           );
           return placed === null ? null : (
-            <button
-              type="button"
+            <Mark
+              narrow={narrow}
               key={index}
               data-slot="waterfall-wait"
               data-mark={markKey(mark)}
@@ -822,7 +908,6 @@ function WaitLane({
               }
               className={cn(
                 'absolute inset-y-0 rounded-full bg-attention',
-                PHONE_BAR_REACH_CLASS,
                 markState(sameMark(selected, mark), critical && !lit),
               )}
               style={spot(placed)}
@@ -866,6 +951,19 @@ function WaitLane({
             />
           );
         })}
+        {narrow ? (
+          <LanePress
+            label="Pick a wait"
+            marks={data.waits.flatMap((wait, index) => {
+              const placed = placeIn(wait.startedAt, wait.durationMs, view);
+              return placed === null
+                ? []
+                : [{ mark: { kind: 'wait', index } as const, placed }];
+            })}
+            selected={selected}
+            onSelect={onSelect}
+          />
+        ) : null}
         {critical ? (
           <PathUnderline
             path={data.criticalPath}

@@ -13,6 +13,7 @@ import {
   pullRequestResult,
 } from '../__fixtures__/pull-request-follows';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import { sharePanelsStub } from '../__tests__/share-panels';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
 import { pinWholeSecond } from '../__tests__/whole-second';
@@ -38,7 +39,10 @@ import {
 import { ArtifactShareContext } from './artifact-share';
 import type { LiveState } from './live-text';
 import { LiveTextStoreContext } from './live-text-store';
-import type { PublishedArtifact } from './published-artifact';
+import {
+  ArtifactUrlContext,
+  type PublishedArtifact,
+} from './published-artifact';
 import type { MemberSettingsOffer } from './run-member-settings';
 import type { WorkflowEntry } from './transcript-groups';
 import { mcpScopeKey } from './use-agent-mcp';
@@ -294,6 +298,53 @@ describe('PagesPage', () => {
       'private',
       'waiting',
     ]);
+  });
+});
+
+describe('a page opened from the Details', () => {
+  it('saves as a file from its ⋯, as it does from its card in the chat', async () => {
+    const saveArtifact = vi.fn(() =>
+      Promise.resolve({ saved: true, path: '/tmp/plan.html' }),
+    );
+    window.geniro = createPreloadStub({ saveArtifact });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve('<html><body>plan</body></html>'),
+        }),
+      ),
+    );
+    const el = render(
+      <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1/page'}>
+        <AgentCards
+          terminalReasons={TERMINALS}
+          agents={[]}
+          published={[
+            {
+              artifactId: 'plan',
+              version: 1,
+              title: 'plan',
+              summary: null,
+              key: 'k'.repeat(64),
+            },
+          ]}
+          onOpenThread={vi.fn()}
+        />
+      </ArtifactUrlContext.Provider>,
+    );
+    act(() => el.querySelector<HTMLElement>('[data-slot="page-row"]')!.click());
+    await pressRowMenuItem(
+      document.querySelector<HTMLElement>(
+        'button[aria-label="More for plan"]',
+      )!,
+      'Save as an HTML file',
+    );
+
+    await vi.waitFor(() => expect(saveArtifact).toHaveBeenCalledTimes(1));
+    vi.unstubAllGlobals();
   });
 });
 

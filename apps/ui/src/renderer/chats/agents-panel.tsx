@@ -105,6 +105,7 @@ import {
 import { AgentsApiContext } from './agents-api-context';
 import { ArtifactDialog } from './artifact-dialog';
 import type { RunArtifact } from './artifact-payload';
+import { useArtifactSaver } from './artifact-save';
 import { ArtifactShareContext, hasLink } from './artifact-share';
 import { bareUrl, briefParts, plainMarkdownText } from './brief-text';
 import { ChatLink } from './browser/chat-link';
@@ -3134,6 +3135,7 @@ export function PagesPage({
   links: readonly RunArtifact[];
 }): React.JSX.Element {
   const sharing = useContext(ArtifactShareContext);
+  const saver = useArtifactSaver();
   const [open, setOpen] = useState<PublishedArtifact | null>(null);
   return (
     <>
@@ -3173,7 +3175,11 @@ export function PagesPage({
       <ArtifactDialog
         artifact={open}
         open={open !== null}
-        onClose={() => setOpen(null)}
+        onClose={() => {
+          setOpen(null);
+          saver.dismiss();
+        }}
+        saver={saver}
       />
     </>
   );

@@ -13,9 +13,11 @@ import {
   IdCard,
   KanbanSquare,
   ListChecks,
+  Mail,
   NotebookPen,
   Plug,
   Puzzle,
+  SlidersHorizontal,
   Target,
   Timer,
   UsersRound,
@@ -32,6 +34,8 @@ import { MiddleCutText } from '../components/middle-cut-text';
 import { StateGlyph } from '../components/state-mark';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { WORKPLACE_META } from '../tasks/workplace';
+import type { AgentDisplay } from './agent-activity';
+import { AgentsApiContext } from './agents-api-context';
 import { ChangesFigures } from './composer-shelf';
 import { DetailsGroup, DetailsRow } from './details-rows';
 import { folderName } from './directory-select';
@@ -50,6 +54,7 @@ import { type MetricsInputs, useMetricsReading } from './thread-metrics';
 import { TaskOpenContext } from './thread-title';
 import type { ChangesReading } from './use-changes-source';
 import { useGitInfo } from './use-git-info';
+import { useModelDisplayName } from './use-model-display-name';
 import { type PluginRuns, usePluginView } from './use-plugin-runs';
 import { useSteadyShells } from './use-steady-shells';
 
@@ -370,6 +375,27 @@ function TimeAndCostRow({
   );
 }
 
+function AgentSettingsRow({
+  kind,
+  model,
+  onOpen,
+}: {
+  kind: AgentDisplay['agent'];
+  model: string | null;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const name = useModelDisplayName(useContext(AgentsApiContext), kind, model);
+  return (
+    <DetailsRow
+      slot="details-agent-settings"
+      icon={<SlidersHorizontal aria-hidden="true" />}
+      label="Agent settings"
+      value={name}
+      onPress={onOpen}
+    />
+  );
+}
+
 function PluginRow({
   block,
   runs,
@@ -429,6 +455,14 @@ export interface ThreadDetailsProps {
   notes: string | null;
   commands: readonly ShellRun[];
   watching: number;
+  /** Messages of other chats that wait for this one's next turn. */
+  messages: number;
+  /** Phone: what the chat's agent runs on, and the way to change it. */
+  agentSettings: {
+    kind: AgentDisplay['agent'];
+    model: string | null;
+    onOpen: () => void;
+  } | null;
   /** The connections of a chat with one agent; a team's are on each agent's page. */
   connections: { value: string | null; onOpen: () => void } | null;
   metrics: MetricsInputs;
@@ -460,6 +494,8 @@ export function ThreadDetails({
   notes,
   commands,
   watching,
+  messages,
+  agentSettings,
   connections,
   metrics,
   onOpenTimeAndCost,
@@ -583,8 +619,6 @@ export function ThreadDetails({
           value={notes}
           onPress={() => onOpen('notes')}
         />
-      </DetailsGroup>
-      <DetailsGroup>
         {running.length === 0 ? null : (
           <DetailsRow
             slot="details-commands"
@@ -602,6 +636,20 @@ export function ThreadDetails({
             value={watching}
             onPress={() => onOpen('watching')}
           />
+        )}
+        {messages === 0 ? null : (
+          <DetailsRow
+            slot="details-messages"
+            icon={<Mail aria-hidden="true" />}
+            label="Waiting messages"
+            value={messages}
+            onPress={() => onOpen('messages')}
+          />
+        )}
+      </DetailsGroup>
+      <DetailsGroup>
+        {agentSettings === null ? null : (
+          <AgentSettingsRow {...agentSettings} />
         )}
         {connections === null ? null : (
           <DetailsRow

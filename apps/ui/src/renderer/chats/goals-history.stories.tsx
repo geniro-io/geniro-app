@@ -129,7 +129,7 @@ function Goals({
   return (
     <div className="w-[328px]">
       <GoalsPage
-        goals={goals}
+        goals={{ runId: 'story', ...goals }}
         stages={
           stages === null
             ? undefined

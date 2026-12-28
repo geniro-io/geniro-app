@@ -38,8 +38,8 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## The header, ⋯ and Details (user decisions, 2026-12-27)
 
-- The open chat's header holds its title, one state, the goals proven, Details and ⋯, nothing else. On a phone it is two lines, and Details, Changes, Pull requests and what the chat's row in the list offers (pin, colour, group) are rows of ⋯.
-- An action on the chat is a row of ⋯ (`chat-header.tsx`), never a button beside the title. A system chat keeps one text button there, its source or its first own action. What only the Mac can do stays in a paired phone's ⋯, greyed with `ON_YOUR_MAC`.
+- The open chat's header holds its title, one state, the goals proven, Details and ⋯, nothing else. On a phone it is two lines, and ⋯ opens Details, with the chat's actions and what its row in the list offers (pin, colour, group) at the foot.
+- An action on the chat is a row of ⋯ and of the foot of a phone's Details, both from `header-actions.tsx`, never a button beside the title. A system chat keeps one text button there, its source or its first own action. The foot leaves out what the list above it already opens, and says in a line that the browser and the terminal are on the Mac.
 - What a chat has besides its three shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
 - The rows that change a chat's place are built in `chat-place-menu.tsx` for the list and for ⋯ alike.
 
@@ -48,9 +48,10 @@ A line marked (user decision) is not reopened without asking the user.
 - One list (`thread-details.tsx`), never tabs again; a row opens its page in the same column with Back (`thread-inspector.tsx`), and the page is remembered per thread. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it.
 - Agents, Goals, History, Notes, and Time and cost are always in the list. Any other row is there only while it has something to show and joins in its own fixed place, never reordering the rest. A remembered page with nothing left to show falls back to the list without being forgotten.
 - No Context row: the composer's ring opens the whole readout. The switch that fixes a thread's pull requests is also in ⋯, since its row is not there before the first pull request.
-- An agent's page, its card in the transcript and its lane in Time and cost take one avatar colour, from the member's id.
+- An agent's page, its card in the transcript and its lane in Time and cost take one avatar colour, from the member's id; a chat's only agent has its name and its CLI's glyph in all three.
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.
 - Reads are gated on their page being shown (`onProcessesShown`, `mcpOpen`), never on the inspector being open.
+- A goal being typed is kept per thread (`goal-drafts.ts`), never in the page that draws its field: a look at History must not lose it.
 - The plugins' page stays mounted, hidden, so what the reader typed in a plugin's page stays; the timer is the thread's (`plugins.md` → _Renderer_).
 - History is the thread's one overview; there is no timeline popover. A team's notes count is one figure (`teamNoteCount`), never a list's length.
 - On a phone Back leaves one thing at a time: an agent's page, the agents, Details, the chat.

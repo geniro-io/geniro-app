@@ -57,7 +57,7 @@ export function WaitingMessagesStrip({
           type="button"
           variant="ghost"
           size="sm"
-          className="shrink-0 px-1.5 text-xs"
+          className="shrink-0 px-1.5 text-xs max-sm:text-[13px]"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}>
           {open ? 'Hide' : 'Show'}
@@ -65,17 +65,38 @@ export function WaitingMessagesStrip({
       </div>
       {open ? (
         <div className="flex max-h-[240px] flex-col gap-1 overflow-y-auto overscroll-contain max-sm:max-h-[180px]">
-          {messages.map((message) => (
-            <WaitingMessageStripRow
-              key={message.id}
-              message={message}
-              onDeliver={onDeliver}
-              onRemove={onRemove}
-            />
-          ))}
+          <WaitingMessageRows
+            messages={messages}
+            onDeliver={onDeliver}
+            onRemove={onRemove}
+          />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The waiting messages themselves, a card each: under the strip, and on their page of the Details. */
+export function WaitingMessageRows({
+  messages,
+  onDeliver,
+  onRemove,
+}: {
+  messages: readonly WaitingMessageDto[];
+  onDeliver: (messageId: string) => Promise<DeliveredWaitingMessageDto>;
+  onRemove: (messageId: string) => Promise<void>;
+}): React.JSX.Element {
+  return (
+    <>
+      {messages.map((message) => (
+        <WaitingMessageStripRow
+          key={message.id}
+          message={message}
+          onDeliver={onDeliver}
+          onRemove={onRemove}
+        />
+      ))}
+    </>
   );
 }
 
@@ -131,7 +152,7 @@ function WaitingMessageStripRow({
   return (
     <div
       data-slot="waiting-message-strip-row"
-      className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-card px-2.5 py-1.5 text-xs">
+      className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-card px-2.5 py-1.5 text-xs max-sm:text-[13px]">
       <div className="flex min-w-0 items-center gap-1.5">
         <Mail
           aria-hidden="true"
@@ -149,7 +170,7 @@ function WaitingMessageStripRow({
             type="button"
             variant="ghost"
             size="sm"
-            className="shrink-0 px-1.5 text-xs"
+            className="shrink-0 px-1.5 text-xs max-sm:text-[13px]"
             busy={delivering}
             disabled={removing}
             title="Open a turn in this chat now; the agent reads this message"
@@ -161,7 +182,7 @@ function WaitingMessageStripRow({
           type="button"
           variant="ghost"
           size="sm"
-          className="shrink-0 px-1.5 text-xs"
+          className="shrink-0 px-1.5 text-xs max-sm:text-[13px]"
           busy={removing}
           disabled={delivering}
           onClick={() => void remove()}>

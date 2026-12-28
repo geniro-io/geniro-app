@@ -49,6 +49,15 @@ import { TeamPreviewPane } from './team-preview-pane';
 export { isTargetRefused, type ProjectDefaultChoice, type TargetTeam };
 
 const NO_AGENTS: readonly SavedAgentWire[] = [];
+interface TargetNotes {
+  agent: string;
+  cli: string;
+}
+
+const CHAT_NOTES: TargetNotes = {
+  agent: 'Model and approvals come from the agent.',
+  cli: CLI_PREVIEW_NOTE,
+};
 const LIST_WIDTH = 320;
 const PREVIEW_WIDTH = 260;
 
@@ -90,8 +99,8 @@ export function TargetSelect({
   agentsApi?: DaemonApis['agents'] | null;
   /** Muted words after the name, such as "as the project does". */
   suffix?: string;
-  /** What an agent brings to this setting, under its preview. */
-  agentNote?: string;
+  /** What an agent and a CLI bring to this setting, under their previews. */
+  notes?: TargetNotes;
 } & LibraryOptions): React.JSX.Element {
   const {
     projectId,
@@ -99,7 +108,7 @@ export function TargetSelect({
     loadTeam,
     agentsApi,
     suffix,
-    agentNote,
+    notes,
     clis,
     teamsFirst,
     nobody,
@@ -120,7 +129,7 @@ export function TargetSelect({
       loadTeam={loadTeam}
       agentsApi={agentsApi}
       suffix={suffix}
-      agentNote={agentNote}
+      notes={notes}
       clis={clis}
       teamsFirst={teamsFirst}
       nobody={nobody}
@@ -242,7 +251,7 @@ function LibrarySelect({
   loadTeam,
   agentsApi,
   suffix,
-  agentNote = 'Model and approvals come from the agent.',
+  notes = CHAT_NOTES,
   fullName = false,
   clis = true,
   teamsFirst,
@@ -260,7 +269,7 @@ function LibrarySelect({
     loadTeam?: (slug: string) => Promise<Team>;
     agentsApi?: DaemonApis['agents'] | null;
     suffix?: string;
-    agentNote?: string;
+    notes?: TargetNotes;
   }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const contextApi = React.useContext(AgentsApiContext);
@@ -360,7 +369,7 @@ function LibrarySelect({
                 <>
                   <AgentPreviewHead agent={agent} library={agents} />
                   <AgentPreviewFacts agent={agent} agentsApi={api} />
-                  <PreviewNote>{agentNote}</PreviewNote>
+                  <PreviewNote>{notes.agent}</PreviewNote>
                 </>
               ),
             },
@@ -373,7 +382,7 @@ function LibrarySelect({
           {
             label: agentDisplayName(identities, cli),
             items: [],
-            content: <PreviewNote>{CLI_PREVIEW_NOTE}</PreviewNote>,
+            content: <PreviewNote>{notes.cli}</PreviewNote>,
           },
         ];
   }

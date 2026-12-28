@@ -159,7 +159,7 @@ export const StartCommandCenterChatSchema = chatChipsSchema
       .min(1)
       .optional()
       .describe(
-        "The saved agent the manager works as: its CLI, model, account and compaction are used instead of the ones sent here, and its approvals wherever they are stricter. One that lives in a single project is refused, since the manager works for all of them",
+        'The saved agent the manager works as: its CLI, model, account and compaction are used instead of the ones sent here, and its approvals wherever they are stricter. One that lives in a single project is refused, since the manager works for all of them',
       ),
   })
   .meta({ id: 'StartCommandCenterChat' });

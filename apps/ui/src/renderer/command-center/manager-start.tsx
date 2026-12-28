@@ -33,8 +33,11 @@ import { blankTriageChoiceFor } from '../settings/memory-triage-settings';
 import { managerStartRequest } from './manager-start-request';
 
 const NO_TEAMS: readonly TargetTeam[] = [];
-const AGENT_NOTE =
-  'It brings its instructions, model, account and connections. The Manager’s own rules stay on top.';
+const NOTES = {
+  agent:
+    'It brings its instructions, model, account and connections. The Manager’s own rules and permissions stay on top.',
+  cli: 'The CLI as it is: no name, role or instructions of its own.',
+};
 
 /**
  * The command center before its manager exists: the agent and model settings,
@@ -146,11 +149,12 @@ export function ManagerStart({
     <section
       aria-label="Start the Manager"
       className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center text-sm">
-      <p className="text-muted-foreground">
+      <p className="text-balance text-muted-foreground">
         The Manager writes to your chats for you, shows you when each one
-        finishes, and starts new ones when you ask. Run it on
+        finishes, and starts new ones when you ask. Run it as one of your agents
+        or on a CLI.
       </p>
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
+      <div className="flex min-w-0 flex-wrap items-center justify-center gap-1 text-left">
         {awaitsAgents ? (
           <LoadingChip noun="agents" />
         ) : (
@@ -159,7 +163,7 @@ export function ManagerStart({
             teams={NO_TEAMS}
             agents={agents}
             agentsApi={apis.agents}
-            agentNote={AGENT_NOTE}
+            notes={NOTES}
             cliDetections={cliDetections}
             aria-label="Manager agent"
             onChange={pickTarget}

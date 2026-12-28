@@ -138,8 +138,8 @@ import {
   readPendingQuestion,
   serializePendingQuestion,
 } from '../utils/pending-question';
-import { NO_ATTENTION_MEMORY, readAttention } from '../utils/run-attention';
 import type { RunAgentCopy } from '../utils/run-agent-copy';
+import { NO_ATTENTION_MEMORY, readAttention } from '../utils/run-attention';
 import { readRestartContinuation } from '../utils/run-restart-continuation';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
 import {

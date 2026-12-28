@@ -19,6 +19,7 @@ import {
   MemberAvatar,
 } from '../components/member-avatar';
 import { plural } from '../plural';
+import { personOf } from '../teams/member-person';
 import type { PanelItem, PanelSection } from './composer-panel';
 import {
   SAVED_AGENTS_UNREAD_TEXT,
@@ -72,25 +73,32 @@ export function savedAgentFace(
   );
 }
 
-/** The face of the saved agent a chat works as, drawn from its name once the agent is gone; null for a chat on a plain CLI. */
-export function runAgentFace(
+/** The name and face of the saved agent a chat works as, drawn from the name it had once the agent is gone; null for a chat on a plain CLI. */
+export function chatAgentOf(
   run: Pick<RunDto, 'agentId' | 'workerName'>,
   agents: readonly SavedAgentWire[],
-  className?: string,
-): React.JSX.Element | null {
+  faceClassName?: string,
+): { name: string; face: React.JSX.Element } | null {
   const { agentId, workerName } = run;
   if (!agentId || !workerName) {
     return null;
   }
-  return (
-    <MemberAvatar
-      name={workerName}
-      avatar={agents.find((entry) => entry.id === agentId)?.agent.avatar}
-      colorKey={agentId}
-      size={20}
-      className={className}
-    />
-  );
+  const agent = agents.find((entry) => entry.id === agentId);
+  return {
+    name:
+      agent === undefined
+        ? personOf(workerName, undefined, false).name
+        : savedAgentName(agent),
+    face: (
+      <MemberAvatar
+        name={agent?.agent.name ?? workerName}
+        avatar={agent?.agent.avatar}
+        colorKey={agentId}
+        size={20}
+        className={faceClassName}
+      />
+    ),
+  };
 }
 
 /** A team's first three faces, or with `all` every one it lists and a count of the rest. */

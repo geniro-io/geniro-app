@@ -645,7 +645,7 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
-import { runAgentFace } from './target-list';
+import { chatAgentOf } from './target-list';
 import {
   rememberedTarget,
   savedAgentName,
@@ -15902,6 +15902,10 @@ export function Chats({
         (activeRun.holdingFor > 0
           ? heldActivityOf(activeRun.holdingUnit)
           : null));
+  const chatAgent =
+    activeRun === null || activeRun.teamId
+      ? null
+      : chatAgentOf(activeRun, savedAgents.agents);
   const hostedChrome = useLiveValue(hosted?.chrome ?? NO_CHROME_VALUE);
   const openThreadLabel = (run: ChatRun): string =>
     hosted?.title ?? runLabel(run, teamNames, identities);
@@ -17887,13 +17891,8 @@ export function Chats({
                                               composerSettingsRequest
                                             }
                                             oneLine={compactComposer}
-                                            who={
-                                              activeRun.workerName ?? undefined
-                                            }
-                                            face={runAgentFace(
-                                              activeRun,
-                                              savedAgents.agents,
-                                            )}
+                                            who={chatAgent?.name}
+                                            face={chatAgent?.face}
                                             settings={{
                                               configProfiles:
                                                 configProfiles.filter(

@@ -84,8 +84,12 @@ describe('CommandCenterChatService', () => {
         return Promise.resolve(created);
       }),
       refreshTeamInstructions: vi.fn(() => Promise.resolve()),
-      offeredApproval: vi.fn((_, approval) => approval),
-      initialApproval: vi.fn((_, approval) => approval ?? 'ask'),
+      offeredApproval: vi.fn(
+        (_: string, approval: string | undefined) => approval,
+      ),
+      initialApproval: vi.fn(
+        (_: string, approval: string | undefined) => approval ?? 'ask',
+      ),
       followSavedAgent: vi.fn(() => Promise.resolve(null)),
       deleteCommandCenterChats: vi.fn(() => Promise.resolve({ deleted: 2 })),
       moveChatFolder: vi.fn(() => Promise.resolve(false)),

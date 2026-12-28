@@ -265,14 +265,14 @@ import {
 } from '../utils/literal-answer';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
+  mcpAllowListOf,
+  unreachableConnectorsNotice,
+} from '../utils/mcp-allow-list';
+import {
   gatewayNotesRow,
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../utils/mcp-gateway';
-import {
-  mcpAllowListOf,
-  unreachableConnectorsNotice,
-} from '../utils/mcp-allow-list';
 import { resendContent } from '../utils/message-to-resend';
 import {
   readModelParameters,
@@ -5943,7 +5943,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const copy = readRunAgentCopy(
         (await this.runDao.getById(runId, this.em.fork()))?.agentCopy ?? null,
       );
-      const allowListed = copy?.mcpAllowed !== undefined;
+      const allowListed =
+        copy?.mcpAllowed !== undefined &&
+        this.adapterFor(agent).getConfig().mcp.allowListUnavailableReason ===
+          null;
       if (!allowListed) {
         this.mcpHarvest.record(agent, cwd, configDir, event.servers);
       }

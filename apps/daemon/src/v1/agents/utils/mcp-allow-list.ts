@@ -1,8 +1,8 @@
+import type { AgentKind } from '../../runs/runs.types';
 import type {
   AdapterConfig,
   AgentMcpAllowedServer,
 } from '../adapters/adapter.types';
-import type { AgentKind } from '../../runs/runs.types';
 import type {
   AgentMcpListedTarget,
   AgentMcpService,

@@ -14226,10 +14226,6 @@ export function Chats({
     [runStateFresh, signInRows, dockCards],
   );
   const docked = dockShown.length > 0;
-  /** A settled chat with a card still waiting is not done, whatever its last turn says. */
-  const dockDecides =
-    dockCards.some((card) => card.notSent !== true) &&
-    !isWorkingFilterStatus(activeRunStatus);
   /** The composer shows a model button, so a phone's empty field, which puts it away, offers it in +. */
   const settingsOffered =
     activeRun !== null &&
@@ -17081,9 +17077,7 @@ export function Chats({
                               waits={threadWaitsOf(activeRun)}
                               activity={activeActivity}
                               archived={activeRunArchived}
-                              deciding={
-                                decidingRuns.has(activeRun.id) || dockDecides
-                              }
+                              deciding={decidingRuns.has(activeRun.id)}
                               awaitingReply={awaitingReplyRunIds.has(
                                 activeRun.id,
                               )}
@@ -17775,6 +17769,7 @@ export function Chats({
                                   actions={
                                     sendPending ? (
                                       <SendButton
+                                        className={PHONE_TOUCH_REACH_CLASS}
                                         label={SENDING_LABEL}
                                         title={SENDING_LABEL}
                                         disabled={false}
@@ -17811,6 +17806,7 @@ export function Chats({
                                         </QueueButton>
                                       ) : (
                                         <SendButton
+                                          className={PHONE_TOUCH_REACH_CLASS}
                                           label={
                                             composerButton?.label ?? 'Send'
                                           }
@@ -17833,7 +17829,10 @@ export function Chats({
                                         type="button"
                                         variant="ghost"
                                         size="icon"
-                                        className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
+                                        className={cn(
+                                          'size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive',
+                                          PHONE_TOUCH_REACH_CLASS,
+                                        )}
                                         aria-label="Stop"
                                         title="Stop the current turn"
                                         onClick={() => void cancel()}>
@@ -17937,7 +17936,7 @@ export function Chats({
                                       )}
                                       {
                                         <ContextMeter
-                                          className="mx-1.5"
+                                          className="mx-1.5 shrink-0 max-sm:ml-[24px]"
                                           runId={
                                             activeRun.teamId
                                               ? null
@@ -17992,7 +17991,7 @@ export function Chats({
                                       )}
                                       {chatContext.tokens === null ? null : (
                                         <ContextMeter
-                                          className="mx-1.5"
+                                          className="mx-1.5 shrink-0 max-sm:ml-[24px]"
                                           runId={
                                             runLead === null
                                               ? null

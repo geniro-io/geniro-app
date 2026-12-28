@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pressFold, settledLineOf, verdictOf } from '../__tests__/receipt';
+import {
+  foldToggleOf,
+  pressFold,
+  settledLineOf,
+  verdictOf,
+} from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
@@ -89,6 +94,26 @@ describe('the new-host card', () => {
       'First visit to this site in this chat.',
     );
     expect(container.textContent).toContain('https://staging.acme.dev/login');
+  });
+
+  it('keeps keyboard focus on the answered card’s fold control as it opens and folds', () => {
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict={true}
+          onRespond={vi.fn()}
+        />,
+      ),
+    );
+    foldToggleOf(container)!.focus();
+    for (const expanded of ['true', 'false']) {
+      pressFold(container);
+      expect(document.activeElement).toBe(foldToggleOf(container));
+      expect(document.activeElement?.getAttribute('aria-expanded')).toBe(
+        expanded,
+      );
+    }
   });
 
   it('sends Allow as a plain verdict', () => {

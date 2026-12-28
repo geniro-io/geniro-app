@@ -17,10 +17,7 @@ vi.mock('../components/text-width', () => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let seq = 0;
-function toolItem(
-  kind: 'tool_call' | 'tool_result',
-  payload: unknown,
-): ChatItem {
+function toolItem(kind: ChatItem['kind'], payload: unknown): ChatItem {
   seq += 1;
   return {
     id: `i-${seq}`,
@@ -573,6 +570,33 @@ describe('ToolGroup — in-app browser calls', () => {
     expect(lines.every((line) => group?.contains(line))).toBe(true);
     expect(lines[0]?.textContent).toContain('Clicked e12');
     expect(lines[1]?.textContent).toContain('Closed tab t2');
+  });
+});
+
+describe('ToolGroup — a call the user refused', () => {
+  it('says not allowed on the group and on the row, and never failed', () => {
+    const input = { command: 'printf QA' };
+    render(
+      makeGroup([
+        toolItem('tool_call', { id: 't1', name: 'Bash', input }),
+        toolItem('approval_request', { id: 'q1', toolName: 'Bash', input }),
+        toolItem('approval_verdict', { id: 'q1', allow: false }),
+        toolItem('tool_result', {
+          id: 't1',
+          name: null,
+          result: 'Denied',
+          isError: true,
+        }),
+      ]),
+    );
+    const header = container.querySelector('button[aria-expanded]');
+    expect(header?.textContent).toBe('1 command not allowed');
+    click(header);
+    const row = container.querySelector('[data-slot="tool-row"]');
+    expect(
+      row?.querySelector('[data-slot="tool-row-result"]')?.textContent,
+    ).toBe('not allowed');
+    expect(row?.textContent).not.toContain('failed');
   });
 });
 

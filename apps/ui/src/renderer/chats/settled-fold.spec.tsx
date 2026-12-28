@@ -140,6 +140,31 @@ describe('useSettledFold and SettledCardHeader', () => {
     expect(toggle().dataset.collapsed).toBe('true');
   });
 
+  it('keeps keyboard focus on the fold control when a press opens the card and when one folds it', () => {
+    act(() => root.render(<Settled verdict={true} />));
+    toggleOf()!.focus();
+    for (const expanded of ['true', 'false']) {
+      pressToggle();
+      expect(toggleOf()?.getAttribute('aria-expanded')).toBe(expanded);
+      expect(document.activeElement).toBe(toggleOf());
+    }
+  });
+
+  it('leaves focus where it is when the press did not come from the fold control', () => {
+    act(() =>
+      root.render(
+        <>
+          <input />
+          <Settled verdict={true} />
+        </>,
+      ),
+    );
+    const field = container.querySelector('input')!;
+    field.focus();
+    pressToggle();
+    expect(document.activeElement).toBe(field);
+  });
+
   it('never folds a card in the gallery, which draws it whole', () => {
     act(() =>
       root.render(

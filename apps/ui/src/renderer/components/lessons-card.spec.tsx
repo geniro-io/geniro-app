@@ -164,6 +164,48 @@ describe('LessonsCard — a lesson with no decision yet', () => {
   });
 });
 
+describe('LessonsCard — on a phone', () => {
+  const WIDENS = 'max-sm:[&_[data-slot=button]]:min-w-touch';
+  const widens = (button: Element): boolean => {
+    for (let el = button.parentElement; el !== null; el = el.parentElement) {
+      if (el.classList.contains(WIDENS)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  it('gives every action of a waiting and of a saved lesson a press at least 44px wide', async () => {
+    const waiting = await render({
+      lessons: [LESSON_CORRECTION],
+      onSave: vi.fn(),
+    });
+    expect(
+      [
+        primaryButton(waiting),
+        targetTrigger(waiting),
+        buttonNamed(waiting, 'Edit'),
+        buttonNamed(waiting, 'Reject'),
+      ].map(widens),
+    ).toEqual([true, true, true, true]);
+
+    const saved = await render({
+      lessons: [LESSON_CORRECTION, LESSON_REFINES],
+      outcomes: { [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id) },
+      onUndo: vi.fn(),
+      onEdit: vi.fn(),
+    });
+    expect(widens(buttonNamed(saved, 'Undo'))).toBe(true);
+  });
+
+  it('draws the Why fold as a row 44px tall', async () => {
+    const el = await render({ lessons: [LESSON_CORRECTION] });
+    expect(buttonContaining(el, 'Why · message').className).toContain(
+      'max-sm:min-h-touch',
+    );
+  });
+});
+
 describe('LessonsCard — a lesson with a title longer than 120 characters', () => {
   const title = `WHEN ${'a'.repeat(138)}`;
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { settledLineOf } from '../__tests__/receipt';
+import { foldToggleOf, pressFold, settledLineOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
@@ -690,6 +690,24 @@ describe('a relayed question once settled', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     expect(button('Go to thread')).toBeUndefined();
   });
+
+  it.each([
+    ['question', RELAYED_QUESTION],
+    ['permission', RELAYED_PERMISSION],
+  ])(
+    'keeps keyboard focus on the fold control of an answered %s as it opens and folds',
+    (_, input) => {
+      renderCard(input, { verdict: true });
+      foldToggleOf(container)!.focus();
+      for (const expanded of ['true', 'false']) {
+        pressFold(container);
+        expect(document.activeElement).toBe(foldToggleOf(container));
+        expect(document.activeElement?.getAttribute('aria-expanded')).toBe(
+          expanded,
+        );
+      }
+    },
+  );
 
   it('still says when the answer did not reach the thread while folded', () => {
     renderOpenable({

@@ -441,6 +441,7 @@ export function ReceiptRow({
   whole = false,
   slot,
   title,
+  toggleRef,
 }: {
   outcome: 'yes' | 'no';
   /** "You approved", "You answered", "You declined". */
@@ -457,6 +458,7 @@ export function ReceiptRow({
   /** The `data-slot` of the press, given `onToggle`. */
   slot?: string;
   title?: string;
+  toggleRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element {
   const pressed = onToggle !== undefined;
   const line = (
@@ -518,6 +520,7 @@ export function ReceiptRow({
         </Row>
       ) : (
         <button
+          ref={toggleRef}
           type="button"
           data-slot={slot}
           title={title}

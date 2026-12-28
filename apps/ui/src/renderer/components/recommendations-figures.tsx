@@ -2,6 +2,7 @@ import { cva } from 'class-variance-authority';
 
 import { plural } from '../plural';
 import { FoldChevron } from './ui/fold-chevron';
+import { PHONE_TOUCH_ROW_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 export const deltaTone = cva('border-transparent', {
@@ -197,7 +198,10 @@ export function Disclosure({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-muted-foreground hover:text-foreground">
+        className={cn(
+          'flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-muted-foreground hover:text-foreground',
+          PHONE_TOUCH_ROW_CLASS,
+        )}>
         <FoldChevron open={open} className="size-3" />
         {label}
       </button>

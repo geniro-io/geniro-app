@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react';
+
 import {
   ReceiptRow,
   TranscriptCardHeader,
@@ -13,6 +15,8 @@ export interface CardFold {
   setCollapsed: (collapsed: boolean) => void;
   /** Named in the folded header in place of the agent. */
   askedBy: string;
+  /** Kept by the frame, which draws the card anew when it folds. */
+  focus: FoldFocus;
 }
 
 export function startsCollapsed(
@@ -46,7 +50,37 @@ export interface SettledFold {
   foldable: boolean;
   collapsed: boolean;
   toggle: () => void;
+  toggleRef: FoldFocus['toggleRef'];
   askedBy: string | null;
+}
+
+export interface FoldFocus {
+  toggleRef: React.RefObject<HTMLButtonElement | null>;
+  /** Called on the press, before the fold changes. */
+  keepFocus: () => void;
+}
+
+/**
+ * Keeps keyboard focus on a card's fold control: folded and open it is a
+ * different button, so the press that swaps them moves focus to the new one.
+ */
+export function useFoldFocus(collapsed: boolean): FoldFocus {
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
+  const held = useRef(false);
+  useLayoutEffect(() => {
+    if (held.current) {
+      held.current = false;
+      toggleRef.current?.focus({ preventScroll: true });
+    }
+  }, [collapsed]);
+  return {
+    toggleRef,
+    keepFocus: () => {
+      held.current =
+        toggleRef.current !== null &&
+        toggleRef.current === document.activeElement;
+    },
+  };
 }
 
 /**
@@ -82,10 +116,16 @@ export function useSettledFold(
   const [folded, setCollapsed] = useCardFold(memoryKey, verdict, fold);
   const foldable = verdict !== null && layout === 'chat';
   const collapsed = foldable && folded;
+  const ownFocus = useFoldFocus(collapsed);
+  const { toggleRef, keepFocus } = fold?.focus ?? ownFocus;
   return {
     foldable,
     collapsed,
-    toggle: () => setCollapsed(!collapsed),
+    toggle: () => {
+      keepFocus();
+      setCollapsed(!collapsed);
+    },
+    toggleRef,
     askedBy: fold?.askedBy ?? null,
   };
 }
@@ -170,18 +210,20 @@ export function SettledCardHeader({
         open={false}
         onToggle={fold.toggle}
         slot="settled-card-toggle"
+        toggleRef={fold.toggleRef}
         title={typeof title === 'string' ? `${title}\n${summary}` : summary}
       />
     );
   }
   return (
     <button
+      ref={fold.toggleRef}
       type="button"
       data-slot="settled-card-toggle"
       aria-expanded
       title="Fold the card"
       onClick={fold.toggle}
-      className="block w-full min-w-0 cursor-pointer text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
+      className="block w-full min-w-0 cursor-pointer text-left rounded-t-card transition-colors focus-outline-inset is-hover:bg-accent is-active:opacity-72">
       <TranscriptCardHeader
         icon={icon}
         wrapTitleOnPhone={wrapTitleOnPhone}

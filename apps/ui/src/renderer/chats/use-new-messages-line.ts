@@ -284,7 +284,7 @@ export function useNewMessagesLine({
       hasOlder && newFrom !== null && oldest > newFrom,
     );
     if (start === null) {
-      return { key: null, inside: false, from: null };
+      return { key: null, inside: false, from: null, at: '' };
     }
     return {
       key: transcriptEntryKey(start.entry),
@@ -292,19 +292,20 @@ export function useNewMessagesLine({
         start.entry.type === 'turn-block' &&
         (entryStartSeq(start.entry) ?? Number.POSITIVE_INFINITY) <= start.from,
       from: start.from,
+      at: start.at,
     };
   }, [transcriptEntries, newFrom, hasOlder, items]);
-  const { key: newMessagesKey, inside, from } = start;
+  const { key: newMessagesKey, inside, from, at } = start;
   const newMessages = useMemo<NewMessagesMarks>(
     () => ({
       line:
         newMessagesKey === null || from === null
           ? null
-          : { key: newMessagesKey, inside, from },
+          : { key: newMessagesKey, inside, from, at },
       flat,
       spaces,
     }),
-    [newMessagesKey, inside, from, flat, spaces],
+    [newMessagesKey, inside, from, at, flat, spaces],
   );
   const catchingUp = catchUp !== null && catchUp.runId === activeRunId;
   const settled = !threadOpening && !catchingUp;

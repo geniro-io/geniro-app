@@ -635,7 +635,7 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} />));
     await flush();
 
-    await pressTwice('Team backups');
+    await pressTwice('Team backups', 'Delete backups');
     await flush();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STORAGE_JOB_POLL_MS);
@@ -658,7 +658,7 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} />));
     await flush();
 
-    await pressTwice('Team backups');
+    await pressTwice('Team backups', 'Delete backups');
     await flush();
 
     expect(dialogText()).toContain('an agent is working');
@@ -787,7 +787,7 @@ describe('Storage', () => {
     };
     await act(async () => root.render(<Storage api={api} />));
     await flush();
-    await pressTwice('Team backups');
+    await pressTwice('Team backups', 'Delete backups');
     await flush();
 
     await remount(api);

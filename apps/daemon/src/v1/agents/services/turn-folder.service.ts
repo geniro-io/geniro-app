@@ -29,7 +29,7 @@ const PLACE_WORDS: Record<
   { transcript: string; prompt: string }
 > = {
   worktree: {
-    transcript: "its card's worktree",
+    transcript: "its task's separate copy",
     prompt: "the card's worktree",
   },
   checkout: {

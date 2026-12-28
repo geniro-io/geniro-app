@@ -4471,6 +4471,9 @@ export function Chats({
     [chatApi, teamApi, teamNames, setError],
   );
 
+  /** The id each chat's Start over makes its new chat under, so a press repeated after a lost answer makes none twice. */
+  const startOverIdsRef = useRef(new Map<string, string>());
+
   /**
    * A builder or project chat header's Start over: a new conversation in its
    * place, this one deleted. The team's or project's other chats stay.
@@ -4479,15 +4482,26 @@ export function Chats({
     (run: ChatRun): void => {
       const slug = run.editsTeamSlug ?? null;
       const projectId = run.editsProjectId ?? null;
+      const freshId = startOverIdsRef.current.get(run.id) ?? randomId();
+      startOverIdsRef.current.set(run.id, freshId);
       void (async () => {
         let fresh: ChatRun;
         if (systemChatKindOf(run) === 'builder' && slug !== null) {
-          fresh = await startChangeChat((startTeamChatDto) =>
-            teamApi.startTeamChat({ slug, startTeamChatDto }),
+          fresh = await startChangeChat(
+            (startTeamChatDto) =>
+              teamApi.startTeamChat({ slug, startTeamChatDto }),
+            undefined,
+            freshId,
           );
         } else if (systemChatKindOf(run) === 'project' && projectId !== null) {
-          fresh = await startChangeChat((startProjectChatDto) =>
-            apis.projects.startProjectChat({ projectId, startProjectChatDto }),
+          fresh = await startChangeChat(
+            (startProjectChatDto) =>
+              apis.projects.startProjectChat({
+                projectId,
+                startProjectChatDto,
+              }),
+            undefined,
+            freshId,
           );
         } else {
           return;
@@ -8965,7 +8979,7 @@ export function Chats({
         if (agent === null) {
           return {
             unavailableReason:
-              'This team no longer says which CLI runs this agent',
+              'This team no longer says which agent app runs this agent',
             interrupts: false,
           };
         }
@@ -9964,7 +9978,7 @@ export function Chats({
             // surface that cannot offer to go there (see `composerNotice`).
             heldBy === null
               ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${branch}: ${result.error}`
-              : `${asked} ${branch}, which is checked out in the worktree at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
+              : `${asked} ${branch}, which is checked out in the separate copy at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
           );
         }
         return result.ok;
@@ -10127,6 +10141,10 @@ export function Chats({
     sendAttempts.settle(box);
     setUnsentMessages((held) => held.filter((entry) => entry.box !== box));
   }, []);
+  const setupLibrary = useMemo(
+    () => ({ agents: savedAgents.agents, teams, projects }),
+    [savedAgents.agents, teams, projects],
+  );
   const savedConfigurationActions: SavedConfigurationActions = {
     onApply: applyRunConfigToComposer,
     onCreate: () => {
@@ -16430,7 +16448,8 @@ export function Chats({
                                 savedSetups={{
                                   groups: savedConfigurationGroups(
                                     runConfigs,
-                                    projects,
+                                    setupLibrary,
+                                    identities,
                                   ),
                                   onPick: (value) =>
                                     pickSavedConfiguration(
@@ -16461,7 +16480,7 @@ export function Chats({
                               narrowViewport ? null : (
                                 <NewChatButton
                                   configs={runConfigs}
-                                  projects={projects}
+                                  library={setupLibrary}
                                   onNewChat={newChat}
                                   {...savedConfigurationActions}
                                 />

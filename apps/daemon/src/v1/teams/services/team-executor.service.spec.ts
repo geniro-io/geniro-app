@@ -34520,7 +34520,7 @@ describe('TeamExecutorService — chat teams', () => {
       ).toBe(JSON.stringify({ agent: 'claude', configDir: null }));
       expect(
         itemDao.items.some((item) =>
-          item.payload.includes('moves its conversation to that profile'),
+          item.payload.includes('moves its conversation to that account'),
         ),
       ).toBe(true);
 

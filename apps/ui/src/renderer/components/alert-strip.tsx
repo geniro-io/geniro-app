@@ -600,7 +600,7 @@ function DismissButton({
       variant="ghost"
       size="icon"
       className={cn('size-[24px]', PHONE_TOUCH_REACH_TALL_CLASS, className)}
-      aria-label="Dismiss alert"
+      aria-label="Hide alert"
       onClick={() => onDismiss(alertId)}>
       <X aria-hidden="true" />
     </Button>

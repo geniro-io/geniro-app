@@ -79,7 +79,7 @@ function actionStatusLine(
       case 'removed':
         return 'Removed by agent';
       case 'dismissed':
-        return 'Dismissed';
+        return 'Hidden';
       case 'interrupted':
         return 'Interrupted';
       case 'pressed':

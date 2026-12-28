@@ -14185,7 +14185,7 @@ export class TeamExecutorService
       if (!handle.sendUserMessage({ text, images: turnImages, deliveryId })) {
         throw new ConflictException(
           'CALL_MESSAGE_REFUSED',
-          `${callee.name ?? callee.id} can't take a message while it works — its CLI accepts none mid-turn, or the turn is ending`,
+          `${callee.name ?? callee.id} can't take a message while it works — its agent app accepts none mid-turn, or the turn is ending`,
         );
       }
       this.userQuestions?.forgetAnswers(

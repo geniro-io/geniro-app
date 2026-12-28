@@ -357,7 +357,7 @@ export class ChatTeamService {
     if (missing.length > 0) {
       return refused(
         'CLI_NOT_INSTALLED',
-        `not installed on this Mac: ${missing.join(', ')} — pick an installed CLI`,
+        `not installed on this Mac: ${missing.join(', ')} — pick an installed agent app`,
       );
     }
     try {

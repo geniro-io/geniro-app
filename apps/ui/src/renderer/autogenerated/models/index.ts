@@ -29509,6 +29509,12 @@ export interface StartProjectChatDto {
      * @memberof StartProjectChatDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof StartProjectChatDto
+     */
+    runId?: string;
 }
 
 
@@ -29939,6 +29945,12 @@ export interface StartTeamChatDto {
      * @memberof StartTeamChatDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTeamChatDto
+     */
+    runId?: string;
 }
 
 

@@ -35,7 +35,7 @@ describe('ProjectChatService', () => {
   let events: ProjectEventBus;
   let chats: {
     findProjectChat: ReturnType<typeof vi.fn>;
-    createChat: ReturnType<typeof vi.fn>;
+    startChat: ReturnType<typeof vi.fn>;
     refreshTeamInstructions: ReturnType<typeof vi.fn>;
     deleteProjectChats: ReturnType<typeof vi.fn>;
     projectChatProjectIds: ReturnType<typeof vi.fn>;
@@ -46,7 +46,7 @@ describe('ProjectChatService', () => {
   let service: ProjectChatService;
 
   const brief = (): string => {
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     return input.teamInstructions ?? '';
@@ -69,7 +69,7 @@ describe('ProjectChatService', () => {
     events = new ProjectEventBus();
     chats = {
       findProjectChat: vi.fn().mockResolvedValue(null),
-      createChat: vi.fn().mockResolvedValue(runWire('new-run')),
+      startChat: vi.fn().mockResolvedValue(runWire('new-run')),
       refreshTeamInstructions: vi.fn().mockResolvedValue(undefined),
       deleteProjectChats: vi.fn().mockResolvedValue({ deleted: 1 }),
       projectChatProjectIds: vi.fn().mockResolvedValue([]),
@@ -116,12 +116,18 @@ describe('ProjectChatService', () => {
     chats.findProjectChat.mockResolvedValue(runWire('existing-run', folder));
 
     await expect(
-      service.start('p1', { ...CHIPS, agentKind: 'codex', model: 'gpt-5' }),
+      service.start('p1', {
+        ...CHIPS,
+        runId: 'press-1',
+        agentKind: 'codex',
+        model: 'gpt-5',
+      }),
     ).resolves.toEqual(runWire('new-run'));
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
+    expect(input.runId).toBe('press-1');
     expect(input.agentKind).toBe('codex');
     expect(input.model).toBe('gpt-5');
     expect(input.cwd).toBe(folder);
@@ -139,13 +145,13 @@ describe('ProjectChatService', () => {
     expect(chats.listProjectChats).toHaveBeenCalledWith('p1');
     await expect(service.list('p2')).rejects.toThrow(NotFoundException);
     await expect(service.start('p2', CHIPS)).rejects.toThrow(NotFoundException);
-    expect(chats.createChat).not.toHaveBeenCalled();
+    expect(chats.startChat).not.toHaveBeenCalled();
   });
 
   it('starts a hidden chat in the project’s folder, under the project, briefed on its blocks', async () => {
     await service.start('p1', CHIPS);
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input).toMatchObject({
@@ -211,7 +217,7 @@ describe('ProjectChatService', () => {
 
     expect((await service.find('p1'))?.id).toBe('existing');
     expect(chats.findProjectChat).toHaveBeenCalledWith('p1');
-    expect(chats.createChat).not.toHaveBeenCalled();
+    expect(chats.startChat).not.toHaveBeenCalled();
   });
 
   it('re-briefs an earlier chat the user goes back to, and starts none', async () => {
@@ -222,7 +228,7 @@ describe('ProjectChatService', () => {
     );
 
     expect(chats.findProjectChat).toHaveBeenCalledWith('p1', 'existing');
-    expect(chats.createChat).not.toHaveBeenCalled();
+    expect(chats.startChat).not.toHaveBeenCalled();
     expect(chats.refreshTeamInstructions).toHaveBeenCalledWith(
       'existing',
       expect.stringContaining('<project-instructions revision="3">'),

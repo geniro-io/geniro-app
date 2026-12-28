@@ -307,7 +307,7 @@ export class DeleteMcpServerCard
     if (copiesOff.length > 0) {
       consequences.push({
         kind: 'affected',
-        label: "Its copies in your CLIs load again on Geniro's turns",
+        label: "Its copies in your agent apps load again on Geniro's turns",
         detail: copiesOff
           .map(
             (from) =>
@@ -720,7 +720,7 @@ export class MoveMcpServersCard
     ];
     if (copies.length > 0) {
       notices.push(
-        `Their copies in your CLIs are switched off on Geniro's turns: ${[...new Set(copies)].join(', ')}.`,
+        `Their copies in your agent apps are switched off on Geniro's turns: ${[...new Set(copies)].join(', ')}.`,
       );
     }
     return {
@@ -733,7 +733,7 @@ export class MoveMcpServersCard
           action: 'import',
           name:
             plan.length === 1 ? (names[0] ?? '') : `${plan.length} connections`,
-          summary: `Move ${names.join(', ')} from the CLIs into Geniro`,
+          summary: `Move ${names.join(', ')} from your agent apps into Geniro`,
           primary:
             plan.length === 1
               ? 'Move and approve'
@@ -745,9 +745,9 @@ export class MoveMcpServersCard
             ? {
                 option: {
                   answer: MCP_MOVE_COPY_KEYS_ANSWER,
-                  label: 'Copy keys from the CLI config',
+                  label: 'Copy keys from the agent app',
                   detail:
-                    'Geniro reads them from the CLI config straight into the macOS Keychain; the agent never sees them.',
+                    'Geniro reads them from the agent app’s settings straight into the macOS Keychain; the agent never sees them.',
                 },
               }
             : {}),
@@ -775,7 +775,9 @@ export class MoveMcpServersCard
           server.target !== target ||
           movedFileHashOf(server) !== file
         ) {
-          skipped.push(`${name}: changed in the CLI since the card was shown`);
+          skipped.push(
+            `${name}: changed in the agent app since the card was shown`,
+          );
         } else {
           moving.push(item);
         }

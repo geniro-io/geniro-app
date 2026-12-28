@@ -69,8 +69,8 @@ export function PracticeOffer({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Dismiss"
-          title="Dismiss"
+          aria-label="Hide"
+          title="Hide"
           className="max-sm:hidden"
           disabled={busy}
           onClick={dismiss}>

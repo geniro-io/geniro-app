@@ -1566,15 +1566,15 @@ export const chatChipsSchema = createChatSchema.pick({
   agentOptions: true,
 });
 
-export const StartTeamChatSchema = chatChipsSchema.meta({
-  id: 'StartTeamChat',
-});
+export const StartTeamChatSchema = chatChipsSchema
+  .extend({ runId: createChatSchema.shape.runId })
+  .meta({ id: 'StartTeamChat' });
 export type StartTeamChatInput = z.infer<typeof StartTeamChatSchema>;
 
 /** The composer settings a project page's chat panel opens its conversation with. */
-export const StartProjectChatSchema = chatChipsSchema.meta({
-  id: 'StartProjectChat',
-});
+export const StartProjectChatSchema = chatChipsSchema
+  .extend({ runId: createChatSchema.shape.runId })
+  .meta({ id: 'StartProjectChat' });
 export type StartProjectChatInput = z.infer<typeof StartProjectChatSchema>;
 
 /** How many of a project's own chats a discard destroyed. */

@@ -9,7 +9,11 @@ import type {
 import { ErrorBanner } from '../components/error-banner';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import {
+  type DaemonApis,
+  daemonErrorDetail,
+  describeDaemonError,
+} from '../daemon-api';
 import { currentRunSettings } from '../run-settings';
 import { defaultMemberAgent } from '../teams/team-doc';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
@@ -22,8 +26,11 @@ import {
   rememberChangeChatSetup,
   setupFieldsOf,
 } from './improvement-chat-setup';
+import { createSendAttempts, startChatFrom } from './send-attempts';
 import { AGENT_BLANK, useSetupModelSettings } from './use-setup-model-settings';
 import { WhoChip } from './who-chip';
+
+const BOX = { box: 'new-chat' };
 
 /**
  * "New chat" about a team or a project: who runs it — the agent and its model
@@ -56,6 +63,7 @@ export function ChangeChatDialog({
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const [attempts] = useState(() => createSendAttempts());
 
   useEffect(() => {
     if (!open) {
@@ -158,15 +166,19 @@ export function ChangeChatDialog({
     setStarting(true);
     setError(null);
     try {
-      const run = await start({
+      const setup: StartProjectChatDto = {
         agentKind: kind,
         approval,
         ...setupFieldsOf({ ...config, configDir }),
         ...(await currentRunSettings()),
-      });
+      };
+      const run = await startChatFrom(attempts, BOX, setup, (runId) =>
+        start({ ...setup, runId }),
+      );
       void rememberChangeChatSetup(run);
       onStarted(run);
     } catch (err) {
+      attempts.failed(BOX.box, daemonErrorDetail(err) !== null);
       setError(describeDaemonError(err));
     } finally {
       setStarting(false);

@@ -689,7 +689,7 @@ export abstract class AgentAdapter {
     const reason = this.getConfig().configDir.sessionCarryUnavailableReason;
     return {
       carried: false,
-      reason: reason ?? 'this CLI cannot move a conversation between profiles',
+      reason: reason ?? 'this agent app cannot move a chat between accounts',
     };
   }
 

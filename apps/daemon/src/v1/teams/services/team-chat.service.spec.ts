@@ -38,7 +38,7 @@ describe('TeamChatService', () => {
   let store: TeamStoreService;
   let chats: {
     findTeamChat: ReturnType<typeof vi.fn>;
-    createChat: ReturnType<typeof vi.fn>;
+    startChat: ReturnType<typeof vi.fn>;
     refreshTeamInstructions: ReturnType<typeof vi.fn>;
     bindTeamChatProject: ReturnType<typeof vi.fn>;
     useTeamBrief: ReturnType<typeof vi.fn>;
@@ -67,7 +67,7 @@ describe('TeamChatService', () => {
     store = new TeamStoreService({ teamsDir: dir });
     chats = {
       findTeamChat: vi.fn().mockResolvedValue(null),
-      createChat: vi.fn().mockResolvedValue(runWire('new-run')),
+      startChat: vi.fn().mockResolvedValue(runWire('new-run')),
       refreshTeamInstructions: vi.fn().mockResolvedValue(undefined),
       bindTeamChatProject: vi.fn().mockResolvedValue(undefined),
       useTeamBrief: vi.fn(),
@@ -135,7 +135,7 @@ describe('TeamChatService', () => {
 
     await service.start(slug, CHIPS);
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.cwd).toBe(dir);
@@ -149,7 +149,7 @@ describe('TeamChatService', () => {
 
     await service.start(slug, CHIPS);
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     const schemaPath = join(dir, '.team.schema.json');
@@ -164,7 +164,7 @@ describe('TeamChatService', () => {
 
     await service.start(slug, CHIPS);
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.agentKind).toBe('claude');
@@ -184,7 +184,7 @@ describe('TeamChatService', () => {
       'cursor-agent',
       'acceptEdits',
     );
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.approval).toBeUndefined();
@@ -195,7 +195,7 @@ describe('TeamChatService', () => {
 
     await service.start(slug, CHIPS);
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.title).toBe('Team: Dev Team');
@@ -212,7 +212,7 @@ describe('TeamChatService', () => {
       runWire('existing-run'),
     );
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.title).toBe('Team: Broken Team');
@@ -223,7 +223,7 @@ describe('TeamChatService', () => {
     await expect(service.start('missing', CHIPS)).rejects.toThrow(
       NotFoundException,
     );
-    expect(chats.createChat).not.toHaveBeenCalled();
+    expect(chats.startChat).not.toHaveBeenCalled();
   });
 
   it('looks the builder chat up without opening one', async () => {
@@ -232,7 +232,7 @@ describe('TeamChatService', () => {
 
     expect((await service.find('reviewer'))?.id).toBe('existing-run');
     expect(chats.findTeamChat).toHaveBeenCalledWith('reviewer');
-    expect(chats.createChat).not.toHaveBeenCalled();
+    expect(chats.startChat).not.toHaveBeenCalled();
   });
 
   it('reopens an earlier chat about the team and creates nothing', async () => {
@@ -243,7 +243,7 @@ describe('TeamChatService', () => {
       runWire('existing-run'),
     );
     expect(chats.findTeamChat).toHaveBeenCalledWith(slug, 'existing-run');
-    expect(chats.createChat).not.toHaveBeenCalled();
+    expect(chats.startChat).not.toHaveBeenCalled();
   });
 
   it('refuses to reopen a chat that is not about the team', async () => {
@@ -261,7 +261,7 @@ describe('TeamChatService', () => {
 
     await service.start(slug, CHIPS);
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.editsProjectId).toBeUndefined();
@@ -396,7 +396,7 @@ describe('TeamChatService', () => {
       service.start(slug, { ...CHIPS, agentKind: 'codex' }),
     ).resolves.toEqual(runWire('new-run'));
 
-    const [input] = chats.createChat.mock.calls[0] as [
+    const [input] = chats.startChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.agentKind).toBe('codex');
@@ -410,7 +410,7 @@ describe('TeamChatService', () => {
 
   it('starts a second chat on a second press — starts are never joined into one', async () => {
     const { slug } = await store.create(WF);
-    chats.createChat
+    chats.startChat
       .mockResolvedValueOnce(runWire('first'))
       .mockResolvedValueOnce(runWire('second'));
 
@@ -420,7 +420,7 @@ describe('TeamChatService', () => {
     ]);
 
     expect([a.id, b.id].sort()).toEqual(['first', 'second']);
-    expect(chats.createChat).toHaveBeenCalledTimes(2);
+    expect(chats.startChat).toHaveBeenCalledTimes(2);
   });
 
   it('lists the chats about a team, and refuses a slug the library does not hold', async () => {

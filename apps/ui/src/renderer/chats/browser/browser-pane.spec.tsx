@@ -598,7 +598,7 @@ describe('BrowserPane', () => {
 
     expect(
       passkeyHint()?.querySelector('button')?.getAttribute('aria-label'),
-    ).toBe('Dismiss');
+    ).toBe('Hide');
     await dismissPasskeyHint();
     expect(passkeyHint()).toBeNull();
 

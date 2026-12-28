@@ -2774,6 +2774,6 @@ describe('a call updates cut off twice, and once more before its caller read of 
 
     expect(eventCards()).toEqual(['call-2', 'call-3']);
     expect(container.textContent).toContain('All green.');
-    expect(container.textContent).toContain('CLI exited with code 1');
+    expect(container.textContent).toContain('Agent app exited with code 1');
   });
 });

@@ -256,7 +256,7 @@ export class TeamChatService implements OnModuleInit {
       null,
       name,
     );
-    return this.chats.createChat({
+    return this.chats.startChat({
       ...input,
       // The dock's own default may be a mode this CLI does not offer.
       approval: this.chats.offeredApproval(input.agentKind, input.approval),

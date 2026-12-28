@@ -189,7 +189,7 @@ describe('ActionCard', () => {
 
   it.each([
     ['removed', 'Removed by agent'],
-    ['dismissed', 'Dismissed'],
+    ['dismissed', 'Hidden'],
     ['interrupted', 'Interrupted'],
     ['failed', 'Failed 00:00 · boom'],
   ] as const)('reads %s as %s', (state, line) => {
@@ -472,7 +472,7 @@ describe('ActionCard', () => {
         />,
       ),
     );
-    expect(status(container)).toBe('Dismissed');
+    expect(status(container)).toBe('Hidden');
   });
 
   it('callee action card renders with from <agent>, linking to its call', () => {

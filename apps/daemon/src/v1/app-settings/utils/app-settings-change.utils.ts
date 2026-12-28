@@ -49,7 +49,7 @@ type Field = [label: string, value: string];
 const LABELS: Record<AppSettingsField, string> = {
   runConfigs: 'Saved setups',
   fastActions: 'Saved prompts',
-  configProfiles: 'CLI profiles',
+  configProfiles: 'Accounts',
   customInstructions: 'Custom instructions',
   replyLanguage: 'Reply language',
   theme: 'Theme',
@@ -325,9 +325,7 @@ function changeNotices(
         ? config.configDir !== null
         : before.configDir !== config.configDir;
     if (profileMoved) {
-      notices.push(
-        `${config.name} runs under another CLI profile, which may be another account`,
-      );
+      notices.push(`${config.name} runs under another account`);
     }
   }
   return notices;
@@ -458,7 +456,7 @@ function changeRowsOf(
           values.commitAttribution.addressTemplate,
         ),
         ...flagRow(
-          'Commit CLI and model line',
+          'Agent app and model line in commits',
           current.commitAttribution.agentTrailer,
           values.commitAttribution.agentTrailer,
         ),
@@ -571,7 +569,7 @@ function profileRows(
     ['Colour', profile.color],
   ];
   for (const profile of values.configProfiles) {
-    const label = `CLI profile: ${profile.name}`;
+    const label = `Account: ${profile.name}`;
     const was = previous.get(profile.id);
     if (was === undefined) {
       rows.push(
@@ -596,7 +594,7 @@ function profileRows(
   }
   for (const profile of current.configProfiles) {
     if (!kept.has(profile.id)) {
-      rows.push(textRow(`CLI profile: ${profile.name}`, profile.name, null));
+      rows.push(textRow(`Account: ${profile.name}`, profile.name, null));
     }
   }
   return rows;
@@ -635,7 +633,7 @@ function runConfigFields(
     ['Model settings', settingsLine(config.modelParameters)],
     ['Approval', config.approval ?? 'default'],
     [
-      'CLI profile',
+      'Account',
       config.configDir === null
         ? 'default'
         : profileNameOf(config.configDir, profiles),

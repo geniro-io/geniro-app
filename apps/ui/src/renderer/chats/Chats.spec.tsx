@@ -9518,7 +9518,7 @@ describe('Chats — a verdict on a dead connection', () => {
     const { container } = await open(permission());
     await press(container, 'Allow');
 
-    await press(container, 'Dismiss');
+    await press(container, 'Hide');
 
     expect(dock(container)).toBeNull();
   });
@@ -25729,7 +25729,7 @@ describe('Chats error strip', () => {
 
   function dismissButton(container: HTMLElement): HTMLButtonElement | null {
     return container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Dismiss error"]',
+      'button[aria-label="Hide error"]',
     );
   }
 
@@ -26769,7 +26769,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
     // The dismiss control names the tone too — "Dismiss error" on a strip that
     // reports no error is a small lie a screen-reader user cannot check.
     expect(
-      container.querySelector('button[aria-label="Dismiss warning"]'),
+      container.querySelector('button[aria-label="Hide warning"]'),
     ).not.toBeNull();
     const pull = [...container.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === 'Pull latest',
@@ -26809,7 +26809,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
   });
 
   it('offers the WORKTREE that holds a branch instead of reporting git’s fatal', async () => {
-    // REPORTED: starting a thread on a branch checked out in another worktree
+    // REPORTED: starting a thread on a branch checked out in another copy of this repository
     // failed with git's own `fatal: '<branch>' is already used by worktree at
     // …` in red. git will never check a branch out twice, so the way out is
     // that folder — and the app knows where it is.
@@ -26824,7 +26824,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       ok: false,
       branch: 'main',
       error:
-        'dev is checked out in another worktree — this folder stays on main',
+        'dev is checked out in another copy of this repository — this folder stays on main',
       dirty: false,
       worktree: '/proj-worktrees/dev',
     });
@@ -26837,7 +26837,9 @@ describe('Chats — the open thread lays its composer out differently', () => {
     const strip = container.querySelector('[data-tone]');
     // A guard with a way out, like the dirty refusal — not a failure.
     expect(strip?.getAttribute('data-tone')).toBe('warning');
-    expect(strip?.textContent).toContain('checked out in another worktree');
+    expect(strip?.textContent).toContain(
+      'checked out in another copy of this repository',
+    );
     // Pull cannot make git check a branch out twice, so it is NOT offered here.
     expect(
       [...container.querySelectorAll('button')].find(
@@ -37332,7 +37334,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Dismiss')!
+        .find((button) => button.textContent === 'Hide')!
         .click();
     });
 
@@ -37397,7 +37399,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Dismiss')!
+        .find((button) => button.textContent === 'Hide')!
         .click();
     });
     expectNothingAsked(container);
@@ -37564,7 +37566,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Dismiss')!
+        .find((button) => button.textContent === 'Hide')!
         .click();
     });
     await settle();
@@ -37589,7 +37591,7 @@ describe('Chats — the Needs your decision strip', () => {
           '[data-slot="decision-strip"] button',
         ),
       ]
-        .find((button) => button.textContent === 'Dismiss')!
+        .find((button) => button.textContent === 'Hide')!
         .click();
     });
 

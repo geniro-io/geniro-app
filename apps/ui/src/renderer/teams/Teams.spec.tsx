@@ -3509,7 +3509,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toBe('≈145k tokens');
     expect(block?.textContent).toContain('Geniro instructions~36k25%');
     expect(block?.textContent).toContain('Repository files~17.9k12%');
-    expect(block?.textContent).toContain('Added by the CLI~91.1k63%');
+    expect(block?.textContent).toContain('Added by the agent app~91.1k63%');
     expect(block?.textContent).toContain('3 requests');
     expect(
       block?.querySelector('[data-slot="fresh-session-mcp"]')?.textContent,
@@ -3535,7 +3535,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       'Connections: not measured — MCP-REASON.',
     );
     expect(pooled?.textContent).toContain(
-      'Added by the CLI, repository files included',
+      'Added by the agent app, repository files included',
     );
     expect(
       [
@@ -3545,7 +3545,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       ].map((row) => row.textContent),
     ).toEqual([
       'Geniro instructions: not measured — BLOCK-REASON.',
-      'Added by the CLI: not measured — REMAINDER-REASON.',
+      'Added by the agent app: not measured — REMAINDER-REASON.',
     ]);
     expect(
       primary?.querySelector('[data-slot="fresh-session-part-unmeasured"]'),

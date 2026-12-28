@@ -1159,13 +1159,13 @@ function DestinationForm({
         {field(
           'name',
           'Name',
-          'Company artifacts',
+          'Company pages',
           'Only for you: how this place is listed here and in the Share to picker.',
         )}
         {field(
           'linkBase',
           'Link address',
-          'https://artifacts.example.com',
+          'https://pages.example.com',
           'The web address the uploaded pages are opened from. A shared link is this address, then the folder below (if any), then a random name for the page, then the key after #.',
           'Use a domain of your own. A shared one (storage.googleapis.com, s3.amazonaws.com) lets any other page on it read the key from a link.',
         )}
@@ -1207,7 +1207,7 @@ function DestinationForm({
             <Field
               label="Login command"
               htmlFor={`${id}-login`}
-              hint="One argument per line, never a shell. Without it a program named gcloud or aws signs in as that CLI does.">
+              hint="One argument per line, never a shell. Without it a program named gcloud or aws signs in as that program does.">
               <LiveTextarea
                 id={`${id}-login`}
                 placeholder={'/usr/local/bin/upload\nlogin'}

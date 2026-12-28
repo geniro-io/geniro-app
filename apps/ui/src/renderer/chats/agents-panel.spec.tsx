@@ -729,7 +729,7 @@ describe('AgentCard', () => {
     );
     expect(buttons).toHaveLength(1);
     expect(buttons[0]!.getAttribute('aria-label')).toBe(
-      `Change ${agents[0]!.name}'s CLI, model or profile for this run`,
+      `Change ${agents[0]!.name}'s agent app, model or account for this chat`,
     );
 
     act(() => {

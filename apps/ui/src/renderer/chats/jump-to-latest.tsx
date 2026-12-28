@@ -89,7 +89,7 @@ export function JumpToLatest({
         data-slot="tail-pill"
         aria-hidden={!shown}
         className={cn(
-          'absolute left-1/2 flex h-[28px] max-w-[calc(100%-24px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-border/60 bg-card text-[12px] whitespace-nowrap text-foreground shadow-panel-lg transition-opacity duration-fast max-sm:h-[40px]',
+          'absolute left-1/2 flex h-[28px] max-w-[calc(100%-24px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-border/60 bg-card text-[12px] whitespace-nowrap text-foreground shadow-panel-lg transition-opacity duration-fast max-sm:h-[46px]',
           short ? 'bottom-0' : 'bottom-3',
           shown ? 'pointer-events-auto opacity-100' : 'opacity-0',
           loadingOnly && 'animate-fade-in-late',
@@ -144,7 +144,7 @@ export function JumpToLatest({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-[22px] shrink-0 rounded-full px-[8px] text-[12px] max-sm:h-[34px]"
+                  className="h-[22px] shrink-0 rounded-full px-[8px] text-[12px] max-sm:h-touch"
                   onClick={onRetry}>
                   Retry
                 </Button>

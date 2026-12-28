@@ -245,7 +245,7 @@ export function ClosedAnswer({
               variant="ghost"
               className={cn(actionClass, 'ml-auto')}
               onClick={refusal.forget}>
-              Dismiss
+              Hide
             </Button>
           )}
         </TranscriptCardFooter>

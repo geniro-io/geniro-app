@@ -119,7 +119,7 @@ function ShellRow({
             data-slot="shell-output"
             variant="ghost"
             size="sm"
-            className="h-[24px] shrink-0 px-[6px] text-[12px] text-muted-foreground max-sm:h-control max-sm:min-w-touch max-sm:text-[13px]"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] text-muted-foreground max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
             title={`Show what this command has printed — ${shell.command}`}
             onClick={() => onOpen(shell)}>
             Output
@@ -130,7 +130,7 @@ function ShellRow({
             data-slot="shell-kill"
             variant="ghost"
             size="sm"
-            className="h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-control max-sm:min-w-touch max-sm:text-[13px]"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
             title={`Stop this command (${shell.command})`}
             aria-label={`Stop ${shell.command}`}
             question="Stop this command?"

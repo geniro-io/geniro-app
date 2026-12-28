@@ -36,7 +36,7 @@ const COMMAND_RUNS_NOTICE =
 const MOVE_COMMANDS_NOTICE =
   'Approving lets agents start these commands on your Mac, with your files and logins, whenever they use them.';
 const CLI_COPIES_NOTICE =
-  "Their copies in your CLIs are switched off on Geniro's turns: claude · Default profile.";
+  "Their copies in your agent apps are switched off on Geniro's turns: claude · Default profile.";
 const NEVER_APPROVED_NOTICE =
   'It was never approved: approving makes every line above run.';
 const SK_KEY = 'sk-' + 'a'.repeat(24);
@@ -603,7 +603,7 @@ describe('DeleteMcpServerCard', () => {
       { kind: 'affected', label: 'Agents lose its tools' },
       {
         kind: 'affected',
-        label: "Its copies in your CLIs load again on Geniro's turns",
+        label: "Its copies in your agent apps load again on Geniro's turns",
         detail: 'claude',
       },
     ]);
@@ -822,9 +822,9 @@ describe('MoveMcpServersCard', () => {
 
     expect(card.input.option).toEqual({
       answer: MCP_MOVE_COPY_KEYS_ANSWER,
-      label: 'Copy keys from the CLI config',
+      label: 'Copy keys from the agent app',
       detail:
-        'Geniro reads them from the CLI config straight into the macOS Keychain; the agent never sees them.',
+        'Geniro reads them from the agent app’s settings straight into the macOS Keychain; the agent never sees them.',
     });
   });
 
@@ -962,7 +962,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'saved',
-      note: 'Moved: docs. Not moved: other: changed in the CLI since the card was shown.',
+      note: 'Moved: docs. Not moved: other: changed in the agent app since the card was shown.',
     });
     expect(h.registry.move).toHaveBeenCalledWith([{ key: 'k1' }], []);
   });
@@ -1067,7 +1067,7 @@ describe('MoveMcpServersCard', () => {
       path: true,
     });
     expect(card.input.summary).toBe(
-      'Move docs, other from the CLIs into Geniro',
+      'Move docs, other from your agent apps into Geniro',
     );
   });
 
@@ -1109,7 +1109,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'not-saved',
-      reason: 'docs: changed in the CLI since the card was shown',
+      reason: 'docs: changed in the agent app since the card was shown',
     });
     expect(h.registry.move).not.toHaveBeenCalled();
   });
@@ -1142,7 +1142,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'not-saved',
-      reason: 'docs: changed in the CLI since the card was shown',
+      reason: 'docs: changed in the agent app since the card was shown',
     });
     expect(h.registry.move).not.toHaveBeenCalled();
   });

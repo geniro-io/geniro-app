@@ -2708,7 +2708,7 @@ export function AgentCard({
               offer={memberSettings}
               trigger={{
                 icon: <SlidersHorizontal className="size-3.5" />,
-                label: `Change ${agent.name}'s CLI, model or profile for this run`,
+                label: `Change ${agent.name}'s agent app, model or account for this chat`,
                 className: cn(
                   buttonVariants({ variant: 'ghost', size: 'icon' }),
                   '-mr-[6px] size-[24px] shrink-0 text-muted-foreground max-sm:size-control',

@@ -65,7 +65,7 @@ function Header({
         newChat={
           <NewChatButton
             configs={[]}
-            projects={[]}
+            library={{ agents: [], teams: [], projects: [] }}
             onNewChat={() => undefined}
             onApply={() => undefined}
             onCreate={() => undefined}

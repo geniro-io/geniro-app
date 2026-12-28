@@ -211,7 +211,7 @@ describe('useResourceAlerts', () => {
     await settle(() => state?.dismiss('ra1'));
 
     expect(state?.error).toBe(
-      'Could not dismiss the alert: daemon POST /v1/resource-alerts/ra1/dismiss failed (500): boom',
+      'Could not hide the alert: daemon POST /v1/resource-alerts/ra1/dismiss failed (500): boom',
     );
     expect(state?.alerts).toEqual([]);
   });

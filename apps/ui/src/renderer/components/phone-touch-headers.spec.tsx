@@ -33,6 +33,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const NOBODY = { agents: [], teams: [], projects: [] };
+
 function menu(onPick = vi.fn()): HTMLElement {
   return render(
     <ChatListMenu
@@ -50,7 +52,10 @@ function menu(onPick = vi.fn()): HTMLElement {
       card={null}
       onNewGroup={() => {}}
       onContinueSession={() => {}}
-      savedSetups={{ groups: savedConfigurationGroups([CONFIG], []), onPick }}
+      savedSetups={{
+        groups: savedConfigurationGroups([CONFIG], NOBODY, []),
+        onPick,
+      }}
     />,
   );
 }
@@ -102,7 +107,7 @@ describe('the phone header actions', () => {
     const actions = { onApply: vi.fn(), onCreate: vi.fn(), onManage: vi.fn() };
     pickSavedConfiguration(CONFIG.id, [CONFIG], actions);
     expect(actions.onApply).toHaveBeenCalledWith(CONFIG);
-    const [commands] = savedConfigurationGroups([CONFIG], []).slice(-1);
+    const [commands] = savedConfigurationGroups([CONFIG], NOBODY, []).slice(-1);
     for (const item of commands!.items) {
       pickSavedConfiguration(item.value, [CONFIG], actions);
     }

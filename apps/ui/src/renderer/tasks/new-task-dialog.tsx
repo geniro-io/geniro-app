@@ -180,6 +180,7 @@ export function useProjectGoneUnderDialog(
  */
 export function NewTaskDialog({
   open,
+  away = false,
   onClose,
   onCreate,
   status = TaskStatus.Backlog,
@@ -197,6 +198,8 @@ export function NewTaskDialog({
   goneProject = null,
 }: {
   open: boolean;
+  /** Its page is off screen: the dialog is put away with it, the draft as it stands. */
+  away?: boolean;
   onClose: () => void;
   /**
    * A rejection is shown in the dialog and keeps the draft; the owner closes
@@ -497,7 +500,7 @@ export function NewTaskDialog({
 
   return (
     <Dialog
-      open={open}
+      open={open && !away}
       onClose={onClose}
       closeHeld={creating}
       fullScreen={phone}

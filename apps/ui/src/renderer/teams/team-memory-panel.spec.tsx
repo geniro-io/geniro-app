@@ -407,7 +407,7 @@ describe('TeamMemoryPanel', () => {
     expect(failed.textContent).toContain('Couldn’t load the notes.');
     expect(failed.textContent).toContain('daemon is down');
     expect(container.textContent).not.toContain('No notes yet.');
-    expect(container.querySelector('[aria-label="Dismiss error"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Hide error"]')).toBeNull();
   });
 });
 

@@ -364,7 +364,7 @@ describe('McpMigrationDialog', () => {
     );
     expect(moved?.textContent).toContain('Brought in');
     expect(buttonLabels(moved!)).toContain('Sign in');
-    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Bring in', 'Dismiss']);
+    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Bring in', 'Hide']);
   });
 
   it('moves a server found in a CLI profile into the project the window was opened for', async () => {
@@ -489,7 +489,7 @@ describe('McpMigrationDialog', () => {
 
     expect(buttonLabels(cardOf('k-linear'))).toEqual([
       'Turn off its own copy',
-      'Dismiss',
+      'Hide',
     ]);
     await press(buttonIn(cardOf('k-linear'), 'Turn off its own copy'));
 
@@ -558,7 +558,7 @@ describe('McpMigrationDialog', () => {
     expect(cardOf('k-linear').textContent).toContain(
       'linear is already in your list',
     );
-    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Try again', 'Dismiss']);
+    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Try again', 'Hide']);
   });
 
   it('moves a renamed server under the name committed in its field, and says only that a typed name is taken', async () => {

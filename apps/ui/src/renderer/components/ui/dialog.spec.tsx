@@ -980,7 +980,7 @@ describe('Dialog — focus once the lost daemon is back', () => {
       )!;
       expect(strip.getAttribute('role')).toBe('status');
       const dismiss = strip.querySelector<HTMLButtonElement>(
-        '[aria-label="Dismiss alert"]',
+        '[aria-label="Hide alert"]',
       )!;
       act(() => {
         dismiss.focus();

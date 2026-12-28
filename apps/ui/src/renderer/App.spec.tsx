@@ -4461,7 +4461,7 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     await act(async () => {
       covering.container
-        .querySelector<HTMLButtonElement>('[aria-label="Dismiss alert"]')!
+        .querySelector<HTMLButtonElement>('[aria-label="Hide alert"]')!
         .click();
     });
 

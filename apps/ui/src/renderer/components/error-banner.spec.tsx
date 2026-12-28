@@ -53,7 +53,7 @@ function message(): HTMLElement {
 describe('ErrorBanner', () => {
   const dismissNames = (): string[] =>
     container
-      .querySelector('button[aria-label="Dismiss error"]')!
+      .querySelector('button[aria-label="Hide error"]')!
       .className.split(/\s+/);
 
   it('stretches its dismiss cross to a 44px phone press box without growing it', () => {
@@ -80,7 +80,7 @@ describe('ErrorBanner', () => {
 
     act(() => {
       container
-        .querySelector<HTMLButtonElement>('button[aria-label="Dismiss error"]')
+        .querySelector<HTMLButtonElement>('button[aria-label="Hide error"]')
         ?.click();
     });
 
@@ -94,7 +94,7 @@ describe('ErrorBanner', () => {
     const labels = [...container.querySelectorAll('button')].map(
       (button) => button.textContent || button.getAttribute('aria-label'),
     );
-    expect(labels).toEqual(['Delete this run', 'Dismiss error']);
+    expect(labels).toEqual(['Delete this run', 'Hide error']);
   });
 });
 

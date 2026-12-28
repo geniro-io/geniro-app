@@ -86,7 +86,8 @@ export const GROK_MCP_LISTING_REASON =
   'Geniro does not read Grok’s own connections or its mcp list output';
 export const GROK_MCP_TOGGLE_REASON =
   'Geniro does not edit Grok’s own connections';
-export const GROK_MCP_ALLOW_LIST_REASON = 'this CLI has no per-turn allow list';
+export const GROK_MCP_ALLOW_LIST_REASON =
+  'this agent app cannot limit the connections of one agent';
 export const GROK_MCP_LOGIN_REASON =
   'Geniro does not sign in to Grok’s own connections';
 export const GROK_MCP_APPROVE_REASON =

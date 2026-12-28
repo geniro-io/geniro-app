@@ -786,7 +786,7 @@ export function McpMigrationDialog({
           <EmptyState heading="Nothing to bring in">
             {dismissedServers.length === 0
               ? 'Your agent apps use no connections Geniro could take over.'
-              : 'The rest are dismissed; restore one below to bring it in.'}
+              : 'The rest are hidden; restore one below to bring it in.'}
           </EmptyState>
         ) : null}
         {offered.length === 0 ? null : (
@@ -802,7 +802,7 @@ export function McpMigrationDialog({
           </ul>
         )}
         {dismissedServers.length === 0 ? null : (
-          <section aria-label="Dismissed" className="flex flex-col gap-[8px]">
+          <section aria-label="Hidden" className="flex flex-col gap-[8px]">
             <button
               type="button"
               aria-expanded={dismissedOpen}
@@ -812,7 +812,7 @@ export function McpMigrationDialog({
                 open={dismissedOpen}
                 className="size-[14px] text-hint"
               />
-              {'Dismissed · ' + dismissedServers.length}
+              {'Hidden · ' + dismissedServers.length}
             </button>
             <Expand open={dismissedOpen}>
               <ul className="flex flex-col gap-[8px]">

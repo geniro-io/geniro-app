@@ -37,7 +37,7 @@ export function DecisionStrip({
             size="sm"
             title="Set it aside here, in the Chats list and in Needs you"
             onClick={onDismiss}>
-            Dismiss
+            Hide
           </Button>
         )}
       </div>

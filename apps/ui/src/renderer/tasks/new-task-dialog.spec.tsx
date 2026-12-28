@@ -83,6 +83,34 @@ function open(over: Partial<React.ComponentProps<typeof NewTaskDialog>> = {}): {
   return { onCreate };
 }
 
+it('is put away with its page, and comes back with the draft as it stood', () => {
+  ({ root } = openRoot());
+  const draw = (away: boolean): void =>
+    act(() => {
+      root!.render(
+        <NewTaskDialog
+          open
+          away={away}
+          onClose={vi.fn()}
+          onCreate={vi.fn()}
+          context={context()}
+        />,
+      );
+    });
+  const shown = (): HTMLInputElement | null =>
+    document.body.querySelector<HTMLInputElement>(
+      '[role="dialog"]:not([inert]) #new-task-title',
+    );
+
+  draw(false);
+  typeTitle('Partial refunds');
+  draw(true);
+  expect(shown()).toBeNull();
+
+  draw(false);
+  expect(shown()?.value).toBe('Partial refunds');
+});
+
 const typeTitle = (text: string): void => {
   const title = document.body.querySelector(
     '#new-task-title',

@@ -379,7 +379,7 @@ export class TaskRunsService implements OnModuleInit {
       checkout.root,
       task.runId,
     );
-    const anyway = `and the task has no worktree of its own. ${capitalized(runTaskStep(task))} to start it anyway`;
+    const anyway = `and the task has no separate copy of its own. ${capitalized(runTaskStep(task))} to start it anyway`;
     if (others.length > 0) {
       throw new ConflictException(
         'TASK_CHECKOUT_BUSY',
@@ -571,7 +571,7 @@ export class TaskRunsService implements OnModuleInit {
       if (!existsSync(folder)) {
         throw new BadRequestException(
           'RUN_WORKTREE_MISSING',
-          `the worktree made for this run is not at ${folder}`,
+          `the separate copy made for this task is not at ${folder}`,
         );
       }
       return folder;
@@ -583,7 +583,7 @@ export class TaskRunsService implements OnModuleInit {
     if (!existsSync(folder)) {
       throw new BadRequestException(
         'SCHEDULE_WORKTREE_MISSING',
-        `the worktree for this scheduled run is not at ${folder}`,
+        `the separate copy for this scheduled run is not at ${folder}`,
       );
     }
     return folder;
@@ -1389,7 +1389,7 @@ function chatCliOf(run: Run): AgentKind | null {
 function workplaceChanged(task: Task): ConflictException {
   return new ConflictException(
     'TASK_WORKPLACE_CHANGED',
-    `Whether task ${task.id} gets a worktree changed while it was starting — start it again`,
+    `Whether task ${task.id} gets a separate copy changed while it was starting — start it again`,
   );
 }
 

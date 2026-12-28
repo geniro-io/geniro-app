@@ -593,7 +593,7 @@ function ModelsTable({
                   {model.model ??
                     (model.modelSource === 'unreported'
                       ? 'unreported'
-                      : 'CLI default')}
+                      : 'Default model')}
                   {model.modelSource === 'configured' ? '*' : ''}
                 </td>
                 <td className={CELL}>{model.turns}</td>

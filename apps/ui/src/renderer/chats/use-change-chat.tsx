@@ -242,6 +242,7 @@ export function useChangeChat({
           }}
         />
         <ChangeChatDialog
+          key={subject.key}
           subjectName={setupOpen ? subject.name : null}
           apis={apis}
           start={subject.start}

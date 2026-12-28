@@ -1423,6 +1423,7 @@ export function Tasks({
         <NamesAroundContext value={namesAroundNewTask}>
           <NewTaskDialog
             open={draft !== null}
+            away={!active}
             status={draftKept.status}
             type={draftKept.type}
             parent={draftKept.parent}

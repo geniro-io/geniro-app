@@ -284,12 +284,12 @@ export function withoutAccountConnectors(
  * writes the CLI's own config.
  */
 export function nodeMcpHint(hasProfile: boolean): string {
-  return `${whoseServers(hasProfile)} A switch here applies only to this agent's replies — nothing in the CLI's own config changes. ${RUN_FOLDER_SERVERS}`;
+  return `${whoseServers(hasProfile)} A switch here applies only to this agent's replies — the agent app's own settings stay as they are. ${RUN_FOLDER_SERVERS}`;
 }
 
 /** The same dialog's words on a project's page, where a switch overrides the team's for that project. */
 export function projectMemberMcpHint(hasProfile: boolean): string {
-  return `${whoseServers(hasProfile)} A switch here applies only to this agent's replies in this project — the team's own switches and the CLI's own config stay as they are. The project folder's own servers are listed too.`;
+  return `${whoseServers(hasProfile)} A switch here applies only to this agent's replies in this project — the team's own switches and the agent app's own settings stay as they are. The project folder's own servers are listed too.`;
 }
 
 const RUN_FOLDER_SERVERS =

@@ -81,7 +81,7 @@ function MonitorRow({
             data-slot="monitor-stop"
             variant="ghost"
             size="sm"
-            className="shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive"
+            className="shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-touch max-sm:min-w-touch"
             title={`Stop this monitor. ${
               monitor.callId === null
                 ? 'The agent is not told now; it hears in its next reply'

@@ -62,6 +62,7 @@ describe('startChangeChat', () => {
     await expect(startChangeChat(start)).resolves.toBe(OPENED);
 
     expect(start).toHaveBeenCalledWith({
+      runId: expect.any(String),
       agentKind: 'claude',
       approval: 'acceptEdits',
       agentOptions: {},
@@ -75,6 +76,7 @@ describe('startChangeChat', () => {
     await startChangeChat(start);
 
     expect(start).toHaveBeenCalledWith({
+      runId: expect.any(String),
       agentKind: 'codex',
       approval: 'acceptEdits',
       agentOptions: {},
@@ -103,6 +105,7 @@ describe('startChangeChat', () => {
     await startChangeChat(start, 'claude');
 
     expect(start).toHaveBeenCalledWith({
+      runId: expect.any(String),
       agentKind: 'claude',
       approval: 'acceptEdits',
       agentOptions: {},
@@ -129,10 +132,24 @@ describe('startChangeChat', () => {
 
     expect(start).toHaveBeenCalledTimes(2);
     expect(start.mock.calls[1]![0]).toEqual({
+      runId: expect.any(String),
       agentKind: 'codex',
       approval: 'acceptEdits',
       agentOptions: {},
     });
+  });
+
+  it('sends the defaults under the id of the setup before them, whose answer may only be lost', async () => {
+    settings = { lastAnalysisConfig: REMEMBERED };
+    const start = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('connection reset'))
+      .mockResolvedValueOnce(OPENED);
+
+    await startChangeChat(start, undefined, 'press-1');
+
+    const press = expect.objectContaining({ runId: 'press-1' });
+    expect(start.mock.calls).toEqual([[press], [press]]);
   });
 
   it('reports a refusal of the defaults themselves, asking once', async () => {

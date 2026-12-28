@@ -271,7 +271,7 @@ function CardActions({
       disabled={busy}
       title="Stop offering it here. The agent app keeps it as it is."
       onClick={onDismiss}>
-      Dismiss
+      Hide
     </Button>
   );
   if (group === 'blocked') {

@@ -441,8 +441,7 @@ export class CursorAcpAdapter extends AgentAdapter {
        */
       autoCompact: {
         kind: 'unavailable',
-        reason:
-          'Cursor offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-12-16)',
+        reason: 'Cursor offers no control over when it summarizes a chat',
       },
       /**
        * Baseline ACP has permission requests and no question channel, but
@@ -855,7 +854,8 @@ export class CursorAcpAdapter extends AgentAdapter {
          * measurement and what else that directory must link).
          */
         turnToggleUnavailableReason: null,
-        allowListUnavailableReason: 'this CLI has no per-turn allow list',
+        allowListUnavailableReason:
+          'this agent app cannot limit the connections of one agent',
         accountConnectorPrefix: null,
         /**
          * Null here because the gap is the machine's installed PLUGINS, which

@@ -41,7 +41,7 @@ export function ExpiredFoot({
             variant="ghost"
             className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
             onClick={refusal.forget}>
-            Dismiss
+            Hide
           </Button>
         </>
       )}

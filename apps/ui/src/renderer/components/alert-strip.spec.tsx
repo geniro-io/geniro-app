@@ -250,7 +250,7 @@ describe('AlertStrip', () => {
 
   it('dismisses one alert by its id', () => {
     render({ alerts: [alert('a1')] });
-    act(() => button('Dismiss alert')?.click());
+    act(() => button('Hide alert')?.click());
     expect(onDismiss).toHaveBeenCalledWith('a1');
   });
 
@@ -294,7 +294,7 @@ describe('AlertStrip', () => {
     expect(items).toHaveLength(2);
     expect(items[0]?.textContent).toContain('“CI-1033” is using 9.0 GB.');
     expect(
-      items[0]?.querySelector('button[aria-label="Dismiss alert"]'),
+      items[0]?.querySelector('button[aria-label="Hide alert"]'),
     ).not.toBeNull();
     const item = items[1]!;
     const lines = [...item.querySelectorAll('p')].map((p) => p.textContent);
@@ -305,11 +305,11 @@ describe('AlertStrip', () => {
     }
     expect(
       item
-        .querySelector('button[aria-label="Dismiss alert"]')
+        .querySelector('button[aria-label="Hide alert"]')
         ?.classList.contains('-mt-[3.25px]'),
     ).toBe(true);
     expect(
-      item.querySelector('button[aria-label="Dismiss alert"]'),
+      item.querySelector('button[aria-label="Hide alert"]'),
     ).not.toBeNull();
     expect(
       [...item.querySelectorAll('button')].some((b) =>
@@ -338,7 +338,7 @@ describe('AlertStrip', () => {
 
     act(() =>
       item
-        .querySelector<HTMLButtonElement>('button[aria-label="Dismiss alert"]')
+        .querySelector<HTMLButtonElement>('button[aria-label="Hide alert"]')
         ?.click(),
     );
     expect(onDismiss).toHaveBeenCalledWith('a2');
@@ -413,7 +413,7 @@ describe('AlertStrip', () => {
     const onDismissError = vi.fn();
     render({ error: 'Could not stop the command: gone', onDismissError });
 
-    act(() => button('Dismiss error')!.click());
+    act(() => button('Hide error')!.click());
 
     expect(onDismissError).toHaveBeenCalledTimes(1);
   });

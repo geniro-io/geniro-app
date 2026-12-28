@@ -89,9 +89,9 @@ function processTitle(
         ? 'the shell of an agent’s monitor'
         : detached
           ? 'left running by this chat’s agents, which hold it no more; stop it here or archive the chat'
-          : 'the agent CLI geniro started'
+          : 'the agent app Geniro started'
       : process.link === 'group'
-        ? 'outlived the shell that started it — kept by the CLI’s process group'
+        ? 'outlived the shell that started it — kept by the agent app’s process group'
         : `started under pid ${process.ppid}`;
   return [
     `pid ${process.pid}${uptime === null ? '' : ` · up ${uptime}`} · ${how}`,
@@ -432,7 +432,7 @@ function DetachedSection({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="px-1.5 text-[12px] max-sm:text-[13px]"
+                className="px-1.5 text-[12px] max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
                 onClick={() => onStop(groups, true)}>
                 Stop all
               </Button>
@@ -453,7 +453,7 @@ function DetachedSection({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="px-1.5 text-[12px] max-sm:text-[13px]"
+                  className="px-1.5 text-[12px] max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
                   aria-label={`Stop ${group.monitor?.description ?? group.label}`}
                   onClick={() => onStop([group], false)}>
                   Stop

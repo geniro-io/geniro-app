@@ -1085,8 +1085,8 @@ export function Storage({
               variant="ghost"
               size="icon"
               className="size-6"
-              aria-label="Dismiss notice"
-              title="Dismiss"
+              aria-label="Hide notice"
+              title="Hide"
               onClick={() => setNotice(null)}>
               <X className="size-3.5" />
             </Button>

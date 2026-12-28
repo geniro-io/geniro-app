@@ -50,7 +50,7 @@ import {
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
-import type { ProjectRef, ProjectTargetRef } from '../projects/use-projects';
+import type { ProjectTargetRef } from '../projects/use-projects';
 import { targetLabel, targetOf } from '../tasks/task-target';
 import { AgentsApiContext } from './agents-api-context';
 import { ApprovalModeSelect, PLAN_WITHHELD } from './approval-mode-select';
@@ -63,7 +63,6 @@ import {
   PROJECT_TARGET,
   savedAgentIdOf,
   targetAgentKind,
-  teamSlugOf,
 } from './composer-values';
 import { folderName, shortenPath } from './directory-select';
 import { FolderSelect } from './folder-select';
@@ -82,13 +81,6 @@ import { useAgentModels } from './use-agent-models';
 import { useGitInfo } from './use-git-info';
 import { useModelDisplayName } from './use-model-display-name';
 
-/** The team or saved agent a menu row starts, by its slug or id; else the CLI. */
-function menuHint(target: string): string {
-  return target === PROJECT_TARGET
-    ? 'same as project'
-    : (teamSlugOf(target) ?? savedAgentIdOf(target) ?? target);
-}
-
 /** A draft for a composer with no folder yet — the folder chip asks for one. */
 const EMPTY_DRAFT: RunConfigDraft = blankRunConfigDraft();
 
@@ -104,14 +96,17 @@ const WORKERS_OWN_SETTINGS = {
   configDir: null,
 } satisfies Partial<RunConfigDraft>;
 
+/** Whom a configuration can start, to name them. */
+export interface RunConfigLibrary {
+  agents: readonly SavedAgentWire[];
+  teams: readonly TargetTeam[];
+  projects: readonly ProjectTargetRef[];
+}
+
 /** Who a configuration starts, by name: the project's worker for a `project` one. */
 function whoOfConfig(
   config: Pick<RunConfig, 'target' | 'projectId'>,
-  library: {
-    agents: readonly SavedAgentWire[];
-    teams: readonly TargetTeam[];
-    projects: readonly ProjectTargetRef[];
-  },
+  library: RunConfigLibrary,
   identities: Parameters<typeof targetLabel>[2],
 ): string {
   const own = targetOf(
@@ -1138,15 +1133,16 @@ function DeleteButtons({
  */
 export function runConfigMenuGroups(
   configs: readonly RunConfig[],
-  projects: readonly ProjectRef[],
+  library: RunConfigLibrary,
+  identities: Parameters<typeof targetLabel>[2],
 ): MenuGroup[] {
-  return groupRunConfigsByProject(configs, projects).map((group) => ({
+  return groupRunConfigsByProject(configs, library.projects).map((group) => ({
     label: group.project?.name ?? 'No project',
     items: group.configs.map((config) => ({
       value: config.id,
       label: config.name,
       icon: <Bookmark />,
-      hint: menuHint(config.target),
+      hint: whoOfConfig(config, library, identities),
       title: `${config.name} · ${shortenPath(config.cwd)}`,
     })),
   }));

@@ -133,7 +133,7 @@ export class ProjectChatService
     input: StartProjectChatInput,
   ): Promise<RunWire> {
     const projectId = project.id;
-    return this.chats.createChat({
+    return this.chats.startChat({
       ...input,
       approval: this.chats.offeredApproval(input.agentKind, input.approval),
       cwd: project.folder,

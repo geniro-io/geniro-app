@@ -51,6 +51,7 @@ import {
   createBeforeSendGuards,
 } from '../chats/before-send-guards';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
+import { type CameFrom, CameFromContext } from '../components/came-from';
 import type * as expandableTextareaModule from '../components/expandable-textarea';
 import type * as personCardModule from '../components/person-card';
 import type * as daemonApiModule from '../daemon-api';
@@ -660,6 +661,7 @@ beforeEach(() => {
 
 afterEach(() => {
   runtime.remote = false;
+  cameFrom = null;
   act(() => root.unmount());
   container.remove();
   document.body.innerHTML = '';
@@ -672,6 +674,7 @@ afterEach(() => {
 const onOpenThread = vi.fn();
 const onOpenAgent = vi.fn();
 const onOpenKnowledge = vi.fn();
+let cameFrom: CameFrom | null = null;
 /** The app's before-send guards; the page registers its builder guard on them. */
 let guards: BeforeSendGuards = createBeforeSendGuards();
 
@@ -687,20 +690,22 @@ async function paint(
       <InTheShell>
         <NoticeHostProvider>
           <BeforeSendGuardsContext.Provider value={guards}>
-            <Teams
-              handle={HANDLE}
-              client={client}
-              active={active}
-              firstLaunch={firstLaunch}
-              onFirstLaunchHandled={onFirstLaunchHandled}
-              openRequest={open?.request ?? null}
-              onOpenRequestHandled={open?.onHandled}
-              onOpenProject={openProject}
-              onOpenThread={onOpenThread}
-              onOpenAgent={onOpenAgent}
-              onOpenKnowledge={onOpenKnowledge}
-              phoneHomeSignal={phoneHomeSignal}
-            />
+            <CameFromContext value={cameFrom}>
+              <Teams
+                handle={HANDLE}
+                client={client}
+                active={active}
+                firstLaunch={firstLaunch}
+                onFirstLaunchHandled={onFirstLaunchHandled}
+                openRequest={open?.request ?? null}
+                onOpenRequestHandled={open?.onHandled}
+                onOpenProject={openProject}
+                onOpenThread={onOpenThread}
+                onOpenAgent={onOpenAgent}
+                onOpenKnowledge={onOpenKnowledge}
+                phoneHomeSignal={phoneHomeSignal}
+              />
+            </CameFromContext>
           </BeforeSendGuardsContext.Provider>
           <NoticeHost />
         </NoticeHostProvider>
@@ -1821,6 +1826,32 @@ describe('Teams — a save the daemon refused', () => {
 });
 
 describe('Teams — leaving the builder', () => {
+  it('goes back where a link opened the team, once its edits are written or given up', async () => {
+    const go = vi.fn();
+    cameFrom = {
+      view: 'teams',
+      id: 'dev-team',
+      label: 'the project',
+      go,
+      forget: vi.fn(),
+    };
+    saveTeamDefinition.mockRejectedValue(new Error('disk full'));
+    await openBuilder();
+    await edit();
+
+    await press('Back to the project');
+    expect(document.body.textContent).toContain('Leave without saving?');
+    expect(go).not.toHaveBeenCalled();
+
+    await press('Discard changes');
+    expect(go).toHaveBeenCalledOnce();
+
+    await openBuilder();
+    await press('Teams');
+    expect(inBuilder()).toBe(false);
+    expect(go).toHaveBeenCalledOnce();
+  });
+
   it('stays, with the reason on screen, when the last save was refused', async () => {
     saveTeamDefinition.mockRejectedValue(
       new Error('daemon PUT failed (400): {"code":"ENOSPC"}'),

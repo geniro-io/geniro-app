@@ -57,6 +57,8 @@ export function TeamPage({
   section = null,
   saveState,
   onBack,
+  onUp,
+  backLabel,
   onCloseSection,
   onCloseSubsection,
   headerActions,
@@ -69,8 +71,12 @@ export function TeamPage({
   /** The section on view; null shows the team itself. */
   section?: TeamSection | null;
   saveState?: React.ReactNode;
-  /** To the library. */
+  /** To where the team was opened from. */
   onBack: () => void;
+  /** To the library. */
+  onUp: () => void;
+  /** Where `onBack` goes, when that is not the library. */
+  backLabel?: string;
   /** From a section to the team. */
   onCloseSection?: () => void;
   /** From a page inside a section to that section. */
@@ -94,7 +100,7 @@ export function TeamPage({
           parents={
             inSection
               ? [
-                  { label: 'Teams', onPress: onBack },
+                  { label: 'Teams', onPress: onUp },
                   { label: title, onPress: onCloseSection },
                   ...(inSubsection
                     ? [
@@ -105,7 +111,7 @@ export function TeamPage({
                       ]
                     : []),
                 ]
-              : ['Teams']
+              : [{ label: 'Teams', onPress: onUp }]
           }
           title={inSection ? TEAM_SECTION_TITLE[section] : title}
           saveState={
@@ -125,6 +131,7 @@ export function TeamPage({
                 ? onCloseSection
                 : onBack
           }
+          backLabel={inSection ? undefined : backLabel}
           phoneSub={
             inSection ? (
               <span className="max-w-[45%] shrink-0 truncate">{title}</span>
@@ -179,6 +186,8 @@ export function TeamOpening({
   headerActions,
   onRetry,
   onBack,
+  onUp,
+  backLabel,
 }: {
   title: string;
   error: string | null;
@@ -186,11 +195,14 @@ export function TeamOpening({
   headerActions?: React.ReactNode;
   onRetry: () => void;
   onBack: () => void;
+  onUp: () => void;
+  backLabel?: string;
 }): React.JSX.Element {
   return (
     <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
       <PageHeader
-        parents={['Teams']}
+        parents={[{ label: 'Teams', onPress: onUp }]}
+        backLabel={backLabel}
         title={title}
         actions={headerActions}
         column={LIBRARY_PAGE_COLUMN}

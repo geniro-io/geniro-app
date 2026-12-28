@@ -91,6 +91,13 @@ const INHERIT_RUN_CONFIG = {
   createWorktree: null,
 } satisfies Partial<TaskFieldsValue>;
 
+/** What was picked against the project the card leaves for another: who runs it and where, its initiative, what it waits for. */
+const OTHER_PROJECT = {
+  ...INHERIT_RUN_CONFIG,
+  parent: null,
+  blockedBy: [],
+} satisfies Partial<TaskDraft>;
+
 /**
  * A blank card, in the status of the column whose + was pressed.
  *
@@ -220,8 +227,8 @@ export function NewTaskDialog({
   /** The project's defaults and the vocabularies, as the panel builds them. */
   context: TaskFieldsContext;
   /**
-   * The projects the card may land in, offered as a Project chip — given on
-   * the every-project board, where no one project is open.
+   * The projects the card may land in, offered as a Project chip — given
+   * while the board lists every project.
    */
   projectChoice?: {
     projects: readonly Pick<ProjectDto, 'id' | 'name'>[];
@@ -314,7 +321,7 @@ export function NewTaskDialog({
 
   useEffect(() => {
     if (goneProject !== null) {
-      patch(INHERIT_RUN_CONFIG);
+      patch(OTHER_PROJECT);
     }
   }, [goneProject]);
 
@@ -460,9 +467,7 @@ export function NewTaskDialog({
               if (goneProject === null && next === projectChoice.projectId) {
                 return;
               }
-              // What this card runs as and where was picked against the
-              // other project's defaults; the new one's apply instead.
-              patch(INHERIT_RUN_CONFIG);
+              patch(OTHER_PROJECT);
               projectChoice.onChange(next);
             }}
           />

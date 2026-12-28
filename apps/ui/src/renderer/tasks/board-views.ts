@@ -10,14 +10,11 @@ import { TASK_TYPE_META } from './task-types';
 export const ALL_VIEW = 'all';
 export const ACTIVE_VIEW = 'active';
 export const BACKLOG_VIEW = 'backlog';
-/** The project's initiatives on a page of their own. */
-export const EPICS_VIEW = 'big-tasks';
 
 export const VIEW_LABELS: Readonly<Record<string, string>> = {
   [ALL_VIEW]: 'All tasks',
   [ACTIVE_VIEW]: 'Active',
   [BACKLOG_VIEW]: 'Later',
-  [EPICS_VIEW]: 'Initiatives',
 };
 
 export const NO_FILTER: TaskViewFilter = {
@@ -188,7 +185,7 @@ export function shownWords(
   filter: TaskViewFilter,
 ): string {
   const view = viewLabel(viewId, views);
-  if (viewId === EPICS_VIEW || !isFiltering(filter)) {
+  if (!isFiltering(filter)) {
     return view;
   }
   const parts = [

@@ -267,7 +267,7 @@ export function TaskList({
       data-slot="task-list"
       style={keyColumn(
         groups.flatMap((group) => group.tasks),
-        facts.taskKey,
+        facts.taskKeyOf,
       )}
       className="flex flex-col pb-[max(40px,var(--floating-status-room,0px))]">
       {groups.map((group) => {
@@ -323,7 +323,8 @@ export function TaskList({
                     {manual && target?.before === task.id ? <DropLine /> : null}
                     <TaskRow
                       task={task}
-                      taskKey={facts.taskKey}
+                      taskKey={facts.taskKeyOf(task)}
+                      project={facts.projectOf(task)}
                       state={facts.stateOf(task)}
                       display={display}
                       dragging={drag.dragging === task.id}
@@ -405,7 +406,8 @@ export function TaskColumns({
                 {manual && target?.before === task.id ? <DropLine /> : null}
                 <TaskCard
                   task={task}
-                  taskKey={facts.taskKey}
+                  taskKey={facts.taskKeyOf(task)}
+                  project={facts.projectOf(task)}
                   state={facts.stateOf(task)}
                   face={facts.faceOf(task)}
                   display={display}

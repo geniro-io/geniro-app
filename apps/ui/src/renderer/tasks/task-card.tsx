@@ -14,6 +14,7 @@ import {
   EpicProgress,
   ParentPill,
   PILL_CLASS,
+  ProjectPill,
 } from './task-parts';
 import {
   movable,
@@ -29,6 +30,7 @@ import { TaskTypeIcon } from './task-type-icon';
 export const TaskCard = memo(function TaskCard({
   task,
   taskKey,
+  project = null,
   state: rowState,
   face = null,
   display = DEFAULT_DISPLAY,
@@ -48,7 +50,7 @@ export const TaskCard = memo(function TaskCard({
       data-task-id={task.id}
       data-board-row
       draggable={drags}
-      aria-label={taskWords(task, taskKey, rowState)}
+      aria-label={taskWords(task, taskKey, rowState, project)}
       onDragStart={
         drags
           ? (event) => {
@@ -87,6 +89,7 @@ export const TaskCard = memo(function TaskCard({
       </span>
       <span className="flex w-full min-w-0 flex-wrap items-center gap-[6px] empty:hidden">
         <RowStateMark state={state} taskKey={taskKey} />
+        {project === null ? null : <ProjectPill project={project} />}
         {has('priority') ? (
           <span className={cn(PILL_CLASS, 'px-[7px]')}>
             <PriorityGlyph priority={task.priority} showNone />

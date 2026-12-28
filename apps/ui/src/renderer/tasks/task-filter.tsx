@@ -2,7 +2,6 @@ import type { LucideIcon } from 'lucide-react';
 import {
   CheckSquare,
   CircleDot,
-  Hexagon,
   Inbox,
   List,
   MessageCircleQuestion,
@@ -33,7 +32,6 @@ import {
   ACTIVE_VIEW,
   ALL_VIEW,
   BACKLOG_VIEW,
-  EPICS_VIEW,
   filterValue,
   isFiltering,
   NO_FILTER,
@@ -68,8 +66,8 @@ export interface TaskFilterProps {
   viewId: string;
   filter: TaskViewFilter;
   labels: readonly string[];
-  /** Lists the project's initiatives as one more thing to show. */
-  withEpics?: boolean;
+  /** Saved filters belong to one project, so a list of all of them offers none. */
+  savable: boolean;
   onView: (viewId: string) => void;
   onFilter: (filter: TaskViewFilter) => void;
   onDeleted: (view: TaskViewDto) => void;
@@ -96,8 +94,8 @@ export function TaskFilter({
         open={open}
         data-menu-trigger
         aria-haspopup="dialog"
-        className={cn('max-w-[260px] shrink', className)}
-        wordsClassName="sm:max-w-[min(180px,calc(100cqw-680px))] @max-[700px]/page-header:max-w-[min(180px,calc(100cqw-480px))] @max-[560px]/page-header:max-w-[calc(100cqw-446px)] @max-[500px]/page-header:max-w-[calc(100cqw-358px)] @max-[400px]/page-header:max-w-[calc(100cqw-338px)]"
+        className={cn('min-w-[94px] shrink-[10]', className)}
+        wordsClassName="max-w-[180px]"
         onClick={() => setOpen((current) => !current)}
       />
       <BoardPanel
@@ -134,7 +132,7 @@ function FilterPanel({
   viewId,
   filter,
   labels,
-  withEpics = false,
+  savable,
   onView,
   onFilter,
   onDeleted,
@@ -291,7 +289,7 @@ function FilterPanel({
               onPress={() => pick(view.id)}
             />
           ))}
-          {views.views.map((view) => (
+          {(savable ? views.views : []).map((view) => (
             <div key={view.id} className="flex min-w-0 items-center gap-[2px]">
               <PanelRow
                 icon={savedIcon(view)}
@@ -309,14 +307,6 @@ function FilterPanel({
               </Button>
             </div>
           ))}
-          {withEpics ? (
-            <PanelRow
-              icon={<Hexagon />}
-              label={VIEW_LABELS[EPICS_VIEW]!}
-              checked={false}
-              onPress={() => pick(EPICS_VIEW)}
-            />
-          ) : null}
         </PanelGroup>
         <PanelGroup label="Only">
           <PanelControlRow
@@ -357,14 +347,16 @@ function FilterPanel({
               onClick={() => onFilter(NO_FILTER)}>
               Clear
             </Button>
-            <Button
-              variant="ghost"
-              className="max-sm:text-[15px]"
-              data-panel-row="name"
-              disabled={!filtering}
-              onClick={() => open({ kind: 'name', view: null }, 'name')}>
-              Save this filter…
-            </Button>
+            {savable ? (
+              <Button
+                variant="ghost"
+                className="max-sm:text-[15px]"
+                data-panel-row="name"
+                disabled={!filtering}
+                onClick={() => open({ kind: 'name', view: null }, 'name')}>
+                Save this filter…
+              </Button>
+            ) : null}
           </div>
         </PanelGroup>
       </PanelRows>

@@ -51,9 +51,11 @@ import { CopyButton } from '../components/copy-button';
 import { DetailPage } from '../components/detail-page';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { ListPager, type ListPlace } from '../components/list-pager';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
 import { SaveState } from '../components/save-state';
+import { SectionLead } from '../components/side-column';
 import { SideSheet } from '../components/side-sheet';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
@@ -78,16 +80,15 @@ import {
 } from '../dictation/field-dictation';
 import { formatDuration } from '../stats/stats-format';
 import { AttachedAgentLine, AttachedFolderLine } from './attached-thread-rows';
-import { BoardCrumbs } from './board-crumbs';
 import { BoardMenu } from './board-menu';
 import type { RowState } from './board-state';
 import { sourceOffsetAtPoint } from './description-caret';
 import { ageWords } from './due-date';
 import { LabelEditor } from './label-editor';
+import { type ProjectFact, ProjectFactRow } from './project-fact';
 import { TaskAttachments } from './task-attachments';
 import { TaskBlockersEditor } from './task-blockers';
 import { TaskDeleteConfirm } from './task-delete-button';
-import { TaskPager, type TaskPlace } from './task-detail-pager';
 import {
   AgentModelPicker,
   AgentPicker,
@@ -173,8 +174,6 @@ function keepFieldFocus(event: React.MouseEvent<HTMLButtonElement>): void {
   event.preventDefault();
 }
 
-export type { TaskPlace };
-
 /**
  * One task and everything about it the user can change, on one page: its title,
  * what it needs from the user, its result, its description, and its details one
@@ -209,6 +208,7 @@ export function TaskDetail({
   starting = false,
   banner,
   working = false,
+  project,
   projectTaskKey = null,
   projectFolder = null,
   projectCreatesWorktree = true,
@@ -269,7 +269,7 @@ export function TaskDetail({
   reads?: readonly string[];
   onOpenReads?: () => void;
   /** The list it was opened from: its name, the way back and the neighbours. */
-  place?: TaskPlace | null;
+  place?: ListPlace | null;
   /** What the board says about it now: what it asks of the user, what it waits for. */
   state?: RowState | null;
   /** The board is on screen: a hidden one answers no Escape. */
@@ -279,7 +279,9 @@ export function TaskDetail({
   banner?: React.ReactNode;
   /** The daemon's queue reads an agent working this card — what its board card draws. */
   working?: boolean;
-  /** The board's prefix, for this card's identifier — `GEN` of `GEN-12`. */
+  /** The card's own project, named among its properties. */
+  project?: ProjectFact;
+  /** Its project's prefix, for this card's identifier — `GEN` of `GEN-12`. */
   projectTaskKey?: string | null;
   /** The project's own folder — what this card's runs use while it names none. */
   projectFolder?: string | null;
@@ -1025,6 +1027,7 @@ export function TaskDetail({
           onChange={(type) => saveFields({ type })}
           face={sideFace}
         />
+        {project === undefined ? null : <ProjectFactRow project={project} />}
         {attached ? (
           <AttachedAgentLine run={archive.run} teams={teams} />
         ) : (
@@ -1491,47 +1494,37 @@ export function TaskDetail({
       <DetailPage
         slot="task-detail"
         label={`Task: ${task.title}`}
-        header={
-          <>
-            <BoardCrumbs
-              back={{
-                label: backLabel ?? place?.label ?? 'Tasks',
-                onPress: onClose,
-              }}
-              parents={[
-                { label: place?.label ?? 'Tasks', onPress: onUp ?? onClose },
-              ]}>
-              {identifier === null ? null : (
-                <span className="shrink-0 font-mono text-[12px] text-hint">
-                  {identifier}
-                </span>
-              )}
-              <span
-                data-slot="task-crumb-title"
-                title={task.title}
-                className="min-w-0 truncate text-[13px]">
-                {task.title}
-              </span>
-            </BoardCrumbs>
-            {menu}
-            <span className="ml-auto flex shrink-0 items-center gap-[4px] pl-[8px]">
-              {identifier === null ? null : (
-                <CopyButton
-                  text={identifier}
-                  label={`Copy ${identifier}`}
-                  icon={<Hash className="size-[14px]" aria-hidden />}
-                />
-              )}
-              {task.branch === null ? null : (
-                <CopyButton
-                  text={task.branch}
-                  label="Copy branch name"
-                  icon={<GitBranch className="size-[14px]" aria-hidden />}
-                />
-              )}
-              <TaskPager place={place} />
+        headerLead={<SectionLead view="tasks" />}
+        back={place?.label ?? 'Tasks'}
+        backLabel={backLabel}
+        onUp={onUp}
+        mark={
+          identifier === null ? undefined : (
+            <span className="shrink-0 font-mono text-[12px] text-hint">
+              {identifier}
             </span>
-          </>
+          )
+        }
+        title={task.title}
+        menu={menu}
+        actions={
+          <span className="flex items-center gap-[4px]">
+            {identifier === null ? null : (
+              <CopyButton
+                text={identifier}
+                label={`Copy ${identifier}`}
+                icon={<Hash className="size-[14px]" aria-hidden />}
+              />
+            )}
+            {task.branch === null ? null : (
+              <CopyButton
+                text={task.branch}
+                label="Copy branch name"
+                icon={<GitBranch className="size-[14px]" aria-hidden />}
+              />
+            )}
+            <ListPager place={place} what="task" />
+          </span>
         }
         lead={leadAction}
         status={banner}

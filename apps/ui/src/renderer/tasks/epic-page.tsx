@@ -1,5 +1,4 @@
 import {
-  ChevronLeft,
   CircleCheck,
   CircleDashed,
   CircleHelp,
@@ -12,7 +11,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 
 import { AgentIdentityContext } from '../agent-identity';
 import {
@@ -34,17 +33,22 @@ import {
   FloatingStatusCard,
 } from '../components/floating-status';
 import { DataState } from '../components/load-state';
+import { PageHeader } from '../components/page-header';
+import { SECTION_HEADER_COLUMN } from '../components/section-header';
+import { SectionLead } from '../components/side-column';
 import { Button } from '../components/ui/button';
+import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { Spinner } from '../components/ui/spinner';
 import { Textarea } from '../components/ui/textarea';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { type BoardCrumb, BoardCrumbs } from './board-crumbs';
 import { BoardMenu } from './board-menu';
 import { RowStateMark } from './board-state';
 import { doneWords, EpicRing, openWords, taskCount } from './epic-look';
 import { LabelEditor } from './label-editor';
+import { type ProjectFact, ProjectFactRow } from './project-fact';
 import {
   PriorityPicker,
   PropertyGroup,
@@ -74,7 +78,8 @@ export function EpicPage({
   refused,
   onDismissRefused,
   back,
-  parents,
+  active,
+  project,
   onOpenTask,
   onAddTask,
   onOpenThread,
@@ -95,10 +100,16 @@ export function EpicPage({
   /** Why the last change of the card itself was refused. */
   refused: string | null;
   onDismissRefused: () => void;
-  /** Where the page was opened from. */
-  back: BoardCrumb;
-  /** The project and its list of initiatives. */
-  parents: readonly BoardCrumb[];
+  /** The list the page was opened from, and the screen a link on it did, where that is another. */
+  back: {
+    list: string;
+    onList: () => void;
+    label?: string;
+    onPress: () => void;
+  };
+  /** The page is on screen: a hidden one answers no Escape. */
+  active: boolean;
+  project: ProjectFact;
   onOpenTask: (taskId: string) => void;
   onAddTask: () => void;
   onOpenThread?: (runId: string) => void;
@@ -118,7 +129,13 @@ export function EpicPage({
   const [confirming, setConfirming] = useState(false);
   const summary = epic.epic;
   const phase = summary?.phase ?? EpicPhase.Draft;
-  const identifier = taskIdentifier(facts.taskKey, epic.number);
+  const taskKey = facts.taskKeyOf(epic);
+  const identifier = taskIdentifier(taskKey, epic.number);
+  const leave = useLatestCallback(back.onPress, []);
+  useEffect(
+    () => (active && !phone ? pushEscapeLayer({ close: leave }) : undefined),
+    [active, phone, leave],
+  );
   const split = tasks.length > 0 && phase !== EpicPhase.PlanReady;
   const closed = isClosed(epic.status);
   const canPlan =
@@ -126,6 +143,9 @@ export function EpicPage({
   const proposal = api.epic?.proposal ?? null;
   const details = (
     <PropertyGroup>
+      <PropertyRow name="Project">
+        <ProjectFactRow project={project} />
+      </PropertyRow>
       <PropertyRow name="Progress">
         <span className={cn('flex items-center gap-[7px]', VALUE_INSET)}>
           <EpicRing epic={epic} size={16} />
@@ -179,120 +199,118 @@ export function EpicPage({
         : { value: 'decline', label: 'Decline the change' };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[16px] max-sm:h-[52px] max-sm:border-b-0 max-sm:pr-[8px] max-sm:pl-[4px]">
-        {phone ? (
-          <Button
-            variant="ghost"
-            size="bar"
-            aria-label={`Back to ${back.label}`}
-            onClick={back.onPress}>
-            <ChevronLeft className="size-[20px]" aria-hidden />
-          </Button>
-        ) : (
-          <BoardCrumbs back={back} parents={parents}>
-            <span className="shrink-0 font-mono text-[12px] text-hint">
-              {identifier}
-            </span>
-          </BoardCrumbs>
-        )}
-        {phone ? (
-          <span className="shrink-0 text-[15px] font-semibold">
-            {identifier}
-          </span>
-        ) : null}
-        <span className="ml-auto flex shrink-0 items-center gap-[6px]">
-          <BoardMenu
-            label="More actions"
-            groups={[
-              {
-                items:
-                  wayOut === null
-                    ? []
-                    : [
-                        {
-                          ...wayOut,
-                          icon: <CircleX className="size-[14px]" aria-hidden />,
-                        },
-                      ],
-              },
-              {
-                items: [
-                  ...(canPlan
-                    ? [
-                        {
-                          value: 'plan',
-                          label:
-                            phase === EpicPhase.Draft && tasks.length === 0
-                              ? 'Plan it'
-                              : 'Plan again…',
-                          subLabel: 'An agent reads the project and proposes',
-                          icon: (
-                            <NotebookPen className="size-[14px]" aria-hidden />
-                          ),
-                        },
-                      ]
-                    : []),
-                  ...(closed
-                    ? []
-                    : [
-                        {
-                          value: 'done',
-                          label: 'Close the initiative',
-                          icon: (
-                            <CircleCheck className="size-[14px]" aria-hidden />
-                          ),
-                        },
-                        {
-                          value: 'canceled',
-                          label: 'Cancel initiative',
-                          subLabel: 'Its tasks stay as they are',
-                          icon: <CircleX className="size-[14px]" aria-hidden />,
-                        },
-                      ]),
-                ],
-              },
-              {
-                items: [
-                  {
-                    value: 'delete',
-                    label: 'Delete initiative…',
-                    icon: <Trash2 className="size-[14px]" aria-hidden />,
-                    tone: 'destructive' as const,
-                  },
-                ],
-              },
-            ].filter((group) => group.items.length > 0)}
-            onSelect={(value) => {
-              if (value === 'decline') {
-                if (proposal !== null) {
-                  void api.decline(proposal.revision, null);
+      <PageHeader
+        lead={<SectionLead view="initiatives" />}
+        parents={[{ label: back.list, onPress: back.onList }]}
+        onBack={back.onPress}
+        backLabel={back.label}
+        title={identifier ?? 'Initiative'}
+        column={SECTION_HEADER_COLUMN}
+        actions={
+          <>
+            <BoardMenu
+              label="More actions"
+              groups={[
+                {
+                  items:
+                    wayOut === null
+                      ? []
+                      : [
+                          {
+                            ...wayOut,
+                            icon: (
+                              <CircleX className="size-[14px]" aria-hidden />
+                            ),
+                          },
+                        ],
+                },
+                {
+                  items: [
+                    ...(canPlan
+                      ? [
+                          {
+                            value: 'plan',
+                            label:
+                              phase === EpicPhase.Draft && tasks.length === 0
+                                ? 'Plan it'
+                                : 'Plan again…',
+                            subLabel: 'An agent reads the project and proposes',
+                            icon: (
+                              <NotebookPen
+                                className="size-[14px]"
+                                aria-hidden
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
+                    ...(closed
+                      ? []
+                      : [
+                          {
+                            value: 'done',
+                            label: 'Close the initiative',
+                            icon: (
+                              <CircleCheck
+                                className="size-[14px]"
+                                aria-hidden
+                              />
+                            ),
+                          },
+                          {
+                            value: 'canceled',
+                            label: 'Cancel initiative',
+                            subLabel: 'Its tasks stay as they are',
+                            icon: (
+                              <CircleX className="size-[14px]" aria-hidden />
+                            ),
+                          },
+                        ]),
+                  ],
+                },
+                {
+                  items: [
+                    {
+                      value: 'delete',
+                      label: 'Delete initiative…',
+                      icon: <Trash2 className="size-[14px]" aria-hidden />,
+                      tone: 'destructive' as const,
+                    },
+                  ],
+                },
+              ].filter((group) => group.items.length > 0)}
+              onSelect={(value) => {
+                if (value === 'decline') {
+                  if (proposal !== null) {
+                    void api.decline(proposal.revision, null);
+                  }
+                } else if (value === 'plan') {
+                  void api.start('plan');
+                } else if (value === 'delete') {
+                  setConfirming(true);
+                } else {
+                  onClose(value === 'done' ? 'done' : 'canceled');
                 }
-              } else if (value === 'plan') {
-                void api.start('plan');
-              } else if (value === 'delete') {
-                setConfirming(true);
-              } else {
-                onClose(value === 'done' ? 'done' : 'canceled');
-              }
-            }}
-            trigger={(props) => (
-              <Button
-                {...props}
-                variant="ghost"
-                size="bar"
-                aria-label="More actions">
-                <MoreHorizontal className="size-[16px]" aria-hidden />
+              }}
+              trigger={(props) => (
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="bar"
+                  aria-label="More actions">
+                  <MoreHorizontal className="size-[16px]" aria-hidden />
+                </Button>
+              )}
+            />
+            {phone || closed || !split ? null : (
+              <Button variant="secondary" onClick={onAddTask}>
+                <Plus className="size-[14px]" aria-hidden />
+                Add a task
               </Button>
             )}
-          />
-          {phone || closed || !split ? null : (
-            <Button variant="secondary" onClick={onAddTask}>
-              <Plus className="size-[14px]" aria-hidden />
-              Add a task
-            </Button>
-          )}
-        </span>
-      </header>
+          </>
+        }
+      />
       <div
         className={cn(
           '@container/epic min-h-0 flex-1 overflow-y-auto',
@@ -342,7 +360,7 @@ export function EpicPage({
                       <div className="-mx-[8px] flex flex-col">
                         <PlanItems
                           plan={read.proposal}
-                          taskKey={facts.taskKey}
+                          taskKey={taskKey}
                           teams={workerContext.teams}
                           agents={workerContext.agents}
                         />
@@ -900,7 +918,7 @@ function EpicSteps({
         return (
           <div
             key={step}
-            style={keyColumn(tasks, facts.taskKey)}
+            style={keyColumn(tasks, facts.taskKeyOf)}
             className="flex min-w-0 flex-col">
             <p className="pt-[2px] pb-[4px] text-[12.5px] text-muted-foreground max-sm:text-[14px]">
               Step {step}
@@ -932,13 +950,14 @@ function EpicTaskRow({
 }): React.JSX.Element {
   const status = taskStatusMeta(task.status);
   const state = facts.stateOf(task);
+  const taskKey = facts.taskKeyOf(task);
   return (
     <div className="flex min-w-0 flex-col">
       <button
         type="button"
         data-task-id={task.id}
         data-board-row
-        aria-label={taskWords(task, facts.taskKey, state)}
+        aria-label={taskWords(task, taskKey, state)}
         onClick={onOpen}
         className="-mx-[8px] grid min-h-[38px] min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_var(--task-key-width,70px)_132px] items-center gap-[12px] rounded-control px-[8px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/50 @max-[500px]/epic:grid-cols-[minmax(0,1fr)_auto] max-sm:min-h-[48px] max-sm:py-[8px]">
         <span
@@ -950,7 +969,7 @@ function EpicTaskRow({
           {task.title}
         </span>
         <span className="truncate font-mono text-[11.5px] text-hint @max-[500px]/epic:hidden">
-          {taskIdentifier(facts.taskKey, task.number)}
+          {taskIdentifier(taskKey, task.number)}
         </span>
         <span className="flex min-w-0 justify-end">
           {state === null || state.kind === 'merged' ? (
@@ -962,7 +981,7 @@ function EpicTaskRow({
               {status.label}
             </span>
           ) : (
-            <RowStateMark state={state} taskKey={facts.taskKey} />
+            <RowStateMark state={state} taskKey={taskKey} />
           )}
         </span>
       </button>

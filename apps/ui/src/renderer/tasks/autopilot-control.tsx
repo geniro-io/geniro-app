@@ -1,6 +1,7 @@
-import { Zap } from 'lucide-react';
+import { ChevronDown, Zap } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import type { ProfileColor } from '../../shared/contracts';
 import {
   type BlockedTask,
   BlockedTaskKind,
@@ -19,6 +20,7 @@ import {
 import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import { Button } from '../components/ui/button';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
+import { PaletteDot } from '../components/ui/palette-dot';
 import { Row } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
@@ -27,6 +29,7 @@ import { ValueRow, ValueRowControl } from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { RunsAs } from '../projects/project-card';
 import { blockedDetails, blockedSentence } from './blocked-words';
+import { BoardMenu } from './board-menu';
 import { BoardPanel } from './board-panel';
 import { taskStatusMeta } from './task-status';
 
@@ -129,8 +132,18 @@ function countsLine(
 const ROW_CLASS =
   'min-h-[34px] rounded-control px-[8px] py-[6px] max-sm:min-h-[52px] max-sm:rounded-card max-sm:px-[12px]';
 
+/** A switched-on autopilot that starts nothing until someone acts: its list is closed, or tasks failed one after another. */
+export function autopilotStuck(project: ProjectDto): boolean {
+  return (
+    project.autopilotEnabled &&
+    (autopilotIntakeClosed(project) || isBreakerOpen(project))
+  );
+}
+
 export interface AutopilotControlProps {
   project: ProjectDto;
+  /** Its settings stand open from the start. */
+  defaultOpen?: boolean;
   /** The team library, to name a team that runs the project's tasks. */
   teams?: readonly TargetTeam[];
   agents?: readonly SavedAgentWire[];
@@ -154,14 +167,13 @@ export interface AutopilotControlProps {
 export function AutopilotControl(
   props: AutopilotControlProps,
 ): React.JSX.Element {
-  const { project, running = null } = props;
-  const [open, setOpen] = useState(false);
+  const { project, running = null, defaultOpen = false } = props;
+  const [open, setOpen] = useState(defaultOpen);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const phone = useNarrowViewport();
   const armed = project.autopilotEnabled;
   const words = autopilotWords(project);
-  const stuck =
-    armed && (autopilotIntakeClosed(project) || isBreakerOpen(project));
+  const stuck = autopilotStuck(project);
   return (
     <>
       <Button
@@ -174,7 +186,7 @@ export function AutopilotControl(
         aria-expanded={open}
         title={words}
         className={cn(
-          'text-foreground max-sm:text-[15px] max-sm:font-normal',
+          'min-w-0 shrink text-foreground max-sm:text-[15px] max-sm:font-normal @min-[700px]/page-header:min-w-[118px]',
           stuck && 'text-attention',
           open && 'bg-accent',
         )}
@@ -190,11 +202,11 @@ export function AutopilotControl(
                 : 'text-muted-foreground',
           )}
         />
-        <span className="min-w-0 truncate leading-[20px] sm:max-w-[max(140px,calc(100cqw-635px))] @max-[700px]/page-header:sr-only">
+        <span className="min-w-0 truncate leading-[20px] @max-[700px]/page-header:sr-only">
           {words}
         </span>
         {phone || !running ? null : (
-          <span className="font-normal text-muted-foreground tabular-nums @max-[960px]/board:hidden">
+          <span className="shrink-0 font-normal text-muted-foreground tabular-nums @max-[960px]/board:hidden">
             · {running} running
           </span>
         )}
@@ -211,6 +223,63 @@ export function AutopilotControl(
         </MenuAnchorContext.Provider>
       </BoardPanel>
     </>
+  );
+}
+
+/** The projects whose autopilot waits for someone, while every project is listed: a pick leads to that project's autopilot. */
+export function StoppedAutopilots({
+  projects,
+  colors,
+  onPick,
+}: {
+  projects: readonly ProjectDto[];
+  colors: ReadonlyMap<string, ProfileColor>;
+  onPick: (projectId: string) => void;
+}): React.JSX.Element | null {
+  const stopped = projects.filter(autopilotStuck);
+  return stopped.length === 0 ? null : (
+    <BoardMenu
+      label="Autopilot stopped"
+      groups={[
+        {
+          items: stopped.map((project) => {
+            const color = colors.get(project.id);
+            return {
+              value: project.id,
+              label: project.name,
+              wrap: true,
+              subLabel: autopilotWords(project),
+              icon:
+                color === undefined ? undefined : (
+                  <PaletteDot color={color} size="sm" />
+                ),
+            };
+          }),
+        },
+      ]}
+      onSelect={onPick}
+      trigger={(props) => (
+        <Button
+          {...props}
+          variant="ghost"
+          size="bar-label"
+          aria-label="Autopilot stopped"
+          title="Autopilot stopped"
+          className={cn(
+            'min-w-0 shrink text-attention max-sm:text-[15px] max-sm:font-normal @min-[700px]/page-header:min-w-[118px]',
+            props['aria-expanded'] && 'bg-accent',
+          )}>
+          <Zap aria-hidden className="size-[14px] max-sm:size-[17px]" />
+          <span className="min-w-0 truncate leading-[20px] @max-[700px]/page-header:sr-only">
+            Autopilot stopped
+          </span>
+          <ChevronDown
+            className="size-[12px] shrink-0 @max-[700px]/page-header:hidden"
+            aria-hidden
+          />
+        </Button>
+      )}
+    />
   );
 }
 

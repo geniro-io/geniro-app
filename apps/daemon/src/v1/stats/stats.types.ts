@@ -1160,8 +1160,8 @@ export const UsageStatsWireSchema = z.object({
 });
 // No `.meta({ id })`: this is a RESPONSE DTO ROOT, and nestjs-zod would then
 // register the component under the id while the route still points at the DTO
-// class name — the dangling `$ref` `setupSwagger` fails the boot on. The nested
-// shapes above carry ids precisely because they are not roots.
+// class name — the dangling `$ref` `setupSwagger` fails the document request
+// on. The nested shapes above carry ids precisely because they are not roots.
 export type UsageStatsWire = z.infer<typeof UsageStatsWireSchema>;
 
 /**

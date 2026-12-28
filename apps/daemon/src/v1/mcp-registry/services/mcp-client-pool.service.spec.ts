@@ -4,7 +4,11 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 
-import { Client, ProtocolError } from '@modelcontextprotocol/client';
+import {
+  Client,
+  ProtocolError,
+  SSEClientTransport,
+} from '@modelcontextprotocol/client';
 import { GetPromptResultSchema } from '@modelcontextprotocol/core';
 import { afterEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
@@ -244,6 +248,27 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
     expect(names).toEqual(['echo']);
     expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
     expect(legacy.connects()).toBe(1);
+  });
+
+  it('closes the SSE transport when its connect fails, so it stops reconnecting', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const closed = vi.spyOn(SSEClientTransport.prototype, 'close');
+    const clients = pool();
+
+    await expect(
+      clients.use(
+        {
+          id: ID,
+          revision: 'rev-1',
+          definition: 'file-1',
+          key: 'sse-refused',
+          remote: { url: live.url, transport: 'sse', headers: {} },
+        },
+        (client) => client.listTools(),
+      ),
+    ).rejects.toThrow();
+
+    expect(closed).toHaveBeenCalled();
   });
 
   it('does not fall back to SSE when the server is set to Streamable HTTP, and records it failed', async () => {

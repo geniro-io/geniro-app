@@ -4394,6 +4394,12 @@ export interface ChatHistoryDto {
      * @memberof ChatHistoryDto
      */
     newest?: boolean;
+    /**
+     * On the newest page of the run's own flow: the run's newest seq just before the page was read, a callee's row included — what a catch-up reads on from; -1 for a run with no rows
+     * @type {number}
+     * @memberof ChatHistoryDto
+     */
+    throughSeq?: number;
 }
 /**
  * 

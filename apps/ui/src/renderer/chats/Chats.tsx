@@ -487,6 +487,7 @@ import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
 import {
+  awaitsOlderRows,
   holdReadingPlace,
   type ReadingPlace,
   restoreReadingPlace,
@@ -504,6 +505,7 @@ import { RenameChatDialog } from './rename-chat-dialog';
 import { triedRows, unsendableRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
+import { drawInBlocks } from './row-blocks';
 import { rowsShownOnCards } from './rows-shown-on-cards';
 import { savedAgentsUnreadOf } from './run-agents-context';
 import { useRunCommitMembers } from './run-commit-members';
@@ -2725,6 +2727,7 @@ export function Chats({
     restoredRunId,
     openedRunId,
     joinedRunId,
+    nodeReadingsRunId,
     arrivals,
     arrivalsBase,
     loadOlder,
@@ -5221,6 +5224,7 @@ export function Chats({
       if (
         readerScrollingUp &&
         loadOlderRef.current !== null &&
+        !awaitsOlderRows(scroller) &&
         shouldLoadOlder(scroller, previousScrollTop)
       ) {
         pageOlderOnceLetGo();
@@ -5373,6 +5377,7 @@ export function Chats({
               return;
             }
             followTail(scroller);
+            setAboveTail(false);
           });
     const repoint = (): void => {
       observer?.disconnect();
@@ -8661,7 +8666,7 @@ export function Chats({
   const [nodeReadingsNonce, setNodeReadingsNonce] = useState(0);
   const { readings: nodeReadings, loaded: nodeReadingsLoaded } =
     useNodeDurableReadingsState(
-      joinedRunId,
+      nodeReadingsRunId,
       activeRun?.teamId !== null && activeRun?.teamId !== undefined,
       teamApi,
       reconnectNonce,
@@ -8787,7 +8792,8 @@ export function Chats({
       setDrawnRunId(activeRunId);
     }
   }, [activeRunId, loadingHistory, threadOpening]);
-  const shownCatchUp = threadOpening || awayFromTail ? null : catchUp;
+  const shownCatchUp =
+    threadOpening || awayFromTail || catchUp?.quiet === true ? null : catchUp;
   const whenDrawn = useWhenDrawn(
     threadOpening ? null : activeRunId,
     activeRunId,
@@ -17371,7 +17377,8 @@ export function Chats({
                                     }}
                                   />
                                 ) : null}
-                                {groupCallActivity(transcriptEntries).map(
+                                {drawInBlocks(
+                                  groupCallActivity(transcriptEntries),
                                   (unit) => {
                                     if (unit.type === 'call-activity') {
                                       const callSeq = entryStartSeq(

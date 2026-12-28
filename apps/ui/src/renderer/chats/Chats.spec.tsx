@@ -138,7 +138,7 @@ import {
   pressUnsentReply,
   unsentReplyOf,
 } from './unsent-replies';
-import { HISTORY_PAGE } from './use-chat-run';
+import { HISTORY_PAGE, QUIET_CATCH_UP_MS } from './use-chat-run';
 import { useManagerNotices } from './use-manager-notices';
 import {
   LOST_ANSWER_RESENDS,
@@ -4484,6 +4484,23 @@ describe('Chats transcript auto-scroll', () => {
       expect(newMessagesLine(container)).toBeNull();
     });
 
+    it('draws a long thread in a few blocks, so a word written at its end never lays out every row', async () => {
+      api.listRunItems.mockResolvedValue(
+        Array.from({ length: 200 }, (_, at) =>
+          msg(at + 1, 'user', `question ${at + 1}`),
+        ),
+      );
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const scroller = scrollerOf(container);
+
+      expect(
+        scroller.querySelectorAll('[data-transcript-seq]').length,
+      ).toBeGreaterThanOrEqual(200);
+      expect(scroller.children.length).toBeLessThan(12);
+    });
+
     it('keeps following the tail after a return to a pane made shorter meanwhile, as by the notice of a lost connection', async () => {
       api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
       const { client, emitItem } = makeClient();
@@ -4617,7 +4634,10 @@ describe('Chats transcript auto-scroll', () => {
               34,
             );
           }
-          if (this.hasAttribute('data-transcript-seq')) {
+          if (
+            this.hasAttribute('data-transcript-seq') ||
+            this.hasAttribute('data-transcript-block')
+          ) {
             return rect(SCROLLER_TOP - state.top, 10 * ROW);
           }
           const seq = Number(this.getAttribute('data-row-seq'));
@@ -4855,6 +4875,32 @@ describe('Chats transcript auto-scroll', () => {
         globals.ResizeObserver = previousObserver;
       }
     };
+
+    it('takes Latest away once the end comes back to a reader who never left it, with no scroll to tell of it', async () => {
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'the end')]);
+      await withResizeObserverStub(async (resize) => {
+        const container = await mount(makeClient().client);
+        await clickRun(container, 'My chat');
+        const scroller = scrollerOf(container);
+        const state = { top: 600, height: 1000, view: 400 };
+        wireScroller(scroller, state);
+        const latestHidden = (): string | null =>
+          container
+            .querySelector('[data-slot="jump-to-latest"]')!
+            .getAttribute('aria-hidden');
+
+        state.height = 4000;
+        await act(async () => {
+          scroller.dispatchEvent(new Event('scroll'));
+        });
+        expect(latestHidden()).toBe('false');
+
+        state.height = 1000;
+        await resize();
+
+        expect(latestHidden()).toBe('true');
+      });
+    });
 
     it('moves no row on screen, above the line or below it, while the thread is read on another device', async () => {
       api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 2 }]);
@@ -7685,12 +7731,30 @@ describe('Chats — newest messages of a thread still being read', () => {
     });
   });
 
+  it('says nothing of the read that follows an opening until it runs late', async () => {
+    const reads = holdNewerReads();
+    const container = await mount(makeClient().client);
+    vi.useFakeTimers();
+    try {
+      await clickRun(container, 'My chat');
+      expect(transcriptText(container)).toContain('hi');
+      expect(indicator(container)).toBeNull();
+
+      await act(async () => vi.advanceTimersByTime(QUIET_CATCH_UP_MS));
+      expect(indicator(container)?.textContent).toContain('Loading newest…');
+    } finally {
+      vi.useRealTimers();
+    }
+    await reads.answer([]);
+    expect(indicator(container)).toBeNull();
+  });
+
   it('says the thread may be behind while the connection is down, and loads what was missed when it returns', async () => {
     const reads = holdNewerReads();
     const { client, fireDisconnect, fireReconnect } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
-    await flushChats();
+    await reads.answer([]);
     expect(indicator(container)).toBeNull();
 
     await act(async () => {
@@ -7789,26 +7853,31 @@ describe('Chats — newest messages of a thread still being read', () => {
 });
 
 describe('Chats reconnect seam', () => {
-  it('waits for room membership before fetching the history snapshot', async () => {
+  it('fetches the newest page in the press, and what came since once the room is joined', async () => {
     let resolveJoin!: () => void;
     const joined = new Promise<void>((resolve) => {
       resolveJoin = resolve;
     });
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client, joinRun } = makeClient();
     joinRun.mockReturnValueOnce(joined);
     const container = await mount(client);
 
     await clickRun(container, 'My chat');
-    expect(api.listRunItems).not.toHaveBeenCalled();
+    expect(api.listRunItems.mock.calls).toEqual([
+      [{ runId: 'r1', limit: HISTORY_PAGE, conversation: 'root' }],
+    ]);
 
     await act(async () => {
       resolveJoin();
       await joined;
     });
-    expect(api.listRunItems).toHaveBeenCalledWith({
+    expect(api.listRunItems).toHaveBeenCalledTimes(2);
+    expect(api.listRunItems).toHaveBeenLastCalledWith({
       runId: 'r1',
+      afterSeq: 0,
       limit: HISTORY_PAGE,
-      conversation: 'root',
+      overflow: 'newest',
     });
   });
 
@@ -12340,7 +12409,7 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     });
   });
 
-  it('starts none of its whole-run reads until the room join has settled', async () => {
+  it('reads its members’ figures at once, and starts no other whole-run read until the room join has settled', async () => {
     api.listRunItems.mockResolvedValue(FIRST_PAGE);
     const { client, joinRun } = makeClient();
     let releaseJoin: () => void = () => undefined;
@@ -12352,7 +12421,7 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     );
     await openDevTeam(client);
     await flushChats();
-    expect(reads()).toEqual(NEVER);
+    expect(reads()).toEqual({ ...NEVER, nodes: 1 });
 
     await act(async () => {
       releaseJoin();
@@ -17080,7 +17149,7 @@ describe('Chats queued messages', () => {
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');
 
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
+    expect(api.listRunItems).toHaveBeenNthCalledWith(1, {
       runId: 'r1',
       limit: SMALL_PAGE,
       conversation: 'root',
@@ -17117,11 +17186,9 @@ describe('Chats queued messages', () => {
       scroller.dispatchEvent(new Event('scroll'));
       await Promise.resolve();
     });
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
-      runId: 'r1',
-      limit: SMALL_PAGE,
-      conversation: 'root',
-    });
+    expect(api.listRunItems).not.toHaveBeenCalledWith(
+      expect.objectContaining({ beforeSeq: expect.anything() }),
+    );
 
     // A switch of threads clamps the shared scroller with no reader input.
     for (const clamped of [100, 9_000]) {
@@ -17131,11 +17198,9 @@ describe('Chats queued messages', () => {
         await Promise.resolve();
       });
     }
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
-      runId: 'r1',
-      limit: SMALL_PAGE,
-      conversation: 'root',
-    });
+    expect(api.listRunItems).not.toHaveBeenCalledWith(
+      expect.objectContaining({ beforeSeq: expect.anything() }),
+    );
 
     scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -8_900 }));
     scroller.scrollTop = 100;
@@ -17233,6 +17298,50 @@ describe('Chats queued messages', () => {
     } finally {
       vi.useRealTimers();
     }
+  }, 20_000);
+
+  it('asks for one older page on one press of Home, though the scroll it started still reports the top once the page lands', async () => {
+    const page = (from: number): ChatItem[] =>
+      Array.from({ length: SMALL_PAGE }, (_, i) =>
+        msg(from + i, 'user', `m${from + i}`),
+      );
+    openAtSmallestPage();
+    api.listRunItems.mockResolvedValue(page(1000));
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    api.listRunItems.mockResolvedValue(page(1000 - SMALL_PAGE));
+    const scroller = container.querySelector<HTMLElement>(
+      '[data-slot="transcript"]',
+    )!;
+    Object.defineProperty(scroller, 'scrollHeight', {
+      value: 10_000,
+      configurable: true,
+    });
+    Object.defineProperty(scroller, 'clientHeight', {
+      value: 1_000,
+      configurable: true,
+    });
+    const scrolledTo = async (top: number): Promise<void> => {
+      scroller.scrollTop = top;
+      await act(async () => {
+        scroller.dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+    };
+    await scrolledTo(9_000);
+
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Home', bubbles: true }),
+    );
+    await scrolledTo(100);
+    expect(container.textContent).toContain(`m${1000 - SMALL_PAGE}`);
+    await scrolledTo(0);
+
+    expect(
+      api.listRunItems.mock.calls.filter(
+        ([request]) => request.beforeSeq !== undefined,
+      ),
+    ).toHaveLength(1);
   }, 20_000);
 
   it('keeps paging on ONE press while the page it loaded adds nothing on screen', async () => {
@@ -24671,9 +24780,10 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
   });
 
   it('draws a copy of the text that was another device’s message once the send it was mistaken for has ended', async () => {
+    let written = false;
     api.listRunItems.mockImplementation(
       async ({ afterSeq }: { afterSeq?: number }) =>
-        afterSeq === 1
+        afterSeq === 1 && written
           ? [
               {
                 ...msg(2, 'user', 'go on'),
@@ -24688,6 +24798,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     const send = hold<ChatItem>(api.sendChatMessage);
     await write(container, 'go on');
     await press(container, 'Send');
+    written = true;
     await act(async () => emitItem(msg(2, 'user', 'go on')));
     expect(shownIn(container, 'go on')).toEqual(['box']);
 
@@ -24807,9 +24918,10 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
   });
 
   it('keeps a copy the reconnect reads back in the box until the send lets go', async () => {
+    let written = false;
     api.listRunItems.mockImplementation(
       async ({ afterSeq }: { afterSeq?: number }) =>
-        afterSeq === 1
+        afterSeq === 1 && written
           ? [msg(2, 'user', 'on a bad line')]
           : [msg(0, 'user', 'hi'), terminal(1)],
     );
@@ -24820,6 +24932,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await write(container, 'on a bad line');
     await press(container, 'Send');
 
+    written = true;
     await act(async () => {
       fireDisconnect();
       fireReconnect();
@@ -24844,7 +24957,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     let stamped: string | null = null;
     api.listRunItems.mockImplementation(
       async ({ afterSeq }: { afterSeq?: number }) =>
-        afterSeq === 1
+        afterSeq === 1 && stamped !== null
           ? [
               {
                 ...row,

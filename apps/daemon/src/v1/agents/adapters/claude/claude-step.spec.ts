@@ -5,6 +5,11 @@ import { describe, expect, it } from 'vitest';
 
 import { fakeGroupChild } from '../__tests__/fake-group-child';
 import type { AgentStepInput } from '../adapter.types';
+import {
+  LONG_HAIKU_COST_USD,
+  longHaikuBill,
+  longHaikuPrices,
+} from './__tests__/long-haiku-turn';
 import { ClaudeAdapter } from './claude.adapter';
 
 type Row = Record<string, unknown>;
@@ -45,7 +50,11 @@ const INIT = {
 };
 
 /** The CLI as it answers a step: `mcp_status` for each request, then `rows` for the question. */
-function fakeClaude(servers: Row[], rows: Row[]) {
+function fakeClaude(
+  servers: Row[],
+  rows: Row[],
+  options: ConstructorParameters<typeof ClaudeAdapter>[0] = {},
+) {
   const seen = {
     args: [] as readonly string[],
     config: null as unknown,
@@ -79,7 +88,7 @@ function fakeClaude(servers: Row[], rows: Row[]) {
     });
     return fake.child;
   }) as unknown as typeof spawn;
-  return { adapter: new ClaudeAdapter({ groupSpawnFn }), seen };
+  return { adapter: new ClaudeAdapter({ ...options, groupSpawnFn }), seen };
 }
 
 const STEP: AgentStepInput = {
@@ -104,6 +113,19 @@ const STEP: AgentStepInput = {
 };
 
 describe('ClaudeAdapter.runStep', () => {
+  it('records the CLI’s figure for a step past the context price tier', async () => {
+    const { adapter } = fakeClaude(
+      [SERVER],
+      [INIT, { ...RESULT, ...longHaikuBill() }],
+      { prices: longHaikuPrices },
+    );
+
+    const { usage } = await adapter.runStep({ ...STEP, gateway: [] });
+
+    expect(usage?.costUsd).toBeCloseTo(LONG_HAIKU_COST_USD, 8);
+    expect(usage?.estimatedCostUsd).toBeUndefined();
+  });
+
   it('holds the CLI to the allowed tools past any rule of the user’s own', async () => {
     const { adapter, seen } = fakeClaude([SERVER], [INIT, RESULT]);
 

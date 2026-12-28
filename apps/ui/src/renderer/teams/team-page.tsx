@@ -21,8 +21,7 @@ export type TeamSection =
   | 'knowledge'
   | 'memory'
   | 'stats'
-  | ResultsSection
-  | 'used-by';
+  | ResultsSection;
 
 /** A page behind a row of Results. */
 export type ResultsSection = 'calls' | 'tools' | 'stage-times' | 'first-read';
@@ -51,7 +50,6 @@ export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
   tools: 'Tools and connections',
   'stage-times': 'Stages',
   'first-read': 'What agents read first',
-  'used-by': 'Default for',
 };
 
 /**

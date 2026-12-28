@@ -900,8 +900,7 @@ async function openSection(
     | 'memory'
     | 'stats'
     | 'first-read'
-    | 'based'
-    | 'used-by',
+    | 'based',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -1463,14 +1462,18 @@ describe('Teams — the projects that run it', () => {
       ] satisfies LibraryPlace[],
     }));
     await openBuilder();
-    await openSection('used-by');
 
-    const row = [...container.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Manifest'),
-    );
-    await act(async () => row!.click());
+    const links = container.querySelector('[data-slot="foot-links"]');
+    expect(links?.textContent).toContain('Default for Manifest');
+    await act(async () => links!.querySelector('button')!.click());
 
     expect(openProject).toHaveBeenCalledWith('p1');
+  });
+
+  it('draws no line when no project defaults to it', async () => {
+    await openBuilder();
+
+    expect(container.querySelector('[data-slot="foot-links"]')).toBeNull();
   });
 });
 
@@ -2041,6 +2044,23 @@ describe('Teams — an answer that arrives after the builder moved on', () => {
 });
 
 describe('Teams — the members', () => {
+  it('keeps one panel while it shows another member, so it slides in only when it opens', async () => {
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) =>
+      teamFile(
+        teamOf({ members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }] }),
+        { slug, hash: 'loaded-1' },
+      ),
+    );
+    await openBuilder();
+    await selectMember('Lead');
+    const panel = document.querySelector('[data-slot="side-sheet"]');
+
+    await selectMember('QA');
+
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBe(panel);
+    expect(panel?.textContent).toContain('QA');
+  });
+
   const STAGES = [
     {
       id: 'plan',
@@ -3472,10 +3492,30 @@ describe('Teams — a member’s always-on instruction size', () => {
 });
 
 describe('Teams — the builder header', () => {
+  it('offers Improve from past chats as a button of its own, and no longer in the menu', async () => {
+    await openBuilder();
+    await press('Team actions');
+
+    const rows = [...document.body.querySelectorAll('[role="option"]')].map(
+      (row) => row.textContent?.trim(),
+    );
+    expect(rows.filter((row) => row?.startsWith('Improve'))).toEqual([]);
+    expect(
+      container.querySelectorAll('[aria-label="Improve from past chats"]'),
+    ).toHaveLength(1);
+  });
+
+  it('says nothing about saving until something changes', async () => {
+    await openBuilder();
+
+    const state = container.querySelector('[data-slot="save-state"]')!;
+    expect(state.parentElement!.classList).toContain('invisible');
+  });
+
   it('sets up an analysis of the team’s runs over the last 7 days when it has none, then opens its chat', async () => {
     await openBuilder();
 
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
 
     expect(listTeamAnalyses).toHaveBeenCalledWith({ slug: 'dev-team' });
     expect(
@@ -3501,7 +3541,7 @@ describe('Teams — the builder header', () => {
     ]);
     await paint(true);
     await press('Open Dev Team');
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
     await backToTeams();
     await press('Open Docs');
 
@@ -3517,7 +3557,7 @@ describe('Teams — the builder header', () => {
     }));
     await openBuilder();
 
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
 
     const latest = document.querySelector('[data-slot="team-analysis-latest"]');
     expect(latest?.textContent).toContain('Analysis from');
@@ -3545,7 +3585,7 @@ describe('Teams — the builder header', () => {
     }));
     await openBuilder();
 
-    await menuRow('Improve from past chats');
+    await press('Improve from past chats');
 
     expect(
       document.querySelector('[data-slot="team-analysis-archived"]')

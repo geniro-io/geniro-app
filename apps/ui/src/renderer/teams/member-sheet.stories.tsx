@@ -65,6 +65,7 @@ const IN_TEAM: MemberSheetInTeam = {
   onReset: () => {},
   asleep: null,
   results: { value: '4.6 of 5', body: RESULTS, onShown: () => {} },
+  agentName: 'Grace',
   onOpenAgent: () => {},
 };
 

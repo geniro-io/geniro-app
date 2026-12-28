@@ -5,7 +5,6 @@ import {
   Copy,
   Download,
   FileText,
-  FolderCheck,
   History,
   Info,
   Link2,
@@ -66,6 +65,7 @@ import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
 import { FloatingStatusCard } from '../components/floating-status';
+import { FootLinks } from '../components/foot-links';
 import { LEAD_TITLE } from '../components/lead-mark';
 import {
   type LiveValue,
@@ -74,7 +74,7 @@ import {
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import type { CliCopy } from '../components/mcp-section';
 import { MemberAvatar } from '../components/member-avatar';
 import { PersonCard, PersonGrid } from '../components/person-card';
@@ -82,12 +82,14 @@ import { RowActionsMenu } from '../components/row-actions-menu';
 import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
+import { SideSheetHost } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
 import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Select } from '../components/ui/select';
 import { Tag } from '../components/ui/tag';
+import { cn } from '../components/ui/utils';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
@@ -130,7 +132,7 @@ import { MemberBackup, MemberBackups } from './member-backups';
 import { MemberCardFoot, type MemberCardProblem } from './member-card-foot';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberPerformance } from './member-performance';
-import { personOf } from './member-person';
+import { personOf, splitName } from './member-person';
 import { memberLabels } from './member-pick';
 import { type MemberProblem, memberProblemsOf } from './member-problems';
 import { MemberResultsSheet } from './member-results-sheet';
@@ -180,7 +182,6 @@ import {
   NewBasedDialog,
   TeamsBasedOnIt,
   useBasedTeams,
-  WorksByDefaultIn,
 } from './team-based';
 import {
   TeamDeleteDialog,
@@ -1754,15 +1755,6 @@ export function Teams({
             icon: <History />,
             action: true,
           },
-          {
-            value: 'analyze',
-            label:
-              baseName === null
-                ? 'Improve from past chats'
-                : `Improve ${baseName} from past chats`,
-            icon: <Sparkles />,
-            action: true,
-          },
           basedOn === null
             ? {
                 value: 'based',
@@ -2618,8 +2610,26 @@ export function Teams({
     return parts.length === 0 ? null : parts.join(' ');
   };
 
+  const improveLabel =
+    baseName === null
+      ? 'Improve from past chats'
+      : `Improve ${baseName} from past chats`;
   const headerActions = (
     <>
+      {activeSlug ? (
+        <Button
+          type="button"
+          variant={narrow ? 'ghost' : 'secondary'}
+          aria-label={improveLabel}
+          title={improveLabel}
+          className="gap-1.5 rounded-control px-2.5"
+          onClick={() => openOwnOrBase('analyze')}>
+          <Sparkles className="shrink-0" />
+          <span className="max-sm:sr-only @max-[900px]/page-header:sr-only">
+            Improve from past chats
+          </span>
+        </Button>
+      ) : null}
       {activeSlug ? (
         <Button
           type="button"
@@ -2693,8 +2703,6 @@ export function Teams({
                 setRenameOpen(true);
               } else if (value === 'versions') {
                 openOwnOrBase('versions');
-              } else if (value === 'analyze') {
-                openOwnOrBase('analyze');
               } else if (value === 'delete' && activeSlug !== null) {
                 setError(null);
                 void teamDelete.ask({
@@ -3129,25 +3137,6 @@ export function Teams({
               }
               onChange={(projectId) => void moveTeam(projectId)}
             />
-            {opened.projectId === null ? (
-              <ValueRow
-                data-section-row="used-by"
-                icon={<FolderCheck />}
-                label="Default for"
-                value={
-                  teamPlaces.places === null
-                    ? teamPlaces.failed
-                      ? 'Could not read'
-                      : undefined
-                    : defaultIn.length === 0
-                      ? 'No projects'
-                      : defaultIn.length === 1
-                        ? defaultIn[0]!.name
-                        : plural(defaultIn.length, 'project', 'projects')
-                }
-                onClick={() => openSection('used-by')}
-              />
-            ) : null}
             {kids.length === 0 ? null : (
               <ValueRow
                 data-section-row="based"
@@ -3183,6 +3172,23 @@ export function Teams({
           </ValueRows>
         </div>
       </div>
+      {opened.projectId !== null ? null : teamPlaces.places === null &&
+        teamPlaces.failed ? (
+        <LoadFailed
+          what="which projects use this team by default"
+          message=""
+          onRetry={teamPlaces.retry}
+        />
+      ) : (
+        <FootLinks
+          lead="Default for"
+          links={defaultIn.map((place) => ({
+            key: place.id,
+            label: place.name,
+            onPress: () => onOpenProject?.(place.id),
+          }))}
+        />
+      )}
     </>
   );
 
@@ -3405,13 +3411,6 @@ export function Teams({
               );
             }}
           </LiveTeamPart>
-        );
-      case 'used-by':
-        return (
-          <WorksByDefaultIn
-            places={teamPlaces}
-            onOpenProject={(projectId) => onOpenProject?.(projectId)}
-          />
         );
     }
   };
@@ -3686,6 +3685,14 @@ export function Teams({
                     body: sheetPerformance,
                     onShown: () => setResultsShownFor(selected.id),
                   },
+                  agentName:
+                    file.uses[selected.id] === undefined
+                      ? null
+                      : splitName(
+                          savedAgents.agents.find(
+                            (wire) => wire.id === file.uses[selected.id],
+                          )?.agent.name ?? label,
+                        ).name,
                   onOpenAgent: () => {
                     const agentId = file.uses[selected.id];
                     if (agentId !== undefined) {
@@ -3884,7 +3891,7 @@ export function Teams({
         onCloseSection={narrow ? closeSectionForPhone : closeSection}
         onCloseSubsection={narrow ? closeSubsectionForPhone : closeSubsection}
         banner={banner}
-        sheet={sheet}>
+        sheet={sheet === null ? null : <SideSheetHost>{sheet}</SideSheetHost>}>
         {section === null ? teamFace : sectionContent(section)}
       </TeamPage>
 
@@ -4155,14 +4162,22 @@ function TeamSaveState({
   if (onlyTrouble && held === null && state !== 'failed') {
     return null;
   }
+  // Nothing to say until something changed; the room stays, so nothing moves.
+  const quiet = held === null && state === 'idle';
   return (
-    <SaveState
-      state={
-        held ??
-        (state === 'failed' ? 'error' : state === 'saving' ? 'saving' : 'saved')
-      }
-      {...actions}
-    />
+    <span className={cn('inline-flex min-w-0', quiet && 'invisible')}>
+      <SaveState
+        state={
+          held ??
+          (state === 'failed'
+            ? 'error'
+            : state === 'saving'
+              ? 'saving'
+              : 'saved')
+        }
+        {...actions}
+      />
+    </span>
   );
 }
 

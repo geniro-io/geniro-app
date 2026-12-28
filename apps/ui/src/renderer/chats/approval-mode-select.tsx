@@ -84,6 +84,7 @@ export function ApprovalModeSelect({
   rowLabel,
   own = false,
   sentenceCase = false,
+  leadingIcon,
 }: {
   /**
    * This agent's approval capability (its modes plus any probe), or
@@ -111,6 +112,8 @@ export function ApprovalModeSelect({
   own?: boolean;
   /** For a form field, whose value starts with a capital. */
   sentenceCase?: boolean;
+  /** A glyph on the closed control. */
+  leadingIcon?: React.ReactNode;
   /**
    * What an unset mode takes from a level above: a default row named `label`
    * that `onReset` picks, and the trigger states `mode` while unset.
@@ -158,6 +161,7 @@ export function ApprovalModeSelect({
       aria-label={ariaLabel}
       title="Tool-approval mode"
       className={className}
+      leadingIcon={leadingIcon}
       groups={[
         { items: [...options] },
         ...(inherited === undefined

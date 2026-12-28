@@ -132,7 +132,7 @@ describe('the cards a view shows', () => {
 });
 
 describe('the board’s lists of tasks', () => {
-  it('never lists an epic among the tasks', async () => {
+  it('lists a big task among the others', async () => {
     window.geniro = createPreloadStub();
     mocks.reconcileTasks.mockResolvedValue([
       aTask(),
@@ -160,6 +160,6 @@ describe('the board’s lists of tasks', () => {
       [...container.querySelectorAll<HTMLElement>('[data-task-id]')].map(
         (row) => row.dataset.taskId,
       ),
-    ).toEqual(['t1']);
+    ).toEqual(['t1', 'e1']);
   });
 });

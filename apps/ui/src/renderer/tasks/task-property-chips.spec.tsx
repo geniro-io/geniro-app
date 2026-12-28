@@ -113,7 +113,11 @@ describe('TaskPropertyChips', () => {
     const { onChange } = render();
 
     openFromAdd('Priority');
-    press(row('High'));
+    press(
+      [
+        ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+      ].find((node) => node.textContent === 'High')!,
+    );
 
     expect(onChange).toHaveBeenCalledWith({ priority: TaskPriority.High });
   });
@@ -167,7 +171,7 @@ describe('TaskPropertyChips', () => {
 
     openFromAdd('Labels');
     const field = document.body.querySelector(
-      'input[aria-label="New label"]',
+      'input[aria-label="Add labels…"]',
     ) as HTMLInputElement;
     typeInto(field, 'ops');
     act(() => {

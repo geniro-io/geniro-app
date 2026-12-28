@@ -3,12 +3,18 @@ import {
   ArrowUp,
   CalendarDays,
   ChevronRight,
+  CircleCheck,
   CircleSlash,
+  GitBranch,
+  Hash,
+  Hexagon,
   MessagesSquare,
   MoreHorizontal,
+  NotebookPen,
   Pencil,
   PictureInPicture2,
   Play,
+  ShieldQuestion,
   Trash2,
   Workflow,
 } from 'lucide-react';
@@ -41,6 +47,7 @@ import { LocalImageLoaderContext } from '../chats/local-image-loader';
 import { MarkdownContent } from '../chats/markdown-content';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
+import { CopyButton } from '../components/copy-button';
 import { DetailPage } from '../components/detail-page';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -48,8 +55,8 @@ import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
 import { SaveState } from '../components/save-state';
 import { SideSheet } from '../components/side-sheet';
+import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
-import { chipVariants } from '../components/ui/chip';
 import { Dialog } from '../components/ui/dialog';
 import type { MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
@@ -70,7 +77,7 @@ import {
   useFieldDictation,
 } from '../dictation/field-dictation';
 import { formatDuration } from '../stats/stats-format';
-import { AttachedThreadRows } from './attached-thread-rows';
+import { AttachedAgentLine, AttachedFolderLine } from './attached-thread-rows';
 import { BoardMenu } from './board-menu';
 import type { RowState } from './board-state';
 import { sourceOffsetAtPoint } from './description-caret';
@@ -79,21 +86,30 @@ import { LabelEditor } from './label-editor';
 import { TaskAttachments } from './task-attachments';
 import { TaskBlockersEditor } from './task-blockers';
 import { TaskDeleteConfirm } from './task-delete-button';
+import { TaskPager, type TaskPlace } from './task-detail-pager';
 import {
+  AgentModelPicker,
+  AgentPicker,
   DueDatePicker,
   PriorityPicker,
-  PropertyGroup,
-  PropertyRow,
   TaskStatusPicker,
-  TaskWorkerRows,
   type TaskWorkerValue,
-  VALUE_INSET,
-  WorksInRow,
+  usePermissions,
+  useTaskWorker,
+  WorksInField,
 } from './task-fields';
 import { taskIdentifier } from './task-identifier';
 import { TaskNeedLine } from './task-need';
 import { TaskEpicPicker, TaskTypePicker } from './task-pickers';
 import { PanelSection, TaskPullRequests } from './task-report';
+import {
+  SIDE_INSET_CLASS,
+  SIDE_PRESS_CLASS,
+  SIDE_ROW_CLASS,
+  sideFace,
+  SideIcon,
+  SideSection,
+} from './task-side-parts';
 import { isClosed } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
 import type { CardDeletion } from './use-board';
@@ -109,6 +125,17 @@ import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
 import { useTitleEditor } from './use-title-editor';
 import { WORKPLACE_META } from './workplace';
+
+/** One thing the task calls for, drawn as a button or offered in a menu. */
+interface TaskAction {
+  value: string;
+  label: string;
+  icon: React.ReactNode;
+  primary: boolean;
+  busy?: boolean;
+  disabled?: boolean;
+  run: () => void;
+}
 
 /** Where the choice between the page and the popup is remembered. */
 export const TASK_POPUP_KEY = 'geniro:task-detail:dialog';
@@ -145,13 +172,7 @@ function keepFieldFocus(event: React.MouseEvent<HTMLButtonElement>): void {
   event.preventDefault();
 }
 
-export interface TaskPlace {
-  label: string;
-  index: number;
-  total: number;
-  onPrevious: (() => void) | null;
-  onNext: (() => void) | null;
-}
+export type { TaskPlace };
 
 /**
  * One task and everything about it the user can change, on one page: its title,
@@ -461,6 +482,19 @@ export function TaskDetail({
     recentConfigDirs,
     configProfiles,
   };
+  const { agentKind } = useTaskWorker(task, fieldsContext);
+  const permissions = usePermissions(task, saveFields, fieldsContext, {
+    className: cn(
+      SIDE_ROW_CLASS,
+      SIDE_PRESS_CLASS,
+      '[&>svg:last-child]:hidden',
+    ),
+    icon: (
+      <SideIcon>
+        <ShieldQuestion className="size-[14px]" />
+      </SideIcon>
+    ),
+  });
   const workedMs = totals.workedMs;
   const spentUsd = totals.costUsd;
   const measured = hasThread && (workedMs !== null || spentUsd !== null);
@@ -469,7 +503,7 @@ export function TaskDetail({
       <button
         type="button"
         aria-label="Edit title"
-        className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[20px] leading-[27px] font-semibold whitespace-normal wrap-anywhere max-sm:-my-[8px] max-sm:py-[8px] max-sm:text-[22px]/[28px] transition-colors is-hover:bg-accent focus-outline"
+        className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[24px] leading-[31px] font-semibold whitespace-normal wrap-anywhere max-sm:-my-[8px] max-sm:py-[8px] max-sm:text-[22px]/[28px] transition-colors is-hover:bg-accent focus-outline"
         onClick={titleEditor.start}>
         {task.title}
       </button>
@@ -477,6 +511,7 @@ export function TaskDetail({
       <LiveInput
         autoFocus={titleEditor.field === 'typing'}
         aria-label="Task title"
+        className="h-auto py-[2px] text-[24px] leading-[31px] font-semibold max-sm:text-[22px]/[28px]"
         aria-invalid={titleEditor.field === 'unsaved' || undefined}
         text={titleEditor.text}
         maxLength={TASK_TITLE_MAX}
@@ -546,55 +581,123 @@ export function TaskDetail({
     !asks &&
     word !== 'Merge';
   const chatLeads = asks || (running && !retries);
-  const size = phone ? 'touch' : 'default';
-  const openChat = threadOpen ? (
+  const chatAction: TaskAction | null = threadOpen
+    ? {
+        value: 'chat',
+        label: 'Open chat',
+        icon: <MessagesSquare className="size-[14px] max-sm:size-[16px]" />,
+        primary: chatLeads,
+        run: openThread,
+      }
+    : null;
+  const ownAction: TaskAction | null = retries
+    ? {
+        value: 'own',
+        label: 'Try again',
+        icon: <Play className="size-[14px] max-sm:size-[16px]" />,
+        primary: true,
+        busy: starting,
+        disabled: running,
+        run: () => onRun?.(),
+      }
+    : finishes
+      ? {
+          value: 'own',
+          label: 'Mark as done',
+          icon: <CircleCheck className="size-[14px] max-sm:size-[16px]" />,
+          primary: true,
+          run: () => onMove?.('done'),
+        }
+      : threadOpen
+        ? null
+        : {
+            value: 'own',
+            label: running ? 'Running' : 'Run task',
+            icon: <Play className="size-[14px] max-sm:size-[16px]" />,
+            primary: true,
+            busy: starting,
+            disabled: onRun === undefined || running,
+            run: () => onRun?.(),
+          };
+  const runAgain: TaskAction | null =
+    (hasThread || finishes) &&
+    !retries &&
+    onRun !== undefined &&
+    !running &&
+    ownAction?.label !== 'Run task'
+      ? {
+          value: 'run',
+          label: hasThread ? 'Run again' : 'Run task',
+          icon: <Play className="size-[14px]" />,
+          primary: false,
+          disabled: starting,
+          run: () => onRun(),
+        }
+      : null;
+  const actionButton = (action: TaskAction): React.JSX.Element => (
     <Button
-      size={size}
-      variant={chatLeads ? 'default' : 'secondary'}
-      onClick={openThread}>
-      <MessagesSquare className="size-[14px] max-sm:size-[16px]" aria-hidden />
-      Open chat
-    </Button>
-  ) : null;
-  const ownAction = retries ? (
-    <Button size={size} busy={starting} disabled={running} onClick={onRun}>
-      <Play className="size-[14px] max-sm:size-[16px]" aria-hidden />
-      Try again
-    </Button>
-  ) : finishes ? (
-    <Button size={size} onClick={() => onMove('done')}>
-      Mark as done
-    </Button>
-  ) : threadOpen ? null : (
-    <Button
-      size={size}
-      busy={starting}
-      disabled={onRun === undefined || running}
-      onClick={onRun}>
-      <Play className="size-[14px] max-sm:size-[16px]" aria-hidden />
-      {running ? 'Running' : 'Run task'}
+      key={action.value}
+      size={phone ? 'touch' : 'default'}
+      variant={action.primary ? 'default' : 'secondary'}
+      busy={action.busy}
+      disabled={action.disabled}
+      onClick={action.run}>
+      {action.icon}
+      {action.label}
     </Button>
   );
   /** The main one last: at the edge of a header, under the thumb of a phone. */
-  const mainActions = chatLeads ? (
-    <>
-      {ownAction}
-      {openChat}
-    </>
-  ) : (
-    <>
-      {openChat}
-      {ownAction}
-    </>
+  const mainActions = (
+    chatLeads ? [ownAction, chatAction] : [chatAction, ownAction]
+  )
+    .filter((action) => action !== null)
+    .map(actionButton);
+  const lead = chatLeads
+    ? (chatAction ?? ownAction)
+    : (ownAction ?? chatAction);
+  const others = [chatAction, ownAction, runAgain].filter(
+    (action): action is TaskAction => action !== null && action !== lead,
   );
+  /** The page's column opens with the one action the task calls for, the rest behind it. */
+  const leadAction =
+    lead === null ? null : others.length === 0 ? (
+      actionButton(lead)
+    ) : (
+      <SplitButton
+        variant={lead.primary ? 'default' : 'secondary'}
+        busy={lead.busy}
+        disabled={lead.disabled}
+        menuDisabled={false}
+        menuLabel="More run actions"
+        groups={[
+          {
+            items: others.map((action) => ({
+              value: action.value,
+              label: action.label,
+              icon: action.icon,
+              disabled: action.disabled,
+            })),
+          },
+        ]}
+        onClick={lead.run}
+        onSelect={(value) =>
+          others.find((action) => action.value === value)?.run()
+        }>
+        <span className="flex items-center gap-[6px]">
+          {lead.icon}
+          {lead.label}
+        </span>
+      </SplitButton>
+    );
   const pageRef = useRef<HTMLDivElement | null>(null);
   const pickDue = (): void => {
     const field = pageRef.current?.querySelector<HTMLElement>('#task-due-date');
     field?.scrollIntoView({ block: 'center' });
     field?.click();
   };
+  const paged = !phone && !asDialog;
   const menuGroups: MenuGroup[] = [
-    ...(place === null || place.index === -1
+    ...(place === null || place.index === -1 || paged
       ? []
       : [
           {
@@ -894,69 +997,89 @@ export function TaskDetail({
 
   const epicId = task.parent?.id ?? null;
   const details = (
-    <PropertyGroup>
-      <PropertyRow name="Status">
-        <TaskStatusPicker value={task.status} onChange={onMove} />
-      </PropertyRow>
-      {attached ? (
-        <AttachedThreadRows
-          run={archive.run}
-          folder={archive.run?.cwd ?? task.worktreePath}
-          teams={teams}
+    <div
+      data-slot="task-properties"
+      className="-mx-[8px] flex min-w-0 flex-col gap-[20px] max-sm:gap-[24px]">
+      <SideSection name="Properties">
+        <TaskStatusPicker
+          value={task.status}
+          onChange={onMove}
+          face={sideFace}
         />
-      ) : (
-        <>
-          <TaskWorkerRows
-            value={task}
-            onChange={saveFields}
-            context={fieldsContext}
-          />
-          <WorksInRow
-            value={task}
-            onChange={saveFields}
-            context={fieldsContext}
-            lastRun={{ place: task.workplace, branch: task.branch }}
-          />
-        </>
-      )}
-      <PropertyRow name="Type">
-        <TaskTypePicker
-          value={task.type}
-          onChange={(type) => saveFields({ type })}
-        />
-      </PropertyRow>
-      <PropertyRow name="Priority">
         <PriorityPicker
           value={task.priority}
           onChange={(priority) => saveFields({ priority })}
+          noneLabel="No priority"
+          face={sideFace}
         />
-      </PropertyRow>
-      <PropertyRow name="Labels" align="top">
-        <div className={VALUE_INSET}>
+        <TaskTypePicker
+          value={task.type}
+          onChange={(type) => saveFields({ type })}
+          face={sideFace}
+        />
+        {attached ? (
+          <AttachedAgentLine run={archive.run} teams={teams} />
+        ) : (
+          <>
+            <AgentPicker
+              value={task}
+              onChange={saveFields}
+              context={fieldsContext}
+              chipClassName={cn(
+                SIDE_ROW_CLASS,
+                SIDE_PRESS_CLASS,
+                '[&>svg:last-child]:hidden',
+              )}
+            />
+            {agentKind === null ? null : (
+              <div className="flex min-w-0 pl-[24px]">
+                <AgentModelPicker
+                  value={task}
+                  onChange={saveFields}
+                  context={fieldsContext}
+                />
+              </div>
+            )}
+            {permissions}
+          </>
+        )}
+        <span className="flex max-w-full min-w-0 items-center gap-[4px]">
+          <DueDatePicker
+            value={task.dueDate}
+            finished={isClosed(task.status)}
+            onCommit={(dueDate) => saveFields({ dueDate })}
+            placeholder="No due date"
+            className={cn(
+              SIDE_ROW_CLASS,
+              'gap-[8px] [&>svg]:mx-[1px] [&>svg]:text-muted-foreground',
+            )}
+          />
+        </span>
+      </SideSection>
+      <SideSection name="Labels">
+        <div className={SIDE_INSET_CLASS}>
           <LabelEditor
             labels={task.labels}
             suggestions={knownLabels}
             onChange={(labels) => saveFields({ labels })}
           />
         </div>
-      </PropertyRow>
-      <PropertyRow name="Due date">
-        <DueDatePicker
-          value={task.dueDate}
-          finished={isClosed(task.status)}
-          onCommit={(dueDate) => saveFields({ dueDate })}
-        />
-      </PropertyRow>
-      <PropertyRow name="Big task">
+      </SideSection>
+      <SideSection name="Big task">
         {epics.length === 0 && task.parent === null ? (
-          <span className={cn('text-hint', VALUE_INSET)}>None</span>
+          <span className={cn(SIDE_ROW_CLASS, 'text-hint')}>
+            <SideIcon>
+              <Hexagon className="size-[14px]" />
+            </SideIcon>
+            None
+          </span>
         ) : (
-          <span className="flex min-w-0 max-w-full items-center *:min-w-0">
+          <span className="flex max-w-full min-w-0 items-center gap-[2px] max-sm:gap-[10px]">
             <TaskEpicPicker
-              className="shrink"
               value={task.parent}
               epics={epics}
               onChange={(parentId) => saveFields({ parentId })}
+              face={sideFace}
             />
             {epicId === null || onOpenEpic === undefined ? null : (
               <Button
@@ -971,9 +1094,9 @@ export function TaskDetail({
             )}
           </span>
         )}
-      </PropertyRow>
-      <PropertyRow name="Starts after" align="top">
-        <div className={VALUE_INSET}>
+      </SideSection>
+      <SideSection name="Starts after">
+        <div className={cn(SIDE_INSET_CLASS, 'text-[13px] max-sm:text-[15px]')}>
           <TaskBlockersEditor
             blockers={task.blockedBy}
             candidates={blockerCandidates}
@@ -981,9 +1104,39 @@ export function TaskDetail({
             onChange={(blockedBy) => saveFields({ blockedBy })}
           />
         </div>
-      </PropertyRow>
-      <PropertyRow name="Files" align="top">
-        <div className={VALUE_INSET}>
+      </SideSection>
+      <SideSection name="Works in">
+        {attached ? (
+          (archive.run?.cwd ?? task.worktreePath) === null ? null : (
+            <AttachedFolderLine
+              folder={(archive.run?.cwd ?? task.worktreePath) as string}
+            />
+          )
+        ) : (
+          <WorksInField
+            value={task}
+            onChange={saveFields}
+            context={fieldsContext}
+            lastRun={{ place: task.workplace, branch: task.branch }}
+            className={cn(SIDE_ROW_CLASS, SIDE_PRESS_CLASS)}
+          />
+        )}
+        {task.branch === null ? null : (
+          <span
+            data-slot="task-branch"
+            title={task.branch}
+            className={SIDE_ROW_CLASS}>
+            <SideIcon>
+              <GitBranch className="size-[14px]" />
+            </SideIcon>
+            <span className="min-w-0 truncate font-mono text-[12px]">
+              {task.branch}
+            </span>
+          </span>
+        )}
+      </SideSection>
+      <SideSection name="Files">
+        <div className={cn(SIDE_INSET_CLASS, 'text-[13px] max-sm:text-[15px]')}>
           <TaskAttachments
             compact
             files={task.attachments}
@@ -996,28 +1149,28 @@ export function TaskDetail({
               : { onUpload: onUploadFiles })}
           />
         </div>
-      </PropertyRow>
-      <PropertyRow name="Instructions">
+      </SideSection>
+      <SideSection name="Instructions">
         <button
           type="button"
           data-menu-trigger
           title="What the agent is told for this type and these labels"
           onClick={onOpenReads}
           className={cn(
-            chipVariants({ interactive: true, tone: 'active' }),
-            'max-w-full min-w-0 shrink',
+            SIDE_ROW_CLASS,
+            SIDE_PRESS_CLASS,
             reads.length === 0 && 'text-hint',
           )}>
+          <SideIcon>
+            <NotebookPen className="size-[14px]" />
+          </SideIcon>
           <span className="min-w-0 truncate">
             {reads.length === 0 ? 'None' : `For ${reads.join(', ')}`}
           </span>
-          <ChevronRight
-            className="size-[14px] shrink-0 text-hint"
-            aria-hidden
-          />
         </button>
-      </PropertyRow>
-    </PropertyGroup>
+      </SideSection>
+      <div className="px-[8px]">{factsLine}</div>
+    </div>
   );
   const earlierNotes =
     notes.length === 0 ? null : (
@@ -1047,27 +1200,6 @@ export function TaskDetail({
         </ul>
       </PanelSection>
     );
-  const descriptionSection = (
-    <PanelSection
-      name="Description"
-      aside={
-        editingBody || !task.description ? null : (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Edit description"
-            title="Edit description"
-            className={PHONE_TOUCH_REACH_CLASS}
-            onClick={() => {
-              startEditing(null);
-            }}>
-            <Pencil className="size-[14px] max-sm:size-[17px]" aria-hidden />
-          </Button>
-        )
-      }>
-      {description}
-    </PanelSection>
-  );
   const pullRequests = (
     <TaskPullRequests
       task={task}
@@ -1156,7 +1288,7 @@ export function TaskDetail({
   const shelvedNote = shelved ? (
     <div
       data-slot="task-thread-archived"
-      className="flex flex-col gap-[8px] rounded-card bg-card ring-1 ring-border/60 px-[12px] py-[9px] text-[13px] max-sm:text-[15px]">
+      className="flex flex-col gap-[8px] text-[13px] max-sm:text-[15px]">
       <p>{"This task's chat is archived."}</p>
       <div className="flex flex-wrap gap-[8px]">
         {onOpenThread === undefined ? null : (
@@ -1214,6 +1346,37 @@ export function TaskDetail({
         runnable={onRun !== undefined}
       />
     </div>
+  );
+  const hasAbove =
+    result !== null || laterNote !== null || earlierNotes !== null;
+  const descriptionSection = (
+    <section
+      aria-label="Description"
+      className={cn(
+        'group/description relative min-w-0',
+        // Room for the pencil; the editor takes the whole column.
+        !editingBody && task.description && 'pr-[36px]',
+        hasAbove && 'border-t border-border pt-[18px]',
+      )}>
+      {editingBody || !task.description ? null : (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Edit description"
+          title="Edit description"
+          className={cn(
+            PHONE_TOUCH_REACH_CLASS,
+            'absolute right-0 opacity-0 group-is-hover/description:opacity-100 focus-visible:opacity-100 max-sm:opacity-100',
+            hasAbove ? 'top-[18px]' : 'top-0',
+          )}
+          onClick={() => {
+            startEditing(null);
+          }}>
+          <Pencil className="size-[14px] max-sm:size-[17px]" aria-hidden />
+        </Button>
+      )}
+      <div className="flex min-w-0 flex-col">{description}</div>
+    </section>
   );
   const main = (
     <LocalImageLoaderContext.Provider value={loadImage}>
@@ -1281,7 +1444,6 @@ export function TaskDetail({
             )}
             {main}
             {details}
-            {factsLine}
           </div>
         </Dialog>
         {deleteConfirm}
@@ -1308,8 +1470,7 @@ export function TaskDetail({
           phoneBar={{ title: identifier ?? 'Task' }}>
           <div ref={pageRef} className="flex min-w-0 flex-col gap-[24px]">
             {main}
-            <PanelSection name="Details">{details}</PanelSection>
-            {factsLine}
+            <div className="border-t border-border pt-[20px]">{details}</div>
           </div>
         </SideSheet>
         {deleteConfirm}
@@ -1322,25 +1483,58 @@ export function TaskDetail({
       <DetailPage
         slot="task-detail"
         label={`Task: ${task.title}`}
-        back={place?.label ?? 'Tasks'}
-        mark={
-          <span className="ml-[6px] shrink-0 font-mono text-[12px] text-hint">
-            {identifier}
-          </span>
-        }
-        actions={
+        header={
           <>
+            <button
+              type="button"
+              onClick={onClose}
+              className="-ml-[4px] flex h-[28px] max-w-[30%] min-w-0 shrink-0 cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
+              <span className="min-w-0 truncate">
+                {place?.label ?? 'Tasks'}
+              </span>
+            </button>
+            <ChevronRight
+              className="size-[12px] shrink-0 text-hint"
+              aria-hidden
+            />
+            {identifier === null ? null : (
+              <span className="shrink-0 font-mono text-[12px] text-hint">
+                {identifier}
+              </span>
+            )}
+            <span
+              data-slot="task-crumb-title"
+              title={task.title}
+              className="min-w-0 truncate text-[13px]">
+              {task.title}
+            </span>
             {menu}
-            {mainActions}
+            <span className="ml-auto flex shrink-0 items-center gap-[4px] pl-[8px]">
+              {identifier === null ? null : (
+                <CopyButton
+                  text={identifier}
+                  label={`Copy ${identifier}`}
+                  icon={<Hash className="size-[14px]" aria-hidden />}
+                />
+              )}
+              {task.branch === null ? null : (
+                <CopyButton
+                  text={task.branch}
+                  label="Copy branch name"
+                  icon={<GitBranch className="size-[14px]" aria-hidden />}
+                />
+              )}
+              <TaskPager place={place} />
+            </span>
           </>
         }
+        lead={leadAction}
         status={banner}
         active={active}
         pageRef={pageRef}
         side={details}
         onClose={onClose}>
         {main}
-        {factsLine}
       </DetailPage>
       {deleteConfirm}
     </MenuAnchorContext.Provider>
@@ -1369,7 +1563,7 @@ function StageLine({ stage }: { stage: TaskStageLine }): React.JSX.Element {
   const fraction =
     stage.total > 0 ? Math.round((stage.index / stage.total) * 100) : 0;
   return (
-    <div className="flex flex-col gap-[7px] rounded-card bg-card ring-1 ring-border/60 px-[12px] py-[9px]">
+    <div className="flex flex-col gap-[7px]">
       <div className="flex min-w-0 items-center gap-[8px] text-[12.5px]">
         <Workflow
           className="size-[14px] shrink-0 text-muted-foreground"

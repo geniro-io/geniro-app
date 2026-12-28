@@ -120,7 +120,7 @@ describe('coachTarget', () => {
 
   it('points at Done to save once the project is picked', () => {
     html(
-      '<input data-tour="config-name" value="Quick fix" /><button aria-label="Project this configuration binds its runs to">Shop</button><button data-tour="config-save">Done</button>',
+      '<input data-tour="config-name" value="Quick fix" /><button aria-label="Project of this setup">Shop</button><button data-tour="config-save">Done</button>',
     );
 
     const target = coachTarget('config', where({ projectName: 'Shop' }));
@@ -204,11 +204,11 @@ describe('the team and project rule steps', () => {
       'Open Projects.',
     ],
     [
-      'Works here by default on the project page',
+      'Who does the work on the project page',
       'team' as const,
       sample,
       '<div data-slot="project-page"><button data-tour="project-run-config">Nobody</button></div>',
-      'Open Works here by default and pick a team.',
+      'Under Who does the work, pick a team.',
     ],
     [
       'the Instructions row on the project page',

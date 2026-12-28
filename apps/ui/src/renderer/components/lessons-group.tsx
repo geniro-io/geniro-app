@@ -1,16 +1,8 @@
-import { Sparkles } from 'lucide-react';
-
 import type { LessonsMode } from '../../shared/contracts';
+import type { LessonsChoice, LessonsInheritsFrom } from './lessons-row';
 import { SettingsGroup } from './settings-group';
 import { SettingsPanel, SettingsPanelRow } from './settings-panel';
 import { SegmentedControl } from './ui/segmented-control';
-import { Select } from './ui/select';
-
-/** A scope's choice: its own value, or whatever the scope above it resolves to. */
-export type LessonsChoice = 'inherit' | 'on' | 'off';
-
-/** Where an Inherit choice reads its value from. */
-export type LessonsInheritsFrom = 'app' | 'project';
 
 const CHOICES: readonly { id: LessonsChoice; label: string }[] = [
   { id: 'inherit', label: 'Inherit' },
@@ -18,18 +10,8 @@ const CHOICES: readonly { id: LessonsChoice; label: string }[] = [
   { id: 'off', label: 'Off' },
 ];
 
-const ROW_SUB_LABEL = {
-  inherit: 'The app setting',
-  on: 'Suggests lessons to remember when a thread that went wrong is archived',
-};
-
 const LESSONS_APP_OFF_REASON =
   'Off in Settings → Memory — turn it on there first';
-
-/** A scope's stored lessons value for a choice: null when it inherits. */
-export function ownLessonsValue(choice: LessonsChoice): 'on' | 'off' | null {
-  return choice === 'inherit' ? null : choice;
-}
 
 function appWord(appMode: LessonsMode): string {
   return appMode === 'auto' ? 'on' : 'off';
@@ -120,55 +102,5 @@ export function LessonsGroup({
         </SettingsPanelRow>
       </SettingsPanel>
     </SettingsGroup>
-  );
-}
-
-/** A project's own lessons setting as a value row, with Inherit, On and Off behind it. Locked while the app's own setting is Off. */
-export function LessonsRow({
-  value,
-  onChange,
-  appMode,
-}: {
-  value: LessonsChoice;
-  onChange: (next: LessonsChoice) => void;
-  /** The app's lessons mode from Settings; null until it is read. */
-  appMode: LessonsMode | null;
-}): React.JSX.Element {
-  const off = appMode === 'off';
-  return (
-    <Select
-      variant="row"
-      rowLabel="Reflections"
-      leadingIcon={<Sparkles />}
-      aria-label="Reflections"
-      title={off ? LESSONS_APP_OFF_REASON : undefined}
-      disabled={off}
-      value={value}
-      triggerLabel={
-        off
-          ? 'Off in Settings'
-          : value !== 'inherit'
-            ? CHOICES.find((choice) => choice.id === value)!.label
-            : appMode === null
-              ? 'Inherit'
-              : 'On'
-      }
-      groups={[
-        {
-          items: CHOICES.map((choice) => ({
-            value: choice.id,
-            label: choice.label,
-            ...(choice.id === 'off'
-              ? {}
-              : { subLabel: ROW_SUB_LABEL[choice.id] }),
-          })),
-        },
-      ]}
-      onValueChange={(next) => {
-        if (next !== value) {
-          onChange(next as LessonsChoice);
-        }
-      }}
-    />
   );
 }

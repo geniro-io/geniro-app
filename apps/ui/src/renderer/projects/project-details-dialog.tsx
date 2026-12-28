@@ -7,13 +7,12 @@ import { LiveInput, LiveTextarea } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { FolderPath } from './folder-path';
 
 // TWIN: PROJECT_NAME_MAX and PROJECT_DESCRIPTION_MAX in apps/daemon/src/v1/projects/projects.types.ts.
 const NAME_MAX = 120;
 const DESCRIPTION_MAX = 2000;
 
-/** What a project is called and what it is for, with the folder and the card key it was made with. */
+/** What a project is called and what it is for, with the folder and the task key it was made with. */
 export function ProjectDetailsDialog({
   open,
   project,
@@ -73,17 +72,21 @@ export function ProjectDetailsDialog({
             maxLength={DESCRIPTION_MAX}
           />
         </Field>
-        <dl className="m-0 flex flex-col gap-[6px] text-[12.5px] text-muted-foreground">
-          <div className="flex min-w-0 items-center gap-[8px]">
+        <dl className="m-0 flex flex-col gap-[6px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+          <div className="flex min-w-0 items-baseline gap-[8px]">
             <dt className="w-[72px] shrink-0">Folder</dt>
             <dd className="m-0 flex min-w-0 items-center gap-[4px]">
-              <FolderPath folder={project.folder} className="text-foreground" />
+              <span
+                data-slot="project-folder"
+                className="type-mono min-w-0 wrap-anywhere text-foreground">
+                {project.folder}
+              </span>
               <CopyButton text={project.folder} label="Copy folder path" />
             </dd>
           </div>
           {project.taskKey === null ? null : (
             <div className="flex min-w-0 items-center gap-[8px]">
-              <dt className="w-[72px] shrink-0">Card key</dt>
+              <dt className="w-[72px] shrink-0">Task key</dt>
               <dd className="type-mono m-0 text-foreground">
                 {project.taskKey}
               </dd>

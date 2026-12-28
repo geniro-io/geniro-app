@@ -4,12 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LessonsMode } from '../../shared/contracts';
-import {
-  type LessonsChoice,
-  LessonsGroup,
-  type LessonsInheritsFrom,
-  ownLessonsValue,
-} from './lessons-group';
+import { LessonsGroup } from './lessons-group';
+import type { LessonsChoice, LessonsInheritsFrom } from './lessons-row';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -57,14 +53,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-});
-
-describe('ownLessonsValue', () => {
-  it('stores On and Off as themselves and Inherit as no value of the scope’s own', () => {
-    expect(ownLessonsValue('on')).toBe('on');
-    expect(ownLessonsValue('off')).toBe('off');
-    expect(ownLessonsValue('inherit')).toBeNull();
-  });
 });
 
 describe('LessonsGroup', () => {

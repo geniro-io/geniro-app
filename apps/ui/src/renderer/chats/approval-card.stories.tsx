@@ -352,7 +352,7 @@ export const ResourceSettingsChange: Story = {
           tag: 'added',
         },
         {
-          label: 'Run configuration: Nightly',
+          label: 'Saved setup: Nightly',
           was: null,
           becomes:
             'Name: Nightly\nAgent or team: claude\nFolder: /Users/sergey/code/clients/atlas-web-storefront\nBranch: —\nModel: default\nApproval: acceptEdits\nCLI profile: default\nProject: Atlas',

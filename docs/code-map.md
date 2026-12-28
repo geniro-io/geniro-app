@@ -31,7 +31,7 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | How far a thread was read | `chats/use-new-messages-line.ts`, `chats/read-marks.ts`, `chats/read-reports.ts`, `chats/reading-surface.ts` | `ui-chats-transcript.md` | daemon `agents/services/chat.service.ts` (`markRead`), `agents/dao/run.dao.ts` |
 | Calls, sub-agents, system chats, the waterfall | `chats/call-block.tsx`, `chats/agent-standing.ts`, `chats/subagent-block.tsx`, `chats/run-waterfall.tsx` | `ui-chats-calls.md` | daemon `teams/services/call-broker.service.ts` |
 | Cards: approvals, questions, show_ui, artifacts, shells | `chats/approval-card.tsx`, `chats/artifact-frame.tsx`, `chats/a2ui-surface.tsx` | `ui-chats-cards.md` | daemon `mcp/tools/` |
-| Composer chips, model settings, run configurations | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
+| Composer chips, model settings, saved setups | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
 | Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
 | Inspector, shelf, browser pane, the manager, the Inbox | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
 | Sections, their tabs, phone tab bar, addresses | `components/nav-rail.tsx`, `components/section-tabs.tsx`, `routing.ts`, `App.tsx` | `apps/ui/AGENTS.md` → _Renderer shell_ | |

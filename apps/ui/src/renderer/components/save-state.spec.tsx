@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { SaveState, type SaveStateKind } from './save-state';
+import { SAVED_SHOWN_MS, SaveState, type SaveStateKind } from './save-state';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -104,5 +104,51 @@ describe('SaveState · held states', () => {
     expect(cells(host)).toHaveLength(3);
     expect(host.textContent).toContain(words);
     expect(activeCell(host).textContent).toContain(words);
+  });
+});
+
+describe('SaveState · fades', () => {
+  const inSight = (): string[] =>
+    cells(container!)
+      .filter((cell) => !cell.hasAttribute('inert'))
+      .map((cell) => cell.textContent);
+  const show = (state: SaveStateKind): void =>
+    act(() =>
+      root!.render(<SaveState state={state} fades onRetry={() => {}} />),
+    );
+
+  it('says Saved for two seconds after a save and never before one', () => {
+    vi.useFakeTimers();
+    try {
+      mount(<SaveState state="saved" fades />);
+      expect(inSight()).toEqual([]);
+
+      show('saving');
+      expect(inSight()).toEqual(['Saving…']);
+      show('saved');
+      expect(inSight()).toEqual(['Saved']);
+
+      act(() => {
+        vi.advanceTimersByTime(SAVED_SHOWN_MS);
+      });
+      expect(inSight()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a refusal in sight for as long as it stands', () => {
+    vi.useFakeTimers();
+    try {
+      mount(<SaveState state="saving" fades />);
+      show('error');
+      act(() => {
+        vi.advanceTimersByTime(SAVED_SHOWN_MS * 10);
+      });
+
+      expect(inSight()).toEqual(['Not savedRetry']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -24,6 +24,7 @@ import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
 import {
   ComposerPanel,
+  type PanelItem,
   type PanelPane,
   type PanelSection,
 } from './composer-panel';
@@ -100,6 +101,8 @@ export function TargetSelect({
     clis,
     teamsFirst,
     nobody,
+    commands,
+    align,
     open,
     onOpenChange,
     defaultOpen,
@@ -120,6 +123,8 @@ export function TargetSelect({
       clis={clis}
       teamsFirst={teamsFirst}
       nobody={nobody}
+      commands={commands}
+      align={align}
       open={open}
       onOpenChange={onOpenChange}
       defaultOpen={defaultOpen}
@@ -147,6 +152,10 @@ interface LibraryOptions {
   clis?: boolean;
   teamsFirst?: boolean;
   nobody?: { label: string; note: string };
+  /** Closing rows that do something instead of naming who works. */
+  commands?: readonly PanelItem[];
+  /** The edge of the closed control the list lines up with. */
+  align?: 'start' | 'end';
   /** Controlled opening, for a list something else opens too. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -242,6 +251,8 @@ function LibrarySelect({
   clis = true,
   teamsFirst,
   nobody,
+  commands = [],
+  align,
   open: openProp,
   onOpenChange,
   defaultOpen = false,
@@ -321,6 +332,7 @@ function LibrarySelect({
     clis,
     teamsFirst,
     nobody,
+    teamLibrary: teams,
   });
 
   const preview = previewOf(shown);
@@ -382,7 +394,10 @@ function LibrarySelect({
       value: query,
       onValueChange: setQuery,
     },
-    sections: listSections,
+    sections:
+      commands.length === 0
+        ? listSections
+        : [...listSections, { divider: true, items: [...commands] }],
   };
   const panes: PanelPane[] =
     phone || preview.length === 0
@@ -440,6 +455,7 @@ function LibrarySelect({
         triggerRef={triggerRef}
         label={ariaLabel}
         panes={panes}
+        align={align}
       />
     </span>
   );

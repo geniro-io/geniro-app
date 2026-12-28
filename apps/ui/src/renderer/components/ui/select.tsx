@@ -75,6 +75,7 @@ export function Select({
   triggerLabel,
   rowLabel,
   rowIcon,
+  rowValueUnder = false,
   searchPlaceholder,
   leadingIcon,
   disabled = false,
@@ -110,6 +111,8 @@ export function Select({
   rowLabel?: React.ReactNode;
   /** A 16px glyph before `rowLabel`. */
   rowIcon?: React.ReactNode;
+  /** On a phone a `row` states its value on a line under its label: for values too long to stand beside it. */
+  rowValueUnder?: boolean;
   /** Provided = the menu gets a filter field. */
   searchPlaceholder?: string;
   /** Glyph on the TRIGGER itself (the folder chip's folder icon). */
@@ -147,6 +150,7 @@ export function Select({
   const row = variant === 'row';
   const phone = useNarrowViewport();
   const label = labelOf(groups, value);
+  const shown = triggerLabel ?? label ?? placeholder ?? '';
   // Handed to the menu so it can measure this trigger when it has to escape a
   // clipping container (`MenuAnchorContext`) — every Select gets that for free
   // rather than each caller wiring a ref through the chip that renders it.
@@ -190,14 +194,16 @@ export function Select({
           <ValueRowBody
             label={rowLabel}
             icon={rowIcon ?? leadingIcon}
-            value={triggerLabel ?? label ?? placeholder ?? ''}
+            {...(rowValueUnder && phone && typeof shown === 'string'
+              ? { text: shown }
+              : { value: shown })}
             opens="menu"
           />
         ) : (
           <>
             {leadingIcon}
             <span className={cn('truncate', !ghost && 'flex-1 text-left')}>
-              {triggerLabel ?? label ?? placeholder ?? ''}
+              {shown}
             </span>
             <ChipChevron
               className={cn(!ghost && 'size-[14px] text-hint opacity-100')}

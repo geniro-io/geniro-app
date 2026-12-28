@@ -469,12 +469,26 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /** How many chats a project holds, archived ones included: what a project delete leaves in the chat list. */
-  async countInProject(
+  /** How many chats a project delete leaves in the chat list, archived ones included: all but the project's own, which go with it. */
+  async countKeptWithoutProject(
     projectId: string,
     txEm?: EntityManager,
   ): Promise<number> {
-    return this.getRepo(txEm).count({ projectId });
+    return this.getRepo(txEm).count({
+      projectId,
+      $or: [{ editsProjectId: null }, { editsTeamSlug: { $ne: null } }],
+    });
+  }
+
+  /** How many chats of a project's own it has, archived ones included. */
+  async countEditingProject(
+    projectId: string,
+    txEm?: EntityManager,
+  ): Promise<number> {
+    return this.getRepo(txEm).count({
+      editsProjectId: projectId,
+      editsTeamSlug: null,
+    });
   }
 
   /** Every project's own chat for one project, newest first — archived ones included, for the reason {@link listEditingTeam} gives. */

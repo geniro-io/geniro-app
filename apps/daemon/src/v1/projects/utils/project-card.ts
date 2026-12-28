@@ -24,9 +24,9 @@ export const CARD_FIELD_LABELS: Readonly<Record<CardField, string>> = {
   name: 'Name',
   folder: 'Default folder',
   groupId: 'Group',
-  teamSlug: 'Works here by default (team)',
-  agentId: 'Works here by default (agent)',
-  createWorktree: 'A worktree for each task',
+  teamSlug: 'Who does the work (team)',
+  agentId: 'Who does the work (agent)',
+  createWorktree: 'Separate copy per task',
   autopilotEnabled: 'Autopilot',
   autopilotIntakeStatus: 'Autopilot takes tasks from',
   autopilotMaxConcurrent: 'Autopilot tasks at the same time',
@@ -95,7 +95,7 @@ export function createRows(
       ...markOf('folder'),
     },
     {
-      label: 'Works here by default',
+      label: 'Who does the work',
       value: shown('teamSlug') ?? shown('agentId') ?? RESOURCE_CARD_UNSET,
     },
     {

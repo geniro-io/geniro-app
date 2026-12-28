@@ -984,6 +984,10 @@ export function usePhoneBackEntry(
           ? top.place
           : 0;
       const depth = (index < 0 ? 1 : stack.length - index) + spares;
+      if (spares > 0) {
+        // This step leaves the spares too: the hold's own step back must not follow it.
+        holding = null;
+      }
       const navigation = navigationApi();
       const capped = overFrameRef.current && history.length >= HISTORY_CAP;
       cappedRef.current = capped;

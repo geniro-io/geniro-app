@@ -14,7 +14,8 @@ export const LIBRARY_GRID_CLASS =
  * right `aside`, which gives way before the name does; `menu` (the ⋯) takes the aside's slot while the card is
  * hovered or holds focus, so nothing moves, and is not drawn on a phone, where
  * the item's own page holds it. Under it the `title`, the item's own
- * `description` in at most two lines, and one `line` of what matters now. A
+ * `description` in at most two lines, and one `line` of what matters now;
+ * `sub` is one line right under the top row, such as who runs a project. A
  * card given a `description`, blank or null too, keeps the room of both lines,
  * so its height never follows the text. The whole card opens the item; hover
  * is a tint only.
@@ -25,6 +26,7 @@ export function LibraryCard({
   top,
   aside,
   menu,
+  sub,
   title,
   description,
   line,
@@ -35,6 +37,7 @@ export function LibraryCard({
   top: React.ReactNode;
   aside?: React.ReactNode;
   menu?: React.ReactNode;
+  sub?: React.ReactNode;
   title?: React.ReactNode;
   description?: string | null;
   line: React.ReactNode;
@@ -81,6 +84,13 @@ export function LibraryCard({
           ) : null}
         </div>
       </div>
+      {sub === undefined ? null : (
+        <div
+          data-slot="library-card-sub"
+          className="-mt-[10px] flex min-w-0 text-[13px] leading-[18px] text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
+          {sub}
+        </div>
+      )}
       <div className="flex min-w-0 flex-col gap-[4px]">
         {title === undefined ? null : (
           <LibraryCardName>{title}</LibraryCardName>
@@ -105,12 +115,19 @@ export function LibraryCard({
 
 /** The name of what a library card opens. */
 export function LibraryCardName({
+  whole = false,
   children,
 }: {
+  /** Never cut, on as many lines as it takes. */
+  whole?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <h3 className="m-0 min-w-0 truncate text-[14px] leading-[20px] font-semibold max-sm:text-[16px] max-sm:leading-[1.45]">
+    <h3
+      className={cn(
+        'm-0 min-w-0 text-[14px] leading-[20px] font-semibold max-sm:text-[16px] max-sm:leading-[1.45]',
+        whole ? 'wrap-anywhere' : 'truncate',
+      )}>
       {children}
     </h3>
   );

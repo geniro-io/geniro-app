@@ -478,6 +478,21 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(await dao.projectChatProjectIds()).toEqual(['p1']);
     });
 
+    it('counts the chats a project delete keeps apart from the project’s own, which go with it', async () => {
+      await dao.create({ projectId: 'p1' });
+      await dao.create({ projectId: 'p1', archivedAt: new Date(9_000) });
+      await dao.create({
+        projectId: 'p1',
+        editsProjectId: 'p1',
+        editsTeamSlug: 'review-team',
+      });
+      await dao.create({ projectId: 'p1', editsProjectId: 'p1' });
+      await dao.create({ projectId: 'p2' });
+
+      expect(await dao.countKeptWithoutProject('p1')).toBe(3);
+      expect(await dao.countEditingProject('p1')).toBe(1);
+    });
+
     it('leaves a thread’s analysis out of EVERY scope, and finds it by its source', async () => {
       // Opened from its source thread's popup, never from the sidebar: only
       // `analysisSourceRunId` tells it from an ordinary chat.

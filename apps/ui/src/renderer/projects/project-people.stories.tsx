@@ -62,7 +62,7 @@ function AgentsDemo({ empty = false }: { empty?: boolean }): React.JSX.Element {
   return (
     <Frame>
       <ProjectAgentPeople
-        label="Agents only in Geniro"
+        label="Agents only here"
         agents={empty ? [] : [AGENTS[1]!]}
         allAgents={AGENTS}
         agentsApi={null}

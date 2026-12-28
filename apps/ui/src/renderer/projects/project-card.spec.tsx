@@ -83,7 +83,7 @@ function render(
 }
 
 describe('ProjectCard', () => {
-  it('names the project, who runs it, and what waits, works and is open on its board', () => {
+  it('names the project, who does its work, what needs the user and what works, leaving the rest to the board', () => {
     const el = render({
       project: aProject({ name: 'Geniro', teamSlug: 'ship-it' }),
       teams: [{ slug: 'ship-it', name: 'Ship it' }],
@@ -101,30 +101,56 @@ describe('ProjectCard', () => {
 
     expect(el.querySelector('h3')?.textContent).toBe('Geniro');
     expect(el.textContent).toContain('Ship it');
-    expect(line(el)).toBe('3 in review1 working3 open');
+    expect(line(el)).toBe('3 need you1 working');
   });
 
-  it('says nothing is open only once the board has been read', () => {
-    expect(line(render({ queue: queue(0) }))).toBe('Nothing open');
+  it('tells open tasks that need nobody from none at all, only once the board has been read', () => {
+    const open = { ...queue(0), statusCounts: { todo: 2, done: 1 } };
+    expect(line(render({ queue: open }))).toBe('Nothing needs you');
+    act(() => root?.unmount());
+
+    const closed = { ...queue(0), statusCounts: { done: 1, canceled: 2 } };
+    expect(line(render({ queue: closed }))).toBe('Nothing open');
     act(() => root?.unmount());
 
     expect(line(render({ queue: null }))).toBe('');
   });
 
-  it('says when a stopped or waiting autopilot holds the board', () => {
+  it('says a stopped autopilot alone, whatever else the board holds', () => {
+    const busy = {
+      ...queue(1),
+      statusCounts: { in_review: 3, in_progress: 1 },
+    };
     const stopped = render({
       project: aProject({ autopilotEnabled: true, autopilotFailureStreak: 3 }),
+      queue: busy,
     });
-    expect(line(stopped)).toContain('Autopilot stopped');
+    expect(line(stopped)).toBe('Autopilot stopped');
     act(() => root?.unmount());
 
-    const waiting = render({
+    const noList = render({
       project: aProject({
         autopilotEnabled: true,
+        autopilotIntakeStatus: TaskStatus.Done,
         autopilotLimitUntil: '2099-11-08T11:01:00.000Z',
       }),
+      queue: busy,
     });
-    expect(line(waiting)).toContain('Autopilot waits');
+    expect(line(noList)).toBe('Autopilot needs a list');
+  });
+
+  it('says an autopilot waiting for the usage limit only while nothing needs the user or works', () => {
+    const project = aProject({
+      autopilotEnabled: true,
+      autopilotLimitUntil: '2099-11-08T11:01:00.000Z',
+    });
+    expect(line(render({ project, queue: queue(0) }))).toMatch(
+      /^Autopilot waits until /,
+    );
+    act(() => root?.unmount());
+
+    const busy = { ...queue(0), statusCounts: { in_review: 1 } };
+    expect(line(render({ project, queue: busy }))).toBe('1 needs you');
   });
 
   it('tags the practice’s own project Sample', () => {

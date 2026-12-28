@@ -118,8 +118,7 @@ function tourTarget(name: string): HTMLElement | null {
   return firstVisible(`[data-tour="${name}"]`);
 }
 
-const CONFIG_PROJECT_FIELD =
-  '[aria-label="Project this configuration binds its runs to"]';
+const CONFIG_PROJECT_FIELD = '[aria-label="Project of this setup"]';
 
 const RUN_CONFIG = '[data-tour="project-run-config"]';
 
@@ -222,7 +221,7 @@ function teamTarget(
   return chooser !== null
     ? {
         element: chooser,
-        text: 'Open Works here by default and pick a team.',
+        text: 'Under Who does the work, pick a team.',
       }
     : intoProject(context.projectName);
 }

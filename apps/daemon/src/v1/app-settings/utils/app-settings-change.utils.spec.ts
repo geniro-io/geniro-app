@@ -138,7 +138,7 @@ describe('planSettingsChange', () => {
 
     expect(input.changes).toEqual([
       {
-        label: 'Run configuration: Atlas',
+        label: 'Saved setup: Atlas',
         was: 'CLI profile: Work',
         becomes: 'CLI profile: Home',
         tag: 'changed',
@@ -268,7 +268,7 @@ describe('planSettingsChange', () => {
   it('names a removed run configuration as removed', () => {
     expect(cardOf({ runConfigs: { remove: ['run-1'] } }).changes).toEqual([
       {
-        label: 'Run configuration: Atlas',
+        label: 'Saved setup: Atlas',
         was: 'Atlas',
         becomes: null,
         tag: 'removed',
@@ -282,7 +282,7 @@ describe('planSettingsChange', () => {
         .changes,
     ).toEqual([
       {
-        label: 'Run configuration: Atlas',
+        label: 'Saved setup: Atlas',
         was: 'Model: default',
         becomes: 'Model: sonnet-x',
         tag: 'changed',
@@ -342,7 +342,7 @@ describe('planSettingsChange', () => {
     });
 
     expect(input.changes?.[0]).toMatchObject({
-      label: 'Run configuration: Nightly',
+      label: 'Saved setup: Nightly',
       was: null,
       tag: 'added',
     });
@@ -494,7 +494,7 @@ describe('CLI profiles on the card', () => {
 
     expect(settingsCardOf('rev-1', shared, planned).input.changes).toEqual([
       {
-        label: 'Run configuration: Atlas',
+        label: 'Saved setup: Atlas',
         was: 'CLI profile: Work (/profiles/work)',
         becomes: 'CLI profile: Work (/profiles/home)',
         tag: 'changed',

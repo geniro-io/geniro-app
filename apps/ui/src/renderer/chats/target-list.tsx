@@ -110,6 +110,7 @@ export function targetSections({
   teamsFirst = false,
   nobody,
   agentsUnread = null,
+  teamLibrary = teams,
 }: {
   value: string;
   projectDefault?: ProjectDefaultChoice | null;
@@ -130,6 +131,8 @@ export function targetSections({
   nobody?: { label: string; note: string };
   /** Why the saved agents are not listed yet. */
   agentsUnread?: SavedAgentsUnread;
+  /** The whole library, where a based team's base is found even when the list leaves it out. */
+  teamLibrary?: readonly TargetTeam[];
 }): PanelSection[] {
   const q = query.trim().toLowerCase();
   const matches = (...words: string[]): boolean =>
@@ -156,12 +159,22 @@ export function targetSections({
     onSelect: () => onPick(`agent:${agent.id}`),
     ...over,
   });
+  const followsOf = (team: TargetTeam): Pick<PanelItem, 'subLabel'> =>
+    team.basedOn
+      ? {
+          subLabel: `Follows ${
+            teamLibrary.find((entry) => entry.slug === team.basedOn)?.name ??
+            team.basedOn
+          }`,
+        }
+      : {};
   const teamItem = (
     team: TargetTeam,
     over: Partial<PanelItem> = {},
   ): PanelItem => ({
     key: `team:${team.slug}`,
     label: team.name,
+    ...followsOf(team),
     ...(teamFaces(team) === null ? {} : { face: teamFaces(team) }),
     ...(team.memberCount === undefined
       ? {}

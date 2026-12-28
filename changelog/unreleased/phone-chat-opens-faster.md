@@ -1,3 +1,3 @@
 ### Improved
 
-- A chat opens about twice as fast on the phone over a slow connection
+- Chats open faster on the phone over a slow connection, short ones about twice as fast

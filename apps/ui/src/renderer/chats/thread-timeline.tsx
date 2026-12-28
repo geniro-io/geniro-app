@@ -11,6 +11,7 @@ import { TimelineEventRow } from '../components/timeline-event-row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useSecondNow } from '../components/use-second-tick';
 import { ChatLink } from './browser/chat-link';
 import { AcceptanceBadge } from './run-outcome';
@@ -67,9 +68,11 @@ export function TimelineDensity(): React.JSX.Element {
     'timeline:everything',
     false,
   );
+  const narrow = useNarrowViewport();
   return (
     <SegmentedControl
       ariaLabel="Which events to show"
+      size={narrow ? 'touch' : 'default'}
       options={[
         { id: 'key', label: 'Highlights' },
         { id: 'everything', label: 'All' },
@@ -128,14 +131,14 @@ export function ThreadTimeline({
 
   return (
     <section
-      aria-label="Timeline"
+      aria-label="History"
       data-slot="thread-timeline"
       className="flex flex-col gap-[10px]">
       {timeline.status === 'error' ? (
         <LoadFailed
           layout="inline"
           data-slot="timeline-error"
-          what="the timeline"
+          what="the history"
           onRetry={timeline.retry}
         />
       ) : timeline.status !== 'ready' ? (
@@ -188,7 +191,7 @@ export function ThreadTimeline({
             expanded={expanded}
             onToggle={() => setExpanded(!expanded)}
             noun="events"
-            className="-ml-[8px]"
+            className="-ml-[8px] max-sm:min-h-touch"
           />
           {partial.map((reason) => (
             <p
@@ -285,7 +288,7 @@ function EventRow({
           <ChatLink
             href={event.url}
             data-slot="timeline-link"
-            className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline">
+            className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline max-sm:min-h-touch max-sm:min-w-touch max-sm:text-[14px]">
             <ExternalLink aria-hidden="true" className="size-3" />
             Open {event.text ?? 'pull request'}
           </ChatLink>

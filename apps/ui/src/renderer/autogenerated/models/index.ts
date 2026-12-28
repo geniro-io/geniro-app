@@ -891,6 +891,12 @@ export interface AgentIdentityCapability {
     icon: AgentIconName;
     /**
      * 
+     * @type {AgentMark}
+     * @memberof AgentIdentityCapability
+     */
+    mark: AgentMark | null;
+    /**
+     * 
      * @type {boolean}
      * @memberof AgentIdentityCapability
      */
@@ -1154,6 +1160,25 @@ export interface AgentLibraryMigrationReportTeamsInner {
      * @memberof AgentLibraryMigrationReportTeamsInner
      */
     name: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentMark
+ */
+export interface AgentMark {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMark
+     */
+    light: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMark
+     */
+    dark: string;
 }
 /**
  * 

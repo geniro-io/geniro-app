@@ -443,6 +443,7 @@ export class ClaudeAdapter extends AgentAdapter {
           'Model is configurable per member (empty = the CLI default).',
         ],
         icon: 'bot',
+        mark: null,
       },
       lightModel: CLAUDE_LIGHT_MODEL,
       /**

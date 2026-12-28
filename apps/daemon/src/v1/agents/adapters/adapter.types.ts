@@ -4840,6 +4840,12 @@ export type HandoffResult =
 export const AGENT_ICON_NAMES = ['bot', 'terminal', 'code'] as const;
 export type AgentIconName = (typeof AGENT_ICON_NAMES)[number];
 
+/** A vendor's own logo as SVG markup, drawn for a light and a dark theme. */
+export interface AgentMark {
+  readonly light: string;
+  readonly dark: string;
+}
+
 /**
  * One charge as the ACCOUNT behind a CLI reports it NOW — an element of what
  * `AgentAdapter.fetchAccountSpend` answers.
@@ -5001,6 +5007,8 @@ export interface AdapterConfig {
      * maps to its own icons, so no surface keeps a per-CLI icon table.
      */
     readonly icon: AgentIconName;
+    /** Only where the vendor's brand rules let a third party show its logo. */
+    readonly mark: AgentMark | null;
   };
   /**
    * The model this CLI offers for light background work — a lessons

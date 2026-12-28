@@ -1789,6 +1789,7 @@ export function Settings({
                           </Button>
                         }>
                         <AgentConfigList
+                          brandMarks
                           clis={clis}
                           open={open}
                           onToggle={toggle}

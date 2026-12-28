@@ -184,6 +184,7 @@ import {
   CURSOR_USAGE_METHOD,
   CURSOR_USAGE_REQUEST_TIMEOUT_MS,
 } from './cursor-acp.const';
+import { CURSOR_MARK } from './cursor-acp.mark';
 import {
   cursorProfileAccountEnv,
   cursorProfileRunEnv,
@@ -422,6 +423,7 @@ export class CursorAcpAdapter extends AgentAdapter {
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
         ],
         icon: 'terminal',
+        mark: CURSOR_MARK,
       },
       lightModel: null,
       /**

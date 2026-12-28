@@ -238,6 +238,7 @@ export class CodexAdapter extends AgentAdapter {
           'Signs itself in with your ChatGPT account or an API key — no key to enter here.',
         ],
         icon: 'code',
+        mark: null,
       },
       lightModel: CODEX_LIGHT_MODEL,
       autoCompact: {

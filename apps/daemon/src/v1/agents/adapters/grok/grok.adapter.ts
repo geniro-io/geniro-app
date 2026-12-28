@@ -162,6 +162,7 @@ export class GrokAdapter extends AgentAdapter {
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
         ],
         icon: 'terminal',
+        mark: null,
       },
       lightModel: null,
       autoCompact: { kind: 'unavailable', reason: GROK_AUTO_COMPACT_REASON },

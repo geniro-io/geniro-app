@@ -2679,6 +2679,13 @@ export const AgentIdentityCapabilitySchema = z
     summary: z.string(),
     details: z.array(z.string()),
     icon: z.enum(AGENT_ICON_NAMES).meta({ id: 'AgentIconName' }),
+    mark: z
+      .object({ light: z.string(), dark: z.string() })
+      .meta({ id: 'AgentMark' })
+      .nullable()
+      .describe(
+        "The vendor's own logo as SVG markup for a light and a dark theme; null = draw `icon`",
+      ),
     /**
      * Whether a member of this CLI puts a callee's question to the USER through
      * a question tool its own model has; a CLI whose model has none answers a

@@ -20,6 +20,7 @@ const CURSOR_IDENTITY: AgentIdentityCapability = {
   summary: '',
   details: [],
   icon: 'terminal',
+  mark: null,
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,

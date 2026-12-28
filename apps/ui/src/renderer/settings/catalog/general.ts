@@ -59,6 +59,11 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     description: 'An agent answers what its running monitor printed.',
     hint: 'A monitor is a background command that wakes the agent with what it prints. On, every such answer posts a banner while the command still runs, which can be many. Off, you hear once the command has ended and the agent finishes.',
   },
+  notifyPlugin: {
+    label: 'Plugin messages',
+    description: 'A plugin writes to you in the manager’s chat.',
+    hint: 'A banner when a plugin you approved leaves a message in the manager’s chat, with its name and how many items it holds, never their words. Clicking it opens that chat. Off, the message still waits there.',
+  },
   dockBadge: {
     label: 'Show a count on the Dock icon',
     description: 'How many cards wait in Needs you.',

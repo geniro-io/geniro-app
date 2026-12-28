@@ -8,6 +8,7 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 import type {
   AliasableExpression,
+  Compilable,
   Expression,
   ExpressionBuilder,
   SqlBool,
@@ -112,6 +113,10 @@ const NOT_IN_A_CALL = {
   $not: { payload: { $like: '%"callId":%' } },
 } as const;
 
+const DELEGATED_PAYLOAD = '%"parentToolUseId":%';
+const IN_CALL_PAYLOAD = '%"callId":%';
+const CONTINUING_PAYLOAD = '%"continues":true%';
+
 /**
  * How many ids one {@link ItemDao.rowsByPayloadId} query names at once. MikroORM
  * writes every value into the statement's text, so this bounds a statement's
@@ -122,8 +127,7 @@ const PAYLOAD_ID_BATCH = 1000;
 
 /**
  * How many `UNION ALL` arms one {@link ItemDao.newestRowsInCalls} statement
- * holds — one per call and kind — or one {@link ItemDao.newestMessagePerRun}
- * statement holds, one per run, under SQLite's 500-arm compound limit.
+ * holds — one per call and kind — under SQLite's 500-arm compound limit.
  */
 const ARMS_PER_READ = 400;
 
@@ -150,6 +154,15 @@ const COLD_WINDOWS_WORTH_A_WORKER = 8;
 
 /** How many runs one {@link ItemDao.newestBumpAtPerRun} statement reads, few enough that the workers get even shares. */
 const BUMP_RUNS_PER_READ = 16;
+
+function runIdRows(
+  eb: ExpressionBuilder<ChatTextDatabase, never>,
+  runIds: readonly string[],
+) {
+  return eb
+    .fn<{ value: string }>('json_each', [eb.val(JSON.stringify(runIds))])
+    .as('r');
+}
 
 /** The filter for rows on the asked side of a page. */
 function seqFilter(range: SeqRange | undefined): {
@@ -931,16 +944,78 @@ export class ItemDao extends BaseDao<Item> {
     role: 'assistant' | 'user' | null,
     txEm?: EntityManager,
   ): Promise<Map<string, { seq: number; payload: string; createdAt: number }>> {
-    const rows = await this.ownFlowRows(
-      [...new Set(runIds)].map((runId) => ({
-        runId,
-        kind: 'message',
-        newest: 1,
-        ...(role === null ? {} : { role }),
-      })),
-      txEm,
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
+    const runs = [...new Set(runIds)];
+    const readOf = (batch: readonly string[]) =>
+      db
+        .selectFrom('items')
+        .select(['run_id', 'seq', 'payload', 'created_at'])
+        .where(
+          'id',
+          'in',
+          db
+            .selectFrom((eb) => runIdRows(eb, batch))
+            .select((eb) => {
+              let head = eb
+                .selectFrom('items')
+                .select('items.id')
+                .whereRef('items.run_id', '=', 'r.value')
+                .where('items.kind', '=', 'message')
+                .where('items.deleted_at', 'is', null)
+                .where('items.payload', 'not like', DELEGATED_PAYLOAD)
+                .where('items.payload', 'not like', IN_CALL_PAYLOAD);
+              if (role !== null) {
+                head = head.where('items.role', '=', role);
+              }
+              return head
+                .orderBy('items.seq', 'desc')
+                .orderBy('items.created_at', 'desc')
+                .orderBy('items.id', 'desc')
+                .limit(1)
+                .as('id');
+            }),
+        );
+    const rows = await this.readInPlaceUnlessCold(
+      em,
+      idBatches(runs, OWN_FLOW_WINDOWS_PER_READ),
+      readOf,
+      this.firstReadsAmong(
+        runs.map((runId) => `${runId} message ${role ?? ''}`),
+      ),
     );
-    return new Map(rows.map((row) => [row.runId, row]));
+    return new Map(
+      rows.map((row) => [
+        row.run_id,
+        {
+          seq: row.seq,
+          payload: row.payload,
+          createdAt: Number(row.created_at),
+        },
+      ]),
+    );
+  }
+
+  private async readInPlaceUnlessCold<Batch, Row>(
+    em: EntityManager,
+    batches: readonly Batch[],
+    readOf: (batch: Batch) => Compilable<Row> & { execute(): Promise<Row[]> },
+    cold: number,
+  ): Promise<Row[]> {
+    if (cold < COLD_WINDOWS_WORTH_A_WORKER) {
+      const slice = eventLoopSlicer();
+      const answers: Row[][] = [];
+      for (const batch of batches) {
+        await slice();
+        answers.push(await readOf(batch).execute());
+      }
+      return answers.flat();
+    }
+    const reads = await mapInSlices(batches, (batch) => {
+      const query = readOf(batch).compile();
+      return { compile: () => query };
+    });
+    return (await readAllOffThread(em, reads, COLD_OWN_FLOW_READERS)).flat();
   }
 
   /**
@@ -973,8 +1048,8 @@ export class ItemDao extends BaseDao<Item> {
         .where('run_id', '=', window.runId)
         .where('kind', '=', window.kind)
         .where('deleted_at', 'is', null)
-        .where('payload', 'not like', '%"parentToolUseId":%')
-        .where('payload', 'not like', '%"callId":%');
+        .where('payload', 'not like', DELEGATED_PAYLOAD)
+        .where('payload', 'not like', IN_CALL_PAYLOAD);
       if (window.role !== undefined) {
         rows = rows.where('role', '=', window.role);
       }
@@ -1018,41 +1093,25 @@ export class ItemDao extends BaseDao<Item> {
         ])
         .where('id', 'in', ids);
     };
-    const found: OwnFlowRow[] = [];
-    const keep = (
-      rows: Awaited<ReturnType<ReturnType<typeof readOf>['execute']>>,
-    ) => {
-      for (const row of rows) {
-        found.push({
-          runId: row.run_id,
-          seq: row.seq,
-          kind: row.kind,
-          role: row.role,
-          toolName: row.tool_name_lower,
-          payload: row.payload,
-          createdAt: Number(row.created_at),
-        });
-      }
-    };
-    const cold = this.firstReadsAmong(
-      windows.map(({ runId, kind, role }) => `${runId} ${kind} ${role ?? ''}`),
+    const rows = await this.readInPlaceUnlessCold(
+      em,
+      idBatches(windows, OWN_FLOW_WINDOWS_PER_READ),
+      readOf,
+      this.firstReadsAmong(
+        windows.map(
+          ({ runId, kind, role }) => `${runId} ${kind} ${role ?? ''}`,
+        ),
+      ),
     );
-    if (cold < COLD_WINDOWS_WORTH_A_WORKER) {
-      const slice = eventLoopSlicer();
-      for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
-        await slice();
-        keep(await readOf(batch).execute());
-      }
-    } else {
-      const reads = await mapInSlices(
-        idBatches(windows, OWN_FLOW_WINDOWS_PER_READ),
-        (batch) => {
-          const query = readOf(batch).compile();
-          return { compile: () => query };
-        },
-      );
-      (await readAllOffThread(em, reads, COLD_OWN_FLOW_READERS)).forEach(keep);
-    }
+    const found = rows.map((row): OwnFlowRow => ({
+      runId: row.run_id,
+      seq: row.seq,
+      kind: row.kind,
+      role: row.role,
+      toolName: row.tool_name_lower,
+      payload: row.payload,
+      createdAt: Number(row.created_at),
+    }));
     return found.sort((a, b) => a.seq - b.seq);
   }
 
@@ -1172,9 +1231,9 @@ export class ItemDao extends BaseDao<Item> {
 
   /**
    * When each run's thread was last moved up its list (`bumpsThread`): one
-   * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
+   * `LIMIT 1` walk per run and kind up its `(run_id, kind, seq)` index, as
    * {@link newestMessagePerRun} reads. A run nothing bumped is absent. A list's
-   * is read off the event loop: an arm walks back through payloads to the user's
+   * is read off the event loop: a walk goes back through payloads to the user's
    * last message, seconds of disk over a long list. One run's is not worth a worker.
    *
    * The walk cannot stop at the newest turn end: a clock moves back and a row
@@ -1186,67 +1245,71 @@ export class ItemDao extends BaseDao<Item> {
   ): Promise<Map<string, Date>> {
     const em = txEm ?? this.em.fork();
     const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
-    const rowsOf = (runId: string, kind: ItemKind) =>
-      db
-        .selectFrom('items')
-        .select('id')
-        .where('run_id', '=', runId)
-        .where('kind', '=', kind)
-        .where('deleted_at', 'is', null);
-    const newest = (rows: ReturnType<typeof rowsOf>) =>
-      db
-        .selectFrom(
-          rows
-            .orderBy('seq', 'desc')
-            .orderBy('created_at', 'desc')
-            .orderBy('id', 'desc')
-            .limit(1)
-            .as('arm'),
-        )
-        .select('arm.id');
-    const armsOf = (runId: string) => [
-      newest(
-        rowsOf(runId, 'message')
-          .where('role', '=', 'user')
-          .where('payload', 'not like', '%"parentToolUseId":%'),
-      ),
-      ...BUMP_TURN_END_KINDS.map((kind) =>
-        newest(
-          rowsOf(runId, kind)
-            .where('payload', 'not like', '%"parentToolUseId":%')
-            .where('payload', 'not like', '%"callId":%')
-            .where('payload', 'not like', '%"continues":true%'),
-        ),
-      ),
-      ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
-    ];
     const runs = [...new Set(runIds)];
     const cold = this.firstReadsAmong(runs.map((runId) => `${runId} bump`));
     const readOf = (batch: readonly string[]) => {
-      const [first, ...rest] = batch.flatMap(armsOf);
-      return db
-        .selectFrom('items')
-        .select(['run_id', 'created_at'])
-        .where(
-          'id',
-          'in',
-          rest.reduce((union, arm) => union.unionAll(arm), first!),
-        );
+      const rowsOf = (
+        eb: ExpressionBuilder<ChatTextDatabase & { r: { value: string } }, 'r'>,
+        kind: ItemKind,
+      ) =>
+        eb
+          .selectFrom('items')
+          .select('items.created_at')
+          .whereRef('items.run_id', '=', 'r.value')
+          .where('items.kind', '=', kind)
+          .where('items.deleted_at', 'is', null);
+      const armOf = (
+        rows: (
+          eb: ExpressionBuilder<
+            ChatTextDatabase & { r: { value: string } },
+            'r'
+          >,
+        ) => ReturnType<typeof rowsOf>,
+      ) =>
+        db
+          .selectFrom((eb) => runIdRows(eb, batch))
+          .select((eb) => [
+            'r.value as run_id',
+            rows(eb)
+              .orderBy('items.seq', 'desc')
+              .orderBy('items.created_at', 'desc')
+              .orderBy('items.id', 'desc')
+              .limit(1)
+              .as('created_at'),
+          ]);
+      const [first, ...rest] = [
+        armOf((eb) =>
+          rowsOf(eb, 'message')
+            .where('items.role', '=', 'user')
+            .where('items.payload', 'not like', DELEGATED_PAYLOAD),
+        ),
+        ...BUMP_TURN_END_KINDS.map((kind) =>
+          armOf((eb) =>
+            rowsOf(eb, kind)
+              .where('items.payload', 'not like', DELEGATED_PAYLOAD)
+              .where('items.payload', 'not like', IN_CALL_PAYLOAD)
+              .where('items.payload', 'not like', CONTINUING_PAYLOAD),
+          ),
+        ),
+        ...BUMP_QUESTION_KINDS.map((kind) => armOf((eb) => rowsOf(eb, kind))),
+      ];
+      return rest.reduce((union, arm) => union.unionAll(arm), first);
     };
-    // Compiled in slices: a long list's statements take longer to write than a slice.
     const answers =
       runs.length === 1
-        ? [await readOf(runs).execute()]
-        : await readAllOffThread(
-            em,
-            await mapInSlices(idBatches(runs, BUMP_RUNS_PER_READ), (batch) => {
-              const compiled = readOf(batch).compile();
-              return { compile: () => compiled };
-            }),
-            Math.min(COLD_READERS, Math.ceil(cold / BUMP_RUNS_PER_READ)),
-          );
+        ? await readOf(runs).execute()
+        : (
+            await readAllOffThread(
+              em,
+              idBatches(runs, BUMP_RUNS_PER_READ).map(readOf),
+              Math.min(COLD_READERS, Math.ceil(cold / BUMP_RUNS_PER_READ)),
+            )
+          ).flat();
     const bumps = new Map<string, number>();
-    for (const row of answers.flat()) {
+    for (const row of answers) {
+      if (row.created_at === null) {
+        continue;
+      }
       bumps.set(
         row.run_id,
         Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),

@@ -41,6 +41,7 @@ export function pluginPress(over: Partial<PluginPress> = {}): PluginPress {
   return {
     buttonId: 'restart',
     item: null,
+    onMessage: false,
     startedAt: '2026-11-25T10:01:00.000Z',
     finishedAt: '2026-11-25T10:04:00.000Z',
     exitCode: 0,
@@ -86,6 +87,9 @@ export function pluginBlock(over: Partial<PluginBlock> = {}): PluginBlock {
     everyFolder: false,
     places: [],
     placesOn: [],
+    schedule: null,
+    check: null,
+    lastRun: null,
     result: null,
     presses: [],
     ...over,

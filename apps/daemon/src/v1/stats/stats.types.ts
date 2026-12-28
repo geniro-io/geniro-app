@@ -1148,7 +1148,7 @@ export const UsageStatsWireSchema = z.object({
   byPurpose: z
     .array(UsageGroupWireSchema)
     .describe(
-      "spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries; the user's own work is in no row",
+      "spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries, `plugin` the agent steps of plugins; the user's own work is in no row",
     ),
   metrics: ThreadMetricsSchema.describe(
     'the threads started in the period: goals, outcomes, and every tool and MCP server called in it',

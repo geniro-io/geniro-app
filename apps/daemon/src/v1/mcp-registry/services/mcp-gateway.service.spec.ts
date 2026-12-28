@@ -1978,3 +1978,84 @@ describe('McpGatewayService.use', () => {
     expect(await toolNamesVia(h, 'linear', 'member-2')).toBeNull();
   });
 });
+
+describe('McpGatewayService.offerStep', () => {
+  it('offers a plugin’s step the named servers alone, until it ends', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    for (const name of ['linear', 'notion']) {
+      await putServer(h.store, null, name, {
+        kind: 'remote',
+        url: live.url,
+        transport: 'streamable-http',
+      });
+    }
+
+    const states = await h.gateway.offerStep(
+      'run-1',
+      { cwd: '/work/app', projectId: null },
+      new Map([
+        ['linear', new Map([['echo', { vouched: false }]])],
+        ['gone', new Map([['echo', { vouched: false }]])],
+      ]),
+    );
+
+    expect(states.get('gone')?.status).toBe('absent');
+    expect(await toolNamesVia(h, 'linear', 'step')).toEqual({
+      value: ['echo'],
+    });
+    expect(await toolNamesVia(h, 'notion', 'step')).toBeNull();
+    h.gateway.endStep('run-1');
+    expect(await toolNamesVia(h, 'linear', 'step')).toBeNull();
+  });
+
+  it('leaves out of a step a server that does not answer now, though it did before', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    for (const [name, url] of [
+      ['linear', live.url],
+      ['notion', await unreachableUrl()],
+    ] as const) {
+      await putServer(h.store, null, name, {
+        kind: 'remote',
+        url,
+        transport: 'streamable-http',
+      });
+    }
+    const place = { cwd: '/work/app', projectId: null };
+    const wanted = new Map([
+      ['linear', null],
+      ['notion', null],
+    ]);
+
+    const first = await h.gateway.offerStep('run-1', place, wanted);
+    expect(first.get('linear')?.offered).toBe(true);
+    expect(first.get('notion')?.offered).toBe(false);
+
+    servers.splice(servers.indexOf(live), 1);
+    await live.close();
+    h.pool.onApplicationShutdown();
+
+    const second = await h.gateway.offerStep('run-1', place, wanted);
+    expect(second.get('linear')?.offered).toBe(false);
+  });
+
+  it('keeps from a step the server its project switched off', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness({ p1: '/work/app' });
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    h.disabled.set('p1', ['linear']);
+
+    await h.gateway.offerStep(
+      'run-1',
+      { cwd: '/work/app', projectId: 'p1' },
+      new Map([['linear', null]]),
+    );
+
+    expect(await toolNamesVia(h, 'linear', 'step')).toBeNull();
+  });
+});

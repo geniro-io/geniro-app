@@ -611,6 +611,10 @@ const schedules = new ScheduleConductor({
     keepAlive.useDaemon(supervisor.getHandle());
     keepAlive.hold('schedules', held);
   },
+  holdForPlugins: (held) => {
+    keepAlive.useDaemon(supervisor.getHandle());
+    keepAlive.hold('plugin-schedules', held);
+  },
   prepareFireWorktree: (input) =>
     prepareFireWorktree(input, {
       log: (level, message) => {

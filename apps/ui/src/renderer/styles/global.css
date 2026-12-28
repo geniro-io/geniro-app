@@ -402,6 +402,52 @@
   }
 }
 
+/* The pictures of the settings' choices (`settings/setting-pictures.tsx`). */
+@keyframes settings-pick-go {
+  0% {
+    left: 0;
+    opacity: 1;
+  }
+  45% {
+    left: calc(100% - 6px);
+    opacity: 1;
+  }
+  46%,
+  100% {
+    left: calc(100% - 6px);
+    opacity: 0;
+  }
+}
+
+@keyframes settings-pick-go-next {
+  0%,
+  54% {
+    left: 0;
+    opacity: 0;
+  }
+  55% {
+    left: 0;
+    opacity: 1;
+  }
+  99% {
+    left: calc(100% - 6px);
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes settings-pick-in {
+  0% {
+    opacity: 0.15;
+  }
+  20%,
+  100% {
+    opacity: 1;
+  }
+}
+
 @utility animate-fade-in {
   animation: fade-in var(--motion-base) var(--motion-ease);
 }

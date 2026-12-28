@@ -255,6 +255,24 @@ describe('SearchSettings', () => {
     expect(h.geniro.setSearchByMeaning).toHaveBeenCalledWith(true);
   });
 
+  it('draws one search behind the "?", above its words', async () => {
+    const h = harness(state({ phase: 'off' }));
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    await press(
+      container!.querySelector<HTMLButtonElement>(
+        'button[aria-label^="About "]',
+      )!,
+    );
+
+    const panel = document.body.querySelector('[data-slot="setting-picture"]')!;
+    expect(panel.textContent).toBe(
+      'sign-in brokenBy wordsNothing foundBy meaningLogin fails on Safari',
+    );
+    expect(panel.getAttribute('aria-hidden')).toBe('true');
+    expect(panel.parentElement!.nextElementSibling?.tagName).toBe('P');
+  });
+
   it('shows a download as its megabytes and a bar, and Stop stops it', async () => {
     const h = harness(
       state({ phase: 'downloading', receivedBytes: 138_000_000 }),

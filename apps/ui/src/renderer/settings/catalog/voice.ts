@@ -1,4 +1,5 @@
 import { AGENTS_MICROPHONE_NOTICE } from '../../../shared/dictation';
+import { primaryKeys } from '../../../shared/shortcuts';
 import { defineSettings } from '../settings-catalog';
 
 export const VOICE_SETTINGS = defineSettings('voice', {
@@ -41,16 +42,9 @@ export const VOICE_SETTINGS = defineSettings('voice', {
     desktopOnly: true,
   },
   shortcut: {
-    label: 'Shortcut',
-    description: 'Press to start and stop, or hold to talk.',
-    words: 'keys keyboard push to talk dictate',
-    desktopOnly: true,
-  },
-  otherDictation: {
-    label: 'Other dictation',
-    description:
-      'macOS Dictation works here too. Don’t stop it with Esc: that stops the agent.',
-    words: 'macos dictation apps keyboard',
+    label: 'Voice typing shortcut',
+    description: `Press ${primaryKeys('dictate')} to start and press again to stop. Or hold ${primaryKeys('dictate')} while you speak.`,
+    words: 'keys keyboard push to talk dictate other macos dictation',
     desktopOnly: true,
   },
   wordsGroup: {

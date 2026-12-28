@@ -111,6 +111,26 @@ describe('the page', () => {
     expect(input.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('says how the voice typing shortcut works, and notes macOS Dictation under the card', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+
+    expect(
+      container.querySelector('[data-setting-id="voice.shortcut"]')!
+        .textContent,
+    ).toContain(
+      'Voice typing shortcutPress ⌘D to start and press again to stop. Or hold ⌘D while you speak.',
+    );
+    const note = container.querySelector('[data-slot="macos-dictation-note"]')!;
+    expect(note.textContent).toBe(
+      'macOS Dictation works too. Don’t press Esc to stop it — Esc stops the agent.',
+    );
+    expect(note.closest('[data-slot="settings-panel"]')).toBeNull();
+  });
+
   it('keeps the two switches of dictation: names from the project on, sending after a pause off', async () => {
     const updateSettings = vi.fn((patch: Partial<Settings>) =>
       Promise.resolve({ ...settingsWith({ mode: 'on' }), ...patch }),

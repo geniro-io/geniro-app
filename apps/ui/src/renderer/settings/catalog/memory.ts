@@ -12,6 +12,7 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   },
   agentNotes: {
     label: 'New notes from agents',
+    description: 'Ask me first holds each note until you approve it.',
     words: 'agent notes saved at once wait for my review ask me first',
     why: 'Saved at once: a note an agent writes is added straight away and agents can find it by searching. Ask me first: the note waits for you, and no agent sees it until you approve it; agents can then only add notes, not change or forget them. The same choice applies to notes made from lessons.',
   },

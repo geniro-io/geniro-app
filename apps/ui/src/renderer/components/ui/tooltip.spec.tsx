@@ -80,6 +80,37 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('TooltipLayer', () => {
+  it('opens a mark’s tip when the keyboard reaches the control it stands in, not on a click', () => {
+    const el = mount(
+      <button>
+        General
+        <span data-focus-tip="" title="Needs a model">
+          !
+        </span>
+      </button>,
+    );
+    const button = el.querySelector('button')!;
+    const key = (): void => {
+      act(() => {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }),
+        );
+      });
+    };
+
+    key();
+    act(() => button.focus());
+    wait(0);
+    expect(tooltip()?.textContent).toBe('Needs a model');
+    act(() => button.blur());
+    expect(tooltip()).toBeNull();
+
+    pointer('pointerdown', button);
+    act(() => button.focus());
+    wait(TOOLTIP_OPEN_DELAY_MS);
+    expect(tooltip()).toBeNull();
+  });
+
   it('draws an element’s title itself after a rest, and keeps the system’s away', () => {
     const el = mount(<button title="Add thread notes">notes</button>);
     const button = el.querySelector('button')!;

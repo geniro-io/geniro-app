@@ -23,6 +23,7 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
   },
   keepIdleAgent: {
     label: 'Keep an idle agent ready for',
+    description: 'After that it closes, and the next message starts it again.',
     words: 'keep an idle agent running for minutes warm kept running',
     why: "How long an agent's process, with its connections, stays open after its last message. Within this time the next message starts at once and keeps its prompt cache; after it the process closes, and dev servers and similar processes its agents left running stop with it, so the next message starts them again, cold. Longer keeps chats quick but holds their memory longer; shorter frees it sooner.",
   },
@@ -33,6 +34,7 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
   },
   geniroTools: {
     label: 'Use Geniro’s tools',
+    description: 'Scripts do several things in one step.',
     words: 'geniro tools code mode classic tools scripts one by one',
   },
   codeModeFiles: {

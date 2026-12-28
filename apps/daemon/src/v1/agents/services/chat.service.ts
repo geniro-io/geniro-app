@@ -4021,28 +4021,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * Forget the custom instructions every existing run snapshotted.
-   *
-   * The escape hatch the snapshot design otherwise lacks: a user who pasted
-   * something they regret into the global box can clear it, but every chat
-   * opened beforehand still carries the old text and would send it again on
-   * its next turn. Nothing else purges that short of deleting the chat.
-   *
-   * Deliberately NOT wired to clearing the settings box — it discards a real
-   * guarantee (a chat keeps what it started with), so it is an explicit action
-   * with its own control, not a side effect of an edit the user might be
-   * halfway through.
-   *
-   * A task run's `taskInstructions` are untouched: they are the card's, not
-   * the user's standing text.
-   */
-  async forgetCustomInstructions(): Promise<{ cleared: number }> {
-    const em = this.em.fork();
-    const cleared = await this.runDao.forgetCustomInstructions(em);
-    return { cleared };
-  }
-
-  /**
    * Permanently delete every chat shelved longer ago than `olderThanDays`.
    *
    * The archive is where a thread goes to stop cluttering the desk, and nothing

@@ -14,8 +14,7 @@ import {
 import type {
   CliDetection,
   CliKind,
-  NotificationLogState,
-  NotificationRecord,
+  NotificationPermissionState,
   Settings as SettingsShape,
   UpdateState,
 } from '../../shared/contracts';
@@ -37,7 +36,10 @@ import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
 import { STORAGE_SETTINGS } from './catalog/storage';
 import { MAC_ONLY_SECTIONS_TEXT } from './mac-only-sections';
-import { RecentNotifications, useNotificationLog } from './notification-rows';
+import {
+  NotificationPermissionRow,
+  useNotificationPermission,
+} from './notification-rows';
 import { Settings, type SettingsSection } from './Settings';
 import { SECTION_LABEL, SETTINGS_SECTIONS } from './settings-sections';
 
@@ -98,7 +100,6 @@ const capabilitiesApi = vi.hoisted(() => ({
   getCapabilities: vi.fn(() => Promise.reject(new Error('not in this spec'))),
 }));
 const chatsApi = vi.hoisted(() => ({
-  forgetCustomInstructions: vi.fn(() => Promise.resolve({ cleared: 0 })),
   sweepArchivedChats: vi.fn(() => Promise.resolve({ deleted: 0 })),
   unarchiveChat: vi.fn(),
 }));
@@ -520,7 +521,7 @@ describe('Settings notifications section', () => {
   }
 
   const refusedByMac = (): void => {
-    window.geniro.getNotificationLog = () =>
+    window.geniro.getNotificationPermission = () =>
       Promise.resolve({
         supported: true,
         verdict: {
@@ -528,7 +529,6 @@ describe('Settings notifications section', () => {
           error: 'refused (UNErrorDomain error 1.)',
           at: new Date().toISOString(),
         },
-        records: [],
       });
   };
 
@@ -608,49 +608,14 @@ describe('Settings notifications section', () => {
     expect(eventSwitch('question')!.getAttribute('aria-checked')).toBe('true');
   });
 
-  it('says macOS does not allow notifications, and what became of each', async () => {
-    const at = new Date().toISOString();
-    const error =
-      'The operation couldn’t be completed. (UNErrorDomain error 1.)';
-    window.geniro.getNotificationLog = () =>
-      Promise.resolve({
-        supported: true,
-        verdict: { shown: false, error, at },
-        records: [
-          {
-            id: 2,
-            at,
-            kind: 'question',
-            runId: 'r1',
-            title: 'Fix the parser',
-            outcome: 'refused',
-            reason: null,
-            error,
-          },
-          {
-            id: 1,
-            at,
-            kind: 'finished',
-            runId: 'r2',
-            title: 'Write the docs',
-            outcome: 'withheld',
-            reason: 'event-off',
-            error: null,
-          },
-        ],
-      });
+  it('says macOS does not allow notifications', async () => {
+    refusedByMac();
     await mount('notifications');
 
     expect(
       container.querySelector('[data-slot="notification-permission"]')
         ?.textContent,
     ).toContain('Not allowed');
-    const rows = [
-      ...container.querySelectorAll('[data-slot="notification-record"]'),
-    ].map((row) => row.textContent);
-    expect(rows[0]).toContain('Fix the parser');
-    expect(rows[0]).toContain('macOS does not allow');
-    expect(rows[1]).toMatch(/Not sent.*off/);
   });
 
   it('never says the permission is granted before macOS has answered', async () => {
@@ -701,74 +666,33 @@ describe('Settings notifications section', () => {
     expect(buttonNamed('Send a test')).toBeUndefined();
   });
 
-  it('shows a paired device what became of the Mac’s notifications, after a failed read too, and follows them', async () => {
-    const at = new Date().toISOString();
-    const record = {
-      id: 1,
-      at,
-      kind: 'question' as const,
-      runId: 'r1',
-      title: 'Fix the parser',
-      outcome: 'withheld' as const,
-      reason: 'watching' as const,
-      error: null,
-    };
-    let records: NotificationRecord[] = [];
-    let moved = (): void => {};
-    window.geniro.onNotificationLog = (listener) => {
-      moved = listener;
-      return () => {};
-    };
-    const read = vi
-      .fn(() => Promise.resolve({ supported: true, verdict: null, records }))
-      .mockRejectedValueOnce(new Error('cut off'));
-    window.geniro.getNotificationLog = read;
-    const row = (): string | null | undefined =>
-      container.querySelector(
-        '[data-setting-id="notifications.recentNotifications"]',
-      )?.textContent;
+  it('leaves the permission read to the Mac and lists no past notifications', async () => {
+    const read = vi.fn();
+    window.geniro.getNotificationPermission = read;
     runtime.remote = true;
     onTestFinished(() => {
       runtime.remote = false;
     });
     await mount('notifications');
-    expect(row()).toContain('Couldn’t load the recent notifications');
 
-    await act(async () => moved());
-    expect(row()).toContain('None since Geniro started');
-
-    records = [record];
-    await act(async () => moved());
-    expect(row()).toContain('Fix the parser');
-    expect(row()).toContain('Not sent: you had the chat open');
+    expect(read).not.toHaveBeenCalled();
+    expect(page().textContent).not.toContain('Sent lately');
   });
 
-  it('catches up on a notification whose read was lost with the connection', async () => {
+  it('catches up on the permission whose read was lost with the connection', async () => {
     const at = new Date().toISOString();
-    const log = (title: string): NotificationLogState => ({
+    const state = (shown: boolean): NotificationPermissionState => ({
       supported: true,
-      verdict: null,
-      records: [
-        {
-          id: 1,
-          at,
-          kind: 'finished',
-          runId: 'r1',
-          title,
-          outcome: 'shown',
-          reason: null,
-          error: null,
-        },
-      ],
+      verdict: { shown, error: shown ? null : 'UNErrorDomain error 1', at },
     });
     let moved = (): void => {};
-    window.geniro.onNotificationLog = (listener) => {
+    window.geniro.onNotificationPermission = (listener) => {
       moved = listener;
       return () => {};
     };
-    window.geniro.getNotificationLog = vi
-      .fn(() => Promise.resolve(log('Second')))
-      .mockResolvedValueOnce(log('First'))
+    window.geniro.getNotificationPermission = vi
+      .fn(() => Promise.resolve(state(true)))
+      .mockResolvedValueOnce(state(false))
       .mockRejectedValueOnce(new Error('cut off'));
     let back = (): void => {};
     const reconnects = {
@@ -777,22 +701,25 @@ describe('Settings notifications section', () => {
         return () => {};
       },
     };
-    const Log = (): React.JSX.Element => (
-      <RecentNotifications reading={useNotificationLog()} />
+    const Row = (): React.JSX.Element => (
+      <NotificationPermissionRow
+        reading={useNotificationPermission(true)}
+        enabled
+      />
     );
     ({ root, container } = openRoot());
     await act(async () =>
       root!.render(
         <ReconnectContext.Provider value={reconnects}>
-          <Log />
+          <Row />
         </ReconnectContext.Provider>,
       ),
     );
     await act(async () => moved());
-    expect(container.textContent).toContain('First');
+    expect(container.textContent).toContain('Not allowed');
 
     await act(async () => back());
-    expect(container.textContent).toContain('Second');
+    expect(container.textContent).toContain('Allowed at');
   });
 
   describe('memory and disk watch switch', () => {
@@ -1045,24 +972,58 @@ describe('Settings updates section', () => {
       updateChannel: 'beta',
     });
     await mount('general');
-    const trigger = (): HTMLButtonElement =>
-      container.querySelector<HTMLButtonElement>('#settings-update-channel')!;
-    expect(trigger().textContent).toBe('Beta');
-
-    await act(async () => trigger().click());
-    const options = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    const cards = (): HTMLButtonElement[] => [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '#settings-update-channel [role="radio"]',
+      ),
     ];
-    expect(options.map((option) => option.textContent)).toEqual([
-      'Stable',
-      'Beta',
+    const read = (): (string | null)[][] =>
+      cards().map((card) => [
+        card.textContent,
+        card.getAttribute('aria-checked'),
+      ]);
+    expect(read()).toEqual([
+      ['Stable', 'false'],
+      ['Beta', 'true'],
     ]);
-    await act(async () => options[0]!.click());
+
+    await act(async () => cards()[0]!.click());
 
     expect(geniro.updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ updateChannel: 'stable' }),
     );
-    expect(trigger().textContent).toBe('Stable');
+    expect(read()).toEqual([
+      ['Stable', 'true'],
+      ['Beta', 'false'],
+    ]);
+  });
+
+  it('offers the agent’s steps Shown or Folded, Folded being the setting on', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...(await geniro.getSettings()),
+      collapseToolSteps: false,
+    });
+    await mount('general');
+    const card = (name: string): HTMLButtonElement =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '#settings-collapse-tool-steps [role="radio"]',
+        ),
+      ].find((candidate) => candidate.textContent === name)!;
+    expect(card('Shown').getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => card('Folded').click());
+
+    expect(geniro.updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ collapseToolSteps: true }),
+    );
+    expect(card('Folded').getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => card('Shown').click());
+
+    expect(geniro.updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ collapseToolSteps: false }),
+    );
   });
 
   it('auto-saves the update toggle on flip — no Save button', async () => {
@@ -1535,11 +1496,6 @@ describe('Settings — custom instructions', () => {
     capabilitiesApi.getCapabilities
       .mockReset()
       .mockRejectedValue(new Error('not in this spec'));
-    // Reset too, or the purge cases leak their call counts into the one that
-    // asserts the purge is NOT reached by clearing the box.
-    chatsApi.forgetCustomInstructions
-      .mockReset()
-      .mockResolvedValue({ cleared: 0 });
   });
 
   /** Type into an instructions box the way a user does. */
@@ -1781,94 +1737,6 @@ describe('Settings — custom instructions', () => {
       customInstructions: long,
     });
   });
-
-  /** The purge control under the instructions box. */
-  function forgetButton(): HTMLButtonElement | undefined {
-    return (
-      container.querySelector<HTMLButtonElement>(
-        '[data-setting-id="instructions.removeFromOldChats"] button',
-      ) ?? undefined
-    );
-  }
-
-  async function pressInQuestion(label: string): Promise<void> {
-    const button = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="confirm-dialog-footer"] button',
-      ),
-    ].find((candidate) => candidate.textContent === label);
-    await act(async () => button!.click());
-  }
-
-  async function pressForget(): Promise<void> {
-    await act(async () => {
-      forgetButton()!.click();
-    });
-  }
-
-  it('asks before it takes the instructions out of runs that already started, then says what it reached', async () => {
-    // The escape hatch the snapshot design otherwise lacks. A PRESS, not a
-    // side effect of clearing the box: it discards the per-run guarantee, so
-    // an edit the user is halfway through must not trigger it.
-    chatsApi.forgetCustomInstructions
-      .mockReset()
-      .mockResolvedValue({ cleared: 3 });
-    await mount('instructions');
-
-    await pressForget();
-    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
-
-    await pressInQuestion('Remove');
-
-    expect(chatsApi.forgetCustomInstructions).toHaveBeenCalledOnce();
-    expect(container.textContent).toContain('Removed from 3 existing chats');
-  });
-
-  it('keeps the question open with the reason when the removal is refused, and removes on the next press', async () => {
-    chatsApi.forgetCustomInstructions
-      .mockReset()
-      .mockRejectedValueOnce(new Error('the disk is full'))
-      .mockResolvedValue({ cleared: 2 });
-    await mount('instructions');
-
-    await pressForget();
-    await pressInQuestion('Remove');
-
-    const question = document.querySelector(
-      '[data-slot="confirm-dialog-footer"]',
-    )!.parentElement!;
-    expect(question.textContent).toContain('the disk is full');
-    expect(container.textContent).not.toContain('Removed from');
-
-    await pressInQuestion('Remove');
-
-    expect(
-      document.querySelector('[data-slot="confirm-dialog-footer"]'),
-    ).toBeNull();
-    expect(container.textContent).toContain('Removed from 2 existing chats');
-  });
-
-  it('keeps every run’s instructions when the question is cancelled', async () => {
-    chatsApi.forgetCustomInstructions.mockReset();
-    await mount('instructions');
-
-    await pressForget();
-    await pressInQuestion('Cancel');
-
-    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
-    expect(
-      document.querySelector('[data-slot="confirm-dialog-footer"]'),
-    ).toBeNull();
-  });
-
-  it('does not purge merely because the box was cleared', async () => {
-    // The whole reason this is a button: clearing the box changes the NEXT
-    // chat, and must never reach back into conversations already started.
-    await mount('instructions');
-    await typeInstructions('');
-
-    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
-  });
 });
 
 describe('Settings instructions — typing redraws the field, not the screen', () => {
@@ -1935,25 +1803,39 @@ describe('Settings instructions — typing redraws the field, not the screen', (
 });
 
 describe('Settings — Geniro tools', () => {
-  const toolsSelect = (): HTMLButtonElement =>
-    container.querySelector<HTMLButtonElement>('#settings-geniro-tools')!;
+  const toolsCards = (): HTMLButtonElement[] => [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      '#settings-geniro-tools [role="radio"]',
+    ),
+  ];
+  const chosenTools = (): string | null | undefined =>
+    toolsCards().find((card) => card.getAttribute('aria-checked') === 'true')
+      ?.textContent;
 
   it('offers scripts as the default and saves one by one as the whole choice', async () => {
     await mount('agents');
 
-    expect(toolsSelect().textContent).toBe('With scripts');
+    expect(toolsCards().map((card) => card.textContent)).toEqual([
+      'With scripts',
+      'One by one',
+    ]);
+    expect(chosenTools()).toBe('With scripts');
 
-    await act(async () => toolsSelect().click());
-    await act(async () =>
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((option) => option.textContent === 'One by one')!
-        .click(),
-    );
+    await act(async () => toolsCards()[1]!.click());
 
     expect(geniro.updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ geniroTools: 'classic' }),
     );
-    expect(toolsSelect().textContent).toBe('One by one');
+    expect(chosenTools()).toBe('One by one');
+    for (const bridge of ['files', 'shell', 'edits'] as const) {
+      expect(bridgeSwitch(bridge)).toBeNull();
+    }
+
+    await act(async () => toolsCards()[0]!.click());
+
+    for (const bridge of ['files', 'shell', 'edits'] as const) {
+      expect(bridgeSwitch(bridge)).not.toBeNull();
+    }
   });
 
   const bridgeSwitch = (
@@ -2841,15 +2723,14 @@ describe('Settings appearance section', () => {
   });
 
   /*
-   * Theme is a segmented control: System, Light and Dark are on screen at rest,
-   * so there is no menu to open first. What the screen owes is unchanged: the
-   * manifest's themes, the stored one marked, the pick persisted AND painted,
-   * and the paint rolled back if the write is refused.
+   * Theme is three little windows, System, Light and Dark, as radios. What the
+   * screen owes: the manifest's themes, the stored one marked, the pick
+   * persisted AND painted, and the paint rolled back if the write is refused.
    */
   function swatches(): HTMLButtonElement[] {
     return [
       ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="segmented-control"][aria-label="Theme"] button',
+        '[role="radiogroup"][aria-label="Theme"] button',
       ),
     ];
   }
@@ -2866,7 +2747,7 @@ describe('Settings appearance section', () => {
 
   function chosenSwatch(): string | undefined {
     return swatches()
-      .find((candidate) => candidate.getAttribute('aria-pressed') === 'true')
+      .find((candidate) => candidate.getAttribute('aria-checked') === 'true')
       ?.textContent?.trim();
   }
 
@@ -3725,7 +3606,9 @@ describe('Settings — what another device saves', () => {
       await tick();
     };
     await flip('#settings-check-updates');
-    await flip('#settings-collapse-tool-steps');
+    await flip(
+      '#settings-collapse-tool-steps [role="radio"][aria-checked="false"]',
+    );
 
     expect(headState()).toBe('error');
     expect(store.get().checkForUpdates).toBe(true);

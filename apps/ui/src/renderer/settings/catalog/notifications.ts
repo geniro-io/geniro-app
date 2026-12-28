@@ -7,8 +7,9 @@ export const NOTIFICATIONS_SETTINGS = defineSettings('notifications', {
     why: 'On, macOS shows a banner when an agent asks you a question or finishes; clicking the banner opens that chat. You get none for the chat you are looking at, or for a reply you stopped yourself. Which events count is set under Tell me about; other notices, such as a missed scheduled run or a finished download, follow this switch alone. Off, Geniro posts nothing and you see news only when you look at the app.',
   },
   delivery: {
-    label: 'macOS lets Geniro notify you',
-    words: 'macos permission allowed send a test macos settings',
+    label: 'Permission to notify',
+    words:
+      'macos permission allowed send a test macos settings lets geniro notify you',
   },
   dockBadge: {
     label: 'Number on the Dock icon',
@@ -52,9 +53,5 @@ export const NOTIFICATIONS_SETTINGS = defineSettings('notifications', {
     label: 'Plugin messages',
     description: 'A plugin writes to you in the Manager’s chat.',
     words: 'notify me about plugin messages',
-  },
-  recentNotifications: {
-    label: 'Sent lately',
-    words: 'recent notifications sent not sent why',
   },
 });

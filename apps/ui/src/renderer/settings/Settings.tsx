@@ -52,7 +52,6 @@ import { CHANGELOG } from '../changelog/changelog-data';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
-import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -67,6 +66,7 @@ import {
 } from '../components/mcp-migration-dialog';
 import { OnYourMacValue } from '../components/on-your-mac-value';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import { PicturePicker } from '../components/picture-picker';
 import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
@@ -76,12 +76,12 @@ import {
   SideColumnToggle,
   useSideColumnHidden,
 } from '../components/side-column';
+import { ThemePicker } from '../components/theme-picker';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
-import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
@@ -102,7 +102,7 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { rewriteSetting } from '../rewrite-setting';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { useThemePreference } from '../theme/apply-theme';
-import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
+import { saveThemePreference } from '../theme/theme-choice';
 import {
   heldBetaNote,
   UPDATE_CHANNEL_OPTIONS,
@@ -139,8 +139,7 @@ import { Memory } from './memory';
 import {
   NotificationEventRows,
   NotificationPermissionRow,
-  RecentNotifications,
-  useNotificationLog,
+  useNotificationPermission,
 } from './notification-rows';
 import { PAGE_BANNER_SLOT_CLASS, PageBannerSlotContext } from './page-banner';
 import { PluginsSettings } from './plugins-settings';
@@ -154,6 +153,11 @@ import {
   COMMIT_MARKING_OPTIONS,
   GENIRO_TOOLS_OPTIONS,
 } from './setting-choices';
+import {
+  FOLD_STEPS_PICTURES,
+  TOOLS_MODE_PICTURES,
+  UPDATE_CHANNEL_PICTURES,
+} from './setting-pictures';
 import {
   settingsWaitingCounts,
   settingsWaitingTitles,
@@ -250,6 +254,24 @@ function savableInstructions(value: string): boolean {
 }
 
 type AgentOptions = Partial<Record<CliKind, Record<string, boolean>>>;
+
+const TOOLS_MODE_CARDS = GENIRO_TOOLS_OPTIONS.map(({ id, label }) => ({
+  value: id,
+  label,
+  picture: TOOLS_MODE_PICTURES[id],
+}));
+
+/** Fold the agent’s steps as its two cards: Folded is the setting on. */
+const FOLD_STEPS_CARDS = [
+  { value: 'shown', label: 'Shown', picture: FOLD_STEPS_PICTURES.shown },
+  { value: 'folded', label: 'Folded', picture: FOLD_STEPS_PICTURES.folded },
+] as const;
+
+const UPDATE_CHANNEL_CARDS = UPDATE_CHANNEL_OPTIONS.map(({ id, label }) => ({
+  value: id,
+  label,
+  picture: UPDATE_CHANNEL_PICTURES[id],
+}));
 
 const CODE_MODE_BRIDGES: readonly {
   bridge: keyof CodeModeBridgesSettings;
@@ -699,7 +721,6 @@ export function Settings({
   );
   const theme = useThemePreference();
   /** What the last purge reached, in words — `null` until one has run. */
-  const [forgetResult, setForgetResult] = useState<string | null>(null);
   // The live update state, pushed by main — the same one the app-wide strip
   // reads, so this screen cannot show a stale reading of a running download.
   const update = useUpdateState();
@@ -771,7 +792,7 @@ export function Settings({
   // What the daemon was actually spawned with — the switch must report the
   // port's real state, not the stored `null`.
   const inspectEnabled = resolveDaemonInspect(storedInspect, isPackaged);
-  const notificationLog = useNotificationLog();
+  const notificationPermission = useNotificationPermission(!remote);
   // The app's shared capabilities answer, read once for this whole screen; the
   // per-CLI config-directory slice goes through the pure selector below rather
   // than a hook of its own.
@@ -1129,35 +1150,6 @@ export function Settings({
     },
     [editFastActions],
   );
-
-  /**
-   * Drop the instructions every EXISTING chat and team run snapshotted.
-   *
-   * The escape hatch the snapshot design otherwise lacks: clearing the box
-   * above changes only the next run, so text a user regrets keeps being sent
-   * by every chat opened before the edit. Deliberately a press rather than
-   * something clearing the box does on its own — it discards a real guarantee
-   * (a chat keeps what it started with), and an edit the user is halfway
-   * through must not silently destroy it.
-   */
-  const forgetExistingInstructions =
-    useLatestCallback(async (): Promise<void> => {
-      if (!apis) {
-        return;
-      }
-      setForgetResult(null);
-      setError(null);
-      try {
-        const { cleared } = await apis.chats.forgetCustomInstructions();
-        setForgetResult(
-          cleared === 0
-            ? 'No existing chat was carrying custom instructions.'
-            : `Removed from ${cleared} existing ${cleared === 1 ? 'chat' : 'chats'}.`,
-        );
-      } catch (err) {
-        throw new Error(describeDaemonError(err), { cause: err });
-      }
-    }, [apis]);
 
   const toggle = useLatestCallback((kind: CliKind): void => {
     setOpen((prev) => ({ ...prev, [kind]: !prev[kind] }));
@@ -1678,8 +1670,7 @@ export function Settings({
                   }
                   column={cn(
                     SETTINGS_COLUMN,
-                    listToggle !== null &&
-                      '@max-[768px]/page-header:pl-[44px]',
+                    listToggle !== null && '@max-[768px]/page-header:pl-[44px]',
                   )}
                   saveState={headerSaveState}
                 />
@@ -1739,6 +1730,7 @@ export function Settings({
                           </Button>
                         }>
                         <AgentConfigList
+                          brandMarks
                           clis={clis}
                           open={open}
                           onToggle={toggle}
@@ -1982,24 +1974,13 @@ export function Settings({
                         <SettingsPanel>
                           <SettingsPanelRow
                             {...settingRow(AGENTS_SETTINGS.geniroTools)}
-                            htmlFor="settings-geniro-tools">
-                            <Select
+                            layout="cards">
+                            <PicturePicker
                               id="settings-geniro-tools"
-                              className="w-auto"
-                              aria-label={AGENTS_SETTINGS.geniroTools.label}
-                              groups={[
-                                {
-                                  items: GENIRO_TOOLS_OPTIONS.map(
-                                    ({ id, label }) => ({ value: id, label }),
-                                  ),
-                                },
-                              ]}
+                              label={AGENTS_SETTINGS.geniroTools.label}
                               value={geniroTools}
-                              onValueChange={(next) =>
-                                onGeniroToolsChange(
-                                  next as SettingsShape['geniroTools'],
-                                )
-                              }
+                              options={TOOLS_MODE_CARDS}
+                              onSelect={onGeniroToolsChange}
                             />
                           </SettingsPanelRow>
                           {geniroTools === 'code'
@@ -2063,8 +2044,8 @@ export function Settings({
                         placeholder="e.g. Lead with the chats that need you. Keep each summary to three lines."
                         note="Applies from the Manager’s next message."
                       />
-                      <SettingsPanel>
-                        {hostPreamble ? (
+                      {hostPreamble ? (
+                        <SettingsPanel>
                           <PreambleDisclosure>
                             <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
                               <p className="type-description text-muted-foreground max-sm:text-[13px]">
@@ -2090,29 +2071,8 @@ export function Settings({
                               ))}
                             </div>
                           </PreambleDisclosure>
-                        ) : null}
-                        <SettingsPanelRow
-                          {...settingRow(
-                            INSTRUCTIONS_SETTINGS.removeFromOldChats,
-                          )}
-                          description={
-                            forgetResult ??
-                            INSTRUCTIONS_SETTINGS.removeFromOldChats.description
-                          }>
-                          <ConfirmActionButton
-                            variant="secondary"
-                            className="shrink-0"
-                            disabled={apis === null}
-                            title="Take your instructions out of chats that already started with them. New chats always get the current text."
-                            question="Remove your instructions from old chats?"
-                            description="Every chat that already started stops getting the instructions it began with. The text here and new chats are not changed. This can’t be undone."
-                            confirmLabel="Remove"
-                            busyLabel="Removing…"
-                            onConfirm={forgetExistingInstructions}>
-                            Remove…
-                          </ConfirmActionButton>
-                        </SettingsPanelRow>
-                      </SettingsPanel>
+                        </SettingsPanel>
+                      ) : null}
                     </SettingsGroups>
                   ) : section === 'general' ? (
                     <SettingsGroups>
@@ -2120,14 +2080,10 @@ export function Settings({
                         <SettingsPanel>
                           <SettingsPanelRow
                             {...settingRow(GENERAL_SETTINGS.theme)}
-                            layout="choice">
-                            <SegmentedControl
-                              ariaLabel="Theme"
-                              options={THEME_OPTIONS}
+                            layout="cards">
+                            <ThemePicker
                               value={theme}
                               onSelect={onThemeChange}
-                              size={narrowViewport ? 'touch' : 'default'}
-                              className={narrowViewport ? 'w-full' : undefined}
                             />
                           </SettingsPanelRow>
                         </SettingsPanel>
@@ -2136,11 +2092,15 @@ export function Settings({
                         <SettingsPanel>
                           <SettingsPanelRow
                             {...settingRow(GENERAL_SETTINGS.collapseToolSteps)}
-                            htmlFor="settings-collapse-tool-steps">
-                            <Switch
+                            layout="cards">
+                            <PicturePicker
                               id="settings-collapse-tool-steps"
-                              checked={collapseToolSteps}
-                              onCheckedChange={onToggleCollapseToolSteps}
+                              label={GENERAL_SETTINGS.collapseToolSteps.label}
+                              value={collapseToolSteps ? 'folded' : 'shown'}
+                              options={FOLD_STEPS_CARDS}
+                              onSelect={(next) =>
+                                onToggleCollapseToolSteps(next === 'folded')
+                              }
                             />
                           </SettingsPanelRow>
                           <SettingsPanelRow
@@ -2279,7 +2239,7 @@ export function Settings({
                           {remote ? null : (
                             <SettingsPanelRow
                               {...settingRow(GENERAL_SETTINGS.updateChannel)}
-                              htmlFor="settings-update-channel"
+                              layout="cards"
                               description={
                                 heldBetaNote(
                                   updateChannel,
@@ -2287,23 +2247,12 @@ export function Settings({
                                   update.state,
                                 ) ?? GENERAL_SETTINGS.updateChannel.description
                               }>
-                              <Select
+                              <PicturePicker
                                 id="settings-update-channel"
-                                className="w-auto"
-                                aria-label={
-                                  GENERAL_SETTINGS.updateChannel.label
-                                }
-                                groups={[
-                                  {
-                                    items: UPDATE_CHANNEL_OPTIONS.map(
-                                      ({ id, label }) => ({ value: id, label }),
-                                    ),
-                                  },
-                                ]}
+                                label={GENERAL_SETTINGS.updateChannel.label}
                                 value={updateChannel}
-                                onValueChange={(next) =>
-                                  onUpdateChannelChange(next as UpdateChannel)
-                                }
+                                options={UPDATE_CHANNEL_CARDS}
+                                onSelect={onUpdateChannelChange}
                               />
                             </SettingsPanelRow>
                           )}
@@ -2390,7 +2339,7 @@ export function Settings({
                         ) : (
                           <>
                             <NotificationPermissionRow
-                              reading={notificationLog}
+                              reading={notificationPermission}
                               enabled={notificationsEnabled}
                             />
                             <SettingsPanelRow
@@ -2423,7 +2372,6 @@ export function Settings({
                           onChange={onToggleNotificationEvent}
                         />
                       </SettingsGroup>
-                      <RecentNotifications reading={notificationLog} />
                     </SettingsGroups>
                   ) : section === 'fast-actions' ? (
                     <FastActionsPane

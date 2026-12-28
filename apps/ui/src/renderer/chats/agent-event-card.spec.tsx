@@ -36,6 +36,7 @@ const CLAUDE: AgentIdentityCapability = {
   summary: 'Test identity',
   details: [],
   icon: 'terminal',
+  mark: null,
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,

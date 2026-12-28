@@ -6,6 +6,7 @@ import {
   reachesBrowserPage,
   useReportOverlayOpen,
 } from '../browser-occlusion';
+import { pointerWasLastInput } from './last-input';
 import { raiseInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -96,6 +97,13 @@ export function placeTooltip(
 }
 
 const TITLED = `[title]:not([title=""]):not(iframe), [${PARKED_ATTR}]`;
+
+/**
+ * A titled mark inside a control, whose tip also opens when the keyboard
+ * reaches that control: the mark itself takes no focus, so hover alone would
+ * leave the keyboard with no tip.
+ */
+const FOCUS_TIP = '[data-focus-tip]';
 
 function titledElement(node: EventTarget | null): Element | null {
   if (!(node instanceof Element)) {
@@ -391,6 +399,33 @@ export function TooltipLayer(): React.JSX.Element | null {
       pressedAt = at;
       hide();
     };
+    const onFocusIn = (event: FocusEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Element) || pointerWasLastInput()) {
+        return;
+      }
+      const element = target.matches(FOCUS_TIP)
+        ? target
+        : target.querySelector(FOCUS_TIP);
+      if (element === null) {
+        return;
+      }
+      release();
+      active = element;
+      park(element);
+      openTimer = setTimeout(() => show(element), 0);
+    };
+    const onFocusOut = (event: FocusEvent): void => {
+      const target = event.target;
+      if (
+        active !== null &&
+        active.matches(FOCUS_TIP) &&
+        target instanceof Element &&
+        target.contains(active)
+      ) {
+        release();
+      }
+    };
     const onScroll = (): void => {
       hide();
     };
@@ -400,6 +435,8 @@ export function TooltipLayer(): React.JSX.Element | null {
     document.addEventListener('pointerout', onOut, true);
     document.addEventListener('pointerdown', onPress, true);
     document.addEventListener('keydown', onPress, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
     document.addEventListener('wheel', onScroll, {
       capture: true,
       passive: true,
@@ -414,6 +451,8 @@ export function TooltipLayer(): React.JSX.Element | null {
       cancelAnimationFrame(moveFrame);
       document.removeEventListener('pointerdown', onPress, true);
       document.removeEventListener('keydown', onPress, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
       document.removeEventListener('wheel', onScroll, true);
       window.removeEventListener('blur', release);
       release();

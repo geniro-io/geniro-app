@@ -2555,6 +2555,7 @@ describe('Teams — a member’s CLI', () => {
     summary: '',
     details: [],
     icon: 'bot',
+    mark: null,
     callerEscalatesQuestions: false,
   });
 

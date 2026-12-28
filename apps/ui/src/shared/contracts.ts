@@ -1692,46 +1692,20 @@ export interface RunNotification {
    * waiting on it. Absent on every banner that is final.
    */
   retractable?: boolean;
-  /** The user was looking at this very thread: recorded in the log, never posted. */
+  /** The user was looking at this very thread: never posted. */
   watched?: true;
 }
 
-/** Why Geniro posted nothing: the main switch, the event's own switch, the thread on screen, or no notification service. */
-export type NotificationWithheldReason =
-  'off' | 'event-off' | 'watching' | 'unsupported';
-
-/** What became of one notification Geniro had to post. */
-export interface NotificationRecord {
-  id: number;
-  /** When it was decided, ISO 8601. */
-  at: string;
-  kind: RunNotificationKind | 'search-model' | 'download' | 'test';
-  runId: string | null;
-  title: string;
-  /**
-   * `posted`: handed to macOS, which has not answered; `shown`: macOS took it;
-   * `refused`: macOS did not; `withheld`: never posted; `withdrawn`: posted,
-   * then taken back.
-   */
-  outcome: 'posted' | 'shown' | 'refused' | 'withheld' | 'withdrawn';
-  /** Set on a `withheld` one alone. */
-  reason: NotificationWithheldReason | null;
-  /** macOS's own words on a `refused` one. */
-  error: string | null;
-}
-
-/** What is known about notifications since this launch. */
-export interface NotificationLogState {
+/** What is known of the macOS permission since this launch. */
+export interface NotificationPermissionState {
   /** Whether this Mac has a notification service at all. */
   supported: boolean;
   /**
    * macOS's answer to the last notification it answered for. Electron cannot
    * read the permission itself, so this is all that is known of it; null while
-   * nothing was posted since launch, absent on a paired device.
+   * nothing was posted since launch.
    */
-  verdict?: { shown: boolean; error: string | null; at: string } | null;
-  /** The last twenty, newest first. */
-  records: readonly NotificationRecord[];
+  verdict: { shown: boolean; error: string | null; at: string } | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3319,10 +3293,10 @@ export interface GeniroApi {
    * of its choosing.
    */
   openNotificationSettings(): Promise<void>;
-  /** What became of the last notifications, and what macOS answered. */
-  getNotificationLog(): Promise<NotificationLogState>;
-  /** That log moved, or may have while this page was cut off: read it again. */
-  onNotificationLog(listener: () => void): () => void;
+  /** What macOS last answered to a notification. Desktop only. */
+  getNotificationPermission(): Promise<NotificationPermissionState>;
+  /** That answer moved: read it again. */
+  onNotificationPermission(listener: () => void): () => void;
   /** How many cards wait on the user, for the Dock icon; 0 clears it. Desktop only. */
   setDockBadge(count: number): Promise<void>;
   /**
@@ -3620,8 +3594,8 @@ export const IPC = {
   retractNotification: 'geniro:retractNotification',
   testNotification: 'geniro:testNotification',
   openNotificationSettings: 'geniro:openNotificationSettings',
-  getNotificationLog: 'geniro:getNotificationLog',
-  onNotificationLog: 'geniro:onNotificationLog',
+  getNotificationPermission: 'geniro:getNotificationPermission',
+  onNotificationPermission: 'geniro:onNotificationPermission',
   setDockBadge: 'geniro:setDockBadge',
   onNotificationActivated: 'geniro:onNotificationActivated',
   getRemoteAccess: 'geniro:getRemoteAccess',

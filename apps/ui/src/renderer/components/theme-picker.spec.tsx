@@ -36,7 +36,7 @@ function render(
 function swatches(): HTMLButtonElement[] {
   return [
     ...container.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="theme-picker"] button',
+      '[role="radiogroup"][aria-label="Theme"] button',
     ),
   ];
 }
@@ -52,6 +52,21 @@ describe('ThemePicker', () => {
 
     // The third swatch is the second THEME, System leading the row.
     expect(onSelect).toHaveBeenCalledWith(THEMES[1]?.id);
+  });
+
+  it('picks the neighbouring theme on an arrow key, as a radio group does', () => {
+    const onSelect = vi.fn();
+    render('system', onSelect);
+
+    act(() => {
+      swatches()[0]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+      );
+    });
+
+    // Left of the first is the last, System leading the row.
+    expect(onSelect).toHaveBeenCalledWith(THEMES.at(-1)?.id);
+    expect(document.activeElement).toBe(swatches().at(-1));
   });
 
   it('paints each swatch in the theme it names, not in the page theme', () => {

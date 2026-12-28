@@ -7,7 +7,7 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { type PresentedWindow, setHeadless } from '../headless';
-import { NOTIFICATION_LOG_SIZE, NotificationLog } from './notification-log';
+import { PermissionAnswer } from './notification-permission';
 import {
   DOWNLOAD_NOTICE_MS,
   NotificationService,
@@ -324,11 +324,6 @@ describe('the on-demand test banner', () => {
     expect(result).toMatchObject({ posted: false, shown: null });
     expect(result.reason).toContain('switched off');
     expect(notifier.posted).toHaveLength(0);
-    expect(service.readLog().records[0]).toMatchObject({
-      kind: 'test',
-      outcome: 'withheld',
-      reason: 'off',
-    });
   });
 });
 
@@ -432,7 +427,7 @@ describe('NotificationService: a browser download', () => {
   });
 });
 
-describe('NotificationService: the event switches and the log', () => {
+describe('NotificationService: the event switches and the permission', () => {
   const target = (): Parameters<NotificationService['post']>[1] => ({
     window: fakeWindow(),
     onActivate: vi.fn(),
@@ -446,7 +441,7 @@ describe('NotificationService: the event switches and the log', () => {
     monitor: true,
     plugin: true,
   };
-  const withLog = (
+  const withAnswer = (
     over: Partial<Settings> = {},
     notifier: ReturnType<typeof fakeNotifier> = fakeNotifier(),
   ) => ({
@@ -454,34 +449,26 @@ describe('NotificationService: the event switches and the log', () => {
     service: new NotificationService(
       switches({ notificationEvents: allOn, ...over }),
       notifier,
-      new NotificationLog(),
+      new PermissionAnswer(),
     ),
   });
 
-  it.each(NOTIFICATION_EVENTS)(
-    'with %s off posts every other event and logs why that one was not sent',
-    (off) => {
-      const { service, notifier } = withLog({
-        notificationEvents: { ...allOn, [off]: false },
-      });
+  it.each(NOTIFICATION_EVENTS)('with %s off posts every other event', (off) => {
+    const { service, notifier } = withAnswer({
+      notificationEvents: { ...allOn, [off]: false },
+    });
 
-      for (const kind of NOTIFICATION_EVENTS) {
-        service.post({ ...notification, kind, title: kind }, target());
-      }
+    for (const kind of NOTIFICATION_EVENTS) {
+      service.post({ ...notification, kind, title: kind }, target());
+    }
 
-      expect(notifier.posted.map((banner) => banner.title)).toEqual(
-        NOTIFICATION_EVENTS.filter((kind) => kind !== off),
-      );
-      expect(
-        service
-          .readLog()
-          .records.filter((record) => record.outcome === 'withheld'),
-      ).toMatchObject([{ kind: off, reason: 'event-off' }]);
-    },
-  );
+    expect(notifier.posted.map((banner) => banner.title)).toEqual(
+      NOTIFICATION_EVENTS.filter((kind) => kind !== off),
+    );
+  });
 
   it('opens the manager’s chat from the banner of a plugin’s message', () => {
-    const { service, notifier } = withLog();
+    const { service, notifier } = withAnswer();
     const to = { window: fakeWindow(), onActivate: vi.fn() };
 
     service.post({ ...notification, kind: 'plugin', runId: '' }, to);
@@ -491,7 +478,7 @@ describe('NotificationService: the event switches and the log', () => {
   });
 
   it('posts a notice that is no thread event whatever the event switches say', () => {
-    const { service, notifier } = withLog({
+    const { service, notifier } = withAnswer({
       notificationEvents: {
         question: false,
         approval: false,
@@ -508,69 +495,52 @@ describe('NotificationService: the event switches and the log', () => {
     expect(notifier.posted).toHaveLength(1);
   });
 
-  it('posts nothing about the thread on screen, and logs that it was watched', () => {
-    const { service, notifier } = withLog();
+  it('posts nothing about the thread on screen', () => {
+    const { service, notifier } = withAnswer();
 
     service.post({ ...notification, watched: true }, target());
 
     expect(notifier.posted).toEqual([]);
-    expect(service.readLog().records).toMatchObject([
-      { outcome: 'withheld', reason: 'watching', title: 'Refactor the parser' },
-    ]);
   });
 
-  it('logs a refusal by macOS with its words, and keeps it as the last answer', () => {
-    const { service } = withLog(
+  it('keeps macOS’s refusal, in its words, as the last answer', () => {
+    const { service } = withAnswer(
       {},
       fakeNotifier(true, { shown: false, error: 'not allowed' }),
     );
-    expect(service.readLog().verdict).toBeNull();
+    expect(service.readPermission().verdict).toBeNull();
 
     service.post(notification, target());
 
-    expect(service.readLog()).toMatchObject({
+    expect(service.readPermission()).toMatchObject({
+      supported: true,
       verdict: { shown: false, error: 'not allowed' },
-      records: [{ outcome: 'refused', error: 'not allowed' }],
     });
   });
 
-  it('says a banner it took back was taken back, not merely sent', () => {
-    const { service } = withLog();
+  it('withdraws the standing banner of a run, once', () => {
+    const { service, notifier } = withAnswer();
     service.post(
       { ...notification, kind: 'finished', retractable: true },
       target(),
     );
-    expect(service.readLog().records[0]?.outcome).toBe('shown');
 
     service.retract('run-1');
+    service.retract('run-1');
 
-    expect(service.readLog().records[0]?.outcome).toBe('withdrawn');
+    expect(notifier.closed).toEqual(['Refactor the parser']);
   });
 
-  it('keeps the newest twenty, newest first', () => {
-    const { service } = withLog();
-    for (let at = 0; at <= NOTIFICATION_LOG_SIZE; at += 1) {
-      service.post({ ...notification, title: `n${at}` }, target());
-    }
+  it('keeps nothing to withdraw once the banner was clicked', () => {
+    const { service, notifier } = withAnswer();
+    service.post(
+      { ...notification, kind: 'finished', retractable: true },
+      target(),
+    );
 
-    const titles = service.readLog().records.map((record) => record.title);
-    expect(titles).toHaveLength(NOTIFICATION_LOG_SIZE);
-    expect(titles[0]).toBe(`n${NOTIFICATION_LOG_SIZE}`);
-    expect(titles.at(-1)).toBe('n1');
-  });
+    notifier.click();
+    service.retract('run-1');
 
-  it('a chatty monitor whose reports are off does not push the other rows out', () => {
-    const { service } = withLog({
-      notificationEvents: { ...allOn, monitor: false },
-    });
-    service.post(notification, target());
-    for (let at = 0; at <= NOTIFICATION_LOG_SIZE; at += 1) {
-      service.post({ ...notification, kind: 'monitor' }, target());
-    }
-
-    expect(service.readLog().records.map((record) => record.kind)).toEqual([
-      'monitor',
-      'question',
-    ]);
+    expect(notifier.closed).toEqual([]);
   });
 });

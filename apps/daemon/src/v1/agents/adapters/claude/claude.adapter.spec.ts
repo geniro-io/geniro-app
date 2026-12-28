@@ -5110,6 +5110,137 @@ describe('ClaudeAdapter — a resumed process’s first cost', () => {
   });
 });
 
+describe('ClaudeAdapter — a fresh session’s first cost', () => {
+  class ArgsAdapter extends ClaudeAdapter {
+    args(input: AgentTurnInput): string[] {
+      return this.buildArgs(input);
+    }
+
+    line(obj: unknown): AgentEvent[] {
+      return this.mapMessage(obj);
+    }
+  }
+
+  const haiku: ModelPrice = {
+    input: 0.1,
+    output: 0.5,
+    cacheRead: 0.01,
+    cacheWrite: 0.125,
+    tiers: [
+      {
+        input: 0.5,
+        output: 2.5,
+        cacheRead: 0.05,
+        cacheWrite: 0.625,
+        aboveContextTokens: 100_000,
+      },
+    ],
+    contextTokens: 1_000_000,
+  };
+
+  it('bills the figure Claude reports past the context price tier, then only what the next turn adds', () => {
+    const adapter = new ArgsAdapter({
+      prices: {
+        priceOf: (provider, model) =>
+          provider === 'anthropic' && model === 'claude-haiku-5-5'
+            ? haiku
+            : null,
+      },
+    });
+    const args = adapter.args({
+      prompt: 'go',
+      cwd: '/proj',
+      model: 'claude-haiku-5-5',
+    });
+    const sessionId = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1];
+    const turn = (total: number, apiMs: number) => {
+      adapter.line({ type: 'system', subtype: 'init', session_id: sessionId });
+      const done = adapter
+        .line({
+          type: 'result',
+          subtype: 'success',
+          session_id: sessionId,
+          total_cost_usd: total,
+          duration_ms: 14_639,
+          duration_api_ms: apiMs,
+          usage: {
+            input_tokens: 20,
+            output_tokens: 1_532,
+            cache_read_input_tokens: 1_185_765,
+            cache_creation_input_tokens: 155_350,
+          },
+          modelUsage: {
+            'claude-haiku-5-5': {
+              inputTokens: 20,
+              outputTokens: 1_532,
+              cacheReadInputTokens: 1_185_765,
+              cacheCreationInputTokens: 155_350,
+              costUSD: total,
+              contextWindow: 1_000_000,
+            },
+          },
+          result: 'ok',
+        })
+        .find((event) => event.type === 'turn_complete');
+      return done?.type === 'turn_complete' ? done.usage : null;
+    };
+
+    const first = turn(0.17405337, 13_000);
+    expect(first?.costUsd).toBeCloseTo(0.17405337, 8);
+    expect(first?.estimatedCostUsd).toBeUndefined();
+    expect(first?.apiMs).toBe(13_000);
+
+    const second = turn(0.2, 15_000);
+    expect(second?.costUsd).toBeCloseTo(0.02594663, 8);
+    expect(second?.apiMs).toBe(2_000);
+  });
+
+  it('does not bill a first turn filed as the daemon quit a second time after a restart', () => {
+    vi.useFakeTimers();
+    try {
+      const profile = mkdtempSync(join(tmpdir(), 'claude-fresh-cost-'));
+      const costTotalsPath = join(profile, 'session-costs.json');
+      const turnInput: AgentTurnInput = {
+        prompt: 'go',
+        cwd: profile,
+        configDir: profile,
+      };
+      const before = new ArgsAdapter({ costTotalsPath });
+      const args = before.args(turnInput);
+      const sessionId = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1]!;
+      vi.runAllTimers();
+      before.noteSpendRecorded(sessionId, 0.1);
+      mkdirSync(join(profile, 'projects', '-Users-x'), { recursive: true });
+      writeFileSync(
+        join(profile, 'projects', '-Users-x', `${sessionId}.jsonl`),
+        `${JSON.stringify({ type: 'cost-state', sessionId, totalCostUSD: 0.1 })}\n`,
+      );
+
+      const after = new ArgsAdapter({ costTotalsPath });
+      after.args({ ...turnInput, resumeSessionId: sessionId });
+      after.line({ type: 'system', subtype: 'init', session_id: sessionId });
+      const done = after
+        .line({
+          type: 'result',
+          subtype: 'success',
+          session_id: sessionId,
+          total_cost_usd: 0.12,
+          duration_ms: 5_000,
+          usage: { input_tokens: 0, output_tokens: 0 },
+          result: '',
+        })
+        .find((event) => event.type === 'turn_complete');
+
+      expect(
+        done?.type === 'turn_complete' ? done.usage?.costUsd : null,
+      ).toBeCloseTo(0.02, 8);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('ClaudeAdapter — editing the profile’s MCP servers', () => {
   /** A profile directory holding `.claude.json` with `config`. */
   function profile(config: Record<string, unknown>, mode = 0o644): string {

@@ -2953,6 +2953,7 @@ export class ClaudeAdapter extends AgentAdapter {
     } else {
       const sessionId = randomUUID();
       this.assignedSessionIds.set(input, sessionId);
+      this.costLedger.expectFresh(sessionId);
       args.push(CLAUDE_SESSION_ID_FLAG, sessionId);
     }
     const systemPromptPath = this.systemPromptPaths.get(input);

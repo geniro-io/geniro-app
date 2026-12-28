@@ -287,6 +287,8 @@ export class ClaudeSessionCostLedger {
    */
   private readonly unconfirmedResumes = new Set<string>();
 
+  private readonly freshSessions = new Set<string>();
+
   /**
    * What each session's running process said it spent since its last `result`
    * line — a floor under what the next one bills. Taken by that result.
@@ -381,7 +383,10 @@ export class ClaudeSessionCostLedger {
         estimatedCostUsd: null,
       };
     }
-    const previous = this.totals.get(sessionId);
+    const fresh = this.freshSessions.delete(sessionId);
+    const previous =
+      this.totals.get(sessionId) ??
+      (fresh ? { costUsd: 0, apiMs: 0, costByModel: {} } : undefined);
     const unconfirmed = this.unconfirmedResumes.delete(sessionId);
     this.remember(sessionId, cumulative);
     const costUsd = step(previous?.costUsd ?? null, cumulative.costUsd);
@@ -499,6 +504,11 @@ export class ClaudeSessionCostLedger {
     this.remember(sessionId, base);
   }
 
+  expectFresh(sessionId: string): void {
+    this.freshSessions.add(sessionId);
+    trimOldest(this.freshSessions, MAX_TRACKED_SESSIONS);
+  }
+
   /**
    * Seed a resumed session from what `readRestored` answers, once its new
    * process reports `system/init` ({@link seedPendingResume}) rather than at
@@ -518,6 +528,7 @@ export class ClaudeSessionCostLedger {
   ): void {
     // Not at `init`: the CLI prints it again mid-turn on a permission change.
     this.firstRequests.delete(sessionId);
+    this.freshSessions.delete(sessionId);
     this.pendingResumes.delete(sessionId);
     this.pendingResumes.set(sessionId, readRestored);
     trimOldest(this.pendingResumes, MAX_TRACKED_SESSIONS);
@@ -591,6 +602,7 @@ export class ClaudeSessionCostLedger {
     this.pendingResumes.delete(sessionId);
     this.compacted.delete(sessionId);
     this.unconfirmedResumes.delete(sessionId);
+    this.freshSessions.delete(sessionId);
     this.measured.delete(sessionId);
   }
 

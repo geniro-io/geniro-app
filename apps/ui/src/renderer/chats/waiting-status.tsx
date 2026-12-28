@@ -117,7 +117,8 @@ export function WaitingStatus(
           'app-no-drag flex shrink-0 items-center rounded-lg',
           'h-[20px] gap-[4px] px-[6px] text-[13px]',
           PHONE_TOUCH_REACH_TIGHT_CLASS,
-          'max-sm:z-[1]',
+          // Stops short of the header's ⋯ button, whose own reach begins there.
+          'max-sm:z-[1] max-sm:after:right-[-4px] max-sm:after:left-auto max-sm:after:translate-x-0',
           ATTENTION_CHIP_CLASS,
         )}>
         {glyph}

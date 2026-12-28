@@ -13,7 +13,7 @@ import { cn } from './utils';
  * `solid-destructive` is the same danger filled, for an action that deletes.
  * `touch` is the phone's full-width 44px button. `bar` is a page or toolbar
  * header's icon action, 28px and a 44px tile on a phone; `bar-label` is a
- * worded one, 28px tall and 40 on a phone. On a phone a `default`, `sm` or
+ * worded one, 28px tall and at least 44 by 44 on a phone. On a phone a `default`, `sm` or
  * `lg` button presses 44px tall, as wide as it is, through an invisible box
  * unless `reach` is false, where a neighbour stands closer than 6px above or
  * below.
@@ -44,7 +44,7 @@ const buttonVariants = cva(
         touch: 'h-touch w-full rounded-[11px] px-[16px] text-[15px]',
         bar: 'size-control rounded-control text-muted-foreground max-sm:size-touch max-sm:focus-visible:outline-offset-[-2px]',
         'bar-label':
-          'h-control rounded-control px-[8px] max-sm:h-touch max-sm:focus-visible:outline-offset-[-2px]',
+          'h-control rounded-control px-[8px] max-sm:h-touch max-sm:min-w-touch max-sm:focus-visible:outline-offset-[-2px]',
       },
     },
     compoundVariants: [

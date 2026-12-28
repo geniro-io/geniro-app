@@ -177,10 +177,16 @@ export function DetailsRow({
   const face = (
     <Face
       icon={icon}
-      label={label}
+      label={
+        checked === undefined ? (
+          label
+        ) : (
+          <span className="max-sm:whitespace-normal">{label}</span>
+        )
+      }
       value={checked === undefined ? value : <SwitchMark checked={checked} />}
       chevron={chevron && checked === undefined && !disabled}
-      named={named}
+      named={named || checked !== undefined}
     />
   );
   if (href !== undefined) {

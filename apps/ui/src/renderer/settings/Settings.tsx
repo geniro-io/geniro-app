@@ -77,12 +77,12 @@ import {
   SideColumnToggle,
   useSideColumnHidden,
 } from '../components/side-column';
+import { ThemePicker } from '../components/theme-picker';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
-import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
@@ -103,7 +103,7 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { rewriteSetting } from '../rewrite-setting';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { useThemePreference } from '../theme/apply-theme';
-import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
+import { saveThemePreference } from '../theme/theme-choice';
 import {
   heldBetaNote,
   UPDATE_CHANNEL_OPTIONS,
@@ -164,6 +164,7 @@ import {
   COMMIT_MARKING_OPTIONS,
   GENIRO_TOOLS_OPTIONS,
 } from './setting-choices';
+import { FoldStepsPicture, UpdateChannelPicture } from './setting-pictures';
 import {
   settingsWaitingCounts,
   settingsWaitingTitles,
@@ -2161,14 +2162,10 @@ export function Settings({
                         <SettingsPanel>
                           <SettingsPanelRow
                             {...settingRow(GENERAL_SETTINGS.theme)}
-                            layout="choice">
-                            <SegmentedControl
-                              ariaLabel="Theme"
-                              options={THEME_OPTIONS}
+                            layout="block">
+                            <ThemePicker
                               value={theme}
                               onSelect={onThemeChange}
-                              size={narrowViewport ? 'touch' : 'default'}
-                              className={narrowViewport ? 'w-full' : undefined}
                             />
                           </SettingsPanelRow>
                         </SettingsPanel>
@@ -2184,6 +2181,7 @@ export function Settings({
                               onCheckedChange={onToggleCollapseToolSteps}
                             />
                           </SettingsPanelRow>
+                          <FoldStepsPicture />
                           <SettingsPanelRow
                             {...settingRow(GENERAL_SETTINGS.historyPageSize)}
                             htmlFor="settings-history-page-size"
@@ -2345,6 +2343,7 @@ export function Settings({
                               />
                             </SettingsPanelRow>
                           )}
+                          {remote ? null : <UpdateChannelPicture />}
                         </SettingsPanel>
                       </SettingsGroup>
                       <SettingsGroup title="Help">

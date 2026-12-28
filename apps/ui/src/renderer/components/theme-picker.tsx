@@ -70,21 +70,10 @@ function SystemFace(): React.JSX.Element {
 }
 
 /**
- * The Appearance setting: one swatch per theme the app ships, plus System.
- *
- * A `Select` was here before it, and a dropdown is the wrong control for this
- * particular choice — not as a matter of taste, but because the rows of that
- * menu were the WORDS `System`, `Light`, `Dark`, which is the one thing about a
- * theme a user already knows. What they cannot know is what the window will
- * look like, and a dropdown hides even the words until it is opened. Three
- * options worth showing at rest is the case `SegmentedControl` documents; this
- * goes further only because the option has a picture.
- *
- * `aria-pressed` toggles in a named `role="group"`, following
- * `SegmentedControl`: a `radiogroup` promises arrow-key roving and a single tab
- * stop, and a half-built one is worse for a keyboard user than an honest run of
- * buttons. Selection is a check beside the name as well as a border, since
- * colour is not a label — and here the swatches are already made of colour.
+ * The Appearance setting: one little window per theme the app ships, plus
+ * System. A radio group: one tab stop, the arrows pick the neighbour, and the
+ * check beside the name says which is chosen, since colour is not a label and
+ * the windows are already made of colour.
  */
 export function ThemePicker({
   value,
@@ -95,26 +84,57 @@ export function ThemePicker({
   onSelect: (next: ThemePreference) => void;
   className?: string;
 }): React.JSX.Element {
+  const move = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    const count = THEME_PREFERENCES.length;
+    const at = THEME_PREFERENCES.indexOf(value);
+    const to =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? (at + 1) % count
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? (at - 1 + count) % count
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? count - 1
+              : null;
+    if (to === null) {
+      return;
+    }
+    event.preventDefault();
+    const radios =
+      event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+        '[role="radio"]',
+      );
+    radios?.[to]?.focus();
+    onSelect(THEME_PREFERENCES[to]!);
+  };
   return (
     <div
-      role="group"
+      role="radiogroup"
       aria-label="Theme"
       data-slot="theme-picker"
-      className={cn('flex flex-wrap gap-3', className)}>
+      className={cn(
+        'mx-auto grid w-full max-w-[380px] grid-cols-3 gap-[10px]',
+        className,
+      )}>
       {THEME_PREFERENCES.map((preference) => {
         const selected = preference === value;
         return (
           <button
             key={preference}
             type="button"
-            aria-pressed={selected}
+            role="radio"
+            aria-checked={selected}
+            tabIndex={selected ? 0 : -1}
             onClick={() => onSelect(preference)}
-            className="group flex w-28 shrink-0 flex-col gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+            onKeyDown={move}
+            className="group flex min-w-0 cursor-pointer flex-col gap-[6px] rounded-md focus-outline">
             <span
+              aria-hidden="true"
               className={cn(
-                'block h-16 w-full overflow-hidden rounded-md border transition-colors',
+                'block h-16 w-full overflow-hidden rounded-md border-2 transition-colors',
                 selected
-                  ? 'border-primary ring-2 ring-primary/30'
+                  ? 'border-primary'
                   : 'border-border group-hover:border-muted-foreground/40',
               )}>
               {preference === 'system' ? (
@@ -125,7 +145,7 @@ export function ThemePicker({
             </span>
             <span
               className={cn(
-                'flex items-center gap-1 text-xs',
+                'flex items-center justify-center gap-[4px] text-[12px] max-sm:text-[13px]',
                 selected
                   ? 'font-medium text-foreground'
                   : 'text-muted-foreground',

@@ -402,6 +402,71 @@
   }
 }
 
+/* The drawings under some settings (`settings/setting-pictures.tsx`). */
+/* The two states never show at once: one is gone before the other appears. */
+@keyframes settings-steps-open {
+  0%,
+  35% {
+    opacity: 1;
+  }
+  40%,
+  90% {
+    opacity: 0;
+  }
+  95%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes settings-steps-folded {
+  0%,
+  40% {
+    opacity: 0;
+  }
+  45%,
+  85% {
+    opacity: 1;
+  }
+  90%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes settings-ghost {
+  0%,
+  20% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  35%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes settings-dot {
+  0% {
+    transform: scale(0);
+  }
+  8% {
+    transform: scale(1.25);
+  }
+  12%,
+  85% {
+    transform: scale(1);
+  }
+  95%,
+  100% {
+    transform: scale(0);
+  }
+}
+
 @utility animate-fade-in {
   animation: fade-in var(--motion-base) var(--motion-ease);
 }

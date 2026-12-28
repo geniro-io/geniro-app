@@ -2673,15 +2673,14 @@ describe('Settings appearance section', () => {
   });
 
   /*
-   * Theme is a segmented control: System, Light and Dark are on screen at rest,
-   * so there is no menu to open first. What the screen owes is unchanged: the
-   * manifest's themes, the stored one marked, the pick persisted AND painted,
-   * and the paint rolled back if the write is refused.
+   * Theme is three little windows, System, Light and Dark, as radios. What the
+   * screen owes: the manifest's themes, the stored one marked, the pick
+   * persisted AND painted, and the paint rolled back if the write is refused.
    */
   function swatches(): HTMLButtonElement[] {
     return [
       ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="segmented-control"][aria-label="Theme"] button',
+        '[data-slot="theme-picker"] button',
       ),
     ];
   }
@@ -2698,7 +2697,7 @@ describe('Settings appearance section', () => {
 
   function chosenSwatch(): string | undefined {
     return swatches()
-      .find((candidate) => candidate.getAttribute('aria-pressed') === 'true')
+      .find((candidate) => candidate.getAttribute('aria-checked') === 'true')
       ?.textContent?.trim();
   }
 

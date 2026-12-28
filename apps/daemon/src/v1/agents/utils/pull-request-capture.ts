@@ -47,7 +47,8 @@ export { pullRequestKey, pullRequestOutcomeKey };
  */
 
 /**
- * A URL that ENDS its line — alone, or after whitespace or `=` — which
+ * A URL that ENDS its line — alone, after whitespace or `=`, or in parentheses of
+ * its own, with no numbered fragment — which
  * {@link parsePullRequestUrl} then reads as a GitHub pull request or a GitLab
  * merge request.
  *
@@ -72,7 +73,9 @@ export { pullRequestKey, pullRequestOutcomeKey };
  * to someone's blog post as a pull request. GitLab on any host, by its
  * `/-/merge_requests/N` shape, since self-hosted GitLab is the common case.
  */
-const URL_ENDING_LINE = /(?:^|[\s=])(https:\/\/\S+)$/;
+const URL_ENDING_LINE =
+  /(?:^|[\s=])(?:\((https:\/\/[^\s()]+)\)|(https:\/\/\S+))$/;
+const UNNUMBERED_FRAGMENT = /#[A-Za-z_-]*$/;
 
 /**
  * What marks a tool call as OPENING a pull request rather than reading one.
@@ -353,7 +356,8 @@ function readUrlLines(
   let previous = '';
   for (const raw of text.split('\n')) {
     const line = raw.trim();
-    const url = URL_ENDING_LINE.exec(line)?.[1];
+    const match = URL_ENDING_LINE.exec(line);
+    const url = (match?.[1] ?? match?.[2])?.replace(UNNUMBERED_FRAGMENT, '');
     const ref = url === undefined ? null : parsePullRequestUrl(url);
     if (ref !== null) {
       found.push({ ref, afterPushNotice: MERGE_REQUEST_NOTICE.test(previous) });
@@ -409,8 +413,9 @@ export function readCreatedPullRequests(
  * checked again on the re-read and dropped when the thread does not.
  * 4: GitLab merge requests — `glab mr create` and a `git push` asking for one.
  * 5: one opened through a script's `sh.run`, whose result is JSON text.
+ * 6: a URL in parentheses, or with a fragment naming no numbered anchor.
  */
-export const PULL_REQUEST_SCAN_VERSION = 5;
+export const PULL_REQUEST_SCAN_VERSION = 6;
 
 /**
  * The rows a thread names a pull request in: what the agent ran and was

@@ -618,6 +618,16 @@ describe('installRemoteBridge onDaemonStarting', () => {
     expect(stream.closed).toBe(false);
   });
 
+  it('reads the machines again when one of them changed on the Mac', async () => {
+    await freshBridge();
+    const changed = vi.fn();
+    const stop = window.geniro.onMachinesChanged(changed);
+    FakeEventSource.opened[0]!.send('machines', '{}');
+    expect(changed).toHaveBeenCalledTimes(1);
+    stop();
+    expect(FakeEventSource.opened[0]!.closed).toBe(true);
+  });
+
   it('opens one stream for every listener and closes it with the last one', async () => {
     await freshBridge();
     const first = window.geniro.onDaemonStarting(() => undefined);

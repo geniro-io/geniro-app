@@ -42,6 +42,9 @@ export const REMOTE_EVENT_DAEMON_STARTING = 'daemon-starting';
 /** The `REMOTE_ROUTE_EVENTS` event with no payload, what `onNotificationLog` tells a Mac window. */
 export const REMOTE_EVENT_NOTIFICATION_LOG = 'notification-log';
 
+/** The same for `onMachinesChanged`. */
+export const REMOTE_EVENT_MACHINES = 'machines';
+
 /** One device that has paired, as the registry stores it. */
 export interface RemoteDevice {
   /** Opaque id, minted with the device's session token. */

@@ -545,10 +545,12 @@ describe('a paired device’s event stream against a real gateway', () => {
     const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });
 
     remoteAccess.notificationLogChanged();
+    remoteAccess.machinesChanged();
 
     expect(await phone.received('event: notification-log\ndata: {}\n\n')).toBe(
       true,
     );
+    expect(await phone.received('event: machines\ndata: {}\n\n')).toBe(true);
   });
 
   it('opens no stream for an unpaired device or a foreign page, and tells them nothing', async () => {

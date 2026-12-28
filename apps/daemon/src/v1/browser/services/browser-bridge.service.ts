@@ -14,7 +14,9 @@ import {
 } from '../browser.types';
 
 export const BROWSER_NO_WINDOW_REASON =
-  "No Geniro window on the Mac is connected to the daemon — open or reload Geniro's window, then try again.";
+  process.platform === 'linux'
+    ? 'This Geniro runs on a server without a window, so it has no browser. Check the page from the shell instead, or ask the user to open it.'
+    : "No Geniro window on the Mac is connected to the daemon — open or reload Geniro's window, then try again.";
 export const BROWSER_WINDOW_DISCONNECTED_REASON =
   "Geniro's window disconnected before the browser answered — try again.";
 const timeoutReason = (ms: number): string =>

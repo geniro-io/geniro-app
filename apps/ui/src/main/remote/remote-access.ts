@@ -232,6 +232,11 @@ export class RemoteAccess {
     this.events.notificationLogChanged();
   }
 
+  /** Tell every paired device's event stream that a machine, or how one stands, changed. */
+  machinesChanged(): void {
+    this.events.machinesChanged();
+  }
+
   /** Force a new pairing code; answers the WHOLE state so the panel redraws from one reply. */
   regenerateCode(): RemoteAccessState {
     this.pairing.rotate();

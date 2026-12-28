@@ -302,6 +302,7 @@ const machines = new MachinesService({
     for (const win of ownWindows()) {
       win.webContents.send(IPC.onMachinesChanged);
     }
+    remoteAccess?.machinesChanged();
   },
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {

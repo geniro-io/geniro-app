@@ -1,6 +1,7 @@
 import type { DaemonStartPhase } from '../../shared/contracts';
 import {
   REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_EVENT_MACHINES,
   REMOTE_EVENT_NOTIFICATION_LOG,
 } from '../../shared/remote';
 
@@ -32,6 +33,10 @@ export class RemoteEvents {
   /** The notification log moved; a device reads it again over the bridge. */
   notificationLogChanged(): void {
     this.tellAll(sseFrame(REMOTE_EVENT_NOTIFICATION_LOG, {}));
+  }
+
+  machinesChanged(): void {
+    this.tellAll(sseFrame(REMOTE_EVENT_MACHINES, {}));
   }
 
   open(deviceId: string, stream: RemoteEventStream): () => void {

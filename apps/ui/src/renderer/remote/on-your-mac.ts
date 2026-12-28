@@ -2,7 +2,19 @@ import { serverName } from './host-name';
 import { isRemoteRuntime } from './remote-session';
 
 /** What a control says where it is greyed because the dialog it opens is the Mac's. */
-export const ON_YOUR_MAC = 'On your Mac';
+export const ON_YOUR_MAC =
+  serverName() === null ? 'On your Mac' : 'Needs a Mac';
+
+export const BROWSER_ON_YOUR_MAC =
+  serverName() === null
+    ? 'The browser runs on your Mac'
+    : 'The browser needs Geniro on a Mac';
+
+/** Why a call to one of the Mac's own dialogs was refused, as the end of a sentence. */
+export const ONLY_ON_YOUR_MAC =
+  serverName() === null
+    ? 'that can only be done on your Mac.'
+    : 'that needs Geniro with a window, on a Mac.';
 
 /** The line under a path field whose Browse button is greyed on a paired phone. */
 export const BROWSE_ON_YOUR_MAC = 'Type the path — Browse is on your Mac.';

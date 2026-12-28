@@ -2,6 +2,7 @@ import { Globe } from 'lucide-react';
 
 import { Button } from '../../components/ui/button';
 import { cn } from '../../components/ui/utils';
+import { BROWSER_ON_YOUR_MAC } from '../../remote/on-your-mac';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { useThreadFlag } from '../thread-ui-memory';
 import {
@@ -9,8 +10,6 @@ import {
   clearAgentTabUnseen,
   useAgentTabUnseen,
 } from './browser-pane-store';
-
-export const BROWSER_REMOTE_TITLE = 'The browser runs on your Mac';
 
 /** The agents panel's globe: shows or hides the chat's browser pane. */
 export function BrowserToggleButton({
@@ -24,7 +23,7 @@ export function BrowserToggleButton({
   const unseen = useAgentTabUnseen(runId);
   const remote = isRemoteRuntime();
   const title = remote
-    ? BROWSER_REMOTE_TITLE
+    ? BROWSER_ON_YOUR_MAC
     : open
       ? 'Hide browser'
       : unseen

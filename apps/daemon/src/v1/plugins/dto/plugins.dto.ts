@@ -4,13 +4,20 @@ import { z } from 'zod';
 import {
   PluginAdmitsQuerySchema,
   PluginAdmitsSchema,
+  PluginAgentSchema,
   PluginApproveRequestSchema,
   PluginBlockListSchema,
+  PluginCheckRequestSchema,
+  PluginDeleteQuerySchema,
   PluginDetailSchema,
   PluginFileContentSchema,
   PluginFileQuerySchema,
   PluginFileSaveRequestSchema,
+  PluginItemPressSchema,
+  PluginItemStartSchema,
+  PluginKeptDataListSchema,
   PluginListSchema,
+  PluginMessageViewSchema,
   PluginPatchRequestSchema,
   PluginPictureRequestSchema,
   PluginPictureSchema,
@@ -20,10 +27,13 @@ import {
   PluginProjectBlocksSchema,
   PluginProjectQuerySchema,
   PluginProposalFileQuerySchema,
+  PluginProposalToolsRequestSchema,
   PluginRemovedSchema,
   PluginRunRequestSchema,
   PluginRunResultSchema,
+  PluginSchedulesWaitingSchema,
   PluginSummarySchema,
+  PluginToolsRequestSchema,
 } from '../plugins.types';
 
 export class PluginListDto extends createZodDto(PluginListSchema) {}
@@ -94,3 +104,39 @@ export class PluginAdmitsQueryDto extends createZodDto(
 ) {}
 
 export class PluginAdmitsDto extends createZodDto(PluginAdmitsSchema) {}
+
+export class PluginAgentDto extends createZodDto(
+  z.object(PluginAgentSchema.shape),
+) {}
+
+export class PluginToolsRequestDto extends createZodDto(
+  PluginToolsRequestSchema,
+) {}
+
+export class PluginProposalToolsRequestDto extends createZodDto(
+  PluginProposalToolsRequestSchema,
+) {}
+
+export class PluginCheckRequestDto extends createZodDto(
+  PluginCheckRequestSchema,
+) {}
+
+export class PluginDeleteQueryDto extends createZodDto(
+  PluginDeleteQuerySchema,
+) {}
+
+export class PluginSchedulesWaitingDto extends createZodDto(
+  PluginSchedulesWaitingSchema,
+) {}
+
+export class PluginMessageViewDto extends createZodDto(
+  PluginMessageViewSchema,
+) {}
+
+export class PluginItemPressDto extends createZodDto(PluginItemPressSchema) {}
+
+export class PluginItemStartDto extends createZodDto(PluginItemStartSchema) {}
+
+export class PluginKeptDataListDto extends createZodDto(
+  PluginKeptDataListSchema,
+) {}

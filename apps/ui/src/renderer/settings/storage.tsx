@@ -34,6 +34,7 @@ import { deleteSpeechModel } from '../dictation/voice-input';
 import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { STORAGE_SETTINGS } from './catalog/storage';
+import { type PluginDataApi, PluginDataStorage } from './plugin-data-storage';
 import type { SearchApi } from './search';
 import {
   ARCHIVED_CHATS_HELP,
@@ -464,9 +465,12 @@ function StorageDetails({
 export function Storage({
   api,
   search = null,
+  plugins = null,
   remote = isRemoteRuntime(),
 }: {
   api: StorageClient | null;
+  /** What plugins keep between their runs. */
+  plugins?: PluginDataApi | null;
   /** Search by meaning's status and index: its index's Delete is there. */
   search?: SearchApi | null;
   remote?: boolean;
@@ -1079,6 +1083,8 @@ export function Storage({
           </SettingsPanel>
         </SettingsGroup>
       )}
+
+      {plugins === null ? null : <PluginDataStorage api={plugins} />}
     </SettingsGroups>
   );
 }

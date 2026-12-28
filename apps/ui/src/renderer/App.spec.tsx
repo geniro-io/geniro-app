@@ -255,6 +255,9 @@ vi.mock('./daemon-client', () => ({
     onGroupsChanged(): () => void {
       return () => {};
     }
+    onPluginsChanged(): () => void {
+      return () => {};
+    }
     onReconnect(listener: () => void): () => void {
       this.reconnectListeners.push(listener);
       return () => {};

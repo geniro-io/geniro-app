@@ -47,6 +47,7 @@ import type { LessonCheckService } from '../../lessons/services/lesson-check.ser
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
 import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { MemoryService } from '../../memory/services/memory.service';
+import type { PluginItemsService } from '../../plugins/services/plugin-items.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
 import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
 import type { ShareService } from '../../shares/services/share.service';
@@ -119,6 +120,7 @@ import { MoveStageTool } from './move-stage/move-stage.tool';
 import { NoteThreadTool } from './note-thread/note-thread.tool';
 import { NotifyUserTool } from './notify-user/notify-user.tool';
 import { PlanEpicTool } from './plan-epic/plan-epic.tool';
+import { PluginItemTool } from './plugin-item/plugin-item.tool';
 import { ProposeLessonsTool } from './propose-lessons/propose-lessons.tool';
 import { ProposePlanTool } from './propose-plan/propose-plan.tool';
 import { ProposeScheduleTool } from './propose-schedule/propose-schedule.tool';
@@ -214,6 +216,7 @@ export interface McpToolDeps {
   projectInstructionCards: ProjectInstructionsBroker;
   pluginCards: PluginProposalBroker;
   pluginProposals: PluginProposalService;
+  pluginItems: PluginItemsService;
   teamHistory: TeamHistoryService;
   systemHistory: SystemAnalysisHistoryService;
   teamGate: TeamProposalBroker;
@@ -330,6 +333,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new AddTodoTool(deps.commandCenters, deps.commandCenterOps),
     new CloseTodoTool(deps.commandCenters, deps.commandCenterOps),
     new AnswerQuestionTool(deps.commandCenters, deps.commandCenterOps),
+    new PluginItemTool(deps.commandCenters, deps.pluginItems),
     new MemorySearchTool(deps.memory),
     new MemoryReadTool(deps.memory),
     new MemorySaveTool(deps.memory),

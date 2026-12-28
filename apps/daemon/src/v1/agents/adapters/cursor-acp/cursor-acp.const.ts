@@ -961,11 +961,11 @@ export const CURSOR_MCP_USER_DISABLED_REASON =
  * an empty listing: only one of the two is a fact about their configuration.
  */
 export const CURSOR_MCP_LIST_FAILED_MESSAGE =
-  'could not read MCP servers — Cursor did not answer';
+  'could not read connections — Cursor did not answer';
 
 /** Shown when the CLI answered but nothing in its output looked like a row. */
 export const CURSOR_MCP_LIST_UNREADABLE_MESSAGE =
-  'could not read MCP servers — the Cursor output format may have changed';
+  'could not read connections — the Cursor output format may have changed';
 
 // ── Asking the user a question (`cursor/ask_question`) ────────────────────
 //

@@ -1371,7 +1371,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await orm.em.fork().find(Item, { runId: 'run-1', kind: 'system' })
     ).map((row) => (JSON.parse(row.payload) as { message: string }).message);
     expect(notices).toEqual([
-      `This thread now works in its card's worktree ${worktree}.`,
+      `This chat now works in its card's worktree ${worktree}.`,
     ]);
   });
 

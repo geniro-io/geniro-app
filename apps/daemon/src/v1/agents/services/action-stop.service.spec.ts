@@ -408,7 +408,7 @@ describe('ActionStopService.stop', () => {
     });
     expect(await service.stop(RUN, spec([12, 13]))).toEqual({
       state: 'failed',
-      error: 'pid 13 is no longer a process this thread may stop; stopped none',
+      error: 'pid 13 is no longer a process this chat may stop; stopped none',
     });
     expect(signals).toEqual([]);
   });

@@ -31,7 +31,7 @@ function signInSentence(names: readonly string[], cleared: boolean): string {
   const it = one ? 'it' : 'them';
   return cleared
     ? `${leadOf(names)} — the agent's CLI still had ${it} marked as needing sign-in. Geniro cleared that, so the next turn starts a fresh session with ${it}.`
-    : `${leadOf(names)} — the agent's CLI reported ${it} as needing sign-in. The next turn starts a fresh session that connects again; if ${one ? 'it is' : 'they are'} still missing then, re-check ${it} in the MCP panel.`;
+    : `${leadOf(names)} — the agent's CLI reported ${it} as needing sign-in. The next turn starts a fresh session that connects again; if ${one ? 'it is' : 'they are'} still missing then, re-check ${it} in Connections.`;
 }
 
 function connectorSentence(names: readonly string[]): string {

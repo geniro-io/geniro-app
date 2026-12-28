@@ -22,7 +22,7 @@ describe('mcpMismatchNotice', () => {
     // The session is retired either way; a "sign in again" would point at a
     // row that reads Connected and offers no such button.
     expect(mcpMismatchNotice({ missing: ['a', 'b'], cleared: [] })).toBe(
-      "a, b showed as connected but were not loaded in this turn — the agent's CLI reported them as needing sign-in. The next turn starts a fresh session that connects again; if they are still missing then, re-check them in the MCP panel.",
+      "a, b showed as connected but were not loaded in this turn — the agent's CLI reported them as needing sign-in. The next turn starts a fresh session that connects again; if they are still missing then, re-check them in Connections.",
     );
   });
 

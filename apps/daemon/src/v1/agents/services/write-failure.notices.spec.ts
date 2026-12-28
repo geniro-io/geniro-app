@@ -33,7 +33,7 @@ describe('WriteFailureNotices', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const [runId, message, caption] = warn.mock.calls[0]!;
     expect(runId).toBe('run-a');
-    expect(message).toMatch(/^3 events of this thread could not be saved/);
+    expect(message).toMatch(/^3 events of this chat could not be saved/);
     expect(message).toMatch(/Reason: Expression tree is too large$/);
     expect(caption).toBe('Not saved');
   });

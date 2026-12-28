@@ -3310,7 +3310,7 @@ describe('CursorAcpAdapter — background sub-agents', () => {
       );
       expect(events.at(-2)).toMatchObject({
         type: 'notice',
-        message: expect.stringContaining('Waiting for 1 background sub-agent'),
+        message: expect.stringContaining('Waiting for 1 background helper'),
       });
       // Announced as a hold, so the composer sends a message straight in.
       expect(events.at(-1)).toEqual({ type: 'turn_held', open: 1 });
@@ -3758,7 +3758,7 @@ ${RESUMED}
         expect(events.at(-2)).toMatchObject({
           type: 'notice',
           message: expect.stringContaining(
-            'Waiting for 1 background sub-agent',
+            'Waiting for 1 background helper',
           ),
         });
         expect(events.at(-1)).toEqual({ type: 'turn_held', open: 1 });

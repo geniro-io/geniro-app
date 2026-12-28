@@ -106,6 +106,31 @@ const nameField = (): HTMLInputElement =>
 const descriptionField = (): HTMLTextAreaElement =>
   container.querySelector('textarea') as HTMLTextAreaElement;
 
+describe('FastActionsPane — where a prompt is found', () => {
+  it('names the + of the message field over the list and on the empty page, never a button under the field', () => {
+    render();
+    expect(container.querySelector('h2')!.textContent).toBe(
+      'Under + in the message field',
+    );
+
+    render({ actions: [] });
+    expect(container.textContent).toContain(
+      'You find it under + in the message field of a chat.',
+    );
+    expect(container.textContent).not.toMatch(/button/i);
+  });
+
+  it('says a deleted prompt goes from that menu', () => {
+    render();
+    act(() => button('Edit the prompt “Review the branch”').click());
+    act(() => button('Delete').click());
+
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+      'It goes from the + menu of the message field too.',
+    );
+  });
+});
+
 describe('FastActionsPane — list', () => {
   it('pressing a row opens THAT action in the editor', () => {
     // The row's press is an edit, not a press of the action: this screen is

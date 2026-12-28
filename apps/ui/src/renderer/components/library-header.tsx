@@ -9,9 +9,14 @@ import { SearchField } from './search-panel';
 import { SectionHeader } from './section-header';
 import { SectionTabs } from './section-tabs';
 import { Button } from './ui/button';
+import { cn } from './ui/utils';
+import { useElementSize } from './use-element-size';
 import { useNarrowViewport } from './use-narrow-viewport';
 
 export const IMPORT_LABEL = 'Import from a file';
+
+/** The narrowest header that holds the tabs, a search field, the filter and the actions side by side. */
+const SEARCH_FIELD_MIN_WIDTH = 720;
 
 /** The column of a library page: it starts under the header's first tab. */
 export const LIBRARY_PAGE_COLUMN =
@@ -25,20 +30,26 @@ export interface LibrarySearch {
 }
 
 /**
- * The header of the Agents and Teams pages: the section's tabs, the search and
- * the page's own actions. On a phone the search is a magnifier whose field
- * takes the title's place, so nothing under it moves.
+ * The header of the Agents and Teams pages: the section's tabs, the search, the
+ * filter and the page's own actions. On a phone, and in a window too narrow for
+ * the field, the search is a magnifier whose field takes the header's place, so
+ * nothing under it moves.
  */
 export function LibraryHeader({
   view,
   actions,
   search,
+  filter,
 }: {
   view: 'agents' | 'teams';
   actions: React.ReactNode;
   search?: LibrarySearch;
+  /** What narrows the list, beside the search. */
+  filter?: React.ReactNode;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
+  const [measure, { width }] = useElementSize<HTMLDivElement>();
+  const compact = narrow || (width > 0 && width < SEARCH_FIELD_MIN_WIDTH);
   /** False once it was closed, so the focus goes back to the magnifier. */
   const [searching, setSearching] = useState<boolean | null>(() =>
     (search?.query.get() ?? '') === '' ? null : true,
@@ -49,64 +60,75 @@ export function LibraryHeader({
       setSearching(null);
     }
   }, [offered]);
-  if (narrow && search !== undefined && searching === true) {
-    const close = (): void => {
-      search.query.set('');
-      setSearching(false);
-    };
-    return (
-      <>
-        <div
-          role="search"
-          className="flex h-[52px] shrink-0 items-center gap-[4px] pr-[6px] pl-[16px]">
-          <SearchField
-            query={search.query}
-            label={search.label}
-            placeholder={search.label}
-            autoFocus
-            clearable
-            className="min-w-0 flex-1"
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-touch rounded-control"
-            onClick={close}>
-            Cancel
-          </Button>
-        </div>
-        <SectionTabs view={view} />
-      </>
-    );
-  }
+  const close = (): void => {
+    search?.query.set('');
+    setSearching(false);
+  };
   return (
-    <SectionHeader
-      view={view}
-      actions={
+    <div ref={measure} className="shrink-0">
+      {compact && search !== undefined && searching === true ? (
         <>
-          {search === undefined ? null : narrow ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={search.label}
-              autoFocus={searching === false}
-              onClick={() => setSearching(true)}>
-              <Search aria-hidden="true" className="size-[20px]" />
-            </Button>
-          ) : (
+          <div
+            role="search"
+            className={cn(
+              'flex shrink-0 items-center gap-[4px]',
+              narrow
+                ? 'h-[52px] pr-[6px] pl-[16px]'
+                : 'h-page-header border-b border-border pr-[14px] pl-[20px]',
+            )}>
             <SearchField
               query={search.query}
               label={search.label}
               placeholder={search.label}
+              autoFocus
               clearable
-              className="w-[200px] @max-[760px]/page-header:w-[130px]"
+              className="min-w-0 flex-1"
             />
-          )}
-          {actions}
+            {filter}
+            <Button
+              type="button"
+              variant="ghost"
+              className="max-sm:h-touch rounded-control"
+              onClick={close}>
+              Cancel
+            </Button>
+          </div>
+          {narrow ? <SectionTabs view={view} /> : null}
         </>
-      }
-    />
+      ) : (
+        <SectionHeader
+          view={view}
+          actions={
+            <>
+              {search === undefined ? null : compact ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={search.label}
+                  autoFocus={searching === false}
+                  onClick={() => setSearching(true)}>
+                  <Search
+                    aria-hidden="true"
+                    className="size-[14px] max-sm:size-[20px]"
+                  />
+                </Button>
+              ) : (
+                <SearchField
+                  query={search.query}
+                  label={search.label}
+                  placeholder={search.label}
+                  clearable
+                  className="w-[200px] @max-[760px]/page-header:w-[130px]"
+                />
+              )}
+              {filter}
+              {actions}
+            </>
+          }
+        />
+      )}
+    </div>
   );
 }
 
@@ -121,10 +143,10 @@ export function LibraryNewButton({
   return (
     <Button
       type="button"
-      className="gap-[6px] rounded-control"
+      className="gap-[6px] rounded-control @max-[640px]/page-header:w-control @max-[640px]/page-header:px-0"
       onClick={onPress}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />
-      {label}
+      <span className="@max-[640px]/page-header:sr-only">{label}</span>
     </Button>
   );
 }

@@ -18,16 +18,33 @@ vi.mock('../remote/remote-session', async (importOriginal) =>
 );
 
 const listSavedAgents = vi.hoisted(() => vi.fn());
-
-vi.mock('../daemon-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof daemonApiModule>()),
-  createDaemonApis: () => ({
-    agentLibrary: { listSavedAgents },
-    projects: { listProjects: async () => [] },
-    capabilities: { getCapabilities: () => new Promise(() => {}) },
-    agents: {},
-  }),
+const saveSavedAgent = vi.hoisted(() => vi.fn());
+const listProjects = vi.hoisted(() =>
+  vi.fn(async (): Promise<unknown[]> => []),
+);
+const teams = vi.hoisted(() => ({
+  listTeams: vi.fn(async (): Promise<unknown[]> => []),
+  getTeam: vi.fn(),
 }));
+
+vi.mock('../daemon-api', async (importOriginal) => {
+  /** A daemon call nothing here asserts on stays unanswered. */
+  const silent = (): unknown =>
+    new Proxy({}, { get: () => () => new Promise(() => {}) });
+  const agentLibrary = {
+    listSavedAgents,
+    saveSavedAgent,
+    listSavedAgentPlaces: async () => ({ places: [] }),
+  };
+  const apis = new Proxy<Record<string, unknown>>(
+    { agentLibrary, teams, projects: { listProjects } },
+    { get: (known, name: string) => known[name] ?? silent() },
+  );
+  return {
+    ...(await importOriginal<typeof daemonApiModule>()),
+    createDaemonApis: () => apis,
+  };
+});
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -47,9 +64,138 @@ const ROSA: SavedAgentWire = {
 
 const mount = mountIntoDocument();
 
+const HANDLE = {
+  host: '127.0.0.1',
+  port: 1,
+  token: 't',
+  version: '1',
+  startedAt: '',
+};
+
+const agent = (
+  id: string,
+  name: string,
+  projectId: string | null = null,
+): SavedAgentWire => ({
+  ...ROSA,
+  id,
+  projectId,
+  agent: { ...ROSA.agent, name },
+});
+
+async function openPage(): Promise<void> {
+  window.geniro = createPreloadStub();
+  mount(
+    <AgentsPage handle={HANDLE} client={null} active onOpenTeam={() => {}} />,
+  );
+  await act(async () => {});
+}
+
+const press = async (selector: string): Promise<void> => {
+  await act(async () => {
+    document.querySelector<HTMLElement>(selector)!.click();
+  });
+};
+
+const names = (): string[] =>
+  [...document.querySelectorAll('[data-slot="person-card"] button')].map(
+    (button) => button.getAttribute('aria-label')!.replace('Open ', ''),
+  );
+
 afterEach(() => {
   runtime.remote = false;
+  localStorage.clear();
   vi.unstubAllGlobals();
+});
+
+describe('the project filter of the Agents page', () => {
+  it('shows the project’s own agents, the one it chose and its team’s, by the remembered choice, and resets when nobody is there', async () => {
+    listSavedAgents.mockResolvedValue({
+      agents: [
+        agent('ada', 'Ada'),
+        agent('lin', 'Lin'),
+        agent('otto', 'Otto', 'web'),
+        agent('rosa', 'Rosa'),
+      ],
+      unreadable: [],
+    });
+    listProjects.mockResolvedValue([
+      { id: 'web', name: 'acme-web', teamSlug: 'crew', agentId: 'ada' },
+      { id: 'api', name: 'acme-api', teamSlug: null, agentId: null },
+    ]);
+    teams.listTeams.mockResolvedValue([
+      { slug: 'crew', projectId: null, basedOn: null, insteadOf: null },
+    ]);
+    teams.getTeam.mockResolvedValue({ uses: { m1: 'lin' } });
+    localStorage.setItem('geniro:agents-project', 'web');
+
+    await openPage();
+
+    expect(names()).toEqual(['Ada', 'Lin', 'Otto']);
+    expect(teams.getTeam).toHaveBeenCalledWith({ slug: 'crew' });
+
+    localStorage.setItem('geniro:agents-project', 'api');
+    await openPage();
+    expect(document.body.textContent).toContain('No agent works in acme-api');
+    await act(async () => {
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Show all projects')!
+        .click();
+    });
+
+    expect(names()).toContain('Rosa');
+    expect(localStorage.getItem('geniro:agents-project')).toBeNull();
+  });
+});
+
+describe('picking another agent in an open panel', () => {
+  it('writes what was typed to the agent it was typed for, and draws the next one into the same panel', async () => {
+    listSavedAgents.mockResolvedValue({
+      agents: [agent('ada', 'Ada'), agent('lin', 'Lin')],
+      unreadable: [],
+    });
+    saveSavedAgent.mockResolvedValue(agent('ada', 'Ada'));
+    await openPage();
+    let framesMounted = 0;
+    const observer = new MutationObserver((changes) => {
+      for (const node of changes.flatMap((change) => [...change.addedNodes])) {
+        if (node instanceof Element) {
+          framesMounted += Number(node.matches('aside'));
+          framesMounted += node.querySelectorAll('aside').length;
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    await press('button[aria-label="Open Ada"]');
+    await press('[data-view="instructions"]');
+    const field = document.querySelector<HTMLTextAreaElement>(
+      '#member-instructions',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Check the migrations.');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press('button[aria-label="Open Lin"]');
+    observer.disconnect();
+
+    expect(framesMounted).toBe(1);
+    expect(saveSavedAgent).toHaveBeenCalledTimes(1);
+    expect(saveSavedAgent).toHaveBeenCalledWith({
+      id: 'ada',
+      saveSavedAgentDto: expect.objectContaining({
+        agent: expect.objectContaining({
+          instructions: 'Check the migrations.',
+        }),
+      }),
+    });
+    const panel = document.querySelector('aside')!;
+    expect(panel.textContent).toContain('Lin');
+    expect(panel.textContent).not.toContain('Check the migrations.');
+  });
 });
 
 describe('AgentsPage on a paired phone', () => {

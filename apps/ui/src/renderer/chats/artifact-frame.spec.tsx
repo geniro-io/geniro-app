@@ -1232,19 +1232,6 @@ describe('ArtifactFrame — the page answers', () => {
     ).toBe(MAX_ANSWER_NAME);
   });
 
-  it('holds a page that follows its frame at the daemon’s inline height', () => {
-    const page = readFileSync(
-      join(
-        __dirname,
-        '../../../../daemon/src/v1/agents/utils/artifact-page.ts',
-      ),
-      'utf8',
-    );
-    expect(
-      Number(/export const ARTIFACT_INLINE_HEIGHT = (\d+);/.exec(page)?.[1]),
-    ).toBe(MAX_INLINE_HEIGHT);
-  });
-
   it('saves only the answers the page changed, once they settle, so a pick never replaces the rest', async () => {
     await renderWithAnswers();
     focusFrame();

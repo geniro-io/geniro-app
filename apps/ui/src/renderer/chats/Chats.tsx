@@ -246,7 +246,7 @@ import {
   isQuestionRow,
   questionsOfRelay,
 } from './approval-card';
-import { PLAN_WITHHELD } from './approval-mode-select';
+import { failedModeReason, PLAN_WITHHELD } from './approval-mode-select';
 import { ArchivedBar } from './archived-bar';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
@@ -10058,7 +10058,17 @@ export function Chats({
         : brokenRecipient !== null
           ? brokenRecipientWords(brokenRecipient)
           : null;
-  const composerNotice: GitNotice | null =
+  /** Said before the first message, not after the agent's first command failed; the mode stays as it is. */
+  const modeNotice =
+    teamSlug !== null
+      ? null
+      : failedModeReason(
+          composerApprovalCapability,
+          savedAgent === null
+            ? approvalMode
+            : (ownPicks?.approval ?? savedAgent.agent.approval ?? null),
+        );
+  const ownNotice: GitNotice | null =
     sendWaitsFor !== null
       ? {
           message: sendWaitsFor,
@@ -10098,6 +10108,17 @@ export function Chats({
                   // answer does not name. The sentence still says where it is.
                   useFolder: null,
                 }));
+  const composerNotice: GitNotice | null =
+    ownNotice ??
+    (modeNotice === null
+      ? null
+      : {
+          message: modeNotice,
+          tone: 'warning',
+          offerPull: false,
+          carryTo: null,
+          useFolder: null,
+        });
   /**
    * The worktree the strip is offering, hoisted out of the notice so the click
    * handler closes over a `const` string: TypeScript drops the narrowing of a
@@ -16867,7 +16888,8 @@ export function Chats({
                                       )
                                     }
                                     onDismiss={
-                                      sendWaitsFor === null
+                                      sendWaitsFor === null &&
+                                      ownNotice !== null
                                         ? dismissError
                                         : undefined
                                     }

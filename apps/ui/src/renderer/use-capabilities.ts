@@ -91,6 +91,7 @@ export function useCapabilities(
     let cancelled = false;
     let attempts = 0;
     let answered = false;
+    let refused = false;
     let timer: number | undefined;
     setLoading(true);
     const askAgain = (): void => {
@@ -117,6 +118,11 @@ export function useCapabilities(
             agent.probe?.modes.some((mode) => mode.status === 'unknown'),
           );
           answered = true;
+          refused = caps.approvals.some((agent) =>
+            agent.probe?.modes.some(
+              (mode) => mode.requiresPass && mode.status === 'fail',
+            ),
+          );
           // A repeat of the held answer keeps it: a probe that never settles is
           // re-asked for the whole budget above, and committing each identical
           // read would re-render the whole app on every poll.
@@ -137,9 +143,20 @@ export function useCapabilities(
           askAgain();
         });
     };
+    // What a machine refused a CLI is put right outside the app, in a terminal.
+    // The first of these has the daemon ask the CLI again, the second reads what it said.
+    const onFocus = (): void => {
+      if (refused) {
+        window.clearTimeout(timer);
+        poll();
+        timer = window.setTimeout(poll, POLL_INTERVAL_MS);
+      }
+    };
+    window.addEventListener('focus', onFocus);
     poll();
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', onFocus);
       // Without this a pending re-ask outlives the unmount and fires against a
       // daemon handle the app has already replaced.
       window.clearTimeout(timer);

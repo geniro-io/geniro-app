@@ -69,6 +69,28 @@ function acceptEditsStatus(state: CapabilitiesState | null): unknown {
   )?.status;
 }
 
+it('reads again when the window is back, once the user may have put right what a machine refused', async () => {
+  vi.useFakeTimers();
+  const answers = [caps('pass', 'fail'), caps('pass', 'fail'), caps('pass')];
+  const getCapabilities = vi.fn(async () => answers.shift() ?? caps('pass'));
+  const latest = await mount(api(getCapabilities));
+  const plan = () =>
+    latest()?.capabilities?.approvals[0]?.probe?.modes[1]?.status;
+  expect(plan()).toBe('fail');
+
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(5_000);
+  });
+  expect(plan()).toBe('pass');
+
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(5_000);
+  });
+  expect(getCapabilities).toHaveBeenCalledTimes(3);
+});
+
 async function mount(
   capabilitiesApi: DaemonApis['capabilities'] | null,
 ): Promise<() => CapabilitiesState | null> {

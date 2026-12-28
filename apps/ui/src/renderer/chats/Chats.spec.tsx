@@ -13414,6 +13414,43 @@ describe('Chats composer memory & suggestions', () => {
     expect(container.querySelector('textarea')?.value).toBe('/always-approve');
   });
 
+  it('says before the first message that the chosen mode cannot run commands on this machine, and leaves the mode alone', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as Record<
+      string,
+      unknown
+    >;
+    const reason = 'This computer does not let the agent start its sandbox.';
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      ...base,
+      approvals: [
+        {
+          agent: 'claude',
+          modes: ['auto', 'ask'],
+          probe: {
+            modes: [{ mode: 'ask', status: 'fail', requiresPass: true }],
+            version: null,
+            probedAt: 1,
+            reason,
+          },
+        },
+      ],
+    });
+    stubSettings({ lastApprovalMode: 'ask' });
+    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await vi.waitFor(() => expect(container.textContent).toContain(reason));
+
+    await typeAndSend(container, 'hello');
+    expect(api.createChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createChatDto: expect.objectContaining({ approval: 'ask' }),
+      }),
+    );
+  });
+
   it('starts the chat on the model the composer names, and remembers it', async () => {
     stubSettings({});
     api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });

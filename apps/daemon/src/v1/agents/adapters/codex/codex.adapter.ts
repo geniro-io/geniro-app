@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { AgentKind } from '../../../runs/runs.types';
 import type { ChatApprovalMode } from '../../chat.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
+import { childProcessHandle } from '../../utils/child-handle';
 import { asNumber, asRecord, asString } from '../../utils/json-util';
 import {
   ModelVocabularyCache,
@@ -19,6 +20,7 @@ import type {
   AdapterDaemonDeps,
   AdapterQuestion,
   AgentCommandOptions,
+  AgentApprovalProbeState,
   AgentContextUsage,
   AgentContextWindowListing,
   AgentEffortListing,
@@ -46,6 +48,7 @@ import type {
   AgentSessionReadInput,
   AgentSessionsInput,
   AgentTurnInput,
+  ApprovalProbeStatus,
   CarrySessionInput,
   CarrySessionResult,
   DeleteSessionTranscriptInput,
@@ -106,6 +109,9 @@ import {
   CODEX_PROBE_DIR_NAME,
   CODEX_QUESTION_TOOL_NAME,
   CODEX_REASONING_EFFORT_KEY,
+  CODEX_SANDBOX_CHECK,
+  CODEX_SANDBOX_NOTICE,
+  CODEX_SANDBOX_REFUSED,
   CODEX_SCRIPT_PERMISSION_RULES_REASON,
   CODEX_SCRIPT_SHELL_REFUSAL,
   CODEX_SESSION_SEARCH_PAGE,
@@ -192,6 +198,8 @@ import {
 export interface CodexAdapterOptions extends AgentAdapterOptions {
   /** The user's home, where codex's default `~/.codex` lives; a test seam. */
   homeDir?: string;
+  /** Where the daemon runs; a test seam. */
+  platform?: NodeJS.Platform;
 }
 
 /**
@@ -570,6 +578,66 @@ export class CodexAdapter extends AgentAdapter {
       super.sessionKey(input),
       this.contextWindowArgs(input).join(' '),
     ]);
+  }
+
+  private sandbox: {
+    status: ApprovalProbeStatus;
+    askedAt: number | null;
+    asking: boolean;
+  } = { status: 'unknown', askedAt: null, asking: false };
+
+  /**
+   * On Linux every mode but `auto` runs commands in codex's own sandbox, which
+   * a stock Ubuntu 24.04 and a container do not let start. No mode is replaced
+   * by another: a client stops offering the ones that fail and says why, and a
+   * chat already on one stays there.
+   */
+  override approvalProbe(): AgentApprovalProbeState | null {
+    if ((this.codexOptions.platform ?? process.platform) !== 'linux') {
+      return null;
+    }
+    const { status, askedAt, asking } = this.sandbox;
+    if (
+      status !== 'pass' &&
+      !asking &&
+      Date.now() - (askedAt ?? 0) >= CODEX_SANDBOX_CHECK.againAfterMs
+    ) {
+      void this.askSandbox();
+    }
+    const refused = status === 'fail';
+    return {
+      modes: (['ask', 'acceptEdits', 'plan'] as const).map((mode) => ({
+        mode,
+        status,
+        requiresPass: refused,
+      })),
+      version: null,
+      probedAt: askedAt,
+      reason: refused ? CODEX_SANDBOX_NOTICE : null,
+    };
+  }
+
+  private async askSandbox(): Promise<void> {
+    this.sandbox.asking = true;
+    const said = await this.runCommand([...CODEX_SANDBOX_CHECK.args], {
+      captureDiagnosis: true,
+      timeoutMs: CODEX_SANDBOX_CHECK.timeoutMs,
+      onSpawn: (child, spawnInfo) =>
+        this.codexOptions.processes?.register(
+          `codex-sandbox:${randomUUID()}`,
+          childProcessHandle(child, spawnInfo),
+        ),
+    }).catch(() => null);
+    const refused = said !== null && CODEX_SANDBOX_REFUSED.test(said);
+    this.sandbox = {
+      status: refused
+        ? 'fail'
+        : said?.includes(CODEX_SANDBOX_CHECK.works) === true
+          ? 'pass'
+          : 'unknown',
+      askedAt: Date.now(),
+      asking: false,
+    };
   }
 
   /** The protocol is a dialogue: stdin stays open for the whole turn. */

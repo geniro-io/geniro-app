@@ -14,6 +14,7 @@ import type {
 import {
   CODEX_GENIRO_COMMANDS,
   CODEX_MCP_TOOL_PREFIX,
+  CODEX_SANDBOX_REFUSED,
   CODEX_TOOL_NAMES,
 } from '../codex.const';
 import type { CodexItem } from '../codex.types';
@@ -555,9 +556,7 @@ function failed(record: Readonly<Record<string, unknown>>): boolean {
 export function sandboxCouldNotStart(item: CodexItem): boolean {
   return (
     item.type === 'commandExecution' &&
-    /^bwrap: .*(?:namespace|RTM_NEWADDR|Operation not permitted)/m.test(
-      asString(item.record.aggregatedOutput) ?? '',
-    )
+    CODEX_SANDBOX_REFUSED.test(asString(item.record.aggregatedOutput) ?? '')
   );
 }
 

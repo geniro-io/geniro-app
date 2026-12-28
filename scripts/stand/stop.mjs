@@ -19,6 +19,7 @@ import {
   listenerPids,
   parseSlot,
   pause,
+  readEnvironments,
   readProcessTable,
   readStandState,
   removeStandLogins,
@@ -26,7 +27,9 @@ import {
   sameProcess,
   signalList,
   slotPorts,
+  standOwnedPids,
   standProfilesOf,
+  standProfilesToStop,
   standStatePath,
 } from './lib.mjs';
 import {
@@ -38,7 +41,11 @@ import {
 } from './launch.mjs';
 
 const USAGE =
-  'usage: node scripts/stand/stop.mjs <absolute worktree path> [--launch <id>] [--slot k] [--dry-run]\n  --launch <id>  only the processes that launch recorded, still the same pid and start time, and their descendants; a stopped, failed or foreign launch is refused';
+  'usage: node scripts/stand/stop.mjs <absolute worktree path> [--launch <id>] [--slot k] [--dry-run]\n  Stops the processes a stand of the worktree started; others in its folder are listed and left alone.\n  --launch <id>  only the processes that launch started; a stopped, failed or foreign launch is refused';
+
+const SWEEP_MS = 20_000;
+const SWEEP_QUIET_ROUNDS = 2;
+const LEFT_ALONE_SHOWN = 20;
 
 /** The launch a stop is scoped to: the one named, which must be this worktree's stand, else the one its last boot recorded. */
 export function launchToStop({
@@ -70,20 +77,11 @@ export function launchToStop({
   return record;
 }
 
-/**
- * The roots a stop starts from: for a named launch only its own recorded
- * processes, still the same pid and start time (a stale record whose
- * processes are gone or reused names none, and is refused); otherwise every
- * process whose folder is in the worktree.
- */
-export function stopRoots({ named, launch, table, cwd }) {
-  if (!named) {
-    return cwd;
-  }
-  const roots = launchRoots(table, launch);
-  if (roots.length === 0) {
+export function stopRoots({ named, launch, table }) {
+  const roots = launch ? launchRoots(table, launch) : [];
+  if (named && roots.length === 0) {
     throw new Error(
-      `launch ${launch.launchId} has none of its recorded processes left (gone, or the pid now belongs to another process); nothing was signalled. Leftovers in the worktree are stopped without --launch`,
+      `launch ${launch.launchId} has none of its recorded processes left (gone, or the pid now belongs to another process); nothing was signalled. What it left behind is stopped without --launch`,
     );
   }
   return roots;
@@ -125,36 +123,47 @@ async function main() {
   const slot = parseSlot(values.slot) ?? launch?.slot ?? state?.slot;
   const ports = slot === undefined ? null : slotPorts(slot);
 
-  const table = readProcessTable();
   const named = values.launch !== undefined;
-  const own = new Set(
-    stopRoots({
-      named,
-      launch,
-      table,
-      cwd: named ? [] : cwdPids(worktree),
-    }),
+  const scope = named
+    ? { launchIds: [launch.launchId] }
+    : { profiles: standProfilesToStop(worktree, state) };
+  const planKill = (table) => {
+    const own = new Set([
+      ...stopRoots({ named: false, launch, table }),
+      ...standOwnedPids(table, readEnvironments(), scope),
+    ]);
+    return buildKillList(table, [...own], {
+      uid: process.getuid(),
+      keep: callerProcesses(table, process.pid),
+      trustRoots: named,
+      bundle: launch?.app ?? undefined,
+    });
+  };
+
+  const table = readProcessTable();
+  stopRoots({ named, launch, table });
+  const { kill, kept, overCap } = planKill(table);
+  const owned = descendantsOf(
+    table,
+    kill.map((proc) => proc.pid),
   );
-  const owned = descendantsOf(table, [...own]);
   const foreign = [];
   if (ports) {
     for (const port of [ports.daemon, ports.cdp]) {
       for (const pid of listenerPids(port)) {
-        if (owned.has(pid)) {
-          own.add(pid);
-        } else {
+        if (!owned.has(pid)) {
           foreign.push({ port, pid, command: table.get(pid)?.command ?? '?' });
         }
       }
     }
   }
-  const keep = callerProcesses(table, process.pid);
-  const { kill, kept, overCap } = buildKillList(table, [...own], {
-    uid: process.getuid(),
-    keep,
-    trustRoots: named,
-    bundle: launch?.app ?? undefined,
-  });
+  const caller = callerProcesses(table, process.pid);
+  const listed = new Set([...kill, ...kept].map((proc) => proc.pid));
+  const leftAlone = named
+    ? []
+    : cwdPids(worktree)
+        .filter((pid) => table.has(pid) && !listed.has(pid) && !caller.has(pid))
+        .map((pid) => table.get(pid));
 
   console.log(`worktree ${worktree}${gone ? ' (folder gone)' : ''}`);
   if (launch) {
@@ -176,9 +185,17 @@ async function main() {
       console.log(`${formatProc(proc)}  [${proc.reason}]`),
     );
   }
+  if (leftAlone.length > 0) {
+    console.log(
+      `in the worktree but not started by its stand, left alone (${leftAlone.length}):`,
+    );
+    leftAlone
+      .slice(0, LEFT_ALONE_SHOWN)
+      .forEach((proc) => console.log(formatProc(proc)));
+  }
   foreign.forEach((entry) =>
     console.log(
-      `port ${entry.port} is held by pid ${entry.pid} outside ${named ? 'this launch' : 'this worktree'}, left alone: ${entry.command.slice(0, 120)}`,
+      `port ${entry.port} is held by pid ${entry.pid} outside ${named ? 'this launch' : "this worktree's stand"}, left alone: ${entry.command.slice(0, 120)}`,
     ),
   );
 
@@ -192,6 +209,7 @@ async function main() {
         slot: slot ?? null,
         stop: kill.map((p) => p.pid),
         kept: kept.map((p) => p.pid),
+        leftAlone: leftAlone.map((p) => p.pid),
       }),
     );
     return;
@@ -211,9 +229,27 @@ async function main() {
       await pause(250);
     }
   }
-  const survivors = await signalList(kill, {
-    log: (line) => console.log(line),
-  });
+  const signalled = [...kill];
+  const log = (line) => console.log(line);
+  await signalList(kill, { log });
+  const deadline = Date.now() + SWEEP_MS;
+  let quiet = kill.length === 0 ? SWEEP_QUIET_ROUNDS : 0;
+  while (quiet < SWEEP_QUIET_ROUNDS && Date.now() < deadline) {
+    await pause(1000);
+    const late = planKill(readProcessTable());
+    if (late.kill.length === 0) {
+      quiet += 1;
+      continue;
+    }
+    quiet = 0;
+    assertUnderKillCap(late);
+    console.log(`started while stopping (${late.kill.length}):`);
+    late.kill.forEach((proc) => console.log(formatProc(proc)));
+    signalled.push(...late.kill);
+    await signalList(late.kill, { log });
+  }
+  const after = readProcessTable();
+  const survivors = signalled.filter((proc) => sameProcess(after, proc));
 
   const busy = ports
     ? [ports.daemon, ports.cdp].filter((port) => listenerPids(port).length > 0)
@@ -255,8 +291,9 @@ async function main() {
     worktree,
     launchId: launch?.launchId ?? null,
     slot: slot ?? null,
-    stopped: kill.map((p) => p.pid),
+    stopped: signalled.map((p) => p.pid),
     kept: kept.map((p) => p.pid),
+    leftAlone: leftAlone.map((p) => p.pid),
     survivors: survivors.map((p) => p.pid),
     portsBusy: busy,
     loginsLeft,

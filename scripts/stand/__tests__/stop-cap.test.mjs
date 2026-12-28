@@ -12,12 +12,17 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { KILL_CAP, readProcessTable } from '../lib.mjs';
+import {
+  KILL_CAP,
+  defaultProfile,
+  readProcessTable,
+  standHomeDir,
+} from '../lib.mjs';
 import { waitUntil } from './wait-until.mjs';
 
 const STOP = fileURLToPath(new URL('../stop.mjs', import.meta.url));
 
-/** `stop.mjs` against real processes whose cwd is a linked worktree of a temp repository. */
+/** `stop.mjs` against real processes of a stand of a linked worktree of a temp repository. */
 describe('stop.mjs, end to end', () => {
   let temp;
   let worktree;
@@ -66,7 +71,7 @@ describe('stop.mjs, end to end', () => {
     }
   };
 
-  /** Sleepers with their cwd in the worktree, left without a parent as an agent's own servers are. */
+  /** Sleepers under the stand's HOME, left without a parent as a stand's own servers are. */
   async function sleepers(count) {
     writeFileSync(pidFile, '');
     const shell = spawn(
@@ -79,7 +84,15 @@ describe('stop.mjs, end to end', () => {
         process.execPath,
         pidFile,
       ],
-      { cwd: worktree, detached: true, stdio: 'ignore' },
+      {
+        cwd: worktree,
+        detached: true,
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          HOME: standHomeDir(defaultProfile(worktree, 0)),
+        },
+      },
     );
     await new Promise((done) => shell.on('exit', done));
     const pids = readFileSync(pidFile, 'utf8').trim().split('\n').map(Number);
@@ -98,7 +111,7 @@ describe('stop.mjs, end to end', () => {
       encoding: 'utf8',
     });
 
-  it('lists the processes of the worktree and signals none on a dry run', async () => {
+  it("lists the stand's processes and signals none on a dry run", async () => {
     const pids = await sleepers(3);
     try {
       const result = stop('--dry-run');

@@ -473,6 +473,17 @@ export function forgetLoginProfiles(worktree, profiles) {
   }
 }
 
+export function standProfilesToStop(worktree, state) {
+  return [
+    ...new Set([
+      ...Array.from({ length: SLOT_COUNT }, (_, slot) =>
+        defaultProfile(worktree, slot),
+      ),
+      ...standProfilesOf(worktree, state),
+    ]),
+  ];
+}
+
 /** Every profile of a worktree that may hold login links: the one a record names, the default one of each slot and every one a boot remembered. */
 export function standProfilesOf(worktree, state) {
   const prefix = `${worktreeKey(worktree)}-slot`;
@@ -630,6 +641,53 @@ export function readProcessTable() {
       },
     ),
   );
+}
+
+export function readEnvironments() {
+  let text = '';
+  try {
+    text = runProbe('ps', ['axeww', '-o', 'pid=,command='], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (error) {
+    text = error.stdout ?? '';
+  }
+  return new Map(
+    text.split('\n').flatMap((line) => {
+      const match = line.match(/^\s*(\d+)\s(.*)$/);
+      return match ? [[Number(match[1]), match[2]]] : [];
+    }),
+  );
+}
+
+const namesEntry = (text, entry) =>
+  `${text} `.includes(` ${entry} `);
+
+export function standOwnedPids(
+  table,
+  environments,
+  { profiles = [], launchIds = [] },
+) {
+  const entries = [
+    ...profiles.flatMap((profile) => [
+      `HOME=${standHomeDir(profile)}`,
+      `GENIRO_USER_DATA=${profile}`,
+      `GENIRO_UI_USER_DATA=${profile}`,
+    ]),
+    ...launchIds.map((id) => `${STAND_LAUNCH_ENV}=${id}`),
+  ];
+  return [...table.values()]
+    .filter((proc) => {
+      const environment = environments.get(proc.pid) ?? '';
+      return (
+        entries.some((entry) => namesEntry(environment, entry)) ||
+        (proc.ppid === 1 &&
+          profiles.some((profile) => proc.command.includes(`${profile}/`)))
+      );
+    })
+    .map((proc) => proc.pid);
 }
 
 export function parseLsofCwd(text, worktree) {

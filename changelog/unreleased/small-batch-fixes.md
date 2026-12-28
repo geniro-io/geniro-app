@@ -7,3 +7,4 @@
 ### Internal
 
 - Three tests that failed on a busy machine or in CI now pass whatever else the machine is doing
+- Stopping a local dev stand no longer ends other processes running in the same folder

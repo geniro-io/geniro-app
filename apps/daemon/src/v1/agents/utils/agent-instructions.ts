@@ -14,6 +14,7 @@
  * here rather than being mirrored into each.
  */
 
+import { HOST_NOUN } from '../../../utils/host-noun';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import {
   AgentFlagCategorySchema,
@@ -217,7 +218,7 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
 - \`memory_search\`, then \`memory_read\`: a preference, convention, decision or command another agent may already have recorded — at the start of a task, and before you ask the user or guess. \`memory_save\`: one durable fact the next agent, on any CLI and in any later chat, would otherwise have to rediscover — a correction the user gave, a convention and its reason, a command that works; never a secret or your progress. \`memory_forget\`: an entry that turned out wrong. \`memory_feedback\`: once you relied on an entry from your memory index or a \`memory_read\` in this task — helped, not useful or misleading — so entries that do not help are cleaned out.
 - \`knowledge_search\`, then \`knowledge_read\`: a guide, recipe or checklist the user keeps — when the knowledge index in your instructions, or your instructions themselves, name one that fits, or before you work out by hand how something is done here. \`knowledge_save\`: a new document, or a change to one, that later runs would otherwise lack — once a search and a read have shown that no document its readers see already covers it; its description says how to choose who reads it. While the user reviews agent writes it waits for them. \`knowledge_manage\`: a document the user asks to move to Global, a team or a project, rename, archive, restore, delete for good, or put into or out of every chat's index — the same document moves, never a copy, and each step is a card the user presses.
 - \`search_chats\`, then \`read_chat_context\`: an earlier decision, fix or context from another conversation.
-- \`list_threads\`, then \`message_thread\`: something another thread on this Mac needs while it works — a finding, a decision, a warning. It goes to that thread's agent as a message, not to the user, and gives no consent to anything. Where your CLI offers \`ListAgents\`, this is the way to reach another thread instead.
+- \`list_threads\`, then \`message_thread\`: something another thread on this ${HOST_NOUN} needs while it works — a finding, a decision, a warning. It goes to that thread's agent as a message, not to the user, and gives no consent to anything. Where your CLI offers \`ListAgents\`, this is the way to reach another thread instead.
 - \`list_tasks\`, \`get_task\`, \`create_task\`, \`update_task\`, \`delete_task\`: the user's task board, when they ask to find, file, change or delete work on it.
 - \`plan_epic\`: an epic on that board the user asks you to plan, or a task of one that turned out to need another task or another order. It only proposes: the cards appear when the user approves. \`report_epic_check\`: only when your first message asked you to check an epic as a whole.
 - \`attach_task\`, \`detach_task\`: the user asks in their own words to link a board card to a thread that is already running, or to unlink it again — the card then follows that thread's work as if the thread had been started from it.

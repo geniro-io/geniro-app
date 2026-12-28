@@ -2789,6 +2789,28 @@ describe('AgentAdapter pty wrapper', () => {
     expect(spawnedCommand).toBe('/usr/bin/script');
   });
 
+  it("hands Linux's script the command as one quoted line that execs it", async () => {
+    let spawnedArgs: readonly string[] = [];
+    const groupSpawnFn = ((
+      _command: string,
+      args: readonly string[],
+    ): ChildProcess => {
+      spawnedArgs = args;
+      const fake = fakeGroupChild(9_300_301);
+      queueMicrotask(() => fake.close(0));
+      return fake.child;
+    }) as unknown as typeof spawn;
+
+    await new RawCommandAdapter({ groupSpawnFn, platform: 'linux' }).run(
+      ['login', "it's; rm -rf x"],
+      { pty: true, cwd: '/proj' },
+    );
+
+    expect(spawnedArgs.slice(0, 3)).toEqual(['-q', '-e', '-c']);
+    expect(spawnedArgs[3]).toMatch(/^exec \S+ login 'it'\\''s; rm -rf x'$/);
+    expect(spawnedArgs[4]).toBe('/dev/null');
+  });
+
   describe('reaping the CLI under the pty', () => {
     // Pids past the kernel's range, so nothing real is ever signalled even if
     // a spy were bypassed. `script` is SCRIPT_PID; the CLI it put in a session

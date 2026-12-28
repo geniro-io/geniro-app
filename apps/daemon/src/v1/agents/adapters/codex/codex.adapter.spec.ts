@@ -111,6 +111,7 @@ function adapterWith(
   return new ProbedCodexAdapter({
     versions,
     clientVersion: '1.0.0',
+    platform: 'darwin',
     ...options,
   });
 }

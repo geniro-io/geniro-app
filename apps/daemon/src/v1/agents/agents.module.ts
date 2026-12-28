@@ -35,6 +35,7 @@ import { KeptSessionsController } from './controllers/kept-sessions.controller';
 import { McpController } from './controllers/mcp.controller';
 import { MemoryCheckController } from './controllers/memory-check.controller';
 import { MemoryImportController } from './controllers/memory-import.controller';
+import { ProfileIdentityController } from './controllers/profile-identity.controller';
 import { PullRequestStandingsController } from './controllers/pull-request-standings.controller';
 import { ResourceAlertsController } from './controllers/resource-alerts.controller';
 import { ReviewCommentsController } from './controllers/review-comments.controller';
@@ -281,6 +282,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   controllers: [
     AgentActivityController,
+    ProfileIdentityController,
     PullRequestStandingsController,
     AgentOptionsController,
     GeniroToolsController,

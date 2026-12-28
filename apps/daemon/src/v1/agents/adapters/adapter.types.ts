@@ -3473,7 +3473,8 @@ export interface AgentCommandOptions {
   /**
    * Files this command must not read, for a CLI that loads one of the user's
    * own with no switch against it: macOS refuses it the read, and it goes on as
-   * if there were none. Not combined with {@link pty}.
+   * if there were none. A server has no such refusal, so there the CLI reads
+   * them. Not combined with {@link pty}.
    */
   unreadable?: readonly string[];
   /**

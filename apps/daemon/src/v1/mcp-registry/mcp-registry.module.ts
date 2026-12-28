@@ -3,13 +3,12 @@ import { Module } from '@nestjs/common';
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
 import { AgentsModule } from '../agents/agents.module';
 import { ProcessRegistry } from '../agents/services/process-registry';
-import type { KeychainCommandRunner } from '../agents/utils/keychain-store';
-import { runManagedCommand } from '../agents/utils/managed-command';
+import { secretsPlaceOf } from '../agents/utils/secrets-place';
 import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { McpOAuthCallbackController } from './controllers/mcp-oauth-callback.controller';
 import { McpRegistryController } from './controllers/mcp-registry.controller';
-import { MCP_REGISTRY_COMMAND_RUNNER } from './mcp-registry.types';
+import { MCP_SECRETS_PLACE } from './mcp-registry.types';
 import { McpAgentToolsService } from './services/mcp-agent-tools.service';
 import { McpClientPool } from './services/mcp-client-pool.service';
 import { McpDiscoveryService } from './services/mcp-discovery.service';
@@ -42,11 +41,8 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
   providers: [
     DesktopOnlyGuard,
     {
-      provide: MCP_REGISTRY_COMMAND_RUNNER,
-      useFactory:
-        (processes: ProcessRegistry): KeychainCommandRunner =>
-        (command) =>
-          runManagedCommand({ ...command, processes }),
+      provide: MCP_SECRETS_PLACE,
+      useFactory: secretsPlaceOf,
       inject: [ProcessRegistry],
     },
     McpRegistryEventBus,

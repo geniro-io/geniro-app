@@ -1,3 +1,8 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -12,6 +17,7 @@ import {
   runTagEnv,
   runTagOf,
   type ScannedProcess,
+  withProcEnvironments,
 } from './run-process-scan';
 
 const RUN = '7c547591-dd9d-41ba-9ca9-c0f8c47c05cc';
@@ -428,5 +434,34 @@ describe('attributeRunProcesses', () => {
       row(10, 1, 'node a.js', { env: tagged() }),
     ];
     expect(pidsOf(selectFor(rows, RUN))).toEqual([10]);
+  });
+});
+
+describe('withProcEnvironments', () => {
+  it("finds a run's processes on Linux by the environment the kernel shows, never by a value that quotes a tag", async () => {
+    const proc = await mkdtemp(join(tmpdir(), 'proc-'));
+    const environ = (pid: number, entries: string[]): void => {
+      mkdirSync(join(proc, String(pid)));
+      writeFileSync(join(proc, String(pid), 'environ'), entries.join('\0'));
+    };
+    const tag = [`${RUN_ID_ENV}=${RUN}`, `${RUN_OWNER_ENV}=${OWNER}`];
+    environ(1000, ['HOME=/home/u', ...tag, 'SECRET=never kept']);
+    environ(1001, [`NOTE=copied from ${tag.join(' ')}`]);
+
+    const rows = await withProcEnvironments(
+      [
+        row(1000, 1, 'node dev-server.js'),
+        row(1001, 1, 'node other.js'),
+        row(1002, 1, 'node gone.js'),
+      ],
+      proc,
+    );
+
+    expect(
+      [...attributeRunProcesses([...daemonChain, ...rows], scope)].map(
+        ([runId, owned]) => [runId, owned.map((one) => one.pid)],
+      ),
+    ).toEqual([[RUN, [1000]]]);
+    expect(rows[0]?.env).not.toContain('SECRET');
   });
 });

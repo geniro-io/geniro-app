@@ -1,13 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 
+import type { SecretStore } from '../../agents/utils/keychain-store';
 import {
-  type KeychainCommandRunner,
-  KeychainStore,
-} from '../../agents/utils/keychain-store';
+  openSecretStore,
+  type SecretsPlace,
+} from '../../agents/utils/secret-file-store';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import {
   MCP_KEYCHAIN_SERVICE,
-  MCP_REGISTRY_COMMAND_RUNNER,
+  MCP_SECRETS_PLACE,
   type McpSecretBundle,
 } from '../mcp-registry.types';
 
@@ -20,10 +21,10 @@ type SecretValues = NonNullable<McpSecretBundle['secrets']>;
  */
 @Injectable()
 export class McpSecretsService {
-  private readonly store: KeychainStore;
+  private readonly store: SecretStore;
 
-  constructor(@Inject(MCP_REGISTRY_COMMAND_RUNNER) run: KeychainCommandRunner) {
-    this.store = new KeychainStore(run, {
+  constructor(@Inject(MCP_SECRETS_PLACE) place: SecretsPlace) {
+    this.store = openSecretStore(place, {
       service: MCP_KEYCHAIN_SERVICE,
       what: 'MCP server secrets',
       code: 'MCP_KEYCHAIN',

@@ -7,6 +7,7 @@ import {
   DAEMON_HEARTBEAT_NAME,
   DAEMON_LAST_ERROR_NAME,
 } from './handshake';
+import { HOST_NOUN } from './host-noun';
 import { consumeStopCause, type InterruptCause } from './stop-cause';
 
 /** Also how much worked time a killed daemon can lose: its beat dates the turns it left open. */
@@ -197,7 +198,7 @@ export function composeStopDetail(
   }
   const seen = `last heartbeat ${isoSecond(heartbeat.at)}, ${memory}`;
   return heartbeat.at < macBootedAt
-    ? `the Mac shut down or restarted; ${seen}`
+    ? `the ${HOST_NOUN} shut down or restarted; ${seen}`
     : `no exit was recorded; ${seen}`;
 }
 

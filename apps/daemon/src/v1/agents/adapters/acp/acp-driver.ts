@@ -1,3 +1,4 @@
+import { HOST_NOUN } from '../../../../utils/host-noun';
 import { awakeTimeout, type AwakeTimer } from '../../../../utils/sleep-watch';
 import { autoCompactDue } from '../../utils/auto-compact';
 import { formatPause } from '../../utils/format-pause';
@@ -4313,8 +4314,7 @@ export class AcpTurnDriver {
     attempt: string,
   ): string {
     if (unreachable) {
-      const cause =
-        "The agent's server can't be reached from this Mac — check the network or VPN.";
+      const cause = `The agent's server can't be reached from this ${HOST_NOUN} — check the network or VPN.`;
       return delayMs <= 0
         ? `${cause} Asked it to continue ${attempt}.`
         : `${cause} Trying again in ${formatPause(delayMs)} ${attempt}.`;

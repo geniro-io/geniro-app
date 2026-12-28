@@ -41,6 +41,7 @@ import { delegateDeclarationEvent } from '../utils/open-delegates';
 import { listProcesses, type ProcessRow } from '../utils/process-descendants';
 import { repositoryRootOf } from '../utils/repository-root';
 import type { PlainProcess } from '../utils/run-process-scan';
+import { shellQuote } from '../utils/shell-quote';
 import {
   type BetweenTurnApproval,
   type CliSession,
@@ -184,9 +185,29 @@ const UTILITY_COMMAND_MAX_BUFFER_CHARS = 1024 * 1024;
  * `DITTO`/`XATTR` constants.
  */
 const PTY_WRAPPER = '/usr/bin/script';
-const PTY_WRAPPER_ARGS = ['-q', '/dev/null'] as const;
 
-/** Runs a command that cannot read some files, by exec'ing it: the child stays the CLI. */
+/**
+ * util-linux's `script` takes the command as one shell line (`-c`) and the
+ * transcript file after it. The line `exec`s, so the CLI is still the direct
+ * child {@link AgentAdapter.ptyChildrenOf} looks for.
+ */
+function ptyWrapperArgs(
+  command: string,
+  args: readonly string[],
+  platform: NodeJS.Platform,
+): string[] {
+  return platform === 'darwin'
+    ? ['-q', '/dev/null', command, ...args]
+    : [
+        '-q',
+        '-e',
+        '-c',
+        `exec ${[command, ...args].map(shellQuote).join(' ')}`,
+        '/dev/null',
+      ];
+}
+
+/** Runs a command that cannot read some files, by exec'ing it: the child stays the CLI. macOS only. */
 const SANDBOX_WRAPPER = '/usr/bin/sandbox-exec';
 
 /**
@@ -218,6 +239,8 @@ export interface AgentAdapterOptions {
    * the turn boundaries) — a Nest `Logger` carries it, a test double need not.
    */
   logger?: SessionLogger;
+  /** Which system's `script` and read refusal a command gets; defaults to this one's. A test seam. */
+  platform?: NodeJS.Platform;
   /** Replacement execFile for the utility commands in tests; defaults to node's. */
   execFileFn?: typeof execFile;
   /**
@@ -2297,13 +2320,14 @@ export abstract class AgentAdapter {
       // it. Everything downstream (the reap, the journal, the streams) then
       // addresses the wrapper's group, which is exactly the unit that has to
       // die: see {@link AgentCommandOptions.pty}.
+      const platform = this.options.platform ?? process.platform;
       const spawned =
         options.pty === true
           ? {
               command: PTY_WRAPPER,
-              args: [...PTY_WRAPPER_ARGS, this.command, ...args],
+              args: ptyWrapperArgs(this.command, args, platform),
             }
-          : options.unreadable === undefined
+          : options.unreadable === undefined || platform !== 'darwin'
             ? { command: this.command, args }
             : {
                 command: SANDBOX_WRAPPER,

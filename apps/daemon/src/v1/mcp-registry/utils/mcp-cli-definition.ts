@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { HOST_NOUN } from '../../../utils/host-noun';
 import {
   MCP_BLOCKED_HOSTS,
   MCP_SERVER_NAME_MAX,
@@ -251,7 +252,7 @@ export function keyInDefinitionOf(definition: CliMcpDefinition): boolean {
 }
 
 function missingCommandReason(command: string): string {
-  return `Its command ${command} is not found on this Mac.`;
+  return `Its command ${command} is not found on this ${HOST_NOUN}.`;
 }
 
 /** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */

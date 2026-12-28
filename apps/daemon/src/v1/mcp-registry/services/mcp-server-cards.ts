@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
+import { HOST_NOUN } from '../../../utils/host-noun';
 import {
   HOST_DELETE_MCP_SERVER_TOOL,
   HOST_MOVE_MCP_SERVERS_TOOL,
@@ -58,7 +59,7 @@ function whereOf(projectName: string | null): string {
 
 function runsNotice(server: Pick<McpServerFile, 'kind'>): string {
   return server.kind === 'command'
-    ? 'Approving lets agents start this command on your Mac, with your files and logins, whenever they use the server.'
+    ? `Approving lets agents start this command on your ${HOST_NOUN}, with your files and logins, whenever they use the server.`
     : 'Approving lets agents send requests to this address, with the keys and sign-in you give it.';
 }
 
@@ -717,7 +718,7 @@ export class MoveMcpServersCard
     }
     const notices = [
       commands
-        ? 'Approving lets agents start these commands on your Mac, with your files and logins, whenever they use them.'
+        ? `Approving lets agents start these commands on your ${HOST_NOUN}, with your files and logins, whenever they use them.`
         : 'Approving lets agents send requests to these addresses.',
     ];
     if (copies.length > 0) {

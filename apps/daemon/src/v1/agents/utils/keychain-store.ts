@@ -18,6 +18,15 @@ export type KeychainCommandRunner = (command: {
   timeoutMs: number;
 }) => Promise<ManagedCommandResult>;
 
+/** One kind of secret, kept outside the database, settings and log. */
+export interface SecretStore {
+  write(account: string, value: string): Promise<void>;
+  /** The value, or null when none is kept for this account. */
+  read(account: string): Promise<string | null>;
+  /** Idempotent: one already gone is a success. */
+  delete(account: string): Promise<void>;
+}
+
 export interface KeychainStoreOptions {
   /** The Keychain service every item of this kind is filed under. */
   service: string;
@@ -75,7 +84,7 @@ function partsOf(head: string): StoredParts {
  * cut short leaves the value it found. Every value read or written is registered with the debug
  * log's redaction before anything can log it.
  */
-export class KeychainStore {
+export class KeychainStore implements SecretStore {
   /** When the Keychain last left a read unanswered, or null since it answered. */
   private unansweredAt: number | null = null;
 

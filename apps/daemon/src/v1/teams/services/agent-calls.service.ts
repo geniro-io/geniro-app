@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { HOST_NOUN } from '../../../utils/host-noun';
 import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { lookUp, namesOf } from '../../agent-library/utils/library-scope';
@@ -619,7 +620,7 @@ export class AgentCallsService {
       if (missing.length > 0) {
         return refuse(
           'AGENT_CANNOT_RUN',
-          `${member.name} runs on ${missing.join(', ')}, which is not installed on this Mac`,
+          `${member.name} runs on ${missing.join(', ')}, which is not installed on this ${HOST_NOUN}`,
         );
       }
       const joined = joinedOf(entry, memberId, by);

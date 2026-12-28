@@ -45,6 +45,9 @@ export class AnswerOutbox {
   private readonly logger = new Logger(AnswerOutbox.name);
   /** Each run's waiting answers, by card id. */
   private readonly waiting = new Map<string, Map<string, WaitingAnswer>>();
+  private readonly notSentListeners = new Set<
+    (runId: string, cardId: string) => void
+  >();
   /** Pictures of answers whose words no agent has yet, by run and card; in memory only. */
   private readonly pictures = new Map<string, HeldPictures>();
 
@@ -102,6 +105,14 @@ export class AnswerOutbox {
     return true;
   }
 
+  /** Be told of each answer given up on, before its card's `handedOver` settles; returns the unsubscribe. */
+  onNotSent(listener: (runId: string, cardId: string) => void): () => void {
+    this.notSentListeners.add(listener);
+    return () => {
+      this.notSentListeners.delete(listener);
+    };
+  }
+
   /** Give up on these answers: each is shown as the user's message, marked not sent. */
   async notSent(
     runId: string,
@@ -113,6 +124,9 @@ export class AnswerOutbox {
       answer: this.withPictures(runId, cardId, answer),
     }));
     for (const { cardId, answer } of given) {
+      for (const listener of this.notSentListeners) {
+        listener(runId, cardId);
+      }
       await this.show(runId, cardId, answer, reason);
     }
     if (given.length > 0) {

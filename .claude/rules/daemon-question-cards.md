@@ -47,6 +47,7 @@ paths:
 - A deferring CLI's agent has one at a time; a different second question is refused. `Run.pendingQuestion` holds one card as itself and several, left by one turn, as a list (`readPendingCards`), changed only through `changePendingCards`, rehydrated at boot. The turn that carries one card's answer (`cardIds`) retires none of the others. A row with no known `kind` (`question`, `plan`, `project`) is cleared at boot; no compatibility readers.
 - `propose_plan` and `save_project_instructions` take the same column and one-card rule. A project card's failure after Apply is `stale`, never `unavailable`.
 - A COMPLETED turn that ends while a blocking question waits hands every unanswered card over to the deferred store under its own id, with no second row (`StandingQuestions.handOver`): the calls were told their results still arrive; a stopped or failed turn does not. A completed CALLEE turn keeps the park instead (`CallBroker.deferParked`), holding the call; one that cannot be held ends `CALLEE_ENDED_ASKING`, never `ok`.
+- An answer pressed on a card relayed to the manager chat is recorded by what became of it (`CommandCenterNotifyService.recordReceipt`): `waiting` while no agent has it, then `delivered`, or `not-sent` once `AnswerOutbox` gives it up. Its thread accepting the answer is never a delivery.
 
 ## Pictures in an answer
 

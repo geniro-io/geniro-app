@@ -17,6 +17,7 @@ import {
   type ThreadQuestionCardInput,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import {
   ApprovalRegistry,
   type PendingApproval,
@@ -38,6 +39,7 @@ import {
   ANSWERABILITY_KINDS,
   unansweredRequests,
 } from '../../agents/utils/unanswerable';
+import type { Item } from '../../runs/entity/item.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { CommandCenterColumn } from '../command-center.types';
@@ -68,6 +70,16 @@ import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const QUOTED_REPORT_MAX = 4000;
 const ANSWER_MAX_CHARS = 300;
+/** How long an accepted answer may take to reach an agent before its card says it waits. */
+const RECEIPT_WAIT_MS = 1000;
+
+/**
+ * What became of an answer given on a relayed card, as its verdict row's
+ * `outcome` says. TWIN PARSER: `deliveryNote` in the renderer's
+ * `chats/thread-question-card.tsx`.
+ */
+type ThreadAnswerOutcome =
+  'waiting' | 'delivered' | 'not-sent' | 'not-delivered';
 
 /** A thread's open request, relayed as a card in the manager chat. */
 interface Relay {
@@ -75,6 +87,18 @@ interface Relay {
   relayId: string;
   threadRunId: string;
   threadRequestId: string;
+}
+
+/** Whether `done` settles, either way, within `ms`. */
+function settlesWithin(done: Promise<void>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const settled = (): void => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    done.then(settled, settled);
+  });
 }
 
 function messageOf(error: unknown): string {
@@ -221,6 +245,7 @@ export class CommandCenterNotifyService
     private readonly managerChat: CommandCenterChatService,
     private readonly announcements: ManagerAnnouncementsService,
     private readonly dismissals: CommandCenterDoneDismissalDao,
+    private readonly outbox: AnswerOutbox,
   ) {}
 
   onModuleInit(): void {
@@ -292,6 +317,7 @@ export class CommandCenterNotifyService
       undefined,
       em,
     );
+    await this.closeWaitingReceipts(managerRunId, rows);
     const unanswered = new Set(
       unansweredRequests(rows)
         .filter(({ payload }) => payload.toolName === HOST_THREAD_QUESTION_CARD)
@@ -335,6 +361,32 @@ export class CommandCenterNotifyService
           this.answer(relay, allow, answer, optionId);
         },
       );
+    }
+  }
+
+  /** An answer still waiting when the daemon stopped is shown in its thread as not sent ({@link AnswerOutbox}), so its relayed card says so too. */
+  private async closeWaitingReceipts(
+    managerRunId: string,
+    rows: readonly Item[],
+  ): Promise<void> {
+    const newest = new Map<string, Record<string, unknown>>();
+    for (const row of rows) {
+      const payload = asRecord(itemToWire(row).payload);
+      if (row.kind === 'approval_verdict' && typeof payload?.id === 'string') {
+        newest.set(payload.id, payload);
+      }
+    }
+    const waiting: ThreadAnswerOutcome = 'waiting';
+    const outcome: ThreadAnswerOutcome = 'not-sent';
+    for (const [relayId, { id: _, allow, ...fields }] of newest) {
+      if (fields.outcome === waiting) {
+        await this.chats.recordOwnedCardVerdict(
+          managerRunId,
+          relayId,
+          allow === true,
+          { ...fields, outcome },
+        );
+      }
     }
   }
 
@@ -780,7 +832,10 @@ export class CommandCenterNotifyService
     // From the Mac: a relay of a card only the Mac may approve waits for the
     // Mac itself (`cardWaitsForMac` reads through the relay), so an Approve
     // that reaches here was pressed there.
-    const delivered = this.approvals.resolve(
+    const request = this.approvals
+      .listByRun(relay.threadRunId)
+      .find(({ requestId }) => requestId === relay.threadRequestId);
+    const accepted = this.approvals.resolve(
       relay.threadRunId,
       relay.threadRequestId,
       allow,
@@ -788,15 +843,63 @@ export class CommandCenterNotifyService
       optionId,
       'desktop',
     );
+    const fields = answer === undefined ? {} : { answer };
+    if (accepted) {
+      void this.recordReceipt(
+        relay,
+        allow,
+        fields,
+        request?.handedOver ?? Promise.resolve(),
+      );
+      return;
+    }
+    const outcome: ThreadAnswerOutcome = 'not-delivered';
     void this.chats.recordOwnedCardVerdict(
       relay.managerRunId,
       relay.relayId,
       allow,
-      {
-        ...(answer === undefined ? {} : { answer }),
-        outcome: delivered ? 'delivered' : 'not-delivered',
-      },
+      { ...fields, outcome },
     );
+  }
+
+  /**
+   * Record on the relayed card an answer its thread accepted, by what became of
+   * it. One no agent takes within {@link RECEIPT_WAIT_MS} reads as waiting until
+   * the thread's agent has it or the thread gives it up, and then says which. A
+   * declined request carries nothing to lose, so it is recorded at once.
+   */
+  private async recordReceipt(
+    relay: Relay,
+    allow: boolean,
+    fields: Record<string, unknown>,
+    handedOver: Promise<void>,
+  ): Promise<void> {
+    const write = (outcome: ThreadAnswerOutcome): Promise<void> =>
+      this.chats.recordOwnedCardVerdict(
+        relay.managerRunId,
+        relay.relayId,
+        allow,
+        { ...fields, outcome },
+      );
+    if (!allow) {
+      await write('delivered');
+      return;
+    }
+    let notSent = false;
+    const stop = this.outbox.onNotSent((runId, cardId) => {
+      notSent ||=
+        runId === relay.threadRunId && cardId === relay.threadRequestId;
+    });
+    const final = (): Promise<void> => {
+      stop();
+      return write(notSent ? 'not-sent' : 'delivered');
+    };
+    if (await settlesWithin(handedOver, RECEIPT_WAIT_MS)) {
+      await final();
+      return;
+    }
+    await write('waiting');
+    void handedOver.then(final, final);
   }
 
   /**

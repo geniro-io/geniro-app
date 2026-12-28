@@ -488,14 +488,23 @@ describe('a thread question relayed into the manager chat', () => {
     ).toHaveLength(2);
   });
 
-  it('says when an answer did not reach the thread', () => {
-    renderCard(RELAYED_PERMISSION, {
-      verdict: true,
-      outcome: 'not-delivered',
-    });
-    expect(container.textContent).toContain(
-      'Not delivered — the thread no longer waited on this.',
-    );
+  it.each([
+    ['not-delivered', 'Not delivered — the thread no longer waited on this.'],
+    [
+      'waiting',
+      'Not with the thread yet — it goes when its current work ends.',
+    ],
+    [
+      'not-sent',
+      'Not sent — the thread stopped before it took this. Open the thread to send it again.',
+    ],
+    ['delivered', undefined],
+  ])('says what became of an answer that is %s', (outcome, words) => {
+    renderCard(RELAYED_PERMISSION, { verdict: true, outcome });
+    expect(
+      container.querySelector('[data-slot="thread-question-delivery"]')
+        ?.textContent,
+    ).toBe(words);
   });
 
   it('keeps the question answerable, with the page said not loaded, when the thread’s page listing cannot be read', async () => {

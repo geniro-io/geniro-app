@@ -374,6 +374,27 @@ describe('artifactPreviewResultText for a page that never finished drawing', () 
     }
   });
 
+  it('tells an agent a taller page was cut, and what grows with the preview', () => {
+    const receipt = artifactPreviewResultText(
+      {
+        status: 'previewed',
+        page: { artifactId: 'busy', title: 'Busy', kind: null, markup: null },
+        shots: [
+          { ...shot(true), unsettled: undefined, height: 2400, clipped: true },
+        ],
+      },
+      ['/attachments/run-1/shot-1.png'],
+    );
+
+    expect(receipt).toContain(
+      'The picture shows the first 2400px of a taller page.',
+    );
+    expect(receipt).toContain(
+      'A block sized by 100vh or height:100% grows with the preview',
+    );
+    expect(receipt).toContain('give it a height of its own');
+  });
+
   it('claims neither applied theme colours nor a whole page for what it did not see finish', () => {
     for (const scanned of [true, false]) {
       expect(text(scanned)).not.toContain('theme colours applied');

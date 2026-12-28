@@ -2339,6 +2339,24 @@ describe('Knowledge — editing in the pane', () => {
     await press(dialog(), 'Cancel');
     expect(formBody(el)?.value).toBe('x');
   });
+
+  it('asks before the menu’s Knowledge row drops typed text', async () => {
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(formBody(el)!, 'typed over it');
+
+    await act(async () => {
+      root!.render(knowledgePage({ homeSignal: 1 }));
+    });
+    await settle();
+
+    expect(dialog().textContent).toContain(
+      'Your edits to this document are lost.',
+    );
+    await press(dialog(), 'Cancel');
+    expect(formBody(el)?.value).toBe('typed over it');
+  });
 });
 
 describe('Knowledge — leaving with typed text', () => {

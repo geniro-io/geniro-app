@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarDays,
+  ChevronLeft,
   ChevronRight,
   CircleCheck,
   CircleSlash,
@@ -1496,6 +1497,7 @@ export function TaskDetail({
               type="button"
               onClick={onClose}
               className="-ml-[4px] flex h-[28px] max-w-[30%] min-w-0 shrink-0 cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
+              <ChevronLeft className="size-[14px] shrink-0" aria-hidden />
               <span className="min-w-0 truncate">
                 {place?.label ?? 'Tasks'}
               </span>

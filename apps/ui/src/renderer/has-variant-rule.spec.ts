@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 const RENDERER = __dirname;
 
 // `:has()` on an ancestor or a sibling can make the browser restyle the page when nodes are added.
-const ANCESTOR_HAS = /(?<![\w-])(?:group|peer)-has-/;
+const ANCESTOR_HAS = /(?<![\w-])(?:not-)?(?:group|peer)-has-/;
 
 function sourcesUnder(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -21,6 +21,23 @@ function sourcesUnder(dir: string): string[] {
 }
 
 describe('the :has() variants of the renderer', () => {
+  it.each([
+    'group-has-[[data-x]]:flex',
+    'peer-has-data-[x]/name:hidden',
+    'not-group-has-[[data-x]]:p-0',
+    'max-sm:not-peer-has-[[data-x]]:block',
+  ])('counts %s', (className) => {
+    expect(ANCESTOR_HAS.test(className)).toBe(true);
+  });
+
+  it.each([
+    'has-[[data-x]]:flex',
+    'not-has-data-[x]:p-0',
+    'group-data-[x]:flex',
+  ])('leaves %s, which looks at no ancestor or sibling', (className) => {
+    expect(ANCESTOR_HAS.test(className)).toBe(false);
+  });
+
   it('never style an element by what an ancestor or a sibling holds', () => {
     const offenders = sourcesUnder(RENDERER)
       .filter((path) => ANCESTOR_HAS.test(readFileSync(path, 'utf8')))

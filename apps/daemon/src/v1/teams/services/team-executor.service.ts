@@ -956,6 +956,8 @@ interface RestartPass {
   afterRegister?: (seedImages: readonly TurnImage[]) => void;
   /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
   trustedFolder?: string;
+  /** Told how the start of the lead's turn went. */
+  leadStart?: { began: () => void; failed: (err: unknown) => void };
   /** A message given to the lead again, its pictures kept off the pass's own row. */
   again?: Pick<UntakenMessage, 'id' | 'images'> | null;
 }
@@ -1656,6 +1658,7 @@ export class TeamExecutorService
       onDropped: (requeue: boolean) => void,
       opener: HostWakeOpener,
       onStarted: () => void,
+      onNotStarted?: (reason?: string) => void,
     ) => MonitorWake
   >();
 
@@ -3264,7 +3267,9 @@ export class TeamExecutorService
    * meanwhile (the caller holds the output again for that conversation's next
    * turn end), false when the run was stopped (the caller records what it
    * carried). `onStarted` is told once the turn holds the conversation: a
-   * message sent from then on waits for that turn and joins it.
+   * message sent from then on waits for that turn and joins it. With
+   * `onNotStarted` that is only once the turn has begun; a turn that could not
+   * begin tells it why instead.
    */
   wakeConversation(
     runId: string,
@@ -3274,6 +3279,7 @@ export class TeamExecutorService
     onDropped: (requeue: boolean) => void = () => undefined,
     opener: HostWakeOpener = 'monitor',
     onStarted: () => void = () => undefined,
+    onNotStarted?: (reason?: string) => void,
   ): MonitorWake {
     return (
       this.monitorWakers.get(runId)?.(
@@ -3283,6 +3289,7 @@ export class TeamExecutorService
         onDropped,
         opener,
         onStarted,
+        onNotStarted,
       ) ?? 'refused'
     );
   }
@@ -3326,12 +3333,17 @@ export class TeamExecutorService
     }
   }
 
-  /** {@link continueAsHost}, throwing what refused the pass; false when `memberId` leads no run that can go on. */
+  /**
+   * {@link continueAsHost}, throwing what refused the pass; false when
+   * `memberId` leads no run that can go on. `untilStarted` answers once the
+   * lead's turn has begun, and throws what kept it from beginning too.
+   */
   async continueThroughLead(
     runId: string,
     memberId: string,
     text: string,
     row: Record<string, unknown>,
+    untilStarted = false,
   ): Promise<boolean> {
     const em = this.em.fork();
     const found = await this.runDao.getById(runId, em);
@@ -3343,7 +3355,19 @@ export class TeamExecutorService
     if (triggerMemberId(team) !== memberId) {
       return false;
     }
-    await this.walkAgain(em, run, text, [], row);
+    if (!untilStarted) {
+      await this.walkAgain(em, run, text, [], row);
+      return true;
+    }
+    const start = Promise.withResolvers<void>();
+    await this.walkAgain(em, run, text, [], row, {
+      leadTurn: true,
+      leadStart: { began: start.resolve, failed: start.reject },
+    });
+    void (this.drivesStarting.get(runId)?.ready ?? Promise.resolve())
+      .then(() => this.registry.settled(runId))
+      .then(() => start.reject(new Error(STOPPED_BEFORE_LAUNCH)));
+    await start.promise;
     return true;
   }
 
@@ -12552,6 +12576,9 @@ export class TeamExecutorService
       } catch (err) {
         startingPassMembers.delete(node.id);
         markRootWorking(node.id, false);
+        if (node.id === run.lead) {
+          run.restart?.leadStart?.failed(err);
+        }
         // Gated like the three sibling settle paths (:1193, and the two cancel
         // routes): a member can hold live CALLEE turns alongside its own
         // turn — which is why `liveTurnsByNode` exists at all — so sweeping
@@ -12592,6 +12619,9 @@ export class TeamExecutorService
       startingPassMembers.delete(node.id);
       runningHandles.set(node.id, handle);
       endStart(node.id);
+      if (node.id === run.lead) {
+        run.restart?.leadStart?.began();
+      }
 
       void handle.done.then(async () => {
         // Compacted BEFORE the settle, while this turn still owns the member's
@@ -13706,6 +13736,10 @@ export class TeamExecutorService
       images: TurnImage[],
       monitorProgress = false,
       results?: WakeResults,
+      opening?: {
+        onStarted: () => void;
+        onNotStarted: (reason?: string) => void;
+      },
     ): Promise<void> => {
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
@@ -13735,6 +13769,13 @@ export class TeamExecutorService
         const lastTurn = releaseNodeTurn(node.id);
         const recordSwept = lastTurn ? sweepApprovals(node.id) : null;
         results?.returned();
+        opening?.onNotStarted(
+          cancelRequested
+            ? undefined
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        );
         endConversationTurn(node.id);
         const outcome = cancelRequested ? 'cancelled' : 'failed';
         if (outcome === 'failed') {
@@ -13768,6 +13809,7 @@ export class TeamExecutorService
       }
       continuationHandles.set(node.id, handle);
       endStart(node.id);
+      opening?.onStarted();
       void handle.done.then(async () => {
         await drained();
         const settledTurn = finish();
@@ -14442,7 +14484,7 @@ export class TeamExecutorService
     this.wakesOpening.set(runId, () => wakesOpening > 0);
     this.monitorWakers.set(
       runId,
-      (caller, prompt, row, onDropped, opener, onStarted) => {
+      (caller, prompt, row, onDropped, opener, onStarted, onNotStarted) => {
         if (cancelRequested) {
           return 'refused';
         }
@@ -14479,7 +14521,18 @@ export class TeamExecutorService
           onBusy: (rewake) => redeliverWhenEnded(caller, rewake),
           start: async () => {
             reserveStart(memberId);
-            onStarted();
+            if (onNotStarted === undefined) {
+              onStarted();
+            } else {
+              try {
+                cwd = await this.turnFolderOf(runId, cwd);
+              } catch (err) {
+                endStart(memberId);
+                onNotStarted(err instanceof Error ? err.message : String(err));
+                await finishRunIfSettled();
+                return;
+              }
+            }
             try {
               await persistItem(memberId, 'system', null, row);
             } catch (err) {
@@ -14491,6 +14544,8 @@ export class TeamExecutorService
               this.callBroker.withOpenQuestions(runId, caller, prompt),
               [],
               monitorProgress,
+              undefined,
+              onNotStarted && { onStarted, onNotStarted },
             );
           },
         });

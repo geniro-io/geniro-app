@@ -363,7 +363,7 @@ export function useMessageQueue({
   /** A resend refused for good leaves the queue; true when `err` was that. */
   const dropRefused = useLatestCallback(
     (runId: string, message: QueuedMessage, err: unknown): boolean => {
-      if (!isResendRefused(err)) {
+      if (!isResendRefused(err, message.resends)) {
         return false;
       }
       // First, so its words are never held nowhere.

@@ -165,7 +165,7 @@ export class StageWakeService implements OnModuleInit {
     rowMessage: string,
     withdrawn?: () => boolean,
     onStarted?: () => void,
-    onDropped?: () => void,
+    onDropped?: (reason?: string) => void,
   ): Promise<boolean> {
     if (lead === null) {
       onStarted?.();
@@ -177,7 +177,13 @@ export class StageWakeService implements OnModuleInit {
       !reachable &&
       (onDropped === undefined
         ? await this.executor.continueAsHost(runId, lead, prompt, opening)
-        : await this.executor.continueThroughLead(runId, lead, prompt, opening))
+        : await this.executor.continueThroughLead(
+            runId,
+            lead,
+            prompt,
+            opening,
+            true,
+          ))
     ) {
       onStarted?.();
       return true;

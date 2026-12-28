@@ -24,6 +24,16 @@ export const Refused: Story = {
   args: { reason: 'the model is over its context window' },
 };
 
+export const LongReasonOnAPhone: Story = {
+  args: {
+    reason:
+      'cwd does not exist: /Users/someone/Library/Application Support/Geniro/worktrees/0f9a6d8c-4c5c-4ea9-aef4-9c289ec3a73e',
+  },
+  decorators: [
+    (story) => <div className="flex w-[320px] justify-end">{story()}</div>,
+  ],
+};
+
 export const WaitingInTheQueue: Story = { args: { again: 'queued' } };
 
 export const SentAgain: Story = { args: { again: 'sent' } };

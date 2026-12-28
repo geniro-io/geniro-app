@@ -35430,7 +35430,7 @@ describe('commit marking', () => {
 });
 
 describe('TeamExecutorService — the user’s answer to a standing question of the lead', () => {
-  async function askedByLead() {
+  async function askedByLead(cwd = dir) {
     const wakes = new HostWakeBus();
     const harness = setup(4870, { hostWakes: wakes });
     const { service, sessions, stages, bus, approvals, claude } = harness;
@@ -35466,7 +35466,7 @@ describe('TeamExecutorService — the user’s answer to a standing question of 
     const run = await service.startRun({
       slug: 'q',
       team: teamOf([member('a'), member('b')], { name: 'q' }),
-      cwd: dir,
+      cwd,
       prompt: 'go',
     });
     await drain();
@@ -35554,5 +35554,78 @@ describe('TeamExecutorService — the user’s answer to a standing question of 
     expect(prompts()).toEqual(['go']);
     expect(userTexts(itemDao, run.id)).toEqual(['go', 'Redis']);
     expect(notSent()).toEqual([expect.stringContaining('cwd does not exist')]);
+  });
+
+  it('stays in the thread as not sent when the folder went missing after the team finished, and nothing says the agent was told', async () => {
+    const folder = join(dir, 'worktree');
+    mkdirSync(folder);
+    const { service, claude, runDao, itemDao, run, answer, notSent, prompts } =
+      await askedByLead(folder);
+    completeTurn(claude.starts[0]!, 'asked');
+    await drain();
+    rmSync(folder, { recursive: true });
+
+    await answer();
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toEqual([expect.stringContaining('cwd does not exist')]);
+    expect(
+      itemDao.items.filter(({ payload }) => payload.includes('Told the agent')),
+    ).toEqual([]);
+    expect(runDao.runs.get(run.id)!.status).toBe('completed');
+
+    mkdirSync(folder);
+    await service.sendMessage(run.id, 'Redis');
+    await drain();
+    expect(prompts()).toEqual(['go', 'Redis']);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('stays in the thread as not sent, with the reason, when the turn it opens cannot start', async () => {
+    const { claude, answer, notSent, prompts } = await askedByLead();
+    completeTurn(claude.starts[0]!, 'asked');
+    await drain();
+    claude.validateModel = () => Promise.reject(new Error('unknown model'));
+
+    await answer();
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toEqual(['unknown model']);
+  });
+
+  it('stays in the thread as not sent when Stop comes while the turn it opens is starting', async () => {
+    const { service, claude, run, answer, notSent, prompts } =
+      await askedByLead();
+    completeTurn(claude.starts[0]!, 'asked');
+    await drain();
+    claude.validateModel = () => new Promise(() => {});
+    const answered = answer();
+    await drain();
+
+    await service.cancel(run.id);
+    await answered;
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toHaveLength(1);
+  });
+
+  it('stays in the thread as not sent when Stop comes while a stopped team is starting again for it', async () => {
+    const { service, claude, run, answer, notSent, prompts } =
+      await askedByLead();
+    await service.cancel(run.id);
+    await drain();
+    let checks = 0;
+    claude.validateModel = () =>
+      (checks += 1) === 1 ? Promise.resolve() : new Promise(() => {});
+    const answered = answer();
+    await drain();
+    expect(checks).toBe(2);
+
+    await service.cancel(run.id);
+    await answered;
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toHaveLength(1);
   });
 });

@@ -112,6 +112,10 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       handedBack,
       'host',
       started,
+      (reason) => {
+        this.inFlight.delete(key);
+        this.owe(wakes, reason);
+      },
     );
     if (woke === 'busy') {
       return;
@@ -139,10 +143,10 @@ export class HostWakeGraphDelivery implements OnModuleInit {
   }
 
   /** The wakes' last attempt, which settles them: a boot never sends them again. */
-  private owe(wakes: readonly HostWake[]): void {
+  private owe(wakes: readonly HostWake[], reason?: string): void {
     for (const wake of unwithdrawn(wakes)) {
       if (wake.note === null) {
-        wake.onDropped?.();
+        wake.onDropped?.(reason);
         continue;
       }
       // Settled only when the note was kept: one dropped at shutdown leaves

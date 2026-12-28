@@ -1136,10 +1136,13 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       await this.answerOutbox?.notSent(runId, [requestId], reason);
       onStarted?.();
     };
-    const started: [(() => boolean)?, (() => void)?, (() => void)?] =
-      onStarted === undefined ? [] : [withdrawn, onStarted];
+    const started: [
+      (() => boolean)?,
+      (() => void)?,
+      ((reason?: string) => void)?,
+    ] = onStarted === undefined ? [] : [withdrawn, onStarted];
     if (shownWhenDropped) {
-      started[2] = () => void notSent();
+      started[2] = (reason) => void notSent(reason);
     }
     try {
       await this.stageWakes.wakeLead(

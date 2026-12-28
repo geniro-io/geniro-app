@@ -365,13 +365,16 @@ export type PickTrigger = (
   anchor: (node: HTMLElement | null) => void,
 ) => React.ReactNode;
 
-/** The closed control of a picker, given what it shows as its value. */
-export type PickFace = (face: React.ReactNode) => PickTrigger;
+/** The closed control of a picker, given its value's glyph and words. */
+export type PickFace = (
+  icon: React.ReactNode,
+  words: React.ReactNode,
+) => PickTrigger;
 
 /** The value as a chip with a chevron. */
 export const chipFace =
   (className?: string): PickFace =>
-  (face) =>
+  (icon, words) =>
   (props, anchor) => (
     <button
       {...props}
@@ -381,7 +384,10 @@ export const chipFace =
         'max-w-full min-w-0',
         className,
       )}>
-      <span className="flex min-w-0 items-center gap-[6px]">{face}</span>
+      <span className="flex min-w-0 items-center gap-[6px]">
+        {icon}
+        <span className="min-w-0 truncate">{words}</span>
+      </span>
       <ChipChevron />
     </button>
   );

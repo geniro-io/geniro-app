@@ -1,3 +1,4 @@
+import { Folder, MessagesSquare } from 'lucide-react';
 import { useContext } from 'react';
 
 import { AgentIdentityContext } from '../agent-identity';
@@ -10,8 +11,7 @@ import {
   workerLabelOf,
 } from '../chats/thread-row-parts';
 import { Skeleton } from '../components/ui/skeleton';
-import { cn } from '../components/ui/utils';
-import { PropertyRow, VALUE_INSET } from './task-fields';
+import { SIDE_ROW_CLASS, SideIcon } from './task-side-parts';
 
 export function attachedThreadLabel(
   run: RunDto,
@@ -27,35 +27,47 @@ export function attachedThreadLabel(
   );
 }
 
-/** Who works on a task attached to a chat and where: the chat's own, stated and not picked here. */
-export function AttachedThreadRows({
+/** Who works on a task attached to a chat: the chat's own, stated and not picked here. */
+export function AttachedAgentLine({
   run,
-  folder,
   teams,
 }: {
   run: RunDto | null;
-  folder: string | null;
   teams: readonly TargetTeam[];
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const label =
     run === null ? null : attachedThreadLabel(run, teams, identities);
   return (
-    <>
-      <PropertyRow name="Agent">
-        <span
-          title="Same as in its chat"
-          className={cn('min-w-0 truncate', VALUE_INSET)}>
-          {label ?? <Skeleton className="w-[96px]" />}
-        </span>
-      </PropertyRow>
-      {folder === null ? null : (
-        <PropertyRow name="Works in">
-          <span title={folder} className={cn('min-w-0 truncate', VALUE_INSET)}>
-            {shortenPath(folder)}
-          </span>
-        </PropertyRow>
-      )}
-    </>
+    <span
+      data-slot="task-attached-agent"
+      title="Same as in its chat"
+      className={SIDE_ROW_CLASS}>
+      <SideIcon>
+        <MessagesSquare className="size-[14px]" />
+      </SideIcon>
+      <span className="min-w-0 truncate">
+        {label ?? <Skeleton className="w-[96px]" />}
+      </span>
+    </span>
+  );
+}
+
+/** Where its chat works. */
+export function AttachedFolderLine({
+  folder,
+}: {
+  folder: string;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="task-attached-folder"
+      title={folder}
+      className={SIDE_ROW_CLASS}>
+      <SideIcon>
+        <Folder className="size-[14px]" />
+      </SideIcon>
+      <span className="min-w-0 truncate">{shortenPath(folder)}</span>
+    </span>
   );
 }

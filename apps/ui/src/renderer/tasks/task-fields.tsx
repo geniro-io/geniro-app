@@ -258,11 +258,16 @@ export function DueDatePicker({
   value,
   finished,
   onCommit,
+  placeholder = 'None',
+  className,
 }: {
   value: string | null;
   /** The task is done, where a past day is not late. */
   finished: boolean;
   onCommit: (next: string | null) => void;
+  /** The words of no day. */
+  placeholder?: string;
+  className?: string;
 }): React.JSX.Element {
   return (
     <>
@@ -270,8 +275,8 @@ export function DueDatePicker({
         id="task-due-date"
         aria-label="Due date"
         value={value ?? ''}
-        placeholder="None"
-        className="bg-transparent pl-[8px] font-normal"
+        placeholder={placeholder}
+        className={cn('bg-transparent pl-[8px] font-normal', className)}
         describe={(day) => {
           const view = dueDateView(day, undefined, finished);
           return view === null
@@ -296,30 +301,16 @@ export function DueDatePicker({
   );
 }
 
-function PriorityFace({
-  value,
-}: {
-  value: TaskDto['priority'];
-}): React.JSX.Element {
+function priorityGlyphOf(value: TaskDto['priority']): React.ReactNode {
   const meta = priorityMeta(value);
-  const Icon = meta.icon;
   const glyphed =
     value === TaskPriority.Urgent ||
     value === TaskPriority.None ||
     PRIORITY_BARS[value] !== undefined;
-  return (
-    <span
-      className={cn(
-        'flex items-center gap-[6px]',
-        value === TaskPriority.None && 'text-hint',
-      )}>
-      {glyphed ? (
-        <PriorityGlyph priority={value} showNone />
-      ) : (
-        <Icon className={cn('size-[14px]', meta.className)} aria-hidden />
-      )}
-      {value === TaskPriority.None ? 'None' : meta.label}
-    </span>
+  return glyphed ? (
+    <PriorityGlyph priority={value} showNone />
+  ) : (
+    <meta.icon className={cn('size-[14px]', meta.className)} aria-hidden />
   );
 }
 
@@ -350,16 +341,26 @@ export function priorityChoice({
 export function PriorityPicker({
   value,
   onChange,
+  noneLabel = 'None',
   face = chipFace(),
 }: {
   value: TaskDto['priority'];
   onChange: (priority: TaskDto['priority']) => void;
+  /** The words of no priority, where no name stands beside the value. */
+  noneLabel?: string;
   face?: PickFace;
 }): React.JSX.Element {
   return (
     <PickMenu
       {...priorityChoice({ value, onChange })}
-      renderTrigger={face(<PriorityFace value={value} />)}
+      renderTrigger={face(
+        priorityGlyphOf(value),
+        value === TaskPriority.None ? (
+          <span className="text-hint">{noneLabel}</span>
+        ) : (
+          priorityMeta(value).label
+        ),
+      )}
     />
   );
 }
@@ -398,13 +399,11 @@ export function TaskStatusPicker({
       ]}
       onChange={(next) => onChange?.(next)}
       renderTrigger={face(
-        <>
-          <StatusIcon
-            className={cn('size-[14px] shrink-0', status.className)}
-            aria-hidden
-          />
-          <span className="min-w-0 truncate">{status.label}</span>
-        </>,
+        <StatusIcon
+          className={cn('size-[14px] shrink-0', status.className)}
+          aria-hidden
+        />,
+        status.label,
       )}
     />
   );
@@ -601,6 +600,53 @@ export function AgentModelPicker({
   );
 }
 
+/** What the worker may do without asking; null where its CLI offers no choice. */
+export function usePermissions(
+  value: TaskWorkerValue,
+  onChange: (patch: TaskFieldsPatch) => void,
+  context: TaskFieldsContext,
+  look: { className?: string; icon?: React.ReactNode } = {},
+): React.ReactNode | null {
+  const { target, agentKind, epicCli, approval } = useTaskWorker(
+    value,
+    context,
+  );
+  if (target === null) {
+    return null;
+  }
+  if (agentKind === null) {
+    return (
+      <span className={cn(VALUE_INSET, look.className)} title={NEVER_ASKS.hint}>
+        {look.icon}
+        {NEVER_ASKS.label}
+      </span>
+    );
+  }
+  if (approval.approvalModesLoading) {
+    return <LoadingChip noun="permissions" />;
+  }
+  if ((approval.approvalModes ?? []).length === 0) {
+    return null;
+  }
+  return (
+    <ApprovalModeSelect
+      ariaLabel="Permissions"
+      capability={approval.approvalCapability}
+      value={value.approval}
+      className={cn(look.className, value.approval !== null && 'font-semibold')}
+      leadingIcon={look.icon}
+      inherited={{
+        label: epicCli?.approval ? SAME_AS.epic : 'cli default',
+        mode: epicCli?.approval ?? null,
+        onReset: () => onChange({ approval: null }),
+      }}
+      // `plan` writes a plan and stops: nothing to pin on a task.
+      withheld={PLAN_WITHHELD}
+      onChange={(next) => onChange({ approval: next })}
+    />
+  );
+}
+
 /** Who works on it and what it may do without asking: a task's own rows, and a big task's for all of its tasks. */
 export function TaskWorkerRows({
   value,
@@ -613,10 +659,7 @@ export function TaskWorkerRows({
   context: TaskFieldsContext;
   who?: string;
 }): React.JSX.Element {
-  const { target, agentKind, epicCli, approval } = useTaskWorker(
-    value,
-    context,
-  );
+  const permissions = usePermissions(value, onChange, context);
   return (
     <>
       <PropertyRow name="Agent">
@@ -627,33 +670,8 @@ export function TaskWorkerRows({
           {...(who === undefined ? {} : { who })}
         />
       </PropertyRow>
-      {target === null ? null : agentKind === null ? (
-        <PropertyRow name="Permissions">
-          <span className={VALUE_INSET} title={NEVER_ASKS.hint}>
-            {NEVER_ASKS.label}
-          </span>
-        </PropertyRow>
-      ) : approval.approvalModesLoading ? (
-        <PropertyRow name="Permissions">
-          <LoadingChip noun="permissions" />
-        </PropertyRow>
-      ) : (approval.approvalModes ?? []).length === 0 ? null : (
-        <PropertyRow name="Permissions">
-          <ApprovalModeSelect
-            ariaLabel="Permissions"
-            capability={approval.approvalCapability}
-            value={value.approval}
-            className={value.approval === null ? undefined : 'font-semibold'}
-            inherited={{
-              label: epicCli?.approval ? SAME_AS.epic : 'cli default',
-              mode: epicCli?.approval ?? null,
-              onReset: () => onChange({ approval: null }),
-            }}
-            // `plan` writes a plan and stops: nothing to pin on a task.
-            withheld={PLAN_WITHHELD}
-            onChange={(next) => onChange({ approval: next })}
-          />
-        </PropertyRow>
+      {permissions === null ? null : (
+        <PropertyRow name="Permissions">{permissions}</PropertyRow>
       )}
     </>
   );
@@ -786,16 +804,19 @@ export function WorksInEditor({
   );
 }
 
-export function WorksInRow(
-  props: React.ComponentProps<typeof WorksInEditor>,
-): React.JSX.Element {
+/** Where the next run works, as a value that opens the choice, and where the last one did. */
+export function WorksInField({
+  className,
+  ...props
+}: React.ComponentProps<typeof WorksInEditor> & {
+  className?: string;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const { place, words, own } = worksInWords(props.value, props.context);
   const ranIn = props.lastRun?.place ?? null;
-  const ranElsewhere = ranIn !== null && ranIn !== place;
   return (
-    <PropertyRow name="Works in" align={ranElsewhere ? 'top' : 'center'}>
+    <>
       <button
         ref={triggerRef}
         type="button"
@@ -804,32 +825,28 @@ export function WorksInRow(
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className={cn(
-          chipVariants({ interactive: true, tone: 'active' }),
-          'max-w-full min-w-0 shrink',
-          own && 'font-semibold',
-        )}>
+        className={cn(className, 'min-w-0 shrink', own && 'font-semibold')}>
+        <Folder
+          className="size-[14px] shrink-0 text-muted-foreground"
+          aria-hidden
+        />
         <span className="min-w-0 truncate">{words}</span>
-        <ChipChevron />
       </button>
       <BoardPanel
         open={open}
         onClose={() => setOpen(false)}
         triggerRef={triggerRef}
         label="Works in"
-        align="end">
+        align="start">
         <WorksInEditor {...props} />
       </BoardPanel>
-      {!ranElsewhere ? null : (
+      {ranIn === null || ranIn === place ? null : (
         <p
           data-slot="task-last-run"
-          className={cn(
-            'w-full pb-[4px] text-[12px]/[17px] text-hint max-sm:text-[13px]/[18px]',
-            VALUE_INSET,
-          )}>
+          className="pl-[24px] text-[12px]/[17px] text-hint max-sm:text-[13px]/[18px]">
           Last run {WORKPLACE_META[ranIn].label.toLowerCase()}
         </p>
       )}
-    </PropertyRow>
+    </>
   );
 }

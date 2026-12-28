@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   changelogModule,
@@ -24,6 +24,11 @@ import {
   resolveFragmentReleases,
   unreleasedChanges,
 } from './changelog';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:child_process')>();
+  return { ...original, execFileSync: vi.fn(original.execFileSync) };
+});
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 
@@ -300,6 +305,57 @@ describe('beta and stable releases', () => {
       beta: { version: '1.0.1-beta.2', date: '2026-03-01' },
       stable: { version: '1.0.1', date: '2026-03-01' },
     });
+  });
+
+  it('reads an annotated tag by the commit it names', () => {
+    writeFragment('a.md', '### Fixed\n\n- A\n');
+    commit('fix: a', '2026-03-01');
+    run('-c', 'tag.gpgsign=false', 'tag', '-a', 'v1.1.0', '-m', 'Release');
+
+    expect(
+      resolveChangeReleases(root, ['changelog/unreleased/a.md']).get(
+        'changelog/unreleased/a.md',
+      ),
+    ).toEqual({ beta: null, stable: { version: '1.1.0', date: '2026-03-01' } });
+  });
+
+  it('passes over a lower tag whose branch does not hold the change', () => {
+    run('branch', 'hotfix');
+    writeFragment('a.md', '### Fixed\n\n- A\n');
+    commit('fix: a', '2026-03-01');
+    run('checkout', '-q', '-b', 'trunk');
+    run('checkout', '-q', 'hotfix');
+    writeFileSync(join(root, 'urgent.txt'), 'x');
+    commit('fix: urgent', '2026-03-02');
+    run('tag', 'v1.0.1');
+    run('checkout', '-q', 'trunk');
+    run('-c', 'commit.gpgsign=false', 'merge', '-q', '--no-edit', 'hotfix');
+    run('tag', 'v1.1.0');
+
+    expect(
+      resolveChangeReleases(root, ['changelog/unreleased/a.md']).get(
+        'changelog/unreleased/a.md',
+      )?.stable?.version,
+    ).toBe('1.1.0');
+  });
+
+  it('starts no more git processes for more fragments', () => {
+    const processes = (): number => {
+      vi.mocked(execFileSync).mockClear();
+      loadChangelog(root);
+      return vi.mocked(execFileSync).mock.calls.length;
+    };
+    writeFragment('a.md', '### Fixed\n\n- A\n');
+    commit('fix: a', '2026-03-01');
+    run('tag', 'v1.1.0');
+    const forOne = processes();
+    for (const [index, name] of ['b', 'c', 'd'].entries()) {
+      writeFragment(`${name}.md`, `### Fixed\n\n- ${name}\n`);
+      commit(`fix: ${name}`, '2026-03-02');
+      run('tag', `v1.${index + 2}.0`);
+    }
+
+    expect(processes()).toBe(forOne);
   });
 
   it('files a change only a beta carries under that beta, marked as a pre-release', () => {

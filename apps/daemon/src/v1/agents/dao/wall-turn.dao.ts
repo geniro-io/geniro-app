@@ -118,14 +118,15 @@ export class WallTurnDao extends BaseDao<WallTurn> {
               turn.exists(
                 turn
                   .selectFrom('items')
-                  // `id` is in no index on `run_id`, so SQLite seeks by
-                  // `(run_id, seq)` instead of walking a covering one.
                   .select('items.id')
                   .where('items.run_id', '=', runId)
                   .where('items.seq', '=', (item) =>
                     item.ref('turn.value', '->>').key('seq'),
                   )
-                  .where('items.deleted_at', 'is', null),
+                  .where('items.deleted_at', 'is', null)
+                  // Without a limit SQLite joins the check and walks every row
+                  // of the run in a covering index.
+                  .limit(1),
               ),
             ),
         )

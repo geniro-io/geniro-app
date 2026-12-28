@@ -2,24 +2,24 @@ import { resolve } from 'node:path';
 
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import { defineConfig } from 'electron-vite';
 
 import { changelogPlugin } from './scripts/changelog.ts';
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
+        output: { strict: true },
       },
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         input: { index: resolve(__dirname, 'src/preload/index.ts') },
+        output: { strict: true },
       },
     },
   },
@@ -53,11 +53,11 @@ export default defineConfig({
       // JS in all) for the window to parse on every launch. Whitespace and
       // syntax only: identifiers keep their names, so a renderer stack trace
       // in the debug log still reads.
-      minify: 'esbuild',
-      rollupOptions: {
+      minify: 'oxc',
+      rolldownOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') },
+        output: { minify: { compress: true, mangle: false, codegen: true } },
       },
     },
-    esbuild: { minifyIdentifiers: false },
   },
 });

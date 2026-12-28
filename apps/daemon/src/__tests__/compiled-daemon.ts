@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -31,9 +32,11 @@ async function compile(workspace: string, out: string): Promise<void> {
   const modules = join(to, 'node_modules');
   mkdirSync(modules, { recursive: true });
   copyFileSync(join(from, 'package.json'), join(to, 'package.json'));
-  for (const name of readdirSync(join(from, 'node_modules'))) {
+  // pnpm hoists: a workspace with nothing of its own gets no node_modules.
+  const own = join(from, 'node_modules');
+  for (const name of existsSync(own) ? readdirSync(own) : []) {
     if (!name.startsWith('.') && name !== '@packages') {
-      symlinkSync(join(from, 'node_modules', name), join(modules, name));
+      symlinkSync(join(own, name), join(modules, name));
     }
   }
   symlinkSync(join(out, 'packages'), join(modules, '@packages'));

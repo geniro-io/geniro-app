@@ -42,7 +42,11 @@ export function PriorityGlyph({
           className={cn(
             'w-[3px] rounded-[1px]',
             height,
-            index < lit ? 'bg-muted-foreground' : 'bg-accent',
+            index < lit
+              ? 'bg-muted-foreground'
+              : lit === 0
+                ? 'bg-muted-foreground/35'
+                : 'bg-accent',
           )}
         />
       ))}

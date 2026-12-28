@@ -1,12 +1,27 @@
+import { CalendarDays } from 'lucide-react';
 import { memo } from 'react';
 
 import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { cn } from '../components/ui/utils';
+import { DEFAULT_DISPLAY } from './board-display';
 import { RowStateMark } from './board-state';
-import { LoudPriority } from './priority-glyph';
+import { dayLabel } from './due-date';
+import { PriorityGlyph } from './priority-glyph';
 import { taskIdentifier } from './task-identifier';
-import { DueMark, LabelMark } from './task-parts';
-import { type TaskRowProps, taskWords } from './task-row';
+import {
+  CardLabels,
+  DueMark,
+  EpicProgress,
+  ParentPill,
+  PILL_CLASS,
+} from './task-parts';
+import {
+  movable,
+  shownOf,
+  StatusGlyph,
+  type TaskRowProps,
+  taskWords,
+} from './task-row';
 import { isClosed } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
 
@@ -14,7 +29,9 @@ import { TaskTypeIcon } from './task-type-icon';
 export const TaskCard = memo(function TaskCard({
   task,
   taskKey,
-  state,
+  state: rowState,
+  face = null,
+  display = DEFAULT_DISPLAY,
   selected = false,
   dragging = false,
   onOpen,
@@ -22,51 +39,71 @@ export const TaskCard = memo(function TaskCard({
   onDragEnd,
   onKeyDown,
 }: TaskRowProps): React.JSX.Element {
-  const hasFoot = task.labels.length > 0 || task.dueDate !== null;
+  const { has, state } = shownOf(display, rowState);
+  const created = dayLabel(task.createdAt);
+  const drags = onDragStart !== undefined && movable(task);
   return (
     <button
       type="button"
       data-task-id={task.id}
       data-board-row
-      draggable={onDragStart !== undefined}
-      aria-label={taskWords(task, taskKey, state)}
-      onDragStart={(event) => {
-        event.dataTransfer.setData('text/plain', task.id);
-        event.dataTransfer.effectAllowed = 'move';
-        onDragStart?.(task.id);
-      }}
+      draggable={drags}
+      aria-label={taskWords(task, taskKey, rowState)}
+      onDragStart={
+        drags
+          ? (event) => {
+              event.dataTransfer.setData('text/plain', task.id);
+              event.dataTransfer.effectAllowed = 'move';
+              onDragStart(task.id);
+            }
+          : undefined
+      }
       onDragEnd={onDragEnd}
       onClick={() => onOpen(task.id)}
       onKeyDown={(event) => onKeyDown?.(event, task.id)}
       className={cn(
-        'flex w-full min-w-0 cursor-pointer flex-col gap-[7px] rounded-card bg-card px-[12px] py-[10px] text-left ring-1 ring-border/60',
+        'flex w-full min-w-0 cursor-pointer flex-col gap-[8px] rounded-card bg-card px-[12px] py-[10px] text-left ring-1 ring-border/60',
         CARD_BUTTON_CLASS,
         selected && 'bg-accent',
         dragging && 'opacity-40',
       )}>
-      <span className="flex min-h-[20px] w-full min-w-0 items-center gap-[7px]">
+      <span className="flex min-h-[20px] w-full min-w-0 items-center gap-[7px] text-[12.5px] text-hint tabular-nums">
         <TaskTypeIcon type={task.type} />
-        <span className="shrink-0 font-mono text-[11.5px] text-hint">
-          {taskIdentifier(taskKey, task.number)}
+        {has('id') ? taskIdentifier(taskKey, task.number) : null}
+        <span className="ml-auto flex shrink-0">{face}</span>
+      </span>
+      <span className="flex w-full min-w-0 items-start gap-[7px]">
+        <span className="flex h-[18px] shrink-0 items-center">
+          <StatusGlyph status={task.status} />
         </span>
-        <LoudPriority priority={task.priority} />
-        <span className="ml-auto flex min-w-0 justify-end">
-          <RowStateMark state={state} taskKey={taskKey} />
+        <span
+          title={task.title}
+          className={cn(
+            'line-clamp-2 min-w-0 text-[13px]/[18px] font-medium wrap-anywhere',
+            isClosed(task.status) && 'text-muted-foreground',
+          )}>
+          {task.title}
         </span>
       </span>
-      <span
-        title={task.title}
-        className={cn(
-          'line-clamp-3 text-[13px] leading-[18px] font-medium wrap-anywhere',
-          isClosed(task.status) && 'text-muted-foreground',
-        )}>
-        {task.title}
+      <span className="flex w-full min-w-0 flex-wrap items-center gap-[6px] empty:hidden">
+        <RowStateMark state={state} taskKey={taskKey} />
+        {has('priority') ? (
+          <span className={cn(PILL_CLASS, 'px-[7px]')}>
+            <PriorityGlyph priority={task.priority} showNone />
+          </span>
+        ) : null}
+        <EpicProgress task={task} />
+        {has('epic') ? <ParentPill task={task} /> : null}
+        {has('labels') ? <CardLabels labels={task.labels} /> : null}
+        {has('due') && task.dueDate !== null ? (
+          <span className={PILL_CLASS}>
+            <CalendarDays className="size-[12px] shrink-0" aria-hidden />
+            <DueMark task={task} className="text-[12px]" />
+          </span>
+        ) : null}
       </span>
-      {hasFoot ? (
-        <span className="flex min-h-[18px] w-full min-w-0 items-center gap-[10px]">
-          <LabelMark labels={task.labels} />
-          <DueMark task={task} />
-        </span>
+      {has('created') && created !== null ? (
+        <span className="text-[12px]/[16px] text-hint">Created {created}</span>
       ) : null}
     </button>
   );

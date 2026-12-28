@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import { tabStops } from '../components/ui/focus-trap';
+import { pointerWasLastInput } from '../components/ui/last-input';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -14,6 +15,7 @@ export function BoardPanel({
   triggerRef,
   label,
   titled = true,
+  done = true,
   align = 'end',
   className = 'w-[300px]',
   children,
@@ -24,6 +26,8 @@ export function BoardPanel({
   label: string;
   /** False where the content has a heading of its own. */
   titled?: boolean;
+  /** False where one pick closes the sheet, which then needs no Done. */
+  done?: boolean;
   align?: 'start' | 'end';
   className?: string;
   children: React.ReactNode;
@@ -33,7 +37,7 @@ export function BoardPanel({
     <BottomSheet
       open={open}
       onClose={onClose}
-      {...(titled ? { title: label, done: true } : { label })}>
+      {...(titled ? { title: label, done } : { label })}>
       {children}
     </BottomSheet>
   ) : (
@@ -52,7 +56,7 @@ export function BoardPanel({
   );
 }
 
-const ROW_CLASS =
+export const PANEL_ROW_CLASS =
   'flex min-h-menu-item w-full min-w-0 items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground max-sm:min-h-[46px] max-sm:gap-[12px] max-sm:rounded-card max-sm:px-[12px] max-sm:text-[15px]';
 
 const PRESS_CLASS =
@@ -115,7 +119,11 @@ export function PanelGroup({
   );
 }
 
-function RowIcon({ children }: { children: React.ReactNode }): React.ReactNode {
+export function PanelRowIcon({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.ReactNode {
   return children === undefined ? null : (
     <span
       aria-hidden="true"
@@ -159,14 +167,14 @@ export function PanelRow({
       disabled={disabled}
       onClick={onPress}
       className={cn(
-        ROW_CLASS,
+        PANEL_ROW_CLASS,
         PRESS_CLASS,
         checked === true && 'bg-accent',
         destructive && 'text-destructive',
         className,
       )}
       {...props}>
-      <RowIcon>{icon}</RowIcon>
+      <PanelRowIcon>{icon}</PanelRowIcon>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="wrap-anywhere">{label}</span>
         {note === undefined ? null : (
@@ -205,8 +213,8 @@ export function PanelControlRow({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className={ROW_CLASS}>
-      <RowIcon>{icon}</RowIcon>
+    <div className={PANEL_ROW_CLASS}>
+      <PanelRowIcon>{icon}</PanelRowIcon>
       <label
         htmlFor={htmlFor}
         className="min-w-0 flex-1 cursor-pointer [font:inherit]">
@@ -233,23 +241,29 @@ export function PanelPage({
   const back = useRef<HTMLButtonElement | null>(null);
   const page = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    // A page of one field takes the focus into the field itself.
+    // A page of one field takes the focus into the field itself, and a press
+    // leaves the way back unringed.
     if (page.current?.contains(document.activeElement) !== true) {
-      back.current?.focus({ preventScroll: true });
+      (pointerWasLastInput() ? page.current : back.current)?.focus({
+        preventScroll: true,
+      });
     }
   }, []);
   return (
-    <div ref={page} className="flex min-w-0 flex-col">
+    <div
+      ref={page}
+      tabIndex={-1}
+      className="flex min-w-0 flex-col outline-none">
       <div className="border-b border-border p-[4px] max-sm:p-0 max-sm:pb-[4px]">
         <button
           ref={back}
           type="button"
           aria-label={`Back from ${title}`}
           onClick={onBack}
-          className={cn(ROW_CLASS, PRESS_CLASS, 'font-medium')}>
-          <RowIcon>
+          className={cn(PANEL_ROW_CLASS, PRESS_CLASS, 'font-medium')}>
+          <PanelRowIcon>
             <ChevronLeft />
-          </RowIcon>
+          </PanelRowIcon>
           <span className="min-w-0 flex-1 truncate">{title}</span>
           {count === undefined ? null : (
             <span className="shrink-0 font-normal text-hint tabular-nums">

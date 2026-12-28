@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Hexagon, KanbanSquare } from 'lucide-react';
 import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
@@ -47,8 +48,8 @@ function TabsWithParts(): React.JSX.Element {
       value={{
         view: 'tasks',
         parts: [
-          { id: 'tasks', label: 'Tasks', waits: false },
-          { id: 'epics', label: 'Big tasks', waits: true },
+          { id: 'tasks', label: 'Tasks', icon: KanbanSquare, waits: false },
+          { id: 'epics', label: 'Big tasks', icon: Hexagon, waits: true },
         ],
         current: part,
         onSelect: setPart,

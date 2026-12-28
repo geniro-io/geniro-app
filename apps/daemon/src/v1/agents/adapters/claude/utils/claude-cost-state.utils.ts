@@ -75,12 +75,13 @@ export function findClaudeSessionFileSync(
  * $0.0329 for a turn that cost $0.0056. A process that was killed writes none,
  * and the next one restores the line before it, which is why the LAST one is
  * the answer however much was written after it. Null when the session holds
- * none — the resumed process then starts from zero.
+ * none — the resumed process then starts from zero. Undefined when the file
+ * could not be read, which says nothing about where it starts.
  */
 export function readLastClaudeCostState(
   path: string,
   sessionId: string,
-): ClaudeCostState | null {
+): ClaudeCostState | null | undefined {
   let fd: number | null = null;
   try {
     // Non-blocking, and checked on the descriptor it opened: a blocking open
@@ -89,7 +90,7 @@ export function readLastClaudeCostState(
     fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
     const info = fstatSync(fd);
     if (!info.isFile()) {
-      return null;
+      return undefined;
     }
     let end = info.size;
     // Bytes of a line cut by the previous chunk's start, carried into this one.
@@ -113,7 +114,7 @@ export function readLastClaudeCostState(
     const first = readCostStateLine(carry.toString('utf8'), sessionId);
     return first;
   } catch {
-    return null;
+    return undefined;
   } finally {
     if (fd !== null) {
       try {

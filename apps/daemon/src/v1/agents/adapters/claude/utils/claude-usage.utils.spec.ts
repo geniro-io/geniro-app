@@ -865,14 +865,16 @@ describe('ClaudeSessionCostLedger.seedForResume — a resumed process', () => {
     expect(readClaudeUsage(pricedLine(5), ledger).costUsd).toBeCloseTo(5, 6);
   });
 
-  it('keeps a known total when the read finds no cost-state, so the next result of the same total bills nothing', () => {
-    // The predecessor had not written its line yet when the read ran, and a
-    // reset to zero billed its whole total a second time.
+  it('bills nothing for a first result that did no work and repeats the known total, when the read finds no cost-state', () => {
     const ledger = new ClaudeSessionCostLedger();
     readClaudeUsage(compactResult(40.676), ledger);
-    ledger.seedForResume(SESSION, null);
+    ledger.expectResume(SESSION, () => null);
+    ledger.noteInit(SESSION);
 
-    expect(readClaudeUsage(compactResult(40.676), ledger).costUsd).toBe(0);
+    expect(
+      readClaudeUsage({ ...compactResult(40.676), duration_ms: 49 }, ledger)
+        .costUsd,
+    ).toBe(0);
   });
 });
 
@@ -955,8 +957,8 @@ describe('ClaudeSessionCostLedger — the resume seed waits for the new process'
       },
     ],
   ])('bounds the first result when the read %s', (_, readRestored) => {
-    // The base stays the $50 this ledger knew, but nothing confirmed it is
-    // what the CLI restored: $5 over it is bounded by the line's own tokens.
+    // Nothing confirmed what the CLI restored, so a total that still carries
+    // the earlier $50 is bounded by the line's own tokens.
     const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
     readClaudeUsage(pricedLine(50), ledger);
     ledger.expectResume(SESSION, readRestored);
@@ -964,6 +966,41 @@ describe('ClaudeSessionCostLedger — the resume seed waits for the new process'
 
     expect(readClaudeUsage(pricedLine(55), ledger).costUsd).toBeCloseTo(
       0.0755,
+      6,
+    );
+  });
+
+  it.each([
+    ['from zero when the transcript holds no saved total', () => null, 0.0755],
+    [
+      'from the total it knows when the transcript cannot be read',
+      () => undefined,
+      0.0355,
+    ],
+  ])('measures the first result %s', (_, readRestored, billed) => {
+    const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
+    ledger.noteRecorded(SESSION, 0.04);
+    ledger.expectResume(SESSION, readRestored);
+    ledger.seedPendingResume(SESSION);
+
+    const usage = readClaudeUsage(pricedLine(0.0755), ledger);
+    expect(usage.costUsd).toBeCloseTo(billed, 6);
+    expect(usage.estimatedCostUsd).toBeUndefined();
+    expect(readClaudeUsage(pricedLine(1.0755), ledger).costUsd).toBeCloseTo(
+      1,
+      6,
+    );
+  });
+
+  it('does not bill twice what was filed for a turn stopped in a process that started from zero', () => {
+    const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
+    readClaudeUsage(pricedLine(50), ledger);
+    ledger.expectResume(SESSION, () => null);
+    ledger.seedPendingResume(SESSION);
+    ledger.noteRecorded(SESSION, 0.04);
+
+    expect(readClaudeUsage(pricedLine(0.1), ledger).costUsd).toBeCloseTo(
+      0.06,
       6,
     );
   });

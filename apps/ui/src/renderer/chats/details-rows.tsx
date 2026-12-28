@@ -73,7 +73,11 @@ function Face({
           'ml-auto flex items-center justify-end gap-[6px] truncate text-right text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums max-sm:text-[15px]',
           named ? 'shrink-0' : 'min-w-0',
         )}>
-        {value}
+        {typeof value === 'string' ? (
+          <span className="min-w-0 truncate">{value}</span>
+        ) : (
+          value
+        )}
       </span>
       {chevron ? (
         <ChevronRight

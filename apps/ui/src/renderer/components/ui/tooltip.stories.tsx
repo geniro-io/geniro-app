@@ -18,7 +18,7 @@ export const Sheet: Story = {
   render: () => (
     <ThemePair>
       <div className="flex w-[160px] flex-col items-start gap-[8px]">
-        <TooltipBubble arrow={{ side: 'top', left: 14 }}>
+        <TooltipBubble arrow={{ side: 'top', offset: 14 }}>
           Archive this chat
         </TooltipBubble>
         <Button variant="ghost" size="icon" aria-label="Archive this chat">

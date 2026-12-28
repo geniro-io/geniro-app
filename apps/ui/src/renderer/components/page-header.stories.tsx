@@ -4,6 +4,7 @@ import { Plus, Upload } from 'lucide-react';
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
 import { PageHeader } from './page-header';
 import { SaveState } from './save-state';
+import { SideColumnToggle } from './side-column';
 import { Button } from './ui/button';
 
 const SHEET_COLUMN = 'px-[24px]';
@@ -63,6 +64,13 @@ export const Sheet: Story = {
           onBack={() => {}}
           column={SHEET_COLUMN}
           saveState={<SaveState state="saved" />}
+        />
+        <PageHeader
+          title="General"
+          edgeLead={
+            <SideColumnToggle column="settings" hidden onChange={() => {}} />
+          }
+          column="px-[24px] pl-[44px]"
         />
         <PageHeader
           parents={['Projects']}

@@ -4,6 +4,7 @@ import {
   HOST_ANSWER_QUESTION_TOOL,
   HOST_CLOSE_TODO_TOOL,
   HOST_NOTE_THREAD_TOOL,
+  HOST_PLUGIN_ITEM_TOOL,
   HOST_READ_COMMAND_CENTER_TOOL,
   HOST_START_THREAD_TOOL,
   HOST_TELL_THREADS_TOOL,
@@ -39,7 +40,8 @@ export function isCommandCenterChat(run: Pick<Run, 'commandCenter'>): boolean {
  * `read_command_center` only reads the board the user already sees, the
  * to-do tools only write the list the user reads and ticks off themselves, and
  * `answer_question` passes on only words the daemon found in the user's own
- * messages.
+ * messages, and `plugin_item` acts only in a turn the user opened, on a button
+ * of a plugin they approved, or raises its Start card.
  */
 export function isHostCommandCenterCall(
   serverName: string | null,
@@ -52,6 +54,7 @@ export function isHostCommandCenterCall(
     isHostToolCall(serverName, toolName, HOST_READ_COMMAND_CENTER_TOOL) ||
     isHostToolCall(serverName, toolName, HOST_ADD_TODO_TOOL) ||
     isHostToolCall(serverName, toolName, HOST_CLOSE_TODO_TOOL) ||
-    isHostToolCall(serverName, toolName, HOST_ANSWER_QUESTION_TOOL)
+    isHostToolCall(serverName, toolName, HOST_ANSWER_QUESTION_TOOL) ||
+    isHostToolCall(serverName, toolName, HOST_PLUGIN_ITEM_TOOL)
   );
 }

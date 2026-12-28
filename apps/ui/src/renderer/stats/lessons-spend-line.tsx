@@ -73,6 +73,12 @@ const OWN_REQUESTS = [
     name: 'Memory',
     what: 'questions',
   },
+  {
+    purpose: 'plugin',
+    slot: 'plugins-spend',
+    name: 'Plugins',
+    what: 'agent steps',
+  },
 ] as const;
 
 /** The period's spend on Geniro's own one-off requests, a line per kind that cost anything. */

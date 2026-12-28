@@ -24,11 +24,14 @@ import {
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { pluginFiles } from '../__tests__/plugin-files';
+import { type PluginsWorld, pluginsWorld } from '../__tests__/plugins-world';
 import { withPluginSettings } from '../utils/plugin-file';
 import { type PluginFiles, removePluginFolder } from '../utils/plugin-folder';
+import { PluginButtonRunService } from './plugin-button-run.service';
 import { PluginEventBus } from './plugin-events.bus';
 import { PluginPagesService } from './plugin-pages.service';
 import { PluginRunnerService } from './plugin-runner.service';
+import type { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 
 const COMMAND = 'echo {"ok":true}';
@@ -92,6 +95,7 @@ describe('PluginRunnerService', () => {
   ) => Promise<ManagedCommandResult>;
   let runner: PluginRunnerService;
   let events: PluginEventBus;
+  let world: PluginsWorld;
 
   const folder = async (name: string): Promise<string> => {
     await mkdir(join(root, name));
@@ -138,6 +142,7 @@ describe('PluginRunnerService', () => {
       rootsOf: async () => new Map(rootOf),
     } as unknown as ProjectRootsService;
     events = new PluginEventBus();
+    world = await pluginsWorld(root);
     runner = new PluginRunnerService(
       store,
       new ProcessRegistry(),
@@ -146,8 +151,28 @@ describe('PluginRunnerService', () => {
       events,
       {
         getById: async (id: string) => projects.get(id) ?? null,
+        listRefs: async () =>
+          [...projects].map(([id, project]) => ({
+            ...project,
+            id,
+            name: id,
+            taskKey: null,
+          })),
       } as unknown as ProjectDao,
       new PluginPagesService(store),
+      new PluginButtonRunService(
+        world.db.orm.em,
+        store,
+        world.installs,
+        world.db.records,
+        world.db.places,
+        {} as PluginStepsService,
+        world.messages,
+        events,
+      ),
+      world.installs,
+      world.db.records,
+      world.db.places,
     );
     runner.useCommandRunner((options) => {
       calls.push(options);
@@ -160,6 +185,7 @@ describe('PluginRunnerService', () => {
     // test must not reach the next one's calls.
     runner.useCommandRunner(async () => result());
     vi.useRealTimers();
+    await world.close();
     await removePluginFolder(root);
   });
 

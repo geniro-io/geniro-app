@@ -11,6 +11,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { forgetArtifactAnswers } from './artifact-answers-outbox';
 import { forgetCallDrafts } from './call-draft';
 import { forgetStoredComposerDrafts } from './composer-draft-store';
+import { forgetGoalDrafts } from './goal-drafts';
 import { forgetKeptPressesOf } from './kept-presses';
 import { forgetQuestionDrafts } from './question-draft';
 import { forgetReviewMemory } from './review-memory';
@@ -186,6 +187,7 @@ export function forgetThread(runId: string): void {
   forgetReviewMemory(runId);
   forgetStoredComposerDrafts(runId);
   forgetCallDrafts(runId);
+  forgetGoalDrafts(runId);
   forgetKeptPressesOf(runId);
   forgetArtifactAnswers(runId);
   forgetHeldNotes(runId);

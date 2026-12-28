@@ -445,6 +445,7 @@ function TimeAndCost({
                   data={data}
                   runFrom={full.from}
                   selected={selected}
+                  onSelect={pickAbove}
                   onJump={jump}
                 />
               </div>
@@ -607,6 +608,7 @@ function TimeAndCost({
                     data={data}
                     runFrom={full.from}
                     selected={pickedBelow ? selected : null}
+                    onSelect={pickBelow}
                     onJump={jump}
                     onZoom={zoomTo}
                   />

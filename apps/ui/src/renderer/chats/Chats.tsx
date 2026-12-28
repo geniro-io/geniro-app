@@ -389,6 +389,7 @@ import { proofCount } from './goal-state';
 import { goalCounts, type GoalsActions } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
+import { type HeaderActionProps, HeaderActionsFoot } from './header-actions';
 import {
   isCallRow,
   mergeAnchorRows,
@@ -565,6 +566,7 @@ import {
   threadWaitsOf,
   waitsOnScript,
 } from './run-status';
+import type { WaterfallPeople } from './run-waterfall-people';
 import { SavedSetups } from './saved-setups';
 import { standsAfterHandBack } from './script-payload';
 import {
@@ -1079,6 +1081,33 @@ function BrowserAwareHeader({
       {...header}
       browserOpen={open}
       onToggleBrowser={browserEnabled ? () => setOpen(!open) : undefined}
+    />
+  );
+}
+
+/** The chat's actions at the foot of a phone's Details, the browser's among them. */
+function BrowserAwareActions({
+  browserEnabled,
+  onLeave,
+  ...actions
+}: HeaderActionProps & {
+  browserEnabled: boolean;
+  /** Closes the Details, which the browser opens in place of. */
+  onLeave: () => void;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
+  return (
+    <HeaderActionsFoot
+      {...actions}
+      browserOpen={open}
+      onToggleBrowser={
+        browserEnabled
+          ? () => {
+              onLeave();
+              setOpen(!open);
+            }
+          : undefined
+      }
     />
   );
 }
@@ -12189,7 +12218,6 @@ export function Chats({
       rosterReview === null ? null : pullRequestPlanOf(rosterReview.result),
     [rosterReview],
   );
-  const unsentComments = reviewCounts.drafts;
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
    * the hold counted as a parked stretch, exactly like an approval card's wait.
@@ -12994,6 +13022,15 @@ export function Chats({
     threadTotals.cacheTokens,
     identities,
   ]);
+  const waterfallPeople = useMemo(
+    (): WaterfallPeople =>
+      activeRun === null || activeRun === undefined || activeRun.teamId
+        ? nodeMeta
+        : new Map(
+            agents.map(({ id, name, agent }) => [id, { name, agent }] as const),
+          ),
+    [activeRun, nodeMeta, agents],
+  );
   /** A node's agent by name, for the shelf's team-note and monitor chips — the panel has its own. */
   const goalRunId = activeRun?.id ?? null;
   const goalsArchived =
@@ -16062,6 +16099,70 @@ export function Chats({
       />
     ) : null;
 
+  /** On a phone these stand at the foot of the Details, which close for what shows in the chat itself. */
+  const chatActionsOf = (run: ChatRun): HeaderActionProps => {
+    const inChat = (act: () => void) => (): void => {
+      if (narrowViewport) {
+        toggleInspector(false);
+      }
+      act();
+    };
+    return {
+      systemKind: isHosted ? null : systemKindLabelOf(run),
+      systemSource: systemSourceOf(run),
+      systemActions:
+        hosted === null && activeSystemKind !== null
+          ? systemChatActions(activeSystemKind, {
+              onNewAnalysis: () => handleNewAnalysis(run),
+              onNewSystemAnalysis: () => onOpenSettings?.('system-analysis'),
+              onStartOver: () => handleStartOver(run),
+            })
+          : hosted?.menuActions?.({
+              discard: hosted.discard === undefined ? null : discardHosted,
+            }),
+      archived: activeRunArchived,
+      onSearch: inChat(openChatSearch),
+      onTimeline: openProgressTimeline,
+      onTimeAndCost: () => openRunPopup('waterfall'),
+      onProcesses: () =>
+        narrowViewport ? openInspector('commands') : openRunPopup('processes'),
+      onNotes: () => openNotes(null),
+      notesCount: teamNotes.length > 0 ? teamNoteCount(teamNotes).figure : null,
+      onExport: () => handleExportRun(run.id),
+      onAnalyze:
+        isSystemChat(run) || isHosted
+          ? undefined
+          : () => handleAnalyzeRun(run.id),
+      analysisMark,
+      lessonsMark,
+      onReflect:
+        isSystemChat(run) || isHosted
+          ? undefined
+          : () => handleReflectRun(run.id),
+      onArchive: () => handleArchiveRun(run.id),
+      fixPullRequests:
+        fixingRun === null || activeFollows.runFix === null
+          ? null
+          : {
+              on: activeFollows.runFix.on,
+              disabled: activeRunArchived,
+              toggle: () =>
+                activeFollows.setRunFix(activeFollows.runFix?.on !== true),
+            },
+      onRename: isHosted
+        ? undefined
+        : narrowViewport
+          ? () => setRenaming(run.id)
+          : renameOpenThread,
+      place: isHosted || !narrowViewport ? null : placeOf(run),
+      terminalOpen,
+      onToggleTerminal:
+        onToggleTerminal === undefined
+          ? undefined
+          : inChat(toggleFolderTerminal),
+    };
+  };
+
   return (
     <CardBackedRequestsContext.Provider value={cardBacked}>
       <OpenReviewCommentContext.Provider
@@ -17028,27 +17129,7 @@ export function Chats({
                                   }) ?? null)
                                 )
                               }
-                              systemKind={
-                                isHosted ? null : systemKindLabelOf(activeRun)
-                              }
-                              systemSource={systemSourceOf(activeRun)}
-                              systemActions={
-                                hosted === null && activeSystemKind !== null
-                                  ? systemChatActions(activeSystemKind, {
-                                      onNewAnalysis: () =>
-                                        handleNewAnalysis(activeRun),
-                                      onNewSystemAnalysis: () =>
-                                        onOpenSettings?.('system-analysis'),
-                                      onStartOver: () =>
-                                        handleStartOver(activeRun),
-                                    })
-                                  : hosted?.menuActions?.({
-                                      discard:
-                                        hosted.discard === undefined
-                                          ? null
-                                          : discardHosted,
-                                    })
-                              }
+                              {...chatActionsOf(activeRun)}
                               status={activeRunStatus}
                               awaiting={
                                 heldRunIds.has(activeRun.id)
@@ -17057,23 +17138,6 @@ export function Chats({
                                     awaitingKindOf(awaitingRequests))
                               }
                               lastActivityAt={lastActivityOf(activeRun)}
-                              workingAgents={
-                                agents.filter(
-                                  (agent) =>
-                                    agent.standing?.status === 'running',
-                                ).length
-                              }
-                              pullRequestCount={openedByActiveThread.length}
-                              onOpenPullRequests={() => openInspector('pulls')}
-                              changesCount={
-                                changesReading?.summary?.files ?? null
-                              }
-                              changesTruncated={
-                                changesReading?.partial === true
-                              }
-                              unsentComments={unsentComments}
-                              reviewWaiting={review.sending === 'waiting'}
-                              onOpenChanges={openChatChanges}
                               detailsOpen={inspectorOpen}
                               onToggleDetails={() =>
                                 narrowViewport
@@ -17082,50 +17146,12 @@ export function Chats({
                               }
                               waits={threadWaitsOf(activeRun)}
                               activity={activeActivity}
-                              archived={activeRunArchived}
                               deciding={decidingRuns.has(activeRun.id)}
                               awaitingReply={awaitingReplyRunIds.has(
                                 activeRun.id,
                               )}
                               onUnarchive={() =>
                                 handleUnarchiveOpenRun(activeRun.id)
-                              }
-                              onSearch={openChatSearch}
-                              onTimeline={openProgressTimeline}
-                              onTimeAndCost={() => openRunPopup('waterfall')}
-                              onProcesses={() => openRunPopup('processes')}
-                              onNotes={() => openNotes(null)}
-                              notesCount={
-                                teamNotes.length > 0
-                                  ? teamNoteCount(teamNotes).figure
-                                  : null
-                              }
-                              onExport={() => handleExportRun(activeRun.id)}
-                              onAnalyze={
-                                isSystemChat(activeRun) || isHosted
-                                  ? undefined
-                                  : () => handleAnalyzeRun(activeRun.id)
-                              }
-                              analysisMark={analysisMark}
-                              lessonsMark={lessonsMark}
-                              onReflect={
-                                isSystemChat(activeRun) || isHosted
-                                  ? undefined
-                                  : () => handleReflectRun(activeRun.id)
-                              }
-                              onArchive={() => handleArchiveRun(activeRun.id)}
-                              fixPullRequests={
-                                fixingRun === null ||
-                                activeFollows.runFix === null
-                                  ? null
-                                  : {
-                                      on: activeFollows.runFix.on,
-                                      disabled: activeRunArchived,
-                                      toggle: () =>
-                                        activeFollows.setRunFix(
-                                          activeFollows.runFix?.on !== true,
-                                        ),
-                                    }
                               }
                               onBack={
                                 narrowViewport && phoneDetailPage
@@ -17137,28 +17163,10 @@ export function Chats({
                                   ? phoneNeedsYou
                                   : hostedChrome.waiting
                               }
-                              onRename={
-                                isHosted
-                                  ? undefined
-                                  : narrowViewport
-                                    ? () => setRenaming(activeRun.id)
-                                    : renameOpenThread
-                              }
-                              place={
-                                isHosted || !narrowViewport
-                                  ? null
-                                  : placeOf(activeRun)
-                              }
                               onShowList={
                                 listCollapsed
                                   ? showList
                                   : (hostedChrome.onShowList ?? undefined)
-                              }
-                              terminalOpen={terminalOpen}
-                              onToggleTerminal={
-                                onToggleTerminal === undefined
-                                  ? undefined
-                                  : toggleFolderTerminal
                               }
                               proof={proofCount(runGoals?.goals ?? [])}
                               onOpenGoals={openGoalsView}
@@ -18067,6 +18075,23 @@ export function Chats({
                           item={inspectorItem}
                           onOpen={openInspector}
                           onBack={stepInspectorBack}
+                          actions={
+                            <BrowserAwareActions
+                              {...chatActionsOf(activeRun)}
+                              browserEnabled={browserEnabled}
+                              onLeave={shutInspector}
+                            />
+                          }
+                          onOpenAgentSettings={
+                            settingsOffered && !activeRunArchived
+                              ? openComposerSettings
+                              : undefined
+                          }
+                          messages={{
+                            messages: waitingMessages.messages,
+                            onDeliver: waitingMessages.deliver,
+                            onRemove: waitingMessages.remove,
+                          }}
                           placement={inspectorPlacement}
                           title={openThreadLabel(activeRun)}
                           onClose={
@@ -18397,7 +18422,7 @@ export function Chats({
                             teamNames,
                             identities,
                           )}
-                          people={nodeMeta}
+                          people={waterfallPeople}
                           processes={runProcesses}
                           onJump={jumpToSeq}
                         />

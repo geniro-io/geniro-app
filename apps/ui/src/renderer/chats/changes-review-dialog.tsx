@@ -25,7 +25,6 @@ import { DiffFigures } from '../components/diff-figures';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
-import { LiveInput } from '../components/live-text-fields';
 import {
   type LiveValue,
   useLiveValueFact,
@@ -35,7 +34,7 @@ import { LoadFailed, LoadingState } from '../components/load-state';
 import { MiddleCutText } from '../components/middle-cut-text';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { RowActionsMenu } from '../components/row-actions-menu';
-import { SearchResultList } from '../components/search-panel';
+import { SearchField, SearchResultList } from '../components/search-panel';
 import { TreeList, type TreeListRow } from '../components/tree-list';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogPageTitle } from '../components/ui/dialog';
@@ -1395,6 +1394,7 @@ function ReviewScreen({
           pageFile === null ? null : (
             <DialogPageTitle
               title={pathParts(pageFile.change.path).name}
+              cutMiddle
               detail={
                 <>
                   <FilePlace change={pageFile.change} />
@@ -1549,10 +1549,10 @@ function PhoneFiles({
     <nav aria-label="Changed files" className="flex flex-col">
       {findable ? (
         <div className="px-[16px] py-[10px]">
-          <LiveInput
-            text={filter}
+          <SearchField
+            query={filter}
             placeholder="Find a file"
-            aria-label="Find a file"
+            label="Find a file"
           />
         </div>
       ) : null}
@@ -1921,7 +1921,7 @@ function GroupHeading({
           : foldOnPress(onToggle)
       }
       className={cn(
-        'flex flex-col gap-[2px] bg-card px-3 py-2',
+        'relative flex flex-col gap-[2px] bg-card px-3 py-2',
         open !== null && 'cursor-pointer',
         divided && 'border-b border-border',
       )}>
@@ -1933,7 +1933,7 @@ function GroupHeading({
             <button
               type="button"
               aria-expanded={open}
-              className="w-full cursor-pointer rounded-md text-left focus-outline"
+              className="w-full cursor-pointer rounded-md text-left focus-outline max-sm:after:absolute max-sm:after:inset-0"
               onClick={onToggle}>
               {heading}
             </button>
@@ -2117,11 +2117,11 @@ function ChangedFilesNav({
 }): React.JSX.Element {
   return (
     <nav aria-label="Changed files" className="flex min-w-0 flex-col gap-2">
-      <LiveInput
-        text={filter}
+      <SearchField
+        query={filter}
         className="shrink-0"
         placeholder="Find a file"
-        aria-label="Find a file"
+        label="Find a file"
       />
       {openComments + resolved === 0 ? null : (
         <p

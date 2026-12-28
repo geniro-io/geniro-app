@@ -87,6 +87,8 @@ const props = (over: Partial<ThreadDetailsProps> = {}): ThreadDetailsProps => ({
   notes: null,
   commands: [],
   watching: 0,
+  messages: 0,
+  agentSettings: null,
   connections: null,
   plugins: [],
   ...over,
@@ -184,6 +186,7 @@ describe('ThreadDetails', () => {
     const onOpenChanges = vi.fn();
     const el = render({
       ...EVERYTHING,
+      messages: 2,
       changes: { ...props().changes, reading: CHANGED, onOpen: onOpenChanges },
       pullRequests: [
         pullRequestResult(),
@@ -206,6 +209,7 @@ describe('ThreadDetails', () => {
       'notes',
       'commands',
       'watching',
+      'messages',
       'place',
     ]) {
       press(`details-${slot}`);

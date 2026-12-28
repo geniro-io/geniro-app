@@ -12,6 +12,7 @@ import {
 } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
+import { MiddleCutText } from '../middle-cut-text';
 import { registerOverlayCloser } from '../overlay-closers';
 import { useNarrowViewport } from '../use-narrow-viewport';
 import { usePageBox } from '../use-page-box';
@@ -52,10 +53,13 @@ const KEEP_OPEN = (): void => undefined;
 export function DialogPageTitle({
   title,
   detail = null,
+  cutMiddle = false,
   children,
 }: {
   title: string;
   detail?: React.ReactNode;
+  /** A file's name: both its ends tell it from its neighbours, so short of room it loses its middle. */
+  cutMiddle?: boolean;
   children?: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -64,7 +68,7 @@ export function DialogPageTitle({
         <span
           title={title}
           className="max-w-full min-w-0 truncate text-[14px] font-semibold max-sm:text-[17px] max-sm:leading-[22px] sm:shrink-0 sm:max-w-[60%]">
-          {title}
+          {cutMiddle ? <MiddleCutText text={title} /> : title}
         </span>
         {detail === null ? null : (
           <div

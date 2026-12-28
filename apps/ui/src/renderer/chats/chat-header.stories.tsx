@@ -24,8 +24,6 @@ const meta = {
     label: 'Checkout: retry failed payments',
     status: 'running',
     lastActivityAt: hoursAgo(0),
-    changesCount: 3,
-    onOpenChanges: () => undefined,
     onToggleBrowser: () => undefined,
     onToggleTerminal: () => undefined,
     onToggleDetails: () => undefined,
@@ -145,7 +143,6 @@ export const States: Story = {
           action: 'Open the thread',
           onOpen: () => undefined,
         }}
-        changesCount={null}
         lastActivityAt={hoursAgo(1)}
         systemActions={[NEW_ANALYSIS]}
       />
@@ -170,7 +167,6 @@ export const SystemRunsOutOfRoom: Story = {
               action: 'Open the team',
               onOpen: () => undefined,
             }}
-            changesCount={null}
             lastActivityAt={hoursAgo(1)}
             systemActions={[NEW_ANALYSIS]}
           />
@@ -191,7 +187,7 @@ export const TabletListCollapsed: Story = {
   decorators: [(story) => <div className="w-[834px]">{story()}</div>],
 };
 
-/** Phone: a back chevron, the title over a status sub-line and one menu. Open it in an iframe 390px wide. */
+/** Phone: a back chevron, the title over a status sub-line and ⋯, which opens the Details. Open it in an iframe 390px wide. */
 export const Phone: Story = {
   args: { onBack: () => undefined },
   decorators: [(story) => <div className="w-full">{story()}</div>],

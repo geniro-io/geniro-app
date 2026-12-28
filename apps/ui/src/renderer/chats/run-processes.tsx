@@ -1,4 +1,3 @@
-import { Cpu, SquareTerminal } from 'lucide-react';
 import { useContext, useState } from 'react';
 
 import {
@@ -25,16 +24,8 @@ import {
 } from '../components/process-figures';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
-import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
-import { DetailsGroup } from './details-rows';
-import {
-  INSPECTOR_LINK_CLASS,
-  InspectorList,
-  InspectorRow,
-  InspectorSection,
-} from './inspector-parts';
 import {
   groupDetached,
   groupMonitors,
@@ -781,109 +772,5 @@ export function RunProcesses({
       )}
       {stop.dialog}
     </div>
-  );
-}
-
-const SECTION_ROWS = 4;
-
-function sectionMemory(bytes: number): string {
-  return formatMemory(bytes)
-    .replace(/\.0+ /, ' ')
-    .replace(/(\.\d)0 /, '$1 ');
-}
-
-/**
- * The inspector's Processes block: what the thread's agents have running, one
- * row per process group with its memory, and Stop all over what they left
- * detached. Drawn from the same reading the full readout is. A reading that
- * could not be taken says so in its place.
- */
-export function ProcessesSection({
-  data,
-  error = null,
-  onStopDetached,
-}: {
-  data: RunProcessesDto | null;
-  error?: string | null;
-  onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
-}): React.JSX.Element | null {
-  const detachedGroups = detachedGroupsOf(data);
-  const stop = useDetachedStop(detachedGroups, onStopDetached);
-  const [showAll, setShowAll] = useState(false);
-  const unread = data?.unavailableReason ?? error;
-  const unreadLine =
-    unread === null ? null : (
-      <p
-        data-slot="inspector-processes-unread"
-        className="m-0 mx-[2px] text-xs max-sm:text-[13px] text-muted-foreground">
-        {unread}
-      </p>
-    );
-  const groups =
-    data === null
-      ? []
-      : [...data.trees.flatMap(groupProcesses), ...detachedGroups];
-  if (data === null || groups.length === 0) {
-    return unreadLine === null ? null : (
-      <InspectorSection label="Processes">{unreadLine}</InspectorSection>
-    );
-  }
-  const shown = showAll ? groups : groups.slice(0, SECTION_ROWS);
-  return (
-    <InspectorSection
-      label="Processes"
-      count={`${data.processes} · ${sectionMemory(data.rssBytes)}`}
-      action={
-        detachedGroups.length === 0 ||
-        onStopDetached === undefined ? undefined : (
-          <button
-            type="button"
-            className={INSPECTOR_LINK_CLASS}
-            title="Stop what this chat’s agents left running"
-            onClick={() => stop.ask(detachedGroups, true)}>
-            Stop all
-          </button>
-        )
-      }>
-      <div data-slot="inspector-processes">
-        <DetailsGroup className="px-[12px]">
-          <InspectorList label="Processes">
-            {shown.map((group) => (
-              <InspectorRow
-                key={group.key}
-                icon={group.role === 'cli' ? Cpu : SquareTerminal}
-                mono
-                title={group.processes
-                  .map((process) => unbrokenFlags(shortCommand(process.args)))
-                  .join('\n')}
-                trailing={
-                  group.role === 'cli'
-                    ? `pid ${group.processes[0]?.pid ?? '?'} · ${sectionMemory(group.rssBytes)}`
-                    : sectionMemory(group.rssBytes)
-                }>
-                {group.label}
-              </InspectorRow>
-            ))}
-          </InspectorList>
-        </DetailsGroup>
-        {groups.length > SECTION_ROWS ? (
-          <button
-            type="button"
-            aria-expanded={showAll}
-            className={cn(
-              INSPECTOR_LINK_CLASS,
-              PHONE_TOUCH_REACH_CLASS,
-              'mt-1 ml-[2px]',
-            )}
-            onClick={() => setShowAll((value) => !value)}>
-            {showAll
-              ? 'Show fewer'
-              : `Show ${groups.length - SECTION_ROWS} more`}
-          </button>
-        ) : null}
-        {unreadLine}
-      </div>
-      {stop.dialog}
-    </InspectorSection>
   );
 }

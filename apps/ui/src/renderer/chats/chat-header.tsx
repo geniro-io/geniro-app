@@ -1,60 +1,32 @@
 import {
-  AlignLeft,
   Archive,
   ArchiveRestore,
   ChevronLeft,
   Circle,
-  Cpu,
-  Download,
   Ellipsis,
-  FileDiff,
   Flag,
-  GitPullRequest,
-  Globe,
-  History,
-  Info,
-  Lightbulb,
   type LucideIcon,
-  NotebookPen,
   PanelLeft,
   PanelRight,
-  Pencil,
-  ScanSearch,
-  Search,
   ShieldQuestion,
-  Terminal,
   Undo2,
-  Wrench,
 } from 'lucide-react';
 import * as React from 'react';
 
-import { primaryKeys } from '../../shared/shortcuts';
-import { ConfirmDialog } from '../components/confirm-dialog';
 import {
   DECIDING_SHORT_TEXT,
   DECIDING_TEXT,
 } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
-import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
+import { Menu } from '../components/ui/menu';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { ON_YOUR_MAC } from '../remote/on-your-mac';
-import { isRemoteRuntime } from '../remote/remote-session';
-import {
-  type ChatPlace,
-  chatPlaceItems,
-  runChatPlaceItem,
-} from './chat-place-menu';
-import {
-  ComposerPanel,
-  menuGroupsToSections,
-  type PanelSection,
-} from './composer-panel';
 import { ProofGlyph } from './goal-marks';
 import { type ProofCount, proofHeadline } from './goal-state';
+import { type HeaderActionProps, useHeaderActions } from './header-actions';
 import { formatAgo, formatRelativeTime } from './relative-time';
 import {
   isWorkingFilterStatus,
@@ -66,15 +38,9 @@ import {
   threadStatusShortPhrase,
   type ThreadWaits,
 } from './run-status';
-import type { SystemChatSource } from './system-chat';
-import type { SystemChatAction } from './system-chat-actions';
 import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
-import { unsentCommentsPhrase } from './use-review-comments';
-import type { ThreadAnalysisMark } from './use-thread-analysis';
-import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 const NO_WAITS: ThreadWaits = {};
-const NO_SYSTEM_ACTIONS: readonly SystemChatAction[] = [];
 
 /**
  * The status pill's reading — one word, one glyph, one ground, from the
@@ -233,9 +199,11 @@ function HeaderIconButton({
   pressed,
   onPress,
   slot,
+  glyphClass = 'size-[16px]',
 }: {
   icon: LucideIcon;
   label: string;
+  glyphClass?: string;
   pressed?: boolean;
   onPress: () => void;
   slot?: string;
@@ -256,179 +224,31 @@ function HeaderIconButton({
         PHONE_TOUCH_REACH_CLASS,
         pressed === true && 'bg-accent text-foreground',
       )}>
-      <Icon aria-hidden="true" className="size-[16px]" />
+      <Icon aria-hidden="true" className={glyphClass} />
     </Button>
   );
 }
 
-export interface FixPullRequestsControl {
-  on: boolean;
-  disabled: boolean;
-  toggle: () => void;
-}
-
-const FIX_PULL_REQUESTS = 'fix-pull-requests';
-
-/** One row of the ⋯ menu; without `run` it is not drawn. */
-interface HeaderAction {
-  value: string;
-  label: string;
-  icon: LucideIcon;
-  run: (() => void) | undefined;
-  shortcut?: string;
-  hint?: string;
-  disabled?: boolean;
-  title?: string;
-  checked?: boolean;
-}
-
-function menuItemOf(action: HeaderAction): MenuItem {
-  const { icon: Icon, run: _run, ...item } = action;
-  return {
-    ...item,
-    icon: <Icon aria-hidden="true" className="size-[14px]" />,
-  };
-}
-
-/** The phone menu's Changes value: the changed files, then the comments not sent. */
-function changesValue(
-  changesCount: number | null,
-  floor: boolean,
-  unsentComments: number,
-  reviewWaiting: boolean,
-): string | null {
-  const parts = [
-    changesCount === null
-      ? null
-      : `${changesCount}${floor ? '+' : ''} ${changesCount === 1 ? 'file' : 'files'}`,
-    reviewWaiting
-      ? 'review waiting'
-      : unsentComments > 0
-        ? unsentCommentsPhrase(unsentComments)
-        : null,
-  ].filter((part): part is string => part !== null);
-  return parts.length === 0 ? null : parts.join(' · ');
-}
-
-/**
- * The open chat's header: its title, its state, the goals proven, the Details
- * button and one ⋯ menu with everything else. On a phone it is a back chevron,
- * the title on a line of its own, the state under it with what waits on the
- * user, and the same menu as a sheet, which there also reaches the Details, the
- * changes and what the chat's row in the list offers.
- */
-export function ChatHeader({
-  label,
-  wherePicker = null,
-  waiting = null,
-  status,
-  awaiting = null,
-  lastActivityAt,
-  systemKind = null,
-  systemSource = null,
-  systemActions = NO_SYSTEM_ACTIONS,
-  workingAgents = 0,
-  pullRequestCount = 0,
-  onOpenPullRequests,
-  changesCount = null,
-  changesTruncated = false,
-  unsentComments = 0,
-  reviewWaiting = false,
-  onOpenChanges,
-  browserOpen = false,
-  onToggleBrowser,
-  terminalOpen = false,
-  onToggleTerminal,
-  detailsOpen = false,
-  onToggleDetails,
-  waits = NO_WAITS,
-  activity = null,
-  archived = false,
-  deciding = false,
-  awaitingReply = false,
-  onUnarchive,
-  onSearch,
-  onTimeline,
-  onTimeAndCost,
-  onProcesses,
-  onNotes,
-  notesCount = null,
-  onExport,
-  onAnalyze,
-  analysisMark = 'none',
-  onReflect,
-  lessonsMark = 'unknown',
-  onRename,
-  onArchive,
-  fixPullRequests = null,
-  place = null,
-  proof = null,
-  onOpenGoals,
-  onBack,
-  onShowList,
-}: {
+interface ChatHeaderProps extends HeaderActionProps {
   label: string;
   /** A surface's own control beside the state: the manager's and a project chat's project. */
   wherePicker?: React.ReactNode;
-  /** A system chat's kind as the list names it ("Analysis"); null on every other chat. */
-  systemKind?: string | null;
-  /** What a system chat is about and how to open it; null on every other chat. */
-  systemSource?: SystemChatSource | null;
-  /** A system chat's or the manager's own actions: the first that is not `menuOnly` is the header's one text button where there is no source to open, the rest rows of ⋯. */
-  systemActions?: readonly SystemChatAction[];
   /** The DISPLAY status — wider than `RunStatus` because `needs-input` is derived. */
   status: RunStatusKind;
   /** What a `needs-input` thread waits on the user for. */
   awaiting?: RowAwaiting | null;
   lastActivityAt: string;
-  /** How many of the chat's agents work now, the phone menu's Details value. */
-  workingAgents?: number;
-  pullRequestCount?: number;
-  onOpenPullRequests?: () => void;
-  /** The changed files; null shows none. */
-  changesCount?: number | null;
-  changesTruncated?: boolean;
-  /** Review comments not sent to the agent yet, added to the Changes value. */
-  unsentComments?: number;
-  /** The review was sent and waits for the turn to end. */
-  reviewWaiting?: boolean;
-  onOpenChanges?: () => void;
-  browserOpen?: boolean;
-  onToggleBrowser?: () => void;
-  terminalOpen?: boolean;
-  onToggleTerminal?: () => void;
   detailsOpen?: boolean;
   onToggleDetails?: () => void;
   /** What this run waits on, off its row (`threadWaitsOf`). */
   waits?: ThreadWaits;
   /** The daemon's activity phrase for the run, which names a wait on sub-agents. */
   activity?: string | null;
-  archived?: boolean;
   /** A decision waits on the user: the state alone once nothing runs, a flag beside the live state while something does. */
   deciding?: boolean;
   /** The manager waits on this thread's reply, as its command center card says. */
   awaitingReply?: boolean;
   onUnarchive?: () => void;
-  onSearch?: () => void;
-  onTimeline?: () => void;
-  onTimeAndCost?: () => void;
-  onProcesses?: () => void;
-  onNotes?: () => void;
-  /** The team notes' figure (`teamNoteCount`). */
-  notesCount?: string | null;
-  onExport?: () => void;
-  onAnalyze?: () => void;
-  /** What the chat's analysis stands at: the Analyze row opens it once it exists. */
-  analysisMark?: ThreadAnalysisMark;
-  onReflect?: () => void;
-  /** Whether there is anything to save lessons from, or a reflection is working. */
-  lessonsMark?: ThreadLessonsMark;
-  onRename?: () => void;
-  onArchive?: () => void;
-  /** Null on a chat with no pull request to follow. */
-  fixPullRequests?: FixPullRequestsControl | null;
-  /** Phone: where the chat stands in the list, for the rows its row there offers. */
-  place?: ChatPlace | null;
   /** How many goals are proven, in a chat whose goals carry checks. */
   proof?: ProofCount | null;
   onOpenGoals?: () => void;
@@ -437,7 +257,37 @@ export function ChatHeader({
   waiting?: React.ReactNode;
   /** The chat list's toggle, shown while the list is collapsed. */
   onShowList?: () => void;
-}): React.JSX.Element {
+}
+
+/**
+ * The open chat's header: its title, its state, the goals proven, the Details
+ * button and one ⋯ menu with everything else. On a phone it is a back chevron,
+ * the title on a line of its own, the state under it with what waits on the
+ * user, and ⋯, which opens the Details with the same actions at their foot.
+ */
+export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
+  const {
+    label,
+    wherePicker = null,
+    waiting = null,
+    status,
+    awaiting = null,
+    lastActivityAt,
+    systemKind = null,
+    systemSource = null,
+    detailsOpen = false,
+    onToggleDetails,
+    waits = NO_WAITS,
+    activity = null,
+    archived = false,
+    deciding = false,
+    awaitingReply = false,
+    onUnarchive,
+    proof = null,
+    onOpenGoals,
+    onBack,
+    onShowList,
+  } = props;
   const phone = useNarrowViewport();
   const pill = pillReadingOf({
     status,
@@ -449,261 +299,10 @@ export function ChatHeader({
     activity,
   });
   const flagBeside = flagBesideOf(status, deciding, archived);
+  const { groups, pick, textAction, pickSystemAction, confirm } =
+    useHeaderActions(props, false);
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
-  const [confirming, setConfirming] = React.useState<SystemChatAction | null>(
-    null,
-  );
-  const pickSystemAction = (action: SystemChatAction): void => {
-    if (action.confirm === undefined) {
-      action.run();
-    } else {
-      setConfirming(action);
-    }
-  };
-  const textAction =
-    phone || systemSource !== null
-      ? null
-      : (systemActions.find(({ menuOnly }) => menuOnly !== true) ?? null);
-  const menuSystemActions: HeaderAction[] = [
-    ...(phone && systemSource !== null
-      ? [
-          {
-            value: 'system-source',
-            label: systemSource.action,
-            icon: Undo2,
-            run: systemSource.onOpen,
-          },
-        ]
-      : []),
-    ...systemActions
-      .filter((action) => action !== textAction)
-      .map((action) => ({
-        value: `system:${action.label}`,
-        label: action.label,
-        icon: action.icon,
-        title: action.title,
-        run: () => pickSystemAction(action),
-      })),
-  ];
-  const surface = systemKind === null && !archived;
-  const onMac = surface && isRemoteRuntime();
-  const macOnly = { disabled: true, hint: ON_YOUR_MAC, run: () => undefined };
-  const lessons = LESSONS_BUTTON[lessonsMark];
-  const phoneRows: HeaderAction[] = [
-    {
-      value: 'details',
-      label: 'Details',
-      icon: Info,
-      run: onToggleDetails,
-      hint: workingAgents > 0 ? `${workingAgents} working` : undefined,
-    },
-    {
-      value: 'changes',
-      label: 'Changes',
-      icon: FileDiff,
-      run: onOpenChanges,
-      hint:
-        changesValue(
-          changesCount,
-          changesTruncated,
-          unsentComments,
-          reviewWaiting,
-        ) ?? undefined,
-    },
-    {
-      value: 'pull-requests',
-      label: 'Pull requests',
-      icon: GitPullRequest,
-      run: pullRequestCount > 0 ? onOpenPullRequests : undefined,
-      hint: String(pullRequestCount),
-    },
-  ];
-  const actionGroups: HeaderAction[][] = [
-    menuSystemActions,
-    phone ? phoneRows : [],
-    [
-      {
-        value: 'search',
-        label: 'Search in this chat',
-        icon: Search,
-        run: onSearch,
-        shortcut: phone ? undefined : primaryKeys('find-in-thread'),
-      },
-      {
-        value: 'rename',
-        label: 'Rename',
-        icon: Pencil,
-        run: onRename,
-        shortcut: phone ? undefined : primaryKeys('rename-thread'),
-      },
-    ],
-    surface
-      ? [
-          {
-            value: 'browser',
-            label: 'Browser',
-            icon: Globe,
-            run: onToggleBrowser,
-            checked: browserOpen,
-            shortcut: phone ? undefined : primaryKeys('browser'),
-            ...(onMac ? macOnly : {}),
-          },
-          {
-            value: 'terminal',
-            label: 'Terminal',
-            icon: Terminal,
-            run: onToggleTerminal,
-            checked: terminalOpen,
-            shortcut: phone ? undefined : primaryKeys('terminal'),
-            ...(onMac ? macOnly : {}),
-          },
-        ]
-      : [],
-    [
-      {
-        value: FIX_PULL_REQUESTS,
-        label: 'Fix pull requests',
-        icon: Wrench,
-        run: fixPullRequests?.toggle,
-        checked: fixPullRequests?.on,
-        disabled: fixPullRequests?.disabled,
-      },
-      {
-        value: 'analyze',
-        label: analysisMark === 'none' ? 'Analyze chat…' : 'Open the analysis',
-        icon: ScanSearch,
-        run: onAnalyze,
-        hint:
-          analysisMark === 'working'
-            ? 'working'
-            : analysisMark === 'waiting'
-              ? 'waiting on you'
-              : undefined,
-      },
-      {
-        value: 'reflect',
-        label: lessons.label,
-        icon: Lightbulb,
-        run: onReflect,
-        disabled: lessons.disabled,
-        title: lessons.title,
-      },
-      {
-        value: 'export',
-        label: 'Export to a file',
-        icon: Download,
-        run: onExport,
-      },
-    ],
-    [
-      {
-        value: 'timeline',
-        label: 'History',
-        icon: History,
-        run: onTimeline,
-      },
-      {
-        value: 'time-and-cost',
-        label: 'Time and cost',
-        icon: AlignLeft,
-        run: onTimeAndCost,
-      },
-      { value: 'processes', label: 'Processes', icon: Cpu, run: onProcesses },
-      {
-        value: 'notes',
-        label: 'Notes',
-        icon: NotebookPen,
-        run: onNotes,
-        hint: notesCount ?? undefined,
-      },
-    ],
-  ];
-  const drawn = (group: readonly HeaderAction[]): MenuGroup => ({
-    items: group.filter((action) => action.run !== undefined).map(menuItemOf),
-  });
-  const archive: HeaderAction = {
-    value: 'archive',
-    label: 'Archive',
-    icon: Archive,
-    run: onArchive,
-  };
-  const groups: MenuGroup[] = [
-    ...actionGroups.map(drawn),
-    { items: phone && place !== null ? chatPlaceItems(place) : [] },
-    drawn([archive]),
-  ].filter((group) => group.items.length > 0);
-  const pick = (value: string): void => {
-    if (value !== FIX_PULL_REQUESTS || !phone) {
-      setMenuOpen(false);
-    }
-    const action = [...actionGroups.flat(), archive].find(
-      (candidate) => candidate.value === value,
-    );
-    if (action !== undefined) {
-      action.run?.();
-    } else if (place !== null) {
-      runChatPlaceItem(place, value);
-    }
-  };
-
-  const menuButton =
-    groups.length === 0 ? null : (
-      <span className="relative inline-flex shrink-0">
-        <Button
-          ref={menuTrigger}
-          type="button"
-          variant="ghost"
-          size="icon"
-          title="More actions"
-          aria-label="More actions"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          data-slot="chat-header-menu"
-          onClick={() => setMenuOpen(true)}
-          className={cn('size-[28px] rounded-md', PHONE_TOUCH_REACH_CLASS)}>
-          <Ellipsis
-            aria-hidden="true"
-            className="size-[16px] max-sm:size-[20px]"
-          />
-        </Button>
-        {phone ? (
-          <ComposerPanel
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            triggerRef={menuTrigger}
-            label={label}
-            panes={[{ width: 240, sections: phoneSections(groups, pick) }]}
-          />
-        ) : (
-          <Menu
-            open={menuOpen}
-            whole
-            groups={groups}
-            align="end"
-            side="bottom"
-            triggerRef={menuTrigger}
-            onSelect={pick}
-            onClose={() => setMenuOpen(false)}
-          />
-        )}
-      </span>
-    );
-  const confirm = (
-    <ConfirmDialog
-      open={confirming?.confirm !== undefined}
-      title={confirming?.confirm?.title ?? ''}
-      confirmLabel={confirming?.confirm?.confirmLabel ?? ''}
-      busyLabel={confirming?.confirm?.busyLabel ?? ''}
-      onCancel={() => setConfirming(null)}
-      onConfirm={() => {
-        const action = confirming;
-        setConfirming(null);
-        action?.run();
-      }}>
-      {confirming?.confirm?.body}
-    </ConfirmDialog>
-  );
 
   if (phone) {
     return (
@@ -748,8 +347,15 @@ export function ChatHeader({
             onPress={onUnarchive}
           />
         ) : null}
-        {menuButton}
-        {confirm}
+        {onToggleDetails === undefined ? null : (
+          <HeaderIconButton
+            icon={Ellipsis}
+            label="Details and actions"
+            slot="chat-header-menu"
+            glyphClass="size-[20px]"
+            onPress={onToggleDetails}
+          />
+        )}
       </header>
     );
   }
@@ -847,27 +453,41 @@ export function ChatHeader({
             onPress={onToggleDetails}
           />
         )}
-        {menuButton}
+        {groups.length === 0 ? null : (
+          <span className="relative inline-flex shrink-0">
+            <Button
+              ref={menuTrigger}
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="More actions"
+              aria-label="More actions"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              data-slot="chat-header-menu"
+              onClick={() => setMenuOpen(true)}
+              className="size-[28px] rounded-md">
+              <Ellipsis aria-hidden="true" className="size-[16px]" />
+            </Button>
+            <Menu
+              open={menuOpen}
+              whole
+              groups={groups}
+              align="end"
+              side="bottom"
+              triggerRef={menuTrigger}
+              onSelect={(value) => {
+                setMenuOpen(false);
+                pick(value);
+              }}
+              onClose={() => setMenuOpen(false)}
+            />
+          </span>
+        )}
       </div>
       {confirm}
     </header>
   );
-}
-
-/** The menu's rows in a phone's sheet, the pull requests' one as a switch that leaves the sheet open. */
-function phoneSections(
-  groups: MenuGroup[],
-  pick: (value: string) => void,
-): PanelSection[] {
-  return menuGroupsToSections(groups, pick).map((section, at) => ({
-    ...section,
-    divider: at > 0,
-    items: section.items.map(({ checked, ...item }) =>
-      item.key === FIX_PULL_REQUESTS
-        ? { ...item, switched: checked === true }
-        : { ...item, ...(checked === undefined ? {} : { checked }) },
-    ),
-  }));
 }
 
 /** The state on the phone header's second line: what it has no room for goes from the end. */

@@ -632,7 +632,7 @@ function Details({
         }}
         processes={solo ? SOLO_PROCESSES : PROCESSES}
         goals={{
-          goals: made ? GOALS : { ...GOALS, goals: [] },
+          goals: { runId: 'story', ...GOALS, ...(made ? {} : { goals: [] }) },
           stages: made ? STAGES : undefined,
           agentName,
         }}

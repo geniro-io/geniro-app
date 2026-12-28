@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { ChatHeader } from './chat-header';
-import type { ChatPlace } from './chat-place-menu';
 import { systemChatActions } from './system-chat-actions';
 
 const remote = vi.hoisted(() => ({ value: false }));
@@ -65,15 +64,6 @@ function menuRows(el: HTMLElement): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
 }
 
-function sheetRows(el: HTMLElement): HTMLButtonElement[] {
-  openMenu(el);
-  return [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="composer-panel-row"]',
-    ),
-  ];
-}
-
 const EVERY_ACTION = {
   onSearch: vi.fn(),
   onRename: vi.fn(),
@@ -87,21 +77,9 @@ const EVERY_ACTION = {
   onProcesses: vi.fn(),
   onNotes: vi.fn(),
   onArchive: vi.fn(),
-  onOpenChanges: vi.fn(),
   onToggleDetails: vi.fn(),
   fixPullRequests: { on: false, disabled: false, toggle: vi.fn() },
 };
-
-const place = (over: Partial<ChatPlace> = {}): ChatPlace => ({
-  runId: 'r1',
-  archived: false,
-  pinned: false,
-  color: null,
-  groupId: null,
-  groups: [],
-  onSetPinned: vi.fn(),
-  ...over,
-});
 
 describe('ChatHeader', () => {
   it('draws the title, the state, Details and one menu, and no figure', () => {
@@ -351,119 +329,24 @@ describe('ChatHeader — a system chat', () => {
     );
     expect(on.onNewSystemAnalysis).toHaveBeenCalledTimes(1);
   });
-
-  it('asks before Start over from the phone sheet, and starts over only on the confirm', () => {
-    stubPhoneViewport();
-    const on = handlers();
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        systemKind="Team builder"
-        systemActions={systemChatActions('builder', on)}
-      />,
-    );
-
-    const startOver = sheetRows(el).find((row) =>
-      row.textContent?.includes('Start over'),
-    )!;
-    act(() => startOver.click());
-    expect(on.onStartOver).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('Start over?');
-
-    const confirm = [
-      ...document.querySelectorAll<HTMLButtonElement>('button'),
-    ].filter((button) => button.textContent?.trim() === 'Start over');
-    act(() => {
-      confirm.at(-1)!.click();
-    });
-    expect(on.onStartOver).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('ChatHeader — on a phone', () => {
-  it('holds Details, Changes, Pull requests and the place of the chat in its sheet', () => {
+  it('opens the Details from ⋯, with no sheet of its own', () => {
     stubPhoneViewport();
     const onToggleDetails = vi.fn();
-    const chat = place();
     const el = render(
       <ChatHeader
         {...baseProps}
         {...EVERY_ACTION}
         onToggleDetails={onToggleDetails}
-        changesCount={3}
-        unsentComments={1}
-        pullRequestCount={28}
-        onOpenPullRequests={vi.fn()}
-        place={chat}
       />,
     );
-    expect(el.querySelector('button[aria-label="Details"]')).toBeNull();
 
-    const rows = sheetRows(el);
-    const text = (label: string): string =>
-      rows.find((row) => row.textContent?.includes(label))?.textContent ?? '';
-    expect(text('Changes')).toContain('3 files · 1 comment not sent');
-    expect(text('Pull requests')).toContain('28');
-    act(() =>
-      rows
-        .find((row) => row.textContent?.includes('Pin to top of group'))!
-        .click(),
-    );
-    expect(chat.onSetPinned).toHaveBeenCalledWith('r1', true);
-
-    const details = sheetRows(el).find((row) =>
-      row.textContent?.includes('Details'),
-    )!;
-    act(() => details.click());
-    expect(onToggleDetails).toHaveBeenCalledTimes(1);
-  });
-
-  it('has no Pull requests row for a chat that has none', () => {
-    stubPhoneViewport();
-    const rows = sheetRows(
-      render(<ChatHeader {...baseProps} onNotes={vi.fn()} />),
-    );
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.some((row) => row.textContent?.includes('Pull requests'))).toBe(
-      false,
-    );
-  });
-
-  it('greys Browser and Terminal on a paired phone, and says why', () => {
-    stubPhoneViewport();
-    remote.value = true;
-    const rows = sheetRows(
-      render(<ChatHeader {...baseProps} {...EVERY_ACTION} />),
-    );
-    for (const label of ['Browser', 'Terminal']) {
-      const row = rows.find((candidate) =>
-        candidate.textContent?.includes(label),
-      )!;
-      expect(row.disabled || row.getAttribute('aria-disabled') === 'true').toBe(
-        true,
-      );
-      expect(row.textContent).toContain('On your Mac');
-    }
-  });
-
-  it('switches the automatic fixes of the chat from the sheet, which stays open', () => {
-    stubPhoneViewport();
-    const toggle = vi.fn();
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        fixPullRequests={{ on: true, disabled: false, toggle }}
-      />,
-    );
     openMenu(el);
-    const control = document.querySelector<HTMLButtonElement>(
-      '[role="menuitemcheckbox"]',
-    )!;
 
-    expect(control.getAttribute('aria-checked')).toBe('true');
-    act(() => control.click());
-    expect(toggle).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[role="menuitemcheckbox"]')).not.toBeNull();
+    expect(onToggleDetails).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull();
   });
 
   it('says the state, the goals proven and the waiting count on its second line', () => {

@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { SwitchMark } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { ChatLink } from './browser/chat-link';
 
@@ -100,6 +101,7 @@ export function DetailsRow({
   onPress,
   chevron = true,
   named = false,
+  checked,
   disabled = false,
 }: {
   slot: string;
@@ -116,14 +118,16 @@ export function DetailsRow({
   chevron?: boolean;
   /** The label is the thing's own name (a page's title), which takes the row's room before its figure. */
   named?: boolean;
+  /** An on/off row, drawn with a switch a press turns. */
+  checked?: boolean;
   disabled?: boolean;
 }): React.JSX.Element {
   const face = (
     <Face
       icon={icon}
       label={label}
-      value={value}
-      chevron={chevron && !disabled}
+      value={checked === undefined ? value : <SwitchMark checked={checked} />}
+      chevron={chevron && checked === undefined && !disabled}
       named={named}
     />
   );
@@ -143,6 +147,8 @@ export function DetailsRow({
   return (
     <button
       type="button"
+      role={checked === undefined ? undefined : 'switch'}
+      aria-checked={checked}
       data-slot={slot}
       title={title}
       aria-label={ariaLabel}

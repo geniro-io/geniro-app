@@ -52,7 +52,7 @@ export function threadInspectorProps(
     helpers: { workflows: [] },
     pages: { published: [], links: [] },
     goals: {
-      goals: { goals: [], outcome: null },
+      goals: { runId: 'run-1', goals: [], outcome: null },
       stages: undefined,
       agentName: () => 'Agent',
     },
@@ -75,6 +75,11 @@ export function threadInspectorProps(
     notes: { threadNotes: null, teamNotes: [], agentName: () => 'Agent' },
     commands: { shells: [] },
     watching: { monitors: [] },
+    messages: {
+      messages: [],
+      onDeliver: () => Promise.reject(new Error('nothing waits')),
+      onRemove: () => Promise.resolve(),
+    },
     plugins: { parts: [], api: null, onOpenFile: noop, onOpenLarge: noop },
     ...over,
   };

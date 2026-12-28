@@ -12,5 +12,7 @@
 - **Terminal:** it opens under the chat, so Details keeps its height, and comes along with its tabs when you go to another page
 - **Time and cost:** each agent has its own name and the colour it has everywhere else in the chat
 - **Agents:** one agent's page holds what it runs on, its connections, its terminal, its steps and its conversations; Message is a press away in the list too
-- **Phone:** the ⋯ menus open as sheets from the bottom
+- **Details:** messages other chats sent and a running command's processes, with processor and memory, are here too, and a goal you started typing stays while you look at another page
+- **Phone:** ⋯ in a chat opens its Details, with what you can do to the chat at the foot; other ⋯ menus open as sheets from the bottom
+- **Phone:** in Time and cost a press on an agent's line picks the nearest reply, and arrows step to the ones beside it
 - Plainer names: History (Timeline), Highlights and All (Key steps and Everything), Helpers (Sub-agents), Running commands (Terminals)

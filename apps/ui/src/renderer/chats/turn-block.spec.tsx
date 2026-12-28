@@ -106,6 +106,32 @@ function renderTurn(
   });
 }
 
+describe('a turn of hundreds of rows', () => {
+  it('draws them in blocks, so the row being written never lays out all the others', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript(
+        Array.from({ length: 200 }, (_, at) =>
+          item('message', { text: `Step ${at}` }, null, 'assistant'),
+        ),
+      ),
+    );
+    act(() => {
+      root.render(
+        <TranscriptEntryView
+          entry={entries[0]!}
+          nodes={NODES}
+          chatAgentName="claude"
+          soloAgent
+        />,
+      );
+    });
+    const turn = container.querySelector('[data-role="turn-block"]')!;
+
+    expect(turn.querySelectorAll('[data-role="assistant"]')).toHaveLength(200);
+    expect(turn.children.length).toBeLessThan(10);
+  });
+});
+
 describe('TurnBlock identity frame', () => {
   it('drops the frame for the team ROOT node, and keeps it for every other', () => {
     // A team's root agent is the one the user is talking TO — every other

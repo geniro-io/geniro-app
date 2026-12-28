@@ -30,6 +30,7 @@ import {
   type ThreadAttention,
   type ThreadFlagMark,
 } from '../components/thread-labels';
+import type { WorkingChat } from './inbox-store';
 import { type ManagerRunReading, managerStatusOf } from './manager-status';
 
 export type ThreadCardStatus =
@@ -407,6 +408,17 @@ export function threadIdentitiesOf(
     manager === null
       ? threads
       : [[manager.id, managerIdentityOf(manager, identities)], ...threads],
+  );
+}
+
+/** The threads counted under Working, worded as their heads word them. */
+export function workingChatsOf(
+  identities: ReadonlyMap<string, ThreadIdentity>,
+): WorkingChat[] {
+  return [...identities].flatMap(([runId, { title, status }]) =>
+    status?.attention === 'working' && status.glyph
+      ? [{ runId, title, status: status.glyph, text: status.text }]
+      : [],
   );
 }
 

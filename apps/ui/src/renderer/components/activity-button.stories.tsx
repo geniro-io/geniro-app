@@ -8,6 +8,7 @@ import {
   JOBS_NOW,
   NO_BACKGROUND_JOBS,
 } from '../__fixtures__/background-jobs';
+import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import { ActivityButton, type ActivityPage } from './activity-button';
 
 const HISTORY = {
@@ -52,6 +53,22 @@ const meta = {
   title: 'Components/ActivityButton',
   component: Stateful,
   args: {
+    store: inboxStoreOf({
+      working: [
+        {
+          runId: 'run-1',
+          title: 'Move the billing tables to the new schema',
+          status: 'running',
+          text: 'Working',
+        },
+        {
+          runId: 'run-2',
+          title: 'Watch the release build',
+          status: 'monitoring',
+          text: 'Waiting on a monitor',
+        },
+      ],
+    }),
     jobs: { data: BACKGROUND_JOBS, error: null, retry: () => undefined },
     history: HISTORY,
     processes: PROCESSES,
@@ -69,6 +86,7 @@ export const Working: Story = {};
 
 export const Idle: Story = {
   args: {
+    store: inboxStoreOf({ working: [] }),
     jobs: {
       data: { ...BACKGROUND_JOBS, active: [], running: 0 },
       error: null,
@@ -80,12 +98,14 @@ export const Idle: Story = {
 
 export const NothingYet: Story = {
   args: {
+    store: inboxStoreOf({ working: [] }),
     jobs: { data: NO_BACKGROUND_JOBS, error: null, retry: () => undefined },
   },
 };
 
 export const Loading: Story = {
   args: {
+    store: inboxStoreOf({ working: null }),
     jobs: { data: null, error: null, retry: () => undefined },
     processes: { ...PROCESSES, data: null, loading: true },
     slots: null,

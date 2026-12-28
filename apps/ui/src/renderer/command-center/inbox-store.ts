@@ -6,6 +6,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import type { RunStatusKind } from '../chats/run-status';
 import type { InboxStackView, ThreadNeed } from './inbox-words';
 import type { AttentionCounts } from './use-attention-cards';
 import type { AskingThread } from './use-open-requests';
@@ -16,6 +17,14 @@ export interface ManagerRow {
   agentLabel: string | null;
   /** What it asks of its own; a thread's question it relays is that thread's. */
   need: ThreadNeed | null;
+}
+
+/** A chat every surface counts under Working, with its status as its own header words it. */
+export interface WorkingChat {
+  runId: string;
+  title: string;
+  status: RunStatusKind;
+  text: string;
 }
 
 /** What waits on the user, as the shell read it once for every place that shows it. */
@@ -36,6 +45,8 @@ export interface InboxView {
   items: readonly UserItem[] | null;
   /** Null while there is no manager or the board was not read. */
   manager: ManagerRow | null;
+  /** The chats at work, the manager first; null until the board was read. */
+  working: readonly WorkingChat[] | null;
 }
 
 /** A card to open the Inbox on, with an option of its question to mark. */
@@ -111,6 +122,7 @@ export const EMPTY_INBOX: InboxView = {
   boardsWaiting: new Set(),
   items: null,
   manager: null,
+  working: null,
 };
 
 const NO_CONTROLS: InboxControls = {

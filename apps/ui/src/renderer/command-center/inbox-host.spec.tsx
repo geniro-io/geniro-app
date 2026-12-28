@@ -901,6 +901,41 @@ describe('InboxHost — what it reads', () => {
     expect(store.view.get().counts).toMatchObject({ needsYou: 1, later: 1 });
   });
 
+  it('names the chats at work, a chat on a monitor and the manager included, and none that rests or asks', async () => {
+    const manager = {
+      id: 'manager',
+      agentKind: 'claude',
+      status: 'running',
+      createdAt: '2026-11-27T09:00:00.000Z',
+    } as unknown as RunDto;
+    const asking = boardCard('asks', { column: 'waiting', status: 'running' });
+    fakes.board = boardOf(
+      [
+        boardCard('runs', { status: 'running', title: 'Fix the login' }),
+        {
+          ...boardCard('watches'),
+          run: { ...boardCard('watches').run, monitorsOpen: 1 },
+        },
+        { ...asking, run: { ...asking.run, awaiting: 'question' } },
+        boardCard('rests'),
+      ],
+      { manager },
+    );
+    await draw();
+
+    expect(
+      store.view.get().working?.map(({ runId, title }) => [runId, title]),
+    ).toEqual([
+      ['manager', 'Manager'],
+      ['runs', 'Fix the login'],
+      ['watches', 'Thread watches'],
+    ]);
+
+    fakes.board = boardOf([], { cards: null });
+    await draw();
+    expect(store.view.get().working).toBeNull();
+  });
+
   it('leaves the Dock to the desktop window: a paired phone sends nothing', async () => {
     fakes.remote = true;
     fakes.board = boardOf([finishedCard('run-b')]);

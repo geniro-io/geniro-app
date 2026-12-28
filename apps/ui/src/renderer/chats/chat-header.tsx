@@ -1764,6 +1764,7 @@ export function ChatHeader({
         phone
           ? 'min-h-[46px] pl-[12px] pr-[12px] py-[6px]'
           : 'h-[46px] pl-[20px] pr-[12px]',
+        !phone && onShowList !== undefined && 'pl-[8px]',
       )}>
       {onShowList !== undefined && !phone ? (
         <HeaderIconButton

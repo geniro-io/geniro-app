@@ -17,6 +17,7 @@ import {
   type ThreadIdentity,
 } from '../components/thread-head';
 import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
 import { useKeptWhileSame } from '../components/use-kept-while-same';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -69,7 +70,10 @@ function ManagerHead({ chrome }: { chrome: ManagerChrome }): React.JSX.Element {
   return (
     <header
       data-slot="manager-head"
-      className="flex h-page-header shrink-0 items-center gap-[8px] border-b border-border bg-background pr-[12px] pl-[20px] max-sm:h-[52px] max-sm:pl-[8px]">
+      className={cn(
+        'flex h-page-header shrink-0 items-center gap-[8px] border-b border-border bg-background pr-[12px] pl-[20px] max-sm:h-[52px] max-sm:pl-[8px]',
+        chrome.onShowList !== null && 'pl-[8px]',
+      )}>
       {chrome.onBack === null ? null : (
         <Button
           type="button"

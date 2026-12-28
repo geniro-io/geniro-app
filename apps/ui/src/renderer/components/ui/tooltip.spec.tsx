@@ -173,7 +173,7 @@ describe('placeTooltip', () => {
 
   it('keeps the arrow on the element’s centre when the window edge pushes the tooltip aside', () => {
     const placed = placeTooltip(
-      { left: 750, top: 100, bottom: 120, width: 20 },
+      { left: 750, right: 770, top: 100, bottom: 120, width: 20, height: 20 },
       { width: 120, height: 24 },
       viewport,
     );
@@ -183,7 +183,7 @@ describe('placeTooltip', () => {
 
   it('stays inside the window over an element with no room on either side, without an arrow', () => {
     const placed = placeTooltip(
-      { left: 300, top: 12, bottom: 598, width: 30 },
+      { left: 300, right: 330, top: 12, bottom: 598, width: 30, height: 586 },
       { width: 200, height: 29 },
       viewport,
     );

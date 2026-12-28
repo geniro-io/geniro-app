@@ -40,6 +40,7 @@ import {
   autopilotTakes,
   autopilotWords,
 } from '../components/autopilot-mark';
+import { useWayBack } from '../components/came-from';
 import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
@@ -587,22 +588,34 @@ export function Tasks({
       focusRow(id);
     }
   }, [openTaskId, focusRow]);
+  const wayBack = useWayBack(
+    'tasks',
+    scheduled !== null
+      ? null
+      : (openTaskId ?? (section.kind === 'epic' ? section.epicId : null)),
+  );
+  const backFromTask = (): void => {
+    closeTask();
+    wayBack?.go();
+  };
   const cardCoversBoard = phone && openTaskRow !== null;
   const closeCardForPhone = usePhoneBackEntry(
     'board-card',
     active && cardCoversBoard,
-    closeTask,
+    backFromTask,
   );
-  const leaveEpic = (): void =>
+  const leaveEpic = (): void => {
     setSection((current) => ({
       kind: current.kind === 'epic' ? current.from : 'epics',
     }));
+    wayBack?.go();
+  };
   const leaveEpicForPhone = usePhoneBackEntry(
     'board-epic',
     active && phone && epicRow !== null,
     leaveEpic,
   );
-  const closeCard = cardCoversBoard ? closeCardForPhone : closeTask;
+  const closeCard = cardCoversBoard ? closeCardForPhone : backFromTask;
 
   const startDetailsOf = (taskId: string): string | null => {
     const blocked = blockedById.get(taskId);
@@ -955,6 +968,8 @@ export function Tasks({
           pullRequestsApi={apis?.pullRequests ?? null}
           runClient={client}
           onClose={closeCard}
+          onUp={closeTask}
+          backLabel={wayBack?.label}
           onSave={(patch) => saveCard(board, openTaskRow.id, patch)}
           onLetGo={() => {
             if (board.errorTaskId === openTaskRow.id) {
@@ -1172,7 +1187,12 @@ export function Tasks({
               workerContext={fieldsContext}
               knownLabels={knownLabels}
               onLeave={phone ? leaveEpicForPhone : leaveEpic}
-              from={section.kind === 'epic' ? section.from : 'epics'}
+              backLabel={
+                wayBack?.label ??
+                (section.kind === 'epic' && section.from === 'tasks'
+                  ? 'Tasks'
+                  : 'Initiatives')
+              }
               onOpenProject={() => showProject(epicRow.projectId)}
               onOpenEpics={() => showEpicsOf(epicRow.projectId)}
               onOpenTask={openTask}
@@ -1626,7 +1646,7 @@ function OpenEpic({
   board,
   epic,
   tasks,
-  from,
+  backLabel,
   onLeave,
   onOpenProject,
   onOpenEpics,
@@ -1637,8 +1657,8 @@ function OpenEpic({
   board: BoardApi;
   epic: TaskDto;
   tasks: readonly TaskDto[];
-  /** The list the page was opened from, which `onLeave` goes back to. */
-  from: 'tasks' | 'epics';
+  /** Where `onLeave` goes. */
+  backLabel: string;
   onLeave: () => void;
   onOpenProject: () => void;
   onOpenEpics: () => void;
@@ -1690,7 +1710,7 @@ function OpenEpic({
       refused={refused}
       onDismissRefused={board.dismissError}
       back={{
-        label: from === 'epics' ? 'Initiatives' : 'Tasks',
+        label: backLabel,
         onPress: onLeave,
       }}
       parents={[

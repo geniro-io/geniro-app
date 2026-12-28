@@ -20,6 +20,7 @@ import type {
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { writeClipboard } from '../clipboard';
 import { useNotice } from '../components/action-notice';
+import { useWayBack } from '../components/came-from';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CreatePill } from '../components/create-pill';
 import { ErrorBanner } from '../components/error-banner';
@@ -1107,10 +1108,16 @@ export function Knowledge({
   // While the page asks about unsaved text no entry is held, so a Back pressed
   // then closes nothing behind the question; the answer takes them again.
   const holdsBack = phone && leaving === null;
+  const wayBack = useWayBack('knowledge', openId);
   const phoneBack = usePhoneBackEntry(
     'knowledge',
     holdsBack && (loadingDoc || openId !== null),
-    mode === 'read' || loadingDoc ? closeDocument : leaveForm,
+    mode === 'read' || loadingDoc
+      ? () => {
+          closeDocument();
+          wayBack?.go();
+        }
+      : leaveForm,
     { stackedOwners: ['knowledge-form', 'knowledge-versions'] },
   );
   const versionsBack = usePhoneBackEntry(

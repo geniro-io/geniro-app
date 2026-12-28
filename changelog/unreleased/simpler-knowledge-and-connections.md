@@ -1,5 +1,6 @@
 ### Improved
 
+- **Connections:** the list stands in the middle of a wide window, as Settings does, instead of at its left edge
 - **Knowledge:** what waits for your review stands on top of the list; one filter button replaces the row of chips, and a document shows its text first, with everything else behind one menu
 - **Knowledge:** reviewing a change looks the same on the Knowledge page, in the manager's chat and on your phone, where Approve and Reject stay within reach of the thumb
 - **Knowledge:** a new document is readable by every chat unless you choose otherwise, and you no longer type a short name: it is made from the title, and a move never stops on a name that is taken

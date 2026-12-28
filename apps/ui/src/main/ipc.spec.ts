@@ -881,7 +881,7 @@ describe('registerIpc terminal channels', () => {
       {} as DaemonSupervisor,
       {} as UpdateService,
       {} as SearchModelService,
-      terminals as unknown as TerminalSessions,
+      terminals,
     );
   });
 

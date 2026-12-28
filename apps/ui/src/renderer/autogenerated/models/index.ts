@@ -21232,6 +21232,19 @@ export interface ProcessFigures {
 /**
  * 
  * @export
+ * @interface ProfileIdentityDto
+ */
+export interface ProfileIdentityDto {
+    /**
+     * The permanent id of this Geniro, kept with its database
+     * @type {string}
+     * @memberof ProfileIdentityDto
+     */
+    id: string;
+}
+/**
+ * 
+ * @export
  * @interface ProjectChatsDiscardedDto
  */
 export interface ProjectChatsDiscardedDto {

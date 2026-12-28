@@ -33,6 +33,7 @@ import type {
   KeptSessionConfigDto,
   KeptSessionConfigStateDto,
   ModelPriceAnswerDto,
+  ProfileIdentityDto,
   RecheckMcpServerDto,
   ReportPullRequestStandingsDto,
   SetMcpServerEnabledDto,
@@ -382,6 +383,43 @@ export class AgentsApi extends runtime.BaseAPI {
      */
     async getModelPrice(requestParameters: AgentsApiGetModelPriceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ModelPriceAnswerDto> {
         const response = await this.getModelPriceRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async getProfileIdentityRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ProfileIdentityDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/profile-identity`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async getProfileIdentity(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProfileIdentityDto> {
+        const response = await this.getProfileIdentityRaw(initOverrides);
         return await response.value();
     }
 

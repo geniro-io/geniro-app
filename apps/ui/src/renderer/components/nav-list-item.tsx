@@ -31,6 +31,7 @@ export function NavListItem({
   subtitle,
   className,
   contentClassName,
+  activateClassName,
   children,
   onActivate,
   activateLabel,
@@ -50,6 +51,8 @@ export function NavListItem({
   className?: string;
   /** Classes for the content box over the activation button, e.g. to fill a tall row. */
   contentClassName?: string;
+  /** Classes for the activation button, e.g. a card's own focus. */
+  activateClassName?: string;
   children?: React.ReactNode;
   onActivate: () => void;
   /** Accessible name of the activation button (defaults to `title`). */
@@ -120,7 +123,10 @@ export function NavListItem({
           aria-label={activateLabel ?? title}
           aria-current={active ? true : undefined}
           onClick={onActivate}
-          className="absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className={cn(
+            'absolute inset-0 cursor-pointer rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+            activateClassName,
+          )}
         />
       )}
       <div

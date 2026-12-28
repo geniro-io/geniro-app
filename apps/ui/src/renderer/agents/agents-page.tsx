@@ -15,9 +15,11 @@ import {
   LibraryNewButton,
 } from '../components/library-header';
 import { useLiveValue, useOwnLiveValue } from '../components/live-value';
-import { DataState } from '../components/load-state';
+import { DataState, LoadFailed } from '../components/load-state';
 import { PAGE_BODY_SCROLL } from '../components/page-header';
 import { PersonGrid } from '../components/person-card';
+import { ProjectFilter, useProjectChoice } from '../components/project-filter';
+import { SideSheetHost } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { cn } from '../components/ui/utils';
@@ -39,7 +41,9 @@ import { ExportDialog, type ExportTarget } from './export-dialog';
 import { ImportDialog } from './import-dialog';
 import { libraryGroups } from './library-groups';
 import { NewAgentDialog } from './new-agent-dialog';
+import { agentsInProject } from './project-members';
 import { UnreadableAgents } from './unreadable-agents';
+import { useProjectTeamMembers } from './use-project-team-members';
 import { useSavedAgents } from './use-saved-agents';
 
 /** Every saved agent, by where it lives, with the open one beside them. */
@@ -95,6 +99,8 @@ export function AgentsPage({
   const leaveRef = useRef<LeaveAgent | null>(null);
   const query = useOwnLiveValue('');
   const search = useLiveValue(query);
+  const choice = useProjectChoice('geniro:agents-project', projects);
+  const projectTeam = useProjectTeamMembers(apis?.teams ?? null, choice.picked);
 
   const select = useLatestCallback(
     async (next: string | null): Promise<void> => {
@@ -154,10 +160,23 @@ export function AgentsPage({
       ? null
       : (agents.find((entry) => entry.id === agent.basedOn) ?? null);
   const needle = search.trim().toLowerCase();
+  const inProject =
+    choice.picked === null
+      ? null
+      : agentsInProject(choice.picked, agents, projectTeam.members ?? []);
+  const scoped =
+    inProject === null
+      ? agents
+      : agents.filter((agent) => inProject.has(agent.id));
   const found =
     needle === ''
-      ? agents
-      : agents.filter((agent) => agentMatches(agent, baseOf(agent), needle));
+      ? scoped
+      : scoped.filter((agent) => agentMatches(agent, baseOf(agent), needle));
+  const waitingForProject =
+    choice.pending ||
+    (choice.picked !== null &&
+      projectTeam.members === null &&
+      projectTeam.error === null);
   const groups = libraryGroups(
     [...found].sort((a, b) => a.agent.name.localeCompare(b.agent.name)),
     (agent) => agent.projectId,
@@ -178,18 +197,19 @@ export function AgentsPage({
     />
   );
 
-  // A paired phone cannot open the Mac's file dialog, which is all this menu holds.
-  const importHere = !(narrow && isRemoteRuntime());
+  const importAction = (
+    <LibraryImportAction
+      menuLabel="More agent actions"
+      onImport={() => void pickImport()}
+    />
+  );
   const actions = anything ? (
     <>
       {narrow ? null : newButton}
-      {importHere ? (
-        <LibraryImportAction
-          menuLabel="More agent actions"
-          onImport={() => void pickImport()}
-        />
-      ) : null}
+      {importAction}
     </>
+  ) : isRemoteRuntime() ? (
+    importAction
   ) : null;
 
   return (
@@ -198,9 +218,14 @@ export function AgentsPage({
         <LibraryHeader
           view="agents"
           actions={actions}
-          {...(agents.length === 0
-            ? {}
-            : { search: { query, label: 'Search agents' } })}
+          search={{ query, label: 'Search agents' }}
+          filter={
+            <ProjectFilter
+              projects={projects}
+              picked={choice.picked}
+              onChoose={choice.choose}
+            />
+          }
         />
         {anything && !shown ? (
           <CreatePill
@@ -212,12 +237,12 @@ export function AgentsPage({
           <div
             className={cn(
               LIBRARY_PAGE_COLUMN,
-              'flex flex-col gap-[24px] pt-[20px] pb-[40px] max-sm:pt-[12px]',
+              'flex min-h-full flex-col gap-[24px] pt-[20px] pb-[40px] max-sm:pt-[12px]',
               CREATE_PILL_ROOM,
             )}>
             <DataState
               what="agents"
-              data={loaded ? agents : null}
+              data={loaded && !waitingForProject ? agents : null}
               isEmpty={() => !anything}
               error={
                 failed && !loaded
@@ -250,9 +275,33 @@ export function AgentsPage({
               }>
               {() => (
                 <>
+                  {projectTeam.error === null ? null : (
+                    <LoadFailed
+                      layout="inline"
+                      what="the team that works there"
+                      message={projectTeam.error}
+                      onRetry={projectTeam.retry}
+                    />
+                  )}
                   {agents.length > 0 && found.length === 0 ? (
-                    <EmptyState icon={<Search aria-hidden="true" />}>
-                      No agent matches “{search.trim()}”.
+                    <EmptyState
+                      icon={<Search aria-hidden="true" />}
+                      actions={
+                        choice.picked === null ? undefined : (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="rounded-control"
+                            onClick={() => choice.choose(null)}>
+                            Show all projects
+                          </Button>
+                        )
+                      }>
+                      {choice.picked === null
+                        ? `No agent matches “${search.trim()}”.`
+                        : needle === ''
+                          ? `No agent works in ${choice.picked.name} yet.`
+                          : `No agent in ${choice.picked.name} matches “${search.trim()}”.`}
                     </EmptyState>
                   ) : null}
                   {groups.map((group) => (
@@ -289,28 +338,30 @@ export function AgentsPage({
       </div>
       {apis === null || open === null ? null : (
         <MenuAnchorContext.Provider value="viewport">
-          <AgentPanel
-            key={open.id}
-            apis={apis}
-            client={client}
-            wire={open}
-            base={baseOf(open)}
-            projects={projects}
-            active={active}
-            fullScreen={narrow}
-            focusName={focusName === open.id}
-            leaveRef={leaveRef}
-            onClose={narrow ? leaveForPhone : () => void select(null)}
-            onGone={() => {
-              leaveRef.current = null;
-              setSelected(null);
-            }}
-            onOpenAgent={(id) => void select(id)}
-            onOpenTeam={onOpenTeam}
-            onNewBasedOn={(agent) => setNewAgent({ basedOn: agent })}
-            onExport={(agent) => setExporting({ kind: 'agent', ...agent })}
-            onChat={onChat}
-          />
+          <SideSheetHost>
+            <AgentPanel
+              key={open.id}
+              apis={apis}
+              client={client}
+              wire={open}
+              base={baseOf(open)}
+              projects={projects}
+              active={active}
+              fullScreen={narrow}
+              focusName={focusName === open.id}
+              leaveRef={leaveRef}
+              onClose={narrow ? leaveForPhone : () => void select(null)}
+              onGone={() => {
+                leaveRef.current = null;
+                setSelected(null);
+              }}
+              onOpenAgent={(id) => void select(id)}
+              onOpenTeam={onOpenTeam}
+              onNewBasedOn={(agent) => setNewAgent({ basedOn: agent })}
+              onExport={(agent) => setExporting({ kind: 'agent', ...agent })}
+              onChat={onChat}
+            />
+          </SideSheetHost>
         </MenuAnchorContext.Provider>
       )}
       <ConfirmDialog
@@ -339,6 +390,9 @@ export function AgentsPage({
           onClose={() => setNewAgent(null)}
           onCreated={(made) => {
             setNewAgent(null);
+            if (choice.picked !== null && made.projectId !== choice.picked.id) {
+              choice.choose(null);
+            }
             void (async () => {
               await select(made.id);
               setFocusName(made.id);

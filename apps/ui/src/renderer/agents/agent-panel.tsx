@@ -14,6 +14,7 @@ import type {
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
+import { FootLinks } from '../components/foot-links';
 import { HelpHint } from '../components/help-hint';
 import { useLiveValue } from '../components/live-value';
 import type { CliCopy } from '../components/mcp-section';
@@ -36,6 +37,7 @@ import {
   describeDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { plural } from '../plural';
 import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
 import { MemberBackup, MemberBackups } from '../teams/member-backups';
@@ -280,6 +282,7 @@ export function AgentPanel({
 
   const places = useAgentPlaces(api, wire.id);
   const onlyTeams = places.places?.every((place) => place.kind === 'team');
+  const teams = places.places?.filter((place) => place.kind === 'team') ?? [];
   const project = projects?.find((entry) => entry.id === wire.projectId);
   const named = shownName(member.name || wire.id, base?.agent.name);
   const baseNamed = base === null ? null : splitName(base.agent.name);
@@ -589,85 +592,100 @@ export function AgentPanel({
           }
         }}
         after={(open) => (
-          <ValueRows title="Used in">
-            <ValueRow
-              label={onlyTeams === false ? 'Places' : 'Teams'}
-              data-view="places"
-              value={
-                places.places === null
-                  ? undefined
-                  : String(places.places.length || 'None')
-              }
-              onClick={() => open({ name: 'places' })}
-            />
-            <Select
-              variant="row"
-              rowLabel="Available in"
-              aria-label="Available in"
-              value={wire.projectId ?? EVERY_PROJECT}
-              groups={[
-                {
-                  items: [
-                    { value: EVERY_PROJECT, label: 'Every project' },
-                    ...(projects ?? []).map((entry) => ({
-                      value: entry.id,
-                      label: entry.name,
-                    })),
-                    ...(wire.projectId === null || project !== undefined
-                      ? []
-                      : [
-                          {
-                            value: wire.projectId,
-                            label:
-                              projects === null
-                                ? 'Loading…'
-                                : 'Unknown project',
-                          },
-                        ]),
-                  ],
-                },
-              ]}
-              onValueChange={(value) => void move(value)}
-            />
-            <ValueRowControl
-              label={
-                <span
-                  className={
-                    doc.kind === 'based' && doc.changes.callable !== undefined
-                      ? 'font-semibold'
-                      : undefined
-                  }>
-                  {CALLABLE}
-                </span>
-              }
-              hint={
-                <HelpHint subject={CALLABLE} reach="words">
-                  Chats and its own teams can call it either way.
-                </HelpHint>
-              }>
-              <Switch
-                aria-label={CALLABLE}
-                checked={callableOf(doc, base?.callable ?? false)}
-                onCheckedChange={(callable) =>
-                  edit((current) => withCallable(current, callable))
-                }
+          <>
+            <ValueRows title="Used in">
+              <Select
+                variant="row"
+                rowLabel="Available in"
+                aria-label="Available in"
+                value={wire.projectId ?? EVERY_PROJECT}
+                groups={[
+                  {
+                    items: [
+                      { value: EVERY_PROJECT, label: 'Every project' },
+                      ...(projects ?? []).map((entry) => ({
+                        value: entry.id,
+                        label: entry.name,
+                      })),
+                      ...(wire.projectId === null || project !== undefined
+                        ? []
+                        : [
+                            {
+                              value: wire.projectId,
+                              label:
+                                projects === null
+                                  ? 'Loading…'
+                                  : 'Unknown project',
+                            },
+                          ]),
+                    ],
+                  },
+                ]}
+                onValueChange={(value) => void move(value)}
               />
-            </ValueRowControl>
-            <ValueRow
-              label="Email on commits"
-              data-view="commit"
-              value={
-                <OwnValue
-                  own={
-                    doc.kind === 'based' &&
-                    doc.changes.commitEmail !== undefined
-                  }>
-                  {member.commitEmail ?? 'Automatic'}
-                </OwnValue>
-              }
-              onClick={() => open({ name: 'commit' })}
-            />
-          </ValueRows>
+              <ValueRowControl
+                label={
+                  <span
+                    className={
+                      doc.kind === 'based' && doc.changes.callable !== undefined
+                        ? 'font-semibold'
+                        : undefined
+                    }>
+                    {CALLABLE}
+                  </span>
+                }
+                hint={
+                  <HelpHint subject={CALLABLE} reach="words">
+                    Chats and its own teams can call it either way.
+                  </HelpHint>
+                }>
+                <Switch
+                  aria-label={CALLABLE}
+                  checked={callableOf(doc, base?.callable ?? false)}
+                  onCheckedChange={(callable) =>
+                    edit((current) => withCallable(current, callable))
+                  }
+                />
+              </ValueRowControl>
+              <ValueRow
+                label="Email on commits"
+                data-view="commit"
+                value={
+                  <OwnValue
+                    own={
+                      doc.kind === 'based' &&
+                      doc.changes.commitEmail !== undefined
+                    }>
+                    {member.commitEmail ?? 'Automatic'}
+                  </OwnValue>
+                }
+                onClick={() => open({ name: 'commit' })}
+              />
+              {onlyTeams === false ? (
+                <ValueRow
+                  label="Places"
+                  data-view="places"
+                  value={String(places.places?.length)}
+                  onClick={() => open({ name: 'places' })}
+                />
+              ) : null}
+            </ValueRows>
+            {onlyTeams === true && teams.length > 0 ? (
+              <div className="flex flex-col gap-[4px]">
+                <FootLinks
+                  lead={`In ${plural(teams.length, 'team', 'teams')}:`}
+                  links={teams.map((place) => ({
+                    key: place.id,
+                    label: place.name,
+                    onPress: () => onOpenTeam(place.id),
+                  }))}
+                />
+                <p className="m-0 type-description text-muted-foreground">
+                  A change to the agent reaches every one of them.
+                </p>
+              </div>
+            ) : null}
+          </>
         )}
         uploadAvatar={uploadAvatar}
         saveTrouble={saveTrouble}

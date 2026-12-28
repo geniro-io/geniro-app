@@ -1,6 +1,6 @@
 import type React from 'react';
 
-import { CARD_HOVER_CLASS } from './card-hover';
+import { CARD_HOVER_CLASS, CARD_PRESS_CLASS } from './card-hover';
 import { NavListItem } from './nav-list-item';
 import { cn } from './ui/utils';
 
@@ -48,8 +48,9 @@ export function LibraryCard({
       activateLabel={label}
       onActivate={onOpen}
       data={{ 'data-slot': 'library-card' }}
+      activateClassName={CARD_PRESS_CLASS}
       className={cn(
-        'group/card min-w-0 rounded-card bg-card p-[16px] shadow-panel-sm is-hover:bg-accent/50',
+        'group/card min-w-0 rounded-card bg-card p-[16px] shadow-panel-sm',
         CARD_HOVER_CLASS,
       )}
       contentClassName="gap-[12px]">

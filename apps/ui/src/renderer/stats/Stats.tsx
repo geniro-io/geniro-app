@@ -39,7 +39,7 @@ import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjectRefs } from '../projects/use-projects';
 import {
-  PAGE_BANNER_SLOT_CLASS,
+  PAGE_FOOT_BANNER_SLOT_CLASS,
   PageBanner,
   PageBannerSlotContext,
 } from '../settings/page-banner';
@@ -232,13 +232,9 @@ export function Stats({
       </PageBannerSlotContext.Provider>
       <div ref={scrollRef} className={PAGE_BODY_SCROLL}>
         <div
-          ref={setBannerSlot}
-          className={cn(WIDE_PAGE_COLUMN, PAGE_BANNER_SLOT_CLASS)}
-        />
-        <div
           className={cn(
             WIDE_PAGE_COLUMN,
-            'flex flex-col gap-[18px] pt-[18px] pb-[24px] max-sm:gap-[12px] max-sm:pt-[6px]',
+            'flex flex-col gap-[18px] pt-[18px] pb-[8px] max-sm:gap-[12px] max-sm:pt-[6px]',
           )}>
           {error && !data ? (
             <LoadFailed
@@ -257,7 +253,7 @@ export function Stats({
                 'flex flex-col gap-[18px] transition-opacity duration-fast ease-standard max-sm:gap-[12px]',
                 shownPeriod !== period && 'opacity-50',
               )}>
-              {page === null ? (
+              <div hidden={page !== null} className="contents">
                 <Overview
                   data={data}
                   period={shownPeriod}
@@ -279,12 +275,17 @@ export function Stats({
                   )}
                   agentLabelOf={(kind) => agentShortName(identities, kind)}
                 />
-              ) : (
+              </div>
+              {page === null ? null : (
                 <UsagePage page={page} data={data} points={points} />
               )}
             </div>
           )}
         </div>
+        <div
+          ref={setBannerSlot}
+          className={cn(WIDE_PAGE_COLUMN, PAGE_FOOT_BANNER_SLOT_CLASS)}
+        />
       </div>
     </div>
   );

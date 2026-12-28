@@ -259,6 +259,35 @@ describe('DailyChartCard', () => {
     expect(el.querySelector('[data-slot="daily-column"]')).toBeNull();
   });
 
+  it('draws the Total of one day as a point at that day, with no slope to it', () => {
+    const pressTotal = (el: HTMLElement): void =>
+      act(() => {
+        [...el.querySelectorAll('button')]
+          .find((button) => button.textContent === 'Total')!
+          .click();
+      });
+    const one = draw([{ cost: 11.08 }]);
+    pressTotal(one);
+
+    expect(one.querySelector('[data-slot="running-total"] svg')).toBeNull();
+    expect(
+      one
+        .querySelector('[data-slot="running-total-end"]')!
+        .classList.contains('left-[8px]'),
+    ).toBe(true);
+    expect(
+      one.querySelector('[data-slot="running-total-label"]')!.textContent,
+    ).toBe('$11.08');
+    act(() => root?.unmount());
+    container?.remove();
+
+    const two = draw([{ cost: 1 }, { cost: 2 }]);
+    pressTotal(two);
+    expect(
+      two.querySelector('[data-slot="running-total"] svg polyline'),
+    ).not.toBeNull();
+  });
+
   it('keeps saying nothing was measured on Total, never drawing a $0 line', () => {
     const rows = days([{ cost: 1 }, { cost: 2 }]).map((day) => ({
       ...day,

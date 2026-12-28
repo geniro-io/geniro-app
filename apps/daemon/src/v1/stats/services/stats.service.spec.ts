@@ -1297,6 +1297,59 @@ describe('StatsService — tools and MCP servers in a period', () => {
     expect(metrics.goals.measuredRuns).toBe(0);
   });
 
+  it('counts every call of the period, whatever the number of tools and chats', async () => {
+    const em = orm.em.fork();
+    const ledger = new MetricLedgerDao(em);
+    const call = (runId: string, seq: number, tool: string, at: Date) =>
+      ledger.insertToolCall({
+        runId,
+        seq,
+        occurredAt: at,
+        teamSlug: null,
+        memberId: null,
+        agentKind: 'claude',
+        tool,
+        mcpServer: null,
+        ok: true,
+        durationMs: 10,
+      });
+    let inside = 0;
+    for (let tool = 1; tool <= 30; tool += 1) {
+      for (let seq = 0; seq < tool; seq += 1) {
+        await call(
+          `many-${seq}`,
+          tool,
+          `tool_${tool}`,
+          new Date(2026, 10, 1 + (seq % 9), 12),
+        );
+        inside += 1;
+      }
+      await call('many-before', tool, `tool_${tool}`, new Date(2026, 9, 31));
+      await call('many-after', tool, `tool_${tool}`, new Date(2026, 10, 10));
+    }
+    const service = new StatsService(
+      em,
+      new UsageEventDao(em),
+      new AgentAdapterRegistry([]),
+      new ProjectRootsService(em),
+      new RunDao(em),
+      new UsageActivityDao(em),
+      new UsageEventBus(),
+      new LineBaselineDao(em),
+      ledger,
+      new GoalDao(em),
+    );
+
+    const { metrics } = await service.usage(
+      new Date(2026, 10, 1).toISOString(),
+      new Date(2026, 10, 10).toISOString(),
+    );
+
+    expect(inside).toBe(465);
+    expect(metrics.toolCalls).toBe(465);
+    expect(metrics.tools).toHaveLength(30);
+  });
+
   it('folds the goals and outcomes of the threads started in the period, and leaves the others out', async () => {
     const em = orm.em.fork();
     const activity = new UsageActivityDao(em);

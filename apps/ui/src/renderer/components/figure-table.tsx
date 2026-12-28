@@ -15,6 +15,8 @@ export interface FigureColumn<Row> {
   fill?: boolean;
   /** Never wider than the width the other columns leave: its cell cuts its own text. */
   truncate?: boolean;
+  /** In a table with a `template`: the text goes on to the next line instead of ending in an ellipsis. */
+  wrap?: boolean;
   /** Left out while the table is narrower than this, for a figure the table reads without. */
   hideBelow?: '26rem' | '32rem';
   /** Pressing the header sorts the table by this key, when the table is sortable. */
@@ -188,8 +190,15 @@ export function FigureTable<Row>({
 
 const GRID_LINE = 'grid items-center gap-x-[14px]';
 
-function gridCell(align: 'start' | 'end' | undefined): string {
-  return cn('min-w-0 truncate', align === 'end' && 'text-right tabular-nums');
+function gridCell(
+  align: 'start' | 'end' | undefined,
+  wrap: boolean = false,
+): string {
+  return cn(
+    'min-w-0',
+    wrap ? 'py-[8px] wrap-anywhere' : 'truncate',
+    align === 'end' && 'text-right tabular-nums',
+  );
 }
 
 function GridFigureTable<Row>({
@@ -252,7 +261,7 @@ function GridFigureTable<Row>({
                 key={column.header}
                 role="cell"
                 title={column.title?.(row)}
-                className={gridCell(column.align)}>
+                className={gridCell(column.align, column.wrap)}>
                 {column.cell(row)}
               </td>
             ))}

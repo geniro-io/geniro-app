@@ -33,7 +33,7 @@ function columns<
     { header: 'Errors', align: 'end', cell: errorShare },
   ];
   return compact
-    ? [name, ...figures]
+    ? [{ ...name, wrap: true }, ...figures]
     : [name, ...figures, { header: 'Time', align: 'end', cell: totalTime }];
 }
 

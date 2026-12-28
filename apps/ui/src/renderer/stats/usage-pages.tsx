@@ -277,7 +277,7 @@ function RepliesPage({
     {
       label: 'Replies',
       value: formatCount(totals.turns),
-      about: 'Every answer of every agent',
+      about: 'Each time an agent finished, was stopped or failed',
     },
     {
       label: 'One reply costs',
@@ -359,7 +359,7 @@ function OutcomesBar({ data }: { data: UsageStatsDto }): React.JSX.Element {
       className="min-w-0 rounded-card bg-card px-[16px] pt-[14px] pb-[12px]">
       {endedChats(data) === 0 ? (
         <p className="text-[13px] text-muted-foreground">
-          No chat of this period has ended yet.
+          No chat outcomes were recorded in this period.
         </p>
       ) : (
         <>
@@ -451,6 +451,30 @@ function EndingsPage({ data }: { data: UsageStatsDto }): React.JSX.Element {
   );
 }
 
+/** The period's tool calls: all of them, then the most used tools and the connections. */
+function ToolsPage({ data }: { data: UsageStatsDto }): React.JSX.Element {
+  const { toolCalls, tools, mcpServers } = data.metrics;
+  return (
+    <>
+      {toolCalls === 0 ? null : (
+        <ValueRows>
+          <FigureRow
+            label="Calls"
+            about="Every recorded call, those of the connections included"
+            value={formatCount(toolCalls)}
+          />
+        </ValueRows>
+      )}
+      <ToolUsageTables
+        framed
+        tools={tools}
+        mcpServers={mcpServers}
+        emptyLabel="No tool calls recorded in this period."
+      />
+    </>
+  );
+}
+
 /** What Geniro asked the agents for on its own, by purpose. */
 function RequestsPage({ data }: { data: UsageStatsDto }): React.JSX.Element {
   const lines = ownRequestLines(data);
@@ -492,14 +516,7 @@ export function UsagePage({
     case 'endings':
       return <EndingsPage data={data} />;
     case 'tools':
-      return (
-        <ToolUsageTables
-          framed
-          tools={data.metrics.tools}
-          mcpServers={data.metrics.mcpServers}
-          emptyLabel="No tool calls recorded in this period."
-        />
-      );
+      return <ToolsPage data={data} />;
     case 'requests':
       return <RequestsPage data={data} />;
   }

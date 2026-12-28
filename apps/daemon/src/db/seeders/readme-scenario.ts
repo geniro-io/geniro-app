@@ -22,9 +22,11 @@ import { nextFireAfter } from '../../v1/schedules/utils/next-fire';
 import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
+import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
+import type { UsageEventInput } from '../../v1/stats/stats.types';
 import { AvatarStoreService } from '../../v1/teams/services/avatar-store.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import {
@@ -3082,35 +3084,40 @@ async function seedUsageDetails(
       em,
     );
   }
+  const usage = new UsageEventDao(em);
   const ownRequests = [
-    ['lessons', 1.84],
-    ['lessons_check', 0.31],
-    ['suggested_reply', 0.08],
-    ['thread_title', 0.12],
-    ['memory_question', 0.05],
+    { purpose: 'lessons', costUsd: 1.84, turn: true },
+    { purpose: 'lessons_check', costUsd: 0.31, turn: true },
+    { purpose: 'suggested_reply', costUsd: 0.08, turn: false },
+    { purpose: 'thread_title', costUsd: 0.12, turn: false },
+    { purpose: 'memory_question', costUsd: 0.05, turn: false },
   ] as const;
-  for (const [index, [purpose, costUsd]] of ownRequests.entries()) {
-    const occurredAt = new Date(Date.now() - (index + 1) * 86_400_000);
-    em.create(UsageEvent, {
+  for (const [index, { purpose, costUsd, turn }] of ownRequests.entries()) {
+    const row: Omit<UsageEventInput, 'seq'> = {
       runId: fixtureId(`stand-readme-usage-${purpose}`),
       memberId: null,
-      seq: 1,
-      occurredAt,
+      occurredAt: new Date(Date.now() - (index + 1) * 86_400_000),
       agentKind: AgentKind.Claude,
       model: SONNET,
       cwd: null,
       teamName: null,
       purpose,
       costUsd,
+      estimatedCostUsd: null,
       inputTokens: 9000,
       outputTokens: 300,
       cacheReadTokens: 0,
       cacheCreationTokens: 0,
+      thinkingTokens: null,
       durationMs: 20_000,
+      apiMs: null,
+      ttftMs: null,
+      timeToRequestMs: null,
       numTurns: 1,
-      createdAt: occurredAt,
-      updatedAt: occurredAt,
-    });
+    };
+    await (turn
+      ? usage.recordOnce({ ...row, seq: 1 }, em)
+      : usage.recordSideSpend(row, em));
   }
   await em.flush();
 }

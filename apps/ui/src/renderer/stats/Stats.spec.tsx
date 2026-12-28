@@ -212,6 +212,11 @@ const rowsOf = (table: Element | null): string[][] =>
 
 const noGoals = () => stats().metrics;
 
+const backToUsage = (el: HTMLElement): Promise<void> =>
+  act(async () => {
+    buttonNamed(el, 'Usage').click();
+  });
+
 const openPage = async (el: HTMLElement, name: string): Promise<void> => {
   const row = [
     ...el.querySelectorAll<HTMLButtonElement>(
@@ -451,6 +456,14 @@ describe('Stats', () => {
             derived: 0,
           },
           toolCalls: 12_480,
+          tools: Array.from({ length: 15 }, (_, index) => ({
+            tool: `tool_${index}`,
+            mcpServer: null,
+            calls: 10,
+            errors: 0,
+            avgMs: 1,
+            totalMs: 10,
+          })),
         },
         ownRequests: totals({ turns: 0, costUsd: 4.12 }),
         byPurpose: [
@@ -473,18 +486,87 @@ describe('Stats', () => {
     expect(rowFigure(el, 'Geniro’s own requests')).toBe('$4.12');
 
     await openPage(el, 'Geniro’s own requests');
-    expect(el.querySelector('[data-slot="usage-details"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="usage-details"]')!.closest('[hidden]'),
+    ).not.toBeNull();
     expect(figure(el, 'Total').value).toBe('$4.12');
     expect(figure(el, 'Lessons from finished chats').value).toBe('$4.00');
     expect(figure(el, 'Chat titles').value).toBe('$0.12');
     expect(el.textContent).not.toContain('$9.00');
 
-    await act(async () => {
-      buttonNamed(el, 'Usage').click();
-    });
+    await backToUsage(el);
     await openPage(el, 'Replies and tokens');
     expect(figure(el, 'Replies').value).toBe('4');
     expect(figure(el, 'One reply costs').value).toBe('$0.63');
+
+    await backToUsage(el);
+    await openPage(el, 'Tools and connections');
+    expect(figure(el, 'Calls').value).toBe('12,480');
+
+    await backToUsage(el);
+    await openPage(el, 'How chats ended');
+    expect(
+      [...el.querySelectorAll('span[data-outcome]')].map((node) =>
+        node.textContent.trim(),
+      ),
+    ).toEqual(['6 done', '2 partial', '1 failed']);
+  });
+
+  it('keeps the chosen chart and cut of the first screen while a page is open', async () => {
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    await act(async () => {
+      buttonNamed(el, 'Total').click();
+    });
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        '[aria-label="Show as a table"]',
+      )!.click();
+    });
+    await act(async () => {
+      buttonNamed(cardTitled(el, 'Where it went'), 'Chat').click();
+    });
+
+    await openPage(el, 'Replies and tokens');
+    await backToUsage(el);
+
+    const tables = [...el.querySelectorAll('[role="table"]')].map((table) =>
+      table.getAttribute('aria-label'),
+    );
+    expect(tables).toEqual(['Spent running total', 'Where it went, by chat']);
+    expect(
+      el.querySelector('[data-slot="usage-details"]')!.closest('[hidden]'),
+    ).toBeNull();
+  });
+
+  it('says no outcome was recorded, never that no chat ended, when none was measured', async () => {
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    expect(tile(el, 'Chats').value).toBe('3');
+    await openPage(el, 'How chats ended');
+
+    expect(el.querySelector('[data-slot="goal-outcomes"]')!.textContent).toBe(
+      'No chat outcomes were recorded in this period.',
+    );
+  });
+
+  it('says a failed refresh under the figures, which stay as they were, with Retry', async () => {
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    mocks.readUsageStats.mockRejectedValueOnce(new Error('Failed to fetch'));
+    await act(async () => {
+      buttonNamed(el, '7 days').click();
+    });
+
+    const banner = el.querySelector('[data-slot="page-banner"]')!;
+    expect(
+      tile(el, 'Spent').node.compareDocumentPosition(banner) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(tile(el, 'Spent').value).toBe('$2.50');
+
+    await act(async () => {
+      buttonNamed(el, 'Retry').click();
+    });
+    expect(el.querySelector('[data-slot="page-banner"]')).toBeNull();
+    expect(mocks.readUsageStats).toHaveBeenCalledTimes(3);
   });
 
   it('draws Spend first and re-plots the chart from the picked tile without refetching', async () => {

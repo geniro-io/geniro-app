@@ -286,9 +286,9 @@ function RunningTotal({
   const width = 1000;
   const height = 180;
   const top = ticks[ticks.length - 1] ?? 1;
+  const oneDay = days.length < 2;
   const points = days.map((day, index) => ({
-    x:
-      days.length < 2 ? width : Math.round((index / (days.length - 1)) * width),
+    x: oneDay ? 0 : Math.round((index / (days.length - 1)) * width),
     y: Math.round(height - (day.cumulativeUsd / top) * height),
   }));
   const line = points.map((point) => `${point.x},${point.y}`).join(' ');
@@ -296,37 +296,50 @@ function RunningTotal({
   const final = days[days.length - 1];
   return (
     <div data-slot="running-total" className="absolute inset-0">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        className="absolute inset-0 h-full w-full overflow-visible">
-        <polygon
-          points={`0,${height} ${line} ${width},${height}`}
-          fill={color}
-          opacity={0.1}
-        />
-        <polyline
-          points={line}
-          fill="none"
-          stroke={color}
-          strokeWidth={2}
-          vectorEffect="non-scaling-stroke"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      </svg>
+      {oneDay ? null : (
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full overflow-visible">
+          <polygon
+            points={`0,${height} ${line} ${width},${height}`}
+            fill={color}
+            opacity={0.1}
+          />
+          <polyline
+            points={line}
+            fill="none"
+            stroke={color}
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
       {last === undefined || final === undefined ? null : (
         <>
           <span
             aria-hidden="true"
+            data-slot="running-total-end"
             style={{ top: `${(last.y / height) * 100}%` }}
-            className="absolute -right-[4px] size-[8px] -translate-y-1/2 rounded-full bg-foreground shadow-[0_0_0_2px_var(--color-card)]"
+            className={cn(
+              'absolute size-[8px] -translate-y-1/2 rounded-full bg-foreground shadow-[0_0_0_2px_var(--color-card)]',
+              oneDay ? 'left-[8px]' : '-right-[4px]',
+            )}
           />
           <span
             data-slot="running-total-label"
-            style={{ top: `calc(${(last.y / height) * 100}% - 22px)` }}
-            className="absolute right-[10px] text-[12px] font-medium text-foreground tabular-nums max-sm:text-[13px]">
+            style={{
+              top: oneDay
+                ? `${(last.y / height) * 100}%`
+                : `calc(${(last.y / height) * 100}% - 22px)`,
+            }}
+            className={cn(
+              'absolute text-[12px] font-medium text-foreground tabular-nums max-sm:text-[13px]',
+              oneDay ? 'left-[24px] -translate-y-1/2' : 'right-[10px]',
+            )}>
             {markEstimate(
               formatUsd(final.cumulativeUsd),
               final.cumulativeEstimatedUsd,

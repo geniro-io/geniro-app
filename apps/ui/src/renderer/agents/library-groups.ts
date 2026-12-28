@@ -22,6 +22,7 @@ export function libraryGroups<T>(
   entries: readonly T[],
   projectOf: (entry: T) => string | null,
   projects: readonly { id: string; name: string }[] | null,
+  colors: ReadonlyMap<string, ProfileColor>,
 ): LibraryEntryGroup<T>[] {
   const inGroup = new Map<string | null, T[]>();
   for (const entry of entries) {
@@ -38,7 +39,10 @@ export function libraryGroups<T>(
     if (found !== undefined) {
       groups.push({
         key: id,
-        project: { heading: `Only in ${name}`, color },
+        project: {
+          heading: `Only in ${name}`,
+          color: colors.get(id) ?? color,
+        },
         entries: found,
       });
       inGroup.delete(id);

@@ -701,6 +701,7 @@ export function Tasks({
     }
   }, [openTaskId, focusRow]);
   const wayBack = useWayBack('tasks', openTaskId ?? openEpicId);
+  const listWayBack = useWayBack('tasks', pickedId);
   const backFromTask = (): void => {
     closeTask();
     wayBack?.go();
@@ -1160,6 +1161,9 @@ export function Tasks({
           <SectionHeader
             view={page}
             actionsGiveWay
+            {...(listWayBack === null
+              ? {}
+              : { onBack: listWayBack.go, backLabel: listWayBack.label })}
             {...(projects.length === 0 ? {} : { phoneTitle: projectFilter })}
             actions={
               projects.length === 0 ? undefined : (

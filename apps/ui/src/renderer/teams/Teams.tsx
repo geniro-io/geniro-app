@@ -54,7 +54,7 @@ import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
-import { projectColorsOf } from '../command-center/project-colors';
+import { useProjectColors } from '../command-center/project-colors';
 import { ActionMenu } from '../components/action-menu';
 import { useNotice } from '../components/action-notice';
 import { useWayBack } from '../components/came-from';
@@ -135,7 +135,7 @@ import { MemberBackup, MemberBackups } from './member-backups';
 import { MemberCardFoot, type MemberCardProblem } from './member-card-foot';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberPerformance } from './member-performance';
-import { personOf, splitName } from './member-person';
+import { personOf, roleBeyond, splitName } from './member-person';
 import { memberLabels } from './member-pick';
 import { type MemberProblem, memberProblemsOf } from './member-problems';
 import { MemberResultsSheet } from './member-results-sheet';
@@ -257,7 +257,7 @@ import {
   AddAgent,
   AgentsAtOnceRow,
   LivesInRow,
-  ruleWords,
+  CliRuleRow,
   TeamAsideRow,
 } from './team-page-rows';
 import { repeatedBlockIssues, validateTeam } from './team-validate';
@@ -768,6 +768,7 @@ export function Teams({
   const basedTeams = useBasedTeams(started ? api : null, teamPlaces);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
   const projects = useProjectRefs(apis, client) ?? NO_PROJECTS;
+  const projectColors = useProjectColors(projects);
   useEffect(() => {
     if (section !== 'memory') {
       memorySearch.set('');
@@ -1892,7 +1893,18 @@ export function Teams({
       }
       if (way === 'ai') {
         try {
-          await startBuilderChat(slug, agent, brief);
+          // A second press after a failed one: the daemon may have made the chat
+          // whose answer never arrived, and that one opens instead of another.
+          const made =
+            firstTeamMade === null || !apis
+              ? undefined
+              : (await apis.teams.listTeamChats({ slug })).chats[0];
+          if (made === undefined) {
+            await startBuilderChat(slug, agent, brief);
+          } else {
+            builderChat.refresh();
+            onOpenThread?.(made.runId, brief);
+          }
         } catch (err) {
           setFirstTeamMade(slug);
           void refreshList();
@@ -1910,11 +1922,14 @@ export function Teams({
       firstTeam,
       firstTeamMade,
       api,
+      apis,
       closeFirstTeam,
       importTeam,
       refreshList,
       openTeam,
       startBuilderChat,
+      builderChat.refresh,
+      onOpenThread,
     ],
   );
 
@@ -2972,9 +2987,6 @@ export function Teams({
   const blockProblems = [...problems.blocks.values()].filter(
     (issues) => issues.length > 0,
   ).length;
-  const projectColors = new Map(
-    projectColorsOf(projects).map((row) => [row.id, row.color]),
-  );
   const home = projects.find((project) => project.id === opened.projectId);
   const kids = (teamPlaces.places ?? []).filter(
     (place) => place.kind === 'team',
@@ -3323,13 +3335,14 @@ export function Teams({
                   />
                 ))}
                 {cliRules.map(({ cli, values }) => (
-                  <TeamAsideRow
+                  <CliRuleRow
                     key={cli}
+                    agentsApi={apis?.agents ?? null}
+                    cli={cli}
+                    values={values}
                     label={`Every ${agentLabelOf(cli)} agent here`}
-                    value={ruleWords(values)}
-                    action="Remove"
                     actionLabel={`Remove the rule for ${agentLabelOf(cli)}`}
-                    onAction={() =>
+                    onRemove={() =>
                       editFile((current) => withoutRule(current, cli))
                     }
                   />
@@ -3777,6 +3790,7 @@ export function Teams({
                   job: `${person.job}${person.mark} in ${team.name}`,
                 }}
                 inTeam={{
+                  role: roleBeyond(committed.role, person.job),
                   note:
                     baseName !== null && !addedHere(file).has(selected.id) ? (
                       <>

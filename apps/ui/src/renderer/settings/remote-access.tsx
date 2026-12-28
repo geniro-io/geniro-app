@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { RemoteAccessState } from '../../shared/remote';
 import { formatAgo } from '../chats/relative-time';
+import { clockOf } from '../clock';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
@@ -203,10 +204,7 @@ function PairCard({
               {state.pairingCodeExpiresAt === null ? null : (
                 <span className="text-[12.5px] text-muted-foreground">
                   Changes at{' '}
-                  {new Date(state.pairingCodeExpiresAt).toLocaleTimeString([], {
-                    hour: 'numeric',
-                    minute: '2-digit',
-                  })}
+                  {clockOf(new Date(state.pairingCodeExpiresAt))}
                 </span>
               )}
             </Step>

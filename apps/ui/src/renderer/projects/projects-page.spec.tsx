@@ -724,9 +724,7 @@ describe('Projects page', () => {
 
     await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Mine.');
-    expect(el.textContent).toContain(
-      'Changed elsewhere — your edits are not saved',
-    );
+    expect(el.textContent?.match(/Changed elsewhere/g)).toHaveLength(1);
     expect(saveStateOf(el)).toBe('changed-elsewhere');
 
     await act(async () => {

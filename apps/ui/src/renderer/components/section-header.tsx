@@ -20,6 +20,8 @@ export function SectionHeader({
   actions,
   actionsGiveWay = false,
   phoneTitle,
+  onBack,
+  backLabel,
 }: {
   view: AppView;
   actions?: React.ReactNode;
@@ -27,6 +29,9 @@ export function SectionHeader({
   actionsGiveWay?: boolean;
   /** What a phone's header holds instead of the section's name. */
   phoneTitle?: React.ReactNode;
+  /** A ‹ back to the screen a link on another page brought the user from. */
+  onBack?: () => void;
+  backLabel?: string;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   return (
@@ -42,6 +47,8 @@ export function SectionHeader({
           column={SECTION_HEADER_COLUMN}
           actions={actions}
           actionsGiveWay={actionsGiveWay}
+          onBack={onBack}
+          backLabel={backLabel}
         />
       )}
       {phone ? <SectionTabs view={view} /> : null}

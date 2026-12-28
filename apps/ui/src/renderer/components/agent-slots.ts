@@ -115,10 +115,10 @@ export function keptCells(
 export function agentSlotsOf(
   projects: readonly ProjectDto[],
   queues: ReadonlyMap<string, ProjectQueueDto>,
-): AgentSlots {
-  const colors = new Map(
+  colors: ReadonlyMap<string, ProfileColor> = new Map(
     projectColorsOf(projects).map((project) => [project.id, project.color]),
-  );
+  ),
+): AgentSlots {
   const armed: ArmedSlots[] = [];
   const manual: ManualSlots[] = [];
   for (const project of projects) {

@@ -9,8 +9,8 @@ import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
-  PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
+import { LIBRARY_PAGE_COLUMN } from '../components/library-header';
 import { cn } from '../components/ui/utils';
 import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -357,12 +357,12 @@ export function Projects({
                     parents={[{ label: 'Projects', onPress: goUp }]}
                     onBack={back}
                     backLabel={wayBack?.label}
-                    column={PEOPLE_PAGE_COLUMN}
+                    column={LIBRARY_PAGE_COLUMN}
                   />
                   <div data-slot="project-page" className={PAGE_BODY_SCROLL}>
                     <div
                       className={cn(
-                        PEOPLE_PAGE_COLUMN,
+                        LIBRARY_PAGE_COLUMN,
                         'flex flex-col gap-[20px] pt-[12px] pb-[64px]',
                       )}>
                       {banner}

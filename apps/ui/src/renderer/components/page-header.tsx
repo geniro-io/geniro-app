@@ -22,10 +22,6 @@ export const PAGE_BODY_SCROLL =
 export const WIDE_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
-/** The Teams and Projects pages' column: 1024px of content between its side paddings. */
-export const PEOPLE_PAGE_COLUMN =
-  'mx-auto w-full max-w-[1072px] px-[24px] max-sm:px-[16px]';
-
 /** A breadcrumb parent: its name, or its name with the press that goes there. */
 export type PageHeaderParent = string | { label: string; onPress: () => void };
 

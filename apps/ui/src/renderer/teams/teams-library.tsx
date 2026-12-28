@@ -176,6 +176,7 @@ export function TeamsLibrary({
                   (entry) =>
                     isUnreadable(entry) ? null : (entry.projectId ?? null),
                   projects ?? null,
+                  colors,
                 ).map((group) => (
                   <LibraryGroup key={group.key} project={group.project}>
                     <ul

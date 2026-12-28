@@ -8,6 +8,7 @@ import type {
   InboxView,
   WorkingChat,
 } from '../command-center/inbox-store';
+import { useProjectColors } from '../command-center/project-colors';
 import type { AgentSlotsReading } from '../use-agent-slots';
 import type { AppProcessesState } from '../use-app-processes';
 import type { BackgroundJobHistory } from '../use-background-jobs';
@@ -141,9 +142,13 @@ export function ActivityButton({
   const [metric, setMetric] = useState<UsageMetric>('memory');
   const clock = useSecondNow(open);
   const time = now ?? clock;
+  const projectColors = useProjectColors(slots?.projects ?? null);
   const agentSlots = useMemo(
-    () => (slots === null ? null : agentSlotsOf(slots.projects, slots.queues)),
-    [slots],
+    () =>
+      slots === null
+        ? null
+        : agentSlotsOf(slots.projects, slots.queues, projectColors),
+    [slots, projectColors],
   );
   const reading = processes.data;
   const kept = useMemo(

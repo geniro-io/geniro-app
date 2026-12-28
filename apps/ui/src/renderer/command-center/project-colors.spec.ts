@@ -58,8 +58,16 @@ describe('managerColorsOf', () => {
     });
   });
 
-  it('gives a project no card knows a colour the cards leave free', () => {
-    expect(colorsOf([beta])).toEqual({ alpha: 'purple', beta: 'blue' });
+  it('keeps each project’s colour whatever cards the manager holds, so it matches the Projects page', () => {
+    expect(colorsOf([beta])).toEqual({ alpha: 'blue', beta: 'purple' });
+  });
+
+  it('gives a card’s project that the list has not read yet a colour from the palette', () => {
+    expect(colorsOf([{ id: 'gamma', name: 'Gamma' }])).toEqual({
+      alpha: 'blue',
+      beta: 'purple',
+      gamma: 'blue',
+    });
   });
 });
 

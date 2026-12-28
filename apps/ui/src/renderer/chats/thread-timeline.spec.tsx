@@ -281,7 +281,7 @@ describe('ThreadTimeline', () => {
     render({ timeline: state({ status: 'error' }) });
     expect(
       document.querySelector('[data-slot="timeline-error"]')?.textContent,
-    ).toBe('Couldn’t load the timeline.');
+    ).toBe('Couldn’t load the history.');
     act(() => root?.unmount());
     root = null;
 

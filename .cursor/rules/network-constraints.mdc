@@ -74,7 +74,7 @@ Mechanics: `shares.md`.
 
 Mechanics: `plugins.md`.
 
-- Run on this Mac through `/bin/sh -c` in the open thread's folder, or, for a project, in its own folder, under the user's own login. When a plugin on screen (tab, strip) runs its command by itself: `plugins.md` → _Renderer_; else only a press runs one. geniro holds no credential for it and keeps its output in memory only.
+- Run on this Mac through `/bin/sh -c` in the open thread's folder, or, for a project, in its own folder, under the user's own login. When a plugin on screen (tab, strip) runs its command by itself: `plugins.md` → _Renderer_. A button runs on a press or, without a screen, on the schedule the user approved with the plugin (user decision 2026-12-27; none by default). geniro holds no credential for it and keeps its output in memory only, but for what the button itself saves and the message it writes (`plugins.md` → _What a plugin keeps_).
 - Only the exact text the user approved runs, and a command's output never becomes a command: `plugins.md` → _Approval_, _Buttons_.
 - 30 s default timeout (120 s at most), 1 MB of output, one run per plugin and folder at a time, a timed one at most once a minute.
 - Only a registered secret is masked in the output (`redactSecrets`); an unregistered one can show in the block.
@@ -84,7 +84,7 @@ Mechanics: `plugins.md`.
 
 Mechanics: `mcp-registry.md`.
 
-- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer. One exception (user decision 2026-12-22): a remote server whose last connection got no answer is tried again by itself a few times (the schedule and what ends it: `mcp-registry.md` → _The gateway_).
+- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer. Two exceptions: an agent step of an approved plugin, on its press or its approved schedule, calls the read-only tools it names (user decision 2026-12-27; `plugins.md` → _A check_), and (user decision 2026-12-22) a remote server whose last connection got no answer is tried again by itself a few times (the schedule and what ends it: `mcp-registry.md` → _The gateway_).
 - Only a server whose file equals its approved copy connects.
 - Its own Keychain values go only to its own URL, never across a redirect to another origin (`redirectPolicy: 'same-origin'`). A command server runs from its approved command in the thread's folder (`McpServerProcesses`); a global `npx` one is found by npm in Geniro's own folder, never in the thread's (`mcp-registry.md`).
 - `McpOAuthService.askSignInOffer`: one GET of the server's protected-resource metadata, no redirect, only after a 401 on a Check or a turn's call, and on the Sign in press.

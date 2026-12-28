@@ -72,6 +72,13 @@ import { UserItemsService } from './services/user-items.service';
     CommandCenterSlotHolds,
     UserItemsService,
   ],
-  exports: [CommandCenterEventBus],
+  exports: [
+    CommandCenterEventBus,
+    // For `v1/plugins`, whose messages stand in the manager's chat.
+    CommandCenterService,
+    CommandCenterChatService,
+    CommandCenterStartsService,
+    AnswerForUserService,
+  ],
 })
 export class CommandCenterModule {}

@@ -30,10 +30,10 @@ export interface LibrarySearch {
 }
 
 /**
- * The header of the Agents and Teams pages: the section's tabs, the search, the
- * filter and the page's own actions. On a phone, and in a window too narrow for
- * the field, the search is a magnifier whose field takes the header's place, so
- * nothing under it moves.
+ * The header of the Agents, Teams and Knowledge pages: the page's name, the
+ * search, the filter and the page's own actions. On a phone, and in a window too
+ * narrow for the field, the search is a magnifier whose field takes the header's
+ * place, so nothing under it moves.
  */
 export function LibraryHeader({
   view,
@@ -41,7 +41,7 @@ export function LibraryHeader({
   search,
   filter,
 }: {
-  view: 'agents' | 'teams';
+  view: 'agents' | 'teams' | 'knowledge';
   actions: React.ReactNode;
   search?: LibrarySearch;
   /** What narrows the list, beside the search. */
@@ -136,13 +136,16 @@ export function LibraryHeader({
 export function LibraryNewButton({
   label,
   onPress,
+  disabled,
 }: {
   label: string;
   onPress: () => void;
+  disabled?: boolean;
 }): React.JSX.Element {
   return (
     <Button
       type="button"
+      disabled={disabled}
       className="gap-[6px] rounded-control @max-[640px]/page-header:w-control @max-[640px]/page-header:px-0"
       onClick={onPress}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />

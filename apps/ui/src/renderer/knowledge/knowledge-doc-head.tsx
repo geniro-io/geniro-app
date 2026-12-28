@@ -6,7 +6,6 @@ import {
   FileText,
   History,
   MoreHorizontal,
-  PanelLeft,
   Pencil,
   RotateCcw,
   Trash2,
@@ -23,9 +22,10 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { PageHeader } from '../components/page-header';
+import { SECTION_HEADER_COLUMN } from '../components/section-header';
+import { SectionLead } from '../components/side-column';
 import { Button } from '../components/ui/button';
-import { Row, RowText } from '../components/ui/row';
-import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { formatBytes } from '../format-bytes';
@@ -34,36 +34,14 @@ import { BoardMenu } from '../tasks/board-menu';
 import { type KnowledgeMoveState, moveHeld } from './knowledge-form';
 import { readersOf, timeAgo, whoOf } from './knowledge-text';
 
-/** The column a document is read and written in, in the middle of its pane; its head stands on the same edges. */
+/** The column a document is read and written in, on the left edge of the header's words. */
 export const DOCUMENT_COLUMN_CLASS =
-  'mx-auto w-full max-w-[768px] px-[28px] max-sm:px-[16px]';
+  'w-full max-w-[768px] pr-[28px] pl-[20px] max-sm:px-[16px]';
 
 const PHONE_ICON = cn('rounded-full text-foreground', PHONE_TOUCH_TILE_CLASS);
 
-/** A phone's head holds two lines: a title past them stands whole over the text instead, and the head names the page. */
-export const PHONE_HEAD_TITLE_CHARS = 56;
-
-/** A narrow window's way to bring the list back beside the open document. */
-export interface ListToggle {
-  shown: boolean;
-  onToggle: () => void;
-}
-
-function ToggleButton({ toggle }: { toggle: ListToggle }): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Documents"
-      aria-pressed={toggle.shown}
-      title={toggle.shown ? 'Hide the list' : 'Show the list'}
-      className="-ml-[8px]"
-      onClick={toggle.onToggle}>
-      <PanelLeft aria-hidden="true" />
-    </Button>
-  );
-}
+/** A head cuts a longer title, so it stands whole over the text; a phone's head then names the page. */
+export const HEAD_TITLE_CHARS = 56;
 
 /** Why the dialog's action did not happen, and the document as it stands now. */
 export interface KnowledgeDeleteRefusal {
@@ -191,46 +169,15 @@ export function KnowledgeStanding({
 
 const GLYPH = 'size-[14px] max-sm:size-[18px]';
 
-/**
- * The open document's head: its title once, Edit (Restore for an archived one)
- * and the ⋯ menu with the rest. A phone draws the page's back row with the same
- * actions as icons, and who reads the document under its title.
- */
-export function KnowledgeDocHead({
-  document,
-  nameOf,
-  changedAt,
-  phone,
-  versions,
-  waitingKind,
-  part,
-  asSource,
-  listToggle,
-  onBack,
-  onEdit,
-  onRestore,
-  onVersions,
-  onCopyName,
-  onAsSource,
-  onExport,
-  onArchive,
-  onArchiveInstead,
-  onDelete,
-}: {
+/** What the open document's ⋯ holds and does. */
+interface DocumentMenuProps {
   document: KnowledgeDocumentDetailDto;
-  /** What a place is called. */
-  nameOf: (key: string) => string;
   changedAt: string;
-  phone: boolean;
   versions: number;
   /** Set while an agent's write waits. */
   waitingKind: 'change' | 'new' | null;
   part: 'document' | 'versions';
   asSource: boolean;
-  listToggle: ListToggle | null;
-  onBack: () => void;
-  onEdit: () => void;
-  onRestore: () => void;
   onVersions: () => void;
   onCopyName: () => void;
   onAsSource: () => void;
@@ -243,12 +190,28 @@ export function KnowledgeDocHead({
   onDelete: (
     shown: KnowledgeDocumentDetailDto,
   ) => Promise<KnowledgeDeleteRefusal | null>;
-}): React.JSX.Element {
+}
+
+function DocumentMenu({
+  document,
+  changedAt,
+  versions,
+  waitingKind,
+  part,
+  asSource,
+  phone,
+  onVersions,
+  onCopyName,
+  onAsSource,
+  onExport,
+  onArchive,
+  onArchiveInstead,
+  onDelete,
+}: DocumentMenuProps & { phone: boolean }): React.JSX.Element {
   const [deleting, setDeleting] = useState<KnowledgeDocumentDetailDto | null>(
     null,
   );
   const archived = document.status === 'archived';
-  const proposed = document.status === 'proposed';
   const inVersions = part === 'versions';
 
   const actions: Record<string, () => void> = {
@@ -259,196 +222,249 @@ export function KnowledgeDocHead({
     archive: onArchive,
     delete: () => setDeleting(document),
   };
-  const menu = (
-    <BoardMenu
-      label={document.title}
-      onSelect={(value) => actions[value]?.()}
-      foot={<KnowledgeStanding document={document} changedAt={changedAt} />}
-      groups={[
-        {
-          items: [
-            ...(inVersions
-              ? []
-              : [
-                  {
-                    value: 'versions',
-                    label: 'Versions',
-                    icon: <History aria-hidden="true" className={GLYPH} />,
-                    hint: String(versions),
-                  },
-                ]),
-            {
-              value: 'copy',
-              label: 'Copy short name',
-              icon: <Copy aria-hidden="true" className={GLYPH} />,
-              subLabel: document.handle,
-            },
-            ...(inVersions || waitingKind !== null
-              ? []
-              : [
-                  {
-                    value: 'source',
-                    label: asSource ? 'Show formatted text' : 'Show plain text',
-                    icon: <FileText aria-hidden="true" className={GLYPH} />,
-                  },
-                ]),
-            {
-              value: 'export',
-              label: 'Save as a file…',
-              icon: <Download aria-hidden="true" className={GLYPH} />,
-              ...macDialogRow(),
-            },
-          ],
-        },
-        {
-          items: [
-            ...(archived
-              ? []
-              : [
-                  {
-                    value: 'archive',
-                    label: 'Archive',
-                    icon: <Archive aria-hidden="true" className={GLYPH} />,
-                  },
-                ]),
-            {
-              value: 'delete',
-              label: 'Delete…',
-              icon: <Trash2 aria-hidden="true" className={GLYPH} />,
-              tone: 'destructive' as const,
-            },
-          ],
-        },
-      ]}
-      trigger={(props) => (
-        <Button
-          {...props}
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="More"
-          title="More"
-          className={phone ? PHONE_ICON : undefined}>
-          <MoreHorizontal
-            aria-hidden="true"
-            className={phone ? 'size-[20px]' : undefined}
-          />
+  return (
+    <>
+      <BoardMenu
+        label={document.title}
+        onSelect={(value) => actions[value]?.()}
+        foot={<KnowledgeStanding document={document} changedAt={changedAt} />}
+        groups={[
+          {
+            items: [
+              ...(inVersions
+                ? []
+                : [
+                    {
+                      value: 'versions',
+                      label: 'Versions',
+                      icon: <History aria-hidden="true" className={GLYPH} />,
+                      hint: String(versions),
+                    },
+                  ]),
+              {
+                value: 'copy',
+                label: 'Copy short name',
+                icon: <Copy aria-hidden="true" className={GLYPH} />,
+                subLabel: document.handle,
+              },
+              ...(inVersions || waitingKind !== null
+                ? []
+                : [
+                    {
+                      value: 'source',
+                      label: asSource
+                        ? 'Show formatted text'
+                        : 'Show plain text',
+                      icon: <FileText aria-hidden="true" className={GLYPH} />,
+                    },
+                  ]),
+              {
+                value: 'export',
+                label: 'Save as a file…',
+                icon: <Download aria-hidden="true" className={GLYPH} />,
+                ...macDialogRow(),
+              },
+            ],
+          },
+          {
+            items: [
+              ...(archived
+                ? []
+                : [
+                    {
+                      value: 'archive',
+                      label: 'Archive',
+                      icon: <Archive aria-hidden="true" className={GLYPH} />,
+                    },
+                  ]),
+              {
+                value: 'delete',
+                label: 'Delete…',
+                icon: <Trash2 aria-hidden="true" className={GLYPH} />,
+                tone: 'destructive' as const,
+              },
+            ],
+          },
+        ]}
+        trigger={(props) => (
+          <Button
+            {...props}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="More"
+            title="More"
+            className={phone ? PHONE_ICON : undefined}>
+            <MoreHorizontal
+              aria-hidden="true"
+              className={phone ? 'size-[20px]' : undefined}
+            />
+          </Button>
+        )}
+      />
+      <DeleteDialog
+        shown={deleting}
+        versions={versions}
+        onDelete={onDelete}
+        onArchive={onArchiveInstead}
+        onShown={setDeleting}
+      />
+    </>
+  );
+}
+
+/** The open document's buttons in its header: Edit (Restore for an archived one) and the ⋯. A new one that waits has none. */
+export function KnowledgeDocActions({
+  onEdit,
+  onRestore,
+  ...menu
+}: DocumentMenuProps & {
+  onEdit: () => void;
+  onRestore: () => void;
+}): React.JSX.Element | null {
+  const { document } = menu;
+  if (document.status === 'proposed') {
+    return null;
+  }
+  return (
+    <>
+      {document.status === 'archived' ? (
+        <Button type="button" variant="secondary" onClick={onRestore}>
+          <RotateCcw aria-hidden="true" /> Restore
+        </Button>
+      ) : (
+        <Button type="button" variant="secondary" onClick={onEdit}>
+          <Pencil aria-hidden="true" /> Edit
         </Button>
       )}
-    />
+      <DocumentMenu {...menu} phone={false} />
+    </>
   );
+}
 
-  const deleteDialog = (
-    <DeleteDialog
-      shown={deleting}
-      versions={versions}
-      onDelete={onDelete}
-      onArchive={onArchiveInstead}
-      onShown={setDeleting}
-    />
+/** The header of every page a document takes: the way back to the list, the path and the page's buttons. */
+export function KnowledgePageHead({
+  slot = 'knowledge-doc-head',
+  title,
+  within,
+  onList,
+  onBack,
+  backLabel,
+  tag,
+  actions,
+}: {
+  slot?: 'knowledge-doc-head' | 'knowledge-edit-head';
+  title: string;
+  /** What stands between Knowledge and the title: the document, over its versions. */
+  within?: { label: string; onPress: () => void };
+  onList: () => void;
+  onBack: () => void;
+  /** Where the arrow goes when a link on another screen opened the document. */
+  backLabel?: string;
+  tag?: React.ReactNode;
+  actions?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div data-slot={slot} className="contents">
+      <PageHeader
+        lead={<SectionLead view="knowledge" />}
+        parents={[
+          { label: 'Knowledge', onPress: onList },
+          ...(within === undefined ? [] : [within]),
+        ]}
+        onBack={onBack}
+        backLabel={backLabel}
+        title={title}
+        saveState={tag}
+        actions={actions}
+        column={SECTION_HEADER_COLUMN}
+      />
+    </div>
   );
+}
 
-  if (phone) {
-    const readers = readersOf(document.place, nameOf(document.place));
-    const sub = inVersions
-      ? document.title
-      : archived
-        ? 'Archived: agents do not read it'
-        : waitingKind === 'new'
-          ? 'Not in use yet'
-          : readers;
-    return (
-      <div
-        data-slot="knowledge-doc-head"
-        className="flex min-h-[54px] flex-none items-center gap-[6px] border-b border-border py-[5px] pr-[10px] pl-[6px]">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Back"
-          className={PHONE_ICON}
-          onClick={onBack}>
-          <ChevronLeft aria-hidden="true" className="size-[20px]" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <p className="m-0 line-clamp-2 text-[15px] leading-[1.3] font-semibold wrap-anywhere text-foreground">
-            {inVersions
-              ? 'Versions'
-              : document.title.length > PHONE_HEAD_TITLE_CHARS
-                ? 'Document'
-                : document.title}
-          </p>
-          <p
-            data-slot="knowledge-doc-sub"
-            className="m-0 line-clamp-2 text-[13px] leading-[1.35] wrap-anywhere text-muted-foreground">
-            {sub}
-          </p>
-        </div>
-        {proposed || inVersions ? null : (
-          <div className="flex shrink-0">
-            {archived ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Restore"
-                className={PHONE_ICON}
-                onClick={onRestore}>
-                <RotateCcw aria-hidden="true" className="size-[20px]" />
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Edit"
-                className={PHONE_ICON}
-                onClick={onEdit}>
-                <Pencil aria-hidden="true" className="size-[20px]" />
-              </Button>
-            )}
-            {menu}
-          </div>
-        )}
-        {deleteDialog}
-      </div>
-    );
-  }
-
+/**
+ * A phone's head of the open document: the back row with the same actions as
+ * icons, and who reads the document under its title.
+ */
+export function KnowledgeDocHead({
+  nameOf,
+  onBack,
+  onEdit,
+  onRestore,
+  ...menu
+}: DocumentMenuProps & {
+  /** What a place is called. */
+  nameOf: (key: string) => string;
+  onBack: () => void;
+  onEdit: () => void;
+  onRestore: () => void;
+}): React.JSX.Element {
+  const { document, waitingKind, part } = menu;
+  const archived = document.status === 'archived';
+  const proposed = document.status === 'proposed';
+  const inVersions = part === 'versions';
+  const readers = readersOf(document.place, nameOf(document.place));
+  const sub = inVersions
+    ? document.title
+    : archived
+      ? 'Archived: agents do not read it'
+      : waitingKind === 'new'
+        ? 'Not in use yet'
+        : readers;
   return (
     <div
       data-slot="knowledge-doc-head"
-      className="flex-none overflow-hidden [scrollbar-gutter:stable]">
-      <div
-        className={cn(
-          DOCUMENT_COLUMN_CLASS,
-          'flex items-start gap-[12px] pt-[16px] pb-[4px]',
-        )}>
-        {listToggle === null ? null : <ToggleButton toggle={listToggle} />}
-        <h2 className="m-0 min-w-0 flex-1 text-[20px] leading-[28px] font-semibold wrap-anywhere text-foreground">
-          {document.title}
-        </h2>
-        {archived ? (
-          <span className="flex h-control items-center">
-            <Tag>Archived</Tag>
-          </span>
-        ) : null}
-        {proposed ? null : (
-          <div className="flex shrink-0 items-center gap-[6px]">
-            {archived ? (
-              <Button type="button" variant="secondary" onClick={onRestore}>
-                <RotateCcw aria-hidden="true" /> Restore
-              </Button>
-            ) : (
-              <Button type="button" variant="secondary" onClick={onEdit}>
-                <Pencil aria-hidden="true" /> Edit
-              </Button>
-            )}
-            {menu}
-          </div>
-        )}
+      className="flex min-h-[54px] flex-none items-center gap-[6px] border-b border-border py-[5px] pr-[10px] pl-[6px]">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Back"
+        className={PHONE_ICON}
+        onClick={onBack}>
+        <ChevronLeft aria-hidden="true" className="size-[20px]" />
+      </Button>
+      <div className="min-w-0 flex-1">
+        <p className="m-0 line-clamp-2 text-[15px] leading-[1.3] font-semibold wrap-anywhere text-foreground">
+          {inVersions
+            ? 'Versions'
+            : document.title.length > HEAD_TITLE_CHARS
+              ? 'Document'
+              : document.title}
+        </p>
+        <p
+          data-slot="knowledge-doc-sub"
+          className="m-0 line-clamp-2 text-[13px] leading-[1.35] wrap-anywhere text-muted-foreground">
+          {sub}
+        </p>
       </div>
-      {deleteDialog}
+      {proposed || inVersions ? null : (
+        <div className="flex shrink-0">
+          {archived ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Restore"
+              className={PHONE_ICON}
+              onClick={onRestore}>
+              <RotateCcw aria-hidden="true" className="size-[20px]" />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Edit"
+              className={PHONE_ICON}
+              onClick={onEdit}>
+              <Pencil aria-hidden="true" className="size-[20px]" />
+            </Button>
+          )}
+          <DocumentMenu {...menu} phone />
+        </div>
+      )}
     </div>
   );
 }
@@ -491,7 +507,9 @@ export function KnowledgeEditHead({
   busy,
   formId,
   isNew,
-  listToggle,
+  onList,
+  onBack,
+  backLabel,
   onCancel,
   onReload,
   moveState,
@@ -507,7 +525,10 @@ export function KnowledgeEditHead({
   /** The `id` of the form Save submits. */
   formId: string;
   isNew: boolean;
-  listToggle: ListToggle | null;
+  /** The path's Knowledge and arrow, which a phone's head has not. */
+  onList: () => void;
+  onBack: () => void;
+  backLabel?: string;
   onCancel: () => void;
   onReload: () => void;
 }): React.JSX.Element {
@@ -566,30 +587,31 @@ export function KnowledgeEditHead({
     );
   }
   return (
-    <Row
-      data-slot="knowledge-edit-head"
-      className="h-page-header flex-none border-b border-border pr-[16px] pl-[28px]">
-      {listToggle === null ? null : <ToggleButton toggle={listToggle} />}
-      <RowText className="type-page-header text-foreground">
-        {gone ? title : name}
-      </RowText>
-      <div className="ml-auto flex shrink-0 items-center gap-[8px]">
-        {held ? (
-          <>
-            <span
-              role="status"
-              className="type-meta flex items-center gap-[6px] whitespace-nowrap text-attention">
-              <TriangleAlert aria-hidden="true" className="size-[14px]" />
-              {heldText}
-            </span>
-            {gone ? null : reload}
-          </>
-        ) : null}
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        {save}
-      </div>
-    </Row>
+    <KnowledgePageHead
+      slot="knowledge-edit-head"
+      title={gone ? title : name}
+      onList={onList}
+      onBack={onBack}
+      backLabel={backLabel}
+      actions={
+        <>
+          {held ? (
+            <>
+              <span
+                role="status"
+                className="type-meta flex items-center gap-[6px] whitespace-nowrap text-attention">
+                <TriangleAlert aria-hidden="true" className="size-[14px]" />
+                {heldText}
+              </span>
+              {gone ? null : reload}
+            </>
+          ) : null}
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          {save}
+        </>
+      }
+    />
   );
 }

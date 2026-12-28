@@ -6,7 +6,9 @@ import { KnowledgeRow } from './knowledge-row';
 const meta: Meta<typeof KnowledgeRow> = {
   title: 'Knowledge/KnowledgeRow',
   component: KnowledgeRow,
-  decorators: [(story) => <div className="w-[300px] p-[6px]">{story()}</div>],
+  decorators: [
+    (story) => <div className="w-[720px] rounded-card bg-card">{story()}</div>,
+  ],
   args: {
     document: aKnowledgeHead(),
     place: {
@@ -23,8 +25,6 @@ export default meta;
 type Story = StoryObj<typeof KnowledgeRow>;
 
 export const Active: Story = {};
-
-export const Selected: Story = { args: { selected: true } };
 
 export const ChangeWaiting: Story = {
   args: { document: aKnowledgeHead({ pending: 1 }) },

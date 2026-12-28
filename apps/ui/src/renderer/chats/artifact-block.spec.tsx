@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { unsettled } from '../__tests__/busy-button';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import { sharePanelsStub } from '../__tests__/share-panels';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as remoteSessionModule from '../remote/remote-session';
@@ -191,14 +192,12 @@ describe('ArtifactCard — saving the page as a file', () => {
       button(/^Open Migration plan full screen$/).click();
     });
 
-    const save = [
-      ...document.body.querySelectorAll<HTMLButtonElement>(
-        '[role="dialog"] button',
-      ),
-    ].find((b) => /^Save .* as an HTML file$/.test(b.ariaLabel ?? ''));
-    await act(async () => {
-      save!.click();
-    });
+    await pressRowMenuItem(
+      document.body.querySelector<HTMLButtonElement>(
+        '[role="dialog"] button[aria-label="More for Migration plan"]',
+      )!,
+      'Save as an HTML file',
+    );
 
     expect(fetched[0]).toContain('raw=1');
     expect(clicked).toEqual([
@@ -514,10 +513,10 @@ describe('ArtifactCard — one share panel for the card and its full-screen dial
       () =>
         document.body
           .querySelector<HTMLButtonElement>(
-            '[role="dialog"] button[aria-label="Close"]',
+            '[role="dialog"] button[aria-label="Back"]',
           )!
           .click(),
-      'the ✕',
+      'Back',
     );
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 

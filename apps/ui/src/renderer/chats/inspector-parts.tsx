@@ -25,7 +25,7 @@ export function InspectorSection({
       aria-label={label}
       data-slot="inspector-section"
       className={cn('flex shrink-0 flex-col', className)}>
-      <h3 className="m-0 mx-[2px] mb-[6px] flex min-h-[18px] items-center gap-[6px] text-[11.5px] font-medium text-hint">
+      <h3 className="m-0 mx-[2px] mb-[6px] flex min-h-[18px] items-center gap-[6px] text-[12px] max-sm:text-[13px] font-medium text-hint">
         {label}
         {count === undefined || count === null ? null : (
           <span className="font-normal tabular-nums">{count}</span>
@@ -43,7 +43,7 @@ export function InspectorSection({
 
 /** The quiet text button an inspector heading carries at its end. */
 export const INSPECTOR_LINK_CLASS =
-  'inline-flex h-[18px] items-center gap-1 rounded-sm px-0 text-[11.5px] font-normal whitespace-nowrap text-muted-foreground transition-colors is-hover:text-foreground focus-outline';
+  'inline-flex h-[18px] items-center gap-1 rounded-sm px-0 text-[12px] max-sm:text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors is-hover:text-foreground focus-outline';
 
 export function InspectorList({
   label,

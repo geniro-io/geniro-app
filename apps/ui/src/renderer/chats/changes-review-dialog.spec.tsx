@@ -500,11 +500,11 @@ describe('ChangesReviewDialog — the screen', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it('closes from the close button', async () => {
+  it('closes from its Back', async () => {
     const onClose = vi.fn();
     await mount(screen({ onClose }));
 
-    await afterPopstate(() => void press(must('Close')), 'the ✕');
+    await afterPopstate(() => void press(must('Back')), 'Back');
 
     expect(onClose).toHaveBeenCalled();
   });

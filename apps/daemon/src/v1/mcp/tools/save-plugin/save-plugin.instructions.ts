@@ -1,7 +1,7 @@
 /** What a model reads about `save_plugin`. */
 export function savePluginInstructions(answersAtOnce: boolean): string {
   return (
-    'Make or change a Geniro Plugin — a block in the right panel of this app’s chats that runs a shell command in the chat’s folder and draws its JSON output; it is NOT a Claude Code, cursor or codex plugin, whose skills (plugin-authoring) and files (.claude-plugin, hooks) make nothing this app shows. ' +
+    'Make or change a Geniro Plugin — a page in the Details of this app’s chats that runs a shell command in the chat’s folder and draws its JSON output; it is NOT a Claude Code, cursor or codex plugin, whose skills (plugin-authoring) and files (.claude-plugin, hooks) make nothing this app shows. ' +
     'Use it when the user asks for a block, panel or widget that shows something live, such as the last prod deploys or open incidents. ' +
     'First run the command yourself and check it prints JSON. `sample` is that JSON value itself, exactly what geniro.onData or "/data" will receive, and the card previews it: when the command prints {"deploys":[…]}, pass sample: {"deploys":[…]}. In a script that is JSON.parse((await sh.run(command)).stdout) or JSON.parse((await fs.read(path)).content), never the answer of sh.run or fs.read itself. ' +
     'Two ways to draw it. A plain list or a status: `view`, A2UI v1.0 basic-catalog components (show_ui’s vocabulary) with one of id "root", bound with {"@path": "/data/…"}; no input components, Modal, Image, Video or AudioPlayer, 100 rows of a list at most, and no plugin Button inside a List template. Pass name, command and view as fields. ' +

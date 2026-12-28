@@ -156,7 +156,7 @@ export function ThreadTimeline({
             <section key={day.key} aria-label={day.label}>
               <h4
                 data-slot="timeline-day"
-                className="m-0 pb-[6px] text-[11.5px] font-medium text-hint">
+                className="m-0 pb-[6px] text-[12px] max-sm:text-[13px] font-medium text-hint">
                 {day.label}
               </h4>
               <ol className="m-0 list-none p-0">
@@ -194,7 +194,7 @@ export function ThreadTimeline({
             <p
               key={reason}
               data-slot="timeline-partial"
-              className="m-0 text-xs text-muted-foreground">
+              className="m-0 text-xs max-sm:text-[13px] text-muted-foreground">
               {reason}
             </p>
           ))}
@@ -313,7 +313,7 @@ function EventBadge({
         hue="caramel"
 
         data-slot="timeline-waiting"
-        className="shrink-0 px-1.5 py-0 text-[11px] font-normal">
+        className="shrink-0 px-1.5 py-0 text-[12px] max-sm:text-[13px] font-normal">
         waiting on you
       </Tag>
     );

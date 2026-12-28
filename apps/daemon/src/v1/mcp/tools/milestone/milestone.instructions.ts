@@ -7,7 +7,7 @@ import {
 /** What a model reads about `milestone`. */
 export function milestoneInstructions(): string {
   return (
-    "Record one important step of your work as it happens, as one line on the thread's timeline " +
+    "Record one important step of your work as it happens, as one line in the thread's History " +
     'and in the transcript, so the user opening the thread later sees at a glance what happened. ' +
     'Use it for the steps a person would want to know about: you started on the cause, you found ' +
     'it, you found a problem (`kind: problem`), a check or verification passed, a piece is done ' +

@@ -104,7 +104,7 @@ function RecentMessages({
       <div
         role="status"
         data-slot="working-agent-messages-loading"
-        className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        className="flex items-center gap-1.5 text-[12px] max-sm:text-[13px] text-muted-foreground">
         <Spinner />
         Loading messages…
       </div>
@@ -113,7 +113,7 @@ function RecentMessages({
   return (
     <div data-slot="working-agent-messages" className="flex flex-col gap-3">
       {nothingHeld ? (
-        <p className="m-0 text-[11px] text-muted-foreground">
+        <p className="m-0 text-[12px] max-sm:text-[13px] text-muted-foreground">
           No messages yet.
         </p>
       ) : null}
@@ -129,7 +129,7 @@ function RecentMessages({
               status={row.standing.status}
               className="absolute top-1 -left-[17px] size-[8px]"
             />
-            <span className="text-[10px] text-muted-foreground tabular-nums">
+            <span className="text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
               {formatClockTime(item.createdAt)}
             </span>
             <ClampedText
@@ -140,7 +140,7 @@ function RecentMessages({
                 'text-xs/relaxed',
                 latest ? 'text-foreground' : 'text-muted-foreground',
               )}
-              toggleClassName="text-[11px]"
+              toggleClassName="text-[12px] max-sm:text-[13px]"
             />
           </div>
         );
@@ -238,7 +238,7 @@ export function CalledAgents({
             aria-expanded={settledOpen}
             onClick={() => setSettledOpen((value) => !value)}
             className={cn(
-              'flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] font-normal text-muted-foreground hover:text-foreground',
+              'flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12px] max-sm:text-[13px] font-normal text-muted-foreground hover:text-foreground',
               CONTROL_HOVER,
             )}>
             <FoldChevron open={settledOpen} className="size-[12px]" />

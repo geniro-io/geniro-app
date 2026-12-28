@@ -23,7 +23,7 @@ export function teamNoteInstructions(): string {
     'so write what must outlive it as a fact or a decision. Do not use it for progress reports, "I am stuck" or questions — your ' +
     'caller hears those from your reply, ask or message_agent — nor for whole outputs, nor for what ' +
     'the code, AGENTS.md or the task already says. A run with stages records finishing one with ' +
-    "move_stage, not a note; a step the user should see on the thread's timeline is milestone. " +
+    "move_stage, not a note; a step the user should see in the thread's History is milestone. " +
     'Nobody is woken by a note; it waits to be read. ' +
     'Write each note so it stands alone: the reader has none of your context. When something you ' +
     "wrote stops being true, write the correct note with `supersedes` set to the old note's number " +

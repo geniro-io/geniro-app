@@ -136,7 +136,7 @@ function ShellRow({
             question="Stop this command?"
             description={
               <span className="flex flex-col gap-2">
-                <code className="font-mono text-xs break-all text-foreground">
+                <code className="font-mono text-xs max-sm:text-[13px] break-all text-foreground">
                   {shell.command}
                 </code>
                 It is killed with everything it started. This cannot be undone.
@@ -255,7 +255,7 @@ export function ShellRows({
   const { shown, expanded, setExpanded } = useShowAll(shells, SHELL_ROWS_SHOWN);
   if (shells.length === 0) {
     return (
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">
         Nothing running — this thread&rsquo;s agents have no shell open.
       </p>
     );

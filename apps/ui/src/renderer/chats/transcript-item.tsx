@@ -369,7 +369,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           role={
             subagentIdOf(item) === null || nested
               ? undefined
-              : tag('sub-agent thinking')
+              : tag('helper thinking')
           }>
           {headings === null ? (
             <ThinkingDisclosure

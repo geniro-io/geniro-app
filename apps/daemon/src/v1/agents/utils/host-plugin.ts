@@ -198,7 +198,7 @@ export function hostPluginResultText(outcome: HostPluginOutcome): string {
     case 'saved':
       return outcome.disabled === true
         ? `The user approved the plugin; it is saved as ${outcome.path}. It is switched off, so no block shows until the user turns it on in Settings → Plugins. Do not write its files yourself.`
-        : `The user approved the plugin; it is saved as ${outcome.path} and its block shows in the right panel of chats in its folders. Do not write its files yourself: to change it, read_plugin gives you a copy.`;
+        : `The user approved the plugin; it is saved as ${outcome.path} and it shows in the Details of chats in its folders. Do not write its files yourself: to change it, read_plugin gives you a copy.`;
     case 'declined':
       return 'The user rejected the plugin. Nothing was saved; ask what they would change.';
     case 'stale':

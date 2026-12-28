@@ -33101,7 +33101,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(container.querySelector('[data-slot="waiting-status"]')).toBeNull();
   });
 
-  it('opens the run details as a drawer over the thread page, and Back leaves it closed for the next thread', async () => {
+  it('opens the Details as a page over the thread’s, and Back leaves it closed for the next thread', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);
     const { client } = makeClient();
@@ -33129,6 +33129,43 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     await pressBack(container);
     await clickRun(container, 'My chat');
     expect(inspectorPage()).toBeNull();
+  });
+
+  it('steps Back from an agent’s page to the agents, to Details, to the chat', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      { ...run1, id: 'w1', title: 'Review team', teamId: 'review-team' },
+    ]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Review team',
+        members: ['Ada', 'Grace'].map((name) => ({
+          id: name.toLowerCase(),
+          name,
+          agent: 'claude' as const,
+          approval: 'auto' as const,
+        })),
+        triggers: [{ kind: 'first-message' as const, member: 'ada' }],
+        instructionBlocks: [],
+      },
+    });
+    stubNarrowMatchMedia(true);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'Review team');
+    const title = (): string | null | undefined =>
+      container.querySelector('[data-slot="thread-inspector"] h2')?.textContent;
+
+    await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
+    await clickEl(sheetRow('Details'));
+    await pickAgent(container, 'Grace');
+    expect(title()).toBe('Grace');
+
+    await afterPopstate(() => history.back(), 'the phone’s Back');
+    expect(title()).toBe('Agents');
+    await afterPopstate(() => history.back(), 'the phone’s Back');
+    expect(title()).toBe('Details');
+    await afterPopstate(() => history.back(), 'the phone’s Back');
+    expect(title()).toBeUndefined();
+    expect(container.querySelector('[data-slot="chat-header"]')).not.toBeNull();
   });
 
   it('withholds the agents panel column at phone width', async () => {

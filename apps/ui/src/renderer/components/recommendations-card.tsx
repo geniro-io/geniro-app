@@ -196,7 +196,7 @@ function ToolData({
       : [
           [
             'Calls',
-            `${figures.calls.toLocaleString('en-US')} (${figures.subagent.toLocaleString('en-US')} by sub-agents)`,
+            `${figures.calls.toLocaleString('en-US')} (${figures.subagent.toLocaleString('en-US')} by helpers)`,
           ],
           ['Errors', figures.errors.toLocaleString('en-US')],
           ['Refused', figures.refused.toLocaleString('en-US')],

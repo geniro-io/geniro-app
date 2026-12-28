@@ -82,7 +82,7 @@ function makeBlock({
       parentToolUseId: 'task-1',
     }),
     // A reasoning row, so the FOURTH caption surface (`TranscriptItem`'s
-    // 'sub-agent thinking') and `subagentSteps`' `thought` arm are both
+    // 'helper thinking') and `subagentSteps`' `thought` arm are both
     // reachable from this fixture.
     item('reasoning', {
       text: 'the loop bound looks suspect',

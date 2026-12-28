@@ -460,9 +460,9 @@ describe('the plugins of the Details', () => {
     const drawn = [...el.querySelectorAll('[data-slot="plugin-block"]')].filter(
       (each) => each.closest('[hidden], .hidden') === null,
     );
-    expect(drawn.map((each) => each.getAttribute('aria-label'))).toEqual([
-      'health',
-    ]);
+    expect(
+      drawn.map((each) => each.closest('section')!.getAttribute('aria-label')),
+    ).toEqual(['health']);
   });
 
   it('keeps the blocks mounted while another page is shown, so their runs go on', async () => {

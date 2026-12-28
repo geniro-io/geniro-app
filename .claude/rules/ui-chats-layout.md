@@ -5,7 +5,9 @@ paths:
   - "apps/ui/src/renderer/chats/panel-flags*"
   - "apps/ui/src/renderer/chats/agents-panel*"
   - "apps/ui/src/renderer/chats/browser/**"
-  - "apps/ui/src/renderer/chats/timeline-tab*"
+  - "apps/ui/src/renderer/chats/goals-history*"
+  - "apps/ui/src/renderer/chats/details-rows*"
+  - "apps/ui/src/renderer/terminal/terminal-dock*"
   - "apps/ui/src/renderer/chats/notes-dialog*"
   - "apps/ui/src/renderer/chats/composer-shelf*"
   - "apps/ui/src/renderer/chats/shelf-*"
@@ -38,16 +40,25 @@ A line marked (user decision) is not reopened without asking the user.
 
 - The open chat's header holds its title, one state, the goals proven, Details and ⋯, nothing else. On a phone it is two lines, and Details, Changes, Pull requests and what the chat's row in the list offers (pin, colour, group) are rows of ⋯.
 - An action on the chat is a row of ⋯ (`chat-header.tsx`), never a button beside the title. A system chat keeps one text button there, its source or its first own action. What only the Mac can do stays in a paired phone's ⋯, greyed with `ON_YOUR_MAC`.
-- Where the chat works, its time and cost, its goals and stage, the agents it called, its running commands and what it watches are rows at the top of Details (`thread-details.tsx`), drawn only while there is something to say. Never a chip over the message box and never a figure in the header again.
+- What a chat has besides its three shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
 - The rows that change a chat's place are built in `chat-place-menu.tsx` for the list and for ⋯ alike.
 
-## Thread inspector (user decisions)
+## Details, the thread inspector (user decisions, 2026-12-27)
 
-- The one side panel of a thread, called Details on screen: Agents / Timeline / Pull requests / Notes / Plugins, with Pull requests and Plugins only while the thread has one. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it. Changes, context and processes popups live elsewhere (shelf chip, composer ring, header ⋯ menu). The switch that fixes a thread's pull requests is also in that menu, since the tab is not there before the first pull request.
+- One list (`thread-details.tsx`), never tabs again; a row opens its page in the same column with Back (`thread-inspector.tsx`), and the page is remembered per thread. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it.
+- Agents, Goals, History, Notes, and Time and cost are always in the list. Any other row is there only while it has something to show and joins in its own fixed place, never reordering the rest. A remembered page with nothing left to show falls back to the list without being forgotten.
+- No Context row: the composer's ring opens the whole readout. The switch that fixes a thread's pull requests is also in ⋯, since its row is not there before the first pull request.
+- An agent's page, its card in the transcript and its lane in Time and cost take one avatar colour, from the member's id.
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.
-- Reads are gated on their section being shown (`onProcessesShown`, `mcpOpen`), never on the inspector being open.
-- The Plugins tab stays mounted, hidden, so what the reader typed in a plugin's page stays; the timer is the thread's (`plugins.md` → _Renderer_).
-- The Timeline tab is the thread's one overview; there is no timeline popover. A team's notes count is one figure (`teamNoteCount`), never a list's length.
+- Reads are gated on their page being shown (`onProcessesShown`, `mcpOpen`), never on the inspector being open.
+- The plugins' page stays mounted, hidden, so what the reader typed in a plugin's page stays; the timer is the thread's (`plugins.md` → _Renderer_).
+- History is the thread's one overview; there is no timeline popover. A team's notes count is one figure (`teamNoteCount`), never a list's length.
+- On a phone Back leaves one thing at a time: an agent's page, the agents, Details, the chat.
+
+## Pages and the terminal on the Mac (user decision, 2026-12-27)
+
+- Changes, a linked file and an artifact are pages over the app's content (`Dialog` with `page` and `fullScreen`), with Back at the left; the title bar and the rail stay in reach. A press there leaves the page through `use-leave-windows.tsx`, which asks first over typed text.
+- The terminal stands at the foot of the open chat's own column, so Details keeps its height, and at the foot of the window on any other page. It is moved whole (`terminal-dock.tsx`): a remount would end every shell.
 
 ## Browser pane (`chats/browser/`)
 
@@ -81,7 +92,7 @@ A line marked (user decision) is not reopened without asking the user.
 - There is no Command center page (user decision 2026-12-26): no map, no feed of every thread, no thread windows. `#/command-center` and a search hit in the manager's chat open the Manager row on Chats.
 - The manager's chat is `Chats` with `hosted`, drawn through `ManagerPane` into the slot of the main `Chats`, never opened as one of its runs: the daemon lists it in no chat list, so the queue's own check would take it for a deleted thread and erase the queue. It stays mounted, hidden, once opened, and mounts at once when a stored queue waits, since its queue goes out only while it is there. It is never mounted before the board names a manager: opening it would make one.
 - While the manager is open the thread under it is not open: not read, not notified as watched.
-- The manager's chat shows the plugins of every project in the plugins' line and the Plugins tab, grouped by project (`plugins.md`). They are no threads and ask for nothing: no part in the Inbox, in any count or in the Manager row, and never a block of their own in the chat list (user decision, 13).
+- The manager's chat shows the plugins of every project in the plugins' line and Details, grouped by project (`plugins.md`). They are no threads and ask for nothing: no part in the Inbox, in any count or in the Manager row, and never a block of their own in the chat list (user decision, 13).
 - The Manager row is always there, first, whatever the filter; it is neither moved nor archived and takes no part in ⇧⌘J. It is marked only by a question of the manager's own (`managerAwaiting`), never by a thread's question relayed into its chat, which is counted at its thread.
 - A thread link in the manager's chat, a card or the working-threads tile opens the thread in Chats. There is no second way into a thread.
 - The header's project list opens a project's newest chat not archived, as an ordinary thread, else the setup of a first one. A project chat's own header has the same list, where All projects opens the manager.

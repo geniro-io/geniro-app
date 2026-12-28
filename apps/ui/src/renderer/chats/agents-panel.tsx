@@ -890,7 +890,7 @@ function ThreadRow({
     </>
   );
   const rowClass = cn(
-    'flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs max-sm:gap-[6px]',
+    'flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs max-sm:text-[13px] max-sm:gap-[6px]',
     PHONE_TOUCH_ROW_CLASS,
   );
   return as === 'div' ? (
@@ -2056,7 +2056,7 @@ export function ThreadPullRequestsSection({
             variant="ghost"
             size="sm"
             aria-expanded={settledOpen}
-            className="w-fit gap-1 px-1 text-xs text-muted-foreground"
+            className="w-fit gap-1 px-1 text-xs max-sm:text-[13px] text-muted-foreground"
             onClick={() => setSettledOpen((wasOpen) => !wasOpen)}>
             <FoldChevron open={settledOpen} className="size-3" />
             Merged &amp; closed · {settled.length}
@@ -2769,7 +2769,7 @@ export function AgentCard({
               type="button"
               data-slot="agent-instances-more"
               aria-expanded={allInstancesShown}
-              className="mt-1 flex items-center gap-1 rounded-control py-1 text-left text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="mt-1 flex items-center gap-1 rounded-control py-1 text-left text-xs max-sm:text-[13px] text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               onClick={() => toggle(allInstancesKey)}>
               <FoldChevron open={allInstancesShown} className="size-3.5" />
               {allInstancesShown

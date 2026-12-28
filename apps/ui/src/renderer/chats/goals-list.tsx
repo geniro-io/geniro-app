@@ -322,7 +322,7 @@ function GoalMeta({
           : undefined
       }
       className={cn(
-        'mt-1 block overflow-hidden text-[11px] text-muted-foreground',
+        'mt-1 block overflow-hidden text-[12px] max-sm:text-[13px] text-muted-foreground',
         checksChat && 'h-[1lh]',
       )}>
       <span className="-ml-[15px] flex flex-wrap items-center">
@@ -742,7 +742,7 @@ export function GoalsList({
                           {codeChangedSince(goal) ? (
                             <span
                               data-slot="goal-code-changed"
-                              className="text-[11px] text-muted-foreground">
+                              className="text-[12px] max-sm:text-[13px] text-muted-foreground">
                               Code changed since
                             </span>
                           ) : null}
@@ -756,7 +756,7 @@ export function GoalsList({
                           {rowError === null ? null : (
                             <p
                               role="alert"
-                              className="m-0 mt-1 text-xs text-destructive">
+                              className="m-0 mt-1 text-xs max-sm:text-[13px] text-destructive">
                               {rowError}
                             </p>
                           )}
@@ -1008,7 +1008,7 @@ export function GoalsList({
         </form>
       )}
       {addError === null || newOpen ? null : (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs max-sm:text-[13px] text-destructive">
           {addError}
         </p>
       )}
@@ -1093,7 +1093,9 @@ function CloseGoalDialog({
           rows={3}
         />
         {error === null ? null : (
-          <p role="alert" className="text-xs text-destructive">
+          <p
+            role="alert"
+            className="text-xs max-sm:text-[13px] text-destructive">
             {error}
           </p>
         )}

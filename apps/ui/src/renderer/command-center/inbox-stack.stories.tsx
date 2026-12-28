@@ -14,13 +14,16 @@ import type { InboxStackView } from './inbox-words';
 const QUESTION: InboxStackView = {
   key: 'request:t1:q-1',
   kind: 'question',
+  face: null,
   who: 'Claude',
   verb: 'asks',
   at: '2026-11-27T10:00:00.000Z',
   line: 'Which colour should the billing export use when the account is suspended?',
   title: 'Billing export',
-  project: 'acme-api',
+  projectColor: null,
   options: ['Red', 'Blue', 'Keep the current one', 'Ask later'],
+  urgent: true,
+  behind: ['approval', 'decision', 'failed'],
 };
 
 const FAILED_CARD: InboxStackView = {
@@ -31,6 +34,7 @@ const FAILED_CARD: InboxStackView = {
   line: 'The build broke: two specs fail after the upgrade.',
   title: 'Upgrade dependencies',
   options: [],
+  behind: [],
 };
 
 const ONE: InboxViewOverrides = {
@@ -57,6 +61,7 @@ const LATER: InboxViewOverrides = {
     kind: 'review',
     verb: 'to review',
     line: 'Memory to review',
+    urgent: false,
   },
   counts: { later: 2, reviews: 2 },
 };

@@ -49,7 +49,6 @@ const meta: Meta<typeof KnowledgeDocumentView> = {
     asSource: false,
     phone: false,
     listed: true,
-    onLeaveVersions: () => {},
     onListed: () => {},
     onRestore: () => {},
     onApprove: async () => {},

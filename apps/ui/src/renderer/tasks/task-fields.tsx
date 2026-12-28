@@ -29,13 +29,18 @@ import { Button } from '../components/ui/button';
 import { ChipChevron, chipVariants } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
-import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { useSharedCapabilities } from '../use-capabilities';
 import { BoardPanel, PanelGroup, PanelRow, PanelRows } from './board-panel';
 import { dueDateView } from './due-date';
+import {
+  chipFace,
+  type PickFace,
+  type PickListProps,
+  PickMenu,
+} from './pick-list';
 import { PriorityGlyph } from './priority-glyph';
 import {
   PRIORITY_BARS,
@@ -291,7 +296,7 @@ export function DueDatePicker({
   );
 }
 
-function PriorityTrigger({
+function PriorityFace({
   value,
 }: {
   value: TaskDto['priority'];
@@ -318,32 +323,43 @@ function PriorityTrigger({
   );
 }
 
-export function PriorityPicker({
+export function priorityChoice({
   value,
   onChange,
 }: {
   value: TaskDto['priority'];
   onChange: (priority: TaskDto['priority']) => void;
+}): PickListProps {
+  return {
+    label: 'Priority',
+    placeholder: 'Set priority…',
+    value,
+    onChange: (next: string) => onChange(next as TaskDto['priority']),
+    sections: [
+      {
+        options: PRIORITY_ORDER.map((item) => ({
+          value: item,
+          label: PRIORITY_META[item].label,
+          icon: <PriorityGlyph priority={item} showNone />,
+        })),
+      },
+    ],
+  };
+}
+
+export function PriorityPicker({
+  value,
+  onChange,
+  face = chipFace(),
+}: {
+  value: TaskDto['priority'];
+  onChange: (priority: TaskDto['priority']) => void;
+  face?: PickFace;
 }): React.JSX.Element {
   return (
-    <Select
-      aria-label="Priority"
-      variant="ghost"
-      value={value}
-      triggerLabel={<PriorityTrigger value={value} />}
-      groups={[
-        {
-          items: PRIORITY_ORDER.map((item) => {
-            const meta = PRIORITY_META[item];
-            return {
-              value: item,
-              label: meta.label,
-              icon: <PriorityGlyph priority={item} showNone />,
-            };
-          }),
-        },
-      ]}
-      onValueChange={(next) => onChange(next as TaskDto['priority'])}
+    <PickMenu
+      {...priorityChoice({ value, onChange })}
+      renderTrigger={face(<PriorityFace value={value} />)}
     />
   );
 }
@@ -352,44 +368,44 @@ export function PriorityPicker({
 export function TaskStatusPicker({
   value,
   onChange,
+  className,
+  face = chipFace(className),
 }: {
   value: TaskDto['status'];
   onChange?: (to: string) => void;
+  className?: string;
+  face?: PickFace;
 }): React.JSX.Element {
   const status = taskStatusMeta(value);
   const StatusIcon = status.icon;
   return (
-    <Select
-      aria-label="Status"
-      variant="ghost"
+    <PickMenu
+      label="Status"
+      placeholder="Change status…"
       value={value}
       disabled={onChange === undefined}
-      triggerLabel={
-        <span className="flex items-center gap-[6px]">
-          <StatusIcon
-            className={cn('size-[14px]', status.className)}
-            aria-hidden
-          />
-          {status.label}
-        </span>
-      }
-      groups={[
+      sections={[
         {
-          items: Object.values(TaskStatus).map((item) => {
+          options: Object.values(TaskStatus).map((item) => {
             const meta = TASK_STATUS_META[item];
             return {
               value: item,
               label: meta.label,
-              icon: <meta.icon className={cn('size-4', meta.className)} />,
+              icon: <meta.icon className={meta.className} />,
             };
           }),
         },
       ]}
-      onValueChange={(next) => {
-        if (next !== value) {
-          onChange?.(next);
-        }
-      }}
+      onChange={(next) => onChange?.(next)}
+      renderTrigger={face(
+        <>
+          <StatusIcon
+            className={cn('size-[14px] shrink-0', status.className)}
+            aria-hidden
+          />
+          <span className="min-w-0 truncate">{status.label}</span>
+        </>,
+      )}
     />
   );
 }

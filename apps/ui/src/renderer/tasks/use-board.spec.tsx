@@ -637,8 +637,15 @@ describe('useBoard', () => {
         });
       };
       press('[aria-label="Add a label"]');
-      press('[aria-label="Add label bug"]');
-      press('[aria-label="Add label ui"]');
+      const pick = (label: string): void => {
+        act(() => {
+          [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+            .find((node) => node.textContent === label)!
+            .click();
+        });
+      };
+      pick('bug');
+      pick('ui');
 
       expect(writes.updateTask).toHaveBeenCalledTimes(2);
       expect(writes.updateTask.mock.calls[1]![0]).toEqual({

@@ -40,8 +40,17 @@ function editor(
 const addButton = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[aria-label="Add a label"]')!;
 
-const field = (el: HTMLElement): HTMLInputElement =>
-  el.querySelector('input[aria-label="New label"]') as HTMLInputElement;
+const field = (): HTMLInputElement =>
+  document.body.querySelector(
+    'input[aria-label="Add labels…"]',
+  ) as HTMLInputElement;
+
+const options = (): HTMLButtonElement[] => [
+  ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+];
+
+const option = (text: string): HTMLButtonElement =>
+  options().find((node) => node.textContent === text)!;
 
 function type(input: HTMLInputElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(
@@ -52,55 +61,48 @@ function type(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+const press = (key: string): void => {
+  act(() => {
+    field().dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+    );
+  });
+};
+
 describe('LabelEditor', () => {
-  it('adds a typed label on Enter', () => {
-    const { el, onChange } = editor(['design']);
+  const open = (el: HTMLElement): void => {
     act(() => {
       addButton(el).click();
     });
+  };
+
+  it('makes a new label of what was typed, on Enter', () => {
+    const { el, onChange } = editor(['design']);
+    open(el);
 
     act(() => {
-      type(field(el), 'infra');
+      type(field(), 'infra');
     });
-    act(() => {
-      field(el).dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      );
-    });
+    press('Enter');
 
     expect(onChange).toHaveBeenCalledWith(['design', 'infra']);
   });
 
-  it('abandons on Escape, and does not bring the text back next time', () => {
-    // The draft lives in this component's state, which OUTLIVES the field —
-    // Escape unmounts the input but the string would survive it, so re-opening
-    // would hand the user back the label they just backed out of.
-    const { el, onChange } = editor([]);
-    act(() => {
-      addButton(el).click();
-    });
-    act(() => {
-      type(field(el), 'oops');
-    });
+  it('takes a label off when its row is pressed again', () => {
+    const { el, onChange } = editor(
+      ['design', 'infra'],
+      ['design', 'infra', 'ui'],
+    );
+    open(el);
 
     act(() => {
-      field(el).dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    expect(onChange).not.toHaveBeenCalled();
-
-    act(() => {
-      addButton(el).click();
+      option('infra').click();
     });
 
-    expect(field(el).value).toBe('');
+    expect(onChange).toHaveBeenCalledWith(['design']);
   });
 
-  it('abandons ONLY the label on Escape, never the dialog the field sits in', () => {
-    // The field lives inside the New task dialog and the task popup, both of
-    // which close on Escape. Backing out of one label must not take the whole
-    // form down with it — and a draft task with it.
+  it('empties the search on Escape, and closes neither the list nor the dialog it sits in', () => {
     const onClose = vi.fn();
     const onChange = vi.fn();
     ({ root, container } = openRoot());
@@ -111,136 +113,53 @@ describe('LabelEditor', () => {
         </Dialog>,
       );
     });
-    const el = document.body;
+    open(document.body);
     act(() => {
-      addButton(el).click();
-    });
-    act(() => {
-      type(field(el), 'oops');
+      type(field(), 'oops');
     });
 
-    act(() => {
-      field(el).dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Escape',
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
+    press('Escape');
 
     expect(onClose).not.toHaveBeenCalled();
-    expect(field(el)).toBeNull();
+    expect(field().value).toBe('');
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('ignores a duplicate instead of refusing it', () => {
-    // The label is already on the task, so the user's intent is already met.
-    const { el, onChange } = editor(['design']);
-    act(() => {
-      addButton(el).click();
-    });
-    act(() => {
-      type(field(el), 'design');
-    });
-    act(() => {
-      field(el).dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      );
-    });
-
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('removes the label its × belongs to', () => {
-    const { el, onChange } = editor(['design', 'infra']);
-
-    const remove = [...el.querySelectorAll('button')].find(
-      (node) => node.getAttribute('aria-label') === 'Remove label infra',
-    ) as HTMLButtonElement;
-    act(() => {
-      remove.click();
-    });
-
-    expect(onChange).toHaveBeenCalledWith(['design']);
-  });
-
-  it('adds only the suggestion Tabbed to, never the half-typed filter', () => {
-    const { el, onChange } = editor([], ['ui polish']);
-    act(() => {
-      addButton(el).click();
-    });
-    act(() => {
-      field(el).focus();
-      type(field(el), 'pol');
-    });
-    const option = el.querySelector<HTMLButtonElement>(
-      '[aria-label="Add label ui polish"]',
-    )!;
-
-    act(() => {
-      option.focus();
-    });
-    act(() => {
-      option.click();
-    });
-
-    expect(onChange.mock.calls).toEqual([[['ui polish']]]);
-  });
-
-  it('keeps the typed label when focus leaves the editor', () => {
-    const { el, onChange } = editor([]);
-    act(() => {
-      addButton(el).click();
-    });
-    act(() => {
-      field(el).focus();
-      type(field(el), 'infra');
-    });
-
-    act(() => {
-      field(el).blur();
-    });
-
-    expect(onChange).toHaveBeenCalledWith(['infra']);
   });
 
   describe('the labels this board already uses', () => {
-    const suggestion = (el: HTMLElement, label: string): HTMLButtonElement =>
-      el.querySelector<HTMLButtonElement>(
-        `[aria-label="Add label ${label}"]`,
-      ) as HTMLButtonElement;
-
-    const suggestions = (el: HTMLElement): string[] =>
-      [...el.querySelectorAll('button')]
-        .map((node) => node.getAttribute('aria-label') ?? '')
-        .filter((name) => name.startsWith('Add label '))
-        .map((name) => name.slice('Add label '.length));
-
     it('adds one on a press, without retyping it', () => {
       const { el, onChange } = editor(['design'], ['bug']);
-      act(() => {
-        addButton(el).click();
-      });
+      open(el);
 
       act(() => {
-        suggestion(el, 'bug').click();
+        option('bug').click();
       });
 
       expect(onChange).toHaveBeenCalledWith(['design', 'bug']);
     });
 
-    it('narrows to what has been typed, case-insensitively', () => {
+    it('narrows to what has been typed, case-insensitively, and offers to make the rest', () => {
       const { el } = editor([], ['bug', 'Backend', 'ui']);
-      act(() => {
-        addButton(el).click();
-      });
+      open(el);
 
       act(() => {
-        type(field(el), 'B');
+        type(field(), 'B');
       });
 
-      expect(suggestions(el)).toEqual(['bug', 'Backend']);
+      expect(options().map((node) => node.textContent)).toEqual([
+        'bug',
+        'Backend',
+        'Create label “B”',
+      ]);
+    });
+
+    it('moves with the arrows and takes the row it stands on', () => {
+      const { el, onChange } = editor([], ['bug', 'docs']);
+      open(el);
+
+      press('ArrowDown');
+      press('Enter');
+
+      expect(onChange).toHaveBeenCalledWith(['docs']);
     });
   });
 });

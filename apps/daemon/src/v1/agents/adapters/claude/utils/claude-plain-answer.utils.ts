@@ -2,7 +2,7 @@ import { asRecord, asString } from '../../../utils/json-util';
 import type { AgentPlainAnswer, AgentPlainFailure } from '../../adapter.types';
 import { CLAUDE_CONNECTION_FAILED } from '../claude.const';
 import type { ClaudeListPrices } from './claude-delegate-cost.utils';
-import { ClaudeSessionCostLedger, readClaudeUsage } from './claude-usage.utils';
+import { readClaudeOneShotUsage } from './claude-usage.utils';
 
 /**
  * What an `askPlain` reply said, and what the CLI says it spent, failed or not.
@@ -17,9 +17,7 @@ export function readClaudePlainAnswer(
     output?.split('\n').find((line) => line.startsWith('{')) ?? null,
   );
   const usage =
-    asRecord(row?.usage) === null
-      ? null
-      : readClaudeUsage(row!, new ClaudeSessionCostLedger(prices));
+    asRecord(row?.usage) === null ? null : readClaudeOneShotUsage(row!, prices);
   const text = resultTextOf(row);
   if (text !== null) {
     return { text, usage, failure: null };

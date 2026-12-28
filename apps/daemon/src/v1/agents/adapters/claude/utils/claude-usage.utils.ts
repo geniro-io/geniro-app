@@ -98,11 +98,6 @@ export class ClaudeSessionCostLedger {
    *   total bound are priced at — the adapter's catalog lookup. Defaults to
    *   none, which prices nothing: right for a history import, which never sees
    *   a `result` line, and for a spec that does not exercise money.
-   */
-  /** A write of {@link totals} not yet flushed to {@link store}. */
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
    * @param store Where the per-session totals survive a daemon restart — see
    *   `ClaudeCostTotalsFile`. Absent, they live as long as this object.
    */
@@ -287,6 +282,8 @@ export class ClaudeSessionCostLedger {
    */
   private readonly unconfirmedResumes = new Set<string>();
 
+  private readonly freshSessions = new Set<string>();
+
   /**
    * What each session's running process said it spent since its last `result`
    * line — a floor under what the next one bills. Taken by that result.
@@ -381,7 +378,10 @@ export class ClaudeSessionCostLedger {
         estimatedCostUsd: null,
       };
     }
-    const previous = this.totals.get(sessionId);
+    const fresh = this.freshSessions.delete(sessionId);
+    const previous =
+      this.totals.get(sessionId) ??
+      (fresh ? { costUsd: 0, apiMs: 0, costByModel: {} } : undefined);
     const unconfirmed = this.unconfirmedResumes.delete(sessionId);
     this.remember(sessionId, cumulative);
     const costUsd = step(previous?.costUsd ?? null, cumulative.costUsd);
@@ -499,6 +499,11 @@ export class ClaudeSessionCostLedger {
     this.remember(sessionId, base);
   }
 
+  expectFresh(sessionId: string): void {
+    this.freshSessions.add(sessionId);
+    trimOldest(this.freshSessions, MAX_TRACKED_SESSIONS);
+  }
+
   /**
    * Seed a resumed session from what `readRestored` answers, once its new
    * process reports `system/init` ({@link seedPendingResume}) rather than at
@@ -518,6 +523,7 @@ export class ClaudeSessionCostLedger {
   ): void {
     // Not at `init`: the CLI prints it again mid-turn on a permission change.
     this.firstRequests.delete(sessionId);
+    this.freshSessions.delete(sessionId);
     this.pendingResumes.delete(sessionId);
     this.pendingResumes.set(sessionId, readRestored);
     trimOldest(this.pendingResumes, MAX_TRACKED_SESSIONS);
@@ -591,6 +597,7 @@ export class ClaudeSessionCostLedger {
     this.pendingResumes.delete(sessionId);
     this.compacted.delete(sessionId);
     this.unconfirmedResumes.delete(sessionId);
+    this.freshSessions.delete(sessionId);
     this.measured.delete(sessionId);
   }
 
@@ -611,24 +618,8 @@ export class ClaudeSessionCostLedger {
     this.totals.set(sessionId, totals);
     trimOldest(this.totals, MAX_TRACKED_SESSIONS);
     if (persist) {
-      this.scheduleFlush();
-    }
-  }
-
-  /**
-   * Write the totals out shortly after they move — batched, because a turn's
-   * fan-out can settle several sessions at once, and unref'd so a pending write
-   * never holds the daemon open.
-   */
-  private scheduleFlush(): void {
-    if (this.store === null || this.flushTimer !== null) {
-      return;
-    }
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = null;
       this.store?.write(this.totals);
-    }, TOTALS_FLUSH_DELAY_MS);
-    this.flushTimer.unref?.();
+    }
   }
 }
 
@@ -682,9 +673,6 @@ function modelSteps(
     costUsd: step(Object.hasOwn(base, model) ? base[model]! : 0, costUsd) ?? 0,
   }));
 }
-
-/** How long after a total moves it is written to disk. */
-const TOTALS_FLUSH_DELAY_MS = 1_000;
 
 /**
  * How many sessions' running totals to keep. Two numbers per entry, so this is
@@ -920,6 +908,18 @@ export function readClaudeUsage(
         ? 'extra-usage'
         : null,
   };
+}
+
+export function readClaudeOneShotUsage(
+  root: Record<string, unknown>,
+  prices: ClaudeListPrices,
+): AgentUsage {
+  const ledger = new ClaudeSessionCostLedger(prices);
+  const sessionId = asString(root.session_id);
+  if (sessionId !== null) {
+    ledger.expectFresh(sessionId);
+  }
+  return readClaudeUsage(root, ledger);
 }
 
 /**

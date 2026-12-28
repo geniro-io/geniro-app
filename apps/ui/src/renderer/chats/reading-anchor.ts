@@ -35,6 +35,8 @@
  */
 
 import { cssZoomOf } from '../components/ui/css-zoom';
+import { placedBoxOf } from './offscreen-rows';
+import { TRANSCRIPT_BLOCK } from './transcript-row';
 
 /** A row that has not moved for this long after the page landed has settled. */
 export const READING_ANCHOR_SETTLE_MS = 600;
@@ -69,6 +71,7 @@ interface Hold {
   lift: number;
   liftHost: HTMLElement | null;
   gestureOwnsScroll: () => boolean;
+  paidSinceRelease: boolean;
 }
 
 const NO_GESTURE = (): boolean => false;
@@ -76,10 +79,21 @@ const NO_GESTURE = (): boolean => false;
 const active = new WeakMap<HTMLElement, Hold>();
 
 function rows(scroller: HTMLElement): HTMLElement[] {
-  return Array.from(scroller.children).filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement && !child.matches(NOT_A_ROW),
-  );
+  const view = scroller.getBoundingClientRect();
+  return Array.from(scroller.children)
+    .flatMap((child) => {
+      if (!child.matches(TRANSCRIPT_BLOCK)) {
+        return [child];
+      }
+      const { top, bottom } = child.getBoundingClientRect();
+      return top < view.bottom && bottom > view.top
+        ? Array.from(child.children)
+        : [child];
+    })
+    .filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && !child.matches(NOT_A_ROW),
+    );
 }
 
 /**
@@ -90,7 +104,11 @@ function innermostAnchors(
   row: HTMLElement,
 ): { element: HTMLElement; rect: DOMRect }[] {
   return Array.from(row.querySelectorAll<HTMLElement>(JUMP_ANCHOR))
-    .filter((element) => element.querySelector(JUMP_ANCHOR) === null)
+    .filter(
+      (element) =>
+        element.querySelector(JUMP_ANCHOR) === null &&
+        placedBoxOf(element) === element,
+    )
     .map((element) => ({ element, rect: element.getBoundingClientRect() }))
     .filter(({ rect }) => rect.bottom > rect.top);
 }
@@ -221,6 +239,10 @@ export function restoreReadingPlace(
   return true;
 }
 
+export function awaitsOlderRows(scroller: HTMLElement): boolean {
+  return active.get(scroller)?.paidSinceRelease === false;
+}
+
 /**
  * Start (or join) holding the reader's place; call `release` once the page has
  * landed or failed to. The hold ends by itself once every holder has released
@@ -242,9 +264,11 @@ export function holdReadingPlace(
     lift: 0,
     liftHost: null,
     gestureOwnsScroll,
+    paidSinceRelease: false,
   };
   hold.holders += 1;
   hold.releasedAt = null;
+  hold.paidSinceRelease = false;
   let released = false;
   const handle = {
     release: (): void => {
@@ -287,11 +311,13 @@ export function holdReadingPlace(
         liftContent(scroller, hold, 0);
         hold.last = contentOffset(scroller, hold.anchor);
       } else if (hold.gestureOwnsScroll()) {
+        hold.paidSinceRelease = hold.holders === 0;
         if (Math.abs(shift - hold.lift) >= 0.5) {
           liftContent(scroller, hold, shift);
           hold.lastShiftAt = clock.now();
         }
       } else {
+        hold.paidSinceRelease = hold.holders === 0;
         liftContent(scroller, hold, 0);
         scroller.scrollTop += shift;
         hold.last = contentOffset(scroller, hold.anchor);

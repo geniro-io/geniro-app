@@ -1,6 +1,11 @@
 import { act } from 'react';
 import { vi } from 'vitest';
 
+import {
+  HEARTBEAT_MS,
+  withinHeartbeats,
+} from '../../../../../vitest.test-limit';
+
 /**
  * Run `go` and wait for the `popstate` it raises. jsdom delivers a history
  * traversal on a later task, so a press that pops history is only finished
@@ -12,32 +17,25 @@ export async function afterPopstate(
   what = 'the action',
 ): Promise<void> {
   await act(async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let fired = false;
     let onPop: () => void = () => undefined;
     const noPopstate = () => new Error(`${what} raised no popstate`);
-    const popped = new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(noPopstate()), 2000);
+    const popped = new Promise<void>((resolve) => {
       onPop = () => {
         fired = true;
-        clearTimeout(timer);
         resolve();
       };
       window.addEventListener('popstate', onPop, { once: true });
     });
-    // Disarmed, or the timer would reject later, blamed on another test.
-    const disarm = () => {
-      clearTimeout(timer);
-      window.removeEventListener('popstate', onPop);
-    };
+    const disarm = () => window.removeEventListener('popstate', onPop);
     try {
       go();
     } catch (err) {
       disarm();
       throw err;
     }
-    // jsdom's traversal timer, set during a tick, fires only at 1ms; the fake
-    // 2000ms guard would never fire, so a missing popstate fails right here.
+    // jsdom's traversal timer, set during a tick, fires only at 1ms, and no
+    // fake clock moves by itself, so a missing popstate fails right here.
     if (vi.isFakeTimers()) {
       await vi.advanceTimersByTimeAsync(1);
       if (!fired) {
@@ -45,6 +43,11 @@ export async function afterPopstate(
         throw noPopstate();
       }
     }
-    await popped;
+    try {
+      await withinHeartbeats(() => popped, 2000, HEARTBEAT_MS);
+    } catch {
+      disarm();
+      throw noPopstate();
+    }
   });
 }

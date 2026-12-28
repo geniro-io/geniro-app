@@ -473,6 +473,20 @@ export function forgetLoginProfiles(worktree, profiles) {
   }
 }
 
+export function profilesOfOtherStands(
+  worktree,
+  table,
+  states = readAllStandStates(),
+) {
+  return new Set(
+    states
+      .filter(
+        (state) => state.worktree !== worktree && isStandAlive(state, table),
+      )
+      .map((state) => state.profile),
+  );
+}
+
 export function standProfilesToStop(worktree, state) {
   return [
     ...new Set([
@@ -684,7 +698,9 @@ export function standOwnedPids(
       return (
         entries.some((entry) => namesEntry(environment, entry)) ||
         (proc.ppid === 1 &&
-          profiles.some((profile) => proc.command.includes(`${profile}/`)))
+          profiles.some((profile) =>
+            proc.command.includes(join(profile, 'geniro.db')),
+          ))
       );
     })
     .map((proc) => proc.pid);

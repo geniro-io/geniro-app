@@ -22,7 +22,6 @@ import { waitUntil } from './wait-until.mjs';
 
 const STOP = fileURLToPath(new URL('../stop.mjs', import.meta.url));
 
-/** `stop.mjs` against real processes of a stand of a linked worktree of a temp repository. */
 describe('stop.mjs, end to end', () => {
   let temp;
   let worktree;
@@ -71,7 +70,6 @@ describe('stop.mjs, end to end', () => {
     }
   };
 
-  /** Sleepers under the stand's HOME, left without a parent as a stand's own servers are. */
   async function sleepers(count) {
     writeFileSync(pidFile, '');
     const shell = spawn(

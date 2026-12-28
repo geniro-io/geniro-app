@@ -19,6 +19,7 @@ import {
   listenerPids,
   parseSlot,
   pause,
+  profilesOfOtherStands,
   readEnvironments,
   readProcessTable,
   readStandState,
@@ -39,6 +40,7 @@ import {
   readLaunchRecord,
   updateLaunchRecord,
 } from './launch.mjs';
+import { worktreeHolder } from './slot-claim.mjs';
 
 const USAGE =
   'usage: node scripts/stand/stop.mjs <absolute worktree path> [--launch <id>] [--slot k] [--dry-run]\n  Stops the processes a stand of the worktree started; others in its folder are listed and left alone.\n  --launch <id>  only the processes that launch started; a stopped, failed or foreign launch is refused';
@@ -124,10 +126,16 @@ async function main() {
   const ports = slot === undefined ? null : slotPorts(slot);
 
   const named = values.launch !== undefined;
-  const scope = named
-    ? { launchIds: [launch.launchId] }
-    : { profiles: standProfilesToStop(worktree, state) };
+  const notHeld = (profiles, table) => {
+    const held = profilesOfOtherStands(worktree, table);
+    return profiles.filter((profile) => !held.has(profile));
+  };
   const planKill = (table) => {
+    const scope = named
+      ? { launchIds: [launch.launchId] }
+      : {
+          profiles: notHeld(standProfilesToStop(worktree, state), table),
+        };
     const own = new Set([
       ...stopRoots({ named: false, launch, table }),
       ...standOwnedPids(table, readEnvironments(), scope),
@@ -143,6 +151,14 @@ async function main() {
   const table = readProcessTable();
   stopRoots({ named, launch, table });
   const { kill, kept, overCap } = planKill(table);
+  if (!named && kill.length === 0) {
+    const booting = worktreeHolder(worktree);
+    if (booting) {
+      throw new Error(
+        `boot (pid ${booting.pid}) is still starting; wait for it or interrupt it, then stop again`,
+      );
+    }
+  }
   const owned = descendantsOf(
     table,
     kill.map((proc) => proc.pid),
@@ -259,7 +275,7 @@ async function main() {
     const cleaned = [];
     for (const profile of named
       ? [launch.profile]
-      : standProfilesOf(worktree, state)) {
+      : notHeld(standProfilesOf(worktree, state), after)) {
       try {
         removeStandLogins(profile);
         cleaned.push(profile);

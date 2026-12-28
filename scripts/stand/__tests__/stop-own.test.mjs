@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readProcessTable, standHomeDir, worktreeKey } from '../lib.mjs';
+import { claimOwner, claimWorktree } from '../slot-claim.mjs';
 import { waitUntil } from './wait-until.mjs';
 
 const STOP = fileURLToPath(new URL('../stop.mjs', import.meta.url));
@@ -154,6 +156,89 @@ describe("stop.mjs takes only the stand's own processes", () => {
     assert.equal(alive(watcher.pid), true, result.stdout);
     assert.ok(result.json.leftAlone.includes(stranger));
     assert.ok(!result.json.stopped.includes(stranger));
+  });
+
+  it("leaves another worktree's running stand on one of its profiles, and a tail of a stand log", async () => {
+    const other = join(temp, 'wt-other');
+    git(join(temp, 'repo'), ['worktree', 'add', '-q', other]);
+    const ownSlot1 = join(
+      temp,
+      'geniro-stands',
+      `${worktreeKey(worktree)}-slot1`,
+    );
+    mkdirSync(ownSlot1, { recursive: true });
+    writeFileSync(join(ownSlot1, 'stand.log'), '');
+    const login = join(standHomeDir(profile), '.codex', 'auth.json');
+    mkdirSync(join(standHomeDir(profile), '.codex'), { recursive: true });
+    symlinkSync(join(temp, 'app.mjs'), login);
+    const otherApp = await orphan(
+      process.execPath,
+      ['-e', SLEEP],
+      standEnv(),
+    );
+    const state = join(temp, 'geniro-stands', `${worktreeKey(other)}.json`);
+    writeFileSync(
+      state,
+      JSON.stringify({
+        worktree: other,
+        profile,
+        slot: 0,
+        pids: {
+          parent: otherApp,
+          parentStarted: readProcessTable().get(otherApp).started,
+        },
+      }),
+    );
+    const logger = (db) =>
+      orphan('/bin/sh', ['-c', 'while :; do sleep 1; done', db]);
+    const otherLogger = await logger(join(profile, 'geniro.db'));
+    const ownLogger = await logger(join(ownSlot1, 'geniro.db'));
+    const tail = await orphan('/usr/bin/tail', [
+      '-f',
+      join(ownSlot1, 'stand.log'),
+    ]);
+
+    try {
+      const result = stop();
+
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(alive(ownLogger), false, result.stdout);
+      assert.equal(alive(otherApp), true, result.stdout);
+      assert.equal(alive(otherLogger), true, result.stdout);
+      assert.equal(alive(tail), true, result.stdout);
+      assert.equal(existsSync(login), true);
+    } finally {
+      rmSync(state, { force: true });
+      rmSync(login, { force: true });
+      for (const pid of [otherApp, otherLogger, tail]) {
+        if (alive(pid)) {
+          process.kill(pid, 'SIGKILL');
+        }
+      }
+    }
+  });
+
+  it('signals nothing and says so while a boot holds the worktree and nothing is there to stop', async () => {
+    const booting = await orphan(process.execPath, ['-e', SLEEP]);
+    const claims = join(temp, 'geniro-stands', 'claims.db');
+    claimWorktree(worktree, claimOwner(booting, worktree), { path: claims });
+
+    try {
+      for (const flags of [['--dry-run'], []]) {
+        const result = stop(...flags);
+
+        assert.notEqual(result.status, 0, result.stdout);
+        assert.match(
+          result.stderr,
+          new RegExp(
+            `boot \\(pid ${booting}\\) is still starting; wait for it or interrupt it, then stop again`,
+          ),
+        );
+      }
+      assert.equal(alive(booting), true);
+    } finally {
+      rmSync(claims, { force: true });
+    }
   });
 
   it('also stops the daemon a dying app starts again', async () => {

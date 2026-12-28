@@ -1,6 +1,7 @@
 ### Improved
 
 - **Needs you:** one calm window — the chat, one line saying who asks and how long ago, the question or the result, and the buttons in the same place on every card
+- **Needs you:** after the last card the window says All done and stays until you close it
 - **Needs you:** the arrows and "1 of 4" are in the window's head, so they stay in sight with the keyboard open
 - **Needs you:** **Reply** leads on a finished chat and **Try again** on a failed one, on the Mac and on the phone; **Archive** puts the chat away, **Hide** only the card
 - **Manager:** the chats that wait on you are one list, a line and one button each, instead of a stack of cards; the rest of what you can do is in the row's ⋯

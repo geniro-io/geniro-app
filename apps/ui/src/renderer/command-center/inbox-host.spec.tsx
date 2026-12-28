@@ -815,7 +815,7 @@ describe('InboxHost — what the cards’ presses reach', () => {
     expect(colors()).toBe('alpha:indigo beta:purple');
   });
 
-  it('closes the Inbox once its last card is dealt with', async () => {
+  it('keeps the window open once its last card is dealt with, until the user closes it', async () => {
     fakes.board = boardOf([finishedCard('run-b')]);
     listRead(['run-b']);
     await draw();
@@ -825,8 +825,17 @@ describe('InboxHost — what the cards’ presses reach', () => {
     act(() => listRead([]));
     await settle();
 
+    expect(gallery()?.textContent).toContain('All done');
+
+    act(() =>
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="attention-gallery-close"]',
+        )!
+        .click(),
+    );
+    await settle();
     expect(store.opening.get()).toBeNull();
-    expect(gallery()).toBeNull();
   });
 });
 

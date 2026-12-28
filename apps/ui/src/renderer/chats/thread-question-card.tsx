@@ -513,9 +513,11 @@ export function ThreadQuestionCard({
             <div className="min-w-0 px-[12px] pb-[8px] empty:hidden has-[[data-away]]:hidden">
               {messages}
             </div>
-            <DockedRelayContext.Provider value={true}>
-              {children}
-            </DockedRelayContext.Provider>
+            <div className="min-w-0 [--dock-controls:12px]">
+              <DockedRelayContext.Provider value={true}>
+                {children}
+              </DockedRelayContext.Provider>
+            </div>
           </div>
           {noteLine === null ? null : (
             <div className="px-[12px]">{noteLine}</div>

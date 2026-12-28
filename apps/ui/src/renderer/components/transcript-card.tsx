@@ -98,6 +98,14 @@ export const DOCKED_HEAD_CLASS =
   'in-data-[slot=pinned-request-cards]:sticky in-data-[slot=pinned-request-cards]:top-0 in-data-[slot=pinned-request-cards]:z-[2] in-data-[slot=pinned-request-cards]:bg-card in-data-answering:static ' +
   DOCK_CONTROLS_ROOM_CLASS;
 
+/** On a phone a docked head with a wrapping title runs to the card's edge; `TITLE_BESIDE_CONTROLS_CLASS` keeps its first line off the dock's controls. */
+export const WRAPPED_HEAD_CLASS =
+  'max-sm:in-data-[slot=pinned-request-cards]:pr-[12px]';
+
+/** The title of such a head: an empty float as tall as its first line holds the controls' room, and the lines under it take the card's width. The caller gives the float its height. */
+export const TITLE_BESIDE_CONTROLS_CLASS =
+  "max-sm:before:float-right max-sm:before:w-[calc(var(--dock-controls,12px)-12px)] max-sm:before:content-['']";
+
 /**
  * A card's header row, 36px: kind icon, title, a muted meta, and whatever the
  * card puts at the right (a count, a state, Open and a menu).
@@ -128,6 +136,11 @@ export function TranscriptCardHeader({
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
   const caption = useContext(HeaderCaptionContext);
+  const titleAlone = [chips, meta, aside].every(
+    (part) => part === undefined || part === null,
+  );
+  const wrapsUnderControls =
+    wrapTitleOnPhone && titleAlone && layout === 'docked';
   const row = (
     <Row
       gap={2}
@@ -139,6 +152,7 @@ export function TranscriptCardHeader({
         wrapTitleOnPhone && 'max-sm:items-baseline max-sm:py-[7px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         DOCKED_HEAD_CLASS,
+        wrapsUnderControls && WRAPPED_HEAD_CLASS,
         className,
       )}>
       {icon === undefined ? null : (
@@ -156,6 +170,10 @@ export function TranscriptCardHeader({
         className={cn(
           'font-medium',
           wrapTitleOnPhone && 'max-sm:leading-[22px]',
+          wrapsUnderControls && [
+            'max-sm:flex-1 max-sm:before:h-[22px]',
+            TITLE_BESIDE_CONTROLS_CLASS,
+          ],
           layout === 'docked' &&
             'group-data-[needs-you]/card:text-attention max-sm:text-[15px]',
           gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',

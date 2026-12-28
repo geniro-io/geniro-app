@@ -572,6 +572,7 @@ function PullRequestListChip({
       onOpen?.();
     }
   }, []);
+  const phone = useNarrowViewport();
   const open = results.filter(isOpenPullRequest).length;
   const count = `${results.length} ${results.length === 1 ? 'pull request' : 'pull requests'}`;
   const summary = open === 0 ? count : `${count} · ${open} open`;
@@ -585,6 +586,7 @@ function PullRequestListChip({
       label={`${face?.label ?? summary} — show the list`}
       title={face?.label ?? `Pull requests · ${open} open of ${results.length}`}
       panelLabel="Pull requests"
+      sheetTitle={summary}
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -614,10 +616,14 @@ function PullRequestListChip({
         )
       }>
       {(close) => (
-        <div data-slot="thread-pull-request-list" className="flex flex-col">
-          <p className="m-0 px-2 pt-0.5 pb-1 text-[11px] text-muted-foreground">
-            {summary}
-          </p>
+        <div
+          data-slot="thread-pull-request-list"
+          className="flex flex-col max-sm:px-[4px] max-sm:pt-[2px]">
+          {phone ? null : (
+            <p className="m-0 px-2 pt-0.5 pb-1 text-[11px] text-muted-foreground">
+              {summary}
+            </p>
+          )}
           {children(close, showRepo)}
         </div>
       )}
@@ -666,7 +672,7 @@ export function ThreadPullRequestChips({
         results={shown.flatMap((group) => group.results)}
         onOpen={onOpen}>
         {(close, showRepo) => (
-          <div className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5">
+          <div className="flex flex-col gap-3 px-0.5 sm:max-h-[26rem] sm:overflow-y-auto sm:overscroll-contain">
             {shown.map((group) => {
               const open = group.results.filter(isOpenPullRequest).length;
               return (
@@ -786,10 +792,10 @@ export function ThreadPullRequestChips({
           )}
           <div
             className={cn(
-              'flex flex-col overflow-y-auto overscroll-contain',
+              'flex flex-col sm:overflow-y-auto sm:overscroll-contain',
               fixing === undefined
-                ? 'max-h-80 gap-0.5'
-                : 'max-h-[26rem] divide-y divide-border',
+                ? 'gap-0.5 sm:max-h-80'
+                : 'divide-y divide-border sm:max-h-[26rem]',
             )}>
             {openFirst(results).map((result) =>
               fixing === undefined ? (
@@ -815,7 +821,7 @@ export function ThreadPullRequestChips({
               type="button"
               variant="ghost"
               size="sm"
-              className="w-full justify-start px-2 font-normal text-muted-foreground hover:text-foreground"
+              className="w-full justify-start px-2 font-normal text-muted-foreground hover:text-foreground max-sm:h-touch"
               onClick={() => {
                 close();
                 revealThreadPullRequests(runId);

@@ -332,6 +332,31 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain('Two caches could be meant');
   });
 
+  it('docked, only the line naming the thread leaves room for the dock’s controls, not the request under it', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_PERMISSION}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    const noRoom = String.raw`.\[--dock-controls\:12px\]`;
+    expect(
+      container.querySelector('[data-slot="transcript-card"]')!.closest(noRoom),
+    ).not.toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="thread-question-head"]')!
+        .closest(noRoom),
+    ).toBeNull();
+  });
+
   it('docked, a relayed plan stands once, under the thread line and above the messages and the question', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>

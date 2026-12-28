@@ -32,6 +32,7 @@ import {
   findRunRow,
   HISTORY_PAGE,
   type PinnedRun,
+  QUIET_CATCH_UP_MS,
   REMOTE_HISTORY_PAGE,
   useChatRun,
 } from './use-chat-run';
@@ -7308,6 +7309,30 @@ describe('opening a chat with its page read ahead of the room join', () => {
     expect(harness.state().streaming).toBe(true);
     await missed.land();
     expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('keeps the catch-up of an opening quiet until it runs late', async () => {
+    vi.useFakeTimers();
+    try {
+      const missed = holdRead([own(1)], (args) => args.afterSeq !== undefined);
+      const harness = await mount(makeClient().client, 10);
+      await open(harness, 'r1');
+      expect(harness.state().catchUp).toEqual({
+        runId: 'r1',
+        phase: 'loading',
+        quiet: true,
+      });
+
+      await act(async () => vi.advanceTimersByTime(QUIET_CATCH_UP_MS));
+      expect(harness.state().catchUp).toEqual({
+        runId: 'r1',
+        phase: 'loading',
+      });
+      await missed.land();
+      expect(harness.state().catchUp).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reads again after the join when the page was empty', async () => {

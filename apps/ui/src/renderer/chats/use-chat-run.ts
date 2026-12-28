@@ -211,6 +211,8 @@ interface AroundWindow {
 
 const CATCH_UP_RETRY_MS = [5_000, 15_000, 30_000, 60_000];
 
+export const QUIET_CATCH_UP_MS = 1_500;
+
 /**
  * A TEAM run that is `running` while every agent a message goes to has
  * ended its turn — the run is carried by calls those agents started. A
@@ -3567,7 +3569,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             setCatchUp({ runId, phase: 'failed' });
           } else {
             setCatchUp(
-              replayed === 'pending' ? { runId, phase: 'loading' } : null,
+              replayed === 'pending'
+                ? { runId, phase: 'loading', quiet: ahead !== null }
+                : null,
             );
             setError(clearFailureFrom('history'));
           }
@@ -3610,6 +3614,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     refreshRuns();
     replay();
   }, []);
+
+  useEffect(() => {
+    if (catchUp?.quiet !== true) {
+      return;
+    }
+    const timer = setTimeout(
+      () => setCatchUp({ runId: catchUp.runId, phase: 'loading' }),
+      QUIET_CATCH_UP_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [catchUp]);
 
   const catchUpRetriesRef = useRef(0);
   useEffect(() => {

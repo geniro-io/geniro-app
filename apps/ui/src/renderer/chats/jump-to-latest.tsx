@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 export interface TailCatchUp {
   runId: string;
   phase: 'loading' | 'failed' | 'offline';
+  quiet?: boolean;
 }
 
 const LABELS: Record<TailCatchUp['phase'], string> = {
@@ -29,7 +30,7 @@ export function JumpToLatest({
   visible,
   onJump,
   count = 0,
-  catchUp = null,
+  catchUp: lag = null,
   onRetry,
   className,
 }: {
@@ -41,6 +42,7 @@ export function JumpToLatest({
   onRetry?: () => void;
   className?: string;
 }): React.JSX.Element {
+  const catchUp = lag?.quiet === true ? null : lag;
   const shown = visible || catchUp !== null;
   const loadingOnly = !visible && catchUp?.phase === 'loading';
   return (

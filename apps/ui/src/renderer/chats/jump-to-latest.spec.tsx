@@ -61,6 +61,15 @@ describe('JumpToLatest', () => {
     ).toBeNull();
   });
 
+  it('draws nothing for a quiet catch-up, and leaves Latest as it is', () => {
+    const quiet = { ...behind('loading'), quiet: true };
+
+    expect(pill(render(false, quiet)).getAttribute('aria-hidden')).toBe('true');
+    const el = render(true, quiet);
+    expect(status(el).textContent).toBe('');
+    expect(pill(el).textContent).toContain('Latest');
+  });
+
   it('gives a failed read a Retry that reads again', () => {
     const onRetry = vi.fn();
     const el = render(true, behind('failed'), onRetry);

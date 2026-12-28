@@ -95,7 +95,7 @@ export interface AttentionGalleryProps {
   /** The card to open on; the first when it is null or gone. */
   startKey?: string | null;
   onClose: () => void;
-  /** The last card was dealt with while it was open. */
+  /** It was closed after its last card was dealt with. */
   onCleared?: () => void;
   cards: readonly AttentionCard[];
   counts: AttentionCounts;
@@ -177,12 +177,13 @@ function CloseButton(): React.JSX.Element {
  * scroller, so a swipe, a drag, an arrow key or the head's arrows go from one
  * to the next; moving never changes a card. A card that arrives keeps the card
  * in view where it is; a card whose thing is done leaves, and the next takes
- * its place. The card in view is held only while the window is open.
+ * its place, and after the last one the window says so until it is closed. The
+ * card in view is held only while the window is open.
  */
 export function AttentionGallery({
   open,
   startKey = null,
-  onClose,
+  onClose: closeWindow,
   onCleared,
   cards,
   counts,
@@ -330,9 +331,12 @@ export function AttentionGallery({
       .then(() => ghost.remove());
   };
 
-  const cleared = useLatestCallback((): void => {
-    onClose();
-    onCleared?.();
+  const hadCards = useRef(false);
+  const onClose = useLatestCallback((): void => {
+    closeWindow();
+    if (hadCards.current && cards.length === 0) {
+      onCleared?.();
+    }
   }, []);
   const drawnFor = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -375,18 +379,9 @@ export function AttentionGallery({
     return undefined;
   }, [open, keysKey, phone]);
 
-  const hadCards = useRef(false);
   useEffect(() => {
-    if (!open) {
-      hadCards.current = false;
-      return;
-    }
-    if (cards.length > 0) {
-      hadCards.current = true;
-    } else if (hadCards.current && loaded && error === null) {
-      cleared();
-    }
-  }, [open, cards.length, loaded, error, cleared]);
+    hadCards.current = open && (hadCards.current || cards.length > 0);
+  }, [open, cards.length]);
 
   useEffect(() => {
     if (open) {
@@ -582,9 +577,11 @@ export function AttentionGallery({
     ) : (
       <EmptyState
         data-slot="attention-gallery-empty"
+        role="status"
         className="m-auto"
-        icon={<CircleCheck />}>
-        All done. Nothing waits for you.
+        icon={<CircleCheck className="size-[28px]! text-success" />}
+        heading="All done">
+        Nothing waits for you. Questions and finished work come here.
       </EmptyState>
     );
   const step = (

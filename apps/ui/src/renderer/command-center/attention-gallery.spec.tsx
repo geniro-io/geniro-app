@@ -281,20 +281,37 @@ describe('AttentionGallery', () => {
     expect(counter()).toBe('2 of 3');
   });
 
-  it('closes itself once the last card is dealt with, and stays open over a failed read', () => {
+  it('stays open after the last card and says All done, shows a card that arrives then, and tells of the cleared list once closed', () => {
     const onClose = vi.fn();
     const onCleared = vi.fn();
     paint([QUESTION], onClose, false, true, undefined, { onCleared });
 
-    paint([], onClose, false, true, undefined, {
-      onCleared,
-      error: 'daemon down',
-    });
-    expect(onClose).not.toHaveBeenCalled();
-
     paint([], onClose, false, true, undefined, { onCleared });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      document.body.querySelector('[data-slot="attention-gallery-empty"]')
+        ?.textContent,
+    ).toBe(
+      'All doneNothing waits for you. Questions and finished work come here.',
+    );
+
+    paint([APPROVAL], onClose, false, true, undefined, { onCleared });
+    expect(counter()).toBe('1 of 1');
+    paint([], onClose, false, true, undefined, { onCleared });
+
+    press('attention-gallery-close');
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onCleared).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes with a card still waiting without calling the list cleared', () => {
+    const onClose = vi.fn();
+    const onCleared = vi.fn();
+    paint([QUESTION], onClose, false, true, undefined, { onCleared });
+
+    press('attention-gallery-close');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCleared).not.toHaveBeenCalled();
   });
 
   it('takes no press on a card’s buttons right as the card comes into view, so a second tap answers nothing unread', () => {

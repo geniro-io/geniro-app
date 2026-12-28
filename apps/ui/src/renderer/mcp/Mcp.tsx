@@ -402,7 +402,7 @@ export function Mcp({
           {...focus.list}
           {...held.list}
           className={cn(
-            'flex min-h-full w-full max-w-[968px] flex-col gap-[24px] pt-[16px] pr-[24px] pb-[40px] pl-[20px] max-sm:pt-[12px] max-sm:px-[16px]',
+            'mx-auto flex min-h-full w-full max-w-[968px] flex-col gap-[24px] px-[24px] pt-[16px] pb-[40px] max-sm:pt-[12px] max-sm:px-[16px]',
             HOLDS_EMPTY_STATE_CLASS,
           )}>
           {searchUnder ? (

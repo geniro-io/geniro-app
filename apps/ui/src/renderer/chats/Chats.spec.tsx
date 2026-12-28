@@ -7029,7 +7029,9 @@ describe('Chats — what geniro does about a thread’s pull requests', () => {
         .click();
     });
     const panel = container.querySelector('[data-slot="thread-inspector"]')!;
-    expect(panel.textContent).toContain('Fix failed checks and conflicts in this chat');
+    expect(panel.textContent).toContain(
+      'Fix failed checks and conflicts in this chat',
+    );
     expect(
       panel.querySelector('[data-slot="pull-request-line"]')?.textContent,
     ).toContain('CI still fails after 3 tries');
@@ -33657,9 +33659,7 @@ describe('Chats — system chats', () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(kindOf(container, 'Dev Team change')).toBe('Team builder');
     expect(kindOf(container, 'Project change')).toBe('Project chat');
-    expect(kindOf(container, 'Analysis: Planning notes')).toBe(
-      'Chat analysis',
-    );
+    expect(kindOf(container, 'Analysis: Planning notes')).toBe('Chat analysis');
     expect(kindOf(container, 'Second chat')).toBeNull();
   });
 
@@ -33693,7 +33693,9 @@ describe('Chats — system chats', () => {
       return labels;
     };
 
-    expect(await menuLabels('Second chat')).toContain('Fix failed checks and conflicts');
+    expect(await menuLabels('Second chat')).toContain(
+      'Fix failed checks and conflicts',
+    );
     const system = await menuLabels('Dev Team change');
     expect(system.length).toBeGreaterThan(0);
     expect(system).not.toContain('Fix failed checks and conflicts');

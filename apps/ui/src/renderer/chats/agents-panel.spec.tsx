@@ -3973,7 +3973,9 @@ describe('ThreadPullRequestsSection — automatic fixes', () => {
         fixing={pullRequestFixing({ follow: { needsUser: 'tries' } })}
       />,
     );
-    expect(el.textContent).toContain('Fix failed checks and conflicts in this chat');
+    expect(el.textContent).toContain(
+      'Fix failed checks and conflicts in this chat',
+    );
     expect(
       el.querySelector('[data-slot="pull-request-line"]')?.textContent,
     ).toContain('CI still fails after 3 tries');

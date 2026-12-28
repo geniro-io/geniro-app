@@ -92,14 +92,6 @@ async function press(target: Element): Promise<void> {
   });
 }
 
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
-
 const slot = (el: Element, name: string): HTMLElement | null =>
   el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
 
@@ -108,18 +100,6 @@ const toggleOf = (el: Element): HTMLElement =>
 
 const panelOf = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="popover-panel"]');
-
-const currentRuns = (): HTMLElement[] => [
-  ...document.querySelectorAll<HTMLElement>(
-    '[data-slot="working-agents-current-run"]',
-  ),
-];
-
-const settledRuns = (): HTMLElement[] => [
-  ...document.querySelectorAll<HTMLElement>(
-    '[data-slot="working-agents-settled-run"]',
-  ),
-];
 
 const dotOf = (el: Element): Element | null =>
   toggleOf(el).querySelector(
@@ -144,29 +124,6 @@ const named = (
   departure: null,
   startedAt: Date.now() - 125_000,
   clocks: [],
-});
-
-const message = (seq: number, text: string): ItemDto => ({
-  id: `item-${seq}`,
-  runId: 'run-1',
-  memberId: 'engineer',
-  seq,
-  kind: 'message',
-  role: null,
-  payload: { text, callId: 'call-1' },
-  createdAt: '2026-11-08T12:00:00.000Z',
-  inCall: 'call-1',
-});
-
-const toolCall = (
-  seq: number,
-  name: string,
-  command: string,
-  payload: Record<string, unknown> = {},
-): ItemDto => ({
-  ...message(seq, ''),
-  kind: 'tool_call',
-  payload: { id: `t${seq}`, name, input: { command }, ...payload },
 });
 
 describe('WorkingAgentsChip', () => {

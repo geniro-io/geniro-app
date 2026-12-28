@@ -185,7 +185,9 @@ export function PullRequestFixHeader({
     <div
       data-slot="pull-request-fix-header"
       className="flex min-h-[30px] items-center justify-between gap-3 border-b border-border px-2 pb-1 text-[12.5px] text-muted-foreground max-sm:min-h-[44px] max-sm:pb-0 max-sm:text-[13px]">
-      <span className="min-w-0">Fix failed checks and conflicts in this chat</span>
+      <span className="min-w-0">
+        Fix failed checks and conflicts in this chat
+      </span>
       <Switch
         aria-label="Fix failed checks and conflicts in this chat"
         checked={on}

@@ -26,16 +26,13 @@ import {
 } from '../components/commit-marking-row';
 import { HelpHint } from '../components/help-hint';
 import { LessonsRow, ownLessonsValue } from '../components/lessons-row';
+import { LIBRARY_PAGE_COLUMN } from '../components/library-header';
 import {
   type LiveValue,
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
-import {
-  PAGE_BODY_SCROLL,
-  PageHeader,
-} from '../components/page-header';
-import { LIBRARY_PAGE_COLUMN } from '../components/library-header';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
 import { Button } from '../components/ui/button';
 import { Switch } from '../components/ui/switch';

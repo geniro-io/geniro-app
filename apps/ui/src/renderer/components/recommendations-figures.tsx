@@ -1,7 +1,6 @@
 import { cva } from 'class-variance-authority';
 
 import { formatDayTime } from '../chats/relative-time';
-
 import { plural } from '../plural';
 import { FoldChevron } from './ui/fold-chevron';
 import { PHONE_TOUCH_ROW_CLASS } from './ui/touch-reach';
@@ -621,10 +620,7 @@ function ModelsTable({
 }
 
 function runLabel(run: TeamRunStatsView): string {
-  return (
-    run.title ??
-    formatDayTime(new Date(run.createdAt))
-  );
+  return run.title ?? formatDayTime(new Date(run.createdAt));
 }
 
 function RunsList({

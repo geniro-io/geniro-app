@@ -256,8 +256,8 @@ import {
 import {
   AddAgent,
   AgentsAtOnceRow,
-  LivesInRow,
   CliRuleRow,
+  LivesInRow,
   TeamAsideRow,
 } from './team-page-rows';
 import { repeatedBlockIssues, validateTeam } from './team-validate';

@@ -637,9 +637,7 @@ export function InboxHost({
     archiveFlow.ask({
       id: runId,
       label:
-        threadIdentities.get(runId)?.title ??
-        card.run.title ??
-        'Untitled chat',
+        threadIdentities.get(runId)?.title ?? card.run.title ?? 'Untitled chat',
       work: archiveWorkOf(card.run),
       isTeam: card.run.teamId !== null && card.run.teamId !== undefined,
       taskId: card.run.taskId,

@@ -203,8 +203,7 @@ function PairCard({
               )}
               {state.pairingCodeExpiresAt === null ? null : (
                 <span className="text-[12.5px] text-muted-foreground">
-                  Changes at{' '}
-                  {clockOf(new Date(state.pairingCodeExpiresAt))}
+                  Changes at {clockOf(new Date(state.pairingCodeExpiresAt))}
                 </span>
               )}
             </Step>

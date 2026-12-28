@@ -531,7 +531,9 @@ describe('ThreadPullRequestChips — automatic fixes', () => {
     const list = document.querySelector<HTMLElement>(
       '[data-slot="thread-pull-request-list"]',
     )!;
-    expect(list.textContent).toContain('Fix failed checks and conflicts in this chat');
+    expect(list.textContent).toContain(
+      'Fix failed checks and conflicts in this chat',
+    );
     expect(
       list.querySelector('[data-slot="pull-request-line"]')!.textContent,
     ).toContain('CI still fails after 3 tries');

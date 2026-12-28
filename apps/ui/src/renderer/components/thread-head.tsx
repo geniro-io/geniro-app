@@ -433,7 +433,8 @@ export function ThreadActionButton({
                 : cn(
                     PHONE_TOUCH_REACH_TALL_CLASS,
                     'max-sm:z-[1]',
-                    reachDown && 'max-sm:after:top-0 max-sm:after:translate-y-0',
+                    reachDown &&
+                      'max-sm:after:top-0 max-sm:after:translate-y-0',
                   ),
             )
       }

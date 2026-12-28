@@ -464,8 +464,7 @@ describe('a press kept through a reload', () => {
     expect(pressChatAction).not.toHaveBeenCalled();
     expect(phaseAt()).toEqual({
       kind: 'error',
-      message:
-        'Not confirmed as sent: check the chat before you press again.',
+      message: 'Not confirmed as sent: check the chat before you press again.',
       note: true,
     });
   });

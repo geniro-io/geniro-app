@@ -31,9 +31,9 @@ describe('personOf', () => {
 
 describe('roleBeyond', () => {
   it('says the whole role only where it says more than the job title', () => {
-    expect(roleBeyond('Reviews the page. Then reports.', 'Reviews the page')).toBe(
-      'Reviews the page. Then reports.',
-    );
+    expect(
+      roleBeyond('Reviews the page. Then reports.', 'Reviews the page'),
+    ).toBe('Reviews the page. Then reports.');
     expect(roleBeyond('Runs the chats.', 'Manager')).toBe('Runs the chats.');
     expect(roleBeyond('Writes the page.', 'Writes the page')).toBeNull();
     expect(roleBeyond(undefined, 'Writer')).toBeNull();

@@ -106,8 +106,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     ).toEqual([
       {
         field: 'pool',
-        message:
-          'Backup 1: Account contains an invisible NUL character.',
+        message: 'Backup 1: Account contains an invisible NUL character.',
       },
     ]);
   });

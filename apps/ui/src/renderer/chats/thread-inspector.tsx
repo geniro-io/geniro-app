@@ -186,7 +186,7 @@ function CommandsPage({
       </DetailsGroup>
       {processes === undefined ? null : (
         <InspectorSection label="Processes">
-          <DetailsGroup className="p-[12px]">
+          <DetailsGroup className="p-[12px] max-sm:p-[14px]">
             <RunProcesses
               data={processes.data}
               loading={processes.loading}

@@ -64,7 +64,7 @@ export const NoStages: Story = { args: { stages: [] } };
 export const TriggerMissing: Story = { args: { triggerMemberId: null } };
 
 export const Phone: Story = {
-  parameters: { viewport: { defaultViewport: 'mobile1' } },
+  globals: { viewport: { value: 'mobile1' } },
   decorators: [(story) => <div className="w-[360px]">{story()}</div>],
 };
 

@@ -807,8 +807,7 @@ export function ContextMeter({
           {withFigures ? (
             <span
               className={cn(
-                'tabular-nums whitespace-nowrap',
-                withFigures && 'min-w-0 truncate',
+                'min-w-0 truncate tabular-nums',
                 tone ?? 'text-hint',
               )}>
               {markContextEstimate(

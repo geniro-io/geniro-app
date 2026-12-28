@@ -79,12 +79,14 @@ export class ChatExportService {
     let separator = '';
     for await (const page of this.chats.historyPages(runId)) {
       if (page.length > 0) {
-        yield separator +
+        yield (
+          separator +
           page
             .map((item) =>
               JSON.stringify(ExportItemSchema.parse(withoutPageKey(item))),
             )
-            .join(',');
+            .join(',')
+        );
         separator = ',';
       }
     }

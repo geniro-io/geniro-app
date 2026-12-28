@@ -73,7 +73,7 @@ export function FailureScreen({
           className="max-sm:h-touch max-sm:w-full max-sm:text-[15px]"
         />
       </div>
-      <div className="flex min-h-0 w-full max-w-[540px] flex-1 flex-col items-center gap-[10px] pt-[14px] text-[12px] max-sm:text-[13px]">
+      <div className="flex min-h-0 w-full max-w-[540px] flex-1 flex-col items-center gap-[10px] pt-[14px] text-[12px] max-sm:gap-[14px] max-sm:text-[13px]">
         <DetailsToggle open={open} onClick={() => setOpen(!open)} />
         {open ? (
           <ErrorDetails

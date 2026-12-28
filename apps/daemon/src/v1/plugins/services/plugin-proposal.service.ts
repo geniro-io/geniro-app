@@ -206,6 +206,14 @@ export class PluginProposalService {
     if (changes !== null) {
       return refuse(`/buttons: ${changes}`);
     }
+    // Steps the user approved before may miss a server they removed since: that is theirs to put right.
+    const wrong =
+      tools === null || standing !== null
+        ? null
+        : await this.steps.wrongName(plugin, tools);
+    if (wrong !== null) {
+      return refuse(`/buttons: ${wrong}`);
+    }
     const id = await this.copies.keep(files, sample, tools);
     return {
       ok: true,

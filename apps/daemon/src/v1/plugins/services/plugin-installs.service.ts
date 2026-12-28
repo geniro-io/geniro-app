@@ -53,18 +53,12 @@ export class PluginInstallsService {
     );
   }
 
-  /** The plugin's folder went: its life ends, and what it kept stays unless `withData`. */
-  end(slug: string, withData: boolean): Promise<void> {
-    return this.turns.run(slug, async () => {
-      const standing = await this.installs.standing(slug);
-      await this.installs.end([slug], new Date());
-      if (standing !== null && withData) {
-        await this.purge(standing.id);
-      }
-    });
+  /** The plugin's folder went: its life ends, and what it kept stays. */
+  async end(slug: string): Promise<void> {
+    await this.turns.run(slug, () => this.installs.end([slug], new Date()));
   }
 
-  /** The user switched the schedule on again: every place it had stopped in runs. */
+  /** The user switched the schedule on again: every place runs, from its next time on. */
   async resume(slug: string): Promise<void> {
     const id = await this.standingId(slug);
     if (id !== null) {
@@ -72,11 +66,11 @@ export class PluginInstallsService {
     }
   }
 
-  /** End the life of every plugin whose folder was removed by hand. */
+  /** End the life of every plugin whose folder was removed or replaced by hand. */
   async endGone(): Promise<void> {
     for (const { slug, removedAt } of await this.installs.list()) {
       if (removedAt === null && (await this.store.dropRemoved(slug))) {
-        await this.end(slug, false);
+        await this.end(slug);
       }
     }
   }

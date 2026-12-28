@@ -41,8 +41,9 @@ export class PluginPlaceDao extends BaseDao<PluginPlaceState> {
     pluginId: string,
     projectId: string,
     fields: PlaceFields,
+    txEm?: EntityManager,
   ): Promise<void> {
-    await this.em.fork().transactional(async (tx) => {
+    await (txEm ?? this.em.fork()).transactional(async (tx) => {
       const repo = this.getRepo(tx);
       const row = await repo.findOne({ pluginId, projectId });
       if (row === null) {
@@ -53,10 +54,10 @@ export class PluginPlaceDao extends BaseDao<PluginPlaceState> {
     });
   }
 
-  /** Every place of a plugin runs by itself again. */
+  /** Every place of a plugin runs by itself again, planned anew from now. */
   async resume(pluginId: string): Promise<void> {
     await this.getRepo(this.em.fork()).nativeUpdate(
-      { pluginId, pausedAt: { $ne: null } },
+      { pluginId },
       { pausedAt: null, failures: 0, nextRunAt: null },
     );
   }

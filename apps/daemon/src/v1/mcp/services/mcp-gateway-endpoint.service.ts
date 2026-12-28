@@ -118,7 +118,7 @@ export class McpGatewayEndpointService {
     }));
     server.setRequestHandler('tools/call', async (request, ctx) => {
       const allowed = this.gateway.stepTools(stepRunId, name);
-      const tool = [...(allowed ?? [])].find(
+      const tool = [...(allowed?.keys() ?? [])].find(
         (entry) => listedToolName(serverName, entry) === request.params.name,
       );
       if (tool === undefined) {
@@ -128,13 +128,27 @@ export class McpGatewayEndpointService {
         );
       }
       return failureAsResult(name, () =>
-        via((client) =>
-          callRegistryTool(
+        via(async (client) => {
+          // The mark the user approved may have changed since the step began.
+          const marks = (await allTools(client)).find(
+            (entry) => entry.name === tool,
+          )?.annotations;
+          if (
+            marks?.destructiveHint === true ||
+            (marks?.readOnlyHint !== true &&
+              allowed?.get(tool)?.vouched !== true)
+          ) {
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidRequest,
+              `${request.params.name} is no longer marked as only reading`,
+            );
+          }
+          return callRegistryTool(
             client,
             { name: tool, arguments: request.params.arguments ?? {} },
             { signal: ctx.mcpReq.signal, timeout: GATEWAY_CALL_TIMEOUT_MS },
-          ),
-        ),
+          );
+        }),
       );
     });
     return server;

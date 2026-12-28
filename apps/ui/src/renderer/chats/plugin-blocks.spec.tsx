@@ -83,6 +83,7 @@ const SUMMARY: PluginSummary = {
   hasSteps: false,
   schedule: null,
   records: 0,
+  dataId: null,
   lastRunAt: PLUGIN_AT,
   lastRunError: null,
 };

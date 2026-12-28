@@ -1,7 +1,10 @@
+import { realpathSync } from 'node:fs';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Environments from '../../../environments';
 import { tempDir } from '../../agents/__tests__/temp-dir';
+import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
 import { type PluginsWorld, pluginsWorld } from '../__tests__/plugins-world';
 import { removePluginFolder } from '../utils/plugin-folder';
 
@@ -86,6 +89,75 @@ describe('PluginScheduleService', () => {
     expect(presses()).toBe(1);
     await pass(at(5, 8, 30));
     expect(presses()).toBe(2);
+  });
+
+  it('leaves the command that draws the plugin to a press, since nobody may be looking', async () => {
+    await world.approve('day', plugin());
+    world.runs.set('chat', {
+      cwd: realpathSync(ensureManagerFolder()),
+      projectId: null,
+    });
+    await pass(at(4, 8), at(4, 8, 30));
+
+    await world.runner.check('day', { runId: 'chat' });
+    await world.runner.run('day', { runId: 'chat' });
+
+    const drawn = world.commands.filter(({ label }) => label === 'plugin:day');
+    expect(presses()).toBe(2);
+    expect(drawn).toHaveLength(1);
+  });
+
+  it('makes up a run Geniro was closed at the very start of', async () => {
+    await world.approve('day', plugin());
+    await pass(at(4, 8));
+    vi.spyOn(world.runner, 'runScheduled').mockImplementationOnce(
+      () => Promise.withResolvers<never>().promise,
+    );
+    await schedule.tick(at(4, 8, 30));
+    expect(presses()).toBe(0);
+
+    schedule = world.schedule();
+    await pass(at(4, 8, 50));
+
+    expect(presses()).toBe(1);
+  });
+
+  it('says in the block that it was skipped when the user’s own check was still running', async () => {
+    await world.approve('day', plugin());
+    await pass(at(4, 8));
+    world.runs.set('chat', { cwd: root, projectId: null });
+    const { promise: held, resolve: finish } = Promise.withResolvers<void>();
+    world.respondWith(async () => {
+      await held;
+      return { code: 0, stdout: '{}', stderr: '', timedOut: false, output: '' };
+    });
+    const mine = world.runner.check('day', { runId: 'chat' });
+    await vi.waitFor(() => expect(presses()).toBe(1));
+
+    await pass(at(4, 8, 30));
+
+    expect((await world.runner.blocksForRun('chat'))[0]?.lastRun).toMatchObject(
+      {
+        by: 'schedule',
+        state: 'skipped',
+        reason: 'It was already running',
+      },
+    );
+    finish();
+    await mine;
+    expect(presses()).toBe(1);
+  });
+
+  it('does not start a run whose schedule was switched off since it came due', async () => {
+    await world.approve(
+      'day',
+      plugin({ schedule: { ...plugin().schedule, on: false } }),
+    );
+
+    await expect(world.runner.runScheduled('day', '')).rejects.toMatchObject({
+      errorCode: 'PLUGIN_SCHEDULE_OFF',
+    });
+    expect(world.commands).toEqual([]);
   });
 
   it('starts nothing all day while switched off, and nothing on a stand', async () => {

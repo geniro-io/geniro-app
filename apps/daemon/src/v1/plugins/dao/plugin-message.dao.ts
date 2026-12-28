@@ -48,8 +48,9 @@ export class PluginMessageDao extends BaseDao<PluginMessage> {
       PluginMessage,
       'pluginId' | 'projectId' | 'kind' | 'content' | 'sentAt'
     >,
+    txEm?: EntityManager,
   ): Promise<PluginMessage> {
-    return this.em.fork().transactional(async (tx) => {
+    return (txEm ?? this.em.fork()).transactional(async (tx) => {
       const repo = this.getRepo(tx);
       const [last] = await repo.find(
         {},
@@ -75,8 +76,9 @@ export class PluginMessageDao extends BaseDao<PluginMessage> {
   async answer(
     id: string,
     change: (answers: string) => string | null,
+    txEm?: EntityManager,
   ): Promise<boolean> {
-    return this.em.fork().transactional(async (tx) => {
+    return (txEm ?? this.em.fork()).transactional(async (tx) => {
       const row = await this.getRepo(tx).findOne({ id });
       const next = row === null ? null : change(row.answers);
       if (row === null || next === null) {

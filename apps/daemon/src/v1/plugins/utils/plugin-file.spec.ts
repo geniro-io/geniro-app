@@ -240,6 +240,20 @@ describe('readPluginText', () => {
         '/schedule/times',
       ],
       [
+        'a schedule that presses another button than the one that writes the message',
+        {
+          ...check(),
+          schedule: { ...check().schedule, press: 'other' },
+          buttons: [...check().buttons, { id: 'other', command: 'true' }],
+        },
+        '/message/from',
+      ],
+      [
+        'a button whose steps and command could outlast a press',
+        check({ command: 'true', timeout_minutes: 51 }),
+        '/buttons/0/timeout_minutes',
+      ],
+      [
         'a prompt outside the folder',
         check({ agent: { ...STEP, prompt: '../prompt.md' } }),
         '/buttons/0/agent/0/prompt',

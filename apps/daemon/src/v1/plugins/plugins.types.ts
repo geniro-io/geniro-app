@@ -682,6 +682,10 @@ export const PluginSummarySchema = z
       'When it runs by itself, or null for one that never does',
     ),
     records: z.number().int().describe('How many values it keeps'),
+    dataId: z
+      .string()
+      .nullable()
+      .describe('The id its kept values go by, for a delete that takes them'),
     state: z.enum(PLUGIN_STATES),
     error: z.string().nullable(),
     hash: z.string(),
@@ -963,7 +967,11 @@ export const PluginToolsRequestSchema = z.object({
 
 export const PluginCheckRequestSchema = z.object(placeFields);
 export const PluginDeleteQuerySchema = z.object({
-  withData: z.enum(['true', 'false']).optional(),
+  dataId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('The kept values to delete too, as the user was shown them'),
 });
 
 /** The most characters the file editor may save as a plugin's file. */

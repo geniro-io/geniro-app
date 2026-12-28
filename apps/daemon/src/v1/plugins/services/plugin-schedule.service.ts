@@ -4,6 +4,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import { BaseException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import { PluginPlaceDao } from '../dao/plugin-place.dao';
@@ -19,6 +20,7 @@ import {
   PLUGIN_FAILURES_MAX,
   PluginButtonRunService,
 } from './plugin-button-run.service';
+import { PluginEventBus } from './plugin-events.bus';
 import { PluginInstallsService } from './plugin-installs.service';
 import { PluginRunnerService } from './plugin-runner.service';
 import { PluginStoreService } from './plugin-store.service';
@@ -27,6 +29,7 @@ const TICK_MS = 60_000;
 /** Runs of schedules at once; a press of the user's is not one. */
 const RUNS_AT_ONCE = 2;
 const INTERRUPTED = 'Geniro was closed while it ran';
+const ALREADY_RUNNING = 'It was already running';
 
 interface ScheduledPlace {
   slug: string;
@@ -47,7 +50,7 @@ export class PluginScheduleService
 {
   private readonly logger = new Logger(PluginScheduleService.name);
   private ticker: ReturnType<typeof setInterval> | null = null;
-  private looking: Promise<void> | null = null;
+  private looks: Promise<void> = Promise.resolve();
   private readonly running = new Set<Promise<void>>();
   /** Whose runs an earlier launch left open were closed already. */
   private recovered = false;
@@ -58,6 +61,7 @@ export class PluginScheduleService
     private readonly places: PluginPlaceDao,
     private readonly runner: PluginRunnerService,
     private readonly buttons: PluginButtonRunService,
+    private readonly events: PluginEventBus,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -89,23 +93,25 @@ export class PluginScheduleService
     return false;
   }
 
-  /** Look once: end what is gone, and start what is due. Settles when the look ends, not the runs. */
-  tick(now: Date = new Date()): Promise<void> {
-    this.looking ??= this.look(now)
+  /**
+   * Look once: end what is gone, plan what is new and start what is due. Looks go
+   * one after another, so what a caller just changed is read. Settles when the
+   * look ends, not the runs.
+   */
+  tick(now?: Date): Promise<void> {
+    this.looks = this.looks
+      .then(() => this.look(now ?? new Date()))
       .catch((error: unknown) => {
         this.logger.error(
           `plugin schedules could not be read: ${error instanceof Error ? error.message : String(error)}`,
         );
-      })
-      .finally(() => {
-        this.looking = null;
       });
-    return this.looking;
+    return this.looks;
   }
 
   /** Settles once every run it started has ended; for specs. */
   async idle(): Promise<void> {
-    await this.looking;
+    await this.looks;
     await Promise.all(this.running);
   }
 
@@ -138,9 +144,19 @@ export class PluginScheduleService
         await this.keepPlan(place, plan);
         continue;
       }
-      // Claimed before it starts: a crash in the middle is a failed run, never a second one unasked.
-      await this.keepPlan(place, planFrom(place.schedule, now));
-      this.start(place);
+      const claimed: PluginLastRun = {
+        startedAt: now.toISOString(),
+        finishedAt: null,
+        by: 'schedule',
+        state: 'running',
+        reason: null,
+      };
+      // The next time and the open run in one write: a crash from here on leaves a run to recover, never a lost time.
+      await this.places.write(place.pluginId, place.projectId, {
+        ...planFrom(place.schedule, now),
+        lastRun: JSON.stringify(claimed),
+      });
+      this.start(place, claimed);
     }
   }
 
@@ -157,13 +173,27 @@ export class PluginScheduleService
     return due !== null && sameLocalDay(due, now) ? due : null;
   }
 
-  private start({ slug, projectId }: ScheduledPlace): void {
+  private start(place: ScheduledPlace, claimed: PluginLastRun): void {
+    const { slug, projectId } = place;
     const run: Promise<void> = this.runner
       .runScheduled(slug, projectId)
       .then(() => undefined)
       .catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
         this.logger.warn(
-          `plugin ${slug} was not run by its schedule: ${error instanceof Error ? error.message : String(error)}`,
+          `plugin ${slug} was not run by its schedule: ${reason}`,
+        );
+        return this.skipped(
+          place,
+          claimed,
+          error instanceof BaseException && error.errorCode === 'PLUGIN_BUSY'
+            ? ALREADY_RUNNING
+            : reason,
+        );
+      })
+      .catch((error: unknown) => {
+        this.logger.error(
+          `why plugin ${slug} was not run is not kept: ${error instanceof Error ? error.message : String(error)}`,
         );
       })
       .finally(() => {
@@ -171,6 +201,27 @@ export class PluginScheduleService
         void this.tick();
       });
     this.running.add(run);
+  }
+
+  /** A run that never began: say why in the block, unless another run took its place there. */
+  private async skipped(
+    { slug, pluginId, projectId }: ScheduledPlace,
+    claimed: PluginLastRun,
+    reason: string,
+  ): Promise<void> {
+    const { lastRun } = await this.places.read(pluginId, projectId);
+    if (lastRun !== JSON.stringify(claimed)) {
+      return;
+    }
+    await this.places.write(pluginId, projectId, {
+      lastRun: JSON.stringify({
+        ...claimed,
+        finishedAt: new Date().toISOString(),
+        state: 'skipped',
+        reason,
+      } satisfies PluginLastRun),
+    });
+    this.events.publish({ slug });
   }
 
   private async keepPlan(
@@ -231,6 +282,7 @@ export class PluginScheduleService
         {
           slug,
           plugin: stored.approved.plugin,
+          approved: stored.approved,
           projectId: place.projectId,
           by: run.by,
         },

@@ -357,14 +357,16 @@ export class AnswerForUserService {
 
   /**
    * When and in what words the user last wrote to this chat in its open turn,
-   * newest first; none for a turn no person opened.
+   * newest first, with the question a card answer replies to; none for a turn no
+   * person opened.
    */
   async saidThisTurn(
     chatRunId: string,
-  ): Promise<{ text: string; saidAt: number }[]> {
-    return (await this.usersWords(chatRunId)).map(({ text, saidAt }) => ({
+  ): Promise<{ text: string; saidAt: number; asked: string | null }[]> {
+    return (await this.usersWords(chatRunId)).map(({ text, saidAt, card }) => ({
       text,
       saidAt,
+      asked: card?.text ?? null,
     }));
   }
 

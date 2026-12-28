@@ -61,7 +61,7 @@ export interface PluginsApiCheckPluginProposalToolsRequest {
 
 export interface PluginsApiDeletePluginRequest {
     slug: string;
-    withData?: DeletePluginWithDataEnum;
+    dataId?: string;
 }
 
 export interface PluginsApiDeletePluginDataRequest {
@@ -335,8 +335,8 @@ export class PluginsApi extends runtime.BaseAPI {
 
         const queryParameters: any = {};
 
-        if (requestParameters['withData'] != null) {
-            queryParameters['withData'] = requestParameters['withData'];
+        if (requestParameters['dataId'] != null) {
+            queryParameters['dataId'] = requestParameters['dataId'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -1449,14 +1449,6 @@ export class PluginsApi extends runtime.BaseAPI {
 
 }
 
-/**
- * @export
- */
-export const DeletePluginWithDataEnum = {
-    True: 'true',
-    False: 'false'
-} as const;
-export type DeletePluginWithDataEnum = typeof DeletePluginWithDataEnum[keyof typeof DeletePluginWithDataEnum];
 /**
  * @export
  */

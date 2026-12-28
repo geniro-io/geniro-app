@@ -140,8 +140,8 @@ export function PluginSteps({
       className="flex min-w-0 flex-col gap-[10px] text-xs">
       {agent.problem === null ? null : (
         <span className="break-words text-warning">
-          Not every tool could be looked at: {agent.problem}. No step runs until
-          Geniro has seen them.
+          Not every tool could be looked at: {agent.problem}. A server that does
+          not answer is left out until it does.
         </span>
       )}
       {agent.steps.map((step) => (

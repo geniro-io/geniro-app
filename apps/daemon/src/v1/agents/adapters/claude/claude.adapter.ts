@@ -2422,10 +2422,6 @@ export class ClaudeAdapter extends AgentAdapter {
     options: AgentCommandOptions,
   ): Promise<string | null> {
     const defined = await this.stepDefinitions(input);
-    const connectorsUnknown = input.own.some(
-      ({ name, address }) =>
-        name.startsWith(CLAUDE_AI_CONNECTOR_NAME_PREFIX) && address === null,
-    );
     const config = writePrivateMcpConfig(
       this.claudeOptions.mcpConfigDir ??
         join(tmpdir(), CLAUDE_MCP_CONFIG_DIR_NAME),
@@ -2440,26 +2436,22 @@ export class ClaudeAdapter extends AgentAdapter {
           ...claudeSettingsArgs({
             env: options.env,
             hooksOff: true,
-            // A connector is allowed by its address alone; until it is known
-            // the account's connectors are all met, and none is asked for.
-            allowedMcpServers: connectorsUnknown
-              ? undefined
-              : this.allowedServers({
-                  mcpGateway: input.gateway,
-                  mcpAllowed: input.own.map(({ name, address }) => {
-                    const own = asRecord(defined[name]);
-                    return {
-                      name,
-                      target: address ?? asString(own?.url),
-                      transport:
-                        asString(own?.url) === null
-                          ? null
-                          : own?.type === 'sse'
-                            ? 'sse'
-                            : 'http',
-                    };
-                  }),
-                }),
+            allowedMcpServers: this.allowedServers({
+              mcpGateway: input.gateway,
+              mcpAllowed: input.own.map(({ name, address }) => {
+                const own = asRecord(defined[name]);
+                return {
+                  name,
+                  target: address ?? asString(own?.url),
+                  transport:
+                    asString(own?.url) === null
+                      ? null
+                      : own?.type === 'sse'
+                        ? 'sse'
+                        : 'http',
+                };
+              }),
+            }),
           }),
           ...args,
         ],

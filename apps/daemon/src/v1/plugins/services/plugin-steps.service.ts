@@ -14,6 +14,7 @@ import type {
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { ChatMetricsService } from '../../agents/services/chat-metrics.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
@@ -31,6 +32,7 @@ import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
 import { listedToolName } from '../../mcp/utils/gateway-tool-names';
 import {
   McpGatewayService,
+  type McpStepGrant,
   type McpStepServerState,
 } from '../../mcp-registry/services/mcp-gateway.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -70,7 +72,8 @@ export type PluginStepError =
   | 'failed';
 
 export type PluginStepOutcome =
-  | { data: unknown }
+  /** `missed` tells of the servers it was answered without. */
+  | { data: unknown; missed?: PluginNotice[] }
   | {
       error: PluginStepError;
       detail: string;
@@ -91,6 +94,13 @@ interface StepAccount {
 interface StepPlace {
   cwd: string;
   projectId: string | null;
+}
+
+/** A server a step is answered without, and why. */
+interface MissedServer {
+  server: string;
+  signIn: boolean;
+  notice: PluginNotice;
 }
 
 type Found<T> = { ok: true; value: T } | { ok: false; problem: string };
@@ -125,6 +135,7 @@ export class PluginStepsService {
     private readonly projects: ProjectDao,
     private readonly processes: ProcessRegistry,
     private readonly bus: AgentEventBus,
+    private readonly listings: AgentMcpService,
     @Inject(RUNTIME_TOKEN) private readonly runtime: RuntimeInfo,
   ) {}
 
@@ -158,10 +169,16 @@ export class PluginStepsService {
     }
     const steps: Record<string, ToolsOfServer[]> = {};
     const problems = new Set<string>();
-    for (const group of groups.values()) {
-      const { step } = group[0]!;
-      const servers = [...new Set(group.flatMap((entry) => entry.servers))];
-      const read = await this.readServers(step, servers);
+    const readings = await Promise.all(
+      [...groups.values()].map(async (group) => ({
+        group,
+        step: group[0]!.step,
+        read: await this.readServers(group[0]!.step, [
+          ...new Set(group.flatMap((entry) => entry.servers)),
+        ]),
+      })),
+    );
+    for (const { group, step, read } of readings) {
       if (!read.ok) {
         problems.add(read.problem);
         continue;
@@ -184,6 +201,60 @@ export class PluginStepsService {
       steps,
       checked: [...new Set(checked)],
     };
+  }
+
+  /**
+   * What a step names that is not there, for the agent that wrote it: an account,
+   * a project, a server or a tool, with the name it may have meant. What the user
+   * can put right, a sign-in or a silent server, is not one.
+   */
+  async wrongName(
+    plugin: Pick<Plugin, 'buttons'>,
+    snapshot: PluginToolsSnapshot,
+  ): Promise<string | null> {
+    const prefix = this.connectorPrefix();
+    for (const { buttonId, step } of pluginSteps(plugin)) {
+      const account = this.accountOf(step);
+      const place = await this.placeOf(step);
+      if (!account.ok || !place.ok) {
+        return account.ok
+          ? (place as { problem: string }).problem
+          : account.problem;
+      }
+      const registry = await this.gateway.stepServerNames(
+        place.value.projectId,
+      );
+      for (const { server, state, tools } of snapshot.steps[
+        stepKey(buttonId, step.id)
+      ] ?? []) {
+        if (state === 'connected') {
+          const listed = tools.map(({ name }) => name);
+          const wrong = (step.tools[server] ?? []).find(
+            (name) => !listed.includes(cliTool(server, name)),
+          );
+          if (wrong !== undefined) {
+            return `${server} has no tool named ${wrong}; it has ${namesOf(listed)}`;
+          }
+          continue;
+        }
+        if (state !== 'missing') {
+          continue;
+        }
+        const meant = registry.find((name) =>
+          [name, gatewayServerName(name), `${prefix ?? ''}${name}`].some(
+            (spelt) => folded(spelt) === folded(server),
+          ),
+        );
+        if (meant !== undefined) {
+          return `${server} is a server of Geniro's registry: name it "${PLUGIN_REGISTRY_SERVER_PREFIX}${meant}"`;
+        }
+        // Whether the account has a connector may only be unknown now, so its card says it was not found.
+        if (prefix === null || !server.startsWith(prefix)) {
+          return `there is no MCP server named ${server} for ${accountLabel(account.value.name)}; Geniro's registry has ${namesOf(registry.map((name) => `${PLUGIN_REGISTRY_SERVER_PREFIX}${name}`))}`;
+        }
+      }
+    }
+    return null;
   }
 
   /** One step to its end. Never throws: what went wrong is the outcome. */
@@ -247,53 +318,128 @@ export class PluginStepsService {
     if (spent !== null) {
       return failed('limit_reached', limitWords(who, spent.resetsAt, now));
     }
-    const input = {
-      model,
-      system: STEP_SYSTEM_PROMPT,
-      prompt: stepPrompt(files.prompt, records, now),
-      schema: files.schema,
-      maxTurns: PLUGIN_STEP_TURNS_MAX,
-    };
-    const allowed = Object.entries(step.tools).flatMap(([server, tools]) =>
-      tools.map((tool) => ({
-        server: cliName(server),
-        tool: cliTool(server, tool),
-      })),
+    const until = Date.now() + PLUGIN_STEP_TIMEOUT_MS;
+    const missed = unaddressed(step, taken, this.connectorPrefix());
+    let refused: AgentStepInput['refused'] = taken.flatMap(
+      ({ server, tools }) =>
+        tools
+          .filter(({ name }) => !(step.tools[server] ?? []).includes(name))
+          .map(({ name }) => ({
+            server: cliName(server),
+            tool: cliTool(server, name),
+          })),
     );
-    const known = new Set(allowed.map(toolId));
-    let refused = taken
-      .flatMap(({ server, tools }) =>
-        tools.map(({ name }) => ({
+    // Asked again without a server that cannot be read, and once more with the tools refused that a server has added since the look.
+    for (let widened = false; ;) {
+      const servers = Object.entries(step.tools).filter(
+        ([server]) => !missed.some((entry) => entry.server === server),
+      );
+      if (servers.length === 0) {
+        return failed(
+          missed.every(({ signIn }) => signIn)
+            ? 'needs_sign_in'
+            : 'server_unavailable',
+          missed.map(({ notice }) => notice.text).join('. '),
+          missed[0]?.notice.action ?? null,
+        );
+      }
+      const allowed = servers.flatMap(([server, tools]) =>
+        tools.map((tool) => ({
           server: cliName(server),
-          tool: cliTool(server, name),
+          tool: cliTool(server, tool),
         })),
-      )
-      .filter((tool) => !known.has(toolId(tool)));
-    // The second try names the tools a server has added since the look.
-    for (let attempt = 0; ; attempt += 1) {
+      );
+      const listed = new Set([...allowed, ...refused].map(toolId));
       let stopped: PluginStepOutcome | null = null;
+      let down: MissedServer[] = [];
       let added: AgentStepInput['refused'] = [];
-      const answer = await this.asked(
-        { slug, step, configDir, place: place.value, taken },
-        {
-          ...input,
-          allowed,
-          refused,
-          refusal: (servers) => {
-            stopped = this.judge(buttonId, step, snapshot, servers);
-            if (stopped !== null) {
-              return 'servers';
-            }
-            const listed = new Set([...known, ...refused.map(toolId)]);
-            added = servers
-              .flatMap(({ server, tools }) =>
-                tools.map(({ name }) => ({ server, tool: name })),
-              )
-              .filter((tool) => !listed.has(toolId(tool)));
-            return added.length === 0 ? null : 'new tools';
-          },
+      const answer = await this.withGateway(
+        place.value,
+        new Map(
+          servers
+            .filter(([server]) => isRegistry(server))
+            .map(([server, tools]) => [
+              registryName(server),
+              new Map(
+                tools.map((tool) => [
+                  tool,
+                  {
+                    vouched: snapshot.checked.includes(
+                      pluginToolKey({ buttonId, id: step.id }, server, tool),
+                    ),
+                  },
+                ]),
+              ),
+            ]),
+        ),
+        async (gateway, states): Promise<AgentStepAnswer | null> => {
+          down = servers.flatMap(([server]) => {
+            const state = isRegistry(server)
+              ? states.get(registryName(server))
+              : undefined;
+            return state === undefined || state.offered
+              ? []
+              : [missedServer(server, registryState(state), step)];
+          });
+          if (down.length > 0) {
+            return null;
+          }
+          return adapter.runStep(
+            {
+              model,
+              system: STEP_SYSTEM_PROMPT,
+              prompt: stepPrompt(files.prompt, records, now, missed),
+              schema: files.schema,
+              maxTurns: PLUGIN_STEP_TURNS_MAX,
+              configDir,
+              cwd: place.value.cwd,
+              own: ownServers(
+                servers.map(([server]) => server),
+                addressesOf(taken),
+              ),
+              gateway,
+              allowed,
+              refused: refused.filter(({ server }) =>
+                servers.some(([name]) => cliName(name) === server),
+              ),
+              refusal: (found) => {
+                down = servers.flatMap(([server]) => {
+                  const state =
+                    found.find((entry) => entry.server === cliName(server))
+                      ?.status ?? 'missing';
+                  return state === 'connected'
+                    ? []
+                    : [missedServer(server, state, step)];
+                });
+                if (down.length > 0) {
+                  return 'servers';
+                }
+                stopped = this.judge(buttonId, step, snapshot, servers, found);
+                if (stopped !== null) {
+                  return 'servers';
+                }
+                added = found
+                  .flatMap(({ server, tools }) =>
+                    tools.map(({ name }) => ({ server, tool: name })),
+                  )
+                  .filter((tool) => !listed.has(toolId(tool)));
+                return added.length === 0 ? null : 'new tools';
+              },
+            },
+            {
+              ...this.commandOptions(`plugin-step:${slug}:${step.id}`),
+              timeoutMs: Math.max(until - Date.now(), 1),
+            },
+          );
         },
       );
+      if (down.length > 0) {
+        missed.push(...down);
+        continue;
+      }
+      if (stopped !== null || answer === null) {
+        return stopped ?? failed('failed', 'Claude gave no answer');
+      }
       publishAskSpend(
         this.bus,
         {
@@ -306,17 +452,15 @@ export class PluginStepsService {
         },
         answer.usage,
       );
-      if (stopped !== null) {
-        return stopped;
-      }
-      if (answer.failure === 'servers' && added.length > 0 && attempt === 0) {
+      if (answer.failure === 'servers' && added.length > 0 && !widened) {
         refused = [...refused, ...added];
+        widened = true;
         continue;
       }
       if (answer.failure === null) {
         const wrong = answerError(files.schema, answer.data);
         return wrong === null
-          ? { data: answer.data }
+          ? { data: answer.data, missed: missed.map(({ notice }) => notice) }
           : failed('failed', `its answer does not match the schema: ${wrong}`);
       }
       switch (answer.failure) {
@@ -342,60 +486,22 @@ export class PluginStepsService {
     }
   }
 
-  private async asked(
-    at: {
-      slug: string;
-      step: PluginStepFile;
-      configDir: string | null;
-      place: StepPlace;
-      taken: readonly ToolsOfServer[];
-    },
-    question: Omit<AgentStepInput, 'configDir' | 'cwd' | 'own' | 'gateway'>,
-  ): Promise<AgentStepAnswer> {
-    return this.withGateway(
-      at.place,
-      new Map(
-        Object.entries(at.step.tools)
-          .filter(([server]) => isRegistry(server))
-          .map(([server, tools]) => [registryName(server), new Set(tools)]),
-      ),
-      (gateway) =>
-        this.adapters.for(STEP_AGENT).runStep(
-          {
-            ...question,
-            configDir: at.configDir,
-            cwd: at.place.cwd,
-            own: ownServers(Object.keys(at.step.tools), at.taken),
-            gateway,
-          },
-          {
-            ...this.commandOptions(`plugin-step:${at.slug}:${at.step.id}`),
-            timeoutMs: PLUGIN_STEP_TIMEOUT_MS,
-          },
-        ),
-    );
+  private connectorPrefix(): string | null {
+    return this.adapters.for(STEP_AGENT).getConfig().mcp.accountConnectorPrefix;
   }
 
-  /** Why the servers as they stand now may not be read, or null. */
+  /** Why the tools of the servers that answered may not be read as they stand now, or null. */
   private judge(
     buttonId: string,
     step: PluginStepFile,
     { checked }: PluginToolsSnapshot,
-    servers: readonly AgentStepServerReading[],
+    servers: readonly [string, readonly string[]][],
+    found: readonly AgentStepServerReading[],
   ): PluginStepOutcome | null {
-    for (const [server, tools] of Object.entries(step.tools)) {
-      const found = servers.find((entry) => entry.server === cliName(server));
-      const state = found?.status ?? 'missing';
-      if (state !== 'connected') {
-        return {
-          error:
-            state === 'needs_sign_in' ? 'needs_sign_in' : 'server_unavailable',
-          detail: serverProblem(server, state, step.account ?? null),
-          action: 'mcp',
-        };
-      }
+    for (const [server, tools] of servers) {
+      const listed = found.find((entry) => entry.server === cliName(server));
       for (const name of tools) {
-        const mark = found?.tools.find(
+        const mark = listed?.tools.find(
           (tool) => tool.name === cliTool(server, name),
         )?.mark;
         const key = pluginToolKey({ buttonId, id: step.id }, server, name);
@@ -419,6 +525,31 @@ export class PluginStepsService {
     return null;
   }
 
+  /**
+   * Where the account connectors among these are reached. The CLI lets one in by
+   * its address alone, so it is learnt from the CLI's own listing, the one the
+   * MCP servers page reads, and the look itself meets no other connector.
+   */
+  private async connectorAddresses(
+    servers: readonly string[],
+    configDir: string | null,
+    cwd: string,
+  ): Promise<ReadonlyMap<string, string>> {
+    const prefix = this.connectorPrefix();
+    const connectors =
+      prefix === null ? [] : servers.filter((name) => name.startsWith(prefix));
+    if (connectors.length === 0) {
+      return new Map();
+    }
+    const targets = await this.listings
+      .listedTargetsOf(STEP_AGENT, cwd, configDir, {
+        accountConnectors: connectors,
+        inFolder: [],
+      })
+      .catch(() => new Map<string, { target: string }>());
+    return new Map([...targets].map(([name, { target }]) => [name, target]));
+  }
+
   private async readServers(
     step: PluginStepFile,
     servers: readonly string[],
@@ -436,6 +567,11 @@ export class PluginStepsService {
     if (!place.ok) {
       return place;
     }
+    const addresses = await this.connectorAddresses(
+      servers,
+      account.value.configDir,
+      place.value.cwd,
+    );
     return this.withGateway(
       place.value,
       new Map(
@@ -448,7 +584,7 @@ export class PluginStepsService {
           {
             configDir: account.value.configDir,
             cwd: place.value.cwd,
-            own: ownServers(servers, []),
+            own: ownServers(servers, addresses),
             gateway,
           },
           this.commandOptions('plugin-tools'),
@@ -469,7 +605,7 @@ export class PluginStepsService {
                   : undefined;
                 return {
                   server,
-                  address: found?.address ?? null,
+                  address: found?.address ?? addresses.get(server) ?? null,
                   state:
                     found?.status === 'connected'
                       ? 'connected'
@@ -487,7 +623,7 @@ export class PluginStepsService {
   /** Give the CLI these registry servers for one process, behind a key that ends with it. */
   private async withGateway<T>(
     place: StepPlace,
-    tools: ReadonlyMap<string, ReadonlySet<string> | null>,
+    tools: ReadonlyMap<string, McpStepGrant>,
     work: (
       gateway: AgentMcpGatewayServer[],
       states: ReadonlyMap<string, McpStepServerState>,
@@ -582,15 +718,56 @@ const toolId = ({ server, tool }: { server: string; tool: string }): string =>
 /** The servers of the user's own CLI among these, each connector with its address once it is known. */
 function ownServers(
   servers: readonly string[],
-  taken: readonly ToolsOfServer[],
+  addresses: ReadonlyMap<string, string>,
 ): { name: string; address: string | null }[] {
   return servers
     .filter((server) => !isRegistry(server))
-    .map((name) => ({
-      name,
-      address: taken.find(({ server }) => server === name)?.address ?? null,
+    .map((name) => ({ name, address: addresses.get(name) ?? null }));
+}
+
+const addressesOf = (
+  taken: readonly ToolsOfServer[],
+): ReadonlyMap<string, string> =>
+  new Map(
+    taken.flatMap(({ server, address }) =>
+      address === null ? [] : [[server, address] as const],
+    ),
+  );
+
+/** The connectors the look learnt no address of: the CLI could not be held to them, so they are not met at all. */
+function unaddressed(
+  step: PluginStepFile,
+  taken: readonly ToolsOfServer[],
+  prefix: string | null,
+): MissedServer[] {
+  const known = addressesOf(taken);
+  return Object.keys(step.tools)
+    .filter(
+      (server) =>
+        prefix !== null && server.startsWith(prefix) && !known.has(server),
+    )
+    .map((server) => ({
+      server,
+      signIn: false,
+      notice: {
+        text: `${serverLabel(server)} was not found when its tools were looked up: open Review its tools in Settings, Plugins`,
+        action: 'plugin',
+      },
     }));
 }
+
+const missedServer = (
+  server: string,
+  state: ToolsOfServer['state'],
+  { account }: PluginStepFile,
+): MissedServer => ({
+  server,
+  signIn: state === 'needs_sign_in',
+  notice: {
+    text: serverProblem(server, state, account ?? null),
+    action: 'mcp',
+  },
+});
 
 function registryState({ status }: McpStepServerState): ToolsOfServer['state'] {
   return status === 'absent'
@@ -619,6 +796,12 @@ function serverProblem(
   }
 }
 
+const NAMES_SHOWN = 40;
+const namesOf = (names: readonly string[]): string =>
+  names.length === 0
+    ? 'none'
+    : `${names.slice(0, NAMES_SHOWN).join(', ')}${names.length > NAMES_SHOWN ? ', …' : ''}`;
+
 const accountLabel = (name: string | null): string =>
   name === null ? 'Claude' : `Claude (${name})`;
 
@@ -633,10 +816,16 @@ function stepPrompt(
   task: string,
   records: readonly unknown[],
   now: Date,
+  missed: readonly MissedServer[],
 ): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return [
     `Now: ${now.toString()} (${zone})`,
+    ...(missed.length === 0
+      ? []
+      : [
+          `These sources cannot be read this time, so answer from the others: ${missed.map(({ server }) => serverLabel(server)).join(', ')}`,
+        ]),
     `<task>\n${task.trim()}\n</task>`,
     ...(records.length === 0
       ? []

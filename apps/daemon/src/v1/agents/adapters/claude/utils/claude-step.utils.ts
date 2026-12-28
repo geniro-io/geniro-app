@@ -83,6 +83,7 @@ export class ClaudeStepDialogue {
   asked = false;
   /** What the CLI offered the model against the step's list, or null. */
   otherTools: string | null = null;
+  private offeredRead = false;
   result: Record<string, unknown> | null = null;
   done = false;
   private write: ((frame: string) => void) | null = null;
@@ -128,6 +129,13 @@ export class ClaudeStepDialogue {
       this.takeStatus(asRecord(row.response));
     } else if (row?.type === 'system' && row.subtype === 'init') {
       this.takeInit(asArray(row.tools).map(asString));
+    } else if (
+      !this.offeredRead &&
+      (row?.type === 'assistant' ||
+        (row?.type === 'result' && row.is_error !== true))
+    ) {
+      this.otherTools = 'it did not say which tools it offered';
+      this.done = true;
     } else if (row?.type === 'result' && this.asked) {
       this.result = row;
       this.done = true;
@@ -180,6 +188,7 @@ export class ClaudeStepDialogue {
     if (allowed === undefined) {
       return;
     }
+    this.offeredRead = true;
     const extra = offered.filter(
       (tool) =>
         tool !== null && tool !== CLAUDE_STEP_ANSWER_TOOL && !allowed.has(tool),

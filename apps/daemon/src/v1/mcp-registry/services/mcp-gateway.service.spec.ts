@@ -1995,8 +1995,8 @@ describe('McpGatewayService.offerStep', () => {
       'run-1',
       { cwd: '/work/app', projectId: null },
       new Map([
-        ['linear', new Set(['echo'])],
-        ['gone', new Set(['echo'])],
+        ['linear', new Map([['echo', { vouched: false }]])],
+        ['gone', new Map([['echo', { vouched: false }]])],
       ]),
     );
 
@@ -2007,6 +2007,37 @@ describe('McpGatewayService.offerStep', () => {
     expect(await toolNamesVia(h, 'notion', 'step')).toBeNull();
     h.gateway.endStep('run-1');
     expect(await toolNamesVia(h, 'linear', 'step')).toBeNull();
+  });
+
+  it('leaves out of a step a server that does not answer now, though it did before', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const h = harness();
+    for (const [name, url] of [
+      ['linear', live.url],
+      ['notion', await unreachableUrl()],
+    ] as const) {
+      await putServer(h.store, null, name, {
+        kind: 'remote',
+        url,
+        transport: 'streamable-http',
+      });
+    }
+    const place = { cwd: '/work/app', projectId: null };
+    const wanted = new Map([
+      ['linear', null],
+      ['notion', null],
+    ]);
+
+    const first = await h.gateway.offerStep('run-1', place, wanted);
+    expect(first.get('linear')?.offered).toBe(true);
+    expect(first.get('notion')?.offered).toBe(false);
+
+    servers.splice(servers.indexOf(live), 1);
+    await live.close();
+    h.pool.onApplicationShutdown();
+
+    const second = await h.gateway.offerStep('run-1', place, wanted);
+    expect(second.get('linear')?.offered).toBe(false);
   });
 
   it('keeps from a step the server its project switched off', async () => {

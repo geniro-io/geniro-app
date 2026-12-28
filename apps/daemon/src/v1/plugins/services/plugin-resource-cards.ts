@@ -57,7 +57,7 @@ export class DeletePluginCard
       ok: true,
       card: {
         toolName: this.toolName,
-        plan: { slug: args.slug, hash: stored.hash },
+        plan: { slug: args.slug, hash: stored.hash, dataId: id },
         input: {
           resource: 'plugin',
           action: 'delete',
@@ -95,7 +95,11 @@ export class DeletePluginCard
     plan: Record<string, unknown>,
     press: ResourceCardPress,
   ): Promise<HostResourceOutcome> {
-    const { slug, hash } = plan as { slug: string; hash: string };
+    const { slug, hash, dataId } = plan as {
+      slug: string;
+      hash: string;
+      dataId: string | null;
+    };
     try {
       const stored = await this.store.get(slug);
       if (stored === null) {
@@ -107,7 +111,10 @@ export class DeletePluginCard
           reason: 'the plugin changed since the card was shown',
         };
       }
-      await this.plugins.delete(slug, press.answer === WITH_DATA);
+      await this.plugins.delete(
+        slug,
+        press.answer === WITH_DATA ? dataId : null,
+      );
       return { status: 'saved', id: slug };
     } catch (error) {
       return notSavedOf(error);

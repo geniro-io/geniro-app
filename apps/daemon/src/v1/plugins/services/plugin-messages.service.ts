@@ -1,3 +1,4 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
@@ -11,7 +12,6 @@ import type { PluginMessage } from '../entity/plugin-message.entity';
 import {
   type Plugin,
   PLUGIN_MESSAGES_PER_DAY,
-  type PluginLastRun,
   type PluginMessageFile,
   type PluginMessageItem,
   type PluginMessageView,
@@ -93,20 +93,11 @@ export class PluginMessagesService implements OnModuleInit {
     });
   }
 
-  /** Why the plugin's message cannot be read out of what a run printed, or null. */
-  async problemOf(
-    message: PluginMessageFile,
-    data: unknown,
-  ): Promise<string | null> {
-    const read = readMessageItems(message, data, () => null);
-    return read.ok ? null : read.error;
-  }
-
   /**
-   * Write a run's items to the manager's chat: those the user has not answered
-   * at the mark they carry now. None left is no message.
+   * What a run's items make of a message: those the user has not answered at the
+   * mark they carry now. None left is no message, and so is a day's fill of them.
    */
-  async deliver({
+  async compose({
     message,
     data,
     notices,
@@ -116,7 +107,12 @@ export class PluginMessagesService implements OnModuleInit {
     data: unknown;
     notices: PluginNotice[];
   }): Promise<
-    Pick<PluginLastRun, 'reason'> & { state: 'sent' | 'nothing' | 'skipped' }
+    | { error: string }
+    | {
+        state: 'sent' | 'nothing' | 'skipped';
+        reason: string | null;
+        content: PluginMessageContent | null;
+      }
   > {
     const read = readMessageItems(
       message,
@@ -124,7 +120,7 @@ export class PluginMessagesService implements OnModuleInit {
       projectIdIn(await this.projects.listRefs()),
     );
     if (!read.ok) {
-      throw new Error(read.error);
+      return { error: read.error };
     }
     const now = new Date();
     const history = await this.messages.listOf(place.pluginId, place.projectId);
@@ -138,7 +134,7 @@ export class PluginMessagesService implements OnModuleInit {
           );
     const items = withoutAnswered(read.items, new Set(answered));
     if (items.length === 0) {
-      return { state: 'nothing', reason: null };
+      return { state: 'nothing', reason: null, content: null };
     }
     const today = history.filter(
       ({ kind, sentAt }) => kind === 'items' && sameLocalDay(sentAt, now),
@@ -147,12 +143,13 @@ export class PluginMessagesService implements OnModuleInit {
       return {
         state: 'skipped',
         reason: `It already wrote ${PLUGIN_MESSAGES_PER_DAY} messages today`,
+        content: null,
       };
     }
-    await this.add(
-      place,
-      'items',
-      {
+    return {
+      state: 'sent',
+      reason: null,
+      content: {
         title: message.title,
         intro: read.intro,
         items,
@@ -160,9 +157,7 @@ export class PluginMessagesService implements OnModuleInit {
         data,
         answered,
       },
-      now,
-    );
-    return { state: 'sent', reason: null };
+    };
   }
 
   /**
@@ -187,7 +182,7 @@ export class PluginMessagesService implements OnModuleInit {
       return;
     }
     if (key !== null && !quiet) {
-      await this.add(
+      const row = await this.keep(
         place,
         'notice',
         {
@@ -200,6 +195,7 @@ export class PluginMessagesService implements OnModuleInit {
         },
         new Date(),
       );
+      await this.announce(row, place);
     }
     await this.places.write(place.pluginId, place.projectId, { toldKey: key });
   }
@@ -293,28 +289,35 @@ export class PluginMessagesService implements OnModuleInit {
     };
   }
 
-  /** Keep what became of one item; one that holds an answer keeps it. */
-  async answer(
+  /** How to keep what becomes of one item, read ahead of the write; an answer that stands is kept. */
+  async answering(
     { row }: OpenPluginMessage,
     number: number,
-    answer: StoredAnswer,
-  ): Promise<void> {
+  ): Promise<(answer: StoredAnswer, tx?: EntityManager) => Promise<void>> {
     const failed = (JSON.parse(row.answers) as StoredAnswers)[number];
     const replaces =
       failed !== undefined && (await this.startOf(failed))?.state === 'failed'
         ? failed.startId
         : undefined;
-    const kept = await this.messages.answer(row.id, (text) => {
-      const answers = JSON.parse(text) as StoredAnswers;
-      const standing = answers[number];
-      return standing === undefined ||
-        (replaces !== undefined && standing.startId === replaces)
-        ? JSON.stringify({ ...answers, [number]: answer })
-        : null;
-    });
-    if (kept) {
-      this.events.publish({ slug: null });
-    }
+    return async (answer, tx) => {
+      await this.messages.answer(
+        row.id,
+        (text) => {
+          const answers = JSON.parse(text) as StoredAnswers;
+          const standing = answers[number];
+          return standing === undefined ||
+            (replaces !== undefined && standing.startId === replaces)
+            ? JSON.stringify({ ...answers, [number]: answer })
+            : null;
+        },
+        tx,
+      );
+    };
+  }
+
+  /** Every client reads the messages again. */
+  answered(): void {
+    this.events.publish({ slug: null });
   }
 
   /** What the manager is told of the messages standing in its chat, with each turn's prompt. */
@@ -407,33 +410,40 @@ export class PluginMessagesService implements OnModuleInit {
     };
   }
 
-  private async add(
-    place: PluginMessagePlace,
+  /** Keep a message under the next number; {@link announce} tells of it once it is committed. */
+  keep(
+    { pluginId, projectId }: PluginMessagePlace,
     kind: PluginMessage['kind'],
     content: PluginMessageContent,
     now: Date,
-  ): Promise<void> {
-    const row = await this.messages.add({
-      pluginId: place.pluginId,
-      projectId: place.projectId,
-      kind,
-      content: JSON.stringify(content),
-      sentAt: now,
-    });
+    tx?: EntityManager,
+  ): Promise<PluginMessage> {
+    return this.messages.add(
+      {
+        pluginId,
+        projectId,
+        kind,
+        content: JSON.stringify(content),
+        sentAt: now,
+      },
+      tx,
+    );
+  }
+
+  /** Put a new message into the manager's chat, or let it wait for one, and tell every client. */
+  async announce(row: PluginMessage, place: PluginMessagePlace): Promise<void> {
     const managerRunId = await this.board.ownedManagerRunId();
-    if (
-      managerRunId !== null &&
-      (await this.post(row, managerRunId, place.name))
-    ) {
-      this.events.publish({
-        slug: place.slug,
-        message: {
-          id: row.id,
-          name: place.name,
-          items: content.items.length,
-        },
-      });
+    if (managerRunId !== null) {
+      await this.post(row, managerRunId, place.name);
     }
+    this.events.publish({
+      slug: place.slug,
+      message: {
+        id: row.id,
+        name: place.name,
+        items: readContent(row.kind, row.content).items.length,
+      },
+    });
   }
 
   private async post(

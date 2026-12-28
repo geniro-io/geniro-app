@@ -151,10 +151,17 @@ describe('PluginRunnerService', () => {
       events,
       {
         getById: async (id: string) => projects.get(id) ?? null,
-        listRefs: async () => [],
+        listRefs: async () =>
+          [...projects].map(([id, project]) => ({
+            ...project,
+            id,
+            name: id,
+            taskKey: null,
+          })),
       } as unknown as ProjectDao,
       new PluginPagesService(store),
       new PluginButtonRunService(
+        world.db.orm.em,
         store,
         world.installs,
         world.db.records,

@@ -20963,6 +20963,12 @@ export interface PluginSummary {
      * @type {string}
      * @memberof PluginSummary
      */
+    dataId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummary
+     */
     state: PluginSummaryStateEnum;
     /**
      * 

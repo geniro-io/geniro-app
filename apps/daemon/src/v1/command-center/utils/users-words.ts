@@ -99,3 +99,41 @@ export function isBareAssent(words: string): boolean {
     (token) => ASSENT.has(token) || /^(?:[\p{N}+]+|\p{L})$/u.test(token),
   );
 }
+
+/** The words a list's places are named by, English and Russian, first to tenth. */
+const ORDINALS = [
+  'first|1st|перв\\p{L}*',
+  'second|2nd|втор\\p{L}*',
+  'third|3rd|трет\\p{L}*',
+  'fourth|4th|четверт\\p{L}*',
+  'fifth|5th|пят(?!ниц)\\p{L}*',
+  'sixth|6th|шест\\p{L}*',
+  'seventh|7th|седьм\\p{L}*',
+  'eighth|8th|восьм\\p{L}*',
+  'ninth|9th|девят\\p{L}*',
+  'tenth|10th|десят\\p{L}*',
+].map(
+  (words) =>
+    new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'u'),
+);
+
+const EVERY_ONE =
+  /(?<!\p{L})(?:all|both|every(?:thing)?|все|всех|оба|обе|обоих)(?!\p{L})/u;
+
+/** Whether the words point at this place of a numbered list: by its number, a range over it, an ordinal, or all of them. */
+export function namesNumber(words: string, number: number): boolean {
+  const text = comparable(words);
+  const ranges = [
+    ...text.matchAll(
+      /(?<![\p{L}\p{N}])(\d+)\s*[-–—]\s*(\d+)(?![\p{L}\p{N}])/gu,
+    ),
+  ];
+  return (
+    EVERY_ONE.test(text) ||
+    (ORDINALS[number - 1]?.test(text) ?? false) ||
+    (text.match(/\d+/g) ?? []).some((digits) => Number(digits) === number) ||
+    ranges.some(
+      ([, from, to]) => Number(from) <= number && number <= Number(to),
+    )
+  );
+}

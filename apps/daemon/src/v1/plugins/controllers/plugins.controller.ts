@@ -275,8 +275,8 @@ export class PluginsController {
   @ZodResponse({ status: 200, type: PluginRemovedDto })
   async remove(
     @Param('slug') slug: string,
-    @Query() { withData }: PluginDeleteQueryDto,
+    @Query() { dataId }: PluginDeleteQueryDto,
   ): Promise<{ removed: boolean }> {
-    return { removed: await this.plugins.delete(slug, withData === 'true') };
+    return { removed: await this.plugins.delete(slug, dataId) };
   }
 }

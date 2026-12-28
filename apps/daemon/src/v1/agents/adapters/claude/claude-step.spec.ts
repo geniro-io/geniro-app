@@ -170,6 +170,30 @@ describe('ClaudeAdapter.runStep', () => {
     });
   });
 
+  it('takes no answer of a CLI that never said which tools it offered', async () => {
+    const { adapter } = fakeClaude([SERVER], [RESULT]);
+
+    expect(await adapter.runStep({ ...STEP, gateway: [] })).toMatchObject({
+      failure: 'other_tools',
+    });
+  });
+
+  it('lets the CLI meet no connector while the address of the one it needs is unknown', async () => {
+    const { adapter, seen } = fakeClaude([SERVER], [INIT, RESULT]);
+
+    await adapter.readStepServers({
+      ...STEP,
+      own: [{ name: 'claude.ai Slack', address: null }],
+      gateway: [],
+    });
+
+    const settings = JSON.parse(
+      seen.args[seen.args.indexOf('--settings') + 1]!,
+    ) as { allowedMcpServers?: unknown[] };
+    expect(settings.allowedMcpServers).toBeDefined();
+    expect(JSON.stringify(settings.allowedMcpServers)).not.toContain('http');
+  });
+
   it.each([
     [
       'limited',

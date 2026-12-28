@@ -117,7 +117,7 @@ export function describeAgent(
 /**
  * Why these steps cannot be approved as they were looked at: a tool the server
  * marks as changing data, or an unmarked one nobody vouched for. A server that
- * was not reached holds nothing up; its step does not run until it was.
+ * was not reached holds nothing up: a step leaves it out until it answers.
  */
 export function toolsProblem(
   plugin: Pick<Plugin, 'buttons'>,

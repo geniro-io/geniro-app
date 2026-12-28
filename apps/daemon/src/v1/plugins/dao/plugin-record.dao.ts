@@ -57,63 +57,62 @@ export class PluginRecordDao extends BaseDao<PluginRecord> {
   }
 
   /**
-   * Every change or none, in one transaction; the reason when they would leave
-   * the plugin with more than it may keep. Values past their time go first.
+   * Every change, or none with the reason when they would leave the plugin with
+   * more than it may keep. Values past their time go first.
    */
   async apply(
     pluginId: string,
     projectId: string,
     changes: readonly PluginRecordChange[],
     now: Date,
+    txEm: EntityManager,
   ): Promise<string | null> {
-    const em = this.em.fork();
-    await em.begin();
-    try {
-      const repo = this.getRepo(em);
-      await repo.nativeDelete({ pluginId, expiresAt: { $lte: now } });
-      const rows = await repo.find({ pluginId });
-      const byKey = new Map(
-        rows.map((row) => [JSON.stringify([row.projectId, row.key]), row]),
-      );
-      for (const { key, shared, value, expiresAt } of changes) {
+    const repo = this.getRepo(txEm);
+    await repo.nativeDelete({ pluginId, expiresAt: { $lte: now } });
+    const at = (place: string, key: string): string =>
+      JSON.stringify([place, key]);
+    const held = new Map(
+      (await repo.find({ pluginId })).map((row) => [
+        at(row.projectId, row.key),
+        row,
+      ]),
+    );
+    // A place that is every place shares its keys with the shared ones: the last line of a key counts.
+    const wanted = new Map(
+      changes.map(({ shared, ...change }) => {
         const place = shared ? '' : projectId;
-        const at = JSON.stringify([place, key]);
-        const row = byKey.get(at);
-        if (value === null) {
-          if (row !== undefined) {
-            em.remove(row);
-            byKey.delete(at);
-          }
-        } else if (row === undefined) {
-          byKey.set(
-            at,
-            repo.create(
-              { pluginId, projectId: place, key, value, expiresAt },
-              { partial: true },
-            ),
-          );
-        } else {
-          Object.assign(row, { value, expiresAt });
-        }
+        return [at(place, change.key), { ...change, projectId: place }];
+      }),
+    );
+    const kept = new Map<string, { key: string; value: string }>(held);
+    for (const [place, { key, value }] of wanted) {
+      if (value === null) {
+        kept.delete(place);
+      } else {
+        kept.set(place, { key, value });
       }
-      const kept = [...byKey.values()];
-      const over =
-        kept.length > PLUGIN_RECORDS_MAX
-          ? `it would keep more than ${PLUGIN_RECORDS_MAX.toLocaleString('en-US')} values`
-          : kept.reduce((sum, row) => sum + sizeOf(row), 0) >
-              PLUGIN_RECORDS_MAX_BYTES
-            ? `it would keep more than ${PLUGIN_RECORDS_MAX_BYTES / 1024 / 1024} MB`
-            : null;
-      if (over !== null) {
-        await em.rollback();
-        return over;
-      }
-      await em.commit();
-      return null;
-    } catch (error) {
-      await em.rollback();
-      throw error;
     }
+    if (kept.size > PLUGIN_RECORDS_MAX) {
+      return `it would keep more than ${PLUGIN_RECORDS_MAX.toLocaleString('en-US')} values`;
+    }
+    const bytes = [...kept.values()].reduce((sum, row) => sum + sizeOf(row), 0);
+    if (bytes > PLUGIN_RECORDS_MAX_BYTES) {
+      return `it would keep more than ${PLUGIN_RECORDS_MAX_BYTES / 1024 / 1024} MB`;
+    }
+    for (const [place, { value, ...fields }] of wanted) {
+      const row = held.get(place);
+      if (value === null) {
+        if (row !== undefined) {
+          txEm.remove(row);
+        }
+      } else if (row === undefined) {
+        repo.create({ pluginId, value, ...fields }, { partial: true });
+      } else {
+        Object.assign(row, { value, expiresAt: fields.expiresAt });
+      }
+    }
+    await txEm.flush();
+    return null;
   }
 
   /** **Irreversible.** */

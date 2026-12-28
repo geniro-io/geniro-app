@@ -6,6 +6,7 @@ import { Field } from '../components/field';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { describeDaemonError } from '../daemon-api';
 import { PluginProjectsContext } from './plugin-host-context';
 import { PluginsApiContext } from './plugin-page-url';
@@ -71,6 +72,7 @@ export function PluginItemStart({
           disabled={busy}
           searchPlaceholder={listed.length > 7 ? 'Find a project…' : undefined}
           groups={projectMenuGroups(listed, null)}
+          className={PHONE_TOUCH_REACH_TALL_CLASS}
           onValueChange={setPicked}
         />
       </Field>

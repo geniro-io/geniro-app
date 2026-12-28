@@ -84,6 +84,14 @@ interface RunPlace {
   projectId: string | null;
 }
 
+/** What a run here keeps its values under: its project, or '' for a plugin that stands everywhere at once. */
+function keptUnder(
+  plugin: Pick<Plugin, 'folders'>,
+  { projectId }: Pick<RunPlace, 'projectId'>,
+): string {
+  return plugin.folders.length === 0 ? '' : (projectId ?? '');
+}
+
 /** An approved plugin whose command may run now. */
 interface Runnable {
   plugin: Plugin;
@@ -127,6 +135,28 @@ function keptData(
 
 function keyOf(...parts: string[]): string {
   return parts.join('\u0000');
+}
+
+/** One plugin in one place: two projects may share a folder, and each keeps values of its own. */
+function placeKey(
+  slug: string,
+  plugin: Pick<Plugin, 'folders'>,
+  place: RunPlace,
+  ...of: string[]
+): string {
+  return keyOf(slug, place.folder, keptUnder(plugin, place), ...of);
+}
+
+/** What one press holds: a check the whole place, whose run and message are one in every folder of it. */
+function pressingKey(
+  slug: string,
+  plugin: Plugin,
+  place: RunPlace,
+  buttonId: string,
+): string {
+  return pluginCheckButton(plugin)?.id === buttonId
+    ? keyOf(slug, '', keptUnder(plugin, place), buttonId)
+    : placeKey(slug, plugin, place, buttonId);
 }
 
 function cut(text: string, max: number): string {
@@ -221,10 +251,10 @@ export function pluginMatchesFolder(
 
 /**
  * Runs approved plugin commands in a thread's folder, or for a project in its
- * own, and keeps the last result per (plugin, folder) in memory —
- * lost on restart, by decision. One run at a time per (plugin, folder): a second
- * caller joins the first, so a thread in the project's folder and the project
- * itself share both. The command, its buttons and the files they read come from
+ * own, and keeps the last result per (plugin, folder, project) in memory —
+ * lost on restart, by decision. One run at a time for each: a second caller joins
+ * the first, so a thread in the project's folder and the project itself share
+ * both. The command, its buttons and the files they read come from
  * the approved copy, so an edit between the check and the spawn cannot slip in.
  */
 @Injectable()
@@ -341,8 +371,9 @@ export class PluginRunnerService {
   ): Omit<PluginBlock, 'schedule' | 'check' | 'lastRun'> {
     const approved = stored.approved?.plugin ?? null;
     const page = this.pages.pageOf(stored);
+    const shown = approved ?? live;
     const result =
-      this.cache.get(keyOf(stored.slug, place.folder))?.result ?? null;
+      this.cache.get(placeKey(stored.slug, shown, place))?.result ?? null;
     return {
       slug: stored.slug,
       name: (approved ?? live).name,
@@ -367,7 +398,7 @@ export class PluginRunnerService {
       result: result === null || !summaryOnly ? result : withoutData(result),
       presses: (approved?.buttons ?? []).flatMap(
         ({ id }) =>
-          this.presses.get(keyOf(stored.slug, id, place.folder)) ?? [],
+          this.presses.get(placeKey(stored.slug, shown, place, id)) ?? [],
       ),
     };
   }
@@ -383,7 +414,7 @@ export class PluginRunnerService {
     if (check === null) {
       return { schedule: null, check: null, lastRun: null };
     }
-    const projectId = this.keptUnder(shown, place);
+    const projectId = keptUnder(shown, place);
     const pluginId = await this.installs.standingId(stored.slug);
     const state =
       pluginId === null
@@ -399,14 +430,6 @@ export class PluginRunnerService {
         runsHere: shown.folders.length === 0 || projectId !== '',
       }),
     };
-  }
-
-  /** What a run here keeps its values under: its project, or '' for a plugin that stands everywhere at once. */
-  private keptUnder(
-    plugin: Pick<Plugin, 'folders'>,
-    { projectId }: RunPlace,
-  ): string {
-    return plugin.folders.length === 0 ? '' : (projectId ?? '');
   }
 
   /**
@@ -434,7 +457,7 @@ export class PluginRunnerService {
     const stored = await this.store.getOrThrow(slug);
     const { plugin, approved } = this.runnable(stored, place);
     const { contentHash } = approved;
-    const key = keyOf(slug, place.folder);
+    const key = placeKey(slug, plugin, place);
     const joined = this.inFlight.get(key);
     if (joined !== undefined) {
       // One wait at most: what runs after it started later than this request.
@@ -529,7 +552,7 @@ export class PluginRunnerService {
         'Not run: a button in a list cannot tell which row you pressed. Ask an agent to move it out of the list.',
       );
     }
-    const cached = this.cache.get(keyOf(slug, place.folder));
+    const cached = this.cache.get(placeKey(slug, plugin, place));
     if (
       cached === undefined ||
       cached.result.at !== dataAt ||
@@ -570,6 +593,12 @@ export class PluginRunnerService {
   async runScheduled(slug: string, projectId: string): Promise<PluginPress> {
     const place = await this.ownPlace(projectId);
     const runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    if (runnable.plugin.schedule?.on !== true) {
+      throw new ConflictException(
+        'PLUGIN_SCHEDULE_OFF',
+        'Its schedule was switched off',
+      );
+    }
     return this.pressed(slug, runnable, this.checkButton(runnable), place, {
       env: {},
       item: null,
@@ -590,12 +619,15 @@ export class PluginRunnerService {
     { data, row }: { data: unknown; row: number },
   ): Promise<PluginPress> {
     const place = await this.ownPlace(projectId);
-    const key = keyOf(slug, buttonId, place.folder);
-    let runnable: Runnable;
-    do {
-      await this.pressing.get(key)?.catch(() => undefined);
-      runnable = this.runnable(await this.store.getOrThrow(slug), place);
-    } while (this.pressing.has(key));
+    const read = async (): Promise<Runnable> =>
+      this.runnable(await this.store.getOrThrow(slug), place);
+    let runnable = await read();
+    const busy = (): Promise<PluginPress> | undefined =>
+      this.pressing.get(pressingKey(slug, runnable.plugin, place, buttonId));
+    for (let before = busy(); before !== undefined; before = busy()) {
+      await before.catch(() => undefined);
+      runnable = await read();
+    }
     const button = runnable.plugin.buttons.find(({ id }) => id === buttonId);
     if (button === undefined) {
       throw new NotFoundException(
@@ -635,7 +667,7 @@ export class PluginRunnerService {
       by: PluginLastRun['by'];
     },
   ): Promise<PluginPress> {
-    const busyKey = keyOf(slug, button.id, place.folder);
+    const busyKey = pressingKey(slug, runnable.plugin, place, button.id);
     if (this.pressing.has(busyKey)) {
       throw new ConflictException(
         'PLUGIN_BUSY',
@@ -666,7 +698,7 @@ export class PluginRunnerService {
       by: PluginLastRun['by'];
     },
   ): Promise<PluginPress> {
-    const busyKey = keyOf(slug, button.id, place.folder);
+    const pressKey = placeKey(slug, plugin, place, button.id);
     const press: PluginPress = {
       buttonId: button.id,
       item,
@@ -678,7 +710,7 @@ export class PluginRunnerService {
       error: null,
     };
     const keep = (kept: PluginPress): void => {
-      this.presses.set(busyKey, kept);
+      this.presses.set(pressKey, kept);
       this.events.publish({ slug });
     };
     keep(press);
@@ -694,7 +726,7 @@ export class PluginRunnerService {
           plugin,
           approved,
           button,
-          projectId: this.keptUnder(plugin, place),
+          projectId: keptUnder(plugin, place),
           env,
           by,
           command: ({ line, ...options }) =>
@@ -710,8 +742,11 @@ export class PluginRunnerService {
             }),
         })),
       };
-      this.outdate(keyOf(slug, place.folder));
-      void this.runAt(slug, place, {}).catch(() => undefined);
+      this.outdate(placeKey(slug, plugin, place));
+      // Nobody may be looking: a client that is asks for the data itself.
+      if (by === 'user') {
+        void this.runAt(slug, place, {}).catch(() => undefined);
+      }
     } finally {
       ended.finishedAt = new Date().toISOString();
       keep(ended);
@@ -951,7 +986,7 @@ export class PluginRunnerService {
         ? []
         : await this.records.listFor(
             pluginId,
-            this.keptUnder(plugin, place),
+            keptUnder(plugin, place),
             new Date(),
           );
     const result = await withPluginRunFiles(

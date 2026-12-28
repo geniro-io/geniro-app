@@ -15,6 +15,7 @@ import type {
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { PluginRecordDao } from '../dao/plugin-record.dao';
 import {
+  type Plugin,
   PLUGIN_MANIFEST,
   type PluginAgent,
   type PluginBlockList,
@@ -53,6 +54,7 @@ import { PluginInstallsService } from './plugin-installs.service';
 import { PluginPagesService } from './plugin-pages.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import { PluginRunnerService } from './plugin-runner.service';
+import { PluginScheduleService } from './plugin-schedule.service';
 import { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 
@@ -76,6 +78,7 @@ export class PluginsService implements OnModuleInit {
     private readonly steps: PluginStepsService,
     private readonly installs: PluginInstallsService,
     private readonly records: PluginRecordDao,
+    private readonly schedule: PluginScheduleService,
   ) {}
 
   onModuleInit(): void {
@@ -107,6 +110,7 @@ export class PluginsService implements OnModuleInit {
       return { status: 'stale', reason: unchecked };
     }
     try {
+      await this.installs.endGone();
       const saved = await this.changing(slug, () =>
         this.store.write(slug, copy.folder.files, {
           baseHash: proposal.baseHash,
@@ -115,6 +119,7 @@ export class PluginsService implements OnModuleInit {
           tools,
         }),
       );
+      await this.schedule.tick();
       return {
         status: 'saved',
         slug,
@@ -149,6 +154,7 @@ export class PluginsService implements OnModuleInit {
   }
 
   async list(): Promise<PluginList> {
+    await this.installs.endGone();
     const plugins: PluginSummary[] = [];
     for (const stored of await this.store.list()) {
       plugins.push(await this.summaryOf(stored));
@@ -182,7 +188,7 @@ export class PluginsService implements OnModuleInit {
           : describeAgent(stored.plugin, await this.toolsOf(stored)),
       schedule: scheduleWire(stored),
       message: stored.plugin?.message?.title ?? null,
-      records: await this.recordsOf(slug),
+      records: (await this.recordsOf(slug)).records,
     };
   }
 
@@ -249,9 +255,14 @@ export class PluginsService implements OnModuleInit {
     return describeAgent(read.plugin, ticked)!;
   }
 
-  private async recordsOf(slug: string): Promise<number> {
+  /** How many values the plugin keeps, and the id a delete of them names. */
+  private async recordsOf(
+    slug: string,
+  ): Promise<Pick<PluginSummary, 'records' | 'dataId'>> {
     const id = await this.installs.standingId(slug);
-    return id === null ? 0 : this.records.countOf(id, new Date());
+    const records =
+      id === null ? 0 : await this.records.countOf(id, new Date());
+    return { records, dataId: records === 0 ? null : id };
   }
 
   /** What plugins keep between runs, those of removed plugins too. */
@@ -347,6 +358,7 @@ export class PluginsService implements OnModuleInit {
     hash: string,
     checked?: readonly string[],
   ): Promise<PluginSummary> {
+    await this.installs.endGone();
     const stored = await this.store.getOrThrow(slug);
     const taken = stored.hash === hash ? await this.toolsOf(stored) : null;
     const tools =
@@ -362,6 +374,7 @@ export class PluginsService implements OnModuleInit {
       this.store.approve(slug, hash, tools ?? undefined),
     );
     this.looked.delete(slug);
+    await this.schedule.tick();
     return this.summaryOf(approved);
   }
 
@@ -387,14 +400,12 @@ export class PluginsService implements OnModuleInit {
     slug: string,
     { baseHash, ...settings }: PluginSettingsChange & { baseHash: string },
   ): Promise<PluginSummary> {
-    if (settings.schedule !== undefined) {
-      const { plugin } = await this.store.getOrThrow(slug);
-      if (plugin?.schedule === undefined) {
-        throw new BadRequestException(
-          'PLUGIN_NO_SCHEDULE',
-          `Plugin ${slug} has no schedule`,
-        );
-      }
+    const { plugin: before } = await this.store.getOrThrow(slug);
+    if (settings.schedule !== undefined && before?.schedule === undefined) {
+      throw new BadRequestException(
+        'PLUGIN_NO_SCHEDULE',
+        `Plugin ${slug} has no schedule`,
+      );
     }
     const saved = await this.changing(slug, () =>
       this.store.writeManifest(
@@ -404,20 +415,34 @@ export class PluginsService implements OnModuleInit {
         { keepsApproval: true },
       ),
     );
-    if (settings.schedule?.on === true) {
+    if (!runsByItself(before) && runsByItself(saved.plugin)) {
       await this.installs.resume(slug);
     }
+    await this.schedule.tick();
     return this.summaryOf(saved);
   }
 
-  /** Delete the plugin; what it kept between runs stays unless `withData`. */
-  async delete(slug: string, withData = false): Promise<boolean> {
+  /**
+   * Delete the plugin. What it kept between runs stays, unless `dataId` names the
+   * values the user was shown: a plugin that took this one's place since keeps its own.
+   */
+  async delete(slug: string, dataId: string | null = null): Promise<boolean> {
+    await this.installs.endGone();
+    if (dataId !== null && dataId !== (await this.installs.standingId(slug))) {
+      throw new ConflictException(
+        'PLUGIN_CHANGED',
+        `Plugin ${slug} was replaced since it was shown; look again`,
+      );
+    }
     const removed = await this.store.delete(slug);
     this.runner.forget(slug);
     this.pages.forget(slug);
     this.looked.delete(slug);
     if (removed) {
-      await this.installs.end(slug, withData);
+      await this.installs.end(slug);
+      if (dataId !== null) {
+        await this.installs.purge(dataId);
+      }
     }
     return removed;
   }
@@ -438,7 +463,7 @@ export class PluginsService implements OnModuleInit {
       places: plugin === null ? [] : pluginPlaces(plugin),
       hasSteps: plugin !== null && pluginSteps(plugin).length > 0,
       schedule: scheduleWire(stored),
-      records: await this.recordsOf(stored.slug),
+      ...(await this.recordsOf(stored.slug)),
       state: stored.state,
       error: stored.error,
       hash: stored.hash,
@@ -447,6 +472,10 @@ export class PluginsService implements OnModuleInit {
       lastRunError: lastRun?.error ?? null,
     };
   }
+}
+
+function runsByItself(plugin: Plugin | null): boolean {
+  return plugin?.enabled === true && plugin.schedule?.on === true;
 }
 
 function scheduleWire({ plugin }: StoredPlugin): PluginSummary['schedule'] {

@@ -15,10 +15,15 @@ import type { SideSpend } from '../../agents/chat.types';
 import type { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import type { ChatMetricsService } from '../../agents/services/chat-metrics.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
-import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
+import type {
+  McpGatewayService,
+  McpStepGrant,
+  McpStepServerState,
+} from '../../mcp-registry/services/mcp-gateway.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Plugin, PluginStepFile } from '../plugins.types';
 import { pluginToolKey } from '../plugins.types';
@@ -26,6 +31,7 @@ import type { PluginToolsSnapshot } from '../utils/plugin-agent';
 import { toolsProblem } from '../utils/plugin-agent';
 import { PluginStepsService } from './plugin-steps.service';
 
+const SLACK_URL = 'https://slack.test/mcp';
 const STEP: PluginStepFile = {
   id: 'work',
   account: 'work',
@@ -50,7 +56,7 @@ const slack = (
 ): AgentStepServerReading => ({
   server: 'claude.ai Slack',
   status: 'connected',
-  address: 'https://slack.test/mcp',
+  address: SLACK_URL,
   tools: [
     { name: 'read', mark: 'reads' },
     { name: 'send', mark: 'unmarked' },
@@ -71,7 +77,9 @@ describe('PluginStepsService', () => {
   let answer: AgentStepAnswer;
   let signedOut: boolean;
   let spent: { resetsAt: string | null } | null;
-  let offers: { run: string; tools: Map<string, ReadonlySet<string> | null> }[];
+  let registry: McpStepServerState;
+  let listed: Map<string, { target: string }>;
+  let offers: { run: string; tools: Map<string, McpStepGrant> }[];
   let ended: string[];
   let spend: SideSpend[];
   let tokens: CallTokenRegistry;
@@ -85,6 +93,8 @@ describe('PluginStepsService', () => {
     looked = [];
     signedOut = false;
     spent = null;
+    registry = { status: 'ready', detail: null, offered: true };
+    listed = new Map([['claude.ai Slack', { target: SLACK_URL }]]);
     offers = [];
     ended = [];
     spend = [];
@@ -100,7 +110,10 @@ describe('PluginStepsService', () => {
       } as AgentStepAnswer['usage'],
     };
     const adapter = {
-      getConfig: () => ({ agentStepUnavailableReason: null }),
+      getConfig: () => ({
+        agentStepUnavailableReason: null,
+        mcp: { accountConnectorPrefix: 'claude.ai ' },
+      }),
       oneOffModel: async () => 'haiku',
       readStepServers: async (input: AgentStepServersInput) => {
         looked.push(input);
@@ -126,12 +139,13 @@ describe('PluginStepsService', () => {
         offerStep: async (
           run: string,
           _place: unknown,
-          tools: Map<string, ReadonlySet<string> | null>,
+          tools: Map<string, McpStepGrant>,
         ) => {
           offers.push({ run, tools });
-          return new Map([['linear', { status: 'ready', detail: null }]]);
+          return new Map([['linear', registry]]);
         },
         endStep: (run: string) => ended.push(run),
+        stepServerNames: async () => ['linear', 'qa-reminders'],
       } as unknown as McpGatewayService,
       tokens,
       { isSignedOut: () => signedOut } as unknown as AccountSignIns,
@@ -150,6 +164,9 @@ describe('PluginStepsService', () => {
       {
         publishSideSpend: (entry: SideSpend) => spend.push(entry),
       } as unknown as AgentEventBus,
+      {
+        listedTargetsOf: async () => listed,
+      } as unknown as AgentMcpService,
       { port: 47615 } as RuntimeInfo,
     );
   });
@@ -172,7 +189,7 @@ describe('PluginStepsService', () => {
   it('asks the model with the named tools alone, every other known one refused by name', async () => {
     const outcome = await run(await steps.look(PLUGIN));
 
-    expect(outcome).toEqual({ data: { items: [] } });
+    expect(outcome).toEqual({ data: { items: [] }, missed: [] });
     const { input } = asked[0]!;
     expect(input.allowed).toEqual([
       { server: 'claude.ai Slack', tool: 'read' },
@@ -195,7 +212,7 @@ describe('PluginStepsService', () => {
 
     expect(offers.map(({ tools }) => [...tools])).toEqual([
       [['linear', null]],
-      [['linear', new Set(['list'])]],
+      [['linear', new Map([['list', { vouched: false }]])]],
     ]);
     expect(ended).toEqual(offers.map((offer) => offer.run));
     for (const offer of offers) {
@@ -210,7 +227,7 @@ describe('PluginStepsService', () => {
       linear,
     ];
 
-    expect(await run(snapshot)).toEqual({ data: { items: [] } });
+    expect(await run(snapshot)).toEqual({ data: { items: [] }, missed: [] });
 
     expect(questions()).toBe(1);
     expect(asked.at(-1)!.input.refused).toContainEqual({
@@ -227,13 +244,19 @@ describe('PluginStepsService', () => {
       'limit_reached',
     ],
     [
-      'a server wants a sign-in',
-      () => (servers = [slack({ status: 'needs_sign_in' }), linear]),
+      'every server wants a sign-in',
+      () => {
+        servers = [slack({ status: 'needs_sign_in' })];
+        registry = { status: 'needs_sign_in', detail: null, offered: false };
+      },
       'needs_sign_in',
     ],
     [
-      'a server does not answer',
-      () => (servers = [slack({ status: 'unavailable' }), linear]),
+      'no server answers',
+      () => {
+        servers = [slack({ status: 'unavailable' })];
+        registry = { status: 'failed', detail: 'timed out', offered: false };
+      },
       'server_unavailable',
     ],
     [
@@ -259,6 +282,113 @@ describe('PluginStepsService', () => {
     expect(spend).toEqual([]);
   });
 
+  it('says of a registry server alone that it needs a sign-in, before the CLI is started', async () => {
+    const step = { ...STEP, tools: { 'geniro:linear': ['list'] } };
+    const snapshot = await steps.look({
+      buttons: [{ ...PLUGIN.buttons[0]!, agent: [step] }],
+    });
+    registry = { status: 'needs_sign_in', detail: null, offered: false };
+
+    expect(await run(snapshot, step)).toMatchObject({
+      error: 'needs_sign_in',
+      action: 'mcp',
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    [
+      'the CLI’s own',
+      () => (servers = [slack({ status: 'needs_sign_in' }), linear]),
+      'geniro_linear',
+    ],
+    [
+      'the registry’s',
+      () =>
+        (registry = { status: 'needs_sign_in', detail: null, offered: false }),
+      'claude.ai Slack',
+    ],
+  ])(
+    'reads the other source when one needs a sign-in, and tells of it: %s',
+    async (_whose, change, left) => {
+      const snapshot = await steps.look(PLUGIN);
+      change();
+
+      expect(await run(snapshot)).toMatchObject({
+        data: { items: [] },
+        missed: [
+          { text: expect.stringContaining('sign-in') as string, action: 'mcp' },
+        ],
+      });
+      expect(questions()).toBe(1);
+      const { input } = asked.at(-1)!;
+      expect(new Set(input.allowed.map(({ server }) => server))).toEqual(
+        new Set([left]),
+      );
+      expect([
+        ...input.own.map(({ name }) => name),
+        ...input.gateway.map(({ serverName }) => serverName),
+      ]).toEqual([left]);
+    },
+  );
+
+  it.each([
+    ['its bare name', 'qa-reminders'],
+    ['the name the CLI meets it under', 'geniro_qa-reminders'],
+    ['a connector’s name', 'claude.ai qa-reminders'],
+  ])(
+    'tells the author the key of a registry server they named by %s',
+    async (_how, named) => {
+      const plugin = {
+        buttons: [
+          {
+            ...PLUGIN.buttons[0]!,
+            agent: [{ ...STEP, tools: { [named]: ['read_demo'] } }],
+          },
+        ],
+      };
+
+      expect(
+        await steps.wrongName(plugin, (await steps.look(plugin))!),
+      ).toContain('"geniro:qa-reminders"');
+    },
+  );
+
+  it('tells the author of a tool, a server or an account that is not there, and not of one that waits for the user', async () => {
+    const wrongIn = async (change: Partial<PluginStepFile>) => {
+      const plugin = {
+        buttons: [{ ...PLUGIN.buttons[0]!, agent: [{ ...STEP, ...change }] }],
+      };
+      return steps.wrongName(plugin, (await steps.look(plugin))!);
+    };
+
+    expect(await wrongIn({})).toBeNull();
+    expect(await wrongIn({ tools: { 'geniro:linear': ['fetch'] } })).toContain(
+      'it has list',
+    );
+    expect(await wrongIn({ tools: { notes: ['read'] } })).toContain(
+      'geniro:linear, geniro:qa-reminders',
+    );
+    expect(await wrongIn({ account: 'Home' })).toContain('Home');
+
+    servers = [slack({ status: 'needs_sign_in', tools: [] }), linear];
+    expect(await wrongIn({})).toBeNull();
+  });
+
+  it('meets a connector by the address the CLI lists it at, and not at all without one', async () => {
+    await steps.look(PLUGIN);
+    expect(looked.at(-1)!.own).toEqual([
+      { name: 'claude.ai Slack', address: SLACK_URL },
+    ]);
+
+    listed = new Map();
+    servers = [slack({ address: null, status: 'missing', tools: [] }), linear];
+    const snapshot = await steps.look(PLUGIN);
+    await run(snapshot);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.flatMap(({ input }) => input.own)).toEqual([]);
+  });
+
   it('runs an unmarked tool only once the user vouched for it, and a changing one never', async () => {
     servers = [slack({ tools: [{ name: 'read', mark: 'unmarked' }] }), linear];
     const snapshot = await steps.look(PLUGIN);
@@ -267,7 +397,7 @@ describe('PluginStepsService', () => {
 
     const vouched = { ...snapshot!, checked: [KEY] };
     expect(toolsProblem(PLUGIN, vouched)).toBeNull();
-    expect(await run(vouched)).toEqual({ data: { items: [] } });
+    expect(await run(vouched)).toEqual({ data: { items: [] }, missed: [] });
 
     servers = [slack({ tools: [{ name: 'read', mark: 'changes' }] }), linear];
     const changing = await steps.look(PLUGIN, [KEY]);

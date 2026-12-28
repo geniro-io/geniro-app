@@ -1,3 +1,4 @@
+import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
 import type {
@@ -80,6 +81,12 @@ const cut = (text: string): string => {
     : clean;
 };
 
+/** The user took the version it began on away: nothing of the plugin's went wrong. */
+const movedOn = (outcome?: PressOutcome): RunEnd => ({
+  ...failure(MOVED_ON, outcome),
+  waits: true,
+});
+
 const failure = (
   error: string,
   { exitCode = null, outputTail = '' }: Partial<PressOutcome> = {},
@@ -104,6 +111,7 @@ export class PluginButtonRunService {
   private readonly logger = new Logger(PluginButtonRunService.name);
 
   constructor(
+    private readonly em: EntityManager,
     private readonly store: PluginStoreService,
     private readonly installs: PluginInstallsService,
     private readonly records: PluginRecordDao,
@@ -129,7 +137,7 @@ export class PluginButtonRunService {
     }
     let end = failure('Geniro could not run it');
     try {
-      end = await this.toEnd(input, pluginId);
+      end = await this.toEnd(input, pluginId, startedAt);
     } finally {
       if (isCheck) {
         await this.settle(input, pluginId, startedAt, end);
@@ -147,9 +155,13 @@ export class PluginButtonRunService {
     {
       slug,
       plugin,
+      approved,
       projectId,
       by,
-    }: Pick<ButtonRunInput, 'slug' | 'plugin' | 'projectId' | 'by'>,
+    }: Pick<
+      ButtonRunInput,
+      'slug' | 'plugin' | 'approved' | 'projectId' | 'by'
+    >,
     pluginId: string,
     startedAt: string,
     end: Pick<RunEnd, 'state' | 'reason' | 'waits' | 'notices'>,
@@ -177,7 +189,7 @@ export class PluginButtonRunService {
       state: end.state,
       reason: end.reason,
     });
-    if (plugin.message === undefined) {
+    if (plugin.message === undefined || !(await this.stands(slug, approved))) {
       return;
     }
     await this.messages.tell(
@@ -197,8 +209,9 @@ export class PluginButtonRunService {
   private async toEnd(
     input: ButtonRunInput,
     pluginId: string,
+    startedAt: string,
   ): Promise<RunEnd> {
-    const { slug, plugin, approved, button, projectId } = input;
+    const { slug, plugin, approved, button, projectId, by } = input;
     const kept = await this.records.listFor(pluginId, projectId, new Date());
     const answered = await this.answers(input, kept);
     if ('end' in answered) {
@@ -206,6 +219,10 @@ export class PluginButtonRunService {
     }
     const { results, notices } = answered;
     const isMessage = plugin.message?.from === button.id;
+    // The steps may have taken minutes.
+    if (button.agent !== undefined && !(await this.stands(slug, approved))) {
+      return movedOn();
+    }
     const ran =
       button.command === undefined
         ? {
@@ -226,46 +243,68 @@ export class PluginButtonRunService {
       return ran.end;
     }
     const { outcome, data, changes } = ran;
-    const wrong = isMessage
-      ? await this.messages.problemOf(plugin.message!, data)
+    const place = { pluginId, slug, name: plugin.name, projectId };
+    const written = isMessage
+      ? await this.messages.compose({
+          ...place,
+          message: plugin.message!,
+          data,
+          notices,
+        })
       : null;
-    if (wrong !== null) {
-      return failure(wrong, outcome);
+    if (written !== null && 'error' in written) {
+      return failure(written.error, outcome);
     }
     if (!(await this.stands(slug, approved))) {
-      return failure(MOVED_ON, outcome);
+      return movedOn(outcome);
     }
-    if (changes.length > 0) {
-      const over = await this.records.apply(
-        pluginId,
-        projectId,
-        changes,
-        new Date(),
-      );
-      if (over !== null) {
-        return failure(`Nothing was saved: ${over}`, outcome);
-      }
-    }
-    const done: RunEnd = {
+    const end: RunEnd = {
       ...outcome,
-      state: 'done',
-      reason: null,
+      state: written?.state ?? 'done',
+      reason: written?.reason ?? null,
       waits: false,
       notices,
     };
-    if (!isMessage) {
-      return done;
-    }
-    const sent = await this.messages.deliver({
-      pluginId,
-      slug,
-      name: plugin.name,
-      projectId,
-      message: plugin.message!,
-      data,
-      notices,
+    const now = new Date();
+    const content = written?.content ?? null;
+    // One transaction, the run's end in it: a restart finds all of it done, or none and the run still open.
+    const saved = await this.em.fork().transactional(async (tx) => {
+      const over =
+        changes.length === 0
+          ? null
+          : await this.records.apply(pluginId, projectId, changes, now, tx);
+      if (over !== null) {
+        return { over, row: null };
+      }
+      const row =
+        content === null
+          ? null
+          : await this.messages.keep(place, 'items', content, now, tx);
+      if (pluginCheckButton(plugin)?.id === button.id) {
+        await this.places.write(
+          pluginId,
+          projectId,
+          {
+            lastRun: JSON.stringify({
+              startedAt,
+              finishedAt: now.toISOString(),
+              by,
+              state: end.state,
+              reason: end.reason,
+            } satisfies PluginLastRun),
+          },
+          tx,
+        );
+      }
+      return { over: null, row };
     });
-    return { ...done, ...sent };
+    if (saved.over !== null) {
+      return failure(`Nothing was saved: ${saved.over}`, outcome);
+    }
+    if (saved.row !== null) {
+      await this.messages.announce(saved.row, place);
+    }
+    return end;
   }
 
   /** The button's agent steps, one after another. With none answered the run ends here. */
@@ -285,7 +324,7 @@ export class PluginButtonRunService {
     let answered = 0;
     for (const step of steps) {
       if (!(await this.stands(slug, approved))) {
-        return { end: failure(MOVED_ON) };
+        return { end: movedOn() };
       }
       const files = readStepFiles(approved.files, step);
       const outcome = files.ok
@@ -302,12 +341,18 @@ export class PluginButtonRunService {
               .map(recordData),
           })
         : { error: 'failed' as const, detail: files.error, action: null };
-      results[step.id] = outcome;
+      results[step.id] = 'error' in outcome ? outcome : { data: outcome.data };
       if ('error' in outcome) {
         notices.push({ text: cut(outcome.detail), action: outcome.action });
         waiting += waitsForUser(outcome.error) ? 1 : 0;
       } else {
         answered += 1;
+        notices.push(
+          ...(outcome.missed ?? []).map(({ text, action }) => ({
+            text: cut(text),
+            action,
+          })),
+        );
       }
     }
     return steps.length > 0 && answered === 0

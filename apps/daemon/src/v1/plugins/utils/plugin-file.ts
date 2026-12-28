@@ -10,10 +10,12 @@ import { childRefs } from '../../agents/utils/a2ui/a2ui-apply';
 import { readA2uiMessages } from '../../agents/utils/a2ui/a2ui-validate';
 import {
   type Plugin,
+  PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX,
   PLUGIN_FORMAT,
   PLUGIN_INPUT_PREFIX,
   PLUGIN_PLACES,
   PLUGIN_REFUSED_COMPONENTS,
+  PLUGIN_STEP_TIMEOUT_MS,
   type PluginButtonFile,
   type PluginButtonWire,
   type PluginFile,
@@ -213,6 +215,11 @@ function stepError(button: PluginButtonFile, at: string): string | null {
       ? `${at}: give a command, an agent step or both`
       : `${at}/command: with several agent steps a command must put their answers together`;
   }
+  const stepMinutes = PLUGIN_STEP_TIMEOUT_MS / 60_000;
+  const left = PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX - steps.length * stepMinutes;
+  if (button.command !== undefined && button.timeout_minutes > left) {
+    return `${at}/timeout_minutes: at most ${left} here, since a press ends within ${PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX} and each agent step may take ${stepMinutes}`;
+  }
   const ids = new Set<string>();
   for (const [index, step] of steps.entries()) {
     const stepAt = `${at}/agent/${index}`;
@@ -328,6 +335,11 @@ function manifestError(file: PluginFile): string | null {
     (file.message === undefined
       ? null
       : pressedAloneError(file, file.message.from, '/message/from')) ??
+    (file.schedule !== undefined &&
+    file.message !== undefined &&
+    file.schedule.press !== file.message.from
+      ? '/message/from: must be the button schedule.press names, or its runs would write no message'
+      : null) ??
     messageError(file)
   );
 }

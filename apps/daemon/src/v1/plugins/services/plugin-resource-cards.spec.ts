@@ -70,7 +70,7 @@ describe('DeletePluginCard', () => {
       runId: 'r',
       requestId: 'q',
     });
-    expect(f.plugins.delete).toHaveBeenCalledWith('deploys', false);
+    expect(f.plugins.delete).toHaveBeenCalledWith('deploys', null);
     expect(outcome).toEqual({ status: 'saved', id: 'deploys' });
   });
 
@@ -93,8 +93,8 @@ describe('DeletePluginCard', () => {
     });
 
     expect(f.plugins.delete.mock.calls).toEqual([
-      ['deploys', false],
-      ['deploys', true],
+      ['deploys', null],
+      ['deploys', 'life-1'],
     ]);
     const empty = await fakes().card.prepare({ slug: 'deploys' });
     expect(empty.ok && empty.card.input.option).toBeUndefined();

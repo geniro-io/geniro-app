@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { isBareAssent, speaksOfIrreversible, wordsWithin } from './users-words';
+import {
+  isBareAssent,
+  namesNumber,
+  speaksOfIrreversible,
+  wordsWithin,
+} from './users-words';
 
 describe('wordsWithin', () => {
   it('finds a quote whatever its case, spacing and quote marks, only as whole words', () => {
@@ -12,6 +17,28 @@ describe('wordsWithin', () => {
     expect(wordsWithin(text, 'web')).toBeNull();
     expect(wordsWithin(text, 'take linear')).toBeNull();
     expect(wordsWithin(text, ' .. ')).toBeNull();
+  });
+});
+
+describe('namesNumber', () => {
+  it.each([
+    ['do the second one', 2],
+    ['третье не нужно', 3],
+    ['2 и 4 не нужны', 4],
+    ['1–3 are not needed', 2],
+    ['все не нужны', 5],
+  ])('hears in "%s" item %d', (words, number) => {
+    expect(namesNumber(words, number)).toBe(true);
+  });
+
+  it.each([
+    ['do the second one', 1],
+    ['item 12', 2],
+    ['1-3', 4],
+    ['not needed', 1],
+    ['в пятницу', 5],
+  ])('does not hear in "%s" item %d', (words, number) => {
+    expect(namesNumber(words, number)).toBe(false);
   });
 });
 

@@ -13218,6 +13218,14 @@ export const PluginItemSchema = z.object({
     .describe(
       "One of the message's actions, or `start` to put a Start card for a thread to the user.",
     ),
+  words: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(
+      "With an action: the user's own words from this turn that name the item, copied exactly.",
+    ),
 });
 export type HostPluginItemInput = Partial<z.infer<typeof PluginItemSchema>>;
 

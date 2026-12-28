@@ -184,7 +184,9 @@ export function PluginsSettings({
     try {
       await api.deletePlugin({
         slug: plugin.slug,
-        ...(withData ? { withData: 'true' } : {}),
+        ...(withData && plugin.dataId !== null
+          ? { dataId: plugin.dataId }
+          : {}),
       });
       setAsking(null);
       read();
@@ -306,7 +308,7 @@ export function PluginsSettings({
           onCancel={() => setAsking(null)}
           onConfirm={() => void confirmDelete(asking)}>
           Its block leaves every chat. A backup of its folder is kept.
-          {asking.records === 0 ? null : (
+          {asking.dataId === null ? null : (
             <ConfirmChoices busy={deleting}>
               <span className="mt-[12px] block">
                 <Checkbox

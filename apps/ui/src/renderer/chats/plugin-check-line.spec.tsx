@@ -58,11 +58,17 @@ function Host({ block }: { block: PluginBlock }): React.JSX.Element {
   );
 }
 
-async function draw(block: PluginBlock): Promise<HTMLElement> {
+async function drawAgain(
+  block: PluginBlock,
+): Promise<{ el: HTMLElement; to: (next: PluginBlock) => Promise<void> }> {
   const { root, container } = openRoot();
-  await act(async () => root.render(<Host block={block} />));
-  return container;
+  const to = (next: PluginBlock): Promise<void> =>
+    act(async () => root.render(<Host block={next} />));
+  await to(block);
+  return { el: container, to };
 }
+const draw = async (block: PluginBlock): Promise<HTMLElement> =>
+  (await drawAgain(block)).el;
 
 const named = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
@@ -107,6 +113,36 @@ describe('a plugin that runs by itself', () => {
 
     expect(document.body.textContent).toContain('changed elsewhere');
     expect(named('Sat')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('does not switch the schedule on again over a phone that switched it off meanwhile, until the user says so', async () => {
+    api.updatePlugin.mockResolvedValue({});
+    const { to } = await drawAgain(SCHEDULED);
+    await act(async () => named('Change when Weather runs by itself')!.click());
+    await act(async () => named('Sat')!.click());
+
+    await to({
+      ...SCHEDULED,
+      hash: 'h2',
+      schedule: { ...SCHEDULED.schedule!, on: false },
+    });
+    expect(document.body.textContent).toContain('Off · Weekdays at 08:30');
+    expect(named('Save')?.disabled).toBe(true);
+    await act(async () =>
+      document
+        .querySelector('form')!
+        .dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(api.updatePlugin).not.toHaveBeenCalled();
+
+    await act(async () => named('Use that')!.click());
+    await act(async () => named('Sat')!.click());
+    await act(async () => named('Save')!.click());
+    expect(api.updatePlugin.mock.calls[0]?.[0]).toMatchObject({
+      pluginPatchRequestDto: { schedule: { on: false }, baseHash: 'h2' },
+    });
   });
 
   it('neither runs nor offers another time while it waits for Review', async () => {

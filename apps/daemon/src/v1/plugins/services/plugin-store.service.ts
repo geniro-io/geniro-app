@@ -6,6 +6,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -274,7 +275,11 @@ export class PluginStoreService implements OnApplicationBootstrap {
     });
   }
 
-  /** Whether this plugin's folder is gone, taking its approved copy with it: a new one of its name is another plugin. */
+  /**
+   * Whether the approved plugin's folder is gone, or another one took its place
+   * while nobody looked; its approved copy goes with it, since a new folder of
+   * its name is another plugin.
+   */
   dropRemoved(slug: string): Promise<boolean> {
     return this.serialized(slug, async () => {
       const gone = await lstat(this.pathOf(slug)).then(
@@ -282,18 +287,34 @@ export class PluginStoreService implements OnApplicationBootstrap {
         (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
       );
       // An unmounted or unreadable plugins folder says nothing about one plugin.
-      if (
-        !gone ||
-        !(await readdir(this.dir).then(
-          () => true,
-          () => false,
-        ))
-      ) {
-        return false;
+      const removed = gone
+        ? await readdir(this.dir).then(
+            () => true,
+            () => false,
+          )
+        : await this.isAnother(slug);
+      if (removed) {
+        await removePluginFolder(this.approvedDir(slug));
       }
-      await removePluginFolder(this.approvedDir(slug));
-      return true;
+      return removed;
     });
+  }
+
+  /** Whether the folder was made after the last approval and holds something else: Geniro and an editor change files in place. */
+  private async isAnother(slug: string): Promise<boolean> {
+    const [folder, approved] = await Promise.all([
+      stat(this.pathOf(slug)).catch(() => null),
+      stat(join(this.approvedDir(slug), CURRENT_FILE)).catch(() => null),
+    ]);
+    if (
+      folder === null ||
+      approved === null ||
+      folder.birthtimeMs <= approved.mtimeMs
+    ) {
+      return false;
+    }
+    const stored = await this.standing(slug).catch(() => null);
+    return stored !== null && stored.state !== 'approved';
   }
 
   /** Keep an approved version's files on disk while a command started from them runs. */

@@ -15,7 +15,10 @@ import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { AnswerForUserService } from '../../command-center/services/answer-for-user.service';
 import { CommandCenterService } from '../../command-center/services/command-center.service';
 import { CommandCenterStartsService } from '../../command-center/services/command-center-starts.service';
-import { wordsWithin } from '../../command-center/utils/users-words';
+import {
+  namesNumber,
+  wordsWithin,
+} from '../../command-center/utils/users-words';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { PluginMessageView } from '../plugins.types';
 import type { StoredMessageItem } from '../utils/plugin-message-content';
@@ -99,11 +102,13 @@ export class PluginItemsService {
         `${button.label} did not work: ${press.error}`,
       );
     }
-    await this.messages.answer(message, number, {
+    const keep = await this.messages.answering(message, number);
+    await keep({
       kind: 'button',
       label: button.label,
       at: new Date().toISOString(),
     });
+    this.messages.answered();
     return this.read(id);
   }
 
@@ -135,25 +140,28 @@ export class PluginItemsService {
     if (!(await this.projects.isLive(projectId))) {
       throw new NotFoundException('PROJECT_NOT_FOUND', 'No such project');
     }
-    const startId = await this.starts.startFromPlugin({
-      managerRunId,
-      projectId,
-      title: item.title,
-      brief: item.task,
-    });
-    await this.messages.answer(message, number, {
-      kind: 'start',
-      label: 'Started',
-      at: new Date().toISOString(),
-      startId,
-    });
+    const keep = await this.messages.answering(message, number);
+    await this.starts.startFromPlugin(
+      { managerRunId, projectId, title: item.title, brief: item.task },
+      (startId, tx) =>
+        keep(
+          {
+            kind: 'start',
+            label: 'Started',
+            at: new Date().toISOString(),
+            startId,
+          },
+          tx,
+        ),
+    );
+    this.messages.answered();
     return this.read(id);
   }
 
   /** The manager's `plugin_item`: what is open, or an action on the item the user named. */
   async forManager(
     managerRunId: string,
-    { message: handle, number, action }: HostPluginItemInput,
+    { message: handle, number, action, words = '' }: HostPluginItemInput,
   ): Promise<HostPluginItemAnswer> {
     if (!(await this.board.ownsManager(managerRunId))) {
       return refused('NOT_MANAGER', 'only the manager acts on these');
@@ -195,6 +203,15 @@ export class PluginItemsService {
         'The user wrote before this message came, so they cannot have meant it. Ask them.',
       );
     }
+    const quoted = after.filter(
+      ({ text }) => wordsWithin(text, words) !== null,
+    );
+    if (quoted.length === 0) {
+      return refused(
+        'NOT_USERS_WORDS',
+        'Pass in `words` what the user wrote in this turn to name the item, copied exactly.',
+      );
+    }
     if (
       open.length > 1 &&
       !after.some(
@@ -214,6 +231,17 @@ export class PluginItemsService {
       return refused(
         'NO_SUCH_ITEM',
         `It has items 1–${items.length}${number === undefined ? '; name one' : `, not ${number}`}.`,
+      );
+    }
+    if (
+      items.length > 1 &&
+      !quoted.some(({ asked }) =>
+        namesNumber(`${words} ${asked ?? ''}`, number),
+      )
+    ) {
+      return refused(
+        'NOT_USERS_WORDS',
+        `Those words do not name item ${number}. Ask the user for its number.`,
       );
     }
     if (message.answers[number] !== undefined) {

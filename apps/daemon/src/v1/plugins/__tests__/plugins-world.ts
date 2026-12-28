@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import {
   defineConfig,
+  type EntityManager,
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
@@ -91,7 +92,7 @@ export async function pluginsWorld(root: string) {
   const manager = {
     runId: MANAGER as string | null,
     rows: [] as { runId: string; message: string; fields: unknown }[],
-    said: [] as { text: string; saidAt: number }[],
+    said: [] as { text: string; saidAt: number; asked?: string }[],
     source: null as PluginMessagesSource | null,
   };
   const starts: {
@@ -137,10 +138,11 @@ export async function pluginsWorld(root: string) {
   const startsService = {
     startFromPlugin: async (
       input: Pick<(typeof starts)[number], 'projectId' | 'title' | 'brief'>,
+      keep: (startId: string, tx: EntityManager) => Promise<void>,
     ) => {
       const id = `start-${starts.length + 1}`;
+      await db.orm.em.fork().transactional((tx) => keep(id, tx));
       starts.push({ ...input, id, failure: null, runId: null });
-      return id;
     },
     threadStartState: async (id: string) => {
       const start = starts.find((entry) => entry.id === id)!;
@@ -176,6 +178,7 @@ export async function pluginsWorld(root: string) {
   );
   messages.onModuleInit();
   const buttons = new PluginButtonRunService(
+    db.orm.em,
     store,
     installs,
     db.records,
@@ -223,7 +226,8 @@ export async function pluginsWorld(root: string) {
     startsService,
     board,
     {
-      saidThisTurn: async () => manager.said,
+      saidThisTurn: async () =>
+        manager.said.map((words) => ({ asked: null, ...words })),
     } as unknown as AnswerForUserService,
     projectDao,
     writer,
@@ -250,7 +254,14 @@ export async function pluginsWorld(root: string) {
       respond = answer;
     },
     schedule: () =>
-      new PluginScheduleService(store, installs, db.places, runner, buttons),
+      new PluginScheduleService(
+        store,
+        installs,
+        db.places,
+        runner,
+        buttons,
+        events,
+      ),
     /** A project with a folder of its own under the root. */
     project: (id: string, name = id): string => {
       const folder = join(dir, id);

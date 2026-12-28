@@ -134,11 +134,13 @@ describe('a plugin that writes to the manager', () => {
         message: 'p1',
         number: 1,
         action: 'fail',
+        words: 'the first',
       }),
       await world.items.forManager(MANAGER, {
         message: 'p1',
         number: 1,
         action: 'start',
+        words: 'the first',
       }),
     ];
     expect(JSON.stringify(answers)).not.toMatch(/Secret letter|Do a/);
@@ -223,7 +225,7 @@ describe('a plugin that writes to the manager', () => {
     ]);
   });
 
-  it('neither saves nor writes when the plugin changed while it ran', async () => {
+  it('starts no command, saves nothing and writes nothing once the plugin changed while its agent step ran', async () => {
     await approve([item('a')]);
     world.steps.answer = async () => {
       await writeFile(
@@ -237,12 +239,49 @@ describe('a plugin that writes to the manager', () => {
 
     expect(press.error).toBe('Not saved: the plugin changed while it ran');
     expect(world.manager.rows).toEqual([]);
-    expect(world.commands.map(({ label }) => label)).toContain(
+    expect(world.commands.map(({ label }) => label)).not.toContain(
       'plugin-button:day:check',
     );
     await expect(check()).rejects.toMatchObject({
       errorCode: 'PLUGIN_NOT_APPROVED',
     });
+  });
+
+  it('tells the user nothing for a plugin they switched off while it ran', async () => {
+    await approve([item('a')]);
+    world.steps.answer = async () => {
+      const { hash } = await world.store.getOrThrow('day');
+      await world.store.writeManifest(
+        'day',
+        hash,
+        (text) => `${text}enabled: false\n`,
+        { keepsApproval: true },
+      );
+      return {
+        error: 'needs_sign_in',
+        detail: 'Slack (Work) needs sign-in',
+        action: 'mcp',
+      };
+    };
+
+    await check();
+
+    expect(world.manager.rows).toEqual([]);
+  });
+
+  it('has the run ended for good by the time its message is out, so a restart never writes it twice', async () => {
+    await approve([item('a')]);
+    const id = await world.installs.idOf('day', 'Day summary');
+    const announce = world.messages.announce.bind(world.messages);
+    let stood: string | null = null;
+    vi.spyOn(world.messages, 'announce').mockImplementation(async (...args) => {
+      stood = (await world.db.places.read(id, '')).lastRun;
+      await announce(...args);
+    });
+
+    await check();
+
+    expect(JSON.parse(stood!)).toMatchObject({ state: 'sent' });
   });
 
   it('tells of a sign-in once until it changes, and runs no command for it', async () => {
@@ -314,6 +353,10 @@ describe('a plugin that writes to the manager', () => {
     await approve([item('a')]);
     await check();
     expect(world.manager.rows).toEqual([]);
+    expect(world.announced).toContainEqual({
+      slug: 'day',
+      message: { id: (await newest()).id, name: 'Day summary', items: 1 },
+    });
 
     world.manager.runId = MANAGER;
     await world.manager.source!.opened(MANAGER);
@@ -364,6 +407,7 @@ describe('a plugin that writes to the manager', () => {
         message: 'p1',
         number: 2,
         action: 'done',
+        words: 'the second one',
         ...change,
       });
 
@@ -399,6 +443,43 @@ describe('a plugin that writes to the manager', () => {
       expect(
         (await newest()).items.every(({ answer }) => answer === null),
       ).toBe(true);
+    });
+
+    it('presses nothing on words the user did not say, or that name another item or none', async () => {
+      const say = (text: string, asked?: string) => {
+        world.manager.said = [{ text, saidAt: Date.now() + 1_000, asked }];
+      };
+      const refusal = { code: 'NOT_USERS_WORDS' };
+      expect(await act({ words: undefined })).toMatchObject(refusal);
+      expect(await act({ words: 'item 2' })).toMatchObject(refusal);
+      expect(await act({ number: 1 })).toMatchObject(refusal);
+      say('how is the billing thread doing?');
+      expect(await act({ words: 'the billing thread' })).toMatchObject(refusal);
+      say('Yes', 'Ship the release?');
+      expect(await act({ words: 'Yes' })).toMatchObject(refusal);
+      expect((await newest()).items.map(({ answer }) => answer)).toEqual([
+        null,
+        null,
+      ]);
+
+      say('Yes', 'Mark item 2 as not needed?');
+      expect(await act({ words: 'Yes' })).toMatchObject({ status: 'done' });
+    });
+
+    it('takes only the user’s own words even for a message with one item', async () => {
+      await approve([item('a')]);
+      await check();
+      world.manager.said = [
+        { text: 'that is not needed', saidAt: Date.now() + 1_000 },
+      ];
+      const only = { message: 'p2', number: 1 };
+
+      expect(await act({ ...only, words: 'dismiss it' })).toMatchObject({
+        code: 'NOT_USERS_WORDS',
+      });
+      expect(await act({ ...only, words: 'not needed' })).toMatchObject({
+        status: 'done',
+      });
     });
 
     it('asks which message is meant while two plugins have one open', async () => {
@@ -468,6 +549,38 @@ describe('a plugin that writes to the manager', () => {
       { buttonId: 'check' },
       { buttonId: 'done', error: null },
     ]);
+  });
+
+  it('keeps two projects of one folder apart: what one saved never shows in the other', async () => {
+    const folder = world.project('atlas');
+    world.projects.set('borealis', {
+      id: 'borealis',
+      name: 'Borealis',
+      folder,
+    });
+    world.runs.set('in-atlas', { cwd: folder, projectId: 'atlas' });
+    world.runs.set('in-borealis', { cwd: folder, projectId: 'borealis' });
+    await approve([], {
+      folders: [folder],
+      command: 'cat "$GENIRO_PLUGIN_DATA"',
+      buttons: [
+        {
+          id: 'check',
+          command:
+            'echo \'{"key":"k","value":"atlas only"}\' >> "$GENIRO_PLUGIN_SAVE"; echo \'{"items":[]}\'',
+        },
+      ],
+      message: { from: 'check', title: 'T', items: '/items' },
+    });
+    await world.runner.check('day', { runId: 'in-atlas' });
+
+    const seen = async (runId: string) =>
+      JSON.stringify((await world.runner.run('day', { runId })).data);
+    expect(await seen('in-atlas')).toContain('atlas only');
+    expect(await seen('in-borealis')).not.toContain('atlas only');
+    const [block] = await world.runner.blocksForRun('in-borealis');
+    expect(block?.presses).toEqual([]);
+    expect(JSON.stringify(block?.result)).not.toContain('atlas only');
   });
 
   it('runs an item’s button once when two devices press it, and every one of several items pressed together', async () => {

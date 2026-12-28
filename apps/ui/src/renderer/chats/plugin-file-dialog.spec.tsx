@@ -45,6 +45,7 @@ const SAVED: PluginSummary = {
   hasSteps: false,
   schedule: null,
   records: 0,
+  dataId: null,
   state: 'changed',
   error: null,
   hash: 'h2',

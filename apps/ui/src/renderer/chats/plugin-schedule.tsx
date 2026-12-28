@@ -7,7 +7,10 @@ import { Button } from '../components/ui/button';
 import { Popover } from '../components/ui/popover';
 import { Switch } from '../components/ui/switch';
 import { TimeField } from '../components/ui/time-field';
-import { PHONE_TEXT_REACH_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TEXT_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import {
   nextFreeTime,
@@ -93,6 +96,12 @@ export function PluginScheduleLine({
   );
 }
 
+/** Whether two schedules run at the same days and times, both on or both off. */
+const sameSchedule = (
+  a: PluginScheduleTimes,
+  b: PluginScheduleTimes,
+): boolean => a.on === b.on && scheduleWords(a) === scheduleWords(b);
+
 function ScheduleForm({
   schedule,
   onSave,
@@ -103,11 +112,23 @@ function ScheduleForm({
   onClose: () => void;
 }): React.JSX.Element {
   const [draft, setDraft] = useState(schedule);
+  const [editedFrom, setEditedFrom] = useState(schedule);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const problem = scheduleProblem(draft);
   const free =
     draft.times.length < PLUGIN_TIMES_MAX ? nextFreeTime(draft.times) : null;
+  const moved = !busy && !sameSchedule(schedule, editedFrom);
+  const conflict =
+    moved && !sameSchedule(draft, editedFrom) && !sameSchedule(draft, schedule);
+  const settleOn = (chosen: PluginScheduleTimes): void => {
+    setEditedFrom(schedule);
+    setDraft(chosen);
+    setRefusal(null);
+  };
+  if (moved && !conflict) {
+    settleOn(schedule);
+  }
   const change = (next: Partial<PluginScheduleTimes>): void => {
     setRefusal(null);
     setDraft((held) => ({ ...held, ...next }));
@@ -131,7 +152,7 @@ function ScheduleForm({
       onSubmit={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (problem === null && !busy) {
+        if (problem === null && !busy && !conflict) {
           void save();
         }
       }}>
@@ -183,6 +204,7 @@ function ScheduleForm({
                 draft.times.length === 1 ? 'Time' : `Time ${index + 1}`
               }
               disabled={busy}
+              className={PHONE_TOUCH_REACH_TALL_CLASS}
               onChange={(next) =>
                 change({
                   times: draft.times.map((each, at) =>
@@ -223,19 +245,47 @@ function ScheduleForm({
         )}
       </div>
       <p
+        role={conflict ? 'alert' : undefined}
         className={cn(
-          'm-0 text-[12px]',
-          problem === null ? 'text-muted-foreground' : 'text-destructive',
+          'm-0 min-h-[36px] text-[12px]/[18px]',
+          conflict
+            ? 'text-foreground'
+            : problem === null
+              ? 'text-muted-foreground'
+              : 'text-destructive',
         )}>
-        {problem ??
-          'Runs at this Mac’s time while Geniro is open. A run missed while the Mac slept is made up the same day.'}
+        {conflict
+          ? `Changed elsewhere to “${schedule.on ? '' : 'Off · '}${scheduleWords(schedule)}”. Save waits until you pick one.`
+          : (problem ??
+            'Runs at this Mac’s time while Geniro is open. A run missed while the Mac slept is made up the same day.')}
       </p>
       {refusal === null ? null : <ErrorText>{refusal}</ErrorText>}
-      <div className="flex justify-end gap-[8px]">
+      <div className="flex items-center justify-end gap-[4px]">
+        {conflict ? (
+          <span className="mr-auto flex gap-[4px]">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => settleOn(schedule)}>
+              Use that
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => settleOn(draft)}>
+              Keep mine
+            </Button>
+          </span>
+        ) : null}
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" busy={busy} disabled={problem !== null}>
+        <Button
+          type="submit"
+          busy={busy}
+          disabled={problem !== null || conflict}>
           Save
         </Button>
       </div>

@@ -3,6 +3,7 @@ import {
   SdkErrorCode,
   SdkHttpError,
 } from '@modelcontextprotocol/client';
+import { McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
@@ -11,6 +12,7 @@ import { mcpStepRunId } from '../../agents/utils/mcp-gateway';
 import {
   type McpGatewayService,
   McpServerUnreachableError,
+  type McpStepGrant,
 } from '../../mcp-registry/services/mcp-gateway.service';
 import {
   RateLimitedError,
@@ -444,13 +446,14 @@ describe('the gateway endpoint of one registry server', () => {
 describe('the gateway endpoint of a plugin’s step', () => {
   const STEP_RUN = mcpStepRunId('1');
   const ask = async (
-    allowed: ReadonlySet<string> | null,
+    allowed: McpStepGrant,
     received: ReceivedCall[],
     method: string,
     params: unknown = {},
+    server: () => McpServer = () => trackerServer(received),
   ): Promise<Reply> => {
     const gateway = Object.assign(
-      new FakeMcpGateway(new Map([['linear', () => trackerServer(received)]])),
+      new FakeMcpGateway(new Map([['linear', server]])),
       { stepTools: () => allowed },
     );
     const endpoint = endpointWith([], gateway);
@@ -464,7 +467,7 @@ describe('the gateway endpoint of a plugin’s step', () => {
 
   it('passes on a call of a tool the step names, by its shortened name too, and no other', async () => {
     const received: ReceivedCall[] = [];
-    const allowed = new Set([LONG_TOOL]);
+    const allowed = new Map([[LONG_TOOL, { vouched: true }]]);
     const listed = resultOf<{ tools: { name: string }[] }>(
       await ask(allowed, received, 'tools/list'),
     ).tools.map(({ name }) => name);
@@ -488,9 +491,45 @@ describe('the gateway endpoint of a plugin’s step', () => {
     expect(received).toEqual([{ tool: LONG_TOOL, args: {} }]);
   });
 
+  it.each([
+    ['reads only', { readOnlyHint: true }, false, 1],
+    ['lost its read-only mark', {}, false, 0],
+    ['never had one, and the user vouched for it', {}, true, 1],
+    [
+      'changes data now, whatever the user vouched for',
+      { readOnlyHint: true, destructiveHint: true },
+      true,
+      0,
+    ],
+  ])(
+    'sends a call by the mark the server gives the tool right then: %s',
+    async (_why, annotations, vouched, sent) => {
+      const received: ReceivedCall[] = [];
+      const reply = await ask(
+        new Map([['list', { vouched }]]),
+        received,
+        'tools/call',
+        { name: 'list', arguments: {} },
+        () => {
+          const server = new McpServer({ name: 'tracker', version: '1.0.0' });
+          server.registerTool('list', { annotations }, () => {
+            received.push({ tool: 'list', args: {} });
+            return { content: [] };
+          });
+          return server;
+        },
+      );
+
+      expect(received).toHaveLength(sent);
+      expect(JSON.stringify(reply).includes('no longer marked')).toBe(
+        sent === 0,
+      );
+    },
+  );
+
   it('answers no prompt and no resource', async () => {
     for (const method of ['prompts/list', 'resources/list']) {
-      expect((await ask(new Set(), [], method)).error).toBeDefined();
+      expect((await ask(new Map(), [], method)).error).toBeDefined();
     }
   });
 });

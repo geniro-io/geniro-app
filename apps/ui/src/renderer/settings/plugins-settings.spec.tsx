@@ -71,6 +71,7 @@ function aPlugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
     hasSteps: false,
     schedule: null,
     records: 0,
+    dataId: null,
     state: 'approved',
     error: null,
     hash: 'h1',
@@ -230,7 +231,9 @@ describe('PluginsSettings', () => {
   });
 
   it('keeps what a deleted plugin saved unless the user ticks that it goes too', async () => {
-    api.listPlugins.mockResolvedValue({ plugins: [aPlugin({ records: 124 })] });
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ records: 124, dataId: 'life-1' })],
+    });
     api.deletePlugin.mockResolvedValue({ removed: true });
     await mount();
 
@@ -254,7 +257,7 @@ describe('PluginsSettings', () => {
     await pressDialogButton('Delete');
     expect(api.deletePlugin).toHaveBeenLastCalledWith({
       slug: 'deploys',
-      withData: 'true',
+      dataId: 'life-1',
     });
   });
 

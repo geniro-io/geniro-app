@@ -18488,7 +18488,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(run).toMatchObject({ agentId: 'tony', workerName: 'Tony Stark' });
   });
 
-  it("starts neither a chat nor a next turn of a saved agent held to its own server list on a CLI that cannot hold it to one", async () => {
+  it('starts neither a chat nor a next turn of a saved agent held to its own server list on a CLI that cannot hold it to one', async () => {
     const { service, cursor } = setup();
     const copy: RunAgentCopy = { name: 'Tony Stark', agent: 'cursor-agent' };
     const withList: RunAgentCopy = { ...copy, mcpAllowed: ['sentry'] };

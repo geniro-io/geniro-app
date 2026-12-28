@@ -247,6 +247,14 @@ export const ARTIFACT_ESCAPE_SETTLE_MS = 0;
 /** The shortest gap between two `wheel-up` gestures the frame relays. */
 export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
 
+export const ARTIFACT_INLINE_HEIGHT = 520;
+
+export const ARTIFACT_FRAME_FOLLOW_STEPS = 3;
+
+export const ARTIFACT_FRAME_FOLLOW_WAIT_MS = 150;
+
+export const ARTIFACT_FRAME_HOLDS = 3;
+
 /**
  * How long a step the page takes through its own history (`history.back`,
  * `forward`, `go`) is waited for: a step that lands within it is the page's,
@@ -361,11 +369,24 @@ export const BODY_CONTENT_HEIGHT = `body ? Math.max(Math.ceil(body.getBoundingCl
 export function artifactWrapperScript({
   measure = ROOT_HEIGHT,
   pictures = true,
-}: { measure?: string; pictures?: boolean } = {}): string {
+  followedHeight = null,
+}: {
+  measure?: string;
+  pictures?: boolean;
+  followedHeight?: number | null;
+} = {}): string {
   return `
 (function () {
   var root = document.documentElement;
   var last = -1;
+  var sent = -1;
+  var viewed = null;
+  var wide = null;
+  var follows = 0;
+  var base = 0;
+  var waiting = null;
+  var holds = 0;
+  var held = false;
   var picture = new RegExp(${JSON.stringify(ARTIFACT_PICTURE_SOURCE)});
   var controls = 'a[href], area[href], button, [role="button"], label, summary, [data-geniro-open]';
   function post(message) {
@@ -461,12 +482,58 @@ export function artifactWrapperScript({
     setTimeout(ground, 1500);
   });
 
-  function report() {
-    var body = document.body;
-    var height = ${measure};
-    if (height === last) return;
-    last = height;
+  function send(height) {
+    if (height === sent) return;
+    sent = height;
     post({ type: 'height', height: height });
+  }
+  function measured() {
+    var body = document.body;
+    return ${measure};
+  }
+  function probe() {
+    waiting = null;
+    var height = measured();
+    if (height !== last) follows = 0;
+    last = height;
+    send(height);
+  }
+  function hold() {
+    held = true;
+    holds += 1;
+    send(Math.max(${followedHeight ?? 0}, base));
+    setTimeout(report, 500);
+  }
+  function report() {
+    var height = measured();
+    var previous = last;
+    var step = viewed === null ? 0 : window.innerHeight - viewed;
+    var reshaped = wide !== null && window.innerWidth !== wide;
+    last = height;
+    viewed = window.innerHeight;
+    wide = window.innerWidth;
+    if (step === 0 && !reshaped && height === previous) return;
+    if (held) {
+      if (!reshaped && (step !== 0 || holds >= ${ARTIFACT_FRAME_HOLDS})) return;
+      held = false;
+      follows = 0;
+    } else if (waiting !== null) {
+      clearTimeout(waiting);
+      waiting = null;
+      follows = 0;
+    } else if (step !== 0) {
+      follows = step > 0 && height > viewed && height - previous >= step - 1 ? follows + 1 : 0;
+      if (follows === 1) base = previous;
+    }
+    if (${followedHeight !== null} && follows === ${ARTIFACT_FRAME_FOLLOW_STEPS} && step !== 0) {
+      waiting = setTimeout(probe, ${ARTIFACT_FRAME_FOLLOW_WAIT_MS});
+      return;
+    }
+    if (${followedHeight !== null} && follows > ${ARTIFACT_FRAME_FOLLOW_STEPS}) {
+      hold();
+      return;
+    }
+    send(height);
   }
   window.addEventListener('message', function (event) {
     if (event.source !== parent) return;
@@ -679,7 +746,9 @@ export function artifactWrapperScript({
 }
 
 /** The wrapper of a published page. */
-export const ARTIFACT_WRAPPER_SCRIPT = artifactWrapperScript();
+export const ARTIFACT_WRAPPER_SCRIPT = artifactWrapperScript({
+  followedHeight: ARTIFACT_INLINE_HEIGHT,
+});
 
 /**
  * The one way a link leaves the frame: the address of a link the reader clicked,

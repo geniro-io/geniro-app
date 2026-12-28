@@ -3,14 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ARTIFACT_ESCAPE_SETTLE_MS,
+  ARTIFACT_FRAME_FOLLOW_WAIT_MS,
   ARTIFACT_FRAME_SOURCE,
   ARTIFACT_HISTORY_MARK,
   ARTIFACT_HOST_SOURCE,
+  ARTIFACT_INLINE_HEIGHT,
   ARTIFACT_OWN_TRAVERSAL_MS,
   ARTIFACT_PICTURE_SOURCE,
   ARTIFACT_THEMED_ATTRIBUTE,
   ARTIFACT_WHEEL_UP_GAP_MS,
   ARTIFACT_WRAPPER_SCRIPT,
+  artifactWrapperScript,
+  BODY_CONTENT_HEIGHT,
 } from './artifact-page';
 import {
   ARTIFACT_ANSWER_EVENT,
@@ -65,11 +69,11 @@ function catchPosts(): void {
   );
 }
 
-function runWrapper(body: string): void {
+function runWrapper(body: string, script = ARTIFACT_WRAPPER_SCRIPT): void {
   document.body.innerHTML = body;
   listenWithCleanup();
   catchPosts();
-  (new Function(ARTIFACT_WRAPPER_SCRIPT) as () => void)();
+  (new Function(script) as () => void)();
   vi.restoreAllMocks();
   catchPosts();
 }
@@ -716,6 +720,18 @@ describe('the frame wrapper — the height it reports', () => {
       Object.defineProperty(element, property, { configurable: true, get });
       cleanups.push(() => Reflect.deleteProperty(element, property));
     };
+    const innerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      get: () => size.viewport,
+    });
+    cleanups.push(() =>
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        writable: true,
+        value: innerHeight,
+      }),
+    );
     read(document.body, 'scrollHeight', box);
     read(document.body, 'offsetHeight', box);
     read(document.documentElement, 'clientHeight', () => size.viewport);
@@ -834,5 +850,143 @@ describe('the frame wrapper — the height it reports', () => {
     resize();
 
     expect(heights()).toEqual([238]);
+  });
+
+  async function followTheFrame(
+    size: { viewport: number },
+    turns = 12,
+  ): Promise<void> {
+    resize();
+    for (let turn = 0; turn < turns; turn += 1) {
+      size.viewport = heights().at(-1) as number;
+      resize();
+      await vi.advanceTimersByTimeAsync(ARTIFACT_FRAME_FOLLOW_WAIT_MS);
+    }
+  }
+
+  function growingWithItsFrame(extra: (viewport: number) => number): {
+    viewport: number;
+    quirks: boolean;
+    readonly content: number;
+  } {
+    return {
+      viewport: 238,
+      quirks: true,
+      get content(): number {
+        return extra(this.viewport);
+      },
+    };
+  }
+
+  it('holds a quirks page that grows with its frame at the inline height', async () => {
+    vi.useFakeTimers();
+    const size = growingWithItsFrame((viewport) => viewport + 41);
+    layout(size);
+    runWrapper('<p>page</p>');
+
+    await followTheFrame(size);
+
+    expect(heights()).toEqual([279, 320, 361, 402, ARTIFACT_INLINE_HEIGHT]);
+  });
+
+  it('holds a long page whose margin follows the frame at its own length', async () => {
+    vi.useFakeTimers();
+    const size = growingWithItsFrame(
+      (viewport) => Math.max(2000, viewport) + 48,
+    );
+    layout(size);
+    runWrapper('<p>page</p>');
+
+    await followTheFrame(size);
+
+    expect(heights()).toEqual([2048, 2096, 2144, 2192, 2240, 2096]);
+  });
+
+  it('keeps following a page that goes on growing while the frame waits', async () => {
+    vi.useFakeTimers();
+    const size = { content: 279, viewport: 238 };
+    layout(size);
+    runWrapper('<p>page</p>');
+    resize();
+    for (const content of [320, 361, 402]) {
+      size.viewport = heights().at(-1) as number;
+      size.content = content;
+      resize();
+    }
+
+    size.content = 430;
+    await vi.advanceTimersByTimeAsync(ARTIFACT_FRAME_FOLLOW_WAIT_MS);
+    await followTheFrame(size);
+
+    expect(heights()).toEqual([279, 320, 361, 430]);
+  });
+
+  it('holds nothing when the frame step after the wait grows the page no more', async () => {
+    vi.useFakeTimers();
+    const size = { content: 279, viewport: 238 };
+    layout(size);
+    runWrapper('<p>page</p>');
+    resize();
+    for (const content of [320, 361, 402]) {
+      size.viewport = heights().at(-1) as number;
+      size.content = content;
+      resize();
+    }
+    await vi.advanceTimersByTimeAsync(ARTIFACT_FRAME_FOLLOW_WAIT_MS);
+
+    await followTheFrame(size);
+
+    expect(heights()).toEqual([279, 320, 361, 402]);
+  });
+
+  it('follows content that arrives after the page was held, a bounded number of times', async () => {
+    vi.useFakeTimers();
+    let late = 0;
+    const size = growingWithItsFrame((viewport) => viewport + 41 + late);
+    layout(size);
+    runWrapper('<p>page</p>');
+    await followTheFrame(size);
+
+    late = 300;
+    resize();
+    expect(heights().at(-1)).toBe(ARTIFACT_INLINE_HEIGHT + 41 + 300);
+    await followTheFrame(size);
+    late = 600;
+    resize();
+    await followTheFrame(size);
+    const settled = heights().length;
+    late = 900;
+    resize();
+    await followTheFrame(size);
+
+    expect(heights()).toHaveLength(settled);
+  });
+
+  it('keeps following a page whose growth is smaller than its frame’s', async () => {
+    vi.useFakeTimers();
+    const size = growingWithItsFrame(
+      (viewport) => Math.floor(viewport / 2) + 400,
+    );
+    layout(size);
+    runWrapper('<p>page</p>');
+
+    await followTheFrame(size);
+
+    expect(heights().at(-1)).toBe(799);
+    expect(heights()).not.toContain(ARTIFACT_INLINE_HEIGHT);
+  });
+
+  it('holds no plugin page, whose frame has its own cap', async () => {
+    vi.useFakeTimers();
+    const size = growingWithItsFrame((viewport) => viewport + 41);
+    layout(size);
+    runWrapper(
+      '<p>page</p>',
+      artifactWrapperScript({ measure: BODY_CONTENT_HEIGHT, pictures: false }),
+    );
+
+    await followTheFrame(size, 8);
+
+    expect(heights().at(-1)).toBe(279 + 41 * 8);
   });
 });

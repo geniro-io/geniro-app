@@ -54,17 +54,39 @@ function useOneLiner(feature: TourFeature): string {
   );
 }
 
+interface TourPlace {
+  index: number;
+  seen: ReadonlySet<TourFeatureId>;
+}
+
+/** Where the tour stands, held by what outlives its closing. */
+export function useTourPlace(): {
+  place: TourPlace;
+  goTo: (index: number) => void;
+} {
+  const [place, setPlace] = useState<TourPlace>(() => ({
+    index: 0,
+    seen: new Set([TOUR_FEATURES[0].id]),
+  }));
+  const goTo = (index: number): void => {
+    const id = TOUR_FEATURES[index]?.id;
+    if (id !== undefined) {
+      setPlace((held) => ({ index, seen: new Set(held.seen).add(id) }));
+    }
+  };
+  return { place, goTo };
+}
+
 /**
  * Geniro's main features, one at a time: a list, and a stage that plays the
  * picked feature's scene once on sample data, with what it is, an example and
  * where it lives. Where the two do not fit side by side, the stage stands above
  * the list, and picking a feature brings the stage back into view.
  */
-export function FeatureTour(): React.JSX.Element {
-  const [index, setIndex] = useState(0);
-  const [seen, setSeen] = useState<ReadonlySet<TourFeatureId>>(
-    () => new Set([TOUR_FEATURES[0].id]),
-  );
+export function FeatureTour({
+  place: { index, seen },
+  goTo,
+}: ReturnType<typeof useTourPlace>): React.JSX.Element {
   const feature = TOUR_FEATURES[index] ?? TOUR_FEATURES[0];
   const next = TOUR_FEATURES[(index + 1) % TOUR_FEATURES.length];
   const { cues, Scene } = SCENES[feature.id];
@@ -73,12 +95,8 @@ export function FeatureTour(): React.JSX.Element {
 
   const stageRef = useRef<HTMLElement>(null);
   const pick = (at: number): void => {
-    setIndex(at);
+    goTo(at);
     stageRef.current?.scrollIntoView?.({ block: 'nearest' });
-    const id = TOUR_FEATURES[at]?.id;
-    if (id !== undefined) {
-      setSeen((prev) => new Set(prev).add(id));
-    }
   };
 
   return (
@@ -163,7 +181,9 @@ export function FeatureTour(): React.JSX.Element {
                 size="sm"
                 className="ml-auto min-w-0 shrink max-sm:h-touch"
                 onClick={() => pick((index + 1) % TOUR_FEATURES.length)}>
-                <span className="truncate">Next: {next?.title}</span>
+                <span className="truncate leading-[1.4]">
+                  Next: {next?.title}
+                </span>
                 <ArrowRight className="size-3.5" />
               </Button>
             </span>

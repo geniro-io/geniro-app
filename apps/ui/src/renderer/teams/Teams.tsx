@@ -663,6 +663,8 @@ export function Teams({
   const narrow = useNarrowViewport();
   const launchClaimed = useRef<TeamLaunch | null>(null);
   const [firstTeam, setFirstTeam] = useState<TeamLaunch | null>(null);
+  /** The first team, made, while its chat has not opened yet. */
+  const [firstTeamMade, setFirstTeamMade] = useState<string | null>(null);
   const openClaimed = useRef<string | null>(null);
   /** A requested team waiting on the "Leave without saving?" answer. */
   const openAfterLeave = useRef<string | null>(null);
@@ -1473,19 +1475,15 @@ export function Teams({
   const startBuilderChat = useLatestCallback(
     async (slug: string, agent: CliKind, draft: string): Promise<void> => {
       if (!apis) {
-        return;
+        throw new Error('Geniro is not connected.');
       }
-      try {
-        const run = await startChangeChat(
-          (startTeamChatDto) =>
-            apis.teams.startTeamChat({ slug, startTeamChatDto }),
-          agent,
-        );
-        builderChat.refresh();
-        onOpenThread?.(run.id, draft);
-      } catch (err) {
-        setError(describeDaemonError(err));
-      }
+      const run = await startChangeChat(
+        (startTeamChatDto) =>
+          apis.teams.startTeamChat({ slug, startTeamChatDto }),
+        agent,
+      );
+      builderChat.refresh();
+      onOpenThread?.(run.id, draft);
     },
     [apis, builderChat.refresh, onOpenThread],
   );
@@ -1636,13 +1634,17 @@ export function Teams({
 
   const closeFirstTeam = useLatestCallback((): void => {
     setFirstTeam(null);
+    setFirstTeamMade(null);
     onFirstLaunchHandled?.();
   }, [onFirstLaunchHandled]);
 
   const startFirstTeam = useLatestCallback(
     async (way: FirstTeamWay, brief: string): Promise<void> => {
-      if (firstTeam === null || !api) {
+      if (firstTeam === null) {
         return;
+      }
+      if (!api) {
+        throw new Error('Geniro is not connected.');
       }
       const { agent } = firstTeam;
       if (way === 'import') {
@@ -1650,39 +1652,47 @@ export function Teams({
         await importTeam();
         return;
       }
-      let slug: string;
-      try {
-        const saved = await api.createTeam({
-          createTeamDto: {
-            team:
-              way === 'example'
-                ? starterTeam(agent)
-                : teamFromMeta(
-                    {
-                      name: 'My first team',
-                      ...(brief ? { description: brief } : {}),
-                    },
-                    agent,
-                  ),
-          },
-        });
-        slug = saved.slug;
-      } catch (err) {
-        throw new Error(describeDaemonError(err), { cause: err });
+      let slug = firstTeamMade;
+      if (slug === null) {
+        try {
+          const saved = await api.createTeam({
+            createTeamDto: {
+              team:
+                way === 'example'
+                  ? starterTeam(agent)
+                  : teamFromMeta(
+                      {
+                        name: 'My first team',
+                        ...(brief ? { description: brief } : {}),
+                      },
+                      agent,
+                    ),
+            },
+          });
+          slug = saved.slug;
+        } catch (err) {
+          throw new Error(describeDaemonError(err), { cause: err });
+        }
+      }
+      if (way === 'ai') {
+        try {
+          await startBuilderChat(slug, agent, brief);
+        } catch (err) {
+          setFirstTeamMade(slug);
+          void refreshList();
+          throw new Error(
+            `The team is ready, but its chat did not open. ${describeDaemonError(err)}`,
+            { cause: err },
+          );
+        }
       }
       closeFirstTeam();
-      try {
-        await refreshList();
-        await openTeam(slug);
-        if (way === 'ai') {
-          await startBuilderChat(slug, agent, brief);
-        }
-      } catch (err) {
-        setError(describeDaemonError(err));
-      }
+      await refreshList();
+      await openTeam(slug);
     },
     [
       firstTeam,
+      firstTeamMade,
       api,
       closeFirstTeam,
       importTeam,
@@ -2301,6 +2311,8 @@ export function Teams({
         {firstTeam === null ? null : (
           <FirstTeamDialog
             brief={firstTeam.brief}
+            earlier={firstTeam.teamMethod}
+            teamMade={firstTeamMade !== null}
             onStart={startFirstTeam}
             onClose={closeFirstTeam}
           />

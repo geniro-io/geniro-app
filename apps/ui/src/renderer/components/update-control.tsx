@@ -1,10 +1,8 @@
 import { ArrowDownToLine, RotateCw, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
-import { plural } from '../plural';
 import type { FooterUpdate } from '../updates/update-status';
-import { Button } from './ui/button';
-import { Popover } from './ui/popover';
+import { RestartPopover } from './restart-popover';
 import { ProgressBar } from './ui/progress-bar';
 import { cn } from './ui/utils';
 
@@ -33,66 +31,6 @@ const TONE: Record<
   error: 'bg-accent text-foreground is-hover:bg-muted',
 };
 
-/** What a restart does to the threads at work; `working` is null while it is not known. */
-export function restartEffect(working: number | null): string {
-  if (working === null) {
-    return 'Chats at work stop for the restart and go on by themselves.';
-  }
-  if (working === 0) {
-    return 'No chat is working right now. Geniro closes and opens again.';
-  }
-  return working === 1
-    ? '1 chat is working. It stops for the restart and goes on by itself.'
-    : `${plural(working, 'chat')} are working. They stop for the restart and go on by themselves.`;
-}
-
-/** The card behind "Restart to update": what the restart does, asked for afresh each time it opens. */
-function RestartCard({
-  version,
-  countWorking,
-  onRelaunch,
-  onLater,
-}: {
-  version: string;
-  countWorking?: () => Promise<number>;
-  onRelaunch?: () => void;
-  onLater: () => void;
-}): React.JSX.Element {
-  const [working, setWorking] = useState<number | null>(null);
-  useEffect(() => {
-    let shut = false;
-    countWorking?.().then(
-      (count) => {
-        if (!shut) {
-          setWorking(count);
-        }
-      },
-      () => undefined,
-    );
-    return () => {
-      shut = true;
-    };
-  }, [countWorking]);
-  return (
-    <div data-slot="update-ready" className="flex flex-col">
-      <p className="m-0 text-[13px] font-semibold text-foreground">
-        Geniro {version} is ready
-      </p>
-      <p className="m-0 mt-[3px] min-h-[2lh] text-[12px] leading-[1.45] text-muted-foreground">
-        {restartEffect(working)}
-      </p>
-      <div className="mt-[12px] flex items-center gap-[8px]">
-        <Button type="button" onClick={onRelaunch}>
-          Restart now
-        </Button>
-        <Button type="button" variant="ghost" onClick={onLater}>
-          Later
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 export function UpdateControl({
   update,
   countWorking,
@@ -108,7 +46,7 @@ export function UpdateControl({
    */
   update: FooterUpdate;
   /** How many threads work right now, for the card a `restart` opens. */
-  countWorking?: () => Promise<number>;
+  countWorking?: () => Promise<number | null>;
   /** Start the download for an `install`. */
   onInstall?: () => void;
   /** Restart into a bundle that has finished installing (`restart`). */
@@ -187,23 +125,14 @@ export function UpdateControl({
   return (
     <>
       {chip}
-      <Popover
+      <RestartPopover
         open={cardOpen}
         onClose={() => setCardOpen(false)}
         triggerRef={triggerRef}
-        anchor="viewport"
-        side="bottom"
-        align="end"
-        label={`Geniro ${update.version} is ready`}
-        focusInside
-        className="app-no-drag w-[270px] px-[14px] py-[12px]">
-        <RestartCard
-          version={update.version}
-          countWorking={countWorking}
-          onRelaunch={onRelaunch}
-          onLater={() => setCardOpen(false)}
-        />
-      </Popover>
+        version={update.version}
+        countWorking={countWorking}
+        onRelaunch={onRelaunch}
+      />
     </>
   );
 }

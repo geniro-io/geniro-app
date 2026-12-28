@@ -1,8 +1,17 @@
+const KEY =
+  '(?:token|secret(?:[-_]?key)?|password|passwd|passphrase|api[-_]?key|access[-_]?key|private[-_]?key|authorization)';
+
 const SECRETS: readonly (readonly [RegExp, string])[] = [
   [/(\bBearer\s+)[\w.~+/=-]+/gi, '$1[hidden]'],
+  [new RegExp(`([?&][\\w.-]*${KEY}=)[^\\s&#"<>]+`, 'gi'), '$1[hidden]'],
+  // A quoted value ends at its own closing quote. Any other may hold spaces and
+  // commas, so it is taken to the end of its line.
   [
-    /((?:token|secret|password|passwd|api[-_]?key|access[-_]?key|authorization)["']?\s*[:=]\s*["']?)(?!\[hidden\])(?!Bearer\b)[^\s"'&,;)]+/gi,
-    '$1[hidden]',
+    new RegExp(
+      `(${KEY}(?:\\\\*["'])?\\s*[:=]\\s*)(?:(\\\\*["'\`])(?:\\\\[\\s\\S]|[^\\\\])*?(?<!\\\\)\\2(?![\\w"'\`])|(?!\\s|\\[hidden\\])[^\\r\\n]+)`,
+      'gi',
+    ),
+    '$1$2[hidden]$2',
   ],
   [
     /\b(?:sk|pk|rk|ghp|gho|ghs|ghu|github_pat|glpat|xox[abpr])[-_][\w-]{12,}/g,

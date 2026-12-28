@@ -57,6 +57,7 @@ export function StepRow({
         htmlFor={locked ? undefined : htmlFor}
         layout={locked ? 'inline' : layout}
         hint={entry.why ?? entry.help}
+        hintReach={locked || htmlFor === undefined ? undefined : 'past'}
         error={error}
         description={note ?? entry.description}>
         {locked ? <OnYourMacValue value={macValue} /> : children}

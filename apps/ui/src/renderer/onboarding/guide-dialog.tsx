@@ -2,14 +2,14 @@ import { useRef } from 'react';
 
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { FeatureTour } from './feature-tour';
+import { FeatureTour, useTourPlace } from './feature-tour';
 import { TOUR_FEATURES } from './tour-content';
 
 /**
  * Look around Geniro: the feature tour over the app. It opens from the setup's
  * last step, from Help, and once by itself for a profile that finished the
  * setup before the tour existed. Closing it, by Done, Escape or the backdrop,
- * is the one way out.
+ * is the one way out; opened again, it stands where it was left.
  */
 export function GuideDialog({
   open,
@@ -19,6 +19,7 @@ export function GuideDialog({
   onClose: () => void;
 }): React.JSX.Element | null {
   const contentRef = useRef<HTMLDivElement>(null);
+  const tour = useTourPlace();
   return (
     <Dialog
       open={open}
@@ -38,7 +39,7 @@ export function GuideDialog({
             {TOUR_FEATURES.length} features, shown on sample data. Pick one to
             see it.
           </p>
-          <FeatureTour />
+          <FeatureTour {...tour} />
         </div>
         <div className="sticky bottom-0 z-[1] flex justify-end border-t border-border bg-background px-[20px] py-[12px] max-sm:px-[16px]">
           <Button

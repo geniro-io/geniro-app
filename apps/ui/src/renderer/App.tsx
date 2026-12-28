@@ -1148,8 +1148,8 @@ export function App(): React.JSX.Element {
   );
 
   const countWorking = useLatestCallback(
-    async (): Promise<number> =>
-      apis === null ? 0 : countWorkingThreads(apis),
+    async (): Promise<number | null> =>
+      apis === null ? null : countWorkingThreads(apis),
     [apis],
   );
 
@@ -2271,6 +2271,7 @@ export function App(): React.JSX.Element {
                                       onAddMcpByHand={addMcpByHand}
                                       onOpenKnowledge={() => openKnowledge({})}
                                       onRunOnboarding={runOnboardingAgain}
+                                      countWorking={countWorking}
                                       practice={practice}
                                       onStartPractice={() =>
                                         void startPractice()

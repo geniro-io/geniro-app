@@ -49,7 +49,7 @@ export function TitleBar({
   onOpenSearch?: () => void;
   update: FooterUpdate;
   /** How many threads a restart would cut off, asked when its card opens. */
-  countWorking?: () => Promise<number>;
+  countWorking?: () => Promise<number | null>;
   onInstallUpdate?: () => void;
   onRelaunchUpdate?: () => void;
   onShowUpdateDetails?: () => void;

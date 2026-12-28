@@ -174,7 +174,7 @@ export function WorkSettings({
             options={THEME_OPTIONS}
             value={settings.theme}
             size={phone ? 'touch' : 'default'}
-            className={phone ? 'w-full' : undefined}
+            className={phone ? 'mt-[10px] w-full' : undefined}
             onSelect={(theme) =>
               void write({ theme }, () =>
                 saveThemePreference(theme, settings.theme),

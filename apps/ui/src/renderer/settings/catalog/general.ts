@@ -35,13 +35,14 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   },
   updateStatus: {
     label: 'Geniro version',
-    words: 'update status check now restart now last update attempt failed log',
+    words:
+      'update status check now restart to update now last update attempt failed log',
   },
   checkForUpdates: {
     label: 'Check automatically',
     description: 'Tells you about a new version; never installs by itself.',
     words: 'check for updates automatically',
-    why: 'On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now.',
+    why: 'On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart to update. Off, it checks only when you press Check now.',
   },
   updateChannel: {
     label: 'Which updates',

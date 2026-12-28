@@ -1,5 +1,6 @@
 import type React from 'react';
 
+import { redactSecrets } from '../redact-secrets';
 import { CopyButton } from './copy-button';
 import {
   PHONE_TEXT_REACH_CLASS,
@@ -36,7 +37,7 @@ export function DetailsToggle({
   );
 }
 
-/** The technical text behind a sentence, selectable, with a press that copies it. */
+/** The technical text behind a sentence, selectable, with a press that copies it, what looks like a key taken out of the copy. */
 export function CopyableDetails({
   text,
   slot,
@@ -59,7 +60,7 @@ export function CopyableDetails({
         {text}
       </p>
       <CopyButton
-        text={text}
+        text={redactSecrets(text)}
         label="Copy details"
         className={cn(
           'size-5 shrink-0',

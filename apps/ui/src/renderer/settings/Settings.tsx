@@ -428,12 +428,15 @@ export function Settings({
   onOpenThread,
   onOpenKnowledge,
   onRunOnboarding,
+  countWorking,
   practice,
   onStartPractice,
   onContinuePractice,
 }: {
   /** Settings → General's Set up Geniro again: the shell opens onboarding at its first step. */
   onRunOnboarding: () => void;
+  /** How many threads a restart into an installed update would stop; null while it cannot be known. */
+  countWorking?: () => Promise<number | null>;
   /** The practice on sample items, for Settings → General's row; absent draws no row. */
   practice?: PracticeController;
   onStartPractice?: () => void;
@@ -2230,7 +2233,10 @@ export function Settings({
                             ) : updatePhase === 'ready' ||
                               (updatePhase === 'available' &&
                                 update.state?.canInstall) ? (
-                              <AppUpdateActions update={update} />
+                              <AppUpdateActions
+                                update={update}
+                                countWorking={countWorking}
+                              />
                             ) : (
                               <Button
                                 type="button"

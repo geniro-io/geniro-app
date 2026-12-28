@@ -4141,12 +4141,10 @@ describe('Teams — the knowledge question of a delete from the library', () => 
 });
 
 describe('first team from onboarding', () => {
-  const launch = (brief = ''): TeamLaunch => ({
-    route: 'team',
-    agent: 'codex',
-    teamMethod: 'ai',
-    brief,
-  });
+  const launch = (
+    brief = '',
+    teamMethod: TeamLaunch['teamMethod'] = 'ai',
+  ): TeamLaunch => ({ route: 'team', agent: 'codex', teamMethod, brief });
   const inDialog = (text: string): HTMLButtonElement =>
     [
       ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
@@ -4229,6 +4227,53 @@ describe('first team from onboarding', () => {
     expect(dialog.textContent).toContain('disk full');
     expect(dialog.querySelector('textarea')?.value).toBe('Add a QA member');
     expect(startTeamChat).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog and the described job when only the chat did not open, and tries the chat alone again', async () => {
+    const handled = vi.fn();
+    startTeamChat.mockRejectedValueOnce(new Error('service unavailable'));
+    await paint(true, launch('Add a QA member'), handled);
+    await pressInDialog('Make the team');
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('service unavailable');
+    expect(dialog.querySelector('textarea')?.value).toBe('Add a QA member');
+    expect(handled).not.toHaveBeenCalled();
+    expect(inDialog('Start with an example').disabled).toBe(true);
+
+    await pressInDialog('Open the chat');
+
+    expect(createTeam).toHaveBeenCalledTimes(1);
+    expect(startTeamChat).toHaveBeenCalledTimes(2);
+    expect(startTeamChat).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slug: 'first-team' }),
+    );
+    expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be left while the team is being made', async () => {
+    let answer: (saved: { slug: string }) => void = () => {};
+    createTeam.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
+
+    expect(inDialog('Cancel').disabled).toBe(true);
+    await act(async () => answer({ slug: 'first-team' }));
+    expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+  });
+
+  it('starts on the way picked in an older setup, and makes nothing by itself', async () => {
+    await paint(true, launch('', 'example'));
+
+    expect(document.activeElement).toBe(inDialog('Start with an example'));
+    expect(createTeam).not.toHaveBeenCalled();
   });
 });
 

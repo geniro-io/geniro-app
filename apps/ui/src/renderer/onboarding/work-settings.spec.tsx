@@ -244,6 +244,44 @@ describe('WorkSettings', () => {
     ).toBe(false);
   });
 
+  it('writes the reply language once the field is left, without the spaces round it', async () => {
+    await mount();
+    const field = container.querySelector<HTMLInputElement>(
+      '#onboarding-reply-language',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, ' Italiano ');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(patchSettings).not.toHaveBeenCalled();
+
+    await act(async () => {
+      field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+
+    expect(patchSettings).toHaveBeenCalledExactlyOnceWith({
+      replyLanguage: 'Italiano',
+    });
+  });
+
+  it('puts a switch back and says why when its write is refused', async () => {
+    patchSettings.mockRejectedValueOnce(new Error('the disk is full'));
+    await mount();
+    const on = (): string | null =>
+      switchById('onboarding-notifications').getAttribute('aria-checked');
+    const before = on();
+
+    await click(switchById('onboarding-notifications'));
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.stringContaining('the disk is full'),
+    );
+    expect(on()).toBe(before);
+  });
+
   it('writes Each CLI’s own memory as a memory patch, through enqueue', async () => {
     await mount();
 

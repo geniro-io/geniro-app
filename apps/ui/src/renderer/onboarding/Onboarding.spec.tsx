@@ -11,6 +11,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { isBusyButton } from '../__tests__/busy-button';
+import { keepTypedFieldInView } from '../components/use-visible-viewport';
 import type * as remoteSessionModule from '../remote/remote-session';
 import type * as useCapabilitiesModule from '../use-capabilities';
 import type * as useCliLoginModule from '../use-cli-login';
@@ -324,6 +325,25 @@ describe('Onboarding', () => {
     expect(onDone).toHaveBeenCalledWith(
       expect.objectContaining({ route: 'explore', agent: null }),
     );
+  });
+
+  it('keeps the field typed in on screen when the phone’s keyboard takes the lower half', async () => {
+    await mount();
+    await click(footerButton('Continue'));
+    const field = container.querySelector<HTMLInputElement>(
+      '#onboarding-reply-language',
+    )!;
+    const scroller = container.querySelector<HTMLElement>('main')!;
+    scroller.style.overflowY = 'auto';
+    Object.defineProperty(scroller, 'scrollHeight', { value: 700 });
+    Object.defineProperty(scroller, 'clientHeight', { value: 300 });
+    scroller.getBoundingClientRect = () => new DOMRect(0, 60, 360, 300);
+    field.getBoundingClientRect = () => new DOMRect(180, 555, 150, 44);
+    field.focus();
+
+    keepTypedFieldInView();
+
+    expect(scroller.scrollTop).toBe(555 + 44 - (60 + 300));
   });
 
   it('says why Continue is off with no agent app, and Later goes on from every step into the app', async () => {

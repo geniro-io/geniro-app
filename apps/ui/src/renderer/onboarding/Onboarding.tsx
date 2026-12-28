@@ -41,6 +41,7 @@ import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useBinaryPaths } from '../components/use-binary-paths';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { VISIBLE_VIEWPORT_BOX } from '../components/use-visible-viewport';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { PRACTICE_TIME } from '../practice/practice-content';
@@ -477,8 +478,11 @@ export function Onboarding({
     <AgentIdentityContext.Provider value={identities}>
       <div
         data-slot="onboarding"
+        data-visible-viewport=""
         className={cn(
           'flex h-full min-h-0 flex-col bg-background text-foreground',
+          'max-sm:relative',
+          VISIBLE_VIEWPORT_BOX,
           !remote && 'pt-titlebar',
         )}>
         <header className={cn(COLUMN_CLASS, 'shrink-0')}>

@@ -12362,7 +12362,7 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     });
   });
 
-  it('starts none of its whole-run reads until the room join has settled', async () => {
+  it('reads its members’ figures at once, and starts no other whole-run read until the room join has settled', async () => {
     api.listRunItems.mockResolvedValue(FIRST_PAGE);
     const { client, joinRun } = makeClient();
     let releaseJoin: () => void = () => undefined;
@@ -12374,7 +12374,7 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     );
     await openDevTeam(client);
     await flushChats();
-    expect(reads()).toEqual(NEVER);
+    expect(reads()).toEqual({ ...NEVER, nodes: 1 });
 
     await act(async () => {
       releaseJoin();

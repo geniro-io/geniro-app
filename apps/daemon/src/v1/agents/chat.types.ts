@@ -4802,6 +4802,13 @@ export const ChatHistoryWireSchema = z.object({
     .describe(
       "True when more rows followed `afterSeq` than `limit` and `overflow` asked for the newest page of the run's own flow in their place",
     ),
+  throughSeq: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      "On the newest page of the run's own flow: the run's newest seq just before the page was read, a callee's row included — what a catch-up reads on from; -1 for a run with no rows",
+    ),
 });
 export type ChatHistoryWire = z.infer<typeof ChatHistoryWireSchema>;
 

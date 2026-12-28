@@ -2668,6 +2668,7 @@ export function Chats({
     restoredRunId,
     openedRunId,
     joinedRunId,
+    nodeReadingsRunId,
     arrivals,
     arrivalsBase,
     loadOlder,
@@ -8549,7 +8550,7 @@ export function Chats({
   const [nodeReadingsNonce, setNodeReadingsNonce] = useState(0);
   const { readings: nodeReadings, loaded: nodeReadingsLoaded } =
     useNodeDurableReadingsState(
-      joinedRunId,
+      nodeReadingsRunId,
       activeRun?.teamId !== null && activeRun?.teamId !== undefined,
       teamApi,
       reconnectNonce,

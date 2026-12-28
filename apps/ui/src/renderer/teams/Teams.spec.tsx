@@ -1015,6 +1015,27 @@ async function typeExtra(text: string): Promise<void> {
 }
 
 describe('Teams — the library list', () => {
+  it('says every team is listed when the projects did not load, and narrows to the kept project on Retry', async () => {
+    localStorage.setItem('geniro:teams-project', 'web');
+    listTeams.mockImplementation(async () => [
+      summary('dev-team', 'Dev Team'),
+      { ...summary('web-team', 'Web Team'), projectId: 'web' },
+    ]);
+    listProjects.mockRejectedValue(new Error('daemon away'));
+    await paint(true);
+    expect(container.textContent).toContain('Dev Team');
+    expect(container.textContent).toContain('Couldn’t load the projects');
+
+    listProjects.mockImplementation(async () => [
+      { id: 'web', name: 'acme-web', folder: '/repos/web', teamSlug: null },
+    ]);
+    await press('Retry');
+
+    expect(container.textContent).toContain('Web Team');
+    expect(container.textContent).not.toContain('Dev Team');
+    expect(container.textContent).not.toContain('Couldn’t load');
+  });
+
   /**
    * The library is `*.team.yaml` on disk, and this screen stays MOUNTED while
    * hidden so an unsaved builder edit survives a glance at Chats. Without a
@@ -1832,6 +1853,8 @@ describe('Teams — leaving the builder', () => {
       view: 'teams',
       id: 'dev-team',
       label: 'the project',
+      page: 'Acme',
+      fromView: 'projects',
       go,
       forget: vi.fn(),
     };
@@ -1847,9 +1870,9 @@ describe('Teams — leaving the builder', () => {
     expect(go).toHaveBeenCalledOnce();
 
     await openBuilder();
-    await press('Teams');
+    await press('Acme');
     expect(inBuilder()).toBe(false);
-    expect(go).toHaveBeenCalledOnce();
+    expect(go).toHaveBeenCalledTimes(2);
   });
 
   it('stays, with the reason on screen, when the last save was refused', async () => {
@@ -5974,6 +5997,21 @@ describe('Teams — agents a team is made of', () => {
     expect(memberNames()).toEqual(['Lead', 'Nina']);
     expect(lastDefinition().members.at(-1)!.uses).toBe('nina');
     expect(onOpenAgent).toHaveBeenCalledWith('nina');
+  });
+
+  it('goes with the keyboard from the stages to the agents, and only then to the instructions', async () => {
+    await openBuilder();
+    const inOrder = [
+      '[data-slot="team-stages"]',
+      '[data-slot="add-person"]',
+      '[data-section-row="instructions"]',
+    ].map((selector) => container.querySelector(selector)!);
+
+    expect(
+      [...container.querySelectorAll('*')].filter((node) =>
+        inOrder.includes(node),
+      ),
+    ).toEqual(inOrder);
   });
 
   it('offers a shared team’s new agent no single project, which the team could not take', async () => {

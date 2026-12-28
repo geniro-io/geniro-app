@@ -145,7 +145,7 @@ function Page({
       onDismissRefused={() => undefined}
       active
       project={{ name: 'Acme', color: 'blue', onOpen: undefined }}
-      back={{ list: 'Tasks', onList: onLeave, onPress: onLeave }}
+      back={{ list: 'Tasks', onPress: onLeave }}
       onOpenTask={() => undefined}
       onAddTask={() => undefined}
       onChange={onChange}

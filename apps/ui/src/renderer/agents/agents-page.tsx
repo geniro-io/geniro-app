@@ -31,7 +31,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { useProjectRefs } from '../projects/use-projects';
+import { useProjectRefsRead } from '../projects/use-projects';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { MEMBER_VIEW_BACK_OWNERS } from '../teams/member-sheet';
 import { defaultMemberAgent } from '../teams/team-doc';
@@ -85,7 +85,8 @@ export function AgentsPage({
     [handle],
   );
   const read = useSavedAgents(apis?.agentLibrary ?? null);
-  const projects = useProjectRefs(apis, client);
+  const projectRead = useProjectRefsRead(apis, client);
+  const { projects } = projectRead;
   const { capabilities } = useSharedCapabilities(apis?.capabilities ?? null);
   const profiles = useMemberProfileSources(active);
   const narrow = useNarrowViewport();
@@ -105,7 +106,11 @@ export function AgentsPage({
   const leaveRef = useRef<LeaveAgent | null>(null);
   const query = useOwnLiveValue('');
   const search = useLiveValue(query);
-  const choice = useProjectChoice('geniro:agents-project', projects);
+  const choice = useProjectChoice(
+    'geniro:agents-project',
+    projects,
+    projectRead.error !== null,
+  );
   const colors = useProjectColors(projects);
   const projectTeam = useProjectTeamMembers(apis?.teams ?? null, choice.picked);
 
@@ -286,6 +291,14 @@ export function AgentsPage({
               }>
               {() => (
                 <>
+                  {choice.unread ? (
+                    <LoadFailed
+                      layout="inline"
+                      what="the projects, so every agent is listed"
+                      message={projectRead.error ?? ''}
+                      onRetry={projectRead.reload}
+                    />
+                  ) : null}
                   {projectTeam.error === null ? null : (
                     <LoadFailed
                       layout="inline"

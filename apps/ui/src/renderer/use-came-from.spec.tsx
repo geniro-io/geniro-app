@@ -23,7 +23,12 @@ const returned = vi.fn<(place: Place) => void>();
 function Shell(): null {
   shell = useCameFrom(() => {
     const at = shown;
-    return { ...at, label: `${at.view} ${at.id}`, go: () => returned(at) };
+    return {
+      ...at,
+      label: `${at.view} ${at.id}`,
+      page: at.view,
+      go: () => returned(at),
+    };
   });
   wayBack = useWayBackOf(shell.cameFrom, shown.view, shown.id);
   return null;

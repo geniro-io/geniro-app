@@ -12,7 +12,7 @@ export const DockMessageContext = createContext<(() => void) | null>(null);
 /** The chat's context ring, which leaves the screen with the message box. */
 export const DockMeterContext = createContext<React.ReactNode>(null);
 
-/** The last action of a card that stands in the message box's place. */
+/** The last action of a card that stands in the message box's place, beside the ring, which stays while an answer is typed. */
 export function DockMessageButton({
   className,
 }: {
@@ -23,15 +23,16 @@ export function DockMessageButton({
   return write === null ? null : (
     <div
       className={cn(
-        'flex items-center justify-center gap-[4px] in-data-answering:hidden',
+        'flex items-center justify-center gap-[4px]',
         className,
+        !meter && 'in-data-answering:hidden',
       )}>
       {meter}
       <Button
         type="button"
         variant="ghost"
         data-slot="dock-write-message"
-        className="font-normal text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
+        className="font-normal text-muted-foreground in-data-answering:hidden max-sm:h-touch max-sm:text-[15px]"
         onClick={write}>
         Write a message instead
       </Button>

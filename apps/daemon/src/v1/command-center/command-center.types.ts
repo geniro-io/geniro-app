@@ -141,6 +141,9 @@ export const CommandCenterBoardSchema = z.object({
   managerAwaiting: RunAwaitingSchema.nullable().describe(
     'What the manager itself waits on the user for, leaving out the questions of threads it relays; null while it asks nothing of its own',
   ),
+  managerFailed: CommandCenterCardSchema.nullable().describe(
+    "The manager's own chat as a card while its last turn failed, since it is never one of cards; null otherwise",
+  ),
   pendingStarts: z
     .number()
     .int()

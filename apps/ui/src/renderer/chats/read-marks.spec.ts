@@ -106,6 +106,26 @@ describe('the entry the New messages line stands above', () => {
     );
   });
 
+  it('is a fold of team notes read in part, with the time of its first unread note, and no fold read whole', () => {
+    const notes = {
+      type: 'team-notes',
+      seq: 4,
+      createdAt: '2026-12-18T12:00:00.000Z',
+      notes: [
+        row(4, 'assistant', '2026-12-18T10:00:00.000Z'),
+        row(5, 'assistant', '2026-12-18T11:00:00.000Z'),
+        row(6, 'assistant', '2026-12-18T12:00:00.000Z'),
+      ],
+    } as unknown as TranscriptEntry;
+
+    expect(firstNewEntry([notes], 4, false)).toEqual({
+      entry: notes,
+      from: 4,
+      at: '2026-12-18T11:00:00.000Z',
+    });
+    expect(firstNewEntry([notes], 6, false)).toBeNull();
+  });
+
   it('is none while nothing but the reader’s own message came', () => {
     expect(firstNewEntry(entries.slice(0, 2), 1, false)).toBeNull();
   });

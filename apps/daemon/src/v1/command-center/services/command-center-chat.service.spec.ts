@@ -298,6 +298,23 @@ describe('CommandCenterChatService', () => {
       },
     );
 
+    it.each([
+      ['with a saved agent', WITH_TONY],
+      ['with none', START],
+    ] as const)(
+      'asks for a manager that only reads as it was sent, %s, so a CLI without that mode refuses it',
+      async (_who, input) => {
+        agentIs({ ...TONY, approval: 'auto' });
+        chats.offeredApproval.mockReturnValue('ask');
+
+        await service.open({ ...input, approval: 'plan' });
+
+        expect(chats.createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ approval: 'plan' }),
+        );
+      },
+    );
+
     it('starts nothing when the agent cannot work outside its project', async () => {
       agentAlone.mockRejectedValue(new Error('AGENT_NOT_HERE'));
 

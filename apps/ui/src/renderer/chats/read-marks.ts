@@ -180,11 +180,15 @@ export function holdsNewMessage(
  * Whether `entry` is news in its own right: it starts past `newFrom` and holds
  * a row the reader did not write. Rows landing in a block that stood before
  * (a callee's rows in its call card, a late tool result) update it and are not
- * news; a turn block is news where one of its own pieces is.
+ * news; a turn block, or a fold of team notes, is news where one of its own
+ * pieces is.
  */
 export function isNewEntry(entry: TranscriptEntry, newFrom: number): boolean {
   if (entry.type === 'turn-block') {
     return entry.entries.some((inner) => isNewEntry(inner, newFrom));
+  }
+  if (entry.type === 'team-notes') {
+    return entry.notes.some((note) => isNewToReader(note, newFrom));
   }
   const start = entryStartSeq(entry);
   return (
@@ -208,10 +212,12 @@ function firstNewAt(entry: TranscriptEntry, from: number): string {
     const inner = entry.entries.find((each) => isNewEntry(each, from));
     return inner === undefined ? '' : firstNewAt(inner, from);
   }
-  // A fold of team notes carries its newest note's time.
-  return entry.type === 'team-notes'
-    ? entry.notes[0].createdAt
-    : entryCreatedAt(entry);
+  if (entry.type === 'team-notes') {
+    return (
+      entry.notes.find((note) => isNewToReader(note, from))?.createdAt ?? ''
+    );
+  }
+  return entryCreatedAt(entry);
 }
 
 /**

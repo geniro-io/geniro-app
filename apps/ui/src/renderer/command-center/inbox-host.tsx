@@ -108,6 +108,7 @@ import { managerColorsOf, useProjectGroupColors } from './project-colors';
 import {
   attentionReadFailure,
   cardRunId,
+  needsYouReadFailure,
   useAttentionCards,
 } from './use-attention-cards';
 import { useCommandCenterBoard } from './use-command-center-board';
@@ -199,7 +200,14 @@ export function InboxHost({
       rawBoard.cards === null ? null : markHeldRuns(rawBoard.cards, heldRunIds),
     [rawBoard.cards, heldRunIds],
   );
-  const { manager, managerAwaiting } = rawBoard;
+  const { manager, managerAwaiting, managerFailed } = rawBoard;
+  const askingCards = useMemo(
+    () =>
+      boardCards === null || managerFailed === null
+        ? boardCards
+        : [...boardCards, managerFailed],
+    [boardCards, managerFailed],
+  );
   const managerRunId = manager?.id ?? null;
 
   useReportedWhenChanged(
@@ -314,13 +322,13 @@ export function InboxHost({
     useMemo(
       () =>
         new Map(
-          (boardCards ?? []).flatMap((card) =>
+          (askingCards ?? []).flatMap((card) =>
             card.finishKey === null || card.finishKey === undefined
               ? []
               : [[card.run.id, card.finishKey] as const],
           ),
         ),
-      [boardCards],
+      [askingCards],
     ),
     sameStringMap,
   );
@@ -360,7 +368,7 @@ export function InboxHost({
   const attention = useAttentionCards({
     requests: openRequests.requests,
     requestsLoaded: openRequests.loaded,
-    boardCards,
+    boardCards: askingCards,
     items: userItems.items,
     waiting: waitingItems,
     notices: noticeStore,
@@ -369,18 +377,19 @@ export function InboxHost({
     unseen,
     unmarked,
   });
-  const failure = attentionReadFailure({
+  const reads = {
     requestsError: openRequests.error,
     boardCards,
     boardError: rawBoard.error,
     itemsFailed: userItems.items === null && userItems.failed,
-    waiting: waitingItems,
     noticesFailed: managerNotices.read && managerNotices.notices === null,
-  });
+  };
+  const failure = attentionReadFailure({ ...reads, waiting: waitingItems });
+  const counted = attention.counted && needsYouReadFailure(reads) === null;
 
   useDockBadge({
     counts: attention.counts,
-    loaded: attention.loaded && failure === null && !isRemoteRuntime(),
+    loaded: counted && !isRemoteRuntime(),
   });
 
   const opening = useLiveValue(store.opening);
@@ -452,6 +461,7 @@ export function InboxHost({
       const next: InboxView = {
         counts,
         loaded,
+        counted,
         failure,
         stack: inboxStackOf(cards, threadIdentities),
         waits: inboxWaitsOf(cards, threadIdentities, manager?.id ?? null),
@@ -493,6 +503,7 @@ export function InboxHost({
     boardCards,
     counts,
     loaded,
+    counted,
     failure,
     threadIdentities,
     manager,

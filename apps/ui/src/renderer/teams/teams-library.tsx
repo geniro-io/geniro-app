@@ -18,7 +18,7 @@ import {
   LibraryNewButton,
 } from '../components/library-header';
 import { type LiveValue, useLiveValue } from '../components/live-value';
-import { DataState } from '../components/load-state';
+import { DataState, LoadFailed } from '../components/load-state';
 import { PAGE_BODY_SCROLL } from '../components/page-header';
 import { PHONE_ROWS_CLASS } from '../components/person-card';
 import { ProjectFilter, useProjectChoice } from '../components/project-filter';
@@ -45,6 +45,8 @@ export function TeamsLibrary({
   onRetry,
   query,
   projects,
+  projectsError = null,
+  onRetryProjects,
   onOpen,
   onDelete,
   deleteAsking = null,
@@ -59,6 +61,9 @@ export function TeamsLibrary({
   /** What the search holds. */
   query: LiveValue<string>;
   projects?: readonly LibraryProject[];
+  /** Why the projects could not be read. */
+  projectsError?: string | null;
+  onRetryProjects?: () => void;
   onOpen: (slug: string) => void;
   onDelete: (entry: LibraryEntry) => void;
   /** The slug of the team whose delete question is being read, or null. */
@@ -76,7 +81,11 @@ export function TeamsLibrary({
   );
   const { names, basedOnIt } = useMemo(() => relations(entries), [entries]);
   const search = useLiveValue(query).trim();
-  const choice = useProjectChoice('geniro:teams-project', projects ?? null);
+  const choice = useProjectChoice(
+    'geniro:teams-project',
+    projects ?? null,
+    projectsError !== null,
+  );
   const colors = useProjectColors(projects ?? null);
   const inChoice = useMemo(
     () => teamsOfProject(choice.picked, entries ?? []),
@@ -120,6 +129,14 @@ export function TeamsLibrary({
             CREATE_PILL_ROOM,
           )}>
           {error && entries !== null ? <ErrorText>{error}</ErrorText> : null}
+          {choice.unread && entries !== null ? (
+            <LoadFailed
+              layout="inline"
+              what="the projects, so every team is listed"
+              message={projectsError ?? ''}
+              onRetry={onRetryProjects}
+            />
+          ) : null}
 
           <DataState
             what="teams"

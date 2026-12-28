@@ -113,6 +113,7 @@ import { plural } from '../plural';
 import {
   type ProjectTargetRef,
   useProjectRefs,
+  useProjectRefsRead,
 } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
@@ -2515,7 +2516,7 @@ export function Teams({
           }}
           onBack={narrow ? leaveForPhone : goBack}
           onUp={goUp}
-          backLabel={wayBack?.label}
+          cameFrom={wayBack}
         />
         {changeChat.dialogs}
         {deleteDialog}
@@ -2989,20 +2990,27 @@ export function Teams({
     ({ block }) => block.title.trim() || 'Untitled',
   );
   const instructionWords =
-    baseName === null
-      ? blockTitles.length <= 2
-        ? blockTitles.join(', ') || 'None'
-        : `${blockTitles.slice(0, 2).join(', ')}, +${blockTitles.length - 2}`
-      : [
-          `${inheritedBlocks.length} from ${narrow ? 'the base' : baseName}${
-            changedBlocks.length === 0
-              ? ''
-              : `, ${changedBlocks.length} changed`
-          }`,
-          ...(blockRows.length === inheritedBlocks.length
-            ? []
-            : [`${blockRows.length - inheritedBlocks.length} own`]),
-        ].join(' · ');
+    baseName === null ? (
+      <>
+        <span className="min-w-0 truncate">
+          {blockTitles.slice(0, 2).join(', ') || 'None'}
+        </span>
+        {blockTitles.length <= 2 ? null : (
+          <span className="shrink-0 tabular-nums">
+            +{blockTitles.length - 2}
+          </span>
+        )}
+      </>
+    ) : (
+      [
+        `${inheritedBlocks.length} from ${narrow ? 'the base' : baseName}${
+          changedBlocks.length === 0 ? '' : `, ${changedBlocks.length} changed`
+        }`,
+        ...(blockRows.length === inheritedBlocks.length
+          ? []
+          : [`${blockRows.length - inheritedBlocks.length} own`]),
+      ].join(' · ')
+    );
   const cliRules = cliDefaultsOf(layerOf(opened));
   const outOfTeam = leftOut(opened);
   const added = addedHere(opened);
@@ -3154,6 +3162,53 @@ export function Teams({
               : [formatDuration(figures.workedMs)]),
           ].join(' · ');
   const about = team.description?.trim() ?? '';
+  const placeRows = (
+    <ValueRows>
+      <LivesInRow
+        projectId={opened.projectId}
+        projects={projects}
+        color={projectColors.get(opened.projectId ?? '')}
+        note={
+          defaultIn.some(({ id }) => id === opened.projectId) && !narrow
+            ? ' · default there'
+            : ''
+        }
+        onChange={(projectId) => void moveTeam(projectId)}
+      />
+      {kids.length === 0 ? null : (
+        <ValueRow
+          data-section-row="based"
+          icon={<Link2 />}
+          label="Followed by"
+          value={plural(kids.length, 'team', 'teams')}
+          title={kids.map((kid) => kid.name).join(', ')}
+          onClick={() => openSection('based')}
+        />
+      )}
+      {baseName !== null ? null : (
+        <>
+          <AgentsAtOnceRow
+            value={team.maxActiveTurns}
+            ceiling={capabilities?.maxActiveTurnsCeiling ?? null}
+            onChange={(maxActiveTurns) =>
+              editTeam((current) => ({ ...current, maxActiveTurns }))
+            }
+          />
+          <CommitMarkingRow
+            value={team.commitAttribution ?? 'inherit'}
+            inherited={appCommitMarking?.mode ?? null}
+            inheritsFrom="app"
+            onChange={(next) =>
+              editTeam((current) => ({
+                ...current,
+                commitAttribution: ownCommitMarking(next) ?? undefined,
+              }))
+            }
+          />
+        </>
+      )}
+    </ValueRows>
+  );
   const teamFace = (
     <div className="@container/team flex flex-col gap-[24px]">
       {about === '' && !(narrow && activeSlug) ? null : (
@@ -3186,55 +3241,10 @@ export function Teams({
           />
         </ValueRows>
       )}
-      <div className="flex flex-col gap-[24px] @min-[720px]/team:grid @min-[720px]/team:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @min-[720px]/team:items-start">
-        <div className="contents @min-[720px]/team:flex @min-[720px]/team:min-w-0 @min-[720px]/team:flex-col @min-[720px]/team:gap-[24px]">
-          <div className="order-1 min-w-0">{stagesBlock}</div>
-          <div className="order-3 min-w-0">
-            <ValueRows>
-              <ValueRow
-                data-section-row="instructions"
-                icon={<FileText />}
-                label="Instructions"
-                value={
-                  blockProblems > 0 ? toFix(blockProblems) : instructionWords
-                }
-                onClick={() => openSection('instructions')}
-              />
-              {activeSlug === null ? null : (
-                <>
-                  <ValueRow
-                    data-section-row="knowledge"
-                    icon={<BookOpen />}
-                    label="Knowledge"
-                    value={knowledgeWords(teamKnowledge, baseName !== null)}
-                    onClick={() => openSection('knowledge')}
-                  />
-                  <ValueRow
-                    data-section-row="memory"
-                    icon={<Brain />}
-                    label="Memory"
-                    value={notesWords}
-                    onClick={() => openSection('memory')}
-                  />
-                  <ValueRow
-                    data-section-row="stats"
-                    icon={<ChartColumn />}
-                    label="Results"
-                    value={resultsWords}
-                    title={
-                      kids.length === 0
-                        ? undefined
-                        : 'With the chats of the teams that follow it'
-                    }
-                    onClick={() => openSection('stats')}
-                  />
-                </>
-              )}
-            </ValueRows>
-          </div>
-        </div>
-        <div className="contents @min-[720px]/team:flex @min-[720px]/team:min-w-0 @min-[720px]/team:flex-col @min-[720px]/team:gap-[24px]">
-          <div className="order-2 flex min-w-0 flex-col gap-[12px]">
+      <div className="flex flex-col gap-[24px] @min-[640px]/team:grid @min-[640px]/team:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @min-[640px]/team:grid-rows-[auto_1fr] @min-[640px]/team:items-start">
+        <div className="min-w-0">{stagesBlock}</div>
+        <div className="flex min-w-0 flex-col gap-[24px] @min-[640px]/team:col-start-2 @min-[640px]/team:row-span-2 @min-[640px]/team:row-start-1">
+          <div className="flex min-w-0 flex-col gap-[12px]">
             <LiveTeamPart store={teamStore} read={memberIdentitiesOf}>
               {(live) => {
                 const labels = memberLabels(live.members);
@@ -3349,54 +3359,52 @@ export function Teams({
               </ValueRows>
             )}
           </div>
-          <div className="order-4 min-w-0">
-            <ValueRows>
-              <LivesInRow
-                projectId={opened.projectId}
-                projects={projects}
-                color={projectColors.get(opened.projectId ?? '')}
-                note={
-                  defaultIn.some(({ id }) => id === opened.projectId) && !narrow
-                    ? ' · default there'
-                    : ''
-                }
-                onChange={(projectId) => void moveTeam(projectId)}
-              />
-              {kids.length === 0 ? null : (
-                <ValueRow
-                  data-section-row="based"
-                  icon={<Link2 />}
-                  label="Followed by"
-                  value={plural(kids.length, 'team', 'teams')}
-                  title={kids.map((kid) => kid.name).join(', ')}
-                  onClick={() => openSection('based')}
-                />
-              )}
-              {baseName !== null ? null : (
-                <>
-                  <AgentsAtOnceRow
-                    value={team.maxActiveTurns}
-                    ceiling={capabilities?.maxActiveTurnsCeiling ?? null}
-                    onChange={(maxActiveTurns) =>
-                      editTeam((current) => ({ ...current, maxActiveTurns }))
-                    }
-                  />
-                  <CommitMarkingRow
-                    value={team.commitAttribution ?? 'inherit'}
-                    inherited={appCommitMarking?.mode ?? null}
-                    inheritsFrom="app"
-                    onChange={(next) =>
-                      editTeam((current) => ({
-                        ...current,
-                        commitAttribution: ownCommitMarking(next) ?? undefined,
-                      }))
-                    }
-                  />
-                </>
-              )}
-            </ValueRows>
-          </div>
+          {narrow ? null : placeRows}
         </div>
+        <div className="min-w-0">
+          <ValueRows>
+            <ValueRow
+              data-section-row="instructions"
+              icon={<FileText />}
+              label="Instructions"
+              value={
+                blockProblems > 0 ? toFix(blockProblems) : instructionWords
+              }
+              onClick={() => openSection('instructions')}
+            />
+            {activeSlug === null ? null : (
+              <>
+                <ValueRow
+                  data-section-row="knowledge"
+                  icon={<BookOpen />}
+                  label="Knowledge"
+                  value={knowledgeWords(teamKnowledge, baseName !== null)}
+                  onClick={() => openSection('knowledge')}
+                />
+                <ValueRow
+                  data-section-row="memory"
+                  icon={<Brain />}
+                  label="Memory"
+                  value={notesWords}
+                  onClick={() => openSection('memory')}
+                />
+                <ValueRow
+                  data-section-row="stats"
+                  icon={<ChartColumn />}
+                  label="Results"
+                  value={resultsWords}
+                  title={
+                    kids.length === 0
+                      ? undefined
+                      : 'With the chats of the teams that follow it'
+                  }
+                  onClick={() => openSection('stats')}
+                />
+              </>
+            )}
+          </ValueRows>
+        </div>
+        {narrow ? placeRows : null}
       </div>
       {opened.projectId !== null ? null : teamPlaces.places === null &&
         teamPlaces.failed ? (
@@ -4001,7 +4009,7 @@ export function Teams({
         statuses={statuses}
         onBack={narrow ? leaveForPhone : goBack}
         onUp={goUp}
-        backLabel={wayBack?.label}
+        cameFrom={wayBack}
         headerActions={
           section === null ? (
             headerActions
@@ -4367,7 +4375,7 @@ function LiveTeamsLibrary({
   library: LiveValue<LibraryEntry[] | null>;
 } & Omit<
   React.ComponentProps<typeof TeamsLibrary>,
-  'entries' | 'projects' | 'warningsOf'
+  'entries' | 'projects' | 'projectsError' | 'onRetryProjects' | 'warningsOf'
 >): React.JSX.Element {
   const entries = useLiveValue(library);
   const slugs = useMemo(
@@ -4381,11 +4389,13 @@ function LiveTeamsLibrary({
     active,
     signInEvents: client,
   });
-  const projects = useProjectRefs(apis, client);
+  const projectRead = useProjectRefsRead(apis, client);
   return (
     <TeamsLibrary
       entries={entries}
-      projects={projects ?? undefined}
+      projects={projectRead.projects ?? undefined}
+      projectsError={projectRead.error}
+      onRetryProjects={projectRead.reload}
       warningsOf={(slug) => warnings.get(slug)}
       {...page}
     />

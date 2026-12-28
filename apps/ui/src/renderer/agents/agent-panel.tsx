@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { FootLinks } from '../components/foot-links';
 import { HelpHint } from '../components/help-hint';
 import { useLiveValue } from '../components/live-value';
+import { LoadFailed } from '../components/load-state';
 import type { CliCopy } from '../components/mcp-section';
 import { SaveState } from '../components/save-state';
 import { Button } from '../components/ui/button';
@@ -670,6 +671,14 @@ export function AgentPanel({
                 />
               ) : null}
             </ValueRows>
+            {places.places === null && places.error !== null ? (
+              <LoadFailed
+                layout="inline"
+                what="the teams it is in"
+                message={places.error}
+                onRetry={places.reload}
+              />
+            ) : null}
             {onlyTeams === true && teams.length > 0 ? (
               <div className="flex flex-col gap-[4px]">
                 <FootLinks

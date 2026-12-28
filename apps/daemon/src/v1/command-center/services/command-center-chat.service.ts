@@ -256,10 +256,10 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
       ...chips,
       ...(agent === null
         ? {
-            approval: this.chats.offeredApproval(
-              input.agentKind,
-              input.approval,
-            ),
+            approval:
+              input.approval === 'plan'
+                ? input.approval
+                : this.chats.offeredApproval(input.agentKind, input.approval),
           }
         : this.settingsOf(agent, input)),
       ...(agent === null || copy === null
@@ -283,7 +283,8 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
   /**
    * The agent's own model, account and compaction in place of the ones sent,
    * and the stricter of its approvals and the manager's: neither side is made
-   * freer by the other.
+   * freer by the other. Reading alone is stricter than any agent's own, so
+   * `plan` goes through as sent, and a CLI without it refuses the chat.
    */
   private settingsOf(
     agent: TeamMember,
@@ -308,10 +309,13 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
       autoCompactPercent: agent.autoCompactPercent,
       modelParameters: agent.modelParameters,
       configDir: agent.configDir,
-      approval: stricterApproval(
-        agent.approval,
-        memberApprovalOf(this.chats.initialApproval(agent.agent, own)),
-      ),
+      approval:
+        input.approval === 'plan'
+          ? input.approval
+          : stricterApproval(
+              agent.approval,
+              memberApprovalOf(this.chats.initialApproval(agent.agent, own)),
+            ),
     };
   }
 

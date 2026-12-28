@@ -32,7 +32,9 @@ export interface InboxView {
   counts: AttentionCounts;
   /** Every source has answered once. */
   loaded: boolean;
-  /** Why a source could not be read; the counts are not shown meanwhile. */
+  /** Every source of `counts.needsYou` was read, so the number is known whatever became of the rest. */
+  counted: boolean;
+  /** Why a source could not be read. */
   failure: string | null;
   stack: InboxStackView | null;
   /** Each thing the number counts, most urgent first. */
@@ -115,6 +117,7 @@ const NO_COUNTS: AttentionCounts = {
 export const EMPTY_INBOX: InboxView = {
   counts: NO_COUNTS,
   loaded: false,
+  counted: false,
   failure: null,
   stack: null,
   waits: [],
@@ -150,7 +153,7 @@ export function createInboxStore(): InboxStore {
 
 /** The one number of the app; null while it is not known. */
 export function needsYouOf(view: InboxView): number | null {
-  return view.loaded && view.failure === null ? view.counts.needsYou : null;
+  return view.counted ? view.counts.needsYou : null;
 }
 
 export function useNeedsYou(store: InboxStore): number | null {

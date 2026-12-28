@@ -169,6 +169,22 @@ describe('useProjectActivity', () => {
     expect(seen.get('a')).toBe(ago(0));
   });
 
+  it('keeps the newest of the live dates that arrived while a slower read was under way', async () => {
+    const host = daemon([run('c1', 'a', 2 * HOUR), run('c2', 'a', 3 * HOUR)]);
+    await mount(host).ready;
+
+    let answer = (): void => undefined;
+    host.state.wait = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await host.reconnect();
+    await host.status('c1', ago(0));
+    await host.status('c2', ago(HOUR));
+    await act(async () => answer());
+
+    expect(seen.get('a')).toBe(ago(0));
+  });
+
   it('reads again for a run it has not heard of, once', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

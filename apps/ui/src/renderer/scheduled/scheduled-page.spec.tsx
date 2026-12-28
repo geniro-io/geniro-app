@@ -127,6 +127,8 @@ const client = {
 const post = vi.fn();
 const onOpenThread = vi.fn();
 
+const listScroll = { current: { of: '', top: 0 } };
+
 function Harness(): React.JSX.Element {
   const list = useSchedules(apis, client);
   const [chosen, setChosen] = useStoredProject('geniro:tasks:project');
@@ -153,6 +155,7 @@ function Harness(): React.JSX.Element {
         chosenProjectId={chosen}
         onChooseProject={setChosen}
         onOpenProjectPage={() => undefined}
+        listScroll={listScroll}
       />
       <NoticeHost />
     </NoticeHostProvider>
@@ -191,6 +194,7 @@ function phoneViewport(): void {
 }
 
 beforeEach(() => {
+  listScroll.current = { of: '', top: 0 };
   changed = new Set();
   window.geniro = createPreloadStub();
   window.geniro.nudgeSchedules = vi.fn(() => Promise.resolve());
@@ -221,6 +225,23 @@ const byLabel = (
   label: string,
   scope: ParentNode = document.body,
 ): HTMLElement => scope.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+
+it('brings the list back to where it stood once another page of the section was on show', async () => {
+  const scroller = (el: HTMLElement): HTMLElement =>
+    [...el.querySelectorAll<HTMLElement>('div')].find(
+      (node) =>
+        node.className.includes('overflow-y-auto') &&
+        node.querySelector('[data-slot="schedule-row"]') !== null,
+    )!;
+  const el = await mount();
+  act(() => {
+    scroller(el).scrollTop = 80;
+    scroller(el).dispatchEvent(new Event('scroll', { bubbles: true }));
+  });
+  act(() => root!.unmount());
+
+  expect(scroller(await mount()).scrollTop).toBe(80);
+});
 
 const newScheduleButton = (): HTMLElement | null =>
   [...document.body.querySelectorAll('button')].find(

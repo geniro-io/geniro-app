@@ -185,6 +185,12 @@ export interface KnowledgeDraft {
   gone: boolean;
 }
 
+export interface KnowledgeListPlace {
+  status: KnowledgeStatusFilter;
+  search: string;
+  top: number;
+}
+
 const LEAVING_WORDS = {
   elsewhere: {
     title: 'Leave without saving?',
@@ -240,7 +246,10 @@ export function Knowledge({
   onDocumentShown,
   homeSignal = 0,
   draft,
+  listPlace,
 }: {
+  /** The list as it was left, held by the shell like `draft`. */
+  listPlace: React.RefObject<KnowledgeListPlace>;
   /** Read as the page opens and written as it closes, so leaving it loses no typed text. */
   draft: React.RefObject<KnowledgeDraft | null>;
   handle: DaemonHandle | null;
@@ -269,8 +278,10 @@ export function Knowledge({
   } = useKnowledgePlaces(apis, client);
   const inApp = useNotice();
   const totals = useKnowledgeTotals(apis, client, place);
-  const [status, setStatus] = useState<KnowledgeStatusFilter>('active');
-  const search = useOwnLiveValue('');
+  const [status, setStatus] = useState<KnowledgeStatusFilter>(
+    listPlace.current.status,
+  );
+  const search = useOwnLiveValue(listPlace.current.search);
   const q = useSettledLiveValue(search, SEARCH_DEBOUNCE_MS);
   const list = useKnowledgeList(apis, client, { place, status, q });
   const { reload: reloadList } = list;
@@ -315,7 +326,7 @@ export function Knowledge({
   const [agentsOff, setAgentsOff] = useState(false);
   const [queue, setQueue] = useState<PagerQueue | null>(null);
   const listPane = useRef<HTMLDivElement>(null);
-  const listTop = useRef(0);
+  const listTop = useRef(listPlace.current.top);
   const documentPane = useRef<HTMLElement>(null);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const [formRound, setFormRound] = useState(0);
@@ -528,6 +539,10 @@ export function Knowledge({
         : null;
   }, []);
   useEffect(() => keepDraft, [keepDraft]);
+  const keepListPlace = useLatestCallback((): void => {
+    listPlace.current = { status, search: search.get(), top: listTop.current };
+  }, []);
+  useEffect(() => keepListPlace, [keepListPlace]);
   const formPlace = useLiveValueFact(form, (value) => value.place);
   const formPlaces = usePlaceNames(places, formPlace);
   const placeGone = useLiveValueFact(
@@ -560,6 +575,9 @@ export function Knowledge({
     (asked: KnowledgeRequest): void => {
       if (asked.place !== undefined) {
         onPlaceChange(asked.place);
+        setStatus('active');
+        search.set('');
+        listTop.current = 0;
         if (asked.create === true) {
           openNewForm(asked.place);
           return;
@@ -1325,7 +1343,7 @@ export function Knowledge({
           isNew={isNew}
           onList={toList}
           onBack={goBack}
-          backLabel={wayBack?.label}
+          cameFrom={wayBack}
           onCancel={formBack}
           onReload={() => {
             const go = (): void => void reloadStale();
@@ -1426,7 +1444,7 @@ export function Knowledge({
             }
             onList={toList}
             onBack={versionsShown ? () => setPart('document') : goBack}
-            backLabel={versionsShown ? undefined : wayBack?.label}
+            cameFrom={versionsShown ? null : wayBack}
             tag={read?.status === 'archived' ? <Tag>Archived</Tag> : undefined}
             actions={
               <>

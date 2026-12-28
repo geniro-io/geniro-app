@@ -94,6 +94,19 @@ describe('ChatHeader', () => {
     expect(el.textContent).toBe('Review teamWorking');
   });
 
+  it('leads a chat a link opened back to the page the link was pressed on', () => {
+    const onBack = vi.fn();
+    const el = render(
+      <ChatHeader {...baseProps} onBack={onBack} backLabel="the task" />,
+    );
+    const back = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="Back to the task"]',
+    )!;
+
+    act(() => back.click());
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
   it('opens and closes Details, and marks them open', () => {
     const onToggleDetails = vi.fn();
     const el = render(

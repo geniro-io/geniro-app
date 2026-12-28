@@ -20,6 +20,9 @@ vi.mock('../remote/remote-session', async (importOriginal) =>
 
 const listSavedAgents = vi.hoisted(() => vi.fn());
 const saveSavedAgent = vi.hoisted(() => vi.fn());
+const listPlaces = vi.hoisted(() =>
+  vi.fn(async (): Promise<unknown> => ({ places: [] })),
+);
 const listProjects = vi.hoisted(() =>
   vi.fn(async (): Promise<unknown[]> => []),
 );
@@ -35,7 +38,7 @@ vi.mock('../daemon-api', async (importOriginal) => {
   const agentLibrary = {
     listSavedAgents,
     saveSavedAgent,
-    listSavedAgentPlaces: async () => ({ places: [] }),
+    listSavedAgentPlaces: listPlaces,
   };
   const apis = new Proxy<Record<string, unknown>>(
     { agentLibrary, teams, projects: { listProjects } },
@@ -104,9 +107,56 @@ const names = (): string[] =>
   );
 
 afterEach(() => {
+  listPlaces.mockImplementation(async () => ({ places: [] }));
   runtime.remote = false;
   localStorage.clear();
   vi.unstubAllGlobals();
+});
+
+describe('a project’s own agents while something they stand on cannot be read', () => {
+  const retry = async (): Promise<void> => {
+    await act(async () => {
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+  };
+
+  it('says every agent is listed when the projects did not load, and narrows to the kept project on Retry', async () => {
+    listSavedAgents.mockResolvedValue({
+      agents: [agent('ada', 'Ada'), agent('otto', 'Otto', 'web')],
+      unreadable: [],
+    });
+    localStorage.setItem('geniro:agents-project', 'web');
+    listProjects.mockRejectedValue(new Error('daemon away'));
+    await openPage();
+
+    expect(names()).toEqual(['Ada', 'Otto']);
+    expect(document.body.textContent).toContain('Couldn’t load the projects');
+
+    listProjects.mockResolvedValue([
+      { id: 'web', name: 'acme-web', teamSlug: null, agentId: null },
+    ]);
+    await retry();
+
+    expect(names()).toEqual(['Otto']);
+    expect(document.body.textContent).not.toContain('Couldn’t load');
+  });
+
+  it('says the teams an agent is in did not load, never that it is in none', async () => {
+    listSavedAgents.mockResolvedValue({ agents: [ROSA], unreadable: [] });
+    listProjects.mockResolvedValue([]);
+    listPlaces.mockRejectedValue(new Error('daemon away'));
+    await openPage();
+    await press('button[aria-label="Open Rosa"]');
+    const panel = document.querySelector('aside')!;
+    expect(panel.textContent).toContain('the teams it is in');
+
+    listPlaces.mockResolvedValue({ places: [] });
+    await retry();
+
+    expect(panel.textContent).not.toContain('the teams it is in');
+  });
 });
 
 describe('the project filter of the Agents page', () => {
@@ -262,6 +312,8 @@ describe('an agent opened by a link on another page', () => {
           view: 'agents',
           id: 'rosa',
           label: 'the project',
+          page: 'Acme',
+          fromView: 'projects',
           go,
           forget: vi.fn(),
         }}>

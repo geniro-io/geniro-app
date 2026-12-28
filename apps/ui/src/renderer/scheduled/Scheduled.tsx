@@ -26,6 +26,7 @@ import { PaletteDot } from '../components/ui/palette-dot';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { cn } from '../components/ui/utils';
 import { useHomeSignal } from '../components/use-home-signal';
+import { type KeptScroll, useKeptScroll } from '../components/use-kept-scroll';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -86,6 +87,7 @@ export function Scheduled({
   chosenProjectId,
   onChooseProject,
   onOpenProjectPage,
+  listScroll,
 }: {
   apis: DaemonApis | null;
   client: DaemonClient | null;
@@ -103,6 +105,8 @@ export function Scheduled({
   chosenProjectId: string | null;
   onChooseProject: (projectId: string | null) => void;
   onOpenProjectPage: (projectId: string) => void;
+  /** Where the list stood; the shell holds it so a revisit keeps it. */
+  listScroll: React.RefObject<KeptScroll>;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   const notice = useNotice();
@@ -180,6 +184,11 @@ export function Scheduled({
   }, [shown, openId, schedules, goneNotice]);
 
   const listRef = useRef<HTMLDivElement | null>(null);
+  const scroll = useKeptScroll(
+    listScroll,
+    filterId ?? '',
+    projects !== null && schedules !== null && (phone || shown === null),
+  );
   const wayBack = useWayBack('scheduled', shownId);
   const closePage = (): void => {
     const row = shownId;
@@ -571,6 +580,8 @@ export function Scheduled({
             <CreatePill label="New schedule" onPress={startNew} />
           ) : null}
           <div
+            ref={scroll.ref}
+            onScroll={scroll.onScroll}
             className={cn(
               'min-h-0 flex-1 overflow-y-auto',
               FLOATING_STATUS_SCROLLER,
@@ -610,8 +621,7 @@ export function Scheduled({
           toggling={toggling.has(shown.id)}
           status={banner}
           onClose={closeDetail}
-          onUp={closePage}
-          backLabel={wayBack?.label}
+          cameFrom={wayBack}
           onAct={act}
           onEditAt={editAt}
           onOpenThread={onOpenThread}

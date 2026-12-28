@@ -189,6 +189,7 @@ function Harness(): React.JSX.Element {
         chosenProjectId={chosen}
         onChooseProject={setChosen}
         onOpenProjectPage={() => undefined}
+        listScroll={{ current: { of: '', top: 0 } }}
       />
       <NoticeHost />
     </NoticeHostProvider>

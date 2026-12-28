@@ -156,6 +156,23 @@ const refsOf = (list: ProjectDto[]): ListedProjectRef[] =>
     teamSlug,
     agentId,
   }));
+
+/** {@link useProjectRefs} with why the last read failed and a way to ask again. */
+export function useProjectRefsRead(
+  apis: DaemonApis | null,
+  client: DaemonClient | null,
+): Omit<ProjectsList, 'projects' | 'adopt'> & {
+  projects: ListedProjectRef[] | null;
+} {
+  const { value, error, reload } = useProjectList(
+    apis,
+    client,
+    refsOf,
+    textEdit,
+  );
+  return { projects: value, error, reload };
+}
+
 /**
  * Each project's id, name, folder, chat group and default target, unchanged while those
  * are — so a screen that only picks a project neither re-reads nor re-renders
@@ -165,5 +182,5 @@ export function useProjectRefs(
   apis: DaemonApis | null,
   client: DaemonClient | null,
 ): ListedProjectRef[] | null {
-  return useProjectList(apis, client, refsOf, textEdit).value;
+  return useProjectRefsRead(apis, client).projects;
 }

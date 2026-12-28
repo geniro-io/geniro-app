@@ -198,9 +198,12 @@ describe('PinnedRequests sharing the column with the message box', () => {
     });
 
     const link = container.querySelector('[data-slot="dock-write-message"]')!;
-    expect(
-      link.parentElement?.querySelector('[data-slot="context-meter"]'),
-    ).not.toBeNull();
+    const ring = container.querySelector('[data-slot="context-meter"]')!;
+    expect(link.parentElement?.contains(ring)).toBe(true);
+    // While an answer is typed the link goes and the ring stays.
+    const goesWhileTyping = '[class*="in-data-answering:hidden"]';
+    expect(link.closest(goesWhileTyping)).not.toBeNull();
+    expect(ring.closest(goesWhileTyping)).toBeNull();
   });
 
   it('arrives folded while a message is being typed, leaving the focus in it', () => {

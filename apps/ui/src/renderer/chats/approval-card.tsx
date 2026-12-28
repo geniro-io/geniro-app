@@ -1530,7 +1530,7 @@ function QuestionCard({
                         Skip
                       </Button>
                     )}
-                    <DockMessageButton className="ml-auto max-sm:ml-0 max-sm:basis-full" />
+                    <DockMessageButton className="ml-auto max-sm:ml-0 max-sm:basis-full in-data-answering:max-sm:basis-auto" />
                   </TranscriptCardFooter>
                 </>
               ) : (

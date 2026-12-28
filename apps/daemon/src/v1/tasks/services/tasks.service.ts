@@ -509,10 +509,9 @@ export class TasksService implements OnModuleInit {
    * Put one column's cards in the order a drag left them.
    *
    * Positions are rewritten `0..n-1` over the named cards alone. A card of the
-   * same column the client did not name — another project's, on a board scoped
-   * to one — keeps its own, which leaves every project's internal order intact.
-   * On the every-project board the client names the whole mixed column, so
-   * every project's cards in it are renumbered together.
+   * same column the client did not name — another project's — keeps its
+   * own, which leaves every project's internal order intact. The board writes an
+   * order only while it shows one project.
    * A named card that has left `status` since the drag began is skipped rather
    * than pulled back into a column someone else moved it out of — decided by
    * the database per card, so a move landing mid-reorder keeps its position.

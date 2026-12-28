@@ -20,6 +20,7 @@ import {
   autopilotIntakeClosed,
   autopilotResumesAt,
 } from '../components/autopilot-mark';
+import type { WayBack } from '../components/came-from';
 import {
   CommitMarkingRow,
   ownCommitMarking,
@@ -216,7 +217,7 @@ export function ProjectDetail({
   onOpenThread,
   onBack,
   onUp,
-  backLabel,
+  cameFrom,
   startWithDetails = false,
   sectionAsk = null,
   onSectionShown,
@@ -257,7 +258,7 @@ export function ProjectDetail({
   /** To the list of projects. */
   onUp: () => void;
   /** Where `onBack` goes, when that is not the list. */
-  backLabel?: string;
+  cameFrom?: WayBack | null;
   /** Ask for the delete: the screen's own confirm dialog asks. */
   onRequestDelete: (project: ProjectDto) => void;
   /** Its delete question is being read: the menu stays open on it. */
@@ -850,7 +851,7 @@ export function ProjectDetail({
               ]
         }
         onBack={section === null ? onBack : closeSection}
-        backLabel={section === null ? backLabel : undefined}
+        cameFrom={section === null ? cameFrom : null}
         column={PEOPLE_PAGE_COLUMN}
         saveState={<ProjectSaveState {...saveStateProps} />}
         phoneSub={

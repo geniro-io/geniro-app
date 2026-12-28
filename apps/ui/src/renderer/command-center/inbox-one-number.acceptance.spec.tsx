@@ -161,6 +161,7 @@ function acceptanceDaemon() {
           generatedAt: '2026-11-27T10:05:00.000Z',
           manager: MANAGER,
           managerAwaiting: 'question',
+          managerFailed: null,
           pendingStarts: 0,
           cards:
             runIds === undefined

@@ -5218,6 +5218,12 @@ export interface CommandCenterBoardDto {
      */
     managerAwaiting: RunAwaiting | null;
     /**
+     * 
+     * @type {CommandCenterCard}
+     * @memberof CommandCenterBoardDto
+     */
+    managerFailed: CommandCenterCard | null;
+    /**
      * Threads the manager asked to start that wait on the user's Start
      * @type {number}
      * @memberof CommandCenterBoardDto

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatRelativeTime } from '../chats/relative-time';
 import { AttentionBar } from '../components/attention-bar';
 import { CountBadge } from '../components/count-badge';
-import { useLiveValue } from '../components/live-value';
+import { useLiveValue, useLiveValueFact } from '../components/live-value';
 import { ThreadFace } from '../components/thread-face';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
@@ -41,25 +41,29 @@ type Shape =
   | { kind: 'clear' }
   | { kind: 'none' };
 
+/** How many cards can wait; none while one of their sources was not read. */
+function laterOf(view: InboxView): number {
+  return view.loaded && view.failure === null ? view.counts.later : 0;
+}
+
 /** "7 need you, 1 later", in words a reader hears. */
 export function inboxCountWords(view: InboxView): string {
   const count = needsYouOf(view);
-  if (view.failure !== null) {
-    return 'Needs you did not load';
-  }
   if (count === null) {
-    return 'loading';
+    return view.failure === null ? 'loading' : 'Needs you did not load';
   }
+  const later = laterOf(view);
   const parts = [
     ...(count > 0 ? [`${count} ${count === 1 ? 'needs' : 'need'} you`] : []),
-    ...(view.counts.later > 0 ? [`${view.counts.later} can wait`] : []),
+    ...(later > 0 ? [`${later} can wait`] : []),
+    ...(view.failure === null ? [] : ['some cards did not load']),
   ];
   return parts.length === 0 ? 'nothing waits' : parts.join(', ');
 }
 
 function StackCount({ view }: { view: InboxView }): React.JSX.Element | null {
   const count = needsYouOf(view);
-  const { later } = view.counts;
+  const later = laterOf(view);
   if (count === null || (count === 0 && later === 0)) {
     return null;
   }
@@ -367,6 +371,7 @@ function wantedShape(
 }
 
 function FailedLine({ store }: { store: InboxStore }): React.JSX.Element {
+  const counted = useLiveValueFact(store.view, (view) => view.counted);
   return (
     <div
       role="alert"
@@ -377,7 +382,9 @@ function FailedLine({ store }: { store: InboxStore }): React.JSX.Element {
         aria-hidden="true"
         className="size-[14px] shrink-0 text-destructive"
       />
-      <span className="min-w-0 flex-1 truncate">Needs you did not load</span>
+      <span className="min-w-0 flex-1 truncate">
+        {counted ? 'Some cards did not load' : 'Needs you did not load'}
+      </span>
       <Button
         type="button"
         variant="secondary"

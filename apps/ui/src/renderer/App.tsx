@@ -92,6 +92,7 @@ import {
   replayChord,
   useGlobalChord,
 } from './components/use-global-chord';
+import type { KeptScroll } from './components/use-kept-scroll';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import {
@@ -114,9 +115,14 @@ import { DictationHost } from './dictation/dictation-host';
 import { HeldRunIdsContext } from './held-runs/held-runs-context';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
-import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
+import type {
+  KnowledgeDraft,
+  KnowledgeListPlace,
+  KnowledgeRequest,
+} from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
+import type { McpListPlace } from './mcp/Mcp';
 import { useMcpOverview } from './mcp/use-mcp-overview';
 import { usePluginNotifications } from './notifications/use-plugin-notifications';
 import { useScheduleNotifications } from './notifications/use-schedule-notifications';
@@ -137,7 +143,7 @@ import { useSchedules } from './scheduled/use-schedules';
 import { SectionsBoundary } from './sections-boundary';
 import { answerLineFlush } from './stats/line-flush';
 import { EpicAskContext } from './tasks/epic-thread-ask';
-import type { BoardRequest } from './tasks/Tasks';
+import type { BoardRequest, ShownCard } from './tasks/Tasks';
 import { announceTeamsChanged } from './teams/team-write-signals';
 import { TerminalDock } from './terminal/terminal-dock';
 import { TerminalPanel } from './terminal/terminal-panel';
@@ -492,6 +498,17 @@ export function App(): React.JSX.Element {
   );
   const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
   const knowledgeDraft = useRef<KnowledgeDraft | null>(null);
+  const knowledgeList = useRef<KnowledgeListPlace>({
+    status: 'active',
+    search: '',
+    top: 0,
+  });
+  const mcpList = useRef<McpListPlace>({
+    place: null,
+    search: '',
+    scroll: { current: { of: '', top: 0 } },
+  });
+  const scheduledScroll = useRef<KeptScroll>({ of: '', top: 0 });
   /** Every thread's wait, ranked, as `Chats` reports it. */
   const [waiting, setWaiting] = useState<readonly WaitReading[]>([]);
   // Teams mounts lazily on first visit, then stays mounted (hidden) like
@@ -608,15 +625,24 @@ export function App(): React.JSX.Element {
     [],
   );
   const [shownTeamSlug, setShownTeamSlug] = useState<string | null>(null);
+  const shownCard = useRef<ShownCard | null>(null);
+  const noteShownCard = useLatestCallback((card: ShownCard | null): void => {
+    shownCard.current = card;
+  }, []);
   /** Shows again the screen a link was pressed on; an item a page still shows is not opened a second time. */
   const showAgain = useLatestCallback(
     (at: {
       view: AppView;
       id: string | null;
       part: ProjectPart | null;
+      card: ShownCard | null;
     }): void => {
       if (at.view === 'projects') {
         setProjectRequest({ projectId: at.id, section: at.part });
+      }
+      if (at.card !== null && at.card.taskId !== shownCard.current?.taskId) {
+        const { projectId, taskId, within } = at.card;
+        setBoardProjectRequest({ projectId, taskId, within });
       }
       if (at.id !== null) {
         if (at.view === 'chats' && at.id !== openRunId) {
@@ -652,14 +678,18 @@ export function App(): React.JSX.Element {
       knowledge: shownDocumentId,
       settings: settingsSectionOpen ? settingsSection : null,
     };
-    const id = shown[view] ?? null;
+    const card =
+      view === 'tasks' || view === 'initiatives' ? shownCard.current : null;
+    const id = card?.taskId ?? shown[view] ?? null;
     const part = projectPart.current;
+    const page = navItem(view).label;
     return {
       view,
       id,
       label:
-        (id === null ? undefined : ITEM_WORDS[view]) ?? navItem(view).label,
-      go: () => showAgain({ view, id, part }),
+        card?.label ?? (id === null ? undefined : ITEM_WORDS[view]) ?? page,
+      page: card?.name ?? page,
+      go: () => showAgain({ view, id, part, card }),
     };
   });
   settingsWayBackRef.current = useWayBackOf(
@@ -2415,6 +2445,10 @@ export function App(): React.JSX.Element {
                                             setProjectRequest({ projectId });
                                             setView('projects');
                                           }}
+                                          onCardShown={noteShownCard}
+                                          onCardLink={(taskId) =>
+                                            noteJump('tasks', taskId)
+                                          }
                                         />
                                       ) : null}
                                     </SectionPage>
@@ -2424,6 +2458,7 @@ export function App(): React.JSX.Element {
                                           apis={apis}
                                           client={clientRef.current}
                                           list={schedules}
+                                          listScroll={scheduledScroll}
                                           request={scheduleRequest}
                                           onRequestHandled={() =>
                                             setScheduleRequest(null)
@@ -2524,6 +2559,7 @@ export function App(): React.JSX.Element {
                                           }
                                           onDocumentShown={setShownDocumentId}
                                           draft={knowledgeDraft}
+                                          listPlace={knowledgeList}
                                           homeSignal={
                                             homeSignals.knowledge ?? 0
                                           }
@@ -2540,6 +2576,7 @@ export function App(): React.JSX.Element {
                                           store={mcpOverview}
                                           place={mcpPlace}
                                           onPlaceChange={setMcpPlace}
+                                          listPlace={mcpList}
                                           homeSignal={homeSignals.mcp ?? 0}
                                           addRequest={mcpAddRequest}
                                           onAddRequestDone={() =>

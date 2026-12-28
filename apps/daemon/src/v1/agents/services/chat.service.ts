@@ -3225,6 +3225,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }): Promise<RunWire> {
     const cwd = resolveValidCwd(input.cwd);
     this.assertApprovalSupported(input.agentKind, input.approval);
+    this.assertAllowListHeld(input.agentKind, input.agent?.copy ?? null);
     this.assertEffortSupported(
       input.agentKind,
       input.effort ?? null,
@@ -3922,6 +3923,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `${agentKind} does not support the approval mode '${approval}'`,
       );
     }
+  }
+
+  /** Refuse a saved agent whose list of allowed MCP servers the run's CLI cannot hold it to: without the list its turns would reach every server of the CLI's. */
+  private assertAllowListHeld(
+    agentKind: AgentKind,
+    copy: RunAgentCopy | null,
+  ): void {
+    const reason =
+      this.adapterFor(agentKind).getConfig().mcp.allowListUnavailableReason;
+    if (copy?.mcpAllowed === undefined || reason === null) {
+      return;
+    }
+    throw new BadRequestException(
+      'MCP_ALLOW_LIST_UNSUPPORTED',
+      `${copy.name} may use only the MCP servers on its list, and ${agentKind} cannot be held to one: ${reason}. Take the list off the agent or run it on another agent app.`,
+    );
   }
 
   /**
@@ -8055,6 +8072,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const configDir = settings.configDir
         ? resolveValidConfigDir(settings.configDir)
         : undefined;
+      const agentCopy = readRunAgentCopy(settings.agentCopy);
+      this.assertAllowListHeld(agentKind, agentCopy);
       // The threshold handed to the CLI itself, where it has a control for one
       // — see `turnAutoCompact`. Resolved per turn rather than once per chat,
       // because the window it is a share of is learned from the turn that just
@@ -9351,7 +9370,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // would leave the figure blank for the whole gap between turns, which is
       // exactly when a reader is looking at what the last one cost.
       this.partials.startTurn(runId, SINGLE_AGENT_NODE);
-      const agentCopy = readRunAgentCopy(settings.agentCopy);
       const allowList = await untilAborted(
         mcpAllowListOf(
           {

@@ -20,7 +20,7 @@ import type { DaemonClient } from '../daemon-client';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { ACTION_GUARD_MS } from './attention-gallery';
 import { InboxHost } from './inbox-host';
-import { createInboxStore, type InboxStore } from './inbox-store';
+import { createInboxStore, type InboxStore, needsYouOf } from './inbox-store';
 import type * as managerDockModule from './manager-dock';
 import type * as useOpenRequestsModule from './use-open-requests';
 import type { OpenRequestsState } from './use-open-requests';
@@ -204,6 +204,7 @@ function boardOf(
     cards,
     manager: null,
     managerAwaiting: null,
+    managerFailed: null,
     pendingStarts: 0,
     generatedAt: null,
     error: null,
@@ -882,6 +883,54 @@ describe('InboxHost — what it reads', () => {
       expect(setDockBadge).toHaveBeenLastCalledWith(0);
     },
   );
+
+  it('keeps the number everywhere while only what waits for a review could not be read, and says that failure', async () => {
+    fakes.requests = requestsOf({
+      requests: [questionRequest('run-q', 'q-1')],
+    });
+    fakes.waiting = {
+      memories: null,
+      lessons: null,
+      knowledge: null,
+      readFailed: true,
+    };
+    listRead([]);
+    await draw();
+
+    expect(needsYouOf(store.view.get())).toBe(1);
+    expect(setDockBadge).toHaveBeenLastCalledWith(1);
+    expect(store.view.get().failure).toBe(
+      'The items waiting for your review could not be read.',
+    );
+  });
+
+  it('counts the manager’s own failed turn, once, with its reason and Try again, until it is hidden', async () => {
+    const retryChat = vi.fn(async () => undefined);
+    const dismissDone = vi.fn();
+    const failed = boardCard('manager-1', { status: 'failed' });
+    fakes.board = boardOf([], {
+      manager: managerRun({ status: 'failed' }),
+      managerFailed: { ...failed, failure: 'Rate limited.', finishKey: 'f1' },
+    });
+    fakes.notices = noticesOf({ dismissDone });
+    listRead([]);
+    await draw({ apis: { chats: { retryChat } } });
+
+    expect(needsYouOf(store.view.get())).toBe(1);
+    expect(store.view.get().manager?.need?.count).toBe(1);
+    expect(store.view.get().waits).toMatchObject([{ line: 'Rate limited.' }]);
+
+    await openInbox('failed:manager-1');
+    expect(gallery()?.textContent).toContain('Rate limited.');
+    await pastTheGuard();
+    await press(inGallery('[data-slot="inbox-card-retry"]'));
+    expect(retryChat).toHaveBeenCalledWith({
+      runId: 'manager-1',
+      retryChatDto: {},
+    });
+    await press(inGallery('[data-slot="inbox-card-dismiss"]'));
+    expect(dismissDone).toHaveBeenCalledWith('manager-1', null, 'f1');
+  });
 
   it('keeps an old finish nobody marked in the Inbox, after the unread ones, until the thread is read', async () => {
     const marks = { attentionAt: null, seenAt: null, lastReadRootSeq: null };

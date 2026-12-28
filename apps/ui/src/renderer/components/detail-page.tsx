@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import type { WayBack } from './came-from';
 import {
   FLOATING_STATUS_SCROLLER,
   FloatingStatus,
@@ -21,8 +22,7 @@ export function DetailPage({
   slot,
   label,
   back,
-  backLabel,
-  onUp,
+  cameFrom,
   title,
   mark,
   menu,
@@ -43,9 +43,7 @@ export function DetailPage({
   /** The list it goes back to, by name. */
   back: string;
   /** Where `onClose` goes when a link on another screen opened the page. */
-  backLabel?: string;
-  /** To the list, while `onClose` goes elsewhere. */
-  onUp?: () => void;
+  cameFrom?: WayBack | null;
   /** What the page is, by name. */
   title: string;
   /** A short fact before the name, such as a task's key. */
@@ -78,9 +76,9 @@ export function DetailPage({
       className="flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHeader
         lead={headerLead}
-        parents={[{ label: back, onPress: onUp ?? onClose }]}
+        parents={[{ label: back, onPress: onClose }]}
         onBack={onClose}
-        backLabel={backLabel}
+        cameFrom={cameFrom}
         titleLead={mark}
         title={title}
         saveState={menu}

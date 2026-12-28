@@ -2,6 +2,7 @@ import { MessagesSquare } from 'lucide-react';
 import { useRef } from 'react';
 
 import { FileActions } from '../chats/file-viewer';
+import type { WayBack } from '../components/came-from';
 import {
   FLOATING_STATUS_SCROLLER,
   FloatingStatus,
@@ -59,7 +60,7 @@ export function TeamPage({
   saveState,
   onBack,
   onUp,
-  backLabel,
+  cameFrom,
   onCloseSection,
   onCloseSubsection,
   headerActions,
@@ -77,7 +78,7 @@ export function TeamPage({
   /** To the library. */
   onUp: () => void;
   /** Where `onBack` goes, when that is not the library. */
-  backLabel?: string;
+  cameFrom?: WayBack | null;
   /** From a section to the team. */
   onCloseSection?: () => void;
   /** From a page inside a section to that section. */
@@ -133,7 +134,7 @@ export function TeamPage({
                 ? onCloseSection
                 : onBack
           }
-          backLabel={inSection ? undefined : backLabel}
+          cameFrom={inSection ? null : cameFrom}
           phoneSub={
             inSection ? (
               <span className="max-w-[45%] shrink-0 truncate">{title}</span>
@@ -189,7 +190,7 @@ export function TeamOpening({
   onRetry,
   onBack,
   onUp,
-  backLabel,
+  cameFrom,
 }: {
   title: string;
   error: string | null;
@@ -198,14 +199,14 @@ export function TeamOpening({
   onRetry: () => void;
   onBack: () => void;
   onUp: () => void;
-  backLabel?: string;
+  cameFrom?: WayBack | null;
 }): React.JSX.Element {
   return (
     <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
       <PageHeader
         lead={<SectionLead view="teams" />}
         parents={[{ label: 'Teams', onPress: onUp }]}
-        backLabel={backLabel}
+        cameFrom={cameFrom}
         title={title}
         actions={headerActions}
         column={LIBRARY_PAGE_COLUMN}

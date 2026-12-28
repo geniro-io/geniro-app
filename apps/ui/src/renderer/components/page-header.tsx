@@ -1,6 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import * as React from 'react';
 
+import type { WayBack } from './came-from';
 import { Button } from './ui/button';
 import { TitleLine } from './ui/title-line';
 import {
@@ -60,7 +61,7 @@ export function PageHeader({
   actionsGiveWay = false,
   column,
   onBack,
-  backLabel,
+  cameFrom = null,
   phoneSub,
   wrapTitle = false,
 }: {
@@ -86,14 +87,18 @@ export function PageHeader({
   column: string;
   /** Back to the nearest parent, drawn as a ‹; a lone or first parent given by name alone is this press too. */
   onBack?: () => void;
-  /** Where onBack goes, when that is not the nearest parent. */
-  backLabel?: string;
+  /** The page a link was pressed on, where onBack goes; the path names it in place of the parents. */
+  cameFrom?: Pick<WayBack, 'label' | 'page'> | null;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
   /** With `phoneSub`, a phone shows a long title whole on lines of its own, the band growing with it. */
   wrapTitle?: boolean;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
+  const path: readonly PageHeaderParent[] =
+    cameFrom === null || onBack === undefined
+      ? parents
+      : [{ label: cameFrom.page, onPress: onBack }];
   const stacked = phoneSub !== undefined && narrow;
   const wraps = stacked && wrapTitle;
   const hasLead = titleLead !== undefined && titleLead !== null;
@@ -141,7 +146,7 @@ export function PageHeader({
         type="button"
         variant="ghost"
         size="bar"
-        aria-label={`Back to ${backLabel ?? (parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!))}`}
+        aria-label={`Back to ${cameFrom?.label ?? (parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!))}`}
         className={cn(
           '-mr-[6px] ml-[var(--back-inset,-7px)] max-sm:mr-0',
           stacked ? 'max-sm:-ml-[12px]' : 'max-sm:-ml-[8px]',
@@ -250,7 +255,7 @@ export function PageHeader({
           <span className="absolute top-[9px] left-[8px]">{edgeLead}</span>
         ) : null}
         {backSlot}
-        {parents.map((parent, index) => {
+        {path.map((parent, index) => {
           const label = labelOfParent(parent);
           const press =
             typeof parent !== 'string'

@@ -356,7 +356,7 @@ export function Projects({
                     title={projects === null ? 'Loading…' : 'Not found'}
                     parents={[{ label: 'Projects', onPress: goUp }]}
                     onBack={back}
-                    backLabel={wayBack?.label}
+                    cameFrom={wayBack}
                     column={PEOPLE_PAGE_COLUMN}
                   />
                   <div data-slot="project-page" className={PAGE_BODY_SCROLL}>
@@ -407,7 +407,7 @@ export function Projects({
                   onOpenThread={onOpenThread}
                   onBack={back}
                   onUp={goUp}
-                  backLabel={wayBack?.label}
+                  cameFrom={wayBack}
                   startWithDetails={detailsOnOpen}
                   sectionAsk={sectionAsk}
                   onSectionShown={onSectionShown}

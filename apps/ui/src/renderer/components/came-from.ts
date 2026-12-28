@@ -5,6 +5,10 @@ import type { AppView } from './nav-rail';
 /** The screen a link was pressed on. */
 export interface WayBack {
   label: string;
+  /** The page it was pressed on, as the path names it. */
+  page: string;
+  /** The view it was pressed on. */
+  fromView: AppView;
   go: () => void;
 }
 

@@ -251,6 +251,8 @@ interface ChatHeaderProps extends HeaderActionProps {
   proof?: ProofCount | null;
   onOpenGoals?: () => void;
   onBack?: () => void;
+  /** Where `onBack` leads, when that is not the chat list. */
+  backLabel?: string;
   /** Phone: how many chats wait on the user (`WaitingStatus` compact). */
   waiting?: React.ReactNode;
   /** The chat list's toggle, shown while the list is collapsed. */
@@ -283,6 +285,7 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
     proof = null,
     onOpenGoals,
     onBack,
+    backLabel = 'chats',
     onShowList,
   } = props;
   const phone = useNarrowViewport();
@@ -301,19 +304,22 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
 
+  const backButton =
+    onBack === undefined ? null : (
+      <HeaderIconButton
+        icon={ChevronLeft}
+        label={`Back to ${backLabel}`}
+        slot="chat-back"
+        onPress={onBack}
+      />
+    );
+
   if (phone) {
     return (
       <header
         data-slot="chat-header"
         className="flex h-[56px] shrink-0 items-center gap-[12px] border-b border-border px-[12px]">
-        {onBack === undefined ? null : (
-          <HeaderIconButton
-            icon={ChevronLeft}
-            label="Back to chats"
-            slot="chat-back"
-            onPress={onBack}
-          />
-        )}
+        {backButton}
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="min-w-0 truncate text-[16px]/[22px] font-semibold text-foreground">
             {label}
@@ -356,7 +362,9 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
       data-slot="chat-header"
       className={cn(
         '@container flex h-[46px] shrink-0 items-center gap-[10px] border-b border-border pr-[12px]',
-        onShowList === undefined ? 'pl-[20px]' : 'pl-[8px]',
+        onShowList === undefined && backButton === null
+          ? 'pl-[20px]'
+          : 'pl-[8px]',
       )}>
       {onShowList === undefined ? null : (
         <HeaderIconButton
@@ -365,6 +373,7 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
           onPress={onShowList}
         />
       )}
+      {backButton}
       <div
         data-slot="chat-header-lead"
         className="flex min-w-0 flex-1 items-center gap-[10px]">

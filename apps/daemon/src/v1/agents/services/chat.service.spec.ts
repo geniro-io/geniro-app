@@ -18488,6 +18488,29 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(run).toMatchObject({ agentId: 'tony', workerName: 'Tony Stark' });
   });
 
+  it("starts neither a chat nor a next turn of a saved agent held to its own server list on a CLI that cannot hold it to one", async () => {
+    const { service, cursor } = setup();
+    const copy: RunAgentCopy = { name: 'Tony Stark', agent: 'cursor-agent' };
+    const withList: RunAgentCopy = { ...copy, mcpAllowed: ['sentry'] };
+    const chatOf = (held: RunAgentCopy) =>
+      service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+        commandCenter: true,
+        agent: { id: 'tony', copy: held },
+      });
+    await expect(chatOf(withList)).rejects.toMatchObject({
+      errorCode: 'MCP_ALLOW_LIST_UNSUPPORTED',
+    });
+
+    const run = await chatOf(copy);
+    await service.followSavedAgent(run.id, async () => withList);
+    await expect(service.sendMessage(run.id, 'hi')).rejects.toMatchObject({
+      errorCode: 'MCP_ALLOW_LIST_UNSUPPORTED',
+    });
+    expect(cursor.start).not.toHaveBeenCalled();
+  });
+
   it("follows the agent's file, keeps the last copy once the file is gone, and keeps its server names when the file moves to another CLI", async () => {
     const { service } = setup();
     const copy: RunAgentCopy = {

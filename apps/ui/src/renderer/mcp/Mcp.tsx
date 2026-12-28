@@ -20,6 +20,7 @@ import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useHomeSignal } from '../components/use-home-signal';
+import { type KeptScroll, useKeptScroll } from '../components/use-kept-scroll';
 import { useMcpDismissed } from '../components/use-mcp-dismissed';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -75,6 +76,13 @@ const NO_PROJECTS: readonly McpOverviewProject[] = [];
 
 type RowParts = Omit<McpRegistryRowProps, 'server'>;
 
+export interface McpListPlace {
+  /** The project whose servers were searched. */
+  place: string | null;
+  search: string;
+  scroll: { current: KeptScroll };
+}
+
 /**
  * The Connections page: every server Geniro keeps, of every place, in one list
  * with what needs the user on top; or what one project's chats get. `store` is the shell's own copy, which the menu counts from too.
@@ -92,6 +100,7 @@ export function Mcp({
   readProfiles = readCliProfileDirs,
   addRequest = null,
   onAddRequestDone,
+  listPlace,
 }: {
   api: McpPageClient | null;
   store: McpOverviewStore;
@@ -110,6 +119,8 @@ export function Mcp({
   /** Opens Add server filled in from elsewhere, e.g. a CLI server the move window could not copy. */
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
+  /** The list as it was left; the shell holds it so a revisit keeps it. */
+  listPlace: React.RefObject<McpListPlace>;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   const narrowHeader = useMediaQuery(NARROW_HEADER_QUERY);
@@ -176,14 +187,29 @@ export function Mcp({
     };
   }, [unknown, place, readFor, refresh, onPlaceChange]);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() =>
+    listPlace.current.place === place ? listPlace.current.search : '',
+  );
   const query = useSearchQuery(search, setSearch);
   const [searchOpen, setSearchOpen] = useState(false);
   const { closeDetails } = overlays;
+  const searchedPlace = useRef(place);
   useEffect(() => {
-    setSearch('');
+    if (searchedPlace.current !== place) {
+      searchedPlace.current = place;
+      setSearch('');
+    }
     closeDetails();
   }, [place, closeDetails]);
+  useEffect(() => {
+    listPlace.current.place = place;
+    listPlace.current.search = search;
+  }, [listPlace, place, search]);
+  const scroll = useKeptScroll(
+    listPlace.current.scroll,
+    `${place ?? ''}\n${search}`,
+    servers !== null,
+  );
   const all = servers ?? [];
   const needle = search.trim().toLowerCase();
   const matches = (server: McpRegistryServer): boolean =>
@@ -399,7 +425,10 @@ export function Mcp({
           )
         }
       />
-      <div className={PAGE_BODY_SCROLL}>
+      <div
+        ref={scroll.ref}
+        onScroll={scroll.onScroll}
+        className={PAGE_BODY_SCROLL}>
         <div
           {...focus.list}
           {...held.list}

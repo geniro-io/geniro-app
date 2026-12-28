@@ -51,16 +51,21 @@ export function useStoredProject(
 export function useProjectChoice<T extends { id: string }>(
   storageKey: string,
   projects: readonly T[] | null,
+  /** The project list could not be read. */
+  failed = false,
 ): {
   picked: T | null;
   /** A remembered choice whose project list has not been read yet. */
   pending: boolean;
+  /** A remembered choice that is not applied, its project list being unread for a failure. */
+  unread: boolean;
   choose: (projectId: string | null) => void;
 } {
   const [chosen, choose] = useStoredProject(storageKey);
   return {
     picked: projects?.find((project) => project.id === chosen) ?? null,
-    pending: chosen !== null && projects === null,
+    pending: chosen !== null && projects === null && !failed,
+    unread: chosen !== null && projects === null && failed,
     choose,
   };
 }

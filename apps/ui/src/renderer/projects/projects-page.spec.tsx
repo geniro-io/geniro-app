@@ -530,7 +530,7 @@ describe('Projects page', () => {
     expect(shown).toHaveBeenLastCalledWith(null);
   });
 
-  it('goes back to the page a link opened the project from, and up to the list by its crumb', async () => {
+  it('goes back to the page a link opened the project from by the arrow and by the path alike', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
     ]);
@@ -544,6 +544,8 @@ describe('Projects page', () => {
               view: 'projects',
               id: 'p1',
               label: 'the team',
+              page: 'Crew',
+              fromView: 'teams',
               go,
               forget: vi.fn(),
             }}>
@@ -555,17 +557,16 @@ describe('Projects page', () => {
     };
 
     const el = await open();
-    await act(async () =>
-      el
-        .querySelector<HTMLButtonElement>('[data-slot="page-header-parent"]')!
-        .click(),
-    );
-    expect(pageTitle(el)).toBe('Projects');
-    expect(go).not.toHaveBeenCalled();
+    const parent = el.querySelector<HTMLButtonElement>(
+      '[data-slot="page-header-parent"]',
+    )!;
+    expect(parent.textContent).toBe('Crew');
+    await act(async () => parent.click());
+    expect(go).toHaveBeenCalledOnce();
 
     await open();
     await act(async () => buttonNamed('Back to the team').click());
-    expect(go).toHaveBeenCalledOnce();
+    expect(go).toHaveBeenCalledTimes(2);
   });
 
   it('asks before a delete started from a row, and keeps the list on show', async () => {

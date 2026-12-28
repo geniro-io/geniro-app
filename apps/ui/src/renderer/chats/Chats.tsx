@@ -14753,7 +14753,7 @@ export function Chats({
   const needsYou = useLiveValueFact(inboxView, needsYouOf);
   const needsYouFailed = useLiveValueFact(
     inboxView,
-    (view) => view.failure !== null,
+    (view) => view.failure !== null && !view.counted,
   );
   const askingRuns = useMemo(
     () =>
@@ -15374,6 +15374,8 @@ export function Chats({
    * composer it only leaves the page, keeping the draft for the next visit.
    */
   const wayBack = useWayBack('chats', active ? activeRunId : null);
+  /** The Mac keeps its chat list beside the thread, so its header leads back to another page alone. */
+  const wayBackToPage = wayBack?.fromView === 'chats' ? null : wayBack;
   const phoneBack = usePhoneBackEntry(
     'chats',
     phoneDetailPage && active,
@@ -17220,7 +17222,12 @@ export function Chats({
                               onBack={
                                 narrowViewport && phoneDetailPage
                                   ? phoneBack
-                                  : (hostedChrome.onBack ?? undefined)
+                                  : (hostedChrome.onBack ?? wayBackToPage?.go)
+                              }
+                              backLabel={
+                                narrowViewport
+                                  ? wayBack?.label
+                                  : wayBackToPage?.label
                               }
                               waiting={
                                 narrowViewport && phoneDetailPage

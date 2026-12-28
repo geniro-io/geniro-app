@@ -400,21 +400,25 @@ export function attentionSplitText(counts: AttentionCounts): string {
   ].join(' · ');
 }
 
-/** Whether every source of the cards has answered once, so an empty list means nothing waits. */
-export function attentionSourcesAnswered({
+/** Whether every source of what counts in "need you" has answered once; a review and a plain finish can wait, so neither holds the number back. */
+export function needsYouSourcesAnswered({
   requestsLoaded,
   boardCards,
   items,
-  waiting,
   noticesRead,
-  unseen,
-}: AttentionSources): boolean {
+}: Pick<
+  AttentionSources,
+  'requestsLoaded' | 'boardCards' | 'items' | 'noticesRead'
+>): boolean {
+  return requestsLoaded && boardCards !== null && items !== null && noticesRead;
+}
+
+/** Whether every source of the cards has answered once, so an empty list means nothing waits. */
+export function attentionSourcesAnswered(sources: AttentionSources): boolean {
+  const { waiting, unseen } = sources;
   return (
-    requestsLoaded &&
+    needsYouSourcesAnswered(sources) &&
     unseen !== null &&
-    boardCards !== null &&
-    items !== null &&
-    noticesRead &&
     (waiting === null ||
       (waiting.memories !== null &&
         waiting.lessons !== null &&
@@ -422,13 +426,12 @@ export function attentionSourcesAnswered({
   );
 }
 
-/** Why a source of the cards has no answer yet, for the Inbox to show with Retry in place of "All caught up". */
-export function attentionReadFailure({
+/** Why a source of what counts in "need you" has no answer, so the number is not known. */
+export function needsYouReadFailure({
   requestsError,
   boardCards,
   boardError,
   itemsFailed,
-  waiting,
   noticesFailed,
 }: {
   requestsError: string | null;
@@ -436,7 +439,6 @@ export function attentionReadFailure({
   boardError: string | null;
   /** The user's own items were never read. */
   itemsFailed: boolean;
-  waiting: WaitingItemsStore | null;
   /** The manager's notices were never read, so no finished thread or notice can be shown. */
   noticesFailed: boolean;
 }): string | null {
@@ -444,11 +446,23 @@ export function attentionReadFailure({
     requestsError ??
     (boardCards === null ? boardError : null) ??
     (itemsFailed ? 'Your own items could not be read.' : null) ??
-    (waiting?.readFailed === true
-      ? 'The items waiting for your review could not be read.'
-      : null) ??
     (noticesFailed
       ? 'Finished threads and decisions waiting for you could not be read.'
+      : null)
+  );
+}
+
+/** Why a source of the cards has no answer yet, for the Inbox to show with Retry in place of "All caught up". */
+export function attentionReadFailure({
+  waiting,
+  ...counted
+}: Parameters<typeof needsYouReadFailure>[0] & {
+  waiting: WaitingItemsStore | null;
+}): string | null {
+  return (
+    needsYouReadFailure(counted) ??
+    (waiting?.readFailed === true
+      ? 'The items waiting for your review could not be read.'
       : null)
   );
 }
@@ -457,6 +471,8 @@ export function useAttentionCards(sources: AttentionSources): {
   cards: AttentionCard[];
   counts: AttentionCounts;
   loaded: boolean;
+  /** Every source of the number has answered, whatever else is still read. */
+  counted: boolean;
 } {
   const {
     requests,
@@ -470,6 +486,7 @@ export function useAttentionCards(sources: AttentionSources): {
   } = sources;
   const failedReplies = useFailedReplies();
   const loaded = attentionSourcesAnswered(sources);
+  const counted = needsYouSourcesAnswered(sources);
   return useMemo(() => {
     const cards = attentionCardsOf({
       requests,
@@ -482,7 +499,7 @@ export function useAttentionCards(sources: AttentionSources): {
       unseen,
       unmarked,
     });
-    return { cards, counts: attentionCountsOf(cards), loaded };
+    return { cards, counts: attentionCountsOf(cards), loaded, counted };
   }, [
     requests,
     boardCards,
@@ -494,5 +511,6 @@ export function useAttentionCards(sources: AttentionSources): {
     unseen,
     unmarked,
     loaded,
+    counted,
   ]);
 }

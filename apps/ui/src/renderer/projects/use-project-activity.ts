@@ -139,7 +139,9 @@ export function useProjectActivity(
         if (projectId === null) {
           return;
         }
-        heard.current.set(projectId, activityAt);
+        if (activityAt > (heard.current.get(projectId) ?? '')) {
+          heard.current.set(projectId, activityAt);
+        }
         if (isStep(activityAt, shown.current.get(projectId))) {
           show(new Map(shown.current).set(projectId, activityAt));
         }

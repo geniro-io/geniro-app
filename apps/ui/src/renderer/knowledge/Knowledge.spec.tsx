@@ -169,6 +169,7 @@ const knowledgePage = (
         onRequestHandled={() => undefined}
         onDocumentShown={() => undefined}
         draft={{ current: null }}
+        listPlace={{ current: { status: 'active', search: '', top: 0 } }}
         {...props}
       />
       <NoticeHost />
@@ -3392,6 +3393,35 @@ describe('Knowledge — a document in the list’s place', () => {
     },
   );
 
+  it('stands where it was left once another page of the section was on show', async () => {
+    holds([headOf('a'), headOf('b')]);
+    const listPlace = {
+      current: { status: 'active' as const, search: '', top: 0 },
+    };
+    const scroller = (el: HTMLElement): HTMLElement =>
+      el.querySelector<HTMLElement>('[data-slot="knowledge-scroll"]')!;
+    const el = await mount({ listPlace });
+    await type(
+      el.querySelector<HTMLInputElement>('[aria-label="Search documents"]')!,
+      'Doc',
+    );
+    await searchSettles();
+    await act(async () => {
+      scroller(el).scrollTop = 120;
+      scroller(el).dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    await act(async () => root!.unmount());
+
+    const again = await mount({ listPlace });
+    await searchSettles();
+
+    expect(
+      again.querySelector<HTMLInputElement>('[aria-label="Search documents"]')
+        ?.value,
+    ).toBe('Doc');
+    expect(scroller(again).scrollTop).toBe(120);
+  });
+
   it('keeps Escape to the form while a document is edited', async () => {
     const el = await mount();
     await openRow(el);
@@ -3424,12 +3454,14 @@ describe('Knowledge — a document in the list’s place', () => {
     }
   });
 
-  it('takes the arrow to the screen a link was pressed on, and the path’s Knowledge to the list', async () => {
+  it('takes the arrow and the path alike to the screen a link was pressed on', async () => {
     const go = vi.fn();
     const from = {
       view: 'knowledge' as const,
       id: 'd1',
-      label: 'Chats',
+      label: 'the chat',
+      page: 'Chats',
+      fromView: 'chats' as const,
       go,
       forget: () => undefined,
     };
@@ -3446,13 +3478,11 @@ describe('Knowledge — a document in the list’s place', () => {
       return container;
     };
 
-    await press(pane(await mountFrom()), 'Back to Chats');
+    await press(pane(await mountFrom()), 'Back to the chat');
     expect(go).toHaveBeenCalledTimes(1);
 
-    const el = await mountFrom();
-    await press(pane(el), 'Knowledge');
-    expect(listShown(el)).toBe(true);
-    expect(go).toHaveBeenCalledTimes(1);
+    await press(pane(await mountFrom()), 'Chats');
+    expect(go).toHaveBeenCalledTimes(2);
   });
 
   it('draws no place in the list over a phone’s document', async () => {

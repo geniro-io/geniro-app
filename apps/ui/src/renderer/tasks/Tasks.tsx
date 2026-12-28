@@ -111,7 +111,13 @@ import { blockerName, unfinishedBlockers } from './task-blockers';
 import { TASK_POPUP_KEY, TaskDetail } from './task-detail';
 import type { TaskFieldsContext } from './task-fields';
 import { TaskFilter } from './task-filter';
-import { TaskColumns, TaskList, TaskListSkeleton } from './task-groups';
+import {
+  CLOSED_BATCH,
+  drawnGroups,
+  TaskColumns,
+  TaskList,
+  TaskListSkeleton,
+} from './task-groups';
 import { taskIdentifier } from './task-identifier';
 import type { CardFacts, CardProject } from './task-parts';
 import { movable } from './task-row';
@@ -148,6 +154,19 @@ const TYPES_NOTICE_KEY = 'geniro:board:types-notice';
 export interface BoardRequest {
   projectId: string;
   taskId?: string;
+  /** The initiative whose page the card stood over. */
+  within?: string | null;
+}
+
+/** The card a page of its own shows. */
+export interface ShownCard {
+  projectId: string;
+  taskId: string;
+  within: string | null;
+  /** How a way back to it is said, such as `the task`. */
+  label: string;
+  /** How the path names it: its key, where it has one. */
+  name: string | null;
 }
 
 interface NewTaskDraft {
@@ -174,6 +193,8 @@ export function Tasks({
   projectRequest = null,
   onProjectRequestHandled,
   onOpenProjectPage,
+  onCardShown,
+  onCardLink,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -194,6 +215,9 @@ export function Tasks({
   projectRequest?: BoardRequest | null;
   onProjectRequestHandled?: () => void;
   onOpenProjectPage?: (projectId: string) => void;
+  onCardShown?: (card: ShownCard | null) => void;
+  /** A link on one card's page is about to open another card. */
+  onCardLink?: (taskId: string) => void;
 }): React.JSX.Element {
   const [apis, setApis] = useState<DaemonApis | null>(null);
   useEffect(() => {
@@ -236,18 +260,27 @@ export function Tasks({
 
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [openEpicId, setOpenEpicId] = useState<string | null>(null);
-  const [viewId, setViewId] = useState(ACTIVE_VIEW);
-  const [filter, setFilter] = useState<TaskViewFilter>(NO_FILTER);
+  const [chosenView, setChosenView] = useState<{
+    id: string;
+    projectId: string | null;
+  }>({ id: ACTIVE_VIEW, projectId: null });
+  const setViewId = (id: string): void =>
+    setChosenView({ id, projectId: pickedId });
+  const [chosenFilter, setFilter] = useState<TaskViewFilter>(NO_FILTER);
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
+  const [closedShown, setClosedShown] = useState(CLOSED_BATCH);
   const [display, setDisplay] = useBoardDisplay(pickedId);
   const views = useTaskViews(apis, client, pickedId);
+  /** A saved filter belongs to the project it was picked in, so another project never waits for its own to be read. */
   const viewGone =
-    !BUILT_IN_VIEWS.includes(viewId) &&
-    (pickedId === null ||
-      (views.read && !views.views.some((view) => view.id === viewId)));
+    !BUILT_IN_VIEWS.includes(chosenView.id) &&
+    (chosenView.projectId !== pickedId ||
+      (views.read && !views.views.some((view) => view.id === chosenView.id)));
+  const viewId = viewGone ? ACTIVE_VIEW : chosenView.id;
+  const filter = viewGone ? NO_FILTER : chosenFilter;
   useEffect(() => {
     if (viewGone) {
-      setViewId(ACTIVE_VIEW);
+      setChosenView({ id: ACTIVE_VIEW, projectId: null });
       setFilter(NO_FILTER);
     }
   }, [viewGone]);
@@ -310,8 +343,8 @@ export function Tasks({
       setOpenTaskId(null);
       setOpenEpicId(null);
     },
-    onOpenCard: (cardId) => {
-      setOpenEpicId(null);
+    onOpenCard: (cardId, within) => {
+      setOpenEpicId(within);
       openTask(cardId);
     },
   });
@@ -489,13 +522,13 @@ export function Tasks({
 
   const pageRef = useRef<HTMLDivElement | null>(null);
   const focusRow = useRowFocus(pageRef, board.tasks);
-  /** Places by hand belong to one project: while all are listed a move changes the status alone. */
+  /** Only a list in its manual order gives a card a place; in any other a move changes the status alone. */
   const placeTask = useLatestCallback(
     (taskId: string, status: string, before: string | null): Promise<void> =>
-      pickedId === null
-        ? board.moveTask(taskId, status)
-        : board.placeTask(taskId, status, before),
-    [pickedId, board.moveTask, board.placeTask],
+      pickedId !== null && handOrdered
+        ? board.placeTask(taskId, status, before)
+        : board.moveTask(taskId, status),
+    [pickedId, handOrdered, board.moveTask, board.placeTask],
   );
   const placeKeyboardTask = useLatestCallback(
     (taskId: string, status: string, before: string | null): void => {
@@ -700,10 +733,11 @@ export function Tasks({
       focusRow(id);
     }
   }, [openTaskId, focusRow]);
-  const wayBack = useWayBack('tasks', openTaskId ?? openEpicId);
+  const taskCameFrom = useWayBack('tasks', openTaskId);
+  const epicCameFrom = useWayBack('tasks', openEpicId);
   const backFromTask = (): void => {
     closeTask();
-    wayBack?.go();
+    taskCameFrom?.go();
   };
   const cardCoversBoard = phone && openTaskRow !== null;
   const closeCardForPhone = usePhoneBackEntry(
@@ -720,7 +754,7 @@ export function Tasks({
   }, [openEpicId, focusRow]);
   const leaveEpic = (): void => {
     closeEpic();
-    wayBack?.go();
+    epicCameFrom?.go();
   };
   const leaveEpicForPhone = usePhoneBackEntry(
     'board-epic',
@@ -728,6 +762,46 @@ export function Tasks({
     leaveEpic,
   );
   const closeCard = cardCoversBoard ? closeCardForPhone : backFromTask;
+  /** A link on the open task's page: back from what it opens leads to that task. */
+  const openLinkedCard = (taskId: string): void => {
+    if (taskId === openEpicId) {
+      setOpenTaskId(null);
+      return;
+    }
+    onCardLink?.(taskId);
+    openTask(taskId);
+  };
+  const shownRow = openTaskRow ?? epicRow;
+  const shownKey =
+    shownRow === null
+      ? null
+      : taskIdentifier(taskKeyOf(shownRow), shownRow.number);
+  const reportCard = useLatestCallback(
+    (card: ShownCard | null) => onCardShown?.(card),
+    [],
+  );
+  useEffect(() => {
+    reportCard(
+      shownRow === null
+        ? null
+        : {
+            projectId: shownRow.projectId,
+            taskId: shownRow.id,
+            within: openTaskRow === null ? null : openEpicId,
+            label:
+              shownRow.type === TaskType.Epic ? 'the initiative' : 'the task',
+            name: shownKey,
+          },
+    );
+  }, [
+    shownRow?.id,
+    shownRow?.projectId,
+    shownRow?.type,
+    openTaskRow === null,
+    openEpicId,
+    shownKey,
+    reportCard,
+  ]);
   useHomeSignal(homeSignal, () => {
     if (cardCoversBoard) {
       setOpenEpicId(null);
@@ -972,7 +1046,16 @@ export function Tasks({
       void placeTask(taskId, status, before);
     },
     onTaskKeyDown,
+    onShowMoreClosed: () => setClosedShown((count) => count + CLOSED_BATCH),
   };
+  const onScreen =
+    drawn.layout === 'board'
+      ? drawnGroups(columnsOf(viewId, shown), {
+          foldable: false,
+          folds,
+          closedShown,
+        })
+      : drawnGroups(groups, { foldable: true, folds, closedShown });
   const listed =
     board.tasksError !== null && board.tasks.length === 0 ? (
       <LoadFailed
@@ -1015,12 +1098,11 @@ export function Tasks({
             : 'No task fits this view now.'}
       </EmptyState>
     ) : drawn.layout === 'board' ? (
-      <TaskColumns {...groupActions} groups={columnsOf(viewId, shown)} />
+      <TaskColumns {...groupActions} groups={onScreen} />
     ) : (
       <TaskList
         {...groupActions}
-        groups={groups}
-        folds={folds}
+        groups={onScreen}
         onFold={(group, folded) =>
           setFolds((current) => ({ ...current, [group]: folded }))
         }
@@ -1030,7 +1112,7 @@ export function Tasks({
   const pageName = navItem(page).label;
   const neighbours =
     epicRow === null
-      ? [...new Set(groups.flatMap((group) => group.tasks))].filter(movable)
+      ? [...new Set(onScreen.flatMap((group) => group.shown))].filter(movable)
       : tasksOfEpic(epicRow.id);
   const place = placeOf(
     openTaskId,
@@ -1067,8 +1149,8 @@ export function Tasks({
               projectId: openTaskRow.projectId,
             })
           }
-          onOpenTask={openTask}
-          onOpenEpic={openEpic}
+          onOpenTask={openLinkedCard}
+          onOpenEpic={openLinkedCard}
           {...(activeByTask.has(openTaskRow.id) || openTaskRow.parent !== null
             ? {}
             : {
@@ -1106,8 +1188,7 @@ export function Tasks({
           pullRequestsApi={apis?.pullRequests ?? null}
           runClient={client}
           onClose={closeCard}
-          onUp={closeTask}
-          backLabel={wayBack?.label}
+          cameFrom={taskCameFrom}
           onSave={(patch) => saveCard(board, openTaskRow.id, patch)}
           onLetGo={() => {
             if (board.errorTaskId === openTaskRow.id) {
@@ -1258,8 +1339,7 @@ export function Tasks({
             project={projectFactOf(epicRow.projectId)}
             back={{
               list: pageName,
-              onList: phone ? leaveEpicForPhone : closeEpic,
-              label: wayBack?.label,
+              cameFrom: epicCameFrom,
               onPress: phone ? leaveEpicForPhone : leaveEpic,
             }}
             onOpenTask={openTask}
@@ -1539,9 +1619,12 @@ function useBoardRequest({
   onRefresh: () => void;
   onHandled: (() => void) | undefined;
   onOpenProject: (projectId: string) => void;
-  onOpenCard: (cardId: string) => void;
+  onOpenCard: (cardId: string, within: string | null) => void;
 }): void {
-  const [wanted, setWanted] = useState<string | null>(null);
+  const [wanted, setWanted] = useState<{
+    taskId: string;
+    within: string | null;
+  } | null>(null);
   const reread = useRef(false);
   const openProject = useLatestCallback(onOpenProject, []);
   const openCard = useLatestCallback(onOpenCard, []);
@@ -1556,7 +1639,7 @@ function useBoardRequest({
       openProject(request.projectId);
     } else {
       reread.current = false;
-      setWanted(request.taskId);
+      setWanted({ taskId: request.taskId, within: request.within ?? null });
     }
     handled();
   }, [request, openProject, handled]);
@@ -1564,8 +1647,8 @@ function useBoardRequest({
     if (wanted === null) {
       return;
     }
-    if (cards.some((card) => card.id === wanted)) {
-      openCard(wanted);
+    if (cards.some((card) => card.id === wanted.taskId)) {
+      openCard(wanted.taskId, wanted.within);
       setWanted(null);
     } else if (!loading) {
       if (reread.current) {

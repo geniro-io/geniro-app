@@ -47,6 +47,7 @@ import { LocalImageLoaderContext } from '../chats/local-image-loader';
 import { MarkdownContent } from '../chats/markdown-content';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
+import type { WayBack } from '../components/came-from';
 import { CopyButton } from '../components/copy-button';
 import { DetailPage } from '../components/detail-page';
 import { ErrorBanner } from '../components/error-banner';
@@ -184,8 +185,7 @@ function keepFieldFocus(event: React.MouseEvent<HTMLButtonElement>): void {
 export function TaskDetail({
   task,
   onClose,
-  onUp,
-  backLabel,
+  cameFrom,
   onSave,
   onLetGo,
   onMove,
@@ -234,10 +234,8 @@ export function TaskDetail({
   task: TaskDto;
   /** Back: to where the task was opened from. */
   onClose: () => void;
-  /** One level up, to the list; the same as `onClose` when absent. */
-  onUp?: () => void;
   /** Where `onClose` goes, when that is not the list. */
-  backLabel?: string;
+  cameFrom?: WayBack | null;
   /** Move the card to another column, from the panel rather than by dragging. */
   onMove?: (to: string) => void;
   /** Start an agent on this card — opens the run dialog, which asks first. */
@@ -1496,8 +1494,7 @@ export function TaskDetail({
         label={`Task: ${task.title}`}
         headerLead={<SectionLead view="tasks" />}
         back={place?.label ?? 'Tasks'}
-        backLabel={backLabel}
-        onUp={onUp}
+        cameFrom={cameFrom}
         mark={
           identifier === null ? undefined : (
             <span className="shrink-0 font-mono text-[12px] text-hint">

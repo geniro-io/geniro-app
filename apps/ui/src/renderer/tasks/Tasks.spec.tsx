@@ -1341,7 +1341,7 @@ describe('a card another screen asks the board to open', () => {
     expect(cardPage(el)).not.toBeNull();
   });
 
-  it('goes back to the screen it was opened from, and up to the list by its crumb', async () => {
+  it('goes back to the screen it was opened from by the arrow and by the path alike', async () => {
     const go = vi.fn();
     const opened = {
       projectRequest: { projectId: 'p1', taskId: 't1' },
@@ -1349,19 +1349,21 @@ describe('a card another screen asks the board to open', () => {
         view: 'tasks' as const,
         id: 't1',
         label: 'the project',
+        page: 'Acme',
+        fromView: 'projects' as const,
         go,
         forget: vi.fn(),
       },
     };
     const el = await board(opened);
-    await press(buttonNamed('Tasks', cardPage(el)!));
+    await press(buttonNamed('Acme', cardPage(el)!));
     expect(cardPage(el)).toBeNull();
-    expect(go).not.toHaveBeenCalled();
+    expect(go).toHaveBeenCalledOnce();
 
     const again = await board(opened);
     await pressButton('Back to the project', again);
     expect(cardPage(again)).toBeNull();
-    expect(go).toHaveBeenCalledOnce();
+    expect(go).toHaveBeenCalledTimes(2);
   });
 
   it('opens the page of an epic', async () => {
@@ -1473,7 +1475,7 @@ describe('how the tasks are displayed', () => {
     expect(mocks.updateTask).not.toHaveBeenCalled();
   });
 
-  it('gives a dragged task no place where the order is not the manual one, only a status', async () => {
+  it('gives a dragged or keyed task no place where the order is not the manual one, only a status', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       ...tasks,
       card({ id: 'started', status: TaskStatus.InProgress }),
@@ -1486,9 +1488,35 @@ describe('how the tasks are displayed', () => {
     expect(mocks.reorderTasks).not.toHaveBeenCalled();
 
     await drag(cardNode(el, 'low'), groupNamed(el, 'In progress'), 0);
-    expect(mocks.reorderTasks).toHaveBeenCalledWith({
-      reorderTasksDto: { status: 'in_progress', ids: ['started', 'low'] },
-    });
+    await key(cardNode(el, 'high'), 'ArrowRight');
+    expect(mocks.moveTaskStatus.mock.calls).toEqual(
+      ['low', 'high'].map((taskId) => [
+        { taskId, moveTaskStatusDto: { from: 'todo', to: 'in_progress' } },
+      ]),
+    );
+    expect(mocks.reorderTasks).not.toHaveBeenCalled();
+  });
+
+  it('counts an open task among the ones on screen: none of a folded group, no closed one behind Show more', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 'started', status: TaskStatus.InProgress }),
+      card({ id: 'first' }),
+      card({ id: 'next', position: 1 }),
+    ]);
+    const el = await board();
+    await press(
+      groupNamed(el, 'In progress').querySelector<HTMLElement>(
+        '[aria-expanded]',
+      )!,
+    );
+    expect(listed(el)).toEqual(['first', 'next']);
+
+    await press(cardNode(el, 'first'));
+    const pager = (): HTMLElement =>
+      cardPage(el)!.querySelector<HTMLElement>('[data-slot="list-pager"]')!;
+    expect(pager().textContent).toContain('1 / 2');
+    await press(pager().querySelector('[aria-label^="Next"]')!);
+    expect(pager().textContent).toContain('2 / 2');
   });
 
   it('drags nothing between groups that are not statuses', async () => {
@@ -1573,6 +1601,78 @@ describe('saved views', () => {
     expect(mocks.deleteTask).not.toHaveBeenCalled();
     expect(shown(el)).not.toContain('My bugs');
     expect(cardNode(el, 'chore')).not.toBeNull();
+  });
+});
+
+describe('a saved filter of one project', () => {
+  const view: TaskViewDto = {
+    id: 'v1',
+    projectId: 'p1',
+    name: 'My bugs',
+    filter: { types: ['bug'], labels: [], waiting: false },
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({
+      p1: [card({ id: 'bug', type: TaskType.Bug }), card({ id: 'chore' })],
+      p2: [card({ id: 'theirs', projectId: 'p2' })],
+    });
+  });
+
+  it.each([
+    [
+      'is still read',
+      () =>
+        new Promise(() => {
+          /* never answers */
+        }),
+    ],
+    ['could not be read', () => Promise.reject(new Error('daemon away'))],
+  ])(
+    'hides nothing of the next project while its own filters’ list %s',
+    async (_state, theirs) => {
+      mocks.listTaskViews.mockImplementation(
+        ({ projectId }: { projectId: string }) =>
+          projectId === 'p1' ? Promise.resolve([view]) : theirs(),
+      );
+      const el = await board({ chosen: 'p1' });
+      await openFilter(el);
+      await pickRow('My bugs');
+      expect(listed(el)).toEqual(['bug']);
+
+      await chooseProject(el, 'Other');
+
+      expect(listed(el)).toEqual(['theirs']);
+      expect(shown(el)).toBe('Filter: Active');
+    },
+  );
+
+  it('that is saved after another project was opened stays with its own', async () => {
+    let saved: (made: TaskViewDto) => void = () => undefined;
+    mocks.createTaskView.mockReturnValue(
+      new Promise((resolve) => {
+        saved = resolve;
+      }),
+    );
+    const el = await board({ chosen: 'p1' });
+    await filterByType(el, 'Bug');
+    await pressButton('Back from Type');
+    await pressButton('Save this filter…');
+    await type(
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Name of the filter"]',
+      )!,
+      'My bugs',
+    );
+    await pressButton('Save');
+    await chooseProject(el, 'Other');
+    await act(async () => saved(view));
+
+    expect(shown(el)).not.toContain('My bugs');
+    await openFilter(el);
+    expect(menuRow('My bugs')).toBeUndefined();
   });
 });
 

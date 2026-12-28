@@ -7,7 +7,7 @@ import { useLatestCallback } from './components/use-latest-callback';
 const STEPS_KEPT = 20;
 
 /** The screen on show, as a link pressed on it leaves it. */
-export interface Here extends WayBack {
+export interface Here extends Omit<WayBack, 'fromView'> {
   view: AppView;
   id: string | null;
 }
@@ -32,6 +32,8 @@ export function useCameFrom(here: () => Here): {
       view,
       id,
       label: from.label,
+      page: from.page,
+      fromView: from.view,
       go: () => {
         setSteps((held) => {
           const at = held.indexOf(step);

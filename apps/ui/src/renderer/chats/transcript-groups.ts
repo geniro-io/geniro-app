@@ -1518,7 +1518,7 @@ function entryId(entry: TranscriptEntry): string {
   return transcriptEntryKey(entry);
 }
 
-function entryCreatedAt(entry: TranscriptEntry): string {
+export function entryCreatedAt(entry: TranscriptEntry): string {
   if (entry.type === 'item') {
     return entry.item.createdAt;
   }

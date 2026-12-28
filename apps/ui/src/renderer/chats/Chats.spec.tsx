@@ -3200,8 +3200,14 @@ describe('Chats transcript auto-scroll', () => {
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'hi'),
       msg(2, 'assistant', 'read before'),
-      msg(3, 'assistant', 'came while away'),
-      msg(4, 'assistant', 'and more'),
+      {
+        ...msg(3, 'assistant', 'came while away'),
+        createdAt: new Date(2025, 0, 5, 14, 32).toISOString(),
+      },
+      {
+        ...msg(4, 'assistant', 'and more'),
+        createdAt: new Date(2025, 0, 6, 9, 0).toISOString(),
+      },
     ]);
     const tops = new WeakMap<Element, number>();
     const isScroller = (el: Element): boolean =>
@@ -3251,6 +3257,9 @@ describe('Chats transcript auto-scroll', () => {
 
       expect(rowAfterLine(container)).toContain('came while away');
       expect(rowAfterLine(container)).not.toContain('read before');
+      expect(newMessagesLine(container)?.textContent).toBe(
+        'New messages · after Jan 5, 2025, 14:32',
+      );
       expect(scroller.scrollTop).toBe(2400 - 8);
       (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
       await act(async () => {

@@ -79,6 +79,33 @@ describe('the entry the New messages line stands above', () => {
     expect(firstNewEntry([entries[0]!, entries[2]!], 0, true)).toBeNull();
   });
 
+  it('gives the time of the first unread row, not of the block or note fold that row stands in', () => {
+    const block = {
+      type: 'turn-block',
+      createdAt: '2026-12-18T09:00:00.000Z',
+      entries: [
+        entry(row(1, 'assistant', '2026-12-18T09:00:00.000Z')),
+        entry(row(2, 'assistant', '2026-12-18T11:00:00.000Z')),
+        entry(row(3, 'assistant', '2026-12-18T12:00:00.000Z')),
+      ],
+    } as unknown as TranscriptEntry;
+    expect(firstNewEntry([block], 1, false)?.at).toBe(
+      '2026-12-18T11:00:00.000Z',
+    );
+    const notes = {
+      type: 'team-notes',
+      seq: 4,
+      createdAt: '2026-12-18T14:00:00.000Z',
+      notes: [
+        row(4, 'assistant', '2026-12-18T13:00:00.000Z'),
+        row(5, 'assistant', '2026-12-18T14:00:00.000Z'),
+      ],
+    } as unknown as TranscriptEntry;
+    expect(firstNewEntry([notes], 1, false)?.at).toBe(
+      '2026-12-18T13:00:00.000Z',
+    );
+  });
+
   it('is none while nothing but the reader’s own message came', () => {
     expect(firstNewEntry(entries.slice(0, 2), 1, false)).toBeNull();
   });

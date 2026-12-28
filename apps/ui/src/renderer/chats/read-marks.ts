@@ -3,6 +3,7 @@ import { reportRendererIssue } from '../debug/report-ui-errors';
 import { compactionFacts, writtenByCompaction } from './compaction-payload';
 import { placedBoxOf } from './offscreen-rows';
 import {
+  entryCreatedAt,
   entryEndSeq,
   entryStartSeq,
   isPairCardEntry,
@@ -198,6 +199,19 @@ export function isNewEntry(entry: TranscriptEntry, newFrom: number): boolean {
 export interface NewMessagesStart {
   entry: TranscriptEntry;
   from: number;
+  /** When the first row under the line was written; empty when it has no time. */
+  at: string;
+}
+
+function firstNewAt(entry: TranscriptEntry, from: number): string {
+  if (entry.type === 'turn-block') {
+    const inner = entry.entries.find((each) => isNewEntry(each, from));
+    return inner === undefined ? '' : firstNewAt(inner, from);
+  }
+  // A fold of team notes carries its newest note's time.
+  return entry.type === 'team-notes'
+    ? entry.notes[0].createdAt
+    : entryCreatedAt(entry);
 }
 
 /**
@@ -230,7 +244,9 @@ export function firstNewEntry(
     return null;
   }
   const entry = entries.slice(after).find((each) => isNewEntry(each, from));
-  return entry === undefined ? null : { entry, from };
+  return entry === undefined
+    ? null
+    : { entry, from, at: firstNewAt(entry, from) };
 }
 
 const ANCHOR_SELECTOR = '[data-transcript-seq],[data-row-seq],[data-call-seq]';

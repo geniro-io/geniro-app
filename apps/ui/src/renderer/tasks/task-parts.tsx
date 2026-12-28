@@ -8,7 +8,7 @@ import { EpicRing } from './epic-look';
 import { labelDotClass } from './task-labels';
 import { isClosed } from './task-status';
 
-/** What the open project knows of its tasks, one object for the list, the columns and a big task's tasks. */
+/** What the open project knows of its tasks, one object for the list, the columns and an initiative's tasks. */
 export interface CardFacts {
   taskKey: string | null;
   stateOf: (task: TaskDto) => RowState | null;
@@ -16,7 +16,7 @@ export interface CardFacts {
   faceOf: (task: TaskDto) => React.ReactNode;
 }
 
-/** The quiet outlined pill of a row and a card: a label, a big task, why a task waits. */
+/** The quiet outlined pill of a row and a card: a label, an initiative, why a task waits. */
 export const PILL_CLASS =
   'inline-flex h-[22px] min-w-0 shrink-0 items-center gap-[6px] rounded-full px-[8px] text-[12px] whitespace-nowrap text-muted-foreground ring-1 ring-border ring-inset max-sm:h-[24px] max-sm:text-[13px]';
 
@@ -84,7 +84,7 @@ export function CardLabels({
   );
 }
 
-/** The big task a task is part of. */
+/** The initiative a task is part of. */
 export function ParentPill({
   task,
   className,
@@ -95,7 +95,7 @@ export function ParentPill({
   return task.parent === null ? null : (
     <span
       data-slot="parent-pill"
-      title={`Part of the big task ${task.parent.title}`}
+      title={`Part of the initiative ${task.parent.title}`}
       className={cn(PILL_CLASS, 'max-w-[160px]', className)}>
       <Hexagon className="size-[12px] shrink-0 text-violet" aria-hidden />
       <span className="min-w-0 truncate">{task.parent.title}</span>
@@ -103,7 +103,7 @@ export function ParentPill({
   );
 }
 
-/** How many of a big task's tasks are done; nothing for a task and for a big task without a plan. */
+/** How many of an initiative's tasks are done; nothing for a task and for an initiative without a plan. */
 export function EpicProgress({
   task,
 }: {

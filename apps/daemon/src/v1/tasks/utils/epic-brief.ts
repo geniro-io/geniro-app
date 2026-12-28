@@ -44,12 +44,12 @@ export function epicTaskBrief(input: {
   const { epic, tasks, ownId, waitedFor } = input;
   const notes = notesInOrder(tasks, ownId, waitedFor);
   return [
-    `This task is part of the epic ${epic.name} “${epic.title}”.`,
+    `This task is part of the initiative ${epic.name} “${epic.title}”.`,
     ...(epic.goal === null ? [] : [`Goal: ${epic.goal}`]),
     ...(epic.doneWhen.length === 0
       ? []
       : [
-          `The epic is done when: ${epic.doneWhen.map((text, index) => `${index + 1}) ${text}`).join(' ')}`,
+          `The initiative is done when: ${epic.doneWhen.map((text, index) => `${index + 1}) ${text}`).join(' ')}`,
         ]),
     `Its tasks: ${tasks
       .map(
@@ -58,8 +58,8 @@ export function epicTaskBrief(input: {
       )
       .join(' · ')}`,
     ...notes,
-    'If they disagree, your own task wins, then these notes, then the goal of the epic.',
-    `When you finish, one call sends your report, the new column and \`handoff\` together: \`${EPIC_TASK_FINISH_EXAMPLE}\`. Never file a task into the epic yourself: when it needs another task or another order, propose it with \`${HOST_PLAN_EPIC_TOOL}\` and go on with yours.`,
+    'If they disagree, your own task wins, then these notes, then the goal of the initiative.',
+    `When you finish, one call sends your report, the new column and \`handoff\` together: \`${EPIC_TASK_FINISH_EXAMPLE}\`. Never file a task into the initiative yourself: when it needs another task or another order, propose it with \`${HOST_PLAN_EPIC_TOOL}\` and go on with yours.`,
   ].join('\n');
 }
 
@@ -129,7 +129,7 @@ export function epicPlanBrief(input: {
 }): string {
   const { epic, revision, held, files, instructions, asked } = input;
   return [
-    `Plan the epic ${epic.name} “${epic.title}”.`,
+    `Plan the initiative ${epic.name} “${epic.title}”.`,
     epic.goal ??
       'It has no goal written yet: work it out from its title and the project, and say in the note what you took it to be.',
     ...(asked === null
@@ -143,12 +143,12 @@ export function epicPlanBrief(input: {
     ...(files.length === 0
       ? []
       : [
-          `Files attached to the epic:\n${files.map((path) => `- ${path}`).join('\n')}`,
+          `Files attached to the initiative:\n${files.map((path) => `- ${path}`).join('\n')}`,
         ]),
     `Read the project first, and change no files: this thread only plans. Then call \`${HOST_PLAN_EPIC_TOOL}\` once, with \`epic: "${epic.name}"\` and \`base_revision: ${revision}\`: the tasks in the order to do them, what each waits for, and the conditions the whole is done by. Each task is worked by an agent of its own, in its own worktree with its own pull request, and one that waits for another starts from merged code. So cut the work where each part can be merged alone, and prefer a few whole tasks to many small ones.`,
     `Types:\n${TYPE_LINES}`,
     ...(instructions === null ? [] : [instructions]),
-    'The plan creates nothing until the user approves it on the epic’s page. Once you proposed it, end your turn: do not ask whether to go on, whatever these instructions say about approval.',
+    'The plan creates nothing until the user approves it on the initiative’s page. Once you proposed it, end your turn: do not ask whether to go on, whatever these instructions say about approval.',
   ].join('\n\n');
 }
 
@@ -173,7 +173,7 @@ export function epicCheckBrief(input: {
 }): string {
   const { epic, tasks, instructions, ownWorktree } = input;
   return [
-    `Check the epic ${epic.name} “${epic.title}” as a whole. Its tasks are closed; you worked on none of them.`,
+    `Check the initiative ${epic.name} “${epic.title}” as a whole. Its tasks are closed; you worked on none of them.`,
     ...(epic.goal === null ? [] : [`Goal: ${epic.goal}`]),
     `Its conditions:\n${epic.doneWhen.map((text, index) => `${index + 1}. ${text}`).join('\n')}`,
     `Its tasks: ${tasks.map((task) => `${task.name} “${task.title}” (${STATUS_WORD[task.status]})`).join('; ')}`,
@@ -181,7 +181,7 @@ export function epicCheckBrief(input: {
       ? 'This folder is a worktree made for this check from the project’s local checkout, which may be behind. First bring it to the newest merged code: fetch, and move it to the branch the tasks were merged into. If you cannot, or a task is not merged, say so in your answers.'
       : 'This folder is the project’s own, with whatever the user has in it: leave its branch and files as they are, and say in your answers which code you checked.',
     'Try each condition on the real product as far as this machine allows, not only by reading the code or the reports, and change no code.',
-    `Then call \`${HOST_REPORT_EPIC_CHECK_TOOL}\` once with \`epic: "${epic.name}"\` and one answer per condition, in \`results\`: its number from the list above, counted from 1, \`met\`, \`not_met\` or \`not_checked\`, and what you saw. For example: \`${epicCheckExample(epic.name)}\`. If one is not met, also propose the task that would meet it with \`${HOST_PLAN_EPIC_TOOL}\`. The user closes the epic; you do not.`,
+    `Then call \`${HOST_REPORT_EPIC_CHECK_TOOL}\` once with \`epic: "${epic.name}"\` and one answer per condition, in \`results\`: its number from the list above, counted from 1, \`met\`, \`not_met\` or \`not_checked\`, and what you saw. For example: \`${epicCheckExample(epic.name)}\`. If one is not met, also propose the task that would meet it with \`${HOST_PLAN_EPIC_TOOL}\`. The user closes the initiative; you do not.`,
     ...(instructions === null ? [] : [instructions]),
   ].join('\n\n');
 }

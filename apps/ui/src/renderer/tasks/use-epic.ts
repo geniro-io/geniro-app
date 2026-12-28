@@ -140,7 +140,7 @@ export function usePlanEpic(): (epicId: string) => Promise<void> {
       notice.show({
         id: `epic-not-planned:${epicId}`,
         icon: createElement(Hexagon),
-        title: 'The big task is there, but planning did not start',
+        title: 'The initiative is there, but planning did not start',
         detail: refusal,
       });
     }

@@ -705,7 +705,7 @@ describe('a new task with everything set', () => {
     act(() => {
       dayCell(new Date(now.getFullYear(), now.getMonth(), 15)).click();
     });
-    openFromAdd('Big task');
+    openFromAdd('Initiative');
     await pickRow('Ship the board');
     openFromAdd('Starts after');
     act(() => {

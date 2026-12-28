@@ -10,14 +10,14 @@ import { TASK_TYPE_META } from './task-types';
 export const ALL_VIEW = 'all';
 export const ACTIVE_VIEW = 'active';
 export const BACKLOG_VIEW = 'backlog';
-/** The project's big tasks on a page of their own. */
+/** The project's initiatives on a page of their own. */
 export const EPICS_VIEW = 'big-tasks';
 
 export const VIEW_LABELS: Readonly<Record<string, string>> = {
   [ALL_VIEW]: 'All tasks',
   [ACTIVE_VIEW]: 'Active',
   [BACKLOG_VIEW]: 'Later',
-  [EPICS_VIEW]: 'Big tasks',
+  [EPICS_VIEW]: 'Initiatives',
 };
 
 export const NO_FILTER: TaskViewFilter = {

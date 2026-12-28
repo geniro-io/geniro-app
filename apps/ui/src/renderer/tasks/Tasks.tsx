@@ -85,6 +85,7 @@ import {
 import { useTeamLibrary } from '../teams/use-team-library';
 import { AutopilotControl } from './autopilot-control';
 import { blockedDetails, blockedSentence } from './blocked-words';
+import { BoardCrumbs } from './board-crumbs';
 import {
   type BoardDisplay,
   groupedBy,
@@ -145,6 +146,10 @@ const MOVE_ORDER: readonly string[] = [
 ];
 
 /** Said once per device to whoever had tasks before every task had a type. */
+const FIRST_OPEN: { section: BoardSection; viewId: string } = {
+  section: { kind: 'tasks' },
+  viewId: ACTIVE_VIEW,
+};
 const TYPES_NOTICE_KEY = 'geniro:board:types-notice';
 
 /** A project to open on, and a card of it to show when it is there. */
@@ -212,12 +217,12 @@ export function Tasks({
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
   const [display, setDisplay] = useBoardDisplay(projectId);
   const views = useTaskViews(apis, client, projectId);
-  const sectionOnOpen = useRef<BoardSection>({ kind: 'tasks' });
+  const onOpen = useRef(FIRST_OPEN);
   useEffect(() => {
-    setSection(sectionOnOpen.current);
-    sectionOnOpen.current = { kind: 'tasks' };
+    setSection(onOpen.current.section);
+    setViewId(onOpen.current.viewId);
+    onOpen.current = FIRST_OPEN;
     setOpenTaskId(null);
-    setViewId(ACTIVE_VIEW);
     setFilter(NO_FILTER);
     setFolds({});
   }, [projectId]);
@@ -248,7 +253,11 @@ export function Tasks({
   );
   const openEpic = useLatestCallback((epicId: string): void => {
     setOpenTaskId(null);
-    setSection({ kind: 'epic', epicId });
+    setSection((current) => ({
+      kind: 'epic',
+      epicId,
+      from: current.kind === 'epic' ? current.from : current.kind,
+    }));
   }, []);
   const openTask = useLatestCallback(
     (taskId: string): void => {
@@ -584,7 +593,10 @@ export function Tasks({
     active && cardCoversBoard,
     closeTask,
   );
-  const leaveEpic = (): void => setSection({ kind: 'epics' });
+  const leaveEpic = (): void =>
+    setSection((current) => ({
+      kind: current.kind === 'epic' ? current.from : 'epics',
+    }));
   const leaveEpicForPhone = usePhoneBackEntry(
     'board-epic',
     active && phone && epicRow !== null,
@@ -635,12 +647,25 @@ export function Tasks({
       onNavigate('tasks');
     }
   };
-  const showProject = (id: string, next: BoardSection): void => {
+  /** A project's name shows all its tasks, whatever narrowed the list before. */
+  const showProject = (id: string): void => {
     if (id === projectId) {
       setOpenTaskId(null);
-      setSection(next);
+      setSection({ kind: 'tasks' });
+      setViewId(ALL_VIEW);
+      setFilter(NO_FILTER);
     } else {
-      sectionOnOpen.current = next;
+      onOpen.current = { section: { kind: 'tasks' }, viewId: ALL_VIEW };
+      board.selectProject(id);
+    }
+    showBoard();
+  };
+  const showEpicsOf = (id: string): void => {
+    if (id === projectId) {
+      setOpenTaskId(null);
+      setSection({ kind: 'epics' });
+    } else {
+      onOpen.current = { section: { kind: 'epics' }, viewId: ACTIVE_VIEW };
       board.selectProject(id);
     }
     showBoard();
@@ -668,7 +693,7 @@ export function Tasks({
     <TaskFilter
       key={projectId}
       views={views}
-      viewId={showsEpics ? EPICS_VIEW : viewId}
+      viewId={viewId}
       filter={filter}
       labels={knownLabels}
       withEpics={!phone}
@@ -691,7 +716,7 @@ export function Tasks({
       }
     />
   );
-  const displayButton = showsEpics ? null : (
+  const displayButton = (
     <DisplayButton
       display={drawn}
       onDisplay={setDisplay}
@@ -750,7 +775,7 @@ export function Tasks({
     recentConfigDirs,
     configProfiles,
   };
-  const newLabel = showsEpics ? 'New big task' : 'New task';
+  const newLabel = showsEpics ? 'New initiative' : 'New task';
   const startNew = (): void =>
     openNew(showsEpics ? { type: TaskType.Epic } : {});
   const newButton = (
@@ -776,7 +801,7 @@ export function Tasks({
             variant="secondary"
             onClick={() => openNew({ type: TaskType.Epic })}>
             <Hexagon className="text-violet" aria-hidden />
-            Plan a big task
+            Plan an initiative
           </Button>
         </>
       }>
@@ -866,9 +891,9 @@ export function Tasks({
     neighbours,
     fromEpic === null
       ? showsEpics
-        ? 'Big tasks'
+        ? 'Initiatives'
         : viewLabel(viewId, views.views)
-      : 'Big task',
+      : 'Initiative',
     setOpenTaskId,
   );
 
@@ -989,8 +1014,8 @@ export function Tasks({
             tasksWait={tasksWait}
             epicWaits={waitsForUser}
             projectWaits={(id) => boardsWaiting.has(id)}
-            onOpenProject={(id) => showProject(id, { kind: 'tasks' })}
-            onOpenEpics={(id) => showProject(id, { kind: 'epics' })}
+            onOpenProject={showProject}
+            onOpenEpics={showEpicsOf}
             onOpenEpic={(id, epicId) => {
               if (id === projectId) {
                 openEpic(epicId);
@@ -1023,6 +1048,7 @@ export function Tasks({
                     board={board}
                     colors={colors}
                     waits={(id) => boardsWaiting.has(id)}
+                    onOpenProject={showProject}
                     {...(onOpenProjectPage === undefined
                       ? {}
                       : { onOpenProjectPage })}
@@ -1031,6 +1057,29 @@ export function Tasks({
                 </header>
                 <SectionTabs view="tasks" />
               </>
+            ) : showsEpics && project !== null ? (
+              <header className="@container/page-header flex h-page-header shrink-0 items-center gap-[8px] border-b border-border pr-[14px] pl-[20px]">
+                {columnToggle}
+                <BoardCrumbs
+                  back={{
+                    label: project.name,
+                    onPress: () => showProject(project.id),
+                  }}
+                  parents={[
+                    {
+                      label: project.name,
+                      onPress: () => showProject(project.id),
+                    },
+                  ]}>
+                  <h1 className="truncate text-[13px] font-semibold text-foreground">
+                    {VIEW_LABELS[EPICS_VIEW]}
+                  </h1>
+                </BoardCrumbs>
+                <span className="ml-auto flex shrink-0 items-center gap-[6px]">
+                  {autopilot}
+                  {newButton}
+                </span>
+              </header>
             ) : (
               <SectionHeader
                 view="tasks"
@@ -1124,7 +1173,10 @@ export function Tasks({
               facts={facts}
               workerContext={fieldsContext}
               knownLabels={knownLabels}
-              onBack={phone ? leaveEpicForPhone : leaveEpic}
+              onLeave={phone ? leaveEpicForPhone : leaveEpic}
+              from={section.kind === 'epic' ? section.from : 'epics'}
+              onOpenProject={() => showProject(epicRow.projectId)}
+              onOpenEpics={() => showEpicsOf(epicRow.projectId)}
               onOpenTask={openTask}
               onAddTask={() =>
                 openNew({
@@ -1480,12 +1532,14 @@ function ProjectSheet({
   board,
   colors,
   waits,
+  onOpenProject,
   onOpenProjectPage,
   onNewProject,
 }: {
   board: BoardApi;
   colors: ReadonlyMap<string, ProfileColor>;
   waits: (projectId: string) => boolean;
+  onOpenProject: (projectId: string) => void;
   onOpenProjectPage?: (projectId: string) => void;
   onNewProject: () => void;
 }): React.JSX.Element {
@@ -1547,7 +1601,7 @@ function ProjectSheet({
             onOpenProjectPage?.(open.id);
           }
         } else {
-          board.selectProject(value);
+          onOpenProject(value);
         }
       }}
       trigger={(props) => (
@@ -1574,7 +1628,10 @@ function OpenEpic({
   board,
   epic,
   tasks,
-  onBack,
+  from,
+  onLeave,
+  onOpenProject,
+  onOpenEpics,
   ...page
 }: {
   apis: DaemonApis | null;
@@ -1582,12 +1639,16 @@ function OpenEpic({
   board: BoardApi;
   epic: TaskDto;
   tasks: readonly TaskDto[];
+  /** The list the page was opened from, which `onLeave` goes back to. */
+  from: 'tasks' | 'epics';
+  onLeave: () => void;
+  onOpenProject: () => void;
+  onOpenEpics: () => void;
 } & Pick<
   React.ComponentProps<typeof EpicPage>,
   | 'facts'
   | 'workerContext'
   | 'knownLabels'
-  | 'onBack'
   | 'onOpenTask'
   | 'onAddTask'
   | 'onOpenThread'
@@ -1630,7 +1691,14 @@ function OpenEpic({
       }}
       refused={refused}
       onDismissRefused={board.dismissError}
-      onBack={onBack}
+      back={{
+        label: from === 'epics' ? 'Initiatives' : 'Tasks',
+        onPress: onLeave,
+      }}
+      parents={[
+        { label: project?.name ?? 'Project', onPress: onOpenProject },
+        { label: 'Initiatives', onPress: onOpenEpics },
+      ]}
       onChange={(patch) => {
         void board.updateTask(epic.id, patch);
       }}
@@ -1640,7 +1708,7 @@ function OpenEpic({
       onDelete={async () => {
         const outcome = await board.deleteTask(epic.id);
         if (outcome === 'deleted') {
-          onBack();
+          onLeave();
         }
         return outcome === 'deleted';
       }}

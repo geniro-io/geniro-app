@@ -49,7 +49,7 @@ function TabsWithParts(): React.JSX.Element {
         view: 'tasks',
         parts: [
           { id: 'tasks', label: 'Tasks', icon: KanbanSquare, waits: false },
-          { id: 'epics', label: 'Big tasks', icon: Hexagon, waits: true },
+          { id: 'epics', label: 'Initiatives', icon: Hexagon, waits: true },
         ],
         current: part,
         onSelect: setPart,
@@ -59,7 +59,7 @@ function TabsWithParts(): React.JSX.Element {
   );
 }
 
-/** Tasks draws its big tasks as a tab of their own in a phone-wide window. */
+/** Tasks draws its initiatives as a tab of their own in a phone-wide window. */
 export const PhoneParts: Story = {
   render: () => (
     <PhoneWidth>

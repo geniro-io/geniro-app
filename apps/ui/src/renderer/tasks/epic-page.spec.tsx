@@ -137,7 +137,11 @@ function Page({
       }}
       refused={null}
       onDismissRefused={() => undefined}
-      onBack={() => undefined}
+      back={{ label: 'Tasks', onPress: () => undefined }}
+      parents={[
+        { label: 'Acme', onPress: () => undefined },
+        { label: 'Initiatives', onPress: () => undefined },
+      ]}
       onOpenTask={() => undefined}
       onAddTask={() => undefined}
       onChange={onChange}
@@ -368,7 +372,7 @@ describe('an epic checked as a whole', () => {
     );
     const { el } = await show(checked(0, 0), [closedTask]);
 
-    await press(el, /^Close the big task$/);
+    await press(el, /^Close the initiative$/);
 
     expect(onClose.mock.calls).toEqual([['done']]);
   });

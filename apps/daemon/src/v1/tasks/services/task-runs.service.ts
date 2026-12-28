@@ -294,7 +294,7 @@ export class TaskRunsService implements OnModuleInit {
     if (task.type === 'epic') {
       throw new BadRequestException(
         'EPIC_NOT_RUNNABLE',
-        'an epic is not worked as a task: plan it, or run one of its tasks',
+        'an initiative is not worked as a task: plan it, or run one of its tasks',
       );
     }
     // The card's edge as this press FOUND it, so a failed start can put back

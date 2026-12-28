@@ -27,6 +27,7 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
+import { DetailsGroup } from './details-rows';
 import {
   INSPECTOR_LINK_CLASS,
   InspectorList,
@@ -837,31 +838,33 @@ export function ProcessesSection({
           <button
             type="button"
             className={INSPECTOR_LINK_CLASS}
-            title="Stop what this thread's agents left running"
+            title="Stop what this chat’s agents left running"
             onClick={() => stop.ask(detachedGroups, true)}>
             Stop all
           </button>
         )
       }>
       <div data-slot="inspector-processes">
-        <InspectorList label="Processes">
-          {shown.map((group) => (
-            <InspectorRow
-              key={group.key}
-              icon={group.role === 'cli' ? Cpu : SquareTerminal}
-              mono
-              title={group.processes
-                .map((process) => unbrokenFlags(shortCommand(process.args)))
-                .join('\n')}
-              trailing={
-                group.role === 'cli'
-                  ? `pid ${group.processes[0]?.pid ?? '?'} · ${sectionMemory(group.rssBytes)}`
-                  : sectionMemory(group.rssBytes)
-              }>
-              {group.label}
-            </InspectorRow>
-          ))}
-        </InspectorList>
+        <DetailsGroup className="px-[12px]">
+          <InspectorList label="Processes">
+            {shown.map((group) => (
+              <InspectorRow
+                key={group.key}
+                icon={group.role === 'cli' ? Cpu : SquareTerminal}
+                mono
+                title={group.processes
+                  .map((process) => unbrokenFlags(shortCommand(process.args)))
+                  .join('\n')}
+                trailing={
+                  group.role === 'cli'
+                    ? `pid ${group.processes[0]?.pid ?? '?'} · ${sectionMemory(group.rssBytes)}`
+                    : sectionMemory(group.rssBytes)
+                }>
+                {group.label}
+              </InspectorRow>
+            ))}
+          </InspectorList>
+        </DetailsGroup>
         {groups.length > SECTION_ROWS ? (
           <button
             type="button"

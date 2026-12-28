@@ -119,7 +119,7 @@ function ShellRow({
             data-slot="shell-output"
             variant="ghost"
             size="sm"
-            className="h-[24px] shrink-0 px-[6px] text-[12px] max-sm:h-control text-muted-foreground"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] text-muted-foreground max-sm:h-control max-sm:min-w-touch max-sm:text-[13px]"
             title={`Show what this command has printed — ${shell.command}`}
             onClick={() => onOpen(shell)}>
             Output
@@ -130,7 +130,7 @@ function ShellRow({
             data-slot="shell-kill"
             variant="ghost"
             size="sm"
-            className="h-[24px] shrink-0 px-[6px] text-[12px] max-sm:h-control text-destructive hover:bg-destructive-soft hover:text-destructive"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] text-destructive hover:bg-destructive-soft hover:text-destructive max-sm:h-control max-sm:min-w-touch max-sm:text-[13px]"
             title={`Stop this command (${shell.command})`}
             aria-label={`Stop ${shell.command}`}
             question="Stop this command?"
@@ -223,9 +223,12 @@ export function ShellRows({
   leftRunningOf,
   onOpen,
   onKill,
+  whole = false,
 }: {
   shells: readonly ShellRun[];
   className?: string;
+  /** On a page of their own every command is listed at once. */
+  whole?: boolean;
   /**
    * Which agent each command belongs to, keyed by shell id — see
    * {@link ShellRow}'s `agentName`. Absent leaves every row unlabelled, which
@@ -252,7 +255,8 @@ export function ShellRows({
    */
   onKill?: (shell: ShellRun) => void | Promise<void>;
 }): React.JSX.Element {
-  const { shown, expanded, setExpanded } = useShowAll(shells, SHELL_ROWS_SHOWN);
+  const limit = whole ? shells.length : SHELL_ROWS_SHOWN;
+  const { shown, expanded, setExpanded } = useShowAll(shells, limit);
   if (shells.length === 0) {
     return (
       <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">
@@ -277,15 +281,11 @@ export function ShellRows({
       </ul>
       <ShowAllButton
         total={shells.length}
-        limit={SHELL_ROWS_SHOWN}
+        limit={limit}
         expanded={expanded}
         onToggle={() => setExpanded(!expanded)}
         noun="commands"
-        label={
-          expanded
-            ? 'Show fewer'
-            : `Show ${shells.length - SHELL_ROWS_SHOWN} more`
-        }
+        label={expanded ? 'Show fewer' : `Show ${shells.length - limit} more`}
         className="h-[22px] px-[8px] text-[12px]"
       />
     </div>

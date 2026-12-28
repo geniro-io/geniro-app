@@ -2588,7 +2588,7 @@ export function AgentCard({
           type="button"
           aria-label={`Message ${agent.name}`}
           onClick={() => onMessageMember(agent)}
-          className="w-full max-sm:h-touch">
+          className="w-full max-sm:h-touch max-sm:text-[15px]">
           <MessageSquare aria-hidden="true" />
           Message
         </Button>

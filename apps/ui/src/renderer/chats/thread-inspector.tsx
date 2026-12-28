@@ -173,8 +173,8 @@ function CommandsPage({
   }, []);
   return (
     <>
-      <DetailsGroup className="px-[6px] py-[6px]">
-        <ShellRows {...commands} />
+      <DetailsGroup className="px-[6px] py-[6px] max-sm:py-[8px]">
+        <ShellRows {...commands} whole />
       </DetailsGroup>
       {processes === undefined ? null : (
         <ProcessesSection
@@ -385,7 +385,7 @@ export function ThreadInspector({
             Nothing is watched now.
           </p>
         ) : (
-          <DetailsGroup className="px-[6px] py-[6px]">
+          <DetailsGroup className="px-[6px] py-[6px] max-sm:py-[8px]">
             <MonitorRows {...watching} />
           </DetailsGroup>
         );

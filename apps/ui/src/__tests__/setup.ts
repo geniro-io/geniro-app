@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { afterAll, vi } from 'vitest';
 
 import { failOnProcessStateLeftBehind } from '../../../../vitest.process-state';
 import { limitTestsByHeartbeat } from '../../../../vitest.test-limit';
@@ -12,3 +12,7 @@ await startOnFreshGlobals();
 vi.resetModules();
 failOnProcessStateLeftBehind();
 limitTestsByHeartbeat();
+
+// A lazy page still loading would go on into the next file, and leave there a
+// module evaluated before that file's `vi.mock` registers.
+afterAll(() => vi.dynamicImportSettled(), 120_000);

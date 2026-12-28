@@ -15,6 +15,7 @@ import {
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import type { AgentKind } from '../../runs/runs.types';
@@ -145,6 +146,7 @@ export class ScheduleProposalsService {
     private readonly projectDao: ProjectDao,
     private readonly fires: ScheduleFiresService,
     private readonly teamCards: TeamCardsService,
+    private readonly profiles: ProfileIdentityService,
   ) {
     this.fires.onRunRefused(({ cards, name }, why) => {
       for (const card of cards) {
@@ -562,8 +564,11 @@ export class ScheduleProposalsService {
   private async deliverRefusal(
     { runId, requestId }: RaisedCard,
     scheduleName: string,
-    why: BaseException,
+    why: Error,
   ): Promise<void> {
+    if ((await this.profiles.ownedIdsOf([runId])).length === 0) {
+      return;
+    }
     const host = await this.hostOf(runId);
     await host.deliverOwnedCardVerdict(
       runId,

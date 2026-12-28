@@ -283,6 +283,30 @@ const changingMarks = (): Promise<unknown> =>
 const noMarks = (): Promise<unknown> =>
   Promise.resolve([null, '13,13,13', null, null]);
 
+describe('renderArtifactPreview of a settled page', () => {
+  it.each([
+    ['2501', 2400, true],
+    ['690', 690, false],
+  ])('pictures a page of %s px at %i, cut: %s', async (drawn, shown, cut) => {
+    const settled = (): PageWindow =>
+      pageWindow({
+        marks: () => Promise.resolve([drawn, '13,13,13', drawn, '1']),
+        frame: [CLEAN_SCAN],
+      });
+
+    const shots = await renderArtifactPreview(
+      depsByTheme({ light: [settled()], dark: [settled()] }),
+      PAGES,
+      LIVE,
+    );
+
+    expect(shots.map((shot) => [shot.height, shot.clipped])).toEqual([
+      [shown, cut],
+      [shown, cut],
+    ]);
+  });
+});
+
 describe('renderArtifactPreview when a page misses its deadline', () => {
   beforeEach(() => {
     vi.useFakeTimers();

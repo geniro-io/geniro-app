@@ -53,6 +53,11 @@ import type {
 } from '../adapter.types';
 import type { AgentModelParameter, AgentSkillsInput } from '../adapter.types';
 import { TITLE_SYSTEM_PROMPT, titlePrompt } from '../utils/title-prompt.utils';
+import {
+  LONG_HAIKU_COST_USD,
+  longHaikuBill,
+  longHaikuPrices,
+} from './__tests__/long-haiku-turn';
 import { ClaudeAdapter } from './claude.adapter';
 import {
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
@@ -5110,6 +5115,153 @@ describe('ClaudeAdapter — a resumed process’s first cost', () => {
   });
 });
 
+describe('ClaudeAdapter — a fresh session’s first cost', () => {
+  class ArgsAdapter extends ClaudeAdapter {
+    args(input: AgentTurnInput): string[] {
+      return this.buildArgs(input);
+    }
+
+    line(obj: unknown): AgentEvent[] {
+      return this.mapMessage(obj);
+    }
+  }
+
+  it('bills the figure Claude reports past the context price tier, then only what the next turn adds', () => {
+    const adapter = new ArgsAdapter({ prices: longHaikuPrices });
+    const args = adapter.args({
+      prompt: 'go',
+      cwd: '/proj',
+      model: 'claude-haiku-5-5',
+    });
+    const sessionId = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1];
+    const turn = (total: number, apiMs: number) => {
+      adapter.line({ type: 'system', subtype: 'init', session_id: sessionId });
+      const done = adapter
+        .line({
+          type: 'result',
+          subtype: 'success',
+          session_id: sessionId,
+          duration_ms: 14_639,
+          duration_api_ms: apiMs,
+          ...longHaikuBill(total),
+          result: 'ok',
+        })
+        .find((event) => event.type === 'turn_complete');
+      return done?.type === 'turn_complete' ? done.usage : null;
+    };
+
+    const first = turn(LONG_HAIKU_COST_USD, 13_000);
+    expect(first?.costUsd).toBeCloseTo(LONG_HAIKU_COST_USD, 8);
+    expect(first?.estimatedCostUsd).toBeUndefined();
+    expect(first?.apiMs).toBe(13_000);
+
+    const second = turn(0.2, 15_000);
+    expect(second?.costUsd).toBeCloseTo(0.02594663, 8);
+    expect(second?.apiMs).toBe(2_000);
+  });
+
+  describe('after a daemon quit and a restart', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    });
+
+    function restartedDaemon() {
+      const profile = mkdtempSync(join(tmpdir(), 'claude-fresh-cost-'));
+      const costTotalsPath = join(profile, 'session-costs.json');
+      const turnInput: AgentTurnInput = {
+        prompt: 'go',
+        cwd: profile,
+        configDir: profile,
+      };
+      const before = new ArgsAdapter({ costTotalsPath });
+      const args = before.args(turnInput);
+      const sessionId = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1]!;
+      const billed = (adapter: ArgsAdapter, total: number) => {
+        const done = adapter
+          .line({
+            type: 'result',
+            subtype: 'success',
+            session_id: sessionId,
+            total_cost_usd: total,
+            duration_ms: 5_000,
+            usage: { input_tokens: 0, output_tokens: 0 },
+            result: '',
+          })
+          .find((event) => event.type === 'turn_complete');
+        return done?.type === 'turn_complete' ? done.usage?.costUsd : null;
+      };
+      return {
+        settledTurn: (total: number) => {
+          expect(billed(before, total)).not.toBeNull();
+          vi.runAllTimers();
+        },
+        turnEndedAsItQuit: (total: number) => billed(before, total),
+        filedAsItQuit: (costUsd: number) =>
+          before.noteSpendRecorded(sessionId, costUsd),
+        nextTurn: (restored: number, total: number) => {
+          mkdirSync(join(profile, 'projects', '-Users-x'), { recursive: true });
+          writeFileSync(
+            join(profile, 'projects', '-Users-x', `${sessionId}.jsonl`),
+            `${JSON.stringify({ type: 'cost-state', sessionId, totalCostUSD: restored })}\n`,
+          );
+          const after = new ArgsAdapter({ costTotalsPath });
+          after.args({ ...turnInput, resumeSessionId: sessionId });
+          after.line({
+            type: 'system',
+            subtype: 'init',
+            session_id: sessionId,
+          });
+          return billed(after, total);
+        },
+      };
+    }
+
+    it('does not bill a first turn filed at the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.filedAsItQuit(0.1);
+
+      expect(daemon.nextTurn(0.1, 0.12)).toBeCloseTo(0.02, 8);
+    });
+
+    it('does not bill a later turn filed at the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.54, 0.73)).toBeCloseTo(0.19, 8);
+    });
+
+    it('does not bill a turn that ended right before the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      expect(daemon.turnEndedAsItQuit(0.48)).toBeCloseTo(0.11, 8);
+
+      expect(daemon.nextTurn(0.48, 0.71)).toBeCloseTo(0.23, 8);
+    });
+
+    it('bills what the CLI spent after the figure filed at the quit', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.6, 0.79)).toBeCloseTo(0.25, 8);
+    });
+
+    it('bills only new work when the CLI was killed before saving what was filed', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.37, 0.56)).toBeCloseTo(0.19, 8);
+    });
+  });
+});
+
 describe('ClaudeAdapter — editing the profile’s MCP servers', () => {
   /** A profile directory holding `.claude.json` with `config`. */
   function profile(config: Record<string, unknown>, mode = 0o644): string {
@@ -5880,6 +6032,20 @@ describe('ClaudeAdapter.askPlain', () => {
       text: reply.result,
       usage: { costUsd: 0.0001424, inputTokens: 1339, outputTokens: 17 },
     });
+  });
+
+  it('answers the CLI’s figure for a reply past the context price tier', async () => {
+    const { groupSpawnFn } = fakeListing(
+      JSON.stringify({ ...reply, ...longHaikuBill() }),
+    );
+
+    const { usage } = await new ClaudeAdapter({
+      groupSpawnFn,
+      prices: longHaikuPrices,
+    }).askPlain(ask);
+
+    expect(usage?.costUsd).toBeCloseTo(LONG_HAIKU_COST_USD, 8);
+    expect(usage?.estimatedCostUsd).toBeUndefined();
   });
 
   it.each(['', '  '])(

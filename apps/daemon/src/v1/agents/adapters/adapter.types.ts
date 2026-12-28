@@ -5810,6 +5810,11 @@ export interface AdapterConfig {
      */
     readonly loginUrlPattern: RegExp | null;
     /**
+     * The one-time code the user types on the sign-in page, for a CLI that
+     * prints one (codex `login --device-auth`): its first group is the code.
+     */
+    readonly loginDeviceCodePattern?: RegExp;
+    /**
      * Substrings that mark a failed turn as "your account session is no longer
      * valid" — matched case-insensitively against the turn's error message, and
      * the reason an error row can offer Sign in instead of only a stack trace.

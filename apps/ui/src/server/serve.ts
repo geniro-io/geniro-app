@@ -237,7 +237,8 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       control.close(() => resolve());
     });
     await gateway.stop();
-    await supervisor.stop('quit');
+    // Nobody quits a server: it goes down to come back, so the turns it cuts off go on by themselves.
+    await supervisor.stop('restart');
   };
   const watch = setInterval(() => {
     if (!supervisor.isConnected()) {

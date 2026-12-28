@@ -98,8 +98,8 @@ export const LoginSessionSchema = z.object({
   url: z.string().nullable(),
   /**
    * What to show the user about this attempt — the CLI's own last meaningful
-   * line, or the reason it failed. Never the raw output: a sign-in's stdout is
-   * the one place a code or a token could appear.
+   * line, the code to type on the sign-in page, or the reason it failed. Never
+   * the raw output: a sign-in's stdout is the one place a token could appear.
    */
   message: z.string().nullable(),
   overtakenBy: z

@@ -117,6 +117,8 @@ const PLAIN_ROW =
 const ENV_ROW = /^\s*(\d+) (.*)$/;
 
 const PROC_READS_AT_ONCE = 64;
+/** How `ps` writes "no terminal": `??` on macOS, `?` on Linux. */
+const NO_TERMINAL = new Set(['', '-', '??', '?']);
 const TAG_PREFIXES = [`${RUN_ID_ENV}=`, `${RUN_OWNER_ENV}=`];
 
 /**
@@ -212,14 +214,14 @@ export function parsePlainTable(plain: string): PlainProcess[] {
     if (!Number.isInteger(pid) || pid <= 0 || args === '') {
       continue;
     }
-    const tty = match[5] ?? '??';
+    const tty = match[5] ?? '';
     const startedAt = Date.parse(match[6] ?? '');
     rows.push({
       pid,
       ppid: Number(match[2]),
       pgid: Number(match[3]),
       uid: Number(match[4]),
-      tty: tty === '??' || tty === '-' ? null : tty,
+      tty: NO_TERMINAL.has(tty) ? null : tty,
       startedAt: Number.isNaN(startedAt) ? null : startedAt,
       args,
     });

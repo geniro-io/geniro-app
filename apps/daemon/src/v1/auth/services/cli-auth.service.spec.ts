@@ -72,6 +72,7 @@ function build(
   overrides: {
     loginCodePromptMarkers?: readonly string[];
     loginUrlPattern?: RegExp | null;
+    loginDeviceCodePattern?: RegExp;
     loginArgs?: readonly string[] | null;
     logoutArgs?: readonly string[] | null;
     logoutOk?: boolean;
@@ -100,6 +101,7 @@ function build(
       'paste code here',
     ],
     loginUrlPattern: overrides.loginUrlPattern ?? null,
+    loginDeviceCodePattern: overrides.loginDeviceCodePattern,
   };
   // Calls `onSpawn` like the real base does (it forwards it to `runCommand`), so
   // the spec can assert what the SERVICE passes rather than testing a double that
@@ -369,6 +371,24 @@ describe('CliAuthService — sign-in', () => {
     expect(session.url).toBe(
       'https://auth.openai.com/oauth/authorize?state=abc',
     );
+  });
+
+  it('shows the code to type on the page, for a CLI that signs in from another device', async () => {
+    const { service, fake } = build({
+      loginCodePromptMarkers: [],
+      loginUrlPattern: /^https:\/\/auth\.openai\.com\//,
+      loginDeviceCodePattern: /^\s*([A-Z0-9]{4,6}-[A-Z0-9]{4,6})\s*$/m,
+    });
+    const started = service.startLogin({ agent: AgentKind.Codex });
+    fake.stdout.emit(
+      'data',
+      '1. Open this link in your browser and sign in to your account\n   \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\n\n2. Enter this one-time code (expires in 15 minutes)\n   \u001b[94mABCD-12EFG\u001b[0m\n\nDevice codes are a common phishing target. Never share this code.\n',
+    );
+
+    expect(await started).toMatchObject({
+      url: 'https://auth.openai.com/codex/device',
+      message: 'Type this code on the page: ABCD-12EFG',
+    });
   });
 
   it('answers at once when the CLI asks for a code before printing a link', async () => {

@@ -34,6 +34,7 @@ import {
   CODEX_OLLAMA_PROVIDER,
   CODEX_OPENAI_PROVIDER,
   CODEX_REASONING_SUMMARY,
+  CODEX_SANDBOX_NOTICE,
   CODEX_SERVER_REQUESTS,
   CODEX_SKILL_LOOKUP_TIMEOUT_MS,
   CODEX_STEER_ANSWER_GRACE_MS,
@@ -67,6 +68,7 @@ import {
   readCodexItem,
   readCodexSkills,
   receiverThreadsOf,
+  sandboxCouldNotStart,
   skillCommandName,
   spawnsSubagent,
   subAgentActivityOf,
@@ -174,6 +176,7 @@ const ENDED_TURN_FENCED: ReadonlySet<string> = new Set([
  */
 export class CodexTurnDriver {
   private modelNoticeReported = false;
+  private sandboxNoticeReported = false;
   /** The turn codex opened for this driver's prompt, once it says which. */
   private turnId: string | null = null;
   /** The newest agent message, carried as the turn's `finalText`. */
@@ -1339,6 +1342,10 @@ export class CodexTurnDriver {
     );
     if (item.type === 'collabAgentToolCall') {
       events.push(...this.trackSubagents(item));
+    }
+    if (!this.sandboxNoticeReported && sandboxCouldNotStart(item)) {
+      this.sandboxNoticeReported = true;
+      events.push({ type: 'notice', message: CODEX_SANDBOX_NOTICE });
     }
     this.endSubagentWait(item);
     return events;

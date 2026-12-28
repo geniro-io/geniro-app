@@ -378,7 +378,13 @@ export class CodexAdapter extends AgentAdapter {
         toolOutputLimitChars: null,
       },
       auth: {
-        loginArgs: ['login'],
+        // Without a browser beside it the callback of a plain `codex login`
+        // would land on the user's own computer, so a server signs in by code.
+        loginArgs:
+          (this.options.platform ?? process.platform) === 'linux'
+            ? ['login', '--device-auth']
+            : ['login'],
+        loginDeviceCodePattern: /^\s*([A-Z0-9]{4,6}-[A-Z0-9]{4,6})\s*$/m,
         loginUnavailableReason: null,
         logoutArgs: ['logout'],
         logoutUnavailableReason: null,

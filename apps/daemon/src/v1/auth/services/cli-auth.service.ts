@@ -554,6 +554,10 @@ export class CliAuthService {
     const wantsCode = adapter.loginWantsCode(
       run.sinceCode === null ? text : plainTerminalText(run.sinceCode),
     );
+    const deviceCode =
+      run.server === null
+        ? adapter.getConfig().auth.loginDeviceCodePattern?.exec(text)?.[1]
+        : undefined;
     run.session = {
       ...run.session,
       url,
@@ -565,8 +569,10 @@ export class CliAuthService {
           ? 'needs_code'
           : 'waiting',
       message:
-        lastProgressLine(text, (line) => adapter.loginWantsCode(line)) ??
-        run.session.message,
+        deviceCode === undefined
+          ? (lastProgressLine(text, (line) => adapter.loginWantsCode(line)) ??
+            run.session.message)
+          : `Type this code on the page: ${deviceCode}`,
     };
   }
 

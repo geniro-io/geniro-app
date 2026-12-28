@@ -13,12 +13,32 @@ import {
   readCodexItem,
   readCodexSkills,
   receiverThreadsOf,
+  sandboxCouldNotStart,
   skillCommandName,
   slashCommandName,
   spawnsSubagent,
 } from './codex-items.utils';
 
 const item = (record: Record<string, unknown>) => readCodexItem(record)!;
+
+describe('sandboxCouldNotStart', () => {
+  const ran = (aggregatedOutput: string) =>
+    sandboxCouldNotStart(
+      item({ type: 'commandExecution', id: 'c', aggregatedOutput }),
+    );
+
+  it('tells a sandbox that could not start from a command that failed', () => {
+    expect(
+      ran('bwrap: No permissions to create a new namespace, likely because…'),
+    ).toBe(true);
+    expect(
+      ran('bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted'),
+    ).toBe(true);
+    expect(ran('ls: cannot open directory: Operation not permitted')).toBe(
+      false,
+    );
+  });
+});
 
 describe('firstLine', () => {
   it('keeps the first line, trimmed, whole when no cap is given', () => {

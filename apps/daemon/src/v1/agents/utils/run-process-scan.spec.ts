@@ -10,6 +10,7 @@ import {
   capSelection,
   envSuffix,
   isOutsideAnyRun,
+  parsePlainTable,
   parseScan,
   RUN_ID_ENV,
   RUN_OWNER_ENV,
@@ -128,6 +129,13 @@ describe('parseScan', () => {
         env: `USER=u ${RUN_ID_ENV}=${RUN}`,
       },
     ]);
+  });
+
+  it('reads the ? of Linux as no terminal, so an agent’s process there is still its run’s', () => {
+    const [row] = parsePlainTable(
+      '  812   700   812  1000 ?        Mon Dec 28 20:44:11 2026     sleep 300',
+    );
+    expect(row).toMatchObject({ pid: 812, tty: null });
   });
 
   it('skips a line that does not open the way it was asked for', () => {

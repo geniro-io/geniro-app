@@ -29,7 +29,6 @@ import {
   type DaemonInfo,
   type DaemonMigrationError,
   type DaemonMigrationProgress,
-  type DaemonQuitCause,
   type DaemonStopCause,
   isPlausiblePid,
   parseMigratingLine,
@@ -1385,7 +1384,7 @@ export class DaemonSupervisor {
    * Stop the daemon this app owns, for good — `cause` says why, and is what the
    * next daemon writes onto every turn this stop cuts off.
    */
-  async stop(cause: DaemonQuitCause = 'quit'): Promise<void> {
+  async stop(cause: Exclude<DaemonStopCause, 'crash'> = 'quit'): Promise<void> {
     this.stopping = true;
     this.cancelRespawn();
     // Awaited only when there is something to wait for: with nothing in flight

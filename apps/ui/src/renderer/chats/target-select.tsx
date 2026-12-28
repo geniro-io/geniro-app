@@ -24,10 +24,12 @@ import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
 import {
   ComposerPanel,
+  PANEL_HEADING_CLASS,
   type PanelPane,
   type PanelSection,
 } from './composer-panel';
 import { savedAgentIdOf, teamSlugOf } from './composer-values';
+import { FollowedDetails, useHoverPreview } from './hover-preview';
 import {
   inheritsFromProject,
   isTargetRefused,
@@ -41,16 +43,16 @@ import {
   AgentPreviewFacts,
   AgentPreviewHead,
   CLI_PREVIEW_NOTE,
+  LoadedTeamPane,
+  PREVIEW_PANE_WIDTH,
   PreviewNote,
   useTeamLoads,
 } from './target-preview';
-import { TeamPreviewPane } from './team-preview-pane';
 
 export { isTargetRefused, type ProjectDefaultChoice, type TargetTeam };
 
 const NO_AGENTS: readonly SavedAgentWire[] = [];
 const LIST_WIDTH = 320;
-const PREVIEW_WIDTH = 260;
 
 interface TargetSelectProps {
   value: string;
@@ -269,10 +271,10 @@ function LibrarySelect({
     [onOpenChange],
   );
   const [query, setQuery] = React.useState('');
-  const [hovered, setHovered] = React.useState<string | null>(null);
+  const hoverPreview = useHoverPreview(open);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
   const phone = useNarrowViewport();
-  const { loadOf, request } = useTeamLoads(loadTeam, open);
+  const teamLoads = useTeamLoads(loadTeam, open);
   const library = { agents, teams };
   const offered = offeredIn(library, projectId);
   const own = projectDefault?.target ?? null;
@@ -281,20 +283,12 @@ function LibrarySelect({
   const inheriting =
     inheritsFromProject(projectDefault) && value === projectDefault?.value;
   const current = resolve(inheriting ? own : value || null);
-  const shown = hovered ?? current;
-  const shownSlug = shown === null ? null : teamSlugOf(shown);
 
   React.useEffect(() => {
     if (!open) {
-      setHovered(null);
       setQuery('');
     }
   }, [open]);
-  React.useEffect(() => {
-    if (open && shownSlug !== null) {
-      request(shownSlug);
-    }
-  }, [open, shownSlug, request]);
 
   const pick = useLatestCallback(
     (next: string): void => {
@@ -316,14 +310,13 @@ function LibrarySelect({
     identities,
     query,
     onPick: pick,
-    onHover: (next, left) =>
-      setHovered((held) => next ?? (held === left ? null : held)),
+    onHover: hoverPreview.hover,
     clis,
     teamsFirst,
     nobody,
   });
 
-  const preview = previewOf(shown);
+  const preview = previewOf(current);
   function previewOf(target: string | null): PanelSection[] {
     if (target === null) {
       return [];
@@ -338,7 +331,9 @@ function LibrarySelect({
         {
           label: summary.name,
           items: [],
-          content: <TeamPreviewPane summary={summary} load={loadOf(slug)} />,
+          content: (
+            <LoadedTeamPane key={slug} loads={teamLoads} summary={summary} />
+          ),
         },
       ];
     }
@@ -355,7 +350,7 @@ function LibrarySelect({
                   <AgentPreviewHead agent={agent} library={agents} />
                   <AgentPreviewFacts agent={agent} agentsApi={api} />
                   <PreviewNote>
-                    Model and approvals come from the agent.
+                    Model and permissions come from the agent.
                   </PreviewNote>
                 </>
               ),
@@ -384,10 +379,38 @@ function LibrarySelect({
     },
     sections: listSections,
   };
-  const panes: PanelPane[] =
-    phone || preview.length === 0
-      ? [listPane]
-      : [listPane, { width: PREVIEW_WIDTH, sections: preview }];
+  const detailsOf = (hovered: string): React.ReactNode => {
+    const sections = previewOf(hovered);
+    return sections.length === 0 ? null : (
+      <>
+        {sections.map((section, index) => (
+          <React.Fragment key={index}>
+            {section.label === undefined ? null : (
+              <div className={PANEL_HEADING_CLASS}>{section.label}</div>
+            )}
+            {section.content}
+          </React.Fragment>
+        ))}
+      </>
+    );
+  };
+  const panes: PanelPane[] = phone
+    ? [listPane]
+    : [
+        listPane,
+        {
+          width: PREVIEW_PANE_WIDTH,
+          sections: preview,
+          follow: (own) => (
+            <FollowedDetails
+              preview={hoverPreview}
+              chosen={current}
+              detailsOf={detailsOf}>
+              {own}
+            </FollowedDetails>
+          ),
+        },
+      ];
 
   const chosen = targetParts(current, library, identities, fullName);
   const triggerProps: TargetTriggerProps = {

@@ -72,6 +72,8 @@ export interface McpRegistryRowProps {
   actions: McpServerActions;
   /** Where it works, muted after its state: a project's name, the projects that switched it off. */
   note?: React.ReactNode;
+  /** It just stopped needing the user and still stands where it did: the row says so in place of its state. */
+  fixed?: boolean;
   /** A state of this place alone, said in place of the connection's own; it then asks for nothing here. */
   stateHere?: string | null;
   dim?: boolean;
@@ -88,7 +90,14 @@ export interface McpRegistryRowProps {
 export const McpRegistryRow = memo(function McpRegistryRow(
   props: McpRegistryRowProps,
 ): React.JSX.Element {
-  const { server, api, remote, actions, stateHere = null } = props;
+  const {
+    server,
+    api,
+    remote,
+    actions,
+    fixed = false,
+    stateHere = null,
+  } = props;
   const need = stateHere === null ? needOf(server) : null;
   const [signing, setSigning] = useState(false);
   const identities = useContext(AgentIdentityContext);
@@ -96,9 +105,11 @@ export const McpRegistryRow = memo(function McpRegistryRow(
     return <SigningRow {...props} api={api} onStop={() => setSigning(false)} />;
   }
   const status =
-    stateHere === null
-      ? registryStatus(server)
-      : ({ tone: 'unknown', word: stateHere } as const);
+    stateHere !== null
+      ? ({ tone: 'unknown', word: stateHere } as const)
+      : fixed
+        ? ({ tone: 'fixed', word: 'Fixed' } as const)
+        : registryStatus(server);
   return (
     <RegistryRow
       {...props}

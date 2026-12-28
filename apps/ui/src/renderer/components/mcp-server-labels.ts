@@ -8,7 +8,7 @@ export type McpSignIn =
   'oauth' | 'header_key' | 'env_secrets' | 'none' | 'unknown';
 
 /** What a connection's state looks like: a status tone, or the two states with a mark of their own. */
-export type McpTone = StatusTone | 'busy' | 'sign_in';
+export type McpTone = StatusTone | 'busy' | 'sign_in' | 'fixed';
 
 /** How agents get into a connection, in a person's words. */
 export function signInLabel(signIn: McpSignIn | null): string {

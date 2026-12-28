@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 interface Held {
   view: string;
-  /** Rows pressed in this view: they stay put until it changes. */
+  /** Rows pressed in this view: they stay put until it changes or the mouse leaves the list. */
   pressed: ReadonlyMap<string, boolean>;
   /** Every row, while a mouse is over the list. */
   hovered: ReadonlyMap<string, boolean> | null;
@@ -48,7 +48,12 @@ export function useHeldPlaces(
           setHeld((was) => ({ ...was, hovered: places }));
         }
       },
-      onPointerLeave: () => setHeld((was) => ({ ...was, hovered: null })),
+      onPointerLeave: (event) => {
+        // A finger leaves the list with every tap, so it lets nothing go.
+        if (event.pointerType === 'mouse') {
+          setHeld((was) => ({ ...was, hovered: null, pressed: new Map() }));
+        }
+      },
       onClickCapture: (event) => {
         const row =
           event.target instanceof Element

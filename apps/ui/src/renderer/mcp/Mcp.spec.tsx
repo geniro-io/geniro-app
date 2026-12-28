@@ -648,7 +648,7 @@ describe('Signing in', () => {
         '[data-slot="mcp-registry-row"]:not([data-need=""])[data-mcp-server="sentry"]',
       ),
     ).toBeNull();
-    expect(tileOf('sentry').textContent).toContain('5 tools');
+    expect(tileOf('sentry').textContent).toContain('Fixed');
   });
 
   it('asks for the client ID in its own window when the provider wants one', async () => {
@@ -1644,11 +1644,47 @@ describe('Every place on one page', () => {
     show([LINEAR, { ...STRIPE, status: 'ready', secretsMissing: [] }]);
     await emit({ scope: 'global', reason: 'changed' });
 
-    expect(namesIn('Needs you')).toEqual(['stripe']);
-    expect(tileOf('stripe').textContent).toContain('Ready');
-    await pointer('pointerout');
     expect(groupOf('Needs you')).toBeNull();
+    expect(namesIn('Fixed just now')).toEqual(['stripe']);
+    expect(tileOf('stripe').textContent).toContain('Fixed');
+    await pointer('pointerout');
+    expect(groupOf('Fixed just now')).toBeNull();
     expect(namesIn('Every project')).toEqual(['linear', 'stripe']);
+    expect(tileOf('stripe').textContent).toContain('Ready');
+  });
+
+  it('says a pressed row is fixed where it stood, beside one that still needs the user; a finger keeps it there, the mouse leaving does not', async () => {
+    const waiting = { ...STRIPE, id: 'global/another', name: 'another' };
+    show([LINEAR, STRIPE, waiting]);
+    await renderPage();
+    await press(buttonIn(cardOf('stripe'), 'Copy key'));
+    show([LINEAR, { ...STRIPE, status: 'ready', secretsMissing: [] }, waiting]);
+    await emit({ scope: 'global', reason: 'changed' });
+    const leave = (pointerType: string): Promise<void> =>
+      act(async () => {
+        groupOf('Needs you')!.dispatchEvent(
+          new PointerEvent('pointerout', { bubbles: true, pointerType }),
+        );
+      });
+
+    await leave('touch');
+    expect(namesIn('Needs you')).toEqual(['another', 'stripe']);
+    expect(tileOf('stripe').textContent).toContain('Fixed');
+    await leave('mouse');
+    expect(namesIn('Needs you')).toEqual(['another']);
+    expect(namesIn('Every project')).toEqual(['linear', 'stripe']);
+  });
+
+  it('does not call a server fixed that was only switched off', async () => {
+    api.setMcpRegistryServerEnabled.mockResolvedValue(STRIPE);
+    show([LINEAR, STRIPE]);
+    await renderPage();
+    await press(cardOf('stripe').querySelector('[role="switch"]'));
+    show([LINEAR, { ...STRIPE, status: 'disabled' }]);
+    await emit({ scope: 'global', reason: 'changed' });
+
+    expect(namesIn('Changed just now')).toEqual(['stripe']);
+    expect(tileOf('stripe').textContent).toContain('Off');
   });
 
   it('leaves a fixed server where it was pressed, for one project too, until another list is asked for', async () => {
@@ -1660,7 +1696,7 @@ describe('Every place on one page', () => {
     show([LINEAR, fixed]);
     await emit({ scope: 'global', reason: 'changed' });
 
-    expect(tileOf('stripe').textContent).toContain('Ready');
+    expect(tileOf('stripe').textContent).toContain('Fixed');
     expect(namesIn('Every project')).toEqual(['stripe', 'linear']);
     await press(buttonIn(document.body, 'Show all'));
     expect(groupOf('Needs you')).toBeNull();

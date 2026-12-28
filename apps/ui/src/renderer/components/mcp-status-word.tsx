@@ -13,6 +13,7 @@ import { cn } from './ui/utils';
 
 const MARK = {
   ok: { icon: Check, ink: 'text-success', word: '' },
+  fixed: { icon: Check, ink: 'text-success', word: 'text-success' },
   info: { icon: Minus, ink: '', word: '' },
   warn: { icon: CircleAlert, ink: 'text-attention', word: 'text-attention' },
   sign_in: { icon: LogIn, ink: 'text-attention', word: 'text-attention' },

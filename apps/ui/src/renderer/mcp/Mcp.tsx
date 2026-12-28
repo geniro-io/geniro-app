@@ -38,6 +38,7 @@ import {
   type McpRegistryRowProps,
 } from '../settings/mcp-registry-row';
 import type { McpAddInitial } from '../settings/mcp-server-draft';
+import { needsYou } from '../settings/mcp-server-needs';
 import {
   type McpPlaceProjects,
   type McpPlaceToolsClient,
@@ -195,7 +196,14 @@ export function Mcp({
     `${place ?? ''}\n${needle}`,
   );
   const onTop = (server: McpRegistryServer): boolean => held.onTop(server.id);
+  const fixed = (server: McpRegistryServer): boolean =>
+    server.status === 'ready' && onTop(server);
   const groups = groupsOf(all.filter(matches), projects, onTop);
+  const topTitle = groups.needsYou.some(needsYou)
+    ? 'Needs you'
+    : groups.needsYou.every(fixed)
+      ? 'Fixed just now'
+      : 'Changed just now';
   const view = current === null ? null : projectViewOf(current, all, onTop);
   const own = view?.own.filter(matches) ?? [];
   const shared = view?.global.filter(matches) ?? [];
@@ -278,6 +286,7 @@ export function Mcp({
   const rowOf = (server: McpRegistryServer): RowParts => ({
     checking: checking.has(server.id),
     copying: copying.has(server.id),
+    fixed: fixed(server),
     remote,
     api,
     actions,
@@ -528,7 +537,7 @@ export function Mcp({
               ) : (
                 <>
                   {groups.needsYou.length === 0 ? null : (
-                    <SettingsGroup title="Needs you">
+                    <SettingsGroup title={topTitle}>
                       <SettingsList>
                         {groups.needsYou.map(needsRow)}
                       </SettingsList>

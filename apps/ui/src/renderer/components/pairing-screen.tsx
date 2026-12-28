@@ -165,12 +165,12 @@ function CodeField({
       <div
         aria-hidden="true"
         data-slot="pairing-boxes"
-        className="pointer-events-none absolute inset-0 flex justify-center gap-[8px]">
+        className="pointer-events-none absolute inset-0 flex gap-[8px]">
         {Array.from({ length: PAIRING_CODE_LENGTH }, (_, index) => (
           <span
             key={index}
             className={cn(
-              'flex h-[56px] w-[44px] min-w-0 shrink items-center justify-center rounded-xl bg-card font-mono text-[24px] font-semibold tabular-nums shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard',
+              'flex h-[56px] min-w-0 flex-1 items-center justify-center rounded-xl bg-card text-[24px] font-semibold tabular-nums shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard',
               index === GROUP && 'ml-[8px]',
               invalid && 'shadow-[inset_0_0_0_1.5px_var(--destructive)]',
               focused &&
@@ -259,7 +259,7 @@ export function PairingView({
           />
           <FieldError
             id="pairing-error"
-            className="mt-[8px] min-h-[38px] text-[13px] leading-[19px]">
+            className="mt-[8px] min-h-[20px] text-[13px] leading-[20px]">
             {error}
           </FieldError>
           <Button
@@ -268,7 +268,7 @@ export function PairingView({
             disabled={!complete || submitting || locked}
             busy={submitting}
             busyLabel="Connecting…"
-            className="mt-[4px]">
+            className="mt-[10px]">
             Connect
           </Button>
         </form>

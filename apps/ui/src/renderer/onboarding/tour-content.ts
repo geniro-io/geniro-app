@@ -67,7 +67,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
   {
     id: 'agents',
     icon: Bot,
-    title: 'Agent apps and accounts',
+    title: 'Agent apps',
     oneLiner: '{agents}, each on your own account.',
     description:
       'Install an agent app and sign in without a terminal. Keep a work and a personal account side by side, and let an agent move to the next one when the first reaches its limit.',
@@ -161,10 +161,8 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     example:
       'A report your agent made opens next to the chat, and you check it from your phone.',
     where: [
-      { view: 'chats' },
       { view: 'agents', within: 'Connections' },
-      { view: 'settings', within: 'Usage' },
-      { view: 'settings', within: 'Phone access' },
+      { view: 'settings', within: 'Usage and Phone access' },
     ],
     animated: false,
   },

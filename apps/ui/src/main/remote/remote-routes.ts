@@ -232,7 +232,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         // Deliberately no detail about attempts left or which digits
         // matched — the caller learns only that it was wrong.
         const refusal: PairingRefusal = {
-          message: 'That number is wrong or old. Type the one on the Mac now.',
+          message: 'Wrong or old number. Type the one on the Mac.',
         };
         return { status: 401, body: refusal };
       }

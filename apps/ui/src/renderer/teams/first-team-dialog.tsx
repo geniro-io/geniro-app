@@ -84,7 +84,12 @@ export function FirstTeamDialog({
         <Field
           label="Describe the job"
           htmlFor="first-team-brief"
-          hint="Geniro makes a team and opens a chat with this text in the field. Nothing runs until you send it.">
+          hint={
+            <span className="max-sm:text-[13px]">
+              Geniro makes a team and opens a chat with this text in the field.
+              Nothing runs until you send it.
+            </span>
+          }>
           <LiveTextarea
             id="first-team-brief"
             autoFocus

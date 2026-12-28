@@ -127,7 +127,7 @@ export function FeatureTour(): React.JSX.Element {
         <section
           ref={stageRef}
           aria-label={feature.title}
-          className="flex min-w-0 flex-1 scroll-mt-[16px] flex-col">
+          className="flex min-w-0 flex-1 scroll-mt-[16px] flex-col @min-[561px]:min-h-[430px]">
           <SceneFrameContext.Provider value={frame}>
             <Scene />
           </SceneFrameContext.Provider>
@@ -143,11 +143,11 @@ export function FeatureTour(): React.JSX.Element {
           <p className="mt-[8px] rounded-lg bg-accent px-[9px] py-[6px] text-[12.5px] leading-[1.45] max-sm:text-[13px]">
             Example: {feature.example}
           </p>
-          <div className="mt-[8px] flex min-h-[28px] items-center justify-between gap-[8px] @max-[560px]:flex-wrap">
+          <div className="mt-auto flex min-h-[36px] pt-[8px] items-center justify-between gap-[8px] @max-[560px]:flex-wrap">
             <span className="min-w-0 text-[12px] text-hint @max-[560px]:basis-full max-sm:text-[13px]">
               Where: {whereLine(feature)}
             </span>
-            <span className="flex shrink-0 items-center gap-[6px] @max-[560px]:w-full @max-[560px]:justify-between">
+            <span className="flex min-w-0 shrink-0 items-center gap-[6px] @max-[560px]:w-full @max-[560px]:justify-between">
               {feature.animated ? (
                 <Button
                   variant="ghost"
@@ -161,9 +161,9 @@ export function FeatureTour(): React.JSX.Element {
               <Button
                 variant="secondary"
                 size="sm"
-                className="ml-auto max-sm:h-touch"
+                className="ml-auto min-w-0 shrink max-sm:h-touch"
                 onClick={() => pick((index + 1) % TOUR_FEATURES.length)}>
-                Next: {next?.title}
+                <span className="truncate">Next: {next?.title}</span>
                 <ArrowRight className="size-3.5" />
               </Button>
             </span>

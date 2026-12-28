@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FeatureTour } from './feature-tour';
@@ -16,19 +18,25 @@ export function GuideDialog({
   open: boolean;
   onClose: () => void;
 }): React.JSX.Element | null {
+  const contentRef = useRef<HTMLDivElement>(null);
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="Look around Geniro"
+      initialFocus={contentRef}
       viewer
       flush
       className="max-w-[760px]">
-      <div data-slot="geniro-guide" className="flex flex-col">
+      <div
+        ref={contentRef}
+        tabIndex={-1}
+        data-slot="geniro-guide"
+        className="flex flex-col outline-none">
         <div className="px-[20px] py-[16px] max-sm:px-[16px]">
           <p className="m-0 mb-[12px] text-[13px] leading-[1.5] text-muted-foreground">
-            {TOUR_FEATURES.length} features, each played on sample data. Pick
-            one to see it.
+            {TOUR_FEATURES.length} features, shown on sample data. Pick one to
+            see it.
           </p>
           <FeatureTour />
         </div>

@@ -14,7 +14,7 @@ import {
   installRemoteBridge,
   onRemotePairingLost,
 } from './remote/install-remote-bridge';
-import { isRemoteRuntime, readSession } from './remote/remote-session';
+import { isRemoteRuntime, readPairing } from './remote/remote-session';
 import { recoverFromStaleBundles } from './stale-bundle';
 import { initTheme, setThemePreference } from './theme/apply-theme';
 import { installWindowControlsInset } from './window-controls';
@@ -138,14 +138,16 @@ export function startRenderer(): void {
     if (isRemoteRuntime()) {
       // A phone's browser has no preload bridge and therefore no daemon
       // token either — it has to ask the gateway whether this browser was
-      // already let in before it can show anything else.
+      // already let in before it can show anything else. A Mac that gives no
+      // answer signs nobody out: the app says so and keeps trying, and hears
+      // from the event stream if this browser turns out not to be paired.
       onRemotePairingLost(showPairing);
-      void readSession().then((session) => {
-        if (session.paired) {
-          renderApp();
+      void readPairing().then((pairing) => {
+        if (pairing === 'unpaired') {
+          showPairing();
           return;
         }
-        showPairing();
+        renderApp();
       });
     } else {
       renderApp();

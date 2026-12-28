@@ -64,7 +64,7 @@ export const IncorrectCode: Story = {
     <PairingView
       code={createLiveValue('482913')}
       submitting={false}
-      error="That number is wrong or old. Type the one on the Mac now."
+      error="Wrong or old number. Type the one on the Mac."
       onCodeChange={noop}
       onSubmit={noop}
     />

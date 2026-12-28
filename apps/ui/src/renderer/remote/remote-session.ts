@@ -52,10 +52,8 @@ export function isRemoteRuntime(): boolean {
  * Is this browser already paired?
  *
  * A non-2xx reply and a network failure both answer "not paired" rather than
- * throwing: from the caller's side an unpaired browser and an unreachable
- * gateway mean the exact same thing — show the pairing screen — and a caller
- * that had to distinguish them would just do it by catching this function's
- * own throw and mapping it back to the same screen.
+ * throwing, which suits a caller that only wants this device's id. What
+ * decides between the app and the pairing screen is {@link readPairing}.
  */
 export async function readSession(): Promise<RemoteSessionState> {
   try {
@@ -120,7 +118,7 @@ export async function macAnswers(): Promise<boolean> {
 }
 
 const PAIRING_TRANSPORT_FAILURE_MESSAGE =
-  'Could not reach this Mac. Check that both devices are on the same Wi-Fi and try again.';
+  'Your Mac isn’t answering. Is it on the same Wi-Fi?';
 
 /**
  * Try a pairing code.

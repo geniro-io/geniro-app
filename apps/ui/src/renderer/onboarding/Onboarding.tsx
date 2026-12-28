@@ -118,7 +118,7 @@ const ROUTES = [
     value: 'explore',
     Icon: Eye,
     title: 'Look around',
-    detail: `See what Geniro can do: ${TOUR_FEATURES.length} short scenes.`,
+    detail: `${TOUR_FEATURES.length} features, shown on sample data.`,
   },
 ] as const;
 
@@ -692,38 +692,42 @@ export function Onboarding({
                     <label
                       htmlFor="first-agent"
                       className="text-[13px] font-medium max-sm:text-[15px]">
-                      Agent
+                      Agent app
                     </label>
-                    <Select
-                      id="first-agent"
-                      className="w-[200px] max-sm:h-touch"
-                      disabled={blocked}
-                      leadingIcon={
-                        agent ? (
-                          <AgentGlyph icon={agentIconName(identities, agent)} />
-                        ) : undefined
-                      }
-                      groups={[
-                        {
-                          items: readyAgents.map((cli) => ({
-                            value: cli.kind,
-                            label: nameOf(cli.kind),
-                            icon: (
-                              <AgentGlyph
-                                icon={agentIconName(identities, cli.kind)}
-                              />
-                            ),
-                          })),
-                        },
-                      ]}
-                      value={agent}
-                      onValueChange={(next) =>
-                        setProgress((prev) => ({
-                          ...prev,
-                          agent: next as CliKind,
-                        }))
-                      }
-                    />
+                    <div className="w-[200px] shrink-0">
+                      <Select
+                        id="first-agent"
+                        className="max-sm:h-touch"
+                        disabled={blocked}
+                        leadingIcon={
+                          agent ? (
+                            <AgentGlyph
+                              icon={agentIconName(identities, agent)}
+                            />
+                          ) : undefined
+                        }
+                        groups={[
+                          {
+                            items: readyAgents.map((cli) => ({
+                              value: cli.kind,
+                              label: nameOf(cli.kind),
+                              icon: (
+                                <AgentGlyph
+                                  icon={agentIconName(identities, cli.kind)}
+                                />
+                              ),
+                            })),
+                          },
+                        ]}
+                        value={agent}
+                        onValueChange={(next) =>
+                          setProgress((prev) => ({
+                            ...prev,
+                            agent: next as CliKind,
+                          }))
+                        }
+                      />
+                    </div>
                   </div>
                 ) : null}
               </div>

@@ -9,7 +9,7 @@ Geniro updates itself from its own public release page, and tells you what chang
 - **Stable** (the default, for everyone): tested releases, a few times a month. Each one comes with a release note.
 - **Beta**: also a beta after every change merged into Geniro, so you see new features first and may meet rough edges. Betas are numbered after the release they lead to, such as `1.450.0-beta.3`.
 
-Geniro checks for a new version when it starts and every few minutes after (switch **Check automatically** off to check only when you press **Check now**). It never installs by itself: you press **Update now**, then **Restart now**. Agents cut off by the restart carry on by themselves, and a message you sent just before it is given to the agent again, with its pictures, unless the agent's own session is sure to hold it; the agent is told it may have seen it. A paired phone shows where the update stands and may press **Check now**; the update itself is installed on the Mac, and the phone says so.
+Geniro checks for a new version when it starts and every few minutes after (switch **Check automatically** off to check only when you press **Check now**). It never installs by itself: you press **Update now**, then **Restart to update** in the title bar, which opens a small card: the version that is ready, how many chats are working and what the restart does to them, with **Restart now** and **Later**. **Settings → General** has the same restart. Agents cut off by the restart carry on by themselves, and a message you sent just before it is given to the agent again, with its pictures, unless the agent's own session is sure to hold it; the agent is told it may have seen it. A paired phone shows where the update stands and may press **Check now**; the update itself is installed on the Mac, and the phone says so: _Restart Geniro on your Mac to install it._
 
 GitHub limits how often one internet address may ask it for releases, which an office or a VPN can use up. Stable can still be checked then; Beta cannot, so **Check now** says the check was refused instead of calling you up to date.
 
@@ -19,7 +19,13 @@ Switching from Beta back to Stable never installs an older version, since your d
 
 ## What's new
 
-After an update to a stable release, Geniro opens **What's new** in the middle of the window: the versions you moved between, the release's note — a short write-up of what is new, with pictures — and under it **All changes in <version>**, every new feature, improvement and fix folded by kind with a count, each opening to its lines. Releases from before notes existed read as one list per kind, as they always did. A beta update opens nothing.
+After an update to a stable release, Geniro opens **What's new in \<version\>** once: the release's main news with its picture, **Got it**, and **All N changes**, which opens the whole list in Settings, counted since the version you had before. Releases from before notes existed show their first new feature. A beta update opens nothing.
+
+## After a crash
+
+If Geniro was closed hard while teams were working, the next launch lists those chats, all ticked: untick the ones to leave, then press **Continue N chats**, or **Don't continue** for none. Closing the list answers nothing: the chats keep waiting, and you can go on in any of them by writing in it. What you typed is kept.
+
+If Geniro cannot start, the window says so, with **Retry** and **Copy details**; your chats are safe. If one page breaks, only that page is replaced by **This page broke** with **Reload** and **Copy details**, and the other sections still open. Copied details never hold a token or a key.
 
 **Settings → What's new** holds the whole history, offline, with search and a kind filter. Each version is one short card; **Read more** opens its full note:
 

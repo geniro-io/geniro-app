@@ -141,7 +141,7 @@ export function useFileAttach(target: FileAttachTarget): {
     if (current.remote) {
       const rest = current.stageImages(files, {
         shrink: true,
-        giveBack: (file) => uploadAll([file], owner),
+        giveBack: (unstaged) => uploadAll(unstaged, owner),
       });
       uploadAll(rest, owner);
       return;

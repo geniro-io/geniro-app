@@ -278,7 +278,7 @@ describe('useFileAttach — pictures picked for a composer', () => {
     expect(composer.error()).toBeNull();
   });
 
-  it('uploads what a phone cannot shrink, into the draft it was picked for', async () => {
+  it('uploads what a phone cannot open, in the order picked, into the draft it was picked for', async () => {
     let owner = 'run-1';
     const composer = mountComposer(opensNothing, {
       remote: true,
@@ -287,20 +287,37 @@ describe('useFileAttach — pictures picked for a composer', () => {
     });
 
     composer.pick([
-      file('moving.gif', 'image/gif', HEAVY),
-      file('broken.png', 'image/png', HEAVY),
       file('IMG_7911.heic', 'image/heic'),
+      file('notes.txt', 'text/plain'),
+      file('broken.png', 'image/png'),
+      file('moving.gif', 'image/gif', HEAVY),
+      file('broken-heavy.png', 'image/png', HEAVY),
     ]);
     owner = 'run-2';
-    await drawn(() => expect(composer.delivered).toHaveLength(3));
+    await drawn(() => expect(composer.delivered).toHaveLength(5));
 
     expect(composer.delivered).toEqual([
-      { owner: 'run-1', paths: ['/Mac/moving.gif'] },
-      { owner: 'run-1', paths: ['/Mac/broken.png'] },
       { owner: 'run-1', paths: ['/Mac/IMG_7911.heic'] },
+      { owner: 'run-1', paths: ['/Mac/notes.txt'] },
+      { owner: 'run-1', paths: ['/Mac/broken.png'] },
+      { owner: 'run-1', paths: ['/Mac/moving.gif'] },
+      { owner: 'run-1', paths: ['/Mac/broken-heavy.png'] },
     ]);
     expect(composer.staged()).toEqual([]);
     expect(composer.error()).toBeNull();
+  });
+
+  it('attaches a light picture as it is on a phone that opens but cannot redraw it', async () => {
+    const composer = mountComposer(
+      { ...opens, encode: () => Promise.reject(new Error('no canvas')) },
+      { remote: true },
+    );
+
+    composer.pick([file('shot.png', 'image/png')]);
+    await drawn(() => expect(composer.busy()).toBe(false));
+
+    expect(composer.staged().map((a) => a.name)).toEqual(['shot.png']);
+    expect(composer.delivered).toEqual([]);
   });
 
   it('writes the path of a heavy picture on the Mac, where the file is', () => {

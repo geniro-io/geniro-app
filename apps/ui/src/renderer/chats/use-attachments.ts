@@ -50,10 +50,12 @@ export interface PickedImageOptions {
   /** Take in a picture over the size cap and shrink it, as a paste does. */
   shrink?: boolean;
   /**
-   * Take in any image type, and hand back here the picture that could not be
-   * read or brought within the cap, instead of showing an error.
+   * Take in any image type, and none on trust: one that does not open here, or
+   * cannot be brought within the cap, is handed back instead of showing an
+   * error. Called once, when every picture has been read, with all that was not
+   * staged, in the order picked.
    */
-  giveBack?: (file: File) => void;
+  giveBack?: (files: File[]) => void;
 }
 
 /** One image staged in the composer, not yet sent. */
@@ -143,6 +145,7 @@ export const readAsBase64 = (file: Blob): Promise<string> =>
 async function readNormalized(
   file: File,
   codec: ImageCodec,
+  mustOpen: boolean,
 ): Promise<{ mediaType: AttachmentMediaType; data: string }> {
   const mediaType = ACCEPTED.includes(file.type)
     ? (file.type as AttachmentMediaType)
@@ -152,9 +155,12 @@ async function readNormalized(
     mediaType,
     MAX_ATTACHMENT_BYTES,
     codec,
-  ).catch((err: unknown) => {
+  ).catch(async (err: unknown) => {
     if (mediaType === null) {
       throw err;
+    }
+    if (mustOpen) {
+      (await codec.decode(file)).close();
     }
     return { mediaType, blob: file };
   });
@@ -219,7 +225,8 @@ export function useAttachments(
    * picture over the size cap — for the caller to attach some other way (its
    * path, or an upload). Unlike a paste, nothing here is refused: a picked file
    * always has somewhere to go, so a picture over the cap travels whole unless
-   * {@link PickedImageOptions} says otherwise.
+   * {@link PickedImageOptions} says otherwise. With `giveBack` the rest comes
+   * back there, and here only when there is no picture to read first.
    */
   addFiles: (files: readonly File[], options?: PickedImageOptions) => File[];
   remove: (key: string) => void;
@@ -277,7 +284,7 @@ export function useAttachments(
       // tab owner below is: by the time the read lands the user may be in
       // another thread.
       const routed = routingRef.current?.current() ?? null;
-      const reads: { id: number; file: File }[] = [];
+      const accepted: File[] = [];
       for (const file of files) {
         if (giveBack === undefined && !ACCEPTED.includes(file.type)) {
           setError(`${file.type} images are not supported`);
@@ -288,12 +295,16 @@ export function useAttachments(
           setError(tooLarge(file, limit));
           continue;
         }
-        const id = nextReadRef.current++;
-        setPending((current) => [...current, { id, routed }]);
-        reads.push({ id, file });
+        accepted.push(file);
       }
-      const read = ({ id, file }: { id: number; file: File }): Promise<void> =>
-        readNormalized(file, codec)
+      if (accepted.length === 0) {
+        return;
+      }
+      const id = nextReadRef.current++;
+      setPending((current) => [...current, { id, routed }]);
+      const unread: File[] = [];
+      const read = (file: File): Promise<void> =>
+        readNormalized(file, codec, giveBack !== undefined)
           .then(({ mediaType, data: base64 }) => {
             const landed = (length: number): StagedAttachment => ({
               // A pasted screenshot has no name and two pastes of the same
@@ -337,21 +348,20 @@ export function useAttachments(
           })
           .catch((err: unknown) => {
             if (giveBack !== undefined) {
-              giveBack(file);
+              unread.push(file);
               return;
             }
             setError(
               err instanceof Error ? err.message : 'could not read image',
             );
-          })
-          .finally(() => {
-            setPending((current) => current.filter((entry) => entry.id !== id));
           });
       // One at a time: several decoded photos at once can exhaust a phone.
       void (async () => {
-        for (const next of reads) {
-          await read(next);
+        for (const file of accepted) {
+          await read(file);
         }
+        giveBack?.(unread);
+        setPending((current) => current.filter((entry) => entry.id !== id));
       })();
     },
     [codec],
@@ -382,10 +392,19 @@ export function useAttachments(
             (giveBack !== undefined && file.type.startsWith('image/'))) &&
           file.size <= (shrink ? sourceLimitOf(file) : MAX_ATTACHMENT_BYTES),
       );
-      if (images.length > 0) {
-        stage(images, { giveBack });
+      const rest = files.filter((file) => !images.includes(file));
+      if (images.length === 0) {
+        return rest;
       }
-      return files.filter((file) => !images.includes(file));
+      if (giveBack === undefined) {
+        stage(images);
+        return rest;
+      }
+      stage(images, {
+        giveBack: (unread) =>
+          giveBack(files.filter((file) => [...rest, ...unread].includes(file))),
+      });
+      return [];
     },
     [stage],
   );

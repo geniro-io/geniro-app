@@ -28244,6 +28244,17 @@ describe('Chats — a screenshot pasted into a question answer', () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const PNG_B64 = Buffer.from(PNG).toString('base64');
 
+  // jsdom decodes no picture, and a phone attaches only one that opens.
+  beforeEach(() => {
+    vi.stubGlobal('createImageBitmap', () =>
+      Promise.resolve({ width: 10, height: 10, close: () => {} }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   const question = (requestId: string): ChatItem => ({
     id: `r1-q-${requestId}`,
     runId: 'r1',

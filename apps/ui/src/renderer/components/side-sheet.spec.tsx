@@ -7,7 +7,7 @@ import { aCoveredStrip, aLowDiskAlert } from '../__fixtures__/covered-strip';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { shareCoveredStrip } from './alert-strip';
-import { SideSheet } from './side-sheet';
+import { SideSheet, SideSheetHost } from './side-sheet';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { VISIBLE_VIEWPORT_BOX } from './use-visible-viewport';
 
@@ -358,5 +358,44 @@ describe('SideSheet — a lost daemon', () => {
     } finally {
       shareCoveredStrip(null);
     }
+  });
+});
+
+describe('SideSheetHost', () => {
+  function Hosted({
+    id,
+    onClose,
+  }: {
+    id: string;
+    onClose: () => void;
+  }): React.JSX.Element {
+    return (
+      <SideSheetHost>
+        <SideSheet key={id} open onClose={onClose} scrim title={id}>
+          <p>{id}’s settings</p>
+        </SideSheet>
+      </SideSheetHost>
+    );
+  }
+
+  it('keeps one outer element when the content inside is replaced, and closes what is inside by its scrim', () => {
+    const closed: string[] = [];
+    const host = render(<Hosted id="Ada" onClose={() => closed.push('Ada')} />);
+    const frame = host.querySelector('aside')!;
+
+    act(() => {
+      root!.render(<Hosted id="Linus" onClose={() => closed.push('Linus')} />);
+    });
+
+    expect(host.querySelectorAll('aside')).toHaveLength(1);
+    expect(host.querySelector('aside')).toBe(frame);
+    expect(frame.textContent).toContain('Linus’s settings');
+    expect(frame.textContent).not.toContain('Ada’s settings');
+    act(() => {
+      host
+        .querySelector<HTMLElement>('[data-slot="side-sheet-scrim"]')!
+        .click();
+    });
+    expect(closed).toEqual(['Linus']);
   });
 });

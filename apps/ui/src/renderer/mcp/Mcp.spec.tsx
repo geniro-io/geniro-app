@@ -923,6 +923,17 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     );
   });
 
+  it('keeps the details panel in place while another server is opened in it', async () => {
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+    const opened = sheet();
+    await press(cardOf('sentry').querySelector('button'));
+
+    expect(sheet()).toBe(opened);
+    expect(opened.textContent).toContain('sentry');
+    expect(opened.textContent).not.toContain('12 tools');
+  });
+
   it('closes the details of a server that is gone, and does not open them again for one added under its name', async () => {
     await renderPage();
     await press(tileOf('linear').querySelector('button'));

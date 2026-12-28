@@ -16,3 +16,4 @@
 ### Fixed
 
 - A key that a server repeats in its error message is hidden before Geniro logs, stores, shows or copies that message
+- **Connections:** the panel of a connection stays in place when you open another one, instead of sliding in again

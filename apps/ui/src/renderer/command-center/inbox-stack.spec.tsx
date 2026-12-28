@@ -21,13 +21,16 @@ const render = mountIntoDocument();
 const QUESTION: InboxStackView = {
   key: 'request:t1:q-1',
   kind: 'question',
+  face: null,
   who: 'Claude',
   verb: 'asks',
   at: '2026-11-27T10:00:00.000Z',
   line: 'Which colour do you want?',
   title: 'Billing export',
-  project: 'Shop',
+  projectColor: null,
   options: ['Red', 'Blue'],
+  urgent: true,
+  behind: ['decision'],
 };
 
 const WAITS: InboxViewOverrides = {
@@ -105,7 +108,7 @@ describe('InboxStack', () => {
     expect(answered).not.toHaveBeenCalled();
   });
 
-  it('is the same card under every filter, and names who asks, the project and what can wait', () => {
+  it('is the same card under every filter: who asks, how many need the user, and the edge of the next one', () => {
     for (const filter of ['all', 'waiting', 'working']) {
       const el = draw(
         inboxStoreOf({
@@ -116,8 +119,11 @@ describe('InboxStack', () => {
       );
       const card = slot(el, 'inbox-stack-card')!.textContent;
 
-      expect(card).toContain('Claude · Shop');
-      expect(card).toContain('3 can wait');
+      expect(card).toMatch(/^Claudeasks ·/);
+      expect(slot(el, 'inbox-stack-count')!.textContent).toBe('2+3');
+      expect(
+        el.querySelectorAll('[data-slot="inbox-stack-edge"]'),
+      ).toHaveLength(1);
       expect(
         el.querySelectorAll('[data-slot="inbox-stack-option"]'),
       ).toHaveLength(2);
@@ -129,7 +135,7 @@ describe('InboxStack', () => {
       inboxStoreOf({ ...WAITS, counts: { later: 2, reviews: 2 } }),
     );
 
-    expect(slot(el, 'inbox-stack-card')?.textContent).toMatch(/^Can wait2/);
+    expect(slot(el, 'inbox-stack-card')?.textContent).toContain('2 can wait');
     expect(el.querySelector('[data-slot="count-badge"]')).toBeNull();
   });
 

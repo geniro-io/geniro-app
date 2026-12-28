@@ -17563,6 +17563,7 @@ export function Chats({
                                 style={FLOAT_COLUMN_GUTTER}
                                 className="pointer-events-none relative z-10 h-0 has-[~[data-slot=pinned-request]>[data-answering]]:hidden">
                                 <JumpToLatest
+                                  endRef={transcriptEndRef}
                                   visible={
                                     (aboveTail || awayFromTail) &&
                                     !latestCoversLanding

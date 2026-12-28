@@ -108,6 +108,27 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 - The page is `no-store`, `/assets/*` are immutable. `serveStatic` answers a missing file 404; only a navigation falls back to `index.html`. Bodies go out through `stream.pipeline`, never `pipe`.
 - Tunnel: the client is spawned with only `PATH` and `HOME`; the Host mask is derived from the URL it printed. An address is `open` only once `tunnel-public-probe.ts` saw it answer, or shown `unchecked` with a warning. An expired tunnel ends as `error` and its client is ended with it, judged on the wall clock with two agreeing readings. Every address is masked in the log.
 
+## Machines
+
+`main/machines/`: other Geniros of the user's, each opened over their own `ssh` (`network-constraints.md`, item 12). All of it waits on `Settings.remoteWorkEnabled`; turning it off closes the tunnels and the windows.
+
+- A machine is known by the `geniroId` it answered with when it was added, never by its address: SSH vouches for the machine, not for the Geniro behind the port. It is compared before a session is asked for and on every check.
+- One tunnel per machine, a child of this app whose far side reads our stdin, so it ends with the app however that ends. Its local port is the same every time, because the page's stored data belongs to an origin.
+- Each window has a partition of its own, no preload and no way to open a window but through the shared guards: it is a page of another computer, never this app's renderer.
+- The window's session is an owner's device of that server, made over SSH when the window has none that still counts. It is kept only as the cookie of the machine's own partition (`persist:machine-<id>`), cleared when the machine is removed.
+- Only a protocol outside what this app speaks makes a machine `needs-update`; a different version opens.
+
+## Geniro without a window
+
+`apps/ui/src/server/`, a second build (`vite.server.config.mts` → `out/server/index.js`, run by plain Node; `scripts/build-server.mjs` packs it for Linux). It supervises the daemon and serves the gateway with the same code as the app.
+
+- `server/electron.ts` stands in for `electron`: only what the shared code reads. A main-process module the server reaches must not need more of Electron than it has; what needs a screen answers a refusal that says so.
+- What the daemon is told of the settings comes from one module for both (`settings-pushes.ts`). The loops of the next section are not run there yet.
+- Every channel keeps its `RemotePolicy`. `denyGuests` marks one refused to a paired device and answered to the owner of a server; `denyRemotely` stays refused to both. An owner never makes a request valid that its schema refuses.
+- It never exits for want of clients, and stops the daemon with the cause `restart`, so a turn it cut off goes on after the start.
+- In the renderer: `isRemoteRuntime()` says the page is not in Electron, `isGuestDevice()` that it lacks the owner's rights, `serverName()` that Geniro has no Mac under it. Ask the one the branch is about.
+- Words that name "your Mac" stay as written in the source: the build wraps them (`scripts/host-text.ts`), and a server's page puts the machine's name there. Specs and Storybook have no such wrap.
+
 ## App updates
 
 `updater.ts` reads the feed, `update-installer.ts` stages and swaps, `update-service.ts` holds the policy and state. electron-updater is not used.

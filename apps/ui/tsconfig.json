@@ -4,6 +4,7 @@
     "src/**/*",
     "scripts/**/*.ts",
     "electron.vite.config.ts",
+    "vite.server.config.mts",
     ".storybook/**/*"
   ],
   "compilerOptions": {

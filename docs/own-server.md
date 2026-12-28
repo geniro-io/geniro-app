@@ -1,0 +1,142 @@
+# Geniro on your own server
+
+> Experimental. Turn on **Settings → General → Remote work (experimental)** in Geniro on your Mac first.
+
+Geniro can live on a Linux machine of yours, without a window, and keep your agents working while the Mac is shut. You open it from **Settings → Machines** over your own SSH. There is no Geniro account and no server of ours in between.
+
+What is on the server stays there: its chats, projects, agents and settings are its own, apart from your Mac's.
+
+## What you need
+
+- A machine with Ubuntu 24.04, 4 GB of memory and 10 GB of free disk, that you reach with `ssh` by a key, without typing a password.
+- A user on it for your agents, able to use `sudo` during the installation. Not `root`: Claude refuses to work without questions as root.
+
+The machine needs no open port but SSH. Geniro listens on its own loopback address only.
+
+## 1. Build the archive
+
+There is no Linux download yet. Build it from this repository on your Mac:
+
+```bash
+pnpm install
+node scripts/build-server.mjs --arch x64       # or arm64, for an ARM server
+```
+
+It writes `release/server/geniro-server-<version>-linux-<arch>.tar.gz`, with its own Node inside.
+
+## 2. Install it
+
+```bash
+scp release/server/geniro-server-*-linux-x64.tar.gz you@server:
+ssh you@server
+```
+
+On the server:
+
+```bash
+sudo apt install -y git procps
+tar -xzf geniro-server-*-linux-x64.tar.gz
+./geniro-server-*-linux-x64/install.sh
+```
+
+It ends with `Geniro is running.` From then on Geniro starts with the machine, before anyone signs in. `geniro status` says how it is.
+
+## 3. Install and sign in to your agents
+
+**Claude**
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+On your Mac run `claude setup-token`. It opens your browser and prints a token. Make one for this server alone, so you can revoke it alone. On the server put it into `~/.config/geniro/server.env`, a file only your user may read:
+
+```bash
+CLAUDE_CODE_OAUTH_TOKEN=…
+```
+
+Then `sudo systemctl restart geniro`.
+
+**Codex**
+
+```bash
+curl -fsSL https://chatgpt.com/codex/install.sh | sh
+codex login --device-auth
+```
+
+Open the page it names on any device and type the code. Device sign-in may first have to be allowed in ChatGPT's security settings. Starting a sign-in drops the one Codex had, so finish it once you began. **Settings → CLIs → Sign in** in the server's window does the same.
+
+Then clone a repository, for example `git clone … ~/work/shelf`. The server uses its own access to your git host: give it a key or a token of its own.
+
+## 4. Open it from your Mac
+
+**Settings → Machines → Add machine**: a name, and the address as you type it after `ssh`, for example `you@server` or a `Host` from your `~/.ssh/config`. **Open** shows that Geniro in a window of its own. No code is asked for: your SSH key vouches for you, and this window has the same rights as the app on a Mac.
+
+In a new chat choose **Folder → Choose folder…** and type the path on the server, for example `~/work/shelf`.
+
+Close the window, the app or the Mac whenever you like. The agents go on, and the window shows everything they did when you come back.
+
+| In the list | What it means |
+| --- | --- |
+| Ready | Its Geniro answers. |
+| No answer | The machine or its Geniro has said nothing for 30 seconds. Geniro keeps trying. |
+| Needs update | Its Geniro is too old for this app. The row shows the commands that update it. |
+| Update this app | The app on this Mac is too old for that Geniro. |
+| Another Geniro | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
+
+**Remove** forgets the machine on this Mac. The machine, its agents and its chats stay as they are.
+
+## A phone
+
+The server hands out its own page, but only on its own loopback address. Reach it through a network of yours, such as Tailscale's `tailscale serve`, or a proxy you run. Name the address it is served under in `~/.config/geniro/server.env`, exactly as the browser asks for it, and restart:
+
+```bash
+GENIRO_SERVER_PROXY_HOSTS=server.tail1234.ts.net
+```
+
+`geniro pair` prints a code for the phone. A phone gets the rights of a paired phone, not the owner's.
+
+## Codex and its sandbox
+
+In **Ask**, **Accept edits** and **Plan** Codex runs commands inside a sandbox of its own. Ubuntu 24.04 stops it from starting until its AppArmor profile is loaded, and every command then fails:
+
+```bash
+sudo apt install -y bubblewrap apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+**Auto** uses no sandbox and needs none of this. Inside a container without extra rights the sandbox does not start at all.
+
+## Update
+
+Build the new archive and repeat step 2. The chats and settings stay. A turn that was running goes on by itself after the restart.
+
+## Remove
+
+```bash
+sudo systemctl disable --now geniro
+sudo rm -rf /opt/geniro /usr/local/bin/geniro /etc/systemd/system/geniro.service
+```
+
+Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` until you delete them. Revoke Claude's token in your Claude account and sign Codex out with `codex logout`.
+
+## Who can reach what
+
+- Whoever can sign in to the server as your user, or as root, can read its chats and use its agent logins and its git access.
+- Keys and tokens of MCP servers are kept in `~/.local/share/geniro/secrets.json`, a file only your user may read. A Linux server has no Keychain.
+- Agents on the server act on the server only. They cannot run anything on your Mac.
+
+## What does not work there
+
+- Schedules, autopilot, the manager's own starts and following pull requests: they are run by the app, not by the server yet.
+- The browser beside a chat, dictation, search by meaning, opening Finder and the terminal panel.
+- MCP servers you sign in to with a browser. Those with a key work.
+- Export of memory and deleting it for good.
+
+## If something is wrong
+
+```bash
+geniro status
+sudo journalctl -u geniro -n 50
+```

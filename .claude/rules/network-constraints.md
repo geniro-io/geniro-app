@@ -1,5 +1,5 @@
 ---
-description: Local-first network constraints — the eleven kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
+description: Local-first network constraints — the twelve kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
 paths:
   - "apps/ui/src/main/**"
   - "apps/ui/src/renderer/index.html"
@@ -37,7 +37,7 @@ paths:
 ---
 # Network constraints (local-first & security)
 
-No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly eleven kinds of outbound call are allowed; a twelfth is a user decision. Other rules cite these numbers.
+No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly twelve kinds of outbound call are allowed; a thirteenth is a user decision. Other rules cite these numbers.
 
 ## 1. The user's own login, the user's own data
 
@@ -135,6 +135,15 @@ User decision 2026-12-26. Mechanics: `plugins.md`.
 - A link the user clicks in an approved page opens any address, as in a published page (item 3), and its address can carry the page's data. In a preview links and buttons are dead.
 - On a paired device the page's policy is the only lock, and the device goes to the site itself. WebRTC and, in Safari, an early connection can reach an address not on the list; only the plugin's own data could leave that way. An unapproved page is therefore never drawn there: the device gets a picture made on the Mac.
 
+## 12. The user's own machine, over the user's own SSH
+
+User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_.
+
+- Only machines the user added in Settings → Machines, at the address they typed, through their own `ssh` command, keys and configuration. Geniro reads, writes and keeps none of them, and never answers a question `ssh` asks (`BatchMode`).
+- Only while `Settings.remoteWorkEnabled` is on (off by default): off, no tunnel stands and nothing is checked.
+- The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
+- Nothing of this Mac's is sent there: no chat, setting, key or token.
+
 ## LAN gateway
 
 `main/remote/`, `Settings.remoteAccessEnabled`: the one inbound exception, off by default on a new install (only a settings migration writes it on, into a file older than the key). Mechanics: `apps/ui/src/main/AGENTS.md` → _LAN gateway_.
@@ -145,6 +154,9 @@ User decision 2026-12-26. Mechanics: `plugins.md`.
 - The daemon token never leaves the machine: the gateway injects `Authorization`, strips what the browser sent and rewrites the token in a `/ws` upgrade URL. Reading the daemon handle is `denyRemotely`; the status read has the token blanked.
 - Pairing is a 6-digit code shown on the Mac, rate-limited per address and globally; the global limit rotates the code.
 - A `Host` geniro would not hand out is refused (only loopback, private IPv4, link-local/unique-local IPv6, `*.local`).
+- **Geniro without a window** (a Linux server, `apps/ui/src/server/`) listens on `127.0.0.1` alone, never on the network; the way in is SSH, or a proxy the user runs. Its `Host` list is loopback and the exact names in `GENIRO_SERVER_PROXY_HOSTS`, never a mask.
+  - Its pairing code is given over SSH: `geniro pair` prints it, through a socket only the service's own user may open. `geniro pair --json` makes an owner's device instead of a code: who can sign in as that user already holds everything it guards.
+  - An owner's session is let through where a paired device is refused for being one, never where the request is malformed. It exists on a server only; the Mac's gateway makes none.
 - Local files on a paired device (user decision 2026-12-17, `LocalFileService`): the viewer's routes may read a file a chat or card link names. One outside the run's or card's folders, a hard link, or one whose name says it holds a secret (`utils/sensitive-path.ts`) answers a question and a one-time token; only a read carrying that token reads it, for that scope and that very file (device and inode), within ten minutes. This guards the user from an unasked secret, on the Mac too; it is no control against the paired device.
   - Geniro's own data folder is refused outright (`utils/geniro-own-data.ts`): `daemon.json`, settings, database, logs and plugins never leave the Mac. Files it keeps for chats and cards, `worktrees/`, `practice/` and a work folder the thread runs in are read like any other file.
   - Judged as written, on the real path and by the folder it opens (device and inode): macOS opens one folder under names the real path keeps apart. Text only, at most 2 MB (or the first 256 KB on request), never binary. Pictures open through the image routes with no question (user decision); one that route refuses is never read as text.

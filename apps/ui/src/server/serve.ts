@@ -37,6 +37,7 @@ import { MACHINE_PROTOCOL, type MachineIdentity } from '../shared/machines';
 import type { ServerConfig } from './config';
 import { controlSocketPath, serveControl } from './control';
 import { adoptUserShell, serverDataDir, serverVersion } from './electron';
+import { OwnIdentity } from './own-identity';
 
 /** The daemon's own exit code for data it could not update; systemd does not restart on it. */
 export const MIGRATION_EXIT_CODE = 78;
@@ -63,7 +64,6 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   stampFollowSince();
 
   let problem: string | null = 'Geniro is starting.';
-  let geniroId: string | null = null;
   const report = (
     level: 'info' | 'warn' | 'error',
     message: string,
@@ -73,23 +73,26 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   };
 
   const daemonCameUp = (handle: DaemonHandle): void => {
-    problem = null;
     pushes.pushAll(handle, readSettings());
     void pushFirstAccountReading(handle, readSettings());
     void flushMainLogs(handle);
-    learnGeniroId(handle);
+    learnOwnId();
   };
-  const learnGeniroId = (handle: DaemonHandle): void => {
-    void readGeniroId(handle).then(
-      (id) => {
-        geniroId = id;
+  const learnOwnId = (): void => {
+    own.learn().then(
+      (learned) => {
+        if (learned) {
+          problem = null;
+        }
       },
-      (error: unknown) =>
+      (error: unknown) => {
+        problem = 'Geniro could not read its own data. It tries again.';
         report(
           'error',
           `could not read its own id: ${String(error)}`,
           'server',
-        ),
+        );
+      },
     );
   };
   const supervisor = new DaemonSupervisor({
@@ -98,6 +101,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     onStarted: daemonCameUp,
     log: (level, message) => report(level, message, 'daemon-supervisor'),
   });
+  const own = new OwnIdentity(() => supervisor.getHandle(), readGeniroId);
   const pushes = new SettingsPushes({
     report: (source, message) => report('warn', message, source),
     searchConfig: () => {
@@ -183,10 +187,12 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   registry.register(IPC.getUpdateState, ALLOW_REMOTELY, updateState);
   registry.register(IPC.checkForUpdates, ALLOW_REMOTELY, updateState);
 
-  const identity = (): MachineIdentity | null =>
-    geniroId === null
+  const identity = (): MachineIdentity | null => {
+    const geniroId = own.current();
+    return geniroId === null
       ? null
       : { geniroId, protocol: MACHINE_PROTOCOL, version: serverVersion() };
+  };
   const gateway = new RemoteAccess({
     ipcRegistry: registry,
     daemonHandle: () => supervisor.getHandle(),
@@ -220,14 +226,14 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       return { code: pairingCode, expiresAt: pairingCodeExpiresAt };
     },
     pair: (label) => {
-      const own = identity();
-      if (own === null) {
+      const identified = identity();
+      if (identified === null) {
         throw new Error(
           problem ?? 'Geniro is starting. Try again in a moment.',
         );
       }
       return {
-        ...own,
+        ...identified,
         port: config.port,
         sessionToken: gateway.pairOverSsh(label.slice(0, 120) || 'Geniro app'),
       };
@@ -250,9 +256,8 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       });
       return;
     }
-    const handle = supervisor.getHandle();
-    if (geniroId === null && handle !== null) {
-      learnGeniroId(handle);
+    if (own.current() === null) {
+      learnOwnId();
     }
   }, DAEMON_WATCH_MS);
 

@@ -1364,6 +1364,24 @@ describe('a card another screen asks the board to open', () => {
     expect(go).toHaveBeenCalledOnce();
   });
 
+  it('keeps a way back on the board a project’s Open tasks opened', async () => {
+    const go = vi.fn();
+    const el = await board({
+      projectRequest: { projectId: 'p1' },
+      cameFrom: {
+        view: 'tasks',
+        id: 'p1',
+        label: 'the project',
+        go,
+        forget: vi.fn(),
+      },
+    });
+
+    await pressButton('Back to the project', el);
+
+    expect(go).toHaveBeenCalledOnce();
+  });
+
   it('opens the page of an epic', async () => {
     mocks.reconcileTasks.mockResolvedValue([card(), epicCard(EpicPhase.Draft)]);
 

@@ -4425,6 +4425,21 @@ describe('first team from onboarding', () => {
     expect(handled).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the chat that was made when only its reply was lost, never a second one', async () => {
+    startTeamChat.mockRejectedValueOnce(new Error('connection reset'));
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
+    listTeamChats.mockImplementation(async () => ({
+      chats: [{ runId: 'run-made' }],
+    }));
+
+    await pressInDialog('Open the chat');
+
+    expect(startTeamChat).toHaveBeenCalledTimes(1);
+    expect(onOpenThread).toHaveBeenCalledWith('run-made', 'Add a QA member');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('cannot be left while the team is being made', async () => {
     let answer: (saved: { slug: string }) => void = () => {};
     createTeam.mockImplementationOnce(

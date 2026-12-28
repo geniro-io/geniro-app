@@ -13777,6 +13777,52 @@ describe('Chats composer memory & suggestions', () => {
     ]);
   });
 
+  it('drops a setup’s highlight once another folder is picked', async () => {
+    runtime.remote = false;
+    onTestFinished(() => {
+      runtime.remote = null;
+    });
+    stubSettings({
+      projectFolder: '/proj',
+      recentFolders: ['/proj'],
+      runConfigs: [
+        {
+          id: 'cfg1',
+          name: 'Billing setup',
+          cwd: '/proj',
+          branch: null,
+          target: 'claude',
+          model: null,
+          effort: null,
+          contextWindow: null,
+          modelParameters: {},
+          approval: null,
+          configDir: null,
+          projectId: null,
+        },
+      ],
+    });
+    window.geniro.pickProjectFolder = vi.fn().mockResolvedValue('/picked');
+    const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
+    const container = await mount(client);
+    const setup = (): HTMLElement =>
+      container.querySelector<HTMLElement>('[data-slot="saved-setup"]')!;
+
+    await clickEl(setup());
+    expect(setup().getAttribute('aria-pressed')).toBe('true');
+
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    await clickEl(
+      [...container.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (row) => row.textContent === 'Choose folder…',
+      )!,
+    );
+
+    expect(setup().getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('sends a configuration’s project even before the projects list has answered', async () => {
     projectsApi.listProjects.mockReturnValue(new Promise(() => {}));
     window.geniro.getSettings = vi.fn().mockResolvedValue({

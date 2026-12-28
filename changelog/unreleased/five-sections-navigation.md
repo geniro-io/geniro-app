@@ -13,3 +13,6 @@
 - **Tasks:** one button names the view on show and opens the list of views, instead of a row of tabs
 - Plainer names: Needs you (was Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Initiative (Epic), Later (Backlog) and Phone access (Remote access)
 - Hints and placeholders are easier to read in both themes
+- One project keeps one colour in every list, and every time on screen follows the Mac’s 12- or 24-hour clock
+- **Phone:** helpers, commands, monitors and notes open as sheets from the bottom, a day on the usage chart shows its figures to a tap, and a team member’s panel shows the whole role
+- Screens and error messages call them chats, helpers and connections everywhere

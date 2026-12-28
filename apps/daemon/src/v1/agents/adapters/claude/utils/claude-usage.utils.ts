@@ -98,11 +98,6 @@ export class ClaudeSessionCostLedger {
    *   total bound are priced at — the adapter's catalog lookup. Defaults to
    *   none, which prices nothing: right for a history import, which never sees
    *   a `result` line, and for a spec that does not exercise money.
-   */
-  /** A write of {@link totals} not yet flushed to {@link store}. */
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
    * @param store Where the per-session totals survive a daemon restart — see
    *   `ClaudeCostTotalsFile`. Absent, they live as long as this object.
    */
@@ -623,24 +618,8 @@ export class ClaudeSessionCostLedger {
     this.totals.set(sessionId, totals);
     trimOldest(this.totals, MAX_TRACKED_SESSIONS);
     if (persist) {
-      this.scheduleFlush();
-    }
-  }
-
-  /**
-   * Write the totals out shortly after they move — batched, because a turn's
-   * fan-out can settle several sessions at once, and unref'd so a pending write
-   * never holds the daemon open.
-   */
-  private scheduleFlush(): void {
-    if (this.store === null || this.flushTimer !== null) {
-      return;
-    }
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = null;
       this.store?.write(this.totals);
-    }, TOTALS_FLUSH_DELAY_MS);
-    this.flushTimer.unref?.();
+    }
   }
 }
 
@@ -694,9 +673,6 @@ function modelSteps(
     costUsd: step(Object.hasOwn(base, model) ? base[model]! : 0, costUsd) ?? 0,
   }));
 }
-
-/** How long after a total moves it is written to disk. */
-const TOTALS_FLUSH_DELAY_MS = 1_000;
 
 /**
  * How many sessions' running totals to keep. Two numbers per entry, so this is

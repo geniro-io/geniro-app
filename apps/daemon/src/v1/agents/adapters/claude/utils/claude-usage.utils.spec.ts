@@ -1074,7 +1074,7 @@ describe('ClaudeSessionCostLedger — totals that survive a daemon restart', () 
     usage: { input_tokens: 0, output_tokens: 0 },
   });
 
-  it('bills a restarted daemon’s next turn against the total the last one saw, keeping what was spent after it', async () => {
+  it('bills a restarted daemon’s next turn against the total the last one saw, keeping what was spent after it', () => {
     // The previous process last reported $500, then spent $70 on a turn the
     // user stopped, and exited at $570. A daemon restart used to forget the
     // $500, so the next process's $571 could only be read against the
@@ -1083,9 +1083,6 @@ describe('ClaudeSessionCostLedger — totals that survive a daemon restart', () 
     const store = new ClaudeCostTotalsFile(join(dir, 'totals.json'));
     const before = new ClaudeSessionCostLedger(undefined, store);
     readClaudeUsage(result(500), before);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 1_100);
-    });
 
     const after = new ClaudeSessionCostLedger(undefined, store);
     after.seedForResume(SESSION, { costUsd: 570, apiMs: null });

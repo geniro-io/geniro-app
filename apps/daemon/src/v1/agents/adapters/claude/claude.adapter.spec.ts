@@ -5160,9 +5160,17 @@ describe('ClaudeAdapter — a fresh session’s first cost', () => {
     expect(second?.apiMs).toBe(2_000);
   });
 
-  it('does not bill a first turn filed as the daemon quit a second time after a restart', () => {
-    vi.useFakeTimers();
-    try {
+  describe('after a daemon quit and a restart', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    });
+
+    function restartedDaemon() {
       const profile = mkdtempSync(join(tmpdir(), 'claude-fresh-cost-'));
       const costTotalsPath = join(profile, 'session-costs.json');
       const turnInput: AgentTurnInput = {
@@ -5173,36 +5181,84 @@ describe('ClaudeAdapter — a fresh session’s first cost', () => {
       const before = new ArgsAdapter({ costTotalsPath });
       const args = before.args(turnInput);
       const sessionId = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1]!;
-      vi.runAllTimers();
-      before.noteSpendRecorded(sessionId, 0.1);
-      mkdirSync(join(profile, 'projects', '-Users-x'), { recursive: true });
-      writeFileSync(
-        join(profile, 'projects', '-Users-x', `${sessionId}.jsonl`),
-        `${JSON.stringify({ type: 'cost-state', sessionId, totalCostUSD: 0.1 })}\n`,
-      );
-
-      const after = new ArgsAdapter({ costTotalsPath });
-      after.args({ ...turnInput, resumeSessionId: sessionId });
-      after.line({ type: 'system', subtype: 'init', session_id: sessionId });
-      const done = after
-        .line({
-          type: 'result',
-          subtype: 'success',
-          session_id: sessionId,
-          total_cost_usd: 0.12,
-          duration_ms: 5_000,
-          usage: { input_tokens: 0, output_tokens: 0 },
-          result: '',
-        })
-        .find((event) => event.type === 'turn_complete');
-
-      expect(
-        done?.type === 'turn_complete' ? done.usage?.costUsd : null,
-      ).toBeCloseTo(0.02, 8);
-    } finally {
-      vi.clearAllTimers();
-      vi.useRealTimers();
+      const billed = (adapter: ArgsAdapter, total: number) => {
+        const done = adapter
+          .line({
+            type: 'result',
+            subtype: 'success',
+            session_id: sessionId,
+            total_cost_usd: total,
+            duration_ms: 5_000,
+            usage: { input_tokens: 0, output_tokens: 0 },
+            result: '',
+          })
+          .find((event) => event.type === 'turn_complete');
+        return done?.type === 'turn_complete' ? done.usage?.costUsd : null;
+      };
+      return {
+        settledTurn: (total: number) => {
+          expect(billed(before, total)).not.toBeNull();
+          vi.runAllTimers();
+        },
+        turnEndedAsItQuit: (total: number) => billed(before, total),
+        filedAsItQuit: (costUsd: number) =>
+          before.noteSpendRecorded(sessionId, costUsd),
+        nextTurn: (restored: number, total: number) => {
+          mkdirSync(join(profile, 'projects', '-Users-x'), { recursive: true });
+          writeFileSync(
+            join(profile, 'projects', '-Users-x', `${sessionId}.jsonl`),
+            `${JSON.stringify({ type: 'cost-state', sessionId, totalCostUSD: restored })}\n`,
+          );
+          const after = new ArgsAdapter({ costTotalsPath });
+          after.args({ ...turnInput, resumeSessionId: sessionId });
+          after.line({
+            type: 'system',
+            subtype: 'init',
+            session_id: sessionId,
+          });
+          return billed(after, total);
+        },
+      };
     }
+
+    it('does not bill a first turn filed at the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.filedAsItQuit(0.1);
+
+      expect(daemon.nextTurn(0.1, 0.12)).toBeCloseTo(0.02, 8);
+    });
+
+    it('does not bill a later turn filed at the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.54, 0.73)).toBeCloseTo(0.19, 8);
+    });
+
+    it('does not bill a turn that ended right before the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      expect(daemon.turnEndedAsItQuit(0.48)).toBeCloseTo(0.11, 8);
+
+      expect(daemon.nextTurn(0.48, 0.71)).toBeCloseTo(0.23, 8);
+    });
+
+    it('bills what the CLI spent after the figure filed at the quit', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.6, 0.79)).toBeCloseTo(0.25, 8);
+    });
+
+    it('bills only new work when the CLI was killed before saving what was filed', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.37, 0.56)).toBeCloseTo(0.19, 8);
+    });
   });
 });
 

@@ -1,6 +1,5 @@
 import {
   Bookmark,
-  BookOpen,
   Copy,
   FileText,
   KanbanSquare,
@@ -41,6 +40,7 @@ import { SaveState, type SaveStateKind } from '../components/save-state';
 import { Button } from '../components/ui/button';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import {
   ValueRow,
@@ -70,6 +70,7 @@ import { useMcpProjectSummaries } from '../settings/use-mcp-project-summaries';
 import { isBreakerOpen } from '../tasks/autopilot-control';
 import { ProjectDot } from '../teams/project-mark';
 import { FolderPath } from './folder-path';
+import { ProjectAbout } from './project-about';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
 import { ProjectDetailsDialog } from './project-details-dialog';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
@@ -90,6 +91,7 @@ import { projectSaveOf } from './project-saves';
 import { ProjectWorkerPicker } from './project-worker-picker';
 import { ProjectWorkers } from './project-workers';
 import { useProjectInstructionSizes } from './use-project-instruction-sizes';
+import type { ProjectQueueReading } from './use-project-queues';
 import type { RunConfigSources } from './use-run-config-sources';
 
 /** A part of a project that opens as a page of its own from its row. */
@@ -111,10 +113,35 @@ const SECTION_TITLE: Record<ProjectSection, string> = {
 /** What the page can turn to: a section, or on a phone the people behind a row. */
 type PagePart = ProjectSection | 'people' | 'own-agents';
 
-const countOrNone = (count: number): string =>
-  count === 0 ? 'None' : String(count);
-
 const NO_TOOLS_READ: readonly string[] = [];
+
+/** How many names a row's value spells out before it counts the rest. */
+const NAMED_IN_A_ROW = 2;
+
+/** A row's value as what it holds: the first names, then how many more. */
+function NamesValue({
+  names,
+  none,
+  after,
+}: {
+  names: readonly string[];
+  none: string;
+  /** A fact the value keeps whole after the names. */
+  after?: string;
+}): React.JSX.Element {
+  const more = names.length - NAMED_IN_A_ROW;
+  return (
+    <span className="flex min-w-0 whitespace-pre">
+      <span className="truncate">
+        {names.length === 0 ? none : names.slice(0, NAMED_IN_A_ROW).join(', ')}
+      </span>
+      {more > 0 ? <span className="shrink-0">{`, +${more}`}</span> : null}
+      {after === undefined ? null : (
+        <span className="shrink-0">{` · ${after}`}</span>
+      )}
+    </span>
+  );
+}
 
 const INSTRUCTIONS_KEY = 'instructions';
 const INSTRUCTIONS_KEYS = [INSTRUCTIONS_KEY];
@@ -165,13 +192,14 @@ function ProjectSaveState({
 }
 
 /**
- * One project's page: its header with the save state and actions, who does the
- * work, then its settings as rows that say their value, all on one screen. A
- * row opens its section in place (Projects › name › section), its menu, or
- * Knowledge.
+ * One project's page: its header with the save state and actions, what the
+ * project is, who does its work, then its settings as rows that say their value,
+ * all on one screen. A row opens its section in place (Projects › name ›
+ * section) or its menu; Knowledge is a link at the foot.
  */
 export function ProjectDetail({
   project,
+  queue,
   projects,
   apis,
   client,
@@ -194,6 +222,8 @@ export function ProjectDetail({
   onDeleteDropped,
 }: {
   project: ProjectDto;
+  /** The daemon's read of the project's queue; null until read. */
+  queue: ProjectQueueReading | null;
   projects: readonly ProjectDto[];
   apis: DaemonApis | null;
   client: DaemonClient | null;
@@ -366,9 +396,9 @@ export function ProjectDetail({
   const ownAgents = sources.agents.filter(
     (agent) => agent.projectId === project.id && agent.id !== project.agentId,
   );
-  const savedSetups = sources.runConfigs.filter(
-    (config) => config.projectId === project.id,
-  ).length;
+  const savedSetups = sources.runConfigs
+    .filter((config) => config.projectId === project.id)
+    .map((config) => config.name);
   const openAgent = (agentId: string): void => {
     window.location.hash = `#/agents/${encodeURIComponent(agentId)}`;
   };
@@ -480,9 +510,10 @@ export function ProjectDetail({
         agents={sources.agents}
         teams={sources.teams}
         read={projectTeam}
-        picker={
+        picker={(row) => (
           <ProjectWorkerPicker
             look="change"
+            row={row}
             project={project}
             agents={sources.agents}
             teams={sources.teams}
@@ -493,7 +524,7 @@ export function ProjectDetail({
               ? {}
               : { onMakeTeam: () => setMakingTeam(true) })}
           />
-        }
+        )}
         onOpenTeam={onOpenTeam}
         onOpenAgent={openAgent}
         onOpenPeople={() => setSection('people')}
@@ -510,32 +541,13 @@ export function ProjectDetail({
               blocksToFix > 0 ? (
                 <span className="text-destructive">{`${blocksToFix} to fix`}</span>
               ) : (
-                countOrNone(project.instructionBlocks.length)
+                <NamesValue
+                  names={project.instructionBlocks.map((block) => block.title)}
+                  none="None"
+                />
               )
             }
             onClick={() => setSection('instructions')}
-          />
-          <ValueRow
-            data-slot="project-knowledge"
-            icon={<BookOpen />}
-            label="Knowledge"
-            value={
-              placedActive === null ? undefined : (
-                <>
-                  <span className="truncate tabular-nums">
-                    {placedActive === 0
-                      ? 'None'
-                      : plural(placedActive, 'document', 'documents')}
-                  </span>
-                  {placedWaiting === 0 ? null : (
-                    <span className="shrink-0 text-attention tabular-nums">
-                      {placedWaiting} waiting
-                    </span>
-                  )}
-                </>
-              )
-            }
-            onClick={() => onOpenKnowledge(project.id)}
           />
           {MCP_REGISTRY_VISIBLE && apis !== null ? (
             <ValueRow
@@ -543,16 +555,15 @@ export function ProjectDetail({
               icon={<Plug />}
               label="Connections"
               value={
-                mcpSummary === undefined
-                  ? undefined
-                  : [
-                      mcpSummary.own === 0
-                        ? 'None added'
-                        : `${mcpSummary.own} added`,
-                      ...(toolsOff.length === 0
-                        ? []
-                        : [`${toolsOff.length} off`]),
-                    ].join(' · ')
+                mcpSummary === undefined ? undefined : (
+                  <NamesValue
+                    names={mcpSummary.own}
+                    none="None added"
+                    {...(toolsOff.length === 0
+                      ? {}
+                      : { after: `${toolsOff.length} off` })}
+                  />
+                )
               }
               onClick={() => setSection('tools')}
             />
@@ -561,7 +572,7 @@ export function ProjectDetail({
             data-section-row="run-configurations"
             icon={<Bookmark />}
             label="Saved setups"
-            value={countOrNone(savedSetups)}
+            value={<NamesValue names={savedSetups} none="None" />}
             onClick={() => setSection('run-configurations')}
           />
         </ValueRows>
@@ -637,6 +648,27 @@ export function ProjectDetail({
           />
         </ValueRows>
       </section>
+      <p className="m-0 flex flex-wrap items-baseline gap-x-[12px] gap-y-[4px] text-[13px] max-sm:py-[4px] max-sm:text-[15px]">
+        <button
+          type="button"
+          data-slot="project-knowledge"
+          className={cn(
+            'cursor-pointer rounded-sm text-left text-muted-foreground underline decoration-[var(--hint)] underline-offset-[3px] focus-outline is-hover:text-foreground',
+            PHONE_TOUCH_REACH_CLASS,
+          )}
+          onClick={() => onOpenKnowledge(project.id)}>
+          {placedActive === null
+            ? 'Knowledge'
+            : placedActive === 0
+              ? 'No documents in Knowledge'
+              : `${plural(placedActive, 'document', 'documents')} in Knowledge`}
+        </button>
+        {placedWaiting === 0 ? null : (
+          <span className="text-attention tabular-nums">
+            {placedWaiting} waiting for you
+          </span>
+        )}
+      </p>
     </>
   );
 
@@ -899,6 +931,15 @@ export function ProjectDetail({
               'flex flex-col gap-[20px] pt-[20px] max-sm:pt-[16px] max-sm:pb-[96px]',
               section === null && banner === null ? 'pb-[24px]' : 'pb-[96px]',
             )}>
+            {section === null ? (
+              <ProjectAbout
+                project={project}
+                queue={queue}
+                phone={narrow}
+                onEdit={() => setDetailsOpen(true)}
+                onOpenTasks={() => onOpenBoard(project.id)}
+              />
+            ) : null}
             {narrow && section === null ? (
               <div
                 data-slot="project-page-actions"

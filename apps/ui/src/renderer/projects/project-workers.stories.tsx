@@ -96,7 +96,14 @@ function WorkersDemo({
           failed,
           retry: () => undefined,
         }}
-        picker={<Button variant="ghost">Change</Button>}
+        picker={(row) => (
+          <Button
+            variant="ghost"
+            className="h-auto min-h-row min-w-0 flex-1 justify-between">
+            {row}
+            Change
+          </Button>
+        )}
         onOpenTeam={() => undefined}
         onOpenAgent={() => undefined}
         onOpenPeople={() => undefined}

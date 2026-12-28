@@ -109,6 +109,10 @@ export class ItemSeqAllocator {
     this.unwritten.delete(runId);
   }
 
+  reservedThrough(runId: string): number {
+    return this.tails.get(runId) ?? -1;
+  }
+
   /**
    * A reserved seq's insert is over, written or failed — called by the one
    * insert seam, `persistItemAndEmit`. Either way it is no longer in flight.

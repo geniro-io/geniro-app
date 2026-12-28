@@ -21,6 +21,7 @@ const noop = (): void => undefined;
 const SILENT: PluginRunsApi = {
   runPlugin: () => new Promise(() => {}),
   pressPluginButton: () => new Promise(() => {}),
+  checkPluginNow: () => new Promise(() => {}),
 };
 
 function plugin(

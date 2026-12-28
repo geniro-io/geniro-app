@@ -15,6 +15,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { readPendingCards } from '../../agents/utils/pending-question';
 import { readTeamProjectCard } from '../../agents/utils/team-project-card';
+import type { PluginToolsSnapshot } from '../utils/plugin-agent';
 import {
   copyPluginFiles,
   type PluginFiles,
@@ -26,6 +27,7 @@ import { PluginStoreService } from './plugin-store.service';
 
 const PROPOSALS_DIR = '.proposals';
 const SAMPLE_SUFFIX = '.sample.json';
+const TOOLS_SUFFIX = '.tools.json';
 const ID_RE = /^[0-9a-f-]{36}$/;
 /** After an ending, how long until the copies no card names go: a card's own write reads its copy first. */
 const SWEEP_AFTER_MS = 2_000;
@@ -76,7 +78,11 @@ export class PluginProposalFilesService
   }
 
   /** Keep a copy for a card about to be raised; {@link settled} says how that went. */
-  async keep(files: PluginFiles, sample: unknown): Promise<string> {
+  async keep(
+    files: PluginFiles,
+    sample: unknown,
+    tools: PluginToolsSnapshot | null = null,
+  ): Promise<string> {
     const id = randomUUID();
     this.raising.set(id, pluginFilesHash(files));
     try {
@@ -84,6 +90,9 @@ export class PluginProposalFilesService
       await copyPluginFiles(join(this.dir, id), files);
       if (sample !== undefined) {
         await writeFile(this.samplePath(id), JSON.stringify(sample));
+      }
+      if (tools !== null) {
+        await this.keepTools(id, tools);
       }
     } catch (error) {
       await this.remove(id);
@@ -102,9 +111,16 @@ export class PluginProposalFilesService
     }
   }
 
-  async read(
-    id: string,
-  ): Promise<{ folder: PluginFolderReading; sample: unknown } | null> {
+  /** The tools of the card's agent steps, with what the user ticked. */
+  async keepTools(id: string, tools: PluginToolsSnapshot): Promise<void> {
+    await writeFile(this.toolsPath(id), JSON.stringify(tools));
+  }
+
+  async read(id: string): Promise<{
+    folder: PluginFolderReading;
+    sample: unknown;
+    tools: PluginToolsSnapshot | null;
+  } | null> {
     if (!ID_RE.test(id)) {
       return null;
     }
@@ -115,10 +131,17 @@ export class PluginProposalFilesService
     const sample = await readFile(this.samplePath(id), 'utf8')
       .then((text) => JSON.parse(text) as unknown)
       .catch(() => undefined);
-    return { folder, sample };
+    const tools = await readFile(this.toolsPath(id), 'utf8')
+      .then((text) => JSON.parse(text) as PluginToolsSnapshot)
+      .catch(() => null);
+    return { folder, sample, tools };
   }
 
-  async shown(id: string): Promise<{ files: PluginFiles; sample: unknown }> {
+  async shown(id: string): Promise<{
+    files: PluginFiles;
+    sample: unknown;
+    tools: PluginToolsSnapshot | null;
+  }> {
     const raisedOver =
       this.raising.get(id) ?? (await this.standing()).get(id) ?? null;
     const copy = raisedOver === null ? null : await this.read(id);
@@ -134,7 +157,11 @@ export class PluginProposalFilesService
         'These files changed after the card was raised, so they are not shown and cannot be approved. Ask the agent to propose this plugin again',
       );
     }
-    return { files: copy.folder.files, sample: copy.sample };
+    return {
+      files: copy.folder.files,
+      sample: copy.sample,
+      tools: copy.tools,
+    };
   }
 
   async remove(id: string): Promise<void> {
@@ -142,6 +169,7 @@ export class PluginProposalFilesService
     if (ID_RE.test(id)) {
       await rm(join(this.dir, id), { recursive: true, force: true });
       await rm(this.samplePath(id), { force: true });
+      await rm(this.toolsPath(id), { force: true });
     }
   }
 
@@ -151,6 +179,10 @@ export class PluginProposalFilesService
 
   private samplePath(id: string): string {
     return join(this.dir, `${id}${SAMPLE_SUFFIX}`);
+  }
+
+  private toolsPath(id: string): string {
+    return join(this.dir, `${id}${TOOLS_SUFFIX}`);
   }
 
   private sweepSoon(): void {

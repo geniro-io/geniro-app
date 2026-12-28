@@ -148,13 +148,13 @@ export function ManagerStart({
   return (
     <section
       aria-label="Start the Manager"
-      className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center text-sm">
+      className="m-auto flex w-full max-w-md flex-col items-center gap-3 p-6 text-center text-sm">
       <p className="text-balance text-muted-foreground">
         The Manager writes to your chats for you, shows you when each one
         finishes, and starts new ones when you ask. Run it as one of your agents
         or on a CLI.
       </p>
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-1 text-left">
+      <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1 text-left">
         {awaitsAgents ? (
           <LoadingChip noun="agents" />
         ) : (

@@ -376,7 +376,6 @@ export function ChatHeader({
   systemSource?: SystemChatSource | null;
   /** A system chat's or the manager's own actions: the first that is not `menuOnly` is the header's one text button where there is no source to open, the rest rows of ⋯. */
   systemActions?: readonly SystemChatAction[];
-  /** A hosted surface's own controls at the row's end. */
   /** The DISPLAY status — wider than `RunStatus` because `needs-input` is derived. */
   status: RunStatusKind;
   /** What a `needs-input` thread waits on the user for. */

@@ -21,7 +21,7 @@ The golden number is the same on the card, on **Chats**, on **Needs you** in the
 
 ## What each thread asks
 
-- **Its row says it.** A waiting thread's second line reads **Answer**, **Approve**, **Decide**, **Check**, **Merge** or **Try again** and the words of the request instead of its last message; with two requests the row shows a 2. A **Merge** request closes by itself once every pull request of the thread is merged.
+- **Its row says it.** A waiting thread's second line reads **Answer**, **Allow**, **Decide**, **Check**, **Merge** or **Try again** and the words of the request instead of its last message; with two requests the row shows a 2. A **Merge** request closes by itself once every pull request of the thread is merged.
 - **My to-dos.** With the list narrowed to **Needs you** you keep your own items: **Add an item**, tick it off, and take it back with **Undo** within five seconds. The manager adds one when you ask it to, and closes only its own. They stay through a restart and on every device.
 - **New replies.** At the bottom of the same list stand the threads that answered and ask nothing. They carry a dot and are not in the number.
 - **One project at a time.** The list's button has a **Project** section.

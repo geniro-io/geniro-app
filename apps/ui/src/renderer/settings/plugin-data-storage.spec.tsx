@@ -22,6 +22,19 @@ const kept = (over: Partial<PluginKeptData>): PluginKeptData => ({
   ...over,
 });
 
+it('says there is nothing yet when search opened it and no plugin keeps anything', async () => {
+  const api = {
+    listPluginData: vi.fn(async () => ({ plugins: [] })),
+    deletePluginData: vi.fn(),
+  };
+  const { root, container } = openRoot();
+  await act(async () => root.render(<PluginDataStorage api={api} />));
+  expect(container.textContent).toBe('');
+
+  await act(async () => root.render(<PluginDataStorage api={api} asked />));
+  expect(container.textContent).toContain('Nothing here yet');
+});
+
 it('deletes one plugin’s data only after the user confirms, a deleted plugin’s too', async () => {
   const api = {
     listPluginData: vi.fn(async () => ({

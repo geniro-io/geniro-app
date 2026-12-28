@@ -1226,7 +1226,25 @@ describe('Storage — search across settings', () => {
     };
     await act(async () =>
       root.render(
-        <Storage api={api} search={{ deleteEmbeddingIndex: vi.fn() }} />,
+        <Storage
+          api={api}
+          search={{ deleteEmbeddingIndex: vi.fn() }}
+          plugins={{
+            listPluginData: vi.fn(async () => ({
+              plugins: [
+                {
+                  id: 'i1',
+                  slug: 'deploys',
+                  name: 'Deploys',
+                  removed: false,
+                  records: 1,
+                  bytes: 1,
+                },
+              ],
+            })),
+            deletePluginData: vi.fn(),
+          }}
+        />,
       ),
     );
     await flush();

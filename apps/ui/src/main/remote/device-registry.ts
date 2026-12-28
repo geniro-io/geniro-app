@@ -24,6 +24,7 @@ export interface AddDeviceInput {
   /** The raw session token, as `Pairing.mintSessionToken()` produced it. Never stored. */
   token: string;
   label: string;
+  owner?: true;
 }
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -46,7 +47,7 @@ function parseDevice(candidate: unknown): RemoteDevice | null {
     return null;
   }
   const record = candidate as Record<string, unknown>;
-  const { id, tokenHash, label, pairedAt, lastSeenAt } = record;
+  const { id, tokenHash, label, pairedAt, lastSeenAt, owner } = record;
   if (!isNonEmptyString(id)) {
     return null;
   }
@@ -59,7 +60,14 @@ function parseDevice(candidate: unknown): RemoteDevice | null {
   if (!isIsoTimestamp(pairedAt) || !isIsoTimestamp(lastSeenAt)) {
     return null;
   }
-  return { id, tokenHash, label, pairedAt, lastSeenAt };
+  return {
+    id,
+    tokenHash,
+    label,
+    pairedAt,
+    lastSeenAt,
+    ...(owner === true ? { owner } : {}),
+  };
 }
 
 /**
@@ -129,6 +137,7 @@ export class DeviceRegistry {
       label: input.label.trim(),
       pairedAt: timestamp,
       lastSeenAt: timestamp,
+      ...(input.owner === true ? { owner: true } : {}),
     };
     devices.unshift(device);
     writeDevicesFile(this.filePath, devices);

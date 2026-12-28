@@ -65,6 +65,7 @@ import {
   ALLOW_REMOTELY,
   allowRemotelyExceptFields,
   allowRemotelyRedacted,
+  denyGuests,
   denyRemotely,
   type IpcChannelHandler,
   IpcRegistry,
@@ -318,9 +319,15 @@ export interface VoiceInputDeps {
 
 export function registerIpc(
   supervisor: DaemonSupervisor,
-  updates: UpdateService,
+  updates: Pick<
+    UpdateService,
+    'start' | 'channelChanged' | 'getState' | 'check' | 'install' | 'relaunch'
+  >,
   searchModel: SearchModelService,
-  terminals: TerminalSessions,
+  terminals: Pick<
+    TerminalSessions,
+    'create' | 'write' | 'resize' | 'ack' | 'kill' | 'disposeOwner'
+  >,
   remoteAccess?: () => RemoteAccess,
   /** Told after a restart from Settings, which the supervisor's `onStarted` does not cover. */
   afterRestart?: (handle: DaemonHandle | null) => void,
@@ -779,7 +786,7 @@ export function registerIpc(
 
   handle(
     IPC.createConfigProfileDir,
-    denyRemotely('creates a folder on the computer running geniro'),
+    denyGuests('creates a folder on the computer running geniro'),
     (_event, agent: unknown, name: unknown) =>
       createConfigProfileDir(
         app.getPath('userData'),
@@ -980,7 +987,7 @@ export function registerIpc(
   );
   handle(
     IPC.readFileLines,
-    denyRemotely(
+    denyGuests(
       'reads files of a folder on the computer running geniro — a remote device shows the diff without the lines around it',
     ),
     (_event, request: unknown) =>
@@ -1242,7 +1249,7 @@ export function registerIpc(
   // data folder, which is why they stay allowed.
   handle(
     IPC.switchBranch,
-    denyRemotely(
+    denyGuests(
       "switches the branch checked out in the user's own working folder on the computer running geniro",
     ),
     (_event, dir: unknown, branch: unknown) =>
@@ -1250,14 +1257,14 @@ export function registerIpc(
   );
   handle(
     IPC.pullBranch,
-    denyRemotely(
+    denyGuests(
       "pulls into the user's own working folder on the computer running geniro",
     ),
     (_event, dir: unknown) => pullBranch(gitDirSchema.parse(dir)),
   );
   handle(
     IPC.carryChangesToBranch,
-    denyRemotely(
+    denyGuests(
       "switches the branch checked out in the user's own working folder on the computer running geniro",
     ),
     (_event, dir: unknown, branch: unknown) =>
@@ -1295,7 +1302,7 @@ export function registerIpc(
   // onto the data folder by main; a phone may not delete the Mac's files.
   handle(
     IPC.getAppStorage,
-    denyRemotely("reads the computer running geniro's own files"),
+    denyGuests("reads the computer running geniro's own files"),
     (_event, unclaimed: unknown) =>
       readAppStorage(
         app.getPath('userData'),
@@ -1305,7 +1312,7 @@ export function registerIpc(
   );
   handle(
     IPC.removeStorageWorktree,
-    denyRemotely('deletes files on the computer running geniro'),
+    denyGuests('deletes files on the computer running geniro'),
     (_event, name: unknown) =>
       removeWorktreeOnRequest(
         storageEntryNameSchema.parse(name),
@@ -1315,12 +1322,12 @@ export function registerIpc(
   );
   handle(
     IPC.clearBrowserCache,
-    denyRemotely('deletes files on the computer running geniro'),
+    denyGuests('deletes files on the computer running geniro'),
     () => clearBrowserCache(app.getPath('userData')),
   );
   handle(
     IPC.restartDaemon,
-    denyRemotely(
+    denyGuests(
       'restarts the service every chat on the computer running geniro runs in',
     ),
     async () => {

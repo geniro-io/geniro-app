@@ -415,6 +415,8 @@ export interface DaemonSupervisorOptions {
   stopWaitMs?: number;
   respawnDelaysMs?: readonly number[];
   respawnStableMs?: number;
+  /** How long the daemon waits with no client before it exits; null on a server, where it never does. */
+  idleExitMs?: number | null;
   /**
    * Told about every daemon a START brought up — spawned or adopted, and every
    * respawn after one this app owned died — so the windows can be handed its
@@ -569,6 +571,7 @@ export class DaemonSupervisor {
   private readonly stopWaitMs: number;
   private readonly respawnDelaysMs: readonly number[];
   private readonly respawnStableMs: number;
+  private readonly idleExitMs: number | null;
   private readonly onStarted: (handle: DaemonHandle) => void;
   private readonly log: (
     level: 'info' | 'warn' | 'error',
@@ -635,6 +638,10 @@ export class DaemonSupervisor {
     this.stopWaitMs = options.stopWaitMs ?? STOP_WAITS_FOR_START_MS;
     this.respawnDelaysMs = options.respawnDelaysMs ?? RESPAWN_DELAYS_MS;
     this.respawnStableMs = options.respawnStableMs ?? RESPAWN_STABLE_MS;
+    this.idleExitMs =
+      options.idleExitMs === undefined
+        ? DAEMON_IDLE_EXIT_MS
+        : options.idleExitMs;
     this.onStarted = options.onStarted ?? (() => undefined);
     this.log =
       options.log ??
@@ -1099,7 +1106,8 @@ export class DaemonSupervisor {
       // Self-shutdown window. Set HERE and nowhere else: it is the promise
       // that a UI is the only client, which is true exactly of the daemons
       // this supervisor spawns.
-      GENIRO_IDLE_EXIT_MS: String(DAEMON_IDLE_EXIT_MS),
+      GENIRO_IDLE_EXIT_MS:
+        this.idleExitMs === null ? undefined : String(this.idleExitMs),
       [SYSTEM_LOCALE_ENV]: app.getSystemLocale(),
       ...cliPathsEnv(settings.cliPaths),
       // No GENIRO_PORT: the daemon owns its default port and records the

@@ -34,7 +34,12 @@ export type RemotePolicy =
        */
       readonly refuseRemoteArgs?: (args: readonly unknown[]) => string | null;
     }
-  | { readonly remote: 'deny'; readonly reason: string };
+  | {
+      readonly remote: 'deny';
+      readonly reason: string;
+      /** Answers a session handed out over SSH all the same: see {@link denyGuests}. */
+      readonly ownerMay?: boolean;
+    };
 
 /** The common case: nothing about this channel depends on a WebContents. */
 export const ALLOW_REMOTELY: RemotePolicy = { remote: 'allow' };
@@ -75,6 +80,15 @@ export function allowRemotelyExceptFields(
 /** A channel the LAN gateway must refuse, with the sentence a refusal shows. */
 export function denyRemotely(reason: string): RemotePolicy {
   return { remote: 'deny', reason };
+}
+
+/**
+ * Refused to a device paired with a code, and answered to the machine's owner,
+ * whose session came over SSH. Only for a handler that opens nothing on a
+ * screen and never reads its event.
+ */
+export function denyGuests(reason: string): RemotePolicy {
+  return { remote: 'deny', reason, ownerMay: true };
 }
 
 /**

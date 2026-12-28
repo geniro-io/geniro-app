@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Socket } from 'node:net';
@@ -7,6 +7,12 @@ import { join, resolve as resolvePath, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import type { DaemonHandle } from '../../shared/contracts';
+import {
+  HOST_NAME_META,
+  MACHINE_ROUTE_IDENTITY,
+  type MachineIdentity,
+  OWNER_META,
+} from '../../shared/machines';
 import {
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
@@ -38,7 +44,7 @@ import {
   responseTimeoutFor,
 } from './daemon-proxy';
 import type { DeviceRegistry } from './device-registry';
-import { isAllowedHost } from './host-guard';
+import { isAllowedHost, isServerHost, sameOriginAsHost } from './host-guard';
 import { buildRemoteLinks, readBonjourName } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
@@ -121,6 +127,23 @@ function requestUrl(req: IncomingMessage): URL | null {
   }
 }
 
+/** The page with what the renderer must know before its first frame: this machine's name, and whether its owner asks. */
+function withServerFacts(
+  html: string,
+  hostName: string,
+  owner: boolean,
+): string {
+  const name = hostName
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;');
+  const ownerMeta = owner ? `<meta name="${OWNER_META}" content="yes">` : '';
+  return html.replace(
+    '<head>',
+    () => `<head><meta name="${HOST_NAME_META}" content="${name}">${ownerMeta}`,
+  );
+}
+
 function isoOrNull(epochMs: number | null): string | null {
   return epochMs === null ? null : new Date(epochMs).toISOString();
 }
@@ -158,6 +181,22 @@ export interface GatewayOptions {
   extraAllowedHosts?: () => readonly string[];
   /** What the event streams of paired devices are told; defaults to a fresh one. */
   events?: RemoteEvents;
+  /** Set when this gateway is a server's own, never on the Mac: see {@link ServerGateway}. */
+  server?: ServerGateway;
+}
+
+/**
+ * A gateway on a machine of the user's with no window. Nobody on its network
+ * reaches it: it listens on the loopback address alone, on a port that never
+ * moves, and is reached through an SSH tunnel or a proxy the user put there.
+ */
+export interface ServerGateway {
+  /** What the page calls this machine instead of "your Mac". */
+  hostName: string;
+  /** Host headers of the user's own proxy, `name` or `name:port`, admitted exactly. */
+  proxyHosts: readonly string[];
+  /** Which Geniro answers here; null until its daemon has said. */
+  identity: () => MachineIdentity | null;
 }
 
 /**
@@ -314,6 +353,15 @@ export class RemoteGateway {
   }
 
   private listen(server: Server, preferredPort: number): Promise<void> {
+    if (this.options.server !== undefined) {
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(preferredPort, '127.0.0.1', () => {
+          server.removeListener('error', reject);
+          resolve();
+        });
+      });
+    }
     return new Promise((resolve, reject) => {
       const onError = (err: NodeJS.ErrnoException): void => {
         if (err.code === 'EADDRINUSE' && preferredPort !== 0) {
@@ -365,6 +413,9 @@ export class RemoteGateway {
     const port = this.port();
     if (port === null) {
       return false;
+    }
+    if (this.options.server !== undefined) {
+      return isServerHost(req.headers.host, this.options.server.proxyHosts);
     }
     return isAllowedHost(req.headers.host, this.guardOptions(port));
   }
@@ -435,7 +486,9 @@ export class RemoteGateway {
       socket.destroy();
       return;
     }
-    const upgrade = proxyUpgrade(req, socket, head, handle);
+    const upgrade = proxyUpgrade(req, socket, head, handle, {
+      owner: device.owner === true,
+    });
     // Tagged with the DEVICE rather than the cookie, because a revoke names a
     // device id. The pair's own teardown destroys this socket on every path,
     // so its `close` is the one place the record can be retired.
@@ -475,6 +528,9 @@ export class RemoteGateway {
     const origin = req.headers.origin;
     if (origin === undefined) {
       return true;
+    }
+    if (this.options.server !== undefined) {
+      return sameOriginAsHost(origin, req.headers.host);
     }
     try {
       const url = new URL(origin);
@@ -555,7 +611,8 @@ export class RemoteGateway {
       // published page's own audio or video (`isArtifactMediaRequest`) and a
       // plugin's page (`isPluginPageRequest`), reach the daemon without the
       // token and are gated by the page's own key there.
-      const paired = this.pairedDevice(req) !== null;
+      const device = this.pairedDevice(req);
+      const paired = device !== null;
       if (
         !paired &&
         !isArtifactMediaRequest(req.method, url) &&
@@ -573,6 +630,7 @@ export class RemoteGateway {
       }
       proxyHttp(req, res, handle, {
         withToken: paired,
+        owner: device?.owner === true,
         responseTimeoutMs: responseTimeoutFor(
           req.method,
           url.pathname,
@@ -590,6 +648,21 @@ export class RemoteGateway {
     url: URL,
   ): Promise<void> {
     const routeReq = await this.buildRouteRequest(req);
+    const server = this.options.server;
+    if (
+      server !== undefined &&
+      url.pathname === MACHINE_ROUTE_IDENTITY &&
+      req.method === 'GET'
+    ) {
+      const identity = server.identity();
+      this.writeResult(
+        res,
+        identity === null
+          ? { status: 503, body: { error: 'starting' } }
+          : { status: 200, body: identity },
+      );
+      return;
+    }
     if (url.pathname === REMOTE_ROUTE_SESSION && req.method === 'GET') {
       this.writeResult(res, this.routes.session(routeReq));
       return;
@@ -698,6 +771,21 @@ export class RemoteGateway {
     if (!existsSync(filePath)) {
       res.writeHead(404, { 'content-type': 'text/plain' });
       res.end('not found');
+      return;
+    }
+    const { server } = this.options;
+    if (server !== undefined && filePath.endsWith('index.html')) {
+      res.writeHead(200, {
+        'content-type': contentTypeFor(filePath),
+        'cache-control': 'no-store',
+      });
+      res.end(
+        withServerFacts(
+          readFileSync(filePath, 'utf8'),
+          server.hostName,
+          this.pairedDevice(req)?.owner === true,
+        ),
+      );
       return;
     }
     const headers = {

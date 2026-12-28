@@ -1,0 +1,254 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import type { IncomingHttpHeaders, Server } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { DaemonHandle } from '../../shared/contracts';
+import { MACHINE_ROUTE_IDENTITY } from '../../shared/machines';
+import {
+  REMOTE_CSRF_HEADER,
+  REMOTE_ROUTE_BRIDGE,
+  REMOTE_SESSION_COOKIE,
+} from '../../shared/remote';
+import {
+  allowRemotelyExceptFields,
+  denyGuests,
+  denyRemotely,
+  IpcRegistry,
+} from '../ipc-registry';
+import { DeviceRegistry } from './device-registry';
+import { RemoteGateway, type ServerGateway } from './gateway';
+import { Pairing } from './pairing';
+
+interface Answer {
+  status: number;
+  body: string;
+}
+
+function ask(
+  port: number,
+  path: string,
+  {
+    headers = {},
+    method = 'GET',
+    body,
+  }: { headers?: Record<string, string>; method?: string; body?: string } = {},
+): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      { host: '127.0.0.1', port, path, method, headers },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+const stops: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  await Promise.all(stops.splice(0).map((stop) => stop()));
+});
+
+/** A daemon that answers every request with the headers it was sent. */
+async function echoDaemon(): Promise<DaemonHandle> {
+  const server: Server = createServer((req, res) => {
+    res.end(JSON.stringify(req.headers));
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  stops.push(
+    () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  );
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('expected a bound port');
+  }
+  return {
+    host: '127.0.0.1',
+    port: address.port,
+    token: 'launch-token',
+  } as DaemonHandle;
+}
+
+async function serverGateway(
+  overrides: Partial<ServerGateway> = {},
+  preferredPort = 0,
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'geniro-server-gateway-'));
+  writeFileSync(
+    join(dir, 'index.html'),
+    '<!doctype html><html><head><title>Geniro</title></head></html>',
+  );
+  const deviceRegistry = new DeviceRegistry({
+    filePath: join(dir, 'remote-devices.json'),
+  });
+  const ipcRegistry = new IpcRegistry();
+  const daemon = await echoDaemon();
+  const gateway = new RemoteGateway({
+    pairing: new Pairing(),
+    deviceRegistry,
+    ipcRegistry,
+    daemonHandle: () => daemon,
+    staticRoot: dir,
+    preferredPort,
+    server: {
+      hostName: 'box',
+      proxyHosts: ['geniro.example.net'],
+      identity: () => ({ geniroId: 'g-1', protocol: 1, version: '1.0.0' }),
+      ...overrides,
+    },
+  });
+  await gateway.start();
+  stops.push(() => gateway.stop());
+  const port = gateway.port();
+  if (port === null) {
+    throw new Error('the gateway has no port');
+  }
+  return { port, deviceRegistry, ipcRegistry };
+}
+
+const cookie = (token: string) => `${REMOTE_SESSION_COOKIE}=${token}`;
+
+describe('a server gateway', () => {
+  it('answers a loopback name on any port, and exactly the names the user wrote down', async () => {
+    const { port } = await serverGateway();
+    const status = async (host: string) =>
+      (await ask(port, '/', { headers: { host } })).status;
+
+    expect(await status('127.0.0.1:48123')).toBe(200);
+    expect(await status('localhost:9')).toBe(200);
+    expect(await status('geniro.example.net')).toBe(200);
+    expect(await status('evil.example.net')).toBe(403);
+    expect(await status('geniro.example.net.evil.com')).toBe(403);
+    expect(await status('192.168.1.20:47617')).toBe(403);
+    expect(await status('box.local:47617')).toBe(403);
+  });
+
+  it('refuses a page of another port on the same loopback name', async () => {
+    const { port, deviceRegistry } = await serverGateway();
+    deviceRegistry.add({ token: 't', label: 'Mac', owner: true });
+    const status = async (origin: string) =>
+      (
+        await ask(port, '/v1/chats', {
+          headers: { host: '127.0.0.1:48123', origin, cookie: cookie('t') },
+        })
+      ).status;
+
+    expect(await status('http://127.0.0.1:48123')).toBe(200);
+    expect(await status('http://127.0.0.1:3000')).toBe(403);
+    expect(await status('http://localhost:48123')).toBe(403);
+  });
+
+  it('fails to start on a busy port instead of moving to another', async () => {
+    const taken = await echoDaemon();
+    await expect(serverGateway({}, taken.port)).rejects.toMatchObject({
+      code: 'EADDRINUSE',
+    });
+  });
+
+  it('says which Geniro answers without a session, and that alone', async () => {
+    const { port } = await serverGateway();
+    const headers = { host: '127.0.0.1' };
+
+    const identity = await ask(port, MACHINE_ROUTE_IDENTITY, { headers });
+    expect(JSON.parse(identity.body)).toEqual({
+      geniroId: 'g-1',
+      protocol: 1,
+      version: '1.0.0',
+    });
+    expect((await ask(port, '/v1/chats', { headers })).status).toBe(401);
+  });
+
+  it('has no identity until its daemon has said it', async () => {
+    const { port } = await serverGateway({ identity: () => null });
+    expect(
+      (
+        await ask(port, MACHINE_ROUTE_IDENTITY, {
+          headers: { host: '127.0.0.1' },
+        })
+      ).status,
+    ).toBe(503);
+  });
+
+  it('writes its own name into the page as text', async () => {
+    const { port } = await serverGateway({ hostName: '"><script>x' });
+    const { body } = await ask(port, '/', { headers: { host: 'localhost' } });
+    expect(body).toContain('content="&quot;>&lt;script>x"');
+    expect(body).not.toContain('<script>');
+  });
+
+  it('tells the page and the daemon a session that came over SSH from a paired phone', async () => {
+    const { port, deviceRegistry } = await serverGateway();
+    deviceRegistry.add({ token: 'mac', label: 'Mac', owner: true });
+    deviceRegistry.add({ token: 'phone', label: 'Phone' });
+    const seen = async (token: string) => {
+      const headers = {
+        host: 'localhost',
+        cookie: cookie(token),
+        'x-geniro-via': 'desktop',
+      };
+      return {
+        daemon: JSON.parse(
+          (await ask(port, '/v1/chats', { headers })).body,
+        ) as IncomingHttpHeaders,
+        page: (await ask(port, '/', { headers })).body,
+      };
+    };
+
+    const mac = await seen('mac');
+    expect(mac.daemon['x-geniro-via']).toBeUndefined();
+    expect(mac.page).toContain('geniro-owner');
+    const phone = await seen('phone');
+    expect(phone.daemon['x-geniro-via']).toBe('remote');
+    expect(phone.page).not.toContain('geniro-owner');
+  });
+
+  it('gives the owner the channels a paired phone is refused, but none that needs a window', async () => {
+    const { port, deviceRegistry, ipcRegistry } = await serverGateway();
+    deviceRegistry.add({ token: 'mac', label: 'Mac', owner: true });
+    deviceRegistry.add({ token: 'phone', label: 'Phone' });
+    ipcRegistry.register('guests', denyGuests('no'), () => 'done');
+    ipcRegistry.register('window', denyRemotely('no'), () => 'done');
+    ipcRegistry.register(
+      'fields',
+      allowRemotelyExceptFields(['cliPaths'], 'no'),
+      () => 'done',
+    );
+    const call = async (token: string, channel: string) => {
+      const { body } = await ask(port, REMOTE_ROUTE_BRIDGE, {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          cookie: cookie(token),
+          'content-type': 'application/json',
+          [REMOTE_CSRF_HEADER]: '1',
+        },
+        body: JSON.stringify({ channel, args: [{ cliPaths: {} }] }),
+      });
+      return 'value' in (JSON.parse(body) as object);
+    };
+
+    expect(await call('mac', 'guests')).toBe(true);
+    expect(await call('mac', 'fields')).toBe(true);
+    expect(await call('mac', 'window')).toBe(false);
+    expect(await call('phone', 'guests')).toBe(false);
+    expect(await call('phone', 'fields')).toBe(false);
+  });
+});

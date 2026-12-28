@@ -266,7 +266,11 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
           body: { error: `no such channel: ${parsed.channel}` },
         };
       }
-      if (entry.policy.remote === 'deny') {
+      const owner = device.owner === true;
+      if (
+        entry.policy.remote === 'deny' &&
+        !(owner && entry.policy.ownerMay === true)
+      ) {
         const refusal: RemoteRefusal = {
           code: 'REMOTE_CHANNEL_DENIED',
           channel: parsed.channel,
@@ -279,7 +283,10 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       // its payload is not (`updateSettings`'s `cliPaths`/`daemonInspect`) —
       // refused here, before the handler runs, rather than silently dropped:
       // a caller that named a refused field gets a refusal naming it back.
-      const argsRefusal = entry.policy.refuseRemoteArgs?.(parsed.args) ?? null;
+      const argsRefusal =
+        entry.policy.remote === 'allow' && !owner
+          ? (entry.policy.refuseRemoteArgs?.(parsed.args) ?? null)
+          : null;
       if (argsRefusal !== null) {
         const refusal: RemoteRefusal = {
           code: 'REMOTE_CHANNEL_DENIED',

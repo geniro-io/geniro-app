@@ -1,0 +1,104 @@
+import { mkdtempSync, renameSync, statSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  askControl,
+  controlSocketPath,
+  serveControl,
+  type ServerControl,
+  ServerNotRunningError,
+} from './control';
+
+const control: ServerControl = {
+  status: () => ({
+    identity: { geniroId: 'g-1', protocol: 1, version: '1.0.0' },
+    port: 47617,
+    proxyHosts: [],
+    problem: null,
+  }),
+  code: () => ({ code: '123456', expiresAt: null }),
+  pair: (label) => ({
+    geniroId: 'g-1',
+    protocol: 1,
+    version: '1.0.0',
+    port: 47617,
+    sessionToken: `for ${label}`,
+  }),
+};
+
+const servers: Server[] = [];
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        }),
+    ),
+  );
+});
+
+/** Short: a socket path has room for about a hundred bytes. */
+const dataDir = () => mkdtempSync('/tmp/gs-');
+
+/** A socket file nobody listens on, as a SIGKILL leaves it. */
+async function leaveDeadSocket(path: string): Promise<void> {
+  const server = createServer();
+  await new Promise<void>((resolve) => {
+    server.listen(`${path}.live`, () => resolve());
+  });
+  renameSync(`${path}.live`, path);
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+  });
+}
+
+describe('the control socket', () => {
+  it('hands out a session, and only to the user the service runs as', async () => {
+    const path = controlSocketPath(dataDir());
+    servers.push(await serveControl(path, control));
+
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    await expect(
+      askControl(path, 'POST', `/pair?label=${encodeURIComponent('Mac & co')}`),
+    ).resolves.toMatchObject({ sessionToken: 'for Mac & co', port: 47617 });
+  });
+
+  it('says the service is not running, and passes on why it cannot answer', async () => {
+    const path = controlSocketPath(dataDir());
+    await expect(askControl(path, 'GET', '/status')).rejects.toBeInstanceOf(
+      ServerNotRunningError,
+    );
+
+    servers.push(
+      await serveControl(path, {
+        ...control,
+        pair: () => {
+          throw new Error('Geniro is starting.');
+        },
+      }),
+    );
+    await expect(askControl(path, 'POST', '/pair')).rejects.toThrow(
+      'Geniro is starting.',
+    );
+  });
+
+  it('takes the place of a socket a killed service left, never of a live one', async () => {
+    const path = controlSocketPath(dataDir());
+    await leaveDeadSocket(path);
+    servers.push(await serveControl(path, control));
+
+    await expect(serveControl(path, control)).rejects.toThrow('already runs');
+    await expect(askControl(path, 'GET', '/status')).resolves.toBeTruthy();
+  });
+
+  it('refuses a data folder whose socket path the kernel would cut', async () => {
+    await expect(
+      serveControl(join('/tmp', 'x'.repeat(120), 'control.sock'), control),
+    ).rejects.toThrow('too long');
+  });
+});

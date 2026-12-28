@@ -56,6 +56,11 @@ export interface RemoteDevice {
   label: string;
   pairedAt: string;
   lastSeenAt: string;
+  /**
+   * Present on a session handed out over SSH, whose holder could already do
+   * anything as this machine's user: it is not held to a paired phone's limits.
+   */
+  owner?: true;
 }
 
 /**

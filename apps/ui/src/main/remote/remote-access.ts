@@ -47,7 +47,7 @@ export interface RemoteAccessOptions {
    * straight through to `RemoteGateway` when no `gateway` double is given.
    */
   gatewayOverrides?: Partial<
-    Pick<GatewayOptions, 'preferredPort' | 'allowedHostNames'>
+    Pick<GatewayOptions, 'preferredPort' | 'allowedHostNames' | 'server'>
   >;
   /**
    * Injected so `regenerateCode`/`revokeDevice` and a caller-supplied
@@ -236,6 +236,13 @@ export class RemoteAccess {
   regenerateCode(): RemoteAccessState {
     this.pairing.rotate();
     return this.state();
+  }
+
+  /** Pair the app that asked over SSH: a session of its own, no code, the owner's rights. */
+  pairOverSsh(label: string): string {
+    const token = this.pairing.mintSessionToken();
+    this.deviceRegistry.add({ token, label, owner: true });
+    return token;
   }
 
   /**

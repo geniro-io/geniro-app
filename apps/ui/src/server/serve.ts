@@ -1,0 +1,346 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  DaemonMigrationFailedError,
+  DaemonSupervisor,
+} from '../main/daemon-supervisor';
+import { installFetchDispatcher } from '../main/fetch-dispatcher';
+import { pushFirstAccountReading } from '../main/first-account-reading';
+import { countChangedFiles, readGitStamp } from '../main/git-info';
+import { registerIpc } from '../main/ipc';
+import { ALLOW_REMOTELY } from '../main/ipc-registry';
+import { PullRequestMerger } from '../main/pull-request-merge';
+import { RemoteAccess } from '../main/remote/remote-access';
+import { searchConfigOf } from '../main/search-config-push';
+import searchModelManifest from '../main/search-model/search-model.manifest.json';
+import { SearchModelService } from '../main/search-model/search-model.service';
+import {
+  onSettingsWritten,
+  readSettings,
+  rememberMergeMethod,
+  stampFollowSince,
+  updateSettings,
+} from '../main/settings';
+import { migrateSettingsFile } from '../main/settings-migrations';
+import { SettingsPushes } from '../main/settings-pushes';
+import { settingsWritten } from '../main/settings-written';
+import { speechConfigOf } from '../main/speech-config-push';
+import type { RunStartDeps } from '../main/task-run-start';
+import { flushMainLogs, reportMainLog } from '../main/window-diagnostics';
+import {
+  prepareWorktree,
+  pruneWorktreeForTask,
+} from '../main/worktree-service';
+import { type DaemonHandle, IPC, type UpdateState } from '../shared/contracts';
+import { MACHINE_PROTOCOL, type MachineIdentity } from '../shared/machines';
+import type { ServerConfig } from './config';
+import { controlSocketPath, serveControl } from './control';
+import { adoptUserShell, serverDataDir, serverVersion } from './electron';
+
+/** The daemon's own exit code for data it could not update; systemd does not restart on it. */
+export const MIGRATION_EXIT_CODE = 78;
+
+/** How often a daemon that gave up is started again: nobody is here to press Retry. */
+const DAEMON_WATCH_MS = 60_000;
+
+const NOT_ON_A_SERVER = 'This works only in Geniro on a Mac.';
+
+export interface RunningServer {
+  stop: () => Promise<void>;
+}
+
+/** Runs Geniro without a window: the daemon, and the gateway a Mac and a phone reach it through. */
+export async function serve(config: ServerConfig): Promise<RunningServer> {
+  const dataDir = serverDataDir();
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  adoptUserShell();
+  installFetchDispatcher();
+  migrateSettingsFile(dataDir);
+  if (!readSettings().onboardingComplete) {
+    updateSettings({ onboardingComplete: true });
+  }
+  stampFollowSince();
+
+  let problem: string | null = 'Geniro is starting.';
+  let geniroId: string | null = null;
+  const report = (
+    level: 'info' | 'warn' | 'error',
+    message: string,
+    source: string,
+  ): void => {
+    void reportMainLog(supervisor.getHandle(), level, message, { source });
+  };
+
+  const daemonCameUp = (handle: DaemonHandle): void => {
+    problem = null;
+    pushes.pushAll(handle, readSettings());
+    void pushFirstAccountReading(handle, readSettings());
+    void flushMainLogs(handle);
+    void readGeniroId(handle).then(
+      (id) => {
+        geniroId = id;
+      },
+      (error: unknown) =>
+        report(
+          'error',
+          `could not read its own id: ${String(error)}`,
+          'server',
+        ),
+    );
+  };
+  const supervisor = new DaemonSupervisor({
+    idleExitMs: null,
+    resolveEntry: () => DAEMON_ENTRY,
+    onStarted: daemonCameUp,
+    log: (level, message) => report(level, message, 'daemon-supervisor'),
+  });
+  const pushes = new SettingsPushes({
+    report: (source, message) => report('warn', message, source),
+    searchConfig: () => {
+      const { sources, chatWindowDays } = readSettings().semanticSearch;
+      return searchConfigOf({
+        switchOn: false,
+        sources,
+        chatWindowDays,
+        model: null,
+        pendingModel: null,
+        onBattery: false,
+      });
+    },
+    speechConfig: () => speechConfigOf('off', null),
+  });
+  const effects = pushes.effects();
+  onSettingsWritten((settings) => {
+    settingsWritten(settings, {
+      windows: () => [],
+      handle: () => supervisor.getHandle(),
+      reportAnnounce: (message) =>
+        report('warn', message, 'app-settings-announce'),
+      effects,
+    });
+  });
+
+  const runStartDeps: RunStartDeps = {
+    prepareWorktree: (input) =>
+      prepareWorktree(input, {
+        log: (level, message) => report(level, message, 'worktree'),
+      }),
+    discardWorktree: pruneWorktreeForTask,
+    gitStamp: readGitStamp,
+    changedFiles: countChangedFiles,
+    agentOptions: () => readSettings().agentOptions,
+    customInstructions: () => readSettings().customInstructions,
+    replyLanguage: () => readSettings().replyLanguage,
+  };
+  const merger = new PullRequestMerger({
+    handle: () => supervisor.getHandle(),
+    onMerged: () => undefined,
+    lastMethod: (repository) =>
+      readSettings().pullRequests.mergeMethods[repository] ?? null,
+    rememberMethod: rememberMergeMethod,
+    log: (message) => report('warn', message, 'pull-request-merge'),
+  });
+
+  let access: RemoteAccess | null = null;
+  const registry = registerIpc(
+    supervisor,
+    noUpdates,
+    new SearchModelService({
+      manifest: searchModelManifest,
+      modelsDir: () => join(dataDir, 'models'),
+      systemVersion: '0',
+      readSwitch: () => false,
+      writeSwitch: () => undefined,
+      download: refuseHere,
+      pendingIndexComplete: async () => false,
+      pushConfig: async () => true,
+      broadcast: () => undefined,
+      log: (level, message) => report(level, message, 'search-model'),
+    }),
+    noTerminals,
+    () => {
+      if (access === null) {
+        throw new Error('the gateway is not set up yet');
+      }
+      return access;
+    },
+    (handle) => {
+      if (handle !== null) {
+        daemonCameUp(handle);
+      }
+    },
+    undefined,
+    runStartDeps,
+    undefined,
+    undefined,
+    undefined,
+    () => merger,
+  );
+  registry.register(IPC.getUpdateState, ALLOW_REMOTELY, updateState);
+  registry.register(IPC.checkForUpdates, ALLOW_REMOTELY, updateState);
+
+  const identity = (): MachineIdentity | null =>
+    geniroId === null
+      ? null
+      : { geniroId, protocol: MACHINE_PROTOCOL, version: serverVersion() };
+  const gateway = new RemoteAccess({
+    ipcRegistry: registry,
+    daemonHandle: () => supervisor.getHandle(),
+    userDataDir: dataDir,
+    staticRoot: join(__dirname, '..', 'renderer'),
+    readSettings: () => ({ remoteAccessEnabled: true }),
+    gatewayOverrides: {
+      preferredPort: config.port,
+      server: {
+        hostName: config.hostName,
+        proxyHosts: config.proxyHosts,
+        identity,
+      },
+    },
+  });
+  access = gateway;
+
+  const control = await serveControl(controlSocketPath(dataDir), {
+    status: () => ({
+      identity: identity(),
+      port: config.port,
+      proxyHosts: config.proxyHosts,
+      problem,
+    }),
+    code: () => {
+      const { pairingCode, pairingCodeExpiresAt } = gateway.state();
+      if (pairingCode === null) {
+        throw new Error('Geniro is not listening yet.');
+      }
+      return { code: pairingCode, expiresAt: pairingCodeExpiresAt };
+    },
+    pair: (label) => {
+      const own = identity();
+      if (own === null) {
+        throw new Error(
+          problem ?? 'Geniro is starting. Try again in a moment.',
+        );
+      }
+      return {
+        ...own,
+        port: config.port,
+        sessionToken: gateway.pairOverSsh(label.slice(0, 120) || 'Geniro app'),
+      };
+    },
+  });
+
+  const stopAll = async (): Promise<void> => {
+    clearInterval(watch);
+    await new Promise<void>((resolve) => {
+      control.close(() => resolve());
+    });
+    await gateway.stop();
+    await supervisor.stop('quit');
+  };
+  const watch = setInterval(() => {
+    if (!supervisor.isConnected()) {
+      supervisor.start().catch((error: unknown) => {
+        problem = messageOf(error);
+      });
+    }
+  }, DAEMON_WATCH_MS);
+
+  await gateway.sync();
+  const { listening, unavailableReason } = gateway.state();
+  if (!listening) {
+    await stopAll();
+    throw new Error(
+      `port ${config.port} cannot be used: ${unavailableReason ?? 'unknown'}. Set GENIRO_SERVER_PORT to a free one.`,
+    );
+  }
+  try {
+    await supervisor.start();
+  } catch (error) {
+    if (error instanceof DaemonMigrationFailedError) {
+      await stopAll();
+      throw error;
+    }
+    problem = messageOf(error);
+    report('error', `the daemon did not start: ${problem}`, 'server');
+  }
+  return { stop: stopAll };
+}
+
+/** `apps/daemon` beside `apps/ui` in a checkout, `daemon` beside `ui` in an installed server. */
+const DAEMON_ENTRY = join(
+  __dirname,
+  '..',
+  '..',
+  '..',
+  'daemon',
+  'dist',
+  'main.js',
+);
+
+async function readGeniroId(handle: DaemonHandle): Promise<string> {
+  const response = await fetch(
+    `http://${handle.host}:${handle.port}/v1/profile-identity`,
+    {
+      headers: { authorization: `Bearer ${handle.token}` },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`answered ${response.status}`);
+  }
+  return ((await response.json()) as { id: string }).id;
+}
+
+function updateState(): UpdateState {
+  return {
+    channel: 'stable',
+    heldBeta: null,
+    phase: 'idle',
+    version: null,
+    progress: null,
+    message: 'Update it with the install command, on the server itself.',
+    failedPhase: null,
+    currentVersion: serverVersion(),
+    canInstall: false,
+    lastFailure: null,
+    environment: {
+      os: process.platform,
+      arch: process.arch,
+      installPath: null,
+      logPath: '',
+    },
+  };
+}
+
+async function refuseHere(): Promise<never> {
+  throw new Error(NOT_ON_A_SERVER);
+}
+
+const refuseNow = (): never => {
+  throw new Error(NOT_ON_A_SERVER);
+};
+
+/** A server is updated by its owner, over SSH: nothing here looks for or installs a release. */
+const noUpdates = {
+  start: () => undefined,
+  channelChanged: () => undefined,
+  getState: updateState,
+  check: async () => updateState(),
+  install: refuseHere,
+  relaunch: refuseNow,
+};
+
+/** The terminal panel belongs to a window on the same computer; no paired device reaches it. */
+const noTerminals = {
+  create: refuseNow,
+  write: refuseNow,
+  resize: refuseNow,
+  ack: refuseNow,
+  kill: refuseNow,
+  disposeOwner: () => undefined,
+};
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

@@ -84,9 +84,10 @@ export function responseTimeoutFor(
 const DAEMON_CONNECT_TIMEOUT_MS = 10_000;
 
 /**
- * Stamped on every request this gateway forwards, so the daemon can refuse
- * what only the Mac's own user may do (signing in to a CLI, changing the
- * sharing settings) however the phone phrases the request.
+ * Stamped on every request this gateway forwards for a device paired with a
+ * code, so the daemon can refuse what only the Mac's own user may do (signing
+ * in to a CLI, changing the sharing settings) however the phone phrases the
+ * request. A session handed out over SSH is that user's, and goes without it.
  *
  * TWIN PARSER: `REMOTE_VIA_HEADER` in `apps/daemon/src/auth/remote-marker.ts`,
  * which reads it.
@@ -141,14 +142,21 @@ export function proxyHttp(
   {
     withToken = true,
     responseTimeoutMs = DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
-  }: { withToken?: boolean; responseTimeoutMs?: number } = {},
+    owner = false,
+  }: {
+    withToken?: boolean;
+    responseTimeoutMs?: number;
+    owner?: boolean;
+  } = {},
 ): void {
   const headers = forwardableHeaders(req.headers);
   if (withToken) {
     headers.authorization = `Bearer ${handle.token}`;
   }
   headers.host = `${handle.host}:${handle.port}`;
-  headers[REMOTE_VIA_HEADER] = REMOTE_VIA_VALUE;
+  if (!owner) {
+    headers[REMOTE_VIA_HEADER] = REMOTE_VIA_VALUE;
+  }
 
   const upstream = httpRequest({
     host: handle.host,
@@ -232,6 +240,7 @@ export function proxyUpgrade(
   socket: Socket,
   head: Buffer,
   handle: DaemonHandle,
+  { owner = false }: { owner?: boolean } = {},
 ): ProxiedUpgrade {
   const requestUrl = new URL(req.url ?? '/', 'http://internal');
   // Replaced outright, not merged: whatever token the phone's own URL
@@ -287,7 +296,9 @@ export function proxyUpgrade(
       }
     }
     headerLines.push(`Host: ${handle.host}:${handle.port}`);
-    headerLines.push(`${REMOTE_VIA_HEADER}: ${REMOTE_VIA_VALUE}`);
+    if (!owner) {
+      headerLines.push(`${REMOTE_VIA_HEADER}: ${REMOTE_VIA_VALUE}`);
+    }
     upstream.write(`${headerLines.join('\r\n')}\r\n\r\n`);
     if (head.length > 0) {
       upstream.write(head);

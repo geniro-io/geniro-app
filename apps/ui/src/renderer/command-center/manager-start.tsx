@@ -199,7 +199,7 @@ export function ManagerStart({
         ) : null}
       </div>
       {agentGone ? (
-        <p className="text-muted-foreground">
+        <p className="text-balance text-muted-foreground">
           The agent you chose last time is no longer available here.
         </p>
       ) : null}

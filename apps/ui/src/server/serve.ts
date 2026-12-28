@@ -77,6 +77,9 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     pushes.pushAll(handle, readSettings());
     void pushFirstAccountReading(handle, readSettings());
     void flushMainLogs(handle);
+    learnGeniroId(handle);
+  };
+  const learnGeniroId = (handle: DaemonHandle): void => {
     void readGeniroId(handle).then(
       (id) => {
         geniroId = id;
@@ -245,6 +248,11 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       supervisor.start().catch((error: unknown) => {
         problem = messageOf(error);
       });
+      return;
+    }
+    const handle = supervisor.getHandle();
+    if (geniroId === null && handle !== null) {
+      learnGeniroId(handle);
     }
   }, DAEMON_WATCH_MS);
 

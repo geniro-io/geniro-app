@@ -164,9 +164,6 @@ export const PANEL_HEADING_CLASS =
 const NOTE_CLASS =
   'px-[9px] pb-[6px] text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]';
 
-/** How long a mouse heading for a row's details may stop getting closer before the row under it takes over. */
-export const PREVIEW_REST_MS = 150;
-
 /** Every row of the panel and every Show all under one, in the order they are drawn. */
 const FOCUSABLE_ROWS = 'button[data-slot^="composer-panel-"]:not(:disabled)';
 
@@ -181,7 +178,7 @@ interface PreviewHover {
 function usePreviewHover(
   body: React.RefObject<HTMLDivElement | null>,
 ): PreviewHover {
-  const grace = useRowHoverGrace(PREVIEW_REST_MS);
+  const grace = useRowHoverGrace(true);
   const shownKey = React.useRef<string | null>(null);
   const show = (item: PanelItem): void => {
     shownKey.current = item.key;

@@ -154,7 +154,7 @@ export function AgentPreviewHead({
       className={cn(INSET, 'flex flex-col gap-[8px] pt-[6px] pb-[10px]')}>
       <Row gap={2}>
         {savedAgentFace(agent, 32)}
-        <RowText className="type-body font-medium">
+        <RowText className="type-body font-medium whitespace-normal [overflow-wrap:anywhere]">
           {savedAgentName(agent)}
         </RowText>
       </Row>

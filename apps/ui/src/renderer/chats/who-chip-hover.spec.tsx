@@ -182,7 +182,7 @@ describe('WhoChip details on hover', () => {
     enter(row(el, 4), 40, 400);
     cross(row(el, 4), row(el, 3), 90, 370);
     expect(details(el)).toContain('Does thing 4');
-    wait(200);
+    wait(400);
     expect(details(el)).toContain('Does thing 3');
 
     cross(row(el, 3), row(el, 2), 40, 300);

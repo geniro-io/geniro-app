@@ -143,10 +143,10 @@ function isInside(point: Point, area: Point[]): boolean {
 /**
  * The one rule for a panel opened by hovering: it survives the pointer
  * travelling from its control to it, across gaps and over other rows on the
- * way, and only that. With `restMs` the way may take as long as it keeps
- * closing on the panel, and lapses that long after it stops doing so.
+ * way, and only that. With `whileApproaching` the way takes as long as it keeps
+ * closing on the panel, and lapses once it stops doing so for that long.
  */
-export function usePointerGrace(restMs?: number): PointerGrace {
+export function usePointerGrace(whileApproaching = false): PointerGrace {
   const active = useRef<ActiveGrace | null>(null);
 
   const stop = useLatestCallback((): void => {
@@ -174,7 +174,6 @@ export function usePointerGrace(restMs?: number): PointerGrace {
         stop();
         onLapse();
       };
-      const delay = restMs ?? POINTER_GRACE_MS;
       let closest = distanceTo(box, pointOf(exit));
       const listener = (event: MouseEvent): void => {
         const point = pointOf(event);
@@ -183,20 +182,24 @@ export function usePointerGrace(restMs?: number): PointerGrace {
         } else if (area !== null && !isInside(point, area)) {
           lapse();
         } else if (
-          restMs !== undefined &&
+          whileApproaching &&
           area !== null &&
           active.current !== null &&
           distanceTo(box, point) < closest
         ) {
           closest = distanceTo(box, point);
           clearTimeout(active.current.timer);
-          active.current.timer = setTimeout(lapse, delay);
+          active.current.timer = setTimeout(lapse, POINTER_GRACE_MS);
         }
       };
       document.addEventListener('mousemove', listener, true);
-      active.current = { area, listener, timer: setTimeout(lapse, delay) };
+      active.current = {
+        area,
+        listener,
+        timer: setTimeout(lapse, POINTER_GRACE_MS),
+      };
     },
-    [restMs, stop],
+    [stop, whileApproaching],
   );
 
   const covers = useLatestCallback((point: Point): boolean => {
@@ -244,8 +247,8 @@ interface Held {
  * opening can carry rows out from under a mouse that has not moved; the open
  * level then stays until the mouse does.
  */
-export function useRowHoverGrace(restMs?: number): RowHoverGrace {
-  const grace = usePointerGrace(restMs);
+export function useRowHoverGrace(whileApproaching = false): RowHoverGrace {
+  const grace = usePointerGrace(whileApproaching);
   const parked = useRef<{ key: string; activate: () => void } | null>(null);
   const held = useRef<Held | null>(null);
 

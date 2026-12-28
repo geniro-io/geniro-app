@@ -89,6 +89,7 @@ function page(
           onNewAgent={vi.fn()}
           onOpenKnowledge={vi.fn()}
           onBack={vi.fn()}
+          onUp={vi.fn()}
           onRequestDelete={vi.fn()}
           deleteAsking={false}
           onDeleteDropped={vi.fn()}

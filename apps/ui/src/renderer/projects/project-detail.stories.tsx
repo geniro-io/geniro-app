@@ -163,6 +163,7 @@ const meta = {
     onNewAgent: () => {},
     onOpenKnowledge: () => {},
     onBack: () => {},
+    onUp: () => {},
     onRequestDelete: () => {},
     deleteAsking: false,
     onDeleteDropped: () => {},

@@ -99,7 +99,7 @@ export type ProjectSection =
 
 /** One asking for a section, a new object each time; a null section is the project itself. */
 export interface SectionAsk {
-  readonly section: ProjectSection | null;
+  readonly section: ProjectPart | null;
 }
 
 const SECTION_TITLE: Record<ProjectSection, string> = {
@@ -110,7 +110,7 @@ const SECTION_TITLE: Record<ProjectSection, string> = {
 };
 
 /** What the page can turn to: a section, or on a phone the agents of this project alone. */
-type PagePart = ProjectSection | 'own-agents';
+export type ProjectPart = ProjectSection | 'own-agents';
 
 const NO_TOOLS_READ: readonly string[] = [];
 
@@ -215,8 +215,11 @@ export function ProjectDetail({
   onOpenKnowledge,
   onOpenThread,
   onBack,
+  onUp,
+  backLabel,
   startWithDetails = false,
   sectionAsk = null,
+  onSectionShown,
   onRequestDelete,
   deleteAsking,
   onDeleteDropped,
@@ -251,6 +254,10 @@ export function ProjectDetail({
   onOpenThread?: (runId: string) => void;
   /** Back to the gallery. */
   onBack: () => void;
+  /** To the list of projects. */
+  onUp: () => void;
+  /** Where `onBack` goes, when that is not the list. */
+  backLabel?: string;
   /** Ask for the delete: the screen's own confirm dialog asks. */
   onRequestDelete: (project: ProjectDto) => void;
   /** Its delete question is being read: the menu stays open on it. */
@@ -260,11 +267,13 @@ export function ProjectDetail({
   startWithDetails?: boolean;
   /** The section a link asks for: the page opens on it, and turns to it when asked again. */
   sectionAsk?: SectionAsk | null;
+  /** The part on show, which a way back to this page asks for again. */
+  onSectionShown?: (section: ProjectPart | null) => void;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
   const appCommitMarking = useAppCommitAttribution();
   const narrow = useNarrowViewport();
-  const [section, setSection] = useState<PagePart | null>(
+  const [section, setSection] = useState<ProjectPart | null>(
     sectionAsk?.section ?? null,
   );
   useEffect(() => {
@@ -272,6 +281,9 @@ export function ProjectDetail({
       setSection(sectionAsk.section);
     }
   }, [sectionAsk]);
+  useEffect(() => {
+    onSectionShown?.(section);
+  }, [section, onSectionShown]);
   const closeSectionForPhone = usePhoneBackEntry(
     'project-section',
     narrow && section !== null,
@@ -670,7 +682,7 @@ export function ProjectDetail({
     </>
   );
 
-  const sectionContent = (shown: PagePart): React.ReactNode => {
+  const sectionContent = (shown: ProjectPart): React.ReactNode => {
     switch (shown) {
       case 'instructions':
         return null;
@@ -718,7 +730,7 @@ export function ProjectDetail({
         );
     }
   };
-  const partTitle = (shown: PagePart): string =>
+  const partTitle = (shown: ProjectPart): string =>
     shown === 'own-agents' ? 'Agents only here' : SECTION_TITLE[shown];
 
   const content = (): React.JSX.Element => (
@@ -831,13 +843,14 @@ export function ProjectDetail({
         }
         parents={
           section === null
-            ? ['Projects']
+            ? [{ label: 'Projects', onPress: onUp }]
             : [
-                { label: 'Projects', onPress: onBack },
+                { label: 'Projects', onPress: onUp },
                 { label: project.name, onPress: closeSection },
               ]
         }
         onBack={section === null ? onBack : closeSection}
+        backLabel={section === null ? backLabel : undefined}
         column={PEOPLE_PAGE_COLUMN}
         saveState={<ProjectSaveState {...saveStateProps} />}
         phoneSub={

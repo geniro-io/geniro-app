@@ -20,6 +20,7 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from '../chats/before-send-guards';
+import { CameFromContext } from '../components/came-from';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, ProjectsChangedEvent } from '../daemon-client';
 import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
@@ -525,6 +526,44 @@ describe('Projects page', () => {
     expect(pageTitle(el)).toBe('Projects');
     expect(rows(el)).toHaveLength(2);
     expect(shown).toHaveBeenLastCalledWith(null);
+  });
+
+  it('goes back to the page a link opened the project from, and up to the gallery by its crumb', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    const go = vi.fn();
+    const open = async (): Promise<HTMLDivElement> => {
+      const el = await mount();
+      await act(async () => {
+        root!.render(
+          <CameFromContext
+            value={{
+              view: 'projects',
+              id: 'p1',
+              label: 'the team',
+              go,
+              forget: vi.fn(),
+            }}>
+            {drawn({ request: { projectId: 'p1' } }, null)}
+          </CameFromContext>,
+        );
+      });
+      return el;
+    };
+
+    const el = await open();
+    await act(async () =>
+      el
+        .querySelector<HTMLButtonElement>('[data-slot="page-header-parent"]')!
+        .click(),
+    );
+    expect(pageTitle(el)).toBe('Projects');
+    expect(go).not.toHaveBeenCalled();
+
+    await open();
+    await act(async () => buttonNamed('Back to the team').click());
+    expect(go).toHaveBeenCalledOnce();
   });
 
   it('asks before a delete started from a gallery card, and keeps the gallery on show', async () => {

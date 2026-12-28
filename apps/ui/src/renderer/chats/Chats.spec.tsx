@@ -26522,7 +26522,7 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
 
     expect(
       [...document.querySelectorAll('[role="dialog"]')].some((dialog) =>
-        dialog.textContent?.includes('MCP servers'),
+        dialog.textContent?.includes('Connections'),
       ),
     ).toBe(false);
     expect(agentsApi.listAgentMcpServers).not.toHaveBeenCalled();

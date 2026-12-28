@@ -6,7 +6,6 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { DataState, LoadingState } from '../components/load-state';
 import {
-  addressOf,
   isOffEverywhere,
   OFF_EVERYWHERE_HINT,
 } from '../components/mcp-server-labels';
@@ -45,11 +44,11 @@ export type ProjectMcpClient = McpPlaceToolsClient &
   >;
 
 /**
- * The project's Geniro MCP servers: its own, and the global ones it can switch
- * off for itself; a row opens the server's details, where its own can be
- * changed, checked or deleted. Switching one off for the project writes that project's list;
- * switching it back on removes it from the list again. Add server and Move
- * from your CLIs… put a server into this project.
+ * The project's connections: its own, and the ones every project gets, which it
+ * can switch off for itself; a row opens the connection, where it can be
+ * changed, checked or deleted. Switching one off for the project writes that
+ * project's list; switching it back on removes it from the list again. Add and
+ * Bring in… put one into this project.
  */
 export function ProjectMcpServers({
   api,
@@ -128,9 +127,9 @@ export function ProjectMcpServers({
 
   return (
     <SettingsGroup
-      title="Geniro MCP servers"
+      title="Connections"
       count={servers === null ? null : servers.length}
-      help="Geniro’s own servers, served to this project’s chats and cards whatever CLI they run — not your CLIs’ own servers. Open one to see its settings, edit, move or delete it; a global one can be switched off for this project alone."
+      help="What agents in this project’s chats and cards can reach through Geniro, whatever app they run in. Open one to see it, edit, move or delete it; one every project gets can be switched off for this project alone."
       actions={tools.actions}>
       {shownError === null ||
       (servers === null && shownError === controller.serversError) ? null : (
@@ -144,18 +143,18 @@ export function ProjectMcpServers({
         />
       )}
       <DataState
-        what="MCP servers"
+        what="connections"
         data={servers}
         error={controller.serversError}
         loading={
-          <LoadingState className="h-auto">Loading MCP servers…</LoadingState>
+          <LoadingState className="h-auto">Loading connections…</LoadingState>
         }
         onRetry={controller.readAll}
         empty={
           <SettingsPanel>
             <EmptyState
               icon={<Plug className="size-[18px]" />}
-              heading="No servers yet"
+              heading="No connections yet"
             />
           </SettingsPanel>
         }>
@@ -239,28 +238,33 @@ export function ProjectServerRow({
   /** Asks before the switch turns on a server that is off in Geniro. */
   onTurnOnEverywhere: () => void;
   row: Omit<McpRegistryRowProps, 'server'>;
-  /** Off on a page whose groups say where each server comes from: no tag, and a phone reads why each server waits. */
+  /** Off on a page whose groups say where each one works. */
   tagged?: boolean;
 }): React.JSX.Element {
   const offEverywhere = isOffEverywhere(server);
-  const line = replacedBy
-    ? 'Replaced here by this project’s own ' + server.name
-    : offEverywhere && shared
-      ? 'Off in Geniro · ' + addressOf(server.target)
-      : [shared && !on ? 'Off for this project' : '', addressOf(server.target)]
-          .filter((part) => part !== '')
-          .join(' · ');
   const offHere = shared && !on;
   const checked = shared ? on && !offEverywhere : !offEverywhere;
+  const place = tagged
+    ? shared
+      ? 'every project'
+      : 'only this project'
+    : null;
   return (
     <McpRegistryRow
       {...row}
       server={server}
-      tag={tagged ? (shared ? 'Global' : 'This project') : null}
-      quiet={replacedBy || offHere}
-      phoneReason={!tagged}
-      phoneLine={replacedBy ? line : offHere ? 'Off for this project' : null}
-      line={line}
+      stateHere={
+        replacedBy
+          ? 'Not used here'
+          : offHere && !offEverywhere
+            ? 'Off for this project'
+            : null
+      }
+      note={
+        replacedBy
+          ? `this project has its own ${server.name}`
+          : (place ?? undefined)
+      }
       dim={offHere}
       struck={replacedBy}
       control={

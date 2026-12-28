@@ -22,13 +22,14 @@ import {
 import { useUnread } from '../components/use-retried-read';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import { KnowledgeReview } from '../knowledge/knowledge-review';
-import { approvalOf } from '../knowledge/knowledge-review-bar';
+import { approvalOf } from '../knowledge/knowledge-review-actions';
 import {
   byLine,
   placeLabel,
   projectPlace,
   teamPlace,
 } from '../knowledge/knowledge-text';
+import { useProposalThread } from '../knowledge/use-proposal-thread';
 import { LessonProposalRow } from '../settings/waiting-lessons';
 import { KnowledgeOpenContext } from './knowledge-tool-row';
 import { documentsReaderOf } from './lessons-api-context';
@@ -430,6 +431,7 @@ function KnowledgeReviewDialog({
   const [detail, setDetail] = useState<KnowledgeRevisionDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { knowledge } = store.apis;
+  const threadTitle = useProposalThread(store.apis, head.source.runId);
 
   useEffect(() => {
     let live = true;
@@ -499,6 +501,7 @@ function KnowledgeReviewDialog({
                 })),
               ])
             }
+            threadTitle={threadTitle}
             onBack={onClose}
             onApprove={() => decide('approve')}
             onReject={() => decide('reject')}

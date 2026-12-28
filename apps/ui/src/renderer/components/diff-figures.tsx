@@ -43,6 +43,7 @@ export function DiffFigures({
 }): React.JSX.Element | null {
   const columns = layout === 'columns';
   const muted = tone === 'muted';
+  const side = (count: number | null): boolean => columns || count !== null;
   if (!columns && added === null && removed === null) {
     return null;
   }
@@ -53,28 +54,32 @@ export function DiffFigures({
         columns && 'gap-2',
         className,
       )}>
-      <span
-        className={cn(
-          columns && 'w-12 text-right',
-          muted
-            ? 'text-hint'
-            : added
-              ? 'text-success'
-              : 'text-muted-foreground',
-        )}>
-        {added === null ? null : signedCount(added, '+')}
-      </span>
-      <span
-        className={cn(
-          columns && 'w-10 text-right',
-          muted
-            ? 'text-hint'
-            : removed
-              ? 'text-destructive'
-              : 'text-muted-foreground',
-        )}>
-        {removed === null ? null : signedCount(removed, '−')}
-      </span>
+      {side(added) && (
+        <span
+          className={cn(
+            columns && 'w-12 text-right',
+            muted
+              ? 'text-hint'
+              : added
+                ? 'text-success'
+                : 'text-muted-foreground',
+          )}>
+          {added === null ? null : signedCount(added, '+')}
+        </span>
+      )}
+      {side(removed) && (
+        <span
+          className={cn(
+            columns && 'w-10 text-right',
+            muted
+              ? 'text-hint'
+              : removed
+                ? 'text-destructive'
+                : 'text-muted-foreground',
+          )}>
+          {removed === null ? null : signedCount(removed, '−')}
+        </span>
+      )}
     </span>
   );
 }

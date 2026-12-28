@@ -181,7 +181,7 @@ import {
 import { useSampleRemoval } from './practice/removal-dialog';
 import { usePractice } from './practice/use-practice';
 import { addInitialOf, type McpAddInitial } from './settings/mcp-server-draft';
-import { waitsOnUser as serverWaitsOnUser } from './settings/mcp-server-needs';
+import { needsYou as serverNeedsYou } from './settings/mcp-server-needs';
 import { useSearchModelFailureNotice } from './settings/search';
 import type { SettingsSection } from './settings/Settings';
 import {
@@ -1294,9 +1294,7 @@ export function App(): React.JSX.Element {
     clientRef.current,
     view === 'mcp',
   );
-  const mcpWaiting = (mcpOverview.servers ?? []).filter(
-    serverWaitsOnUser,
-  ).length;
+  const mcpWaiting = (mcpOverview.servers ?? []).filter(serverNeedsYou).length;
   const schedules = useSchedules(apis, clientRef.current);
   const ackScheduleNotice = useLatestCallback(
     (scheduleId: string, kind: 'missed' | 'paused'): Promise<unknown> =>
@@ -1528,7 +1526,7 @@ export function App(): React.JSX.Element {
       ...(mcpWaiting === 0
         ? {}
         : {
-            mcp: `${plural(mcpWaiting, 'connection')} to set up`,
+            mcp: `${plural(mcpWaiting, 'connection')} ${mcpWaiting === 1 ? 'needs' : 'need'} you`,
           }),
     };
   }, [

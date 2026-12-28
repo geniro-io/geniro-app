@@ -46,7 +46,7 @@ const names = (servers: readonly McpRegistryServer[]): string[] =>
   servers.map((item) => item.name);
 
 describe('groupsOf', () => {
-  it('puts each state of a server in one group: what waits on the user, what failed, the rest by place', () => {
+  it('puts each state of a server in one group: what needs the user or failed on top, the rest by place', () => {
     const groups = groupsOf(
       [
         ...STATUSES.map((status) => server(`g-${status}`, status)),
@@ -55,17 +55,18 @@ describe('groupsOf', () => {
       [DOCS, ATLAS],
     );
 
-    expect(names(groups.waiting)).toEqual([
+    expect(names(groups.needsYou)).toEqual([
+      'a-failed',
       'a-invalid',
       'a-keys_missing',
       'a-needs_sign_in',
       'a-not_approved',
+      'g-failed',
       'g-invalid',
       'g-keys_missing',
       'g-needs_sign_in',
       'g-not_approved',
     ]);
-    expect(names(groups.failed)).toEqual(['a-failed', 'g-failed']);
     expect(names(groups.global)).toEqual([
       'g-disabled',
       'g-not_checked',
@@ -107,12 +108,16 @@ describe('projectViewOf', () => {
     [
       { own: 1, global: 2 },
       2,
-      '3 servers: 1 of its own, 2 global. 2 more wait on you.',
+      '3 connections: 1 of its own, 2 every project gets. 2 more wait on you.',
     ],
-    [{ own: 0, global: 14 }, 0, '14 servers, all global.'],
-    [{ own: 0, global: 1 }, 1, '1 server, a global one. 1 more waits on you.'],
-    [{ own: 2, global: 0 }, 0, '2 servers, all its own.'],
-    [{ own: 0, global: 0 }, 0, 'no servers.'],
+    [{ own: 0, global: 14 }, 0, '14 connections, all from every project.'],
+    [
+      { own: 0, global: 1 },
+      1,
+      '1 connection, one every project gets. 1 more waits on you.',
+    ],
+    [{ own: 2, global: 0 }, 0, '2 connections, all its own.'],
+    [{ own: 0, global: 0 }, 0, 'no connections.'],
   ])('says %o with %i waiting', (gets, waiting, said) => {
     const words = projectGetsWords('Atlas', { gets, waiting });
 

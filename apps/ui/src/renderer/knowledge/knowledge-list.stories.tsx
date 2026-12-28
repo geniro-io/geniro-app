@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { aKnowledgeHead } from '../__fixtures__/knowledge';
 import { createLiveValue } from '../components/live-value';
-import { KnowledgeList } from './knowledge-list';
+import { KnowledgeFilter, KnowledgeList } from './knowledge-list';
 
 const PLACES = [
   { key: 'project:p1', label: 'Atlas', kind: 'project', color: 'blue' },
@@ -13,7 +13,7 @@ const meta: Meta<typeof KnowledgeList> = {
   title: 'Knowledge/KnowledgeList',
   component: KnowledgeList,
   decorators: [
-    (story) => <div className="flex h-[560px] w-[332px]">{story()}</div>,
+    (story) => <div className="flex h-[560px] w-[300px]">{story()}</div>,
   ],
   args: {
     list: {
@@ -32,6 +32,13 @@ const meta: Meta<typeof KnowledgeList> = {
           id: 'c',
           title: 'Atlas — How we name branches',
           approvedAt: null,
+        }),
+      ],
+      waiting: [
+        aKnowledgeHead({
+          id: 'a',
+          title: 'Payments: gateway client rules',
+          pending: 1,
         }),
       ],
       meaningNote: null,
@@ -54,6 +61,16 @@ const meta: Meta<typeof KnowledgeList> = {
     query: '',
     search: createLiveValue(''),
     showSearch: true,
+    filter: (
+      <KnowledgeFilter
+        status="active"
+        onStatus={() => {}}
+        place={null}
+        places={PLACES}
+        totals={null}
+        onPlace={() => {}}
+      />
+    ),
     place: null,
     places: PLACES,
     placesSettled: true,
@@ -91,6 +108,7 @@ export const OnePlace: Story = {
           place: 'global',
         }),
       ],
+      waiting: [],
       meaningNote: null,
       error: null,
       stale: false,
@@ -103,6 +121,7 @@ export const OnePlace: Story = {
 
 const none = {
   documents: [],
+  waiting: [],
   meaningNote: null,
   error: null,
   stale: false,

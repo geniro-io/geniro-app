@@ -390,12 +390,18 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
     }
     const revision = revisionOf(id, stored, bundle);
+    const secrets = secretValuesOf(bundle);
     if (server.kind === 'remote') {
-      const headers = valuesOf(server.headers, bundle?.secrets?.headers);
+      const headers = valuesOf(
+        server.headers,
+        bundle?.secrets?.headers,
+        secrets,
+      );
       let key = revision;
       if (server.auth === 'oauth') {
         const token = await this.oauth.accessToken(id, server, bundle);
         headers.Authorization = `Bearer ${token}`;
+        secrets.push(token);
         key = signedKey(revision, token);
       }
       return {
@@ -403,6 +409,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         revision,
         definition: stored.hash,
         key,
+        secrets,
         remote: {
           url: server.url ?? '',
           transport: server.transport ?? 'auto',
@@ -414,7 +421,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       id,
       command: server.command ?? '',
       args: server.args ?? [],
-      env: valuesOf(server.env, bundle?.secrets?.env),
+      env: valuesOf(server.env, bundle?.secrets?.env, secrets),
       folder,
     };
     return {
@@ -422,6 +429,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       revision,
       definition: stored.hash,
       key: `${revision}\u0000${folder}`,
+      secrets,
       command:
         projectId === null ? inOwnFolder(command, this.store.npxDir) : command,
     };
@@ -947,19 +955,32 @@ function missingSecrets(
   ];
 }
 
-/** The plain values of the file, their references filled, and the secret ones of the Keychain, merged. */
+/** Every secret a server's Keychain item holds. */
+function secretValuesOf(bundle: McpSecretBundle | null): string[] {
+  return [
+    ...Object.values(bundle?.secrets?.env ?? {}),
+    ...Object.values(bundle?.secrets?.headers ?? {}),
+    bundle?.tokens?.accessToken,
+    bundle?.tokens?.refreshToken,
+    bundle?.client?.clientSecret,
+  ].filter((value) => value !== undefined);
+}
+
+/** The plain values of the file, their references filled, and the secret ones of the Keychain, merged; a secret a reference brought in joins `found`. */
 function valuesOf(
   values: McpServerFile['env'],
   secrets: Record<string, string> | undefined,
+  found: string[],
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const env = buildChildEnv();
   for (const [key, value] of Object.entries(values ?? {})) {
     if (typeof value === 'string') {
       const filled = fillEnvReferences(value, env);
-      for (const found of filled.used) {
-        if (looksSecret(key, found)) {
-          registerSecret(found, 'MCP server secret');
+      for (const used of filled.used) {
+        if (looksSecret(key, used)) {
+          registerSecret(used, 'MCP server secret');
+          found.push(used);
         }
       }
       out[key] = filled.value;

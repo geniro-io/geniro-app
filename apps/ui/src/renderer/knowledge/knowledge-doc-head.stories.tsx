@@ -8,19 +8,22 @@ const meta: Meta<typeof KnowledgeDocHead> = {
   component: KnowledgeDocHead,
   args: {
     document: aKnowledgeDocument(),
-    place: { key: 'global', label: 'Global', kind: 'global' },
     nameOf: () => 'Global',
-    canExport: true,
+    changedAt: '2026-11-03T10:00:00.000Z',
     phone: false,
     versions: 7,
     waitingKind: null,
+    part: 'document',
+    asSource: false,
     listToggle: null,
     onBack: () => {},
     onEdit: () => {},
     onRestore: () => {},
     onExport: () => {},
     onArchive: () => {},
-    onCopyReference: () => {},
+    onVersions: () => {},
+    onCopyName: () => {},
+    onAsSource: () => {},
     onArchiveInstead: async () => null,
     onDelete: async () => null,
   },
@@ -53,15 +56,11 @@ export const Editing: Story = {
   render: () => (
     <KnowledgeEditHead
       title="Release checklist"
-      place={undefined}
-      placeKey="global"
-      placeName="Global"
       phone={false}
       stale={false}
       busy={false}
       formId="f"
       isNew={false}
-      handle="release-checklist"
       listToggle={null}
       onCancel={() => {}}
       onReload={() => {}}
@@ -73,15 +72,11 @@ export const ChangedElsewhere: Story = {
   render: () => (
     <KnowledgeEditHead
       title="Release checklist"
-      place={undefined}
-      placeKey="global"
-      placeName="Global"
       phone={false}
       stale
       busy={false}
       formId="f"
       isNew={false}
-      handle="release-checklist"
       listToggle={null}
       onCancel={() => {}}
       onReload={() => {}}
@@ -94,15 +89,11 @@ export const PhoneChangedElsewhere: Story = {
     <div className="w-[360px]">
       <KnowledgeEditHead
         title="Release checklist"
-        place={undefined}
-        placeKey="global"
-        placeName="Global"
         phone
         stale
         busy={false}
         formId="f"
         isNew={false}
-        handle="release-checklist"
         listToggle={null}
         onCancel={() => {}}
         onReload={() => {}}
@@ -115,16 +106,12 @@ export const DeletedElsewhere: Story = {
   render: () => (
     <KnowledgeEditHead
       title="Release checklist"
-      place={undefined}
-      placeKey="global"
-      placeName="Global"
       phone={false}
       stale={false}
       gone
       busy={false}
       formId="f"
       isNew={false}
-      handle="release-checklist"
       listToggle={null}
       onCancel={() => {}}
       onReload={() => {}}

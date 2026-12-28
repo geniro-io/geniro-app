@@ -2276,7 +2276,7 @@ export function AgentConnections({
   const scope = { agent: member.agent, configDir: member.configDir };
   return (
     <McpDialogButton
-      title={`MCP servers — ${agent.name}`}
+      title={`Connections — ${agent.name}`}
       variant="none"
       open={open}
       onOpenChange={(next) => {
@@ -2651,7 +2651,7 @@ export function AgentCard({
             slot="agent-connections"
             icon={<Plug aria-hidden="true" />}
             label="Connections"
-            ariaLabel={`MCP servers — ${agent.name}`}
+            ariaLabel={`Connections — ${agent.name}`}
             value={connectionsFigure(agent, mcp)}
             onPress={() => setConnectionsOpen(true)}
           />

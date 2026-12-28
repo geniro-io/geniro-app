@@ -2763,7 +2763,7 @@ describe('Teams — a member’s MCP switches', () => {
     // The listing is debounced behind a selection.
     await wait(700);
     await openView('tools');
-    await press('MCP servers');
+    await press('Connections');
   }
 
   const switchFor = (server: string): HTMLElement | null =>
@@ -2884,7 +2884,7 @@ describe('Teams — a member’s MCP switches', () => {
       document.body.querySelector<HTMLElement>(
         '[data-slot="mcp-row"][data-mcp-server="linear"] [data-slot="mcp-row-state"]',
       )?.title,
-    ).toBe('Off on Geniro’s turns: Geniro’s linear runs instead');
+    ).toBe('Off in Geniro’s chats: Geniro’s linear runs instead');
     const copySwitch = document.body.querySelector<HTMLElement>(
       '[aria-label="Load linear"]',
     );

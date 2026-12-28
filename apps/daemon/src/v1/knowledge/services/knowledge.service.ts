@@ -717,6 +717,17 @@ export class KnowledgeService implements OnModuleInit {
         meaningNote: this.meaningNote(),
       };
     }
+    if (query.sort === 'read') {
+      const read = await this.documents.page(
+        { ...filter, byRead: true, limit },
+        em,
+      );
+      return {
+        documents: await this.toHeads(read, em),
+        next: null,
+        meaningNote: null,
+      };
+    }
     const heads = await this.documents.page(
       { ...filter, before: parseCursor(query.cursor), limit },
       em,

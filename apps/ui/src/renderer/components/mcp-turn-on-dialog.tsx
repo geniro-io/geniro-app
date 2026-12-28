@@ -20,13 +20,13 @@ export function McpTurnOnDialog({
   return (
     <ConfirmDialog
       open
-      title={`Turn ${name} on in Geniro?`}
+      title={`Turn ${name} on?`}
       confirmLabel="Turn on"
       busyLabel="Turning on…"
       confirmVariant="default"
       onCancel={onCancel}
       onConfirm={onConfirm}>
-      {`${name} is off in Geniro now. Turning it on here turns it on in ${where}; a project or member that switched it off keeps it off.`}
+      {`${name} is off everywhere now. Turning it on here turns it on in ${where}; a project or agent that switched it off keeps it off.`}
     </ConfirmDialog>
   );
 }

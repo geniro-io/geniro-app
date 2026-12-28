@@ -2327,7 +2327,7 @@ describe('Settings — sign in to a new configuration', () => {
         only: { agentKind: 'claude', dir: NEW_DIR },
       }),
     });
-    expect(document.body.textContent).toContain('Move MCP servers');
+    expect(document.body.textContent).toContain('Bring in connections');
   });
 
   it.each([

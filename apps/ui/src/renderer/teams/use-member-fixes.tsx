@@ -78,7 +78,7 @@ function McpFixDialog({
     <McpDialogButton
       variant="chip"
       className="hidden"
-      title="MCP servers"
+      title="Connections"
       open
       onOpenChange={(open) => {
         if (!open) {

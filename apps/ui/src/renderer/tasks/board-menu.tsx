@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
@@ -21,7 +21,7 @@ export interface BoardMenuTrigger {
   'data-menu-trigger': true;
 }
 
-/** A menu of the board: a panel at its trigger, a bottom sheet on a phone. */
+/** A menu of the board: a panel at its trigger, a bottom sheet on a phone, where a second level takes the sheet over. */
 export function BoardMenu({
   label,
   groups,
@@ -30,6 +30,7 @@ export function BoardMenu({
   align = 'end',
   stayOpen = false,
   search,
+  foot,
 }: {
   label: string;
   groups: BoardMenuGroup[];
@@ -40,13 +41,20 @@ export function BoardMenu({
   stayOpen?: boolean;
   /** Given, the sheet's choices can be searched; its actions stay. */
   search?: string;
+  /** Facts under the rows, read and never pressed. */
+  foot?: React.ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
   const phone = useNarrowViewport();
+  const [level, setLevel] = useState<MenuItem | null>(null);
+  const close = (): void => {
+    setOpen(false);
+    setLevel(null);
+  };
   const pick = (value: string, closes: boolean): void => {
     if (closes) {
-      setOpen(false);
+      close();
     }
     onSelect(value);
   };
@@ -62,14 +70,31 @@ export function BoardMenu({
       {phone ? (
         <BottomSheet
           open={open}
-          onClose={() => setOpen(false)}
-          title={label}
+          onClose={close}
+          title={level?.label ?? label}
           done={stayOpen}>
+          {level === null ? null : (
+            <button
+              type="button"
+              onClick={() => setLevel(null)}
+              className="flex min-h-touch w-full cursor-pointer items-center gap-[8px] rounded-card px-[12px] text-left text-[15px] text-muted-foreground focus-outline">
+              <ChevronLeft aria-hidden className="size-[18px]" />
+              Back
+            </button>
+          )}
           <SheetMenu
-            groups={groups}
+            groups={level?.submenu ?? groups}
             search={search}
             onSelect={(value, closes) => pick(value, closes || !stayOpen)}
+            onOpenLevel={setLevel}
           />
+          {foot === undefined || level !== null ? null : (
+            <div
+              data-slot="menu-foot"
+              className="mt-[8px] border-t border-border px-[12px] pt-[12px] pb-[4px] text-[13px] leading-[1.5] break-words text-muted-foreground">
+              {foot}
+            </div>
+          )}
         </BottomSheet>
       ) : (
         <Menu
@@ -81,7 +106,8 @@ export function BoardMenu({
           anchor="viewport"
           stayOpenOnPick={stayOpen}
           onSelect={(value) => pick(value, !stayOpen)}
-          onClose={() => setOpen(false)}
+          onClose={close}
+          foot={foot}
         />
       )}
     </>
@@ -94,10 +120,13 @@ function SheetMenu({
   groups,
   search,
   onSelect,
+  onOpenLevel,
 }: {
   groups: BoardMenuGroup[];
   search: string | undefined;
   onSelect: (value: string, closes: boolean) => void;
+  /** A row with a `submenu` shows its rows in place of these. */
+  onOpenLevel: (item: MenuItem) => void;
 }): React.JSX.Element {
   const query = useOwnLiveValue('');
   const needle = useLiveValueFact(query, (text) => text.trim().toLowerCase());
@@ -147,11 +176,14 @@ function SheetMenu({
               }
               aria-checked={item.checked}
               disabled={item.disabled}
+              aria-haspopup={item.submenu === undefined ? undefined : 'menu'}
               onClick={() =>
-                onSelect(
-                  item.value,
-                  item.action === true || item.closesMenu === true,
-                )
+                item.submenu === undefined
+                  ? onSelect(
+                      item.value,
+                      item.action === true || item.closesMenu === true,
+                    )
+                  : onOpenLevel(item)
               }
               className={cn(
                 'flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] py-[6px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45',
@@ -165,7 +197,7 @@ function SheetMenu({
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="wrap-anywhere">{item.label}</span>
                 {item.subLabel === undefined ? null : (
-                  <span className="text-[12.5px] text-muted-foreground">
+                  <span className="text-[13px] wrap-anywhere text-muted-foreground">
                     {item.subLabel}
                   </span>
                 )}
@@ -176,6 +208,12 @@ function SheetMenu({
                 </span>
               )}
               {item.trailing ?? null}
+              {item.submenu === undefined ? null : (
+                <ChevronRight
+                  aria-hidden
+                  className="size-[16px] shrink-0 text-hint"
+                />
+              )}
               {item.checked === true ? (
                 <Check
                   aria-hidden

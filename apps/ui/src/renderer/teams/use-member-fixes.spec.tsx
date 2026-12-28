@@ -197,7 +197,7 @@ describe('useMemberFixes', () => {
       { agent: 'cursor-agent', configDir: '/p/spare' },
       expect.anything(),
     );
-    expect(document.body.textContent).toContain('MCP servers');
+    expect(document.body.textContent).toContain('Connections');
     expect(openMemberMcp).not.toHaveBeenCalled();
   });
 

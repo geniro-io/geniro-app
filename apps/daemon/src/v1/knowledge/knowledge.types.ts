@@ -214,6 +214,8 @@ export const KnowledgeListQuerySchema = z.object({
     .optional(),
   /** `next` from the previous page. */
   cursor: z.string().min(1).max(300).optional(),
+  /** `read`: only what agents have read, latest read first, in one page. */
+  sort: z.enum(['edited', 'read']).optional(),
 });
 export type KnowledgeListQuery = z.infer<typeof KnowledgeListQuerySchema>;
 

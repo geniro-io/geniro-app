@@ -51,9 +51,7 @@ const KEYS_NOTICE =
   'The agent never sees a key: you type each one on the Connections page, where it goes to the macOS Keychain.';
 
 function whereOf(projectName: string | null): string {
-  return projectName === null
-    ? 'Global — every chat and team'
-    : `Project ${projectName}`;
+  return projectName === null ? 'Every project' : `Project ${projectName}`;
 }
 
 function runsNotice(server: Pick<McpServerFile, 'kind'>): string {
@@ -639,7 +637,7 @@ export class MoveMcpServersCard
       let where: string;
       if (wanted.to === 'global') {
         item = { ...item, toGlobal: true };
-        where = 'Global';
+        where = 'Every project';
       } else if (wanted.to === 'project' || wanted.project !== undefined) {
         const projectId =
           wanted.project ?? (await this.agent.runProjectId(runId));
@@ -666,7 +664,7 @@ export class MoveMcpServersCard
       } else {
         where =
           server.destination === 'global'
-            ? 'Global'
+            ? 'Every project'
             : `Project ${server.projectName ?? ''}`.trim();
       }
       if (

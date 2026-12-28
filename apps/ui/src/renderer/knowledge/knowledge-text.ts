@@ -182,9 +182,12 @@ export function diffFigures(diff: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-/** The sentence instructions cite a document by. */
-export function referenceOf(handle: string): string {
-  return `read the knowledge document ${handle}`;
+/** A document's text as it is drawn under its title: a first heading that repeats the title is left out. */
+export function withoutTitle(text: string, title: string): string {
+  const heading = /^\s*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(text);
+  return heading?.[1]?.trim().toLowerCase() === title.trim().toLowerCase()
+    ? text.slice(heading[0].length)
+    : text;
 }
 
 /** What a delete moved to Global under a new name, or null. */
@@ -193,7 +196,7 @@ export function renamedNotice(
 ): string | null {
   return renamed.length === 0
     ? null
-    : `Moved to Global under new handles, so instructions naming the old ones stop finding them: ${renamed
+    : `Moved to Global under new short names, so instructions naming the old ones stop finding them: ${renamed
         .map(({ from, to }) => `${from} → ${to}`)
         .join(', ')}.`;
 }

@@ -1035,6 +1035,27 @@ describe('KnowledgeService', () => {
       );
     });
 
+    it('lists what agents read last, however many documents were edited since', async () => {
+      const early = applied(await service.create(doc({ handle: 'early' })));
+      const late = applied(await service.create(doc({ handle: 'late' })));
+      for (const handle of ['x', 'y', 'z']) {
+        applied(await service.create(doc({ handle })));
+      }
+      await service.read(NOWHERE, early.handle);
+      await new Promise((done) => {
+        setTimeout(done, 2);
+      });
+      await service.read(NOWHERE, late.handle);
+
+      const { documents, next } = await service.list({
+        sort: 'read',
+        limit: 2,
+      });
+
+      expect(documents.map((row) => row.handle)).toEqual(['late', 'early']);
+      expect(next).toBeNull();
+    });
+
     it('finds a handle in every place that holds it', async () => {
       applied(await service.create(doc({ handle: 'same' })));
       applied(

@@ -185,7 +185,7 @@ function PluginServerRow({
               role="status"
               tabIndex={-1}
               className="flex min-w-0 items-center gap-1 text-muted-foreground focus-outline"
-              title="geniro's sessions load it from the agent's own MCP config">
+              title="Geniro’s chats load it from the agent app’s own settings">
               <Check aria-hidden="true" className="size-3 shrink-0" />
               <span className="min-w-0 truncate">
                 in config as {server.copiedAs}
@@ -195,11 +195,10 @@ function PluginServerRow({
             <Button
               ref={addRef}
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
-              className="gap-1 px-1.5 text-[11px]"
               busy={adding}
-              title="Copy this server into the agent's own MCP config so geniro's sessions load it"
+              title="Copy it into the agent app’s own settings so Geniro’s chats load it"
               onClick={() => {
                 if (plugin.variables.length === 0) {
                   void submit({});

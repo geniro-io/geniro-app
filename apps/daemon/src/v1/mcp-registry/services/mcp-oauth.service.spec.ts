@@ -653,6 +653,38 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
+  it('keeps the code and the client secret a provider repeats out of the reason it shows', async () => {
+    await putRemote(h, fake, 'remote-tools', { auth: 'oauth' });
+    await h.oauth.setManualClient(null, 'remote-tools', 'my-client', 'sec-12');
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        if (!String(input).endsWith('/token')) {
+          return realFetch(input, init);
+        }
+        const sent = String(init?.body);
+        return Response.json(
+          {
+            error: 'invalid_grant',
+            error_description: `refused sec-12, sent ${sent}`,
+          },
+          { status: 400 },
+        );
+      },
+    );
+    const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');
+
+    await h.oauth.complete({
+      state: new URL(authorizeUrl).searchParams.get('state') ?? '',
+      code: 'code-77',
+    });
+
+    const { error } = h.oauth.status(signInId);
+    expect(error).toContain('refused ‹MCP server secret redacted›, sent');
+    expect(error).not.toContain('sec-12');
+    expect(error).not.toContain('code-77');
+  });
+
   it('a sign-in the Keychain cannot keep says so in plain words, quotes nothing security printed, and asks for no client ID', async () => {
     const { h: fragile, attempted, refuse } = fragileHarness();
     await putRemote(fragile, fake, 'remote-tools');

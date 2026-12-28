@@ -26,6 +26,7 @@ import {
   gotNoAnswer,
   mayBeNetwork,
 } from '../utils/connection-problem';
+import { maskIn, maskOf } from '../utils/mask-server-secrets';
 import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';
 import { npxFromCache } from '../utils/npx-from-cache';
 import { fetchKeepingRetryAfter } from '../utils/rate-limit';
@@ -43,6 +44,8 @@ export interface McpServerLaunch {
   definition: string;
   /** Changes whenever anything below changes, so a stale client is never reused. */
   key: string;
+  /** Every secret value the connection sends, which nothing a server writes back may carry out. */
+  secrets: readonly string[];
   remote?: {
     url: string;
     transport: McpTransport;
@@ -169,13 +172,19 @@ export class McpClientPool implements OnApplicationShutdown {
       const client = await entry.client;
       connected = true;
       const value = await work(client, entry.generation);
+      if (isErrorAnswer(value)) {
+        maskIn(value, maskOf(launch.secrets));
+      }
       if (this.entries.get(launch.key) === entry) {
         options.keep?.(value);
         this.record(launch, null);
       }
       return value;
     } catch (thrown) {
+      const mask = maskOf(launch.secrets);
+      maskIn(thrown, mask);
       const error = (connected ? answeredError(thrown) : null) ?? thrown;
+      maskIn(error, mask);
       const closedUnderIt = this.entries.get(launch.key) !== entry;
       if (cancelled(error) || closedUnderIt) {
         throw error;
@@ -369,7 +378,7 @@ export class McpClientPool implements OnApplicationShutdown {
           // The SDK probes a stdio server on a sibling process it spawns
           // itself; a command server's process is ours to start and stop.
           const client = newClient('legacy');
-          const child = this.processes.start(command);
+          const child = this.processes.start(command, maskOf(launch.secrets));
           entry.children.push(child);
           await client.connect(new ChildStdioTransport(child), options);
           return { client, child };
@@ -585,6 +594,16 @@ function speaksOnlySse(error: unknown): boolean {
 /** The caller gave the request up (a Stop, a cancelled call): nothing is known of the server. */
 function cancelled(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
+}
+
+/** A tool's answer that is itself an error, in the server's own words. */
+function isErrorAnswer(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'isError' in value &&
+    value.isError === true
+  );
 }
 
 /** A failure that says the server could not be reached, not one it answered with. */

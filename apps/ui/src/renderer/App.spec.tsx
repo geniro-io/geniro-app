@@ -1923,7 +1923,7 @@ describe('App — Look around Geniro', () => {
 
   describe('the MCP migration popup', () => {
     const popup = (): boolean =>
-      document.body.textContent?.includes('Move MCP servers') ?? false;
+      document.body.textContent?.includes('Bring in connections') ?? false;
     const settled: Partial<Settings> = {
       featureGuideShown: true,
       lastChatTarget: 'claude',

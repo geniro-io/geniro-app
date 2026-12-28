@@ -61,7 +61,6 @@ import { Button, buttonVariants } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
-import { ProgressRing } from '../components/ui/progress-ring';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import {
@@ -2885,11 +2884,10 @@ function AgentContextRing({
       <span
         title={label}
         className="flex size-[24px] items-center justify-center">
-        <ProgressRing
-          fraction={0}
-          size={14}
-          label={label}
-          className="[&>circle:first-child]:stroke-muted-foreground/50"
+        <span
+          role="img"
+          aria-label={label}
+          className="size-[14px] rounded-full border-2 border-dashed border-muted-foreground/50"
         />
       </span>
     );

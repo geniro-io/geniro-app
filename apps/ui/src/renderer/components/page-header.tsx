@@ -52,6 +52,7 @@ export function PageHeader({
   tabs,
   titleLead,
   titleTail,
+  edgeLead,
   parents = [],
   count,
   saveState,
@@ -67,6 +68,8 @@ export function PageHeader({
   titleLead?: React.ReactNode;
   /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
   titleTail?: React.ReactNode;
+  /** A button at the header's own left edge, outside the column: the one that shows a hidden left column. */
+  edgeLead?: React.ReactNode;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
   parents?: readonly PageHeaderParent[];
   /** Null or absent draws nothing; a library's count is null until its first read lands. */
@@ -204,7 +207,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        '@container/page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]',
+        '@container/page-header relative overflow-hidden border-b border-border [scrollbar-gutter:stable]',
         stacked
           ? 'h-[60px]'
           : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
@@ -217,6 +220,9 @@ export function PageHeader({
             : 'items-center gap-[10px]',
           column,
         )}>
+        {edgeLead ? (
+          <span className="absolute top-[9px] left-[8px]">{edgeLead}</span>
+        ) : null}
         {backSlot}
         {parents.map((parent, index) => {
           const label = labelOfParent(parent);

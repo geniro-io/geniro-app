@@ -14,6 +14,11 @@ export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
 /** The bottom room a docked actions row takes in the typed field's body, its scroll padding. */
 export const KEYBOARD_ACTIONS_ROOM = '--keyboard-actions-room';
 
+/** The bottom padding of the body a docked row sticks in, which would otherwise hold the row that far over the edge. */
+export const KEYBOARD_ACTIONS_PAD = '--keyboard-actions-pad';
+/** What of that padding stays under a docked row (`styles/global.css`). */
+const KEYBOARD_ACTIONS_SKIRT_PX = 14;
+
 /** The band of the surface's ground a docked row draws above itself (`styles/global.css`). */
 export const KEYBOARD_ACTIONS_LIFT = '--keyboard-actions-lift';
 const KEYBOARD_ACTIONS_LIFT_PX = 8;
@@ -154,17 +159,19 @@ function groundOf(row: Element): string | null {
 
 interface ActionsDock {
   room: number;
+  pad: number;
   ground: string | null;
 }
 
-const UNDOCKED: ActionsDock = { room: 0, ground: null };
+const UNDOCKED: ActionsDock = { room: 0, pad: 0, ground: null };
 
 /**
  * How the actions row of the typed field's form docks in the body it sticks
- * in: the room it takes at the bottom (the row, the band drawn above it and the
- * body's own bottom padding) and the ground it lies on. Undocked when no field
- * takes typing, its form has no row or the body would keep less than a line in
- * sight beside it, where the text matters more and the row stays in place.
+ * in: the room it takes at the bottom (the row, the band drawn above it and what
+ * is left under it), the body's own bottom padding and the ground it lies on.
+ * Undocked when no field takes typing, its form has no row or the body would keep
+ * less than a line in sight beside it, where the text matters more and the row
+ * stays in place.
  */
 function actionsDock(): ActionsDock {
   const field = document.activeElement;
@@ -184,12 +191,13 @@ function actionsDock(): ActionsDock {
   if (row === null || body === null || surface?.contains(body) !== true) {
     return UNDOCKED;
   }
+  const pad = parseFloat(getComputedStyle(body).paddingBottom) || 0;
   const room =
     row.getBoundingClientRect().height +
     KEYBOARD_ACTIONS_LIFT_PX +
-    (parseFloat(getComputedStyle(body).paddingBottom) || 0);
+    Math.min(pad, KEYBOARD_ACTIONS_SKIRT_PX);
   return body.clientHeight - room >= lineOf(getComputedStyle(field))
-    ? { room, ground: groundOf(row) }
+    ? { room, pad, ground: groundOf(row) }
     : UNDOCKED;
 }
 
@@ -283,8 +291,9 @@ export function useVisibleViewport(): void {
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
-      const { room, ground } = actionsDock();
+      const { room, pad, ground } = actionsDock();
       root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${room}px`);
+      root.style.setProperty(KEYBOARD_ACTIONS_PAD, `${pad}px`);
       root.toggleAttribute(DOCKED_ACTIONS_ROOT, room > 0);
       if (ground === null) {
         root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
@@ -315,6 +324,7 @@ export function useVisibleViewport(): void {
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
       root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);
+      root.style.removeProperty(KEYBOARD_ACTIONS_PAD);
       root.style.removeProperty(KEYBOARD_ACTIONS_LIFT);
       root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
       root.removeAttribute(DOCKED_ACTIONS_ROOT);

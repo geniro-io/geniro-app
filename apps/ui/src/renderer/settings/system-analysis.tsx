@@ -510,7 +510,7 @@ function ReaderRow({
         </span>
       }>
       {config === null || profiles === null ? null : (
-        <span className="flex min-w-0 flex-wrap items-center gap-[4px] max-sm:-my-[3.5px] max-sm:-ml-[8px] max-sm:flex-nowrap max-sm:gap-0">
+        <span className="flex min-w-0 flex-wrap items-center gap-[4px] max-sm:-my-[3.5px] max-sm:-ml-[8px] max-sm:flex-nowrap max-sm:gap-0 max-sm:[&>*:first-child]:shrink-0">
           <TargetSelect
             value={config.agent}
             teams={[]}

@@ -349,6 +349,53 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       expect(history.items.map((item) => item.seq)).toEqual([5, 7, 9]);
     });
 
+    it("says the run's newest seq, a callee's row included, on the newest page of its own flow alone", async () => {
+      await teamRun();
+      const root = { root: true } as const;
+      const read = readingService();
+
+      const page = await read.read('run-a', -1, { limit: 2 }, root);
+      expect(page.items.map((item) => item.seq)).toEqual([5, 7]);
+      expect(page.throughSeq).toBe(8);
+      expect(await read.read('run-b', -1, { limit: 2 }, root)).toMatchObject({
+        items: [],
+        throughSeq: -1,
+      });
+      for (const other of [
+        await read.read('run-a', -1, { limit: 2, beforeSeq: 7 }, root),
+        await read.read('run-a', 1, { limit: 2 }, root),
+        await read.read('run-a', -1, { limit: 2 }),
+      ]) {
+        expect(other.throughSeq).toBeUndefined();
+      }
+    });
+
+    it('takes a row written while the page is read for one still to be caught up with', async () => {
+      await teamRun();
+      const newest = dao.maxSeq.bind(dao);
+      vi.spyOn(dao, 'maxSeq').mockImplementationOnce(async (...args) => {
+        const seq = await newest(...args);
+        await dao.create({
+          runId: 'run-a',
+          seq: 9,
+          kind: 'message',
+          memberId: 'manager',
+          payload: JSON.stringify({ text: 'landed meanwhile' }),
+        });
+        return seq;
+      });
+
+      const page = await readingService().read(
+        'run-a',
+        -1,
+        { limit: 2 },
+        { root: true },
+      );
+
+      expect(page.throughSeq).toBe(8);
+      expect(page.items.map((item) => item.seq)).toEqual([7, 9]);
+    });
+
     it("anchors a call's start to a conversation that holds no row yet", async () => {
       await teamRun();
       const message = 'x'.repeat(800);

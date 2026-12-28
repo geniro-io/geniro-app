@@ -37,5 +37,20 @@ describe('afterPopstate', () => {
         afterPopstate(() => window.history.back()),
       ).resolves.toBeUndefined();
     });
+
+    it('waits for a traversal that the worker was too busy to run for longer than the limit', async () => {
+      await expect(
+        afterPopstate(() => {
+          window.history.back();
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2100);
+        }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('fails by name when go raises no popstate', async () => {
+      await expect(
+        afterPopstate(() => undefined, 'closing the sheet'),
+      ).rejects.toThrow('closing the sheet raised no popstate');
+    });
   });
 });

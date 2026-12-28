@@ -30,7 +30,8 @@ export default mergeConfig(
       maxWorkers: APP_SUITE_WORKERS,
       // Its grammars are registered in place, by the markdown editor too, so a
       // file shares them with the next one unless the registry reset reaches it.
-      server: { deps: { inline: ['refractor'] } },
+      // The editor's and its preview's ESM entries import stylesheets.
+      server: { deps: { inline: ['refractor', /@uiw\/react-/] } },
     },
   }),
 );

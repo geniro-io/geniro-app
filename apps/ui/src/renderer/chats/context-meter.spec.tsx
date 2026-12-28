@@ -206,7 +206,7 @@ describe('the figures beside the ring', () => {
     const figures = [
       ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
     ].find((el) => el.textContent === '67.1k / 1M');
-    expect(figures?.classList.contains('whitespace-nowrap')).toBe(true);
+    expect(figures?.classList.contains('truncate')).toBe(true);
   });
 });
 

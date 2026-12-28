@@ -45,6 +45,10 @@ export class CommandCenterThreadStart extends TimestampsEntity {
   @Property({ type: 'boolean', default: false })
   watch: boolean = false;
 
+  /** The user confirmed it on an item of a plugin's message, not the manager's card. */
+  @Property({ type: 'boolean', default: false })
+  fromPlugin: boolean = false;
+
   @Property({ type: DateTimeType })
   requestedAt!: Date;
 

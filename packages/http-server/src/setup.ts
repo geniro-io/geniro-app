@@ -513,7 +513,7 @@ export const buildHttpServerExtension = (
     modules: [HttpServerModule.forRoot(params)],
     defaultLogger: RequestContextLogger,
     customBootstrapper: async (module) => {
-      let app = await buildHttpNestApp(module, params);
+      let app: INestApplication = await buildHttpNestApp(module, params);
 
       if (appChangeCb) {
         app = await appChangeCb(app);

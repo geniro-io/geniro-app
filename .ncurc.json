@@ -3,6 +3,7 @@
   "workspaces": true,
   "root": true,
   "peer": true,
+  "enginesNode": true,
   "dep": "prod,dev,optional",
   "packageManager": "pnpm"
 }

@@ -593,6 +593,131 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         expect(h.startProjectRun).not.toHaveBeenCalled();
       },
     );
+
+    it.each([
+      [
+        'its start throws',
+        'no CLI found',
+        'failed',
+        async (fireId: string) => {
+          h.startProjectRun.mockRejectedValueOnce(new Error('no CLI found'));
+          await expect(h.fires.start(fireId, START)).rejects.toThrow(
+            'no CLI found',
+          );
+        },
+      ],
+      [
+        'main could not cut its worktree',
+        'the folder is not a git repository',
+        'failed',
+        async (fireId: string) => {
+          await h.fires.failed(fireId, 'the folder is not a git repository');
+        },
+      ],
+      [
+        'Geniro quit while starting it',
+        'Geniro stopped while it was starting',
+        'failed',
+        async (fireId: string) => {
+          await db.fireDao.transition(fireId, 'claimed', { state: 'started' });
+          vi.setSystemTime(at(13));
+          await h.fires.claimDue();
+        },
+      ],
+      [
+        'nothing started it in time',
+        'Geniro could not start it in time',
+        'missed',
+        async () => {
+          vi.setSystemTime(at(13));
+          await h.fires.claimDue();
+        },
+      ],
+    ])('is told to its card when %s', async (_when, reason, state, happen) => {
+      const { approved, fire } = await approve();
+
+      await happen(fire.id);
+
+      expect(await db.fireDao.read(fire.id)).toMatchObject({
+        state,
+        reason,
+        runId: null,
+      });
+      expect(refused.mock.calls).toEqual([
+        [approved, expect.objectContaining({ message: reason })],
+      ]);
+    });
+
+    const cardFor = (
+      schedule: Awaited<ReturnType<typeof db.seedSchedule>>,
+    ) => ({
+      name: schedule.name,
+      shown: {
+        projectId: project.id,
+        prompt: schedule.prompt,
+        target: targetOf(schedule),
+      },
+      cards: [{ runId: 'chat', requestId: 'card' }],
+    });
+
+    it.each([
+      [
+        'a card joins the run its schedule had claimed',
+        async () => {
+          const schedule = await db.seedSchedule(project.id, dueNoon);
+          await h.fires.claimDue();
+          await h.fires.runNow(schedule.id, cardFor(schedule));
+          return schedule;
+        },
+      ],
+      [
+        "the user's own press joins the run a card asked for",
+        async () => {
+          const schedule = await db.seedSchedule(project.id);
+          await h.fires.runNow(schedule.id, cardFor(schedule));
+          await h.fires.runNow(schedule.id);
+          return schedule;
+        },
+      ],
+    ])(
+      'runs the changed schedule, and tells the card why it did not start, when %s',
+      async (_how, arrange) => {
+        refused.mockReset();
+        h.fires.onRunRefused(refused);
+        const schedule = await arrange();
+        await h.schedules.update(schedule.id, { prompt: 'a new prompt' });
+        h.startProjectRun.mockRejectedValueOnce(new Error('no CLI found'));
+        const [fire] = await db.firesOf(schedule.id);
+
+        await expect(h.fires.start(fire!.id, START)).rejects.toThrow(
+          'no CLI found',
+        );
+
+        expect(h.startProjectRun).toHaveBeenCalledWith(
+          expect.objectContaining({ prompt: 'a new prompt' }),
+        );
+        expect(refused.mock.calls).toEqual([
+          [
+            expect.objectContaining({
+              shown: null,
+              cards: cardFor(schedule).cards,
+            }),
+            expect.objectContaining({ message: 'no CLI found' }),
+          ],
+        ]);
+      },
+    );
+
+    it('tells no card about a failed start nobody approved on one', async () => {
+      const schedule = await db.seedSchedule(project.id);
+      refused.mockReset();
+      h.fires.onRunRefused(refused);
+      const fire = await h.fires.runNow(schedule.id);
+
+      await h.fires.failed(fire.id, 'git failed');
+
+      expect(refused).not.toHaveBeenCalled();
+    });
   });
 
   describe('runNow', () => {

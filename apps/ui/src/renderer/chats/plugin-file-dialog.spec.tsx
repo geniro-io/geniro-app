@@ -25,6 +25,10 @@ const DETAIL: PluginDetailDto = {
   sites: [],
   hasPage: false,
   hasSample: false,
+  agent: null,
+  schedule: null,
+  message: null,
+  records: 0,
 };
 
 const SAVED: PluginSummary = {
@@ -38,6 +42,10 @@ const SAVED: PluginSummary = {
   buttons: [],
   hasSummary: false,
   places: [],
+  hasSteps: false,
+  schedule: null,
+  records: 0,
+  dataId: null,
   state: 'changed',
   error: null,
   hash: 'h2',

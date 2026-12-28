@@ -10,7 +10,7 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
@@ -19,16 +19,19 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { pluginFiles } from '../__tests__/plugin-files';
 import {
+  type Plugin,
   PLUGIN_SAMPLE_MAX_CHARS,
   type SavePluginInput,
   type StoredPlugin,
 } from '../plugins.types';
+import { stepsKey } from '../utils/plugin-agent';
 import { removePluginFolder } from '../utils/plugin-folder';
 import {
   type PluginProposalRead,
   PluginProposalService,
 } from './plugin-proposal.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
+import type { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 
 const VIEW = [
@@ -77,13 +80,20 @@ describe('PluginProposalService', () => {
   function proposalsIn(
     cwd: string | null,
     repository?: string,
+    steps: Partial<PluginStepsService> = { look: async () => null },
   ): PluginProposalService {
     const runs = { getById: async () => ({ cwd }) } as unknown as RunDao;
     const roots = {
       rootsOf: async (folders: Iterable<string>) =>
         new Map([...folders].map((folder) => [folder, repository ?? folder])),
     } as unknown as ProjectRootsService;
-    return new PluginProposalService(store, runs, roots, copies);
+    return new PluginProposalService(
+      store,
+      runs,
+      roots,
+      copies,
+      steps as PluginStepsService,
+    );
   }
 
   /** A plugin file already on disk, as the store writes it. */
@@ -511,6 +521,69 @@ view:
         'collect()',
       );
       expect(await store.list()).toEqual([]);
+    });
+
+    it('raises no card for steps that name what is not there, but for ones the user approved so', async () => {
+      const wrongName = vi.fn<PluginStepsService['wrongName']>(
+        async () => 'name it "geniro:qa-reminders"',
+      );
+      const steps = {
+        look: async (plugin: Pick<Plugin, 'buttons'>) => ({
+          key: stepsKey(plugin)!,
+          readAt: '',
+          problem: null,
+          steps: {},
+          checked: [],
+        }),
+        wrongName,
+      };
+      const save = (files: Record<string, string>, over = {}) =>
+        proposalsIn(chatFolder, undefined, steps).prepare('run-1', {
+          dir: built(
+            {
+              buttons: [
+                {
+                  id: 'check',
+                  agent: {
+                    id: 'work',
+                    prompt: 'prompt.md',
+                    result: 'result.json',
+                    tools: { 'qa-reminders': ['read_demo'] },
+                  },
+                },
+              ],
+            },
+            {
+              'prompt.md': 'Read.',
+              'result.json': '{"type":"object"}',
+              ...files,
+            },
+          ),
+          sample: SAMPLE,
+          ...over,
+        });
+
+      expect(refused(await save({}))).toBe(
+        '/buttons: name it "geniro:qa-reminders"',
+      );
+
+      wrongName.mockResolvedValueOnce(null);
+      const first = await save({});
+      if (!first.ok) {
+        throw new Error(first.error);
+      }
+      const copy = await copies.read(first.proposal.id);
+      const stored = await store.write(
+        first.proposal.slug,
+        copy!.folder.files,
+        { baseHash: null, approve: true, tools: copy!.tools ?? undefined },
+      );
+      expect(
+        await save(
+          { 'app.js': 'two()' },
+          { slug: stored.slug, base: stored.hash },
+        ),
+      ).toMatchObject({ ok: true });
     });
 
     it('refuses a folder out of the chat and the temporary ones, one reached by a link included, and one that is not there', async () => {

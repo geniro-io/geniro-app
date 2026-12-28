@@ -5,6 +5,7 @@ import {
   type HostPluginFile,
   type HostPluginOutcome,
   type HostPluginProposal,
+  type HostPluginSchedule,
   type HostPluginSite,
 } from '../chat.types';
 import { instructionsDiff } from './host-project-instructions';
@@ -52,6 +53,9 @@ export function pluginCardInput(
     summaryReading: proposal.summary,
     places: proposal.places,
     placesKeptOff: proposal.placesKeptOff,
+    agent: proposal.agent,
+    schedule: proposal.schedule,
+    managerMessage: proposal.message,
     proposalId: proposal.id,
     sample: proposal.sample,
     ...(proposal.previousText === null
@@ -100,7 +104,7 @@ function isButton(value: unknown): value is HostPluginButton {
   const record = value as Record<string, unknown>;
   return (
     typeof record.id === 'string' &&
-    typeof record.command === 'string' &&
+    (record.command === null || typeof record.command === 'string') &&
     typeof record.confirm === 'boolean'
   );
 }
@@ -122,6 +126,18 @@ function isFile(value: unknown): value is HostPluginFile {
     typeof record.change === 'string' &&
     typeof record.kind === 'string' &&
     Array.isArray(record.hidden)
+  );
+}
+
+function isSchedule(value: unknown): value is HostPluginSchedule {
+  const record = value as Partial<HostPluginSchedule> | null;
+  return (
+    typeof record?.on === 'boolean' &&
+    Array.isArray(record.days) &&
+    record.days.every(isText) &&
+    Array.isArray(record.times) &&
+    record.times.every(isText) &&
+    typeof record.keptOff === 'boolean'
   );
 }
 
@@ -188,6 +204,12 @@ export function readHostPluginProposal(
         : null,
     places: listOf(record.places, isText),
     placesKeptOff: listOf(record.placesKeptOff, isText),
+    agent:
+      record.agent !== null && typeof record.agent === 'object'
+        ? (record.agent as Record<string, unknown>)
+        : null,
+    schedule: isSchedule(record.schedule) ? record.schedule : null,
+    message: isText(record.message) ? record.message : null,
     sample: record.sample ?? null,
   };
 }

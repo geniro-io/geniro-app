@@ -142,6 +142,9 @@ describe('readHostPluginProposal', () => {
 
     expect(readHostPluginProposal(stored)).toEqual({
       ...stored,
+      agent: null,
+      schedule: null,
+      message: null,
       id: null,
       filesHash: null,
       page: null,

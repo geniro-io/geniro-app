@@ -842,7 +842,8 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
       const based = moved.based.filter(({ slug }) =>
         names.has(`${slug}${TEAM_SUFFIX}`),
       );
-      return (tx) => writeRows(tx, { based, projectAgents: [] }, []);
+      return (tx) =>
+        writeRows(tx as Kysely<Tables>, { based, projectAgents: [] }, []);
     }
     const before = await readBefore(db, userDataDir);
     const after = convertLibrary(before);
@@ -888,7 +889,7 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
     log(
       `saved agents: ${after.files.length} file(s) written, the old ones are in ${dir}`,
     );
-    return (tx) => writeRows(tx, after, settled);
+    return (tx) => writeRows(tx as Kysely<Tables>, after, settled);
   },
   async down({ userDataDir, now, log }) {
     const copy = (await copiesOf(userDataDir)).findLast(
@@ -904,6 +905,6 @@ export const savedAgentsAndBasedOnTeams: LibraryMigration = {
     if (copy.state === 'complete') {
       await putFilesBack({ userDataDir, now, log }, copy.dir, manifest);
     }
-    return (tx) => putRowsBack(tx, manifest);
+    return (tx) => putRowsBack(tx as Kysely<Tables>, manifest);
   },
 };

@@ -3532,7 +3532,8 @@ export type HostProjectInstructionsOutcome =
 /** One button of a proposed plugin, as its card lists it. */
 export interface HostPluginButton {
   id: string;
-  command: string;
+  /** Null for a button that only runs an agent step. */
+  command: string | null;
   confirm: boolean;
 }
 
@@ -3586,8 +3587,22 @@ export interface HostPluginProposal {
   places: string[];
   /** The places the call named that the user's own switches keep it off. */
   placesKeptOff: string[];
+  /** Its agent steps with their servers and tools, or null for one without. */
+  agent: Record<string, unknown> | null;
+  schedule: HostPluginSchedule | null;
+  /** The title of the message it writes into the manager's chat, or null. */
+  message: string | null;
   /** JSON the agent got by running the command itself; the card's preview. */
   sample: unknown;
+}
+
+/** When a proposed plugin runs by itself. */
+export interface HostPluginSchedule {
+  on: boolean;
+  days: string[];
+  times: string[];
+  /** The call switched it on, and the user's own switch keeps it off. */
+  keptOff: boolean;
 }
 
 /** What a resource card is about. */
@@ -4537,7 +4552,8 @@ export type PausedSpan = z.infer<typeof PausedSpanSchema>;
  * WRAPPED in an object rather than answering `ChatTotals` at the root:
  * {@link ChatTotalsWireSchema} carries `.meta({ id })`, and nestjs-zod would
  * register the component under that id while the response still pointed at the
- * DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
+ * DTO class name — the dangling `$ref` `setupSwagger` fails the document
+ * request on.
  */
 export const ChatTotalsResponseSchema = z.object({
   totals: ChatTotalsWireSchema,
@@ -4653,8 +4669,9 @@ export const ChatMetricsWireSchema = z.object({
 });
 // No `.meta({ id })` on this one: it is a RESPONSE DTO ROOT, and nestjs-zod
 // would then register the component under the id while the route still points
-// at the DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
-// The nested shapes above carry ids precisely because they are not roots.
+// at the DTO class name — the dangling `$ref` `setupSwagger` fails the document
+// request on. The nested shapes above carry ids precisely because they are not
+// roots.
 export type ChatMetricsWire = z.infer<typeof ChatMetricsWireSchema>;
 
 /**
@@ -4785,6 +4802,13 @@ export const ChatHistoryWireSchema = z.object({
     .describe(
       "True when more rows followed `afterSeq` than `limit` and `overflow` asked for the newest page of the run's own flow in their place",
     ),
+  throughSeq: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      "On the newest page of the run's own flow: the run's newest seq just before the page was read, a callee's row included — what a catch-up reads on from; -1 for a run with no rows",
+    ),
 });
 export type ChatHistoryWire = z.infer<typeof ChatHistoryWireSchema>;
 
@@ -4848,7 +4872,7 @@ export type ChatSearchHit = z.infer<typeof ChatSearchHitSchema>;
  *
  * No `.meta({ id })` on this root: nestjs-zod would then register the component
  * under that id while the response still points at the DTO class name, and
- * `setupSwagger` fails the boot on the dangling `$ref`.
+ * `setupSwagger` fails the document request on the dangling `$ref`.
  */
 export const ChatSearchResultSchema = z.object({
   hits: z.array(ChatSearchHitSchema),
@@ -4980,7 +5004,7 @@ export type ChatTimelineEvent = z.infer<typeof ChatTimelineEventSchema>;
  *
  * No `.meta({ id })` on this root: nestjs-zod would register the component
  * under that id while the response still points at the DTO class name, and
- * `setupSwagger` fails the boot on the dangling `$ref`.
+ * `setupSwagger` fails the document request on the dangling `$ref`.
  */
 export const ChatTimelineWireSchema = z.object({
   markers: z.array(ChatTimelineMarkerSchema),
@@ -8523,6 +8547,21 @@ export interface HostRowWire {
   startFailed?: StartFailedRow;
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
+  /**
+   * A message a plugin wrote to the manager's chat, by its id alone: its words
+   * are read from the plugin's own store, never from the transcript.
+   *
+   * TWIN PARSER: read by `readPluginMessageRow` in
+   * `apps/ui/src/renderer/chats/plugin-message-payload.ts`.
+   */
+  pluginMessage?: { messageId: string };
+  /**
+   * The manager asked to start a thread from this item: the user confirms it on
+   * a card drawn from the plugin's own store.
+   *
+   * TWIN PARSER: as `pluginMessage`.
+   */
+  pluginStart?: { messageId: string; number: number };
 }
 
 /** `reason` is the sentence on its first line, the text behind it on the rest. */
@@ -8905,7 +8944,11 @@ export interface ReplyCreditSpent {
 /** What a one-off request of Geniro's own spent, with no turn behind it; `runId` null for one no thread asked. */
 export interface SideSpend {
   purpose:
-    'cache_warmup' | 'suggested_reply' | 'thread_title' | 'memory_question';
+    | 'cache_warmup'
+    | 'suggested_reply'
+    | 'thread_title'
+    | 'memory_question'
+    | 'plugin';
   runId: string | null;
   memberId: string | null;
   agentKind: AgentKind;
@@ -9631,7 +9674,7 @@ export type ChatExportCallWire = z.infer<typeof ChatExportCallSchema>;
  *
  * `items` inlines {@link ItemWireSchema} rather than referencing it as a named
  * component: that schema is `ItemDto`'s ROOT, so giving it `.meta({ id })` is
- * the dangling `$ref` `setupSwagger` fails the boot on.
+ * the dangling `$ref` `setupSwagger` fails the document request on.
  *
  * No `.meta({ id })` on this one either — it is a response DTO root.
  */
@@ -10105,8 +10148,8 @@ export const AgentEffortListingWireSchema = z
       .describe('Why there are no levels; null when there are.'),
   })
   // Named, like its siblings: a part of `AgentVocabularyWireSchema`, never a
-  // response root (an id on a root is the dangling `$ref` `setupSwagger`
-  // fails the boot on).
+  // response root (an id on a root is the dangling `$ref` `setupSwagger` fails
+  // the document request on).
   .meta({ id: 'AgentEffortListing' });
 /**
  * One context-window size a model can be run at.
@@ -11201,7 +11244,7 @@ export const RUN_GROUP_NAME_MAX = 60;
  * No `.meta({ id })` on this ROOT: it backs an array response DTO, and an id
  * here would register the component under that name while the array response
  * still points at the DTO class — the dangling `$ref` `setupSwagger` fails the
- * boot on.
+ * document request on.
  */
 export const RunGroupWireSchema = z.object({
   id: z.string(),
@@ -12360,8 +12403,9 @@ export const AgentSessionListingWireSchema = z.object({
 });
 // No `.meta({ id })` on this one: it is a RESPONSE DTO ROOT, and nestjs-zod
 // would then register the component under the id while the route still points
-// at the DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
-// The nested row above carries an id precisely because it is not a root.
+// at the DTO class name — the dangling `$ref` `setupSwagger` fails the document
+// request on. The nested row above carries an id precisely because it is not a
+// root.
 export type AgentSessionListingWire = z.infer<
   typeof AgentSessionListingWireSchema
 >;
@@ -12838,6 +12882,7 @@ export const HOST_READ_COMMAND_CENTER_TOOL = 'read_command_center';
 export const HOST_ADD_TODO_TOOL = 'add_todo';
 export const HOST_CLOSE_TODO_TOOL = 'close_todo';
 export const HOST_ANSWER_QUESTION_TOOL = 'answer_question';
+export const HOST_PLUGIN_ITEM_TOOL = 'plugin_item';
 
 export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
 export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
@@ -13172,6 +13217,62 @@ export const AnswerQuestionSchema = z.object({
     ),
 });
 export type AnswerQuestionInput = z.infer<typeof AnswerQuestionSchema>;
+
+/** What the manager may do about an item of a plugin's message it is not shown. */
+export const PluginItemSchema = z.object({
+  message: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe('The message by its handle (p1). Left out with no action: list.'),
+  number: z
+    .number()
+    .int()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe("The item's number, as the user named it."),
+  action: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(
+      "One of the message's actions, or `start` to put a Start card for a thread to the user.",
+    ),
+  words: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(
+      "With an action: the user's own words from this turn that name the item by its number, copied exactly.",
+    ),
+});
+export type HostPluginItemInput = Partial<z.infer<typeof PluginItemSchema>>;
+
+export type HostPluginItemRefusal =
+  | 'NOT_MANAGER'
+  | 'NOT_USERS_WORDS'
+  | 'OLDER_THAN_MESSAGE'
+  | 'WHICH_MESSAGE'
+  | 'NO_SUCH_MESSAGE'
+  | 'NO_SUCH_ITEM'
+  | 'NO_SUCH_ACTION'
+  | 'ALREADY_ANSWERED'
+  | 'ONLY_USER'
+  | 'FAILED';
+
+/** Never a word of an item: they may come from a stranger's letter. */
+export type HostPluginItemAnswer =
+  | {
+      status: 'listed';
+      messages: { message: string; line: string; actions: string[] }[];
+    }
+  | { status: 'done'; number: number; action: string }
+  | { status: 'card_shown'; number: number }
+  | { status: 'refused'; code: HostPluginItemRefusal; reason: string };
 
 export type AnswerQuestionRefusal =
   | 'QUESTION_CLOSED'

@@ -71,7 +71,6 @@ import {
   NavRail,
   sectionOf,
 } from './components/nav-rail';
-import { pageChunk, preloadPages } from './page-chunk';
 import { SectionNavContext } from './components/section-nav';
 import { SectionPage } from './components/section-page';
 import { ShortcutsDialog } from './components/shortcuts-dialog';
@@ -116,6 +115,7 @@ import { useScheduleNotifications } from './notifications/use-schedule-notificat
 import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
+import { pageChunk, preloadPages } from './page-chunk';
 import { plural } from './plural';
 import type { ProjectsRequest } from './projects/Projects';
 import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';

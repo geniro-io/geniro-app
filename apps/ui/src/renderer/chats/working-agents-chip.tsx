@@ -5,6 +5,7 @@ import { HoverPopover } from '../components/hover-popover';
 import { StatusDot } from '../components/status-dot';
 import { cn } from '../components/ui/utils';
 import type { DaemonClient } from '../daemon-client';
+import { AgentsTile } from './agents-tile';
 import { CalledAgents } from './called-agents';
 import type { ConversationWorkSource } from './conversation-work-chips';
 import { SHELF_CHIP_WRAPPER_CLASS, shelfChip } from './shelf-chip';
@@ -17,7 +18,6 @@ import {
   type WorkingAgentRow,
   workingAgentsSummary,
 } from './working-agents';
-import { AgentsTile } from './working-card-parts';
 
 function failureSeenKey(row: WorkingAgentRow): string {
   return `working-agents:failure-seen:${row.callId}`;

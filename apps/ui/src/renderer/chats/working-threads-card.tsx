@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
+import { AgentsTile, type AgentsTileFace } from './agents-tile';
 import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import { scriptCallName } from './script-payload';
@@ -17,11 +18,7 @@ import {
   SubagentGlyph,
   TerminalGlyph,
 } from './shelf-glyphs';
-import {
-  AgentsTile,
-  type AgentsTileFace,
-  CONTROL_HOVER,
-} from './working-card-parts';
+import { CONTROL_HOVER } from './working-card-parts';
 
 /** Work a settled thread still has out: a held turn, background sub-agents, detached commands, monitors. */
 export interface WorkingThreadBackground {

@@ -7,6 +7,7 @@ paths:
   - "apps/ui/src/renderer/chats/working-agent*"
   - "apps/ui/src/renderer/chats/called-agents*"
   - "apps/ui/src/renderer/chats/working-card-parts*"
+  - "apps/ui/src/renderer/chats/agents-tile*"
   - "apps/ui/src/renderer/chats/conversation-work*"
   - "apps/ui/src/renderer/chats/agent-instances*"
   - "apps/ui/src/renderer/chats/subagent-*"

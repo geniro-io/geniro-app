@@ -155,6 +155,18 @@ export function ValueRow({
   );
 }
 
+/** A value row that only states a fact: nothing to press. */
+export function ValueRowFact({
+  label,
+  value,
+}: Pick<ValueRowContent, 'label' | 'value'>): React.JSX.Element {
+  return (
+    <div data-slot="value-row" className={VALUE_ROW_CLASS}>
+      <ValueRowBody label={label} value={value} />
+    </div>
+  );
+}
+
 /** A value row that holds a control of its own (a switch) instead of opening anything. */
 export function ValueRowControl({
   label,

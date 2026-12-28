@@ -12,6 +12,18 @@ export function asHistoryPage(value: unknown): ChatHistoryDto {
   return value as ChatHistoryDto;
 }
 
+function pastCursor(page: ChatHistoryDto, args: unknown): ChatHistoryDto {
+  const { afterSeq, overflow } = (args ?? {}) as {
+    afterSeq?: number;
+    overflow?: string;
+  };
+  return afterSeq === undefined ||
+    overflow === undefined ||
+    page.newest === true
+    ? page
+    : { ...page, items: page.items.filter((row) => row.seq > afterSeq) };
+}
+
 /**
  * `api` with its `listRunItems` answering pages, while the spy a spec
  * configures and asserts on stays the one it holds. The spy is read at CALL
@@ -24,6 +36,8 @@ export function withHistoryPages<T extends { listRunItems: unknown }>(
   return {
     ...api,
     listRunItems: (...args: unknown[]) =>
-      Promise.resolve(rows(...args)).then(asHistoryPage),
+      Promise.resolve(rows(...args)).then((answer) =>
+        pastCursor(asHistoryPage(answer), args[0]),
+      ),
   };
 }

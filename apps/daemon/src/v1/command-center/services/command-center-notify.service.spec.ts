@@ -2133,11 +2133,13 @@ describe('CommandCenterNotifyService', () => {
     respondToCard(true, 'typed-by-the-user');
 
     expect(respond).toHaveBeenCalledWith(true, 'typed-by-the-user');
-    expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
-      MANAGER,
-      relayId,
-      true,
-      { outcome: 'delivered' },
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        relayId,
+        true,
+        { outcome: 'delivered' },
+      ),
     );
   });
 
@@ -2161,11 +2163,13 @@ describe('CommandCenterNotifyService', () => {
     trackOwnedCard.mock.calls[0]?.[3](true, 'typed-by-the-user');
 
     expect(respond).toHaveBeenCalledWith(true, 'typed-by-the-user');
-    expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
-      MANAGER,
-      'thread_question#kept',
-      true,
-      { outcome: 'delivered' },
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        'thread_question#kept',
+        true,
+        { outcome: 'delivered' },
+      ),
     );
   });
 

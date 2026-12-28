@@ -24,7 +24,12 @@ export function TerminalDock({
       return;
     }
     const target: Movable = place;
-    if (host.isConnected && target.moveBefore !== undefined) {
+    // `moveBefore` throws unless both stand in the document.
+    if (
+      host.isConnected &&
+      target.isConnected &&
+      target.moveBefore !== undefined
+    ) {
       target.moveBefore(host, null);
     } else {
       target.append(host);

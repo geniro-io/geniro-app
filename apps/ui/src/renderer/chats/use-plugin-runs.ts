@@ -21,7 +21,10 @@ import {
   PLUGIN_RUN_TIMEOUT_MS,
 } from '../daemon-api';
 
-export type PluginRunsApi = Pick<PluginsApi, 'runPlugin' | 'pressPluginButton'>;
+export type PluginRunsApi = Pick<
+  PluginsApi,
+  'runPlugin' | 'pressPluginButton' | 'checkPluginNow'
+>;
 
 /** Where a plugin's command runs: a thread's folder, or a project's own. */
 export type PluginPlace =
@@ -295,21 +298,11 @@ export class PluginRuns {
   }
 
   async press(slug: string, input: PluginPressInput): Promise<void> {
-    const block = this.blocks.get(slug);
-    const { api } = this;
-    if (block === undefined || api === null) {
-      return;
-    }
-    const { buttonId } = input;
-    const before =
-      this.viewOf(block).presses.find((press) => press.buttonId === buttonId)
-        ?.startedAt ?? null;
-    this.patch(slug, { pressing: buttonId, note: null });
-    try {
-      const answered = await api.pressPluginButton(
+    await this.send(slug, input.buttonId, (api, options) =>
+      api.pressPluginButton(
         {
           slug,
-          buttonId,
+          buttonId: input.buttonId,
           pluginPressRequestDto: {
             ...this.place,
             dataAt: input.dataAt,
@@ -317,8 +310,45 @@ export class PluginRuns {
             ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
           },
         },
-        { signal: AbortSignal.timeout(PLUGIN_PRESS_TIMEOUT_MS) },
+        options,
+      ),
+    );
+  }
+
+  /** Check now: the button the schedule presses, over no data. */
+  async check(slug: string): Promise<void> {
+    const buttonId = this.blocks.get(slug)?.check ?? null;
+    if (buttonId !== null) {
+      await this.send(slug, buttonId, (api, options) =>
+        api.checkPluginNow(
+          { slug, pluginCheckRequestDto: this.place },
+          options,
+        ),
       );
+    }
+  }
+
+  private async send(
+    slug: string,
+    buttonId: string,
+    request: (
+      api: PluginRunsApi,
+      options: { signal: AbortSignal },
+    ) => Promise<PluginPress>,
+  ): Promise<void> {
+    const block = this.blocks.get(slug);
+    const { api } = this;
+    if (block === undefined || api === null) {
+      return;
+    }
+    const before =
+      this.viewOf(block).presses.find((press) => press.buttonId === buttonId)
+        ?.startedAt ?? null;
+    this.patch(slug, { pressing: buttonId, note: null });
+    try {
+      const answered = await request(api, {
+        signal: AbortSignal.timeout(PLUGIN_PRESS_TIMEOUT_MS),
+      });
       this.patch(slug, { answered });
     } catch (err) {
       const lost = pressAnswerLost(err);

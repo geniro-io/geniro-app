@@ -61,7 +61,7 @@ import type {
   ToolCallMetric,
   TurnDriver,
 } from '../adapter.types';
-import { PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
+import { agentStepUnmeasured, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import {
   MCP_CONFIG_MOVED_REASON,
@@ -313,6 +313,7 @@ export class CodexAdapter extends AgentAdapter {
       ],
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: null,
+      agentStepUnavailableReason: agentStepUnmeasured('Codex'),
       options: [],
       resumeOnlyUnavailableReason: null,
       promptCacheWarmupUnavailableReason:

@@ -546,6 +546,37 @@ export class ItemDao extends BaseDao<Item> {
     return row !== undefined;
   }
 
+  /** Whether the user's answer to this card stands in the run as a message marked "not sent". */
+  async answerNotSent(runId: string, cardId: string): Promise<boolean> {
+    const rows = await this.em
+      .fork()
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select([
+        (eb) => payloadField(eb, '$.cardIds').as('cardIds'),
+        (eb) => payloadField(eb, '$.deliveryId').as('deliveryId'),
+        (eb) => payloadField(eb, '$.unsentMessages').as('unsent'),
+      ])
+      .where('run_id', '=', runId)
+      .where('kind', 'in', ['message', 'system'])
+      .where('deleted_at', 'is', null)
+      .where((eb) =>
+        eb.or([
+          eb(payloadField(eb, '$.cardIds'), 'is not', null),
+          eb(payloadField(eb, '$.unsentMessages'), 'is not', null),
+        ]),
+      )
+      .execute();
+    const unsent = new Set(
+      rows.flatMap((row) => asArray(parseJsonColumn(row.unsent))),
+    );
+    return rows.some(
+      ({ cardIds, deliveryId }) =>
+        unsent.has(deliveryId) &&
+        asArray(parseJsonColumn(cardIds)).includes(cardId),
+    );
+  }
+
   /**
    * Ordered transcript for a run. `afterSeq` is the replay cursor: pass the
    * highest seq the client has already rendered to fetch only newer items

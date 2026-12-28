@@ -899,6 +899,19 @@ export function PlanItems({
   );
 }
 
+/** The tasks of an initiative as its page draws them, step by step. */
+export function epicSteps(
+  tasks: readonly TaskDto[],
+): { step: number; tasks: TaskDto[] }[] {
+  const steps = [...new Set(tasks.map((task) => task.step ?? 1))];
+  return steps
+    .sort((a, b) => a - b)
+    .map((step) => ({
+      step,
+      tasks: tasks.filter((task) => (task.step ?? 1) === step),
+    }));
+}
+
 function EpicSteps({
   tasks,
   facts,
@@ -908,33 +921,27 @@ function EpicSteps({
   facts: CardFacts;
   onOpenTask: (taskId: string) => void;
 }): React.JSX.Element {
-  const steps = [...new Set(tasks.map((task) => task.step ?? 1))].sort(
-    (a, b) => a - b,
-  );
   return (
     <div className="flex min-w-0 flex-col gap-[10px]">
-      {steps.map((step) => {
-        const held = tasks.filter((task) => (task.step ?? 1) === step);
-        return (
-          <div
-            key={step}
-            style={keyColumn(tasks, facts.taskKeyOf)}
-            className="flex min-w-0 flex-col">
-            <p className="pt-[2px] pb-[4px] text-[12.5px] text-muted-foreground max-sm:text-[14px]">
-              Step {step}
-              {held.length > 1 ? ', at the same time' : null}
-            </p>
-            {held.map((task) => (
-              <EpicTaskRow
-                key={task.id}
-                task={task}
-                facts={facts}
-                onOpen={() => onOpenTask(task.id)}
-              />
-            ))}
-          </div>
-        );
-      })}
+      {epicSteps(tasks).map(({ step, tasks: held }) => (
+        <div
+          key={step}
+          style={keyColumn(tasks, facts.taskKeyOf)}
+          className="flex min-w-0 flex-col">
+          <p className="pt-[2px] pb-[4px] text-[12.5px] text-muted-foreground max-sm:text-[14px]">
+            Step {step}
+            {held.length > 1 ? ', at the same time' : null}
+          </p>
+          {held.map((task) => (
+            <EpicTaskRow
+              key={task.id}
+              task={task}
+              facts={facts}
+              onOpen={() => onOpenTask(task.id)}
+            />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

@@ -1206,6 +1206,34 @@ describe('epics', () => {
     expect(epicRow(el, 'Guest payments')).toBeDefined();
   });
 
+  it('counts and steps through an initiative’s tasks in the order its page draws them', async () => {
+    const parent = { id: 'e1', number: null, title: 'Guest payments' };
+    boards({
+      p1: [
+        epicCard(EpicPhase.Working, {}, { total: 3 }),
+        card({ id: 'later', step: 2, parent }),
+        card({ id: 'first', step: 1, parent }),
+        card({ id: 'second', step: 1, parent }),
+      ],
+    });
+    const el = await board();
+    await openPage(el, 'initiatives');
+    await press(epicRow(el, 'Guest payments'));
+    expect(listed(el)).toEqual(['first', 'second', 'later']);
+    await press(cardNode(el, 'first'));
+
+    const pager = (): HTMLElement =>
+      cardPage(el)!.querySelector<HTMLElement>('[data-slot="list-pager"]')!;
+    expect(pager().textContent).toContain('1 / 3');
+    await press(pager().querySelector('[aria-label^="Next"]')!);
+    await press(pager().querySelector('[aria-label^="Next"]')!);
+    expect(pager().textContent).toContain('3 / 3');
+    expect(pager().querySelector('[aria-label^="Next"]')).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
   it('stands under the page it was opened on, never under the other one', async () => {
     boards({ p1: [card(), epicCard(EpicPhase.Working)] });
     const el = await board();

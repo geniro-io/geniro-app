@@ -4472,9 +4472,6 @@ export function Chats({
     [chatApi, teamApi, teamNames, setError],
   );
 
-  /** The id each chat's Start over makes its new chat under, so a press repeated after a lost answer makes none twice. */
-  const startOverIdsRef = useRef(new Map<string, string>());
-
   /**
    * A builder or project chat header's Start over: a new conversation in its
    * place, this one deleted. The team's or project's other chats stay.
@@ -4483,26 +4480,15 @@ export function Chats({
     (run: ChatRun): void => {
       const slug = run.editsTeamSlug ?? null;
       const projectId = run.editsProjectId ?? null;
-      const freshId = startOverIdsRef.current.get(run.id) ?? randomId();
-      startOverIdsRef.current.set(run.id, freshId);
       void (async () => {
         let fresh: ChatRun;
         if (systemChatKindOf(run) === 'builder' && slug !== null) {
-          fresh = await startChangeChat(
-            (startTeamChatDto) =>
-              teamApi.startTeamChat({ slug, startTeamChatDto }),
-            undefined,
-            freshId,
+          fresh = await startChangeChat((startTeamChatDto) =>
+            teamApi.startTeamChat({ slug, startTeamChatDto }),
           );
         } else if (systemChatKindOf(run) === 'project' && projectId !== null) {
-          fresh = await startChangeChat(
-            (startProjectChatDto) =>
-              apis.projects.startProjectChat({
-                projectId,
-                startProjectChatDto,
-              }),
-            undefined,
-            freshId,
+          fresh = await startChangeChat((startProjectChatDto) =>
+            apis.projects.startProjectChat({ projectId, startProjectChatDto }),
           );
         } else {
           return;

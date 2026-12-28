@@ -4,7 +4,6 @@ import type {
   CliKind,
   PracticeStepId,
   ProfileColor,
-  Settings as StoredSettings,
 } from '../shared/contracts';
 import type {
   DaemonHandle,
@@ -613,7 +612,6 @@ export function App(): React.JSX.Element {
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [memoryConflictsRequest, setMemoryConflictsRequest] = useState(false);
   const settingsWayBackRef = useRef<WayBack | null>(null);
-  const settingsReadRef = useRef<StoredSettings | null>(null);
   /** Leaves the section for the list, or for the screen a link was pressed on — see `usePhoneBackEntry`. */
   const settingsBack = usePhoneBackEntry(
     'settings',
@@ -982,7 +980,6 @@ export function App(): React.JSX.Element {
     void window.geniro
       .getSettings()
       .then((settings) => {
-        settingsReadRef.current ??= settings;
         if (settings.onboardingComplete && !settings.featureGuideShown) {
           setGuideOpen(true);
         }
@@ -2635,7 +2632,6 @@ export function App(): React.JSX.Element {
                                             void startPractice()
                                           }
                                           onContinuePractice={continuePractice}
-                                          lastRead={settingsReadRef}
                                           sectionOpen={settingsSectionOpen}
                                           onSectionOpenChange={(open) => {
                                             if (open) {

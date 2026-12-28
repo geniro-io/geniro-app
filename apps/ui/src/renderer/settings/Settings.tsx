@@ -1,7 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import {
   Fragment,
-  type RefObject,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -454,10 +453,7 @@ export function Settings({
   practice,
   onStartPractice,
   onContinuePractice,
-  lastRead,
 }: {
-  /** The last read of settings.json, held by the shell between visits. */
-  lastRead?: RefObject<SettingsShape | null>;
   /** Settings → General's Set up Geniro again: the shell opens onboarding at its first step. */
   onRunOnboarding: () => void;
   /** How many threads a restart into an installed update would stop; null while it cannot be known. */
@@ -681,7 +677,6 @@ export function Settings({
    */
   const [configProfiles, setConfigProfiles] = useState<ConfigProfile[]>([]);
   const [settingsRead, setSettingsRead] = useState(false);
-  const freshRead = useRef(false);
   const [settingsReadError, setSettingsReadError] = useState<string | null>(
     null,
   );
@@ -887,7 +882,7 @@ export function Settings({
       const free = (key: keyof SettingsShape): boolean =>
         current(key) &&
         !refused.some((held) => held === key || held.startsWith(`${key}:`));
-      if (!freshRead.current) {
+      if (!settingsRead) {
         setSeenChangelog(s.lastSeenChangelogVersion);
         binaryPaths.load(s.cliPaths ?? {});
       }
@@ -968,16 +963,6 @@ export function Settings({
     [],
   );
 
-  // A visit draws what the last one read before its own read answers, so the
-  // pane never opens on Loading twice.
-  useLayoutEffect(() => {
-    const held = lastRead?.current ?? null;
-    if (held !== null) {
-      showSettings(held, saveState.readMark());
-      setSettingsRead(true);
-    }
-  }, [lastRead, saveState, showSettings]);
-
   const settingsReads = useRef(0);
   const readSettings = useLatestCallback((): void => {
     const read = ++settingsReads.current;
@@ -987,11 +972,7 @@ export function Settings({
       (s) => {
         if (read === settingsReads.current) {
           showSettings(s, mark);
-          freshRead.current = true;
           setSettingsRead(true);
-          if (lastRead !== undefined) {
-            lastRead.current = s;
-          }
         }
       },
       (err: unknown) => {

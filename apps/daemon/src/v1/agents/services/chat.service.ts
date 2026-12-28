@@ -2406,9 +2406,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     reason?: string,
   ): void {
     const answers = replies.flatMap((reply) => reply.answers);
-    // A deleted chat's rows are going, so none is written for it.
     const recorded = this.deleting.has(runId)
-      ? this.answerOutbox?.handedOver(runId, answers)
+      ? this.answerOutbox?.drop(runId)
       : this.answerOutbox?.notSent(runId, answers, reason);
     void Promise.resolve(recorded).finally(() => {
       for (const reply of replies) {

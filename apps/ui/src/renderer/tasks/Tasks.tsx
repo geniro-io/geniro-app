@@ -99,7 +99,7 @@ import {
   tasksOfView,
 } from './board-views';
 import { DisplayButton } from './display-button';
-import { EpicPage } from './epic-page';
+import { EpicPage, epicSteps } from './epic-page';
 import { EpicGoal, EpicTitle } from './epic-texts';
 import { EpicsList } from './epics-list';
 import { NewProjectDialog } from './new-project-dialog';
@@ -1114,7 +1114,7 @@ export function Tasks({
   const neighbours =
     epicRow === null
       ? [...new Set(onScreen.flatMap((group) => group.shown))].filter(movable)
-      : tasksOfEpic(epicRow.id);
+      : epicSteps(tasksOfEpic(epicRow.id)).flatMap((held) => held.tasks);
   const place = placeOf(
     openTaskId,
     neighbours,
@@ -1423,7 +1423,6 @@ export function Tasks({
         <NamesAroundContext value={namesAroundNewTask}>
           <NewTaskDialog
             open={draft !== null}
-            away={!active}
             status={draftKept.status}
             type={draftKept.type}
             parent={draftKept.parent}

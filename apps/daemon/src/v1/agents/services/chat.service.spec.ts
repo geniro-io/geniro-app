@@ -1768,6 +1768,19 @@ function setup(
       artifactStore,
     ),
   );
+  const answerOutbox = new AnswerOutbox(
+    em,
+    runDao as unknown as RunDao,
+    new RunNoticeWriter(
+      em,
+      runDao as unknown as RunDao,
+      itemDao as unknown as ItemDao,
+      bus,
+      NO_CALL_INDEX,
+      seqs,
+    ),
+    attachments,
+  );
   const service = new ChatService(
     em,
     runDao as unknown as RunDao,
@@ -1912,19 +1925,7 @@ function setup(
     undefined,
     undefined,
     opts.hostCallWaits,
-    new AnswerOutbox(
-      em,
-      runDao as unknown as RunDao,
-      new RunNoticeWriter(
-        em,
-        runDao as unknown as RunDao,
-        itemDao as unknown as ItemDao,
-        bus,
-        NO_CALL_INDEX,
-        seqs,
-      ),
-      attachments,
-    ),
+    answerOutbox,
     opts.goalChecks,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
@@ -1956,6 +1957,7 @@ function setup(
     deletedRuns,
     reapedRuns,
     teardown,
+    answerOutbox,
     changedRuns,
     createdRuns,
     removedAttachmentRuns,
@@ -5438,6 +5440,26 @@ describe('ChatService', () => {
               item.kind === 'system' && item.payload.includes('unsentMessages'),
           ),
         ).toHaveLength(1);
+      });
+
+      it('is told as lost, never as handed over, when the chat is deleted first', async () => {
+        const { service, claude, answerOutbox, run, card } =
+          await answeredTooLate();
+        const told: unknown[] = [];
+        answerOutbox.onLost((...lost) => told.push(lost));
+        void card.handedOver!.then(() => told.push('settled'));
+
+        const deleted = service.delete(run.id);
+        claude.emit({ type: 'turn_cancelled' });
+        claude.finish();
+        await deleted;
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(1);
+        expect(told).toEqual([
+          [run.id, card.requestId, 'not-delivered'],
+          'settled',
+        ]);
       });
 
       it('tells the agent the user dismissed the question', async () => {

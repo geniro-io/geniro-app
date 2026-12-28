@@ -173,10 +173,20 @@ describe('CommandCenterNotifyService', () => {
 
   function makeService(notices?: RunNoticeWriter): CommandCenterNotifyService {
     const itemDao = new ItemDao(db.em);
+    const writer =
+      notices ??
+      new RunNoticeWriter(
+        db.em,
+        new RunDao(db.em),
+        itemDao,
+        new AgentEventBus(),
+        NO_CALL_INDEX,
+        new ItemSeqAllocator(db.em, itemDao),
+      );
     outbox = new AnswerOutbox(
       db.em,
       new RunDao(db.em),
-      { notSent: () => Promise.resolve() } as unknown as RunNoticeWriter,
+      writer,
       {} as AttachmentStoreService,
     );
     return new CommandCenterNotifyService(
@@ -196,15 +206,7 @@ describe('CommandCenterNotifyService', () => {
       new ThreadAnswerService(db.em, itemDao),
       new TaskDao(db.em),
       { publish } as unknown as HostWakeBus,
-      notices ??
-        new RunNoticeWriter(
-          db.em,
-          new RunDao(db.em),
-          itemDao,
-          new AgentEventBus(),
-          NO_CALL_INDEX,
-          new ItemSeqAllocator(db.em, itemDao),
-        ),
+      writer,
       roster,
       {
         ownedManagerRunId: vi.fn(() => Promise.resolve(ownedManager)),
@@ -1799,31 +1801,97 @@ describe('CommandCenterNotifyService', () => {
     );
   });
 
-  it('closes a receipt a restart left waiting as not sent, and leaves the settled ones', async () => {
-    const at = new Date();
-    for (const [seq, id, outcome] of [
-      [1, 'left', 'waiting'],
-      [2, 'told', 'waiting'],
-      [3, 'told', 'delivered'],
-    ] as const) {
-      await db.seedItem(MANAGER, seq, at, 'approval_verdict', {
-        id,
-        allow: true,
-        answer: 'yes',
-        outcome,
-      });
-    }
+  it('says a waiting answer was not delivered when its thread is deleted first', async () => {
+    const { settle } = await answerHeld();
+    await vi.waitFor(() => expect(recordedOutcomes()).toHaveLength(1));
 
-    service.onApplicationBootstrap();
+    outbox.drop(THREAD);
+    settle();
 
     await vi.waitFor(() =>
-      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
-        MANAGER,
-        'left',
-        true,
-        { answer: 'yes', outcome: 'not-sent' },
-      ),
+      expect(recordedOutcomes().slice(1)).toEqual([
+        { answer: 'yes', outcome: 'not-delivered' },
+      ]),
     );
+  });
+
+  describe('a receipt a restart left waiting', () => {
+    const at = new Date();
+
+    const leaveWaiting = async (
+      threadRunId: string,
+      fields: Record<string, unknown> = { answer: 'yes' },
+    ): Promise<void> => {
+      await db.seedItem(MANAGER, 1, at, 'approval_request', {
+        id: 'relay',
+        toolName: 'thread_question',
+        input: { threadRunId, threadRequestId: REQUEST },
+      });
+      await db.seedItem(MANAGER, 2, at, 'approval_verdict', {
+        id: 'relay',
+        allow: true,
+        ...fields,
+        outcome: 'waiting',
+      });
+    };
+
+    const closedAs = async (fields: Record<string, unknown>): Promise<void> => {
+      service.onApplicationBootstrap();
+      await vi.waitFor(() =>
+        expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+          MANAGER,
+          'relay',
+          true,
+          fields,
+        ),
+      );
+    };
+
+    it('is closed as delivered when the agent had taken the answer', async () => {
+      await leaveWaiting(THREAD);
+      await outbox.accept(THREAD, REQUEST, 'yes');
+      await outbox.handedOver(THREAD, [REQUEST]);
+
+      await closedAs({ answer: 'yes', outcome: 'delivered' });
+    });
+
+    it('is closed as not sent while the thread still holds the answer', async () => {
+      await leaveWaiting(THREAD);
+      await outbox.accept(THREAD, REQUEST, 'yes');
+
+      await closedAs({ answer: 'yes', outcome: 'not-sent' });
+    });
+
+    it('is closed as not sent once the thread shows the answer as not sent, a secret one without its words', async () => {
+      await leaveWaiting(THREAD, {});
+      await outbox.accept(THREAD, REQUEST, 'yes');
+      await outbox.notSent(THREAD, [REQUEST]);
+
+      await closedAs({ outcome: 'not-sent' });
+    });
+
+    it('is closed as not delivered when the thread is gone', async () => {
+      await leaveWaiting('deleted-thread');
+
+      await closedAs({ answer: 'yes', outcome: 'not-delivered' });
+    });
+
+    it('is left alone once a later verdict settled it', async () => {
+      await leaveWaiting(THREAD);
+      await db.seedItem(MANAGER, 3, at, 'approval_verdict', {
+        id: 'relay',
+        allow: true,
+        answer: 'yes',
+        outcome: 'delivered',
+      });
+      await roster.join(MANAGER, [THREAD], 'auto', at);
+      setThread({ id: THREAD, outcome: { summary: 'Cache cleared' } });
+
+      service.onApplicationBootstrap();
+      await vi.waitFor(async () => expect(await managerRows()).toHaveLength(1));
+
+      expect(recordOwnedCardVerdict).not.toHaveBeenCalled();
+    });
   });
 
   it('records a verdict that reached no thread as not delivered', async () => {

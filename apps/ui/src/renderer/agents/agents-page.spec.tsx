@@ -122,6 +122,21 @@ describe('a project’s own agents while something they stand on cannot be read'
     });
   };
 
+  it('says the projects did not load with All projects chosen too', async () => {
+    listSavedAgents.mockResolvedValue({
+      agents: [agent('ada', 'Ada'), agent('otto', 'Otto', 'web')],
+      unreadable: [],
+    });
+    listProjects.mockRejectedValue(new Error('daemon away'));
+    await openPage();
+
+    expect(names()).toEqual(['Ada', 'Otto']);
+    expect(document.body.textContent).toContain('Couldn’t load the projects');
+    listProjects.mockClear();
+    await retry();
+    expect(listProjects).toHaveBeenCalled();
+  });
+
   it('says every agent is listed when the projects did not load, and narrows to the kept project on Retry', async () => {
     listSavedAgents.mockResolvedValue({
       agents: [agent('ada', 'Ada'), agent('otto', 'Otto', 'web')],

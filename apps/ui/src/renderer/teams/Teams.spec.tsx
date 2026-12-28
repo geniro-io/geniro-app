@@ -1036,6 +1036,26 @@ describe('Teams — the library list', () => {
     expect(container.textContent).not.toContain('Couldn’t load');
   });
 
+  it('says so with All projects chosen too, and keeps that choice on Retry', async () => {
+    listTeams.mockImplementation(async () => [
+      summary('dev-team', 'Dev Team'),
+      { ...summary('web-team', 'Web Team'), projectId: 'web' },
+    ]);
+    listProjects.mockRejectedValue(new Error('daemon away'));
+    await paint(true);
+    expect(container.textContent).toContain('Couldn’t load the projects');
+
+    listProjects.mockImplementation(async () => [
+      { id: 'web', name: 'acme-web', folder: '/repos/web', teamSlug: null },
+    ]);
+    await press('Retry');
+
+    expect(container.textContent).toContain('Dev Team');
+    expect(container.textContent).toContain('Web Team');
+    expect(container.textContent).toContain('All projects');
+    expect(container.textContent).not.toContain('Couldn’t load');
+  });
+
   /**
    * The library is `*.team.yaml` on disk, and this screen stays MOUNTED while
    * hidden so an unsaved builder edit survives a glance at Chats. Without a
@@ -4446,21 +4466,6 @@ describe('first team from onboarding', () => {
     expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(handled).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens the chat that was made when only its reply was lost, never a second one', async () => {
-    startTeamChat.mockRejectedValueOnce(new Error('connection reset'));
-    await paint(true, launch('Add a QA member'), vi.fn());
-    await pressInDialog('Make the team');
-    listTeamChats.mockImplementation(async () => ({
-      chats: [{ runId: 'run-made' }],
-    }));
-
-    await pressInDialog('Open the chat');
-
-    expect(startTeamChat).toHaveBeenCalledTimes(1);
-    expect(onOpenThread).toHaveBeenCalledWith('run-made', 'Add a QA member');
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('cannot be left while the team is being made', async () => {

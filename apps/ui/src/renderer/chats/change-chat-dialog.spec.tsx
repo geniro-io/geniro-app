@@ -141,22 +141,6 @@ describe('ChangeChatDialog', () => {
     ).toBe('true');
   });
 
-  it('presses Start again under the same id after a lost answer, so no second chat is made', async () => {
-    const start = vi
-      .fn<(dto: StartProjectChatDto) => Promise<RunDto>>()
-      .mockRejectedValueOnce(new Error('connection reset'))
-      .mockResolvedValue({ ...STARTED, status: 'pending', archivedAt: null });
-    const onStarted = vi.fn();
-    await render(start, onStarted);
-
-    await pressStart();
-    await pressStart();
-
-    expect(onStarted).toHaveBeenCalledOnce();
-    const ids = start.mock.calls.map(([dto]) => dto.runId);
-    expect(ids).toEqual([expect.any(String), ids[0]]);
-  });
-
   it('keeps the dialog open with the daemon’s sentence when the start is refused', async () => {
     const start = vi
       .fn()

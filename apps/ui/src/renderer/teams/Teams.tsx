@@ -1894,18 +1894,7 @@ export function Teams({
       }
       if (way === 'ai') {
         try {
-          // A second press after a failed one: the daemon may have made the chat
-          // whose answer never arrived, and that one opens instead of another.
-          const made =
-            firstTeamMade === null || !apis
-              ? undefined
-              : (await apis.teams.listTeamChats({ slug })).chats[0];
-          if (made === undefined) {
-            await startBuilderChat(slug, agent, brief);
-          } else {
-            builderChat.refresh();
-            onOpenThread?.(made.runId, brief);
-          }
+          await startBuilderChat(slug, agent, brief);
         } catch (err) {
           setFirstTeamMade(slug);
           void refreshList();
@@ -1923,14 +1912,11 @@ export function Teams({
       firstTeam,
       firstTeamMade,
       api,
-      apis,
       closeFirstTeam,
       importTeam,
       refreshList,
       openTeam,
       startBuilderChat,
-      builderChat.refresh,
-      onOpenThread,
     ],
   );
 

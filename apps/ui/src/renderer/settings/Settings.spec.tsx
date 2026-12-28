@@ -382,23 +382,12 @@ beforeEach(() => {
 const openRoot = mountRoots();
 
 describe('Settings section change', () => {
-  it('draws the page from the read before while the next one is under way, so it does not open a frame late', async () => {
+  it('offers nothing to edit until this visit has read the settings', async () => {
     geniro.getSettings.mockReturnValue(new Promise(() => {}));
-    ({ root, container } = openRoot());
-    const mountedRoot = root;
-    await act(async () => {
-      mountedRoot.render(
-        <Settings
-          handle={handle}
-          section="general"
-          onRunOnboarding={runOnboarding}
-          lastRead={{ current: settings }}
-        />,
-      );
-    });
+    await mount('general');
 
-    expect(container.textContent).toContain('System follows your device.');
-    expect(container.textContent).not.toContain('Loading settings');
+    expect(container.textContent).toContain('Loading settings');
+    expect(container.textContent).not.toContain('System follows your device.');
   });
 
   it('opens a section at its top, wherever the one before it was scrolled to', async () => {

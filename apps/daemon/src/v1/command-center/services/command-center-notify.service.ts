@@ -17,7 +17,10 @@ import {
   type ThreadQuestionCardInput,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
-import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
+import {
+  AnswerOutbox,
+  type LostAnswer,
+} from '../../agents/services/answer-outbox.service';
 import {
   ApprovalRegistry,
   type PendingApproval,
@@ -82,8 +85,7 @@ const RECEIPT_WAIT_MS = 1000;
  * `outcome` says. TWIN PARSER: `deliveryNote` in the renderer's
  * `chats/thread-question-card.tsx`.
  */
-type ThreadAnswerOutcome =
-  'waiting' | 'delivered' | 'not-sent' | 'not-delivered';
+type ThreadAnswerOutcome = 'waiting' | 'delivered' | LostAnswer;
 
 /** A thread's open request, relayed as a card in the manager chat. */
 interface Relay {
@@ -94,8 +96,8 @@ interface Relay {
   entry: PendingApproval;
   /** Its answer is never written into the manager's chat. */
   secret: boolean;
-  /** Its thread gave the answer up before any agent had it. */
-  notSent?: boolean;
+  /** What became of its answer, once its thread gave it up before any agent had it. */
+  lost?: LostAnswer;
 }
 
 function asksSecretly(questions: unknown): boolean {
@@ -248,7 +250,7 @@ export class CommandCenterNotifyService
   private readonly relays = new Map<string, Relay>();
   private readonly chain = new KeyedChain();
   private subscription: Subscription | null = null;
-  private stopHearingNotSent: (() => void) | null = null;
+  private stopHearingLost: (() => void) | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -275,10 +277,10 @@ export class CommandCenterNotifyService
         void this.review(runId);
       }
     });
-    this.stopHearingNotSent = this.outbox.onNotSent((runId, cardId) => {
+    this.stopHearingLost = this.outbox.onLost((runId, cardId, lost) => {
       const relay = this.relays.get(relayKey(runId, cardId));
       if (relay !== undefined) {
-        relay.notSent = true;
+        relay.lost = lost;
       }
     });
   }
@@ -289,7 +291,7 @@ export class CommandCenterNotifyService
 
   onModuleDestroy(): void {
     this.subscription?.unsubscribe();
-    this.stopHearingNotSent?.();
+    this.stopHearingLost?.();
   }
 
   /** Read one thread again and tell the manager what it must hear. */
@@ -398,22 +400,29 @@ export class CommandCenterNotifyService
     }
   }
 
-  /** An answer still waiting when the daemon stopped is shown in its thread as not sent ({@link AnswerOutbox}), so its relayed card says so too. */
+  /** An answer still waiting when the daemon stopped: its relayed card says what the thread's own record says of it. */
   private async closeWaitingReceipts(
     managerRunId: string,
     rows: readonly Item[],
   ): Promise<void> {
     const newest = new Map<string, Record<string, unknown>>();
+    const targets = new Map<string, ReturnType<typeof relayTargetOf>>();
     for (const row of rows) {
       const payload = asRecord(itemToWire(row).payload);
-      if (row.kind === 'approval_verdict' && typeof payload?.id === 'string') {
+      if (typeof payload?.id !== 'string') {
+        continue;
+      }
+      if (row.kind === 'approval_verdict') {
         newest.set(payload.id, payload);
+      } else if (row.kind === 'approval_request') {
+        targets.set(payload.id, relayTargetOf(payload.input));
       }
     }
     const waiting: ThreadAnswerOutcome = 'waiting';
-    const outcome: ThreadAnswerOutcome = 'not-sent';
     for (const [relayId, { id: _, allow, ...fields }] of newest) {
-      if (fields.outcome === waiting) {
+      const target = targets.get(relayId) ?? null;
+      if (fields.outcome === waiting && target !== null) {
+        const outcome = await this.recordedOutcome(target);
         await this.chats.recordOwnedCardVerdict(
           managerRunId,
           relayId,
@@ -422,6 +431,24 @@ export class CommandCenterNotifyService
         );
       }
     }
+  }
+
+  /** An answer leaves its thread's record only once an agent has it, or once it stands there as not sent. */
+  private async recordedOutcome({
+    threadRunId,
+    threadRequestId,
+  }: Pick<
+    Relay,
+    'threadRunId' | 'threadRequestId'
+  >): Promise<ThreadAnswerOutcome> {
+    const held = await this.outbox.stillHolds(threadRunId, threadRequestId);
+    if (held === null) {
+      return 'not-delivered';
+    }
+    return held ||
+      (await this.itemDao.answerNotSent(threadRunId, threadRequestId))
+      ? 'not-sent'
+      : 'delivered';
   }
 
   /** The request a roster thread still waits on, with no card of this boot answering it yet. */
@@ -918,14 +945,15 @@ export class CommandCenterNotifyService
       await write('delivered');
       return;
     }
-    let notSent = relay.notSent === true;
-    const stop = this.outbox.onNotSent((runId, cardId) => {
-      notSent ||=
-        runId === relay.threadRunId && cardId === relay.threadRequestId;
+    let { lost } = relay;
+    const stop = this.outbox.onLost((runId, cardId, how) => {
+      if (runId === relay.threadRunId && cardId === relay.threadRequestId) {
+        lost = how;
+      }
     });
     const final = (): Promise<void> => {
       stop();
-      return write(notSent ? 'not-sent' : 'delivered');
+      return write(lost ?? 'delivered');
     };
     if (await settlesWithin(handedOver, RECEIPT_WAIT_MS)) {
       await final();

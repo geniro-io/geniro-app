@@ -57,7 +57,7 @@ export function useProjectChoice<T extends { id: string }>(
   picked: T | null;
   /** A remembered choice whose project list has not been read yet. */
   pending: boolean;
-  /** A remembered choice that is not applied, its project list being unread for a failure. */
+  /** The project list is unread for a failure: no choice applies, and none can be made. */
   unread: boolean;
   choose: (projectId: string | null) => void;
 } {
@@ -65,7 +65,7 @@ export function useProjectChoice<T extends { id: string }>(
   return {
     picked: projects?.find((project) => project.id === chosen) ?? null,
     pending: chosen !== null && projects === null && !failed,
-    unread: chosen !== null && projects === null && failed,
+    unread: projects === null && failed,
     choose,
   };
 }

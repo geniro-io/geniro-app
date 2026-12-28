@@ -8,8 +8,6 @@
 
 ### Fixed
 
-- **Tasks:** a new task you are writing no longer stays over another page a link opened; it is there again when you come back
-- **Edit by chatting:** pressing Start chat again after the connection dropped opens the chat already made, not a second one
 - **Tasks:** moving a task while the list is ordered by priority or by date changes its status alone and leaves your own order as it was
 - **Tasks:** a filter you saved in one project no longer hides the tasks of the next one while that project's filters load
 - **Tasks:** "3 / 12" and its arrows count the tasks on screen, without a folded group

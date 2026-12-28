@@ -654,7 +654,7 @@ function unsentMessage(count: number, reason: string | undefined): string {
   const why =
     reason === undefined
       ? `the turn ended before the agent took ${them}`
-      : `the agent refused ${them} (${reason})`;
+      : `${count === 1 ? 'it' : 'they'} could not be delivered (${reason})`;
   return count === 1
     ? `Your message was not sent — ${why}.`
     : `${count} messages were not sent — ${why}.`;

@@ -768,6 +768,7 @@ export function writeChat(
         Run,
         | 'commandCenter'
         | 'pendingQuestion'
+        | 'pendingMemberQuestions'
         | 'groupId'
         | 'startSha'
         | 'startDirty'

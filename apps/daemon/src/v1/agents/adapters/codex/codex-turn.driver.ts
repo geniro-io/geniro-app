@@ -416,7 +416,7 @@ export class CodexTurnDriver {
     );
     this.switchesPlanMode = collaborationMode !== null;
     const serviceTier = codexServiceTierOf(this.input.modelParameters);
-    this.session.request(
+    const sent = this.session.request(
       CODEX_METHODS.turnStart,
       {
         threadId,
@@ -443,6 +443,9 @@ export class CodexTurnDriver {
       'turn_start',
       events,
     );
+    if (sent) {
+      this.input.onPromptSent?.();
+    }
   }
 
   // ── Replies ───────────────────────────────────────────────────────────────

@@ -3703,6 +3703,11 @@ export interface AgentTurnInput {
    * without `followUp.consumptionReported`.
    */
   onPromptTaken?: () => void;
+  /**
+   * Runs when a driver that writes this turn's prompt itself has written it.
+   * Never on a CLI with `followUp.consumptionReported`.
+   */
+  onPromptSent?: () => void;
   /** How long the turn may be silent before it is failed; absent, the usual deadline. */
   silenceDeadlineMs?: number;
   /**

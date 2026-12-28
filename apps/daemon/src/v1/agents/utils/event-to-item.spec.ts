@@ -78,7 +78,7 @@ describe('mapEventToItem', () => {
       })?.payload,
     ).toEqual({
       message:
-        'Your message was not sent — the agent refused it (turn already finishing).',
+        'Your message was not sent — it could not be delivered (turn already finishing).',
       severity: 'warning',
       caption: 'Not sent',
       unsentMessages: ['d-1'],

@@ -2269,6 +2269,7 @@ export class AcpTurnDriver {
     if (id !== null) {
       this.latestPromptId = id;
       this.promptOutstanding = true;
+      this.options.input.onPromptSent?.();
       // Recorded on the WRITE, not on composing it: a prompt that never left is
       // a prompt the agent has not been told the instructions by, and marking
       // them delivered there would withhold them from the retry.

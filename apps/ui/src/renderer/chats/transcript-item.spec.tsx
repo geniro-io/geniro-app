@@ -1974,21 +1974,21 @@ describe('TranscriptItem — a message a Stop dropped', () => {
     expect(notice?.querySelector('button')).toBeNull();
   });
 
-  it('says what the CLI said when it refused the message', () => {
-    render(
-      <NotSentMessagesContext.Provider
-        value={{
-          unsent: new Map([['d-1', 'turn already finishing']]),
-          resend: null,
-        }}>
-        <TranscriptItem item={userRow} />
-      </NotSentMessagesContext.Provider>,
-    );
+  it.each(['turn already finishing', 'The folder /tmp/gone was deleted'])(
+    'says why it was not delivered without blaming the agent (%s)',
+    (reason) => {
+      render(
+        <NotSentMessagesContext.Provider
+          value={{ unsent: new Map([['d-1', reason]]), resend: null }}>
+          <TranscriptItem item={userRow} />
+        </NotSentMessagesContext.Provider>,
+      );
 
-    expect(
-      container.querySelector('[data-slot="not-sent-notice"]')?.textContent,
-    ).toBe('Not sent — the agent refused it (turn already finishing)');
-  });
+      expect(
+        container.querySelector('[data-slot="not-sent-notice"]')?.textContent,
+      ).toBe(`Not sent — it could not be delivered (${reason})`);
+    },
+  );
 
   it('leaves a message the turn did take unmarked', () => {
     render(

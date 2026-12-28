@@ -16537,6 +16537,27 @@ describe('Chats queued messages', () => {
     ).not.toBeNull();
   });
 
+  it.each([{ cardIds: ['q-1'] }, { cardIds: ['q-1'], answerFor: 'lead' }])(
+    'leaves the composer empty for an answer to a question card, whose row alone sends it again',
+    async (asked) => {
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      await act(async () => {
+        emitItem({
+          ...msg(6, 'user', 'Redis'),
+          payload: { text: 'Redis', deliveryId: 'd-1', ...asked },
+        });
+        emitItem(notSentMarker(7));
+      });
+      await settled();
+
+      expect(composer(container)).toBe('');
+      expect(resendButton(container)).toBeDefined();
+    },
+  );
+
   it('never puts a dropped message over what the user has typed since', async () => {
     const { client, emitItem } = makeClient();
     const container = await mount(client);
@@ -16986,6 +17007,26 @@ describe('Chats queued messages', () => {
       expect(composer(container)).toBe('');
       expect(resendButton(container)).toBeDefined();
     });
+
+    it.each(['INVALID_CWD', 'FOLDER_GONE'])(
+      'offers Resend again when the folder is still missing (%s), and nothing waits in the queue',
+      async (code) => {
+        const { container, turnEnds } = await refused({ edit: null, code });
+        expect(container.querySelector('[data-slot="queued-rows"]')).toBeNull();
+        expect(
+          container.querySelector('[data-slot="not-sent-notice"]')?.textContent,
+        ).toContain('Not sent —');
+        expect(container.textContent).toContain('nobody to give it to');
+
+        await turnEnds(12);
+        expect(sentTexts()).toEqual(['do X instead']);
+
+        api.sendChatMessage.mockResolvedValue(msg(13, 'user', 'do X instead'));
+        await act(async () => resendButton(container)!.click());
+        await settled();
+        expect(sentTexts()).toEqual(['do X instead', 'do X instead']);
+      },
+    );
 
     it('sends the words put back as that message again once a held team may go on', async () => {
       const { container } = await refused({ code: 'RUN_HELD' });

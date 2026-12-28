@@ -118,12 +118,13 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
-import type { AnswerOutbox } from '../../agents/services/answer-outbox.service';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import type { ArtifactStoreService } from '../../agents/services/artifact-store.service';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { BrowserBroker } from '../../agents/services/browser.broker';
+import type { ChatService } from '../../agents/services/chat.service';
 import { ChatActionsService } from '../../agents/services/chat-actions.service';
 import { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
 import type { ChatUploadStoreService } from '../../agents/services/chat-upload-store.service';
@@ -152,10 +153,12 @@ import { PluginProposalBroker } from '../../agents/services/plugin-proposal.brok
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
+import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import type { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import type { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import type { RunGroupsService } from '../../agents/services/run-groups.service';
+import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { RunOutcomeHistoryService } from '../../agents/services/run-outcome-history.service';
 import type { RunProcessReaper } from '../../agents/services/run-process-reaper.service';
@@ -257,6 +260,8 @@ import { HostWakeGraphDelivery } from './host-wake-graph-delivery.service';
 import { InstructionSizesService } from './instruction-sizes.service';
 import { RunTeamService } from './run-team.service';
 import { StageService } from './stage.service';
+import { StageWakeService } from './stage-wake.service';
+import { TeamCardsService } from './team-cards.service';
 import { TeamExecutorService } from './team-executor.service';
 import type { TeamHealthService } from './team-health.service';
 import { TeamOverlayService } from './team-overlay.service';
@@ -434,6 +439,15 @@ class FakeRunDao {
   }
   async listRunsWithResetWakes(): Promise<Run[]> {
     return [...this.runs.values()].filter((run) => run.resetWakes !== null);
+  }
+  async setUndeliveredAnswers(id: string, value: string | null): Promise<void> {
+    await this.updateWithoutActivity(id, { undeliveredAnswers: value });
+  }
+  async setPendingMemberQuestions(
+    id: string,
+    value: string | null,
+  ): Promise<void> {
+    await this.updateWithoutActivity(id, { pendingMemberQuestions: value });
   }
 }
 
@@ -32067,7 +32081,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       prompt: 'the left one',
       row: {
         severity: 'info',
-        message: 'Told the agent your answer',
+        message: 'Starting the agent to give it your answer',
         woke: true,
       },
       note: 'the left one',
@@ -32083,6 +32097,10 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       'go',
       'the left one',
     ]);
+    expect(claude.starts[1]!.sendUserMessage).not.toHaveBeenCalled();
+
+    claude.starts[1]!.input.onPromptTaken!();
+    await drain();
     expect(claude.starts[1]!.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         images: [expect.objectContaining({ mediaType: 'image/png' })],
@@ -35412,5 +35430,266 @@ describe('commit marking', () => {
       GIT_AUTHOR_NAME: 'Tony Stark · Senior Engineer (Dev Team)',
       GIT_AUTHOR_EMAIL: 'orch.dev-team@agents.geniro.invalid',
     });
+  });
+});
+
+describe('TeamExecutorService — the user’s answer to a standing question of the lead', () => {
+  async function askedByLead(cwd = dir) {
+    const wakes = new HostWakeBus();
+    const harness = setup(4870, { hostWakes: wakes });
+    const { service, sessions, stages, bus, approvals, claude } = harness;
+    const em = fakeEntityManager();
+    const runDao = harness.runDao as unknown as RunDao;
+    const itemDao = harness.itemDao as unknown as ItemDao;
+    const seqs = new ItemSeqAllocator(em, itemDao);
+    new HostWakeGraphDelivery(wakes, service, sessions).onModuleInit();
+    const cards = new TeamCardsService(
+      em,
+      runDao,
+      itemDao,
+      seqs,
+      NO_CALL_INDEX,
+      bus,
+      approvals,
+      { isArchived: async () => false } as unknown as ChatService,
+      service,
+      new StageWakeService(stages, service, wakes, bus),
+      {} as ProjectInstructionsChangeService,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new AnswerOutbox(
+        em,
+        runDao,
+        new RunNoticeWriter(em, runDao, itemDao, bus, NO_CALL_INDEX, seqs),
+        {} as AttachmentStoreService,
+      ),
+    );
+    cards.onModuleInit();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('b')], { name: 'q' }),
+      cwd,
+      prompt: 'go',
+    });
+    await drain();
+    await cards.askMember(
+      run.id,
+      'a',
+      [{ question: 'Which store?', options: [{ label: 'Redis' }] }],
+      null,
+    );
+    const answer = async (): Promise<void> => {
+      const [card] = approvals.listByRun(run.id);
+      expect(approvals.resolve(run.id, card!.requestId, true, 'Redis')).toBe(
+        true,
+      );
+      await card!.handedOver;
+      await drain();
+    };
+    const notSent = (): unknown[] =>
+      harness.itemDao.items
+        .filter(
+          ({ kind, payload }) =>
+            kind === 'system' && payload.includes('unsentMessages'),
+        )
+        .map(
+          ({ payload }) =>
+            (JSON.parse(payload) as { unsentReason?: string }).unsentReason,
+        );
+    const prompts = (): string[] =>
+      claude.starts.map(({ input }) => input.prompt);
+    return { ...harness, run, answer, notSent, prompts };
+  }
+
+  it.each([
+    ['finished', 'onPromptSent'],
+    ['stopped', 'onPromptSent'],
+    ['finished', 'onPromptTaken'],
+    ['stopped', 'onPromptTaken'],
+  ] as const)(
+    'starts the team again when its turn has %s, and hands the answer over on %s',
+    async (ending, signal) => {
+      const { service, claude, runDao, run, answer, notSent, prompts } =
+        await askedByLead();
+      if (ending === 'stopped') {
+        await service.cancel(run.id);
+      } else {
+        completeTurn(claude.starts[0]!, 'asked');
+      }
+      await drain();
+
+      const answered = answer();
+      await drain();
+      expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain('Redis');
+      claude.starts[1]!.input[signal]!();
+      await answered;
+
+      expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+      expect(prompts()).toEqual(['go', 'Redis']);
+      expect(notSent()).toEqual([]);
+    },
+  );
+
+  describe.each(['finished', 'stopped'])(
+    'when the team has %s and its CLI has not been handed the answer yet',
+    (ending) => {
+      const starting = async () => {
+        const harness = await askedByLead();
+        if (ending === 'stopped') {
+          await harness.service.cancel(harness.run.id);
+        } else {
+          completeTurn(harness.claude.starts[0]!, 'asked');
+        }
+        await drain();
+        const answered = harness.answer();
+        await drain();
+        expect(harness.prompts()).toEqual(['go', 'Redis']);
+        return { ...harness, answered, turn: harness.claude.starts[1]! };
+      };
+
+      it('keeps it as not sent, with the reason, when the CLI refuses the session', async () => {
+        const { turn, answered, notSent, itemDao, run } = await starting();
+        turn.emit({ type: 'error', message: 'acp session failed: refused' });
+        turn.finish();
+        await answered;
+
+        expect(notSent()).toEqual(['acp session failed: refused']);
+        expect(userTexts(itemDao, run.id)).toEqual(['go', 'Redis']);
+      });
+
+      it('keeps it as not sent when the user presses Stop', async () => {
+        const { service, answered, notSent, itemDao, run } = await starting();
+        await service.cancel(run.id);
+        await answered;
+
+        expect(notSent()).toEqual([undefined]);
+        expect(userTexts(itemDao, run.id)).toEqual(['go', 'Redis']);
+      });
+
+      it('never offers it again when Stop comes after the CLI was handed it', async () => {
+        const { service, turn, answered, notSent, run } = await starting();
+        turn.input.onPromptSent!();
+        await answered;
+        await service.cancel(run.id);
+        await drain();
+
+        expect(notSent()).toEqual([]);
+      });
+    },
+  );
+
+  it('stays in the thread as not sent when Stop ends the turn it waited behind, and reaches no later turn by itself', async () => {
+    const { service, claude, runDao, itemDao, run, answer, notSent, prompts } =
+      await askedByLead();
+    const answered = answer();
+    await drain();
+    expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain('Redis');
+
+    await service.cancel(run.id);
+    await answered;
+
+    expect(prompts()).toEqual(['go']);
+    expect(userTexts(itemDao, run.id)).toEqual(['go', 'Redis']);
+    expect(notSent()).toHaveLength(1);
+    expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+
+    await service.sendMessage(run.id, 'something else');
+    await drain();
+    expect(prompts()).toEqual(['go', 'something else']);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('stays in the thread as not sent, with the reason, when the team cannot start again', async () => {
+    const { service, runDao, itemDao, run, answer, notSent, prompts } =
+      await askedByLead();
+    await service.cancel(run.id);
+    await drain();
+    runDao.runs.get(run.id)!.cwd = join(dir, 'no-such-folder');
+
+    await answer();
+
+    expect(prompts()).toEqual(['go']);
+    expect(userTexts(itemDao, run.id)).toEqual(['go', 'Redis']);
+    expect(notSent()).toEqual([expect.stringContaining('cwd does not exist')]);
+  });
+
+  it('stays in the thread as not sent when the folder went missing after the team finished, and nothing says the agent was told', async () => {
+    const folder = join(dir, 'worktree');
+    mkdirSync(folder);
+    const { service, claude, runDao, itemDao, run, answer, notSent, prompts } =
+      await askedByLead(folder);
+    completeTurn(claude.starts[0]!, 'asked');
+    await drain();
+    rmSync(folder, { recursive: true });
+
+    await answer();
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toEqual([expect.stringContaining('cwd does not exist')]);
+    expect(
+      itemDao.items.filter(({ payload }) =>
+        payload.includes('Starting the agent'),
+      ),
+    ).toEqual([]);
+    expect(runDao.runs.get(run.id)!.status).toBe('completed');
+
+    mkdirSync(folder);
+    await service.sendMessage(run.id, 'Redis');
+    await drain();
+    expect(prompts()).toEqual(['go', 'Redis']);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('stays in the thread as not sent, with the reason, when the turn it opens cannot start', async () => {
+    const { claude, answer, notSent, prompts } = await askedByLead();
+    completeTurn(claude.starts[0]!, 'asked');
+    await drain();
+    claude.validateModel = () => Promise.reject(new Error('unknown model'));
+
+    await answer();
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toEqual(['unknown model']);
+  });
+
+  it('stays in the thread as not sent when Stop comes while the turn it opens is starting', async () => {
+    const { service, claude, run, answer, notSent, prompts } =
+      await askedByLead();
+    completeTurn(claude.starts[0]!, 'asked');
+    await drain();
+    claude.validateModel = () => new Promise(() => {});
+    const answered = answer();
+    await drain();
+
+    await service.cancel(run.id);
+    await answered;
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toHaveLength(1);
+  });
+
+  it('stays in the thread as not sent when Stop comes while a stopped team is starting again for it', async () => {
+    const { service, claude, run, answer, notSent, prompts } =
+      await askedByLead();
+    await service.cancel(run.id);
+    await drain();
+    let checks = 0;
+    claude.validateModel = () =>
+      (checks += 1) === 1 ? Promise.resolve() : new Promise(() => {});
+    const answered = answer();
+    await drain();
+    expect(checks).toBe(2);
+
+    await service.cancel(run.id);
+    await answered;
+
+    expect(prompts()).toEqual(['go']);
+    expect(notSent()).toHaveLength(1);
   });
 });

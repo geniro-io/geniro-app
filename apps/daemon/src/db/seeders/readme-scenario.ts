@@ -35,6 +35,7 @@ import {
   TeamSchema,
 } from '../../v1/teams/teams.types';
 import { foldStages } from '../../v1/teams/utils/stage-fold';
+import { triggerMemberId } from '../../v1/teams/utils/team-roster';
 import { teamSnapshotOf } from '../../v1/teams/utils/team-snapshot';
 import {
   patchRun,
@@ -806,7 +807,11 @@ function writeReadmeTeamRun(
     extra: {
       ...(spec.groupId === undefined ? {} : { groupId: spec.groupId }),
       ...(spec.run.end.kind === 'question'
-        ? waitingQuestionExtra(spec.run.end.requestId, spec.run.end.questions)
+        ? waitingQuestionExtra(
+            spec.run.end.requestId,
+            spec.run.end.questions,
+            triggerMemberId(spec.team.doc),
+          )
         : {}),
       ...(spec.team.doc.stages === undefined ||
       spec.team.doc.stages.length === 0

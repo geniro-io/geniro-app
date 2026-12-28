@@ -439,6 +439,7 @@ import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
   hidesCardValue,
+  isCardAnswer,
   notSentDeliveryIds,
   type ResendState,
   resentDeliveryIds,
@@ -9152,7 +9153,9 @@ export function Chats({
       }
       resolved.push(entry.rowId);
       const { runId } = entry;
-      const restorable = dropped.filter((row) => !hidesCardValue(row));
+      const restorable = dropped.filter(
+        (row) => !hidesCardValue(row) && !isCardAnswer(row),
+      );
       void Promise.all(restorable.map(unsentContent))
         .then((contents) => {
           restoreUnsent(

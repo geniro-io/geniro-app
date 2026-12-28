@@ -149,9 +149,28 @@ const RESEND_REFUSED: ReadonlySet<string | null> = new Set([
   'RUN_HELD',
 ]);
 
-/** Whether sending it later would be refused too, so it goes back to its row instead of waiting in the queue. */
-export function isResendRefused(err: unknown): boolean {
-  return RESEND_REFUSED.has(daemonErrorCode(err));
+/** The folder a turn starts in is missing (`TurnFolderService.folderFor`). */
+const FOLDER_MISSING: ReadonlySet<string | null> = new Set([
+  'FOLDER_GONE',
+  'INVALID_CWD',
+]);
+
+/** Whether a queued message leaves the queue on this refusal: a resend whose row offers it again. */
+export function isResendRefused(err: unknown, resends?: string[]): boolean {
+  const code = daemonErrorCode(err);
+  return (
+    RESEND_REFUSED.has(code) ||
+    (FOLDER_MISSING.has(code) && resends !== undefined && resends.length > 0)
+  );
+}
+
+/** Whether a user row is the answer to a question card, which only its row's Resend sends again. */
+export function isCardAnswer({ payload }: ChatItem): boolean {
+  const { cardIds, answerFor } = payload as {
+    cardIds?: unknown;
+    answerFor?: unknown;
+  };
+  return Array.isArray(cardIds) || typeof answerFor === 'string';
 }
 
 /** A dropped message's words and pictures, read back from its own row. */

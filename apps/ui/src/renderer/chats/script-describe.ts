@@ -620,6 +620,13 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   import_team: resource('create', 'Imported', 'team'),
   export_team: resource('read', 'Exported', 'team'),
   delete_plugin: resource('delete', 'Deleted', 'plugin'),
+  plugin_item: (input) => ({
+    kind: input.action === undefined ? 'read' : 'change',
+    phrase:
+      input.action === undefined
+        ? 'Looked at the plugins’ messages'
+        : `Answered item ${typeof input.number === 'number' ? input.number : '?'} of a plugin’s message`,
+  }),
   read_plugin: (input) => ({
     kind: 'read',
     phrase: named('Read plugin', input.slug),

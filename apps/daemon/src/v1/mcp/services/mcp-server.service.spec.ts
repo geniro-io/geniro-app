@@ -179,6 +179,7 @@ import type {
 } from '../../memory/memory.types';
 import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
 import type { MemoryService } from '../../memory/services/memory.service';
+import type { PluginItemsService } from '../../plugins/services/plugin-items.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
 import { AgentKind } from '../../runs/runs.types';
 import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
@@ -453,6 +454,7 @@ function service(
       projectInstructionCards,
       pluginCards,
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       // Never asked by the cases that list tools.
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
@@ -5529,6 +5531,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate: openGate(),
@@ -5647,6 +5650,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: cards,
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate,
@@ -5985,6 +5989,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate: openGate(),
@@ -6144,6 +6149,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         projectInstructionCards: new ProjectInstructionsBroker(),
         pluginCards: new PluginProposalBroker(),
         pluginProposals: {} as PluginProposalService,
+        pluginItems: {} as PluginItemsService,
         teamHistory: {} as TeamHistoryService,
         systemHistory: {} as SystemAnalysisHistoryService,
         teamGate: openGate(),
@@ -6311,6 +6317,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate: gate,
@@ -6393,6 +6400,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         projectInstructionCards: new ProjectInstructionsBroker(),
         pluginCards: new PluginProposalBroker(),
         pluginProposals: {} as PluginProposalService,
+        pluginItems: {} as PluginItemsService,
         teamHistory: {} as TeamHistoryService,
         systemHistory: {} as SystemAnalysisHistoryService,
         teamGate: gate,
@@ -9273,6 +9281,13 @@ describe("execute's function index", () => {
     'team_note',
   ] as const;
 
+  const ALLOWED_VALUE_LINES = [
+    'goals({action, goals?: [{text, source: "user"|"agent", check?}]}) — close each with {action:"complete",id,status:"achieved"|"not_achieved"|"dropped",evidence}',
+    'team_note({kind: "contract"|"decision"|"fact"|"pitfall"|"pointer", text}) — pointer needs subject (',
+    'move_stage({action: "complete"|"skip"|"reopen", text})',
+    'record_outcome({outcome, summary} | {pr_number, pr_url, draft, acceptance: "accepted"|"changes_requested"|"not_yet"|"not_needed"})',
+  ];
+
   /** The call tools a member with callees is listed, as this endpoint lists them. */
   async function callTools(): Promise<ToolListing[]> {
     const listed = (
@@ -9369,6 +9384,9 @@ describe("execute's function index", () => {
         ),
       ];
       for (const line of lines) {
+        expect(index, combo).toContain(`\n${line}`);
+      }
+      for (const line of ALLOWED_VALUE_LINES) {
         expect(index, combo).toContain(`\n${line}`);
       }
       for (const name of HINTED_TOOLS) {

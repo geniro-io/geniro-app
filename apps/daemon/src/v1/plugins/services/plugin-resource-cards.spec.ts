@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
+import type { PluginInstallsService } from './plugin-installs.service';
 import { DeletePluginCard } from './plugin-resource-cards';
 import type { PluginStoreService } from './plugin-store.service';
 import type { PluginsService } from './plugins.service';
@@ -11,6 +12,7 @@ function fakes(
     hash: 'h1',
     plugin: { name: 'Deploys' },
   },
+  records = 0,
 ) {
   const store = { get: vi.fn(async () => stored) };
   const plugins = { delete: vi.fn(async () => true) };
@@ -19,6 +21,10 @@ function fakes(
     store as unknown as PluginStoreService,
     plugins as unknown as PluginsService,
     resources as unknown as ResourceCardService,
+    {
+      standingId: async () => 'life-1',
+      kept: async () => (records === 0 ? [] : [{ id: 'life-1', records }]),
+    } as unknown as PluginInstallsService,
   );
   return { store, plugins, card };
 }
@@ -64,7 +70,33 @@ describe('DeletePluginCard', () => {
       runId: 'r',
       requestId: 'q',
     });
-    expect(f.plugins.delete).toHaveBeenCalledWith('deploys');
+    expect(f.plugins.delete).toHaveBeenCalledWith('deploys', null);
     expect(outcome).toEqual({ status: 'saved', id: 'deploys' });
+  });
+
+  it('keeps the saved data unless its tick is on, and offers the tick only when there is some', async () => {
+    const f = fakes(undefined, 124);
+    const prepared = await f.card.prepare({ slug: 'deploys' });
+    expect(prepared).toMatchObject({
+      card: { input: { option: { detail: '124 records' } } },
+    });
+    if (!prepared.ok) {
+      return;
+    }
+    const { plan, input } = prepared.card;
+
+    await f.card.write(plan, { runId: 'r', requestId: 'q' });
+    await f.card.write(plan, {
+      runId: 'r',
+      requestId: 'q',
+      answer: input.option!.answer,
+    });
+
+    expect(f.plugins.delete.mock.calls).toEqual([
+      ['deploys', null],
+      ['deploys', 'life-1'],
+    ]);
+    const empty = await fakes().card.prepare({ slug: 'deploys' });
+    expect(empty.ok && empty.card.input.option).toBeUndefined();
   });
 });

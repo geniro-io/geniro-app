@@ -38,36 +38,48 @@ export function writeTurnMcpConfig(
   endpoint: NonNullable<AgentTurnInput['mcpEndpoint']>,
   gateway: AgentTurnInput['mcpGateway'] = [],
 ): string {
+  return writePrivateMcpConfig(dir, {
+    [endpoint.serverName]: {
+      type: 'http',
+      url: endpoint.url,
+      headers: { Authorization: `Bearer ${endpoint.token}` },
+      timeout: GENIRO_MCP_TOOL_TIMEOUT_MS,
+    },
+    ...gatewayMcpEntries(gateway),
+  });
+}
+
+/** Geniro's own registry servers as `--mcp-config` entries. */
+export function gatewayMcpEntries(
+  gateway: NonNullable<AgentTurnInput['mcpGateway']>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    gateway.map((server) => [
+      server.serverName,
+      {
+        type: 'http',
+        url: server.url,
+        headers: { Authorization: `Bearer ${server.token}` },
+        timeout: server.toolTimeoutMs ?? GENIRO_MCP_TOOL_TIMEOUT_MS,
+      },
+    ]),
+  );
+}
+
+/** Write `servers` to a 0600 config file of its own and return its path. */
+export function writePrivateMcpConfig(
+  dir: string,
+  servers: Record<string, unknown>,
+): string {
   ensurePrivateDir(dir);
   const path = join(
     dir,
     `${CLAUDE_MCP_CONFIG_PREFIX}${randomUUID()}${CLAUDE_MCP_CONFIG_SUFFIX}`,
   );
-  writeFileSync(
-    path,
-    JSON.stringify({
-      mcpServers: {
-        [endpoint.serverName]: {
-          type: 'http',
-          url: endpoint.url,
-          headers: { Authorization: `Bearer ${endpoint.token}` },
-          timeout: GENIRO_MCP_TOOL_TIMEOUT_MS,
-        },
-        ...Object.fromEntries(
-          gateway.map((server) => [
-            server.serverName,
-            {
-              type: 'http',
-              url: server.url,
-              headers: { Authorization: `Bearer ${server.token}` },
-              timeout: server.toolTimeoutMs ?? GENIRO_MCP_TOOL_TIMEOUT_MS,
-            },
-          ]),
-        ),
-      },
-    }),
-    { encoding: 'utf8', mode: CLAUDE_MCP_CONFIG_FILE_MODE },
-  );
+  writeFileSync(path, JSON.stringify({ mcpServers: servers }), {
+    encoding: 'utf8',
+    mode: CLAUDE_MCP_CONFIG_FILE_MODE,
+  });
   return path;
 }
 

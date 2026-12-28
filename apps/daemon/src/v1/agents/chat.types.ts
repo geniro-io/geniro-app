@@ -1884,6 +1884,7 @@ export interface MemberTurnReading {
   contextTokens: number | null;
   /** The prompt side of the turn's first request; null when the CLI reported none. */
   firstRequestContextTokens: number | null;
+  firstRequestFromStream: boolean;
   /** How many requests the turn made. */
   numTurns: number | null;
   agent: string | null;
@@ -3531,7 +3532,8 @@ export type HostProjectInstructionsOutcome =
 /** One button of a proposed plugin, as its card lists it. */
 export interface HostPluginButton {
   id: string;
-  command: string;
+  /** Null for a button that only runs an agent step. */
+  command: string | null;
   confirm: boolean;
 }
 
@@ -3585,8 +3587,22 @@ export interface HostPluginProposal {
   places: string[];
   /** The places the call named that the user's own switches keep it off. */
   placesKeptOff: string[];
+  /** Its agent steps with their servers and tools, or null for one without. */
+  agent: Record<string, unknown> | null;
+  schedule: HostPluginSchedule | null;
+  /** The title of the message it writes into the manager's chat, or null. */
+  message: string | null;
   /** JSON the agent got by running the command itself; the card's preview. */
   sample: unknown;
+}
+
+/** When a proposed plugin runs by itself. */
+export interface HostPluginSchedule {
+  on: boolean;
+  days: string[];
+  times: string[];
+  /** The call switched it on, and the user's own switch keeps it off. */
+  keptOff: boolean;
 }
 
 /** What a resource card is about. */
@@ -4777,6 +4793,12 @@ export const ChatHistoryWireSchema = z.object({
     .array(ItemWireSchema)
     .describe(
       'Rows outside the page its rows refer to, in seq order — never part of the window',
+    ),
+  newest: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when more rows followed `afterSeq` than `limit` and `overflow` asked for the newest page of the run's own flow in their place",
     ),
 });
 export type ChatHistoryWire = z.infer<typeof ChatHistoryWireSchema>;
@@ -6164,6 +6186,10 @@ export const RunCallStateSchema = z
       .string()
       .nullable()
       .describe('the start of what the caller asked — see RUN_CALL_BRIEF_MAX'),
+    briefCut: z
+      .boolean()
+      .optional()
+      .describe('true when `brief` is not the whole of it'),
     mode: z.string().nullable(),
     thread: z
       .string()
@@ -8512,6 +8538,21 @@ export interface HostRowWire {
   startFailed?: StartFailedRow;
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
+  /**
+   * A message a plugin wrote to the manager's chat, by its id alone: its words
+   * are read from the plugin's own store, never from the transcript.
+   *
+   * TWIN PARSER: read by `readPluginMessageRow` in
+   * `apps/ui/src/renderer/chats/plugin-message-payload.ts`.
+   */
+  pluginMessage?: { messageId: string };
+  /**
+   * The manager asked to start a thread from this item: the user confirms it on
+   * a card drawn from the plugin's own store.
+   *
+   * TWIN PARSER: as `pluginMessage`.
+   */
+  pluginStart?: { messageId: string; number: number };
 }
 
 /** `reason` is the sentence on its first line, the text behind it on the rest. */
@@ -8894,7 +8935,11 @@ export interface ReplyCreditSpent {
 /** What a one-off request of Geniro's own spent, with no turn behind it; `runId` null for one no thread asked. */
 export interface SideSpend {
   purpose:
-    'cache_warmup' | 'suggested_reply' | 'thread_title' | 'memory_question';
+    | 'cache_warmup'
+    | 'suggested_reply'
+    | 'thread_title'
+    | 'memory_question'
+    | 'plugin';
   runId: string | null;
   memberId: string | null;
   agentKind: AgentKind;
@@ -9386,10 +9431,10 @@ export type RunStateWire = z.infer<typeof RunStateWireSchema>;
 
 /**
  * How much of a call's brief the run-state route carries. A brief is routinely
- * a whole specification and the panel shows its first line; the full text is on
- * the call's own card.
+ * a whole specification and the panel folds it to three lines; opening it reads
+ * the rest off the call's own rows (`readCallBrief` in the renderer).
  */
-export const RUN_CALL_BRIEF_MAX = 2_000;
+export const RUN_CALL_BRIEF_MAX = 400;
 
 /**
  * What became of a kill the user asked for.
@@ -12252,6 +12297,8 @@ export interface HistoryWindow {
   take?: 'newest' | 'oldest';
   /** The far-end row is a probe, not part of the page — see `HistoryQueryDto`. */
   probe?: boolean;
+  /** Answers a range longer than `limit` with the newest page — see `HistoryQueryDto`. */
+  overflow?: 'newest';
 }
 
 /**
@@ -12825,6 +12872,7 @@ export const HOST_READ_COMMAND_CENTER_TOOL = 'read_command_center';
 export const HOST_ADD_TODO_TOOL = 'add_todo';
 export const HOST_CLOSE_TODO_TOOL = 'close_todo';
 export const HOST_ANSWER_QUESTION_TOOL = 'answer_question';
+export const HOST_PLUGIN_ITEM_TOOL = 'plugin_item';
 
 export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
 export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
@@ -13159,6 +13207,62 @@ export const AnswerQuestionSchema = z.object({
     ),
 });
 export type AnswerQuestionInput = z.infer<typeof AnswerQuestionSchema>;
+
+/** What the manager may do about an item of a plugin's message it is not shown. */
+export const PluginItemSchema = z.object({
+  message: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe('The message by its handle (p1). Left out with no action: list.'),
+  number: z
+    .number()
+    .int()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe("The item's number, as the user named it."),
+  action: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(
+      "One of the message's actions, or `start` to put a Start card for a thread to the user.",
+    ),
+  words: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(
+      "With an action: the user's own words from this turn that name the item by its number, copied exactly.",
+    ),
+});
+export type HostPluginItemInput = Partial<z.infer<typeof PluginItemSchema>>;
+
+export type HostPluginItemRefusal =
+  | 'NOT_MANAGER'
+  | 'NOT_USERS_WORDS'
+  | 'OLDER_THAN_MESSAGE'
+  | 'WHICH_MESSAGE'
+  | 'NO_SUCH_MESSAGE'
+  | 'NO_SUCH_ITEM'
+  | 'NO_SUCH_ACTION'
+  | 'ALREADY_ANSWERED'
+  | 'ONLY_USER'
+  | 'FAILED';
+
+/** Never a word of an item: they may come from a stranger's letter. */
+export type HostPluginItemAnswer =
+  | {
+      status: 'listed';
+      messages: { message: string; line: string; actions: string[] }[];
+    }
+  | { status: 'done'; number: number; action: string }
+  | { status: 'card_shown'; number: number }
+  | { status: 'refused'; code: HostPluginItemRefusal; reason: string };
 
 export type AnswerQuestionRefusal =
   | 'QUESTION_CLOSED'

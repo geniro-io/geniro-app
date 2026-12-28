@@ -12,7 +12,7 @@ describe('team_note in the execute catalog', () => {
     expect(tool.indexHint('team_notes')).toBeNull();
   });
 
-  it('shows a call the reader takes, and takes the other kinds with no subject', () => {
+  it('takes a pointer with a subject, and the other kinds with none', () => {
     expect(
       readTeamNote({
         kind: 'pointer',

@@ -45,9 +45,9 @@ import {
   useCallClocksWallMs,
 } from './call-clock';
 import {
-  CalleeContextResolverContext,
   type CallModel,
   type LiveCost,
+  useCalleeReadings,
   withLiveCost,
 } from './call-context';
 import {
@@ -431,7 +431,6 @@ interface CallReadings {
 }
 
 function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
-  const resolveCallReading = useContext(CalleeContextResolverContext);
   const runId = useContext(ThreadUiMemoryContext);
   const status = blockStatusOf(
     block.calleeWorking ? 'running' : block.status,
@@ -457,15 +456,12 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
    * ring does (`CalleeContextResolver`).
    */
   const folded = callBlockContext(block);
-  const live =
-    resolveCallReading !== null && block.calleeMemberId !== null
-      ? // The WHOLE conversation rather than the calls this window drew: both
-        // figures the resolver answers are about the callee's SESSION, which
-        // outlives the window. The ring only gains older fallbacks; the SPEND
-        // was silently short by every call that had paged out — see
-        // `CallBlockEntry.conversationCallIds` for what that cost.
-        resolveCallReading(block.calleeMemberId, block.conversationCallIds)
-      : null;
+  // The WHOLE conversation rather than the calls this window drew: both figures
+  // the resolver answers are about the callee's SESSION, which outlives the
+  // window. The ring only gains older fallbacks; the SPEND was silently short by
+  // every call that had paged out — see `CallBlockEntry.conversationCallIds` for
+  // what that cost.
+  const live = useCalleeReadings([block])[0] ?? null;
   // The daemon's whole-run spend for this conversation, over the window's
   // fold — a call that started above the loaded window, or was continued many
   // times, otherwise states only the part of its cost on screen. The running
@@ -854,12 +850,7 @@ function CallTotals({
 }: {
   blocks: readonly CallBlockEntry[];
 }): React.JSX.Element | null {
-  const resolveCallReading = useContext(CalleeContextResolverContext);
-  const readings = blocks.map((block) =>
-    resolveCallReading !== null && block.calleeMemberId !== null
-      ? resolveCallReading(block.calleeMemberId, block.conversationCallIds)
-      : null,
-  );
+  const readings = useCalleeReadings(blocks);
   const running = blocks.some(isRunningBlock);
   const clockMs = useCallClocksWallMs(
     blocks.map((block, index) => ({

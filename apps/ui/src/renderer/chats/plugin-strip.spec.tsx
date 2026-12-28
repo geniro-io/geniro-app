@@ -314,7 +314,7 @@ describe('PluginStrip at the manager', () => {
     expect(button!.textContent).toBe('acme-web1 needs a look');
   });
 
-  it('says in words on a phone what the count is about, with every project whole', () => {
+  it('keeps every project whole on a phone in one row that scrolls, with the words of the count', () => {
     viewport.phone = true;
     const buttons = drawParts([
       part('web', 'A project with a very long name', [
@@ -327,7 +327,12 @@ describe('PluginStrip at the manager', () => {
 
     expect(buttons[0]!.textContent).toContain('2 need a look');
     expect(buttons[0]!.querySelector('.sr-only')).toBeNull();
-    expect(buttons[0]!.parentElement!.className).toContain('flex-wrap');
+    expect(
+      container.querySelector('[data-slot="plugin-strip"]')!.className,
+    ).toContain('max-sm:h-touch');
+    const row = buttons[0]!.parentElement!;
+    expect(row.className).not.toContain('wrap');
+    expect(row.parentElement!.className).toContain('overflow-x-auto');
     expect(
       buttons.every(({ className }) => className.includes('shrink-0')),
     ).toBe(true);

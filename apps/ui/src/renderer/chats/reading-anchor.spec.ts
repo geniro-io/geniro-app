@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { stubCssZoom } from '../__tests__/stub-css-zoom';
 import {
@@ -323,5 +323,38 @@ describe('readReadingPlace and restoreReadingPlace', () => {
 
     again.remove();
     expect(restoreReadingPlace(scroller, place)).toBe(false);
+  });
+
+  it('finds the row in view inside its block, and measures no row of a block out of view', () => {
+    const { scroller, rows } = makeScroller([0, 1_000, 1_300, 9_000]);
+    scroller.scrollTop = 950;
+    const blockOf = (
+      inside: HTMLElement[],
+      top: number,
+      bottom: number,
+    ): void => {
+      const block = document.createElement('div');
+      block.setAttribute('data-transcript-block', '');
+      block.getBoundingClientRect = () =>
+        ({
+          top: top - scroller.scrollTop,
+          bottom: bottom - scroller.scrollTop,
+        }) as DOMRect;
+      inside[0]!.before(block);
+      block.append(...inside);
+    };
+    blockOf([rows[0]!], 0, 100);
+    blockOf([rows[1]!, rows[2]!], 1_000, 1_400);
+    blockOf([rows[3]!], 9_000, 9_100);
+    const measured = vi.fn(() => ({ top: 0, bottom: 0 }) as DOMRect);
+    rows[0]!.getBoundingClientRect = measured;
+    rows[3]!.getBoundingClientRect = measured;
+
+    expect(readReadingPlace(scroller)).toEqual({
+      element: rows[1],
+      key: 'entry:1',
+      top: 50,
+    });
+    expect(measured).not.toHaveBeenCalled();
   });
 });

@@ -16,6 +16,10 @@ const ROW_ATTRIBUTE = 'data-transcript-row';
 
 export const TRANSCRIPT_ROW = `[${ROW_ATTRIBUTE}]`;
 
+export const TRANSCRIPT_BLOCK_ATTRIBUTE = 'data-transcript-block';
+
+export const TRANSCRIPT_BLOCK = `[${TRANSCRIPT_BLOCK_ATTRIBUTE}]`;
+
 /** A flex parent lets message bubbles align themselves, including centered notes. */
 export function TranscriptRow({
   className,

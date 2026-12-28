@@ -1495,7 +1495,7 @@ export function TaskDetail({
             <button
               type="button"
               onClick={onClose}
-              className="-ml-[4px] flex max-w-[30%] min-w-0 shrink-0 cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
+              className="-ml-[4px] flex h-[28px] max-w-[30%] min-w-0 shrink-0 cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
               <span className="min-w-0 truncate">
                 {place?.label ?? 'Tasks'}
               </span>

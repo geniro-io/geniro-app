@@ -1358,7 +1358,9 @@ export function TaskDetail({
     <section
       aria-label="Description"
       className={cn(
-        'group/description relative min-w-0 pr-[36px]',
+        'group/description relative min-w-0',
+        // Room for the pencil; the editor takes the whole column.
+        !editingBody && task.description && 'pr-[36px]',
         hasAbove && 'border-t border-border pt-[18px]',
       )}>
       {editingBody || !task.description ? null : (

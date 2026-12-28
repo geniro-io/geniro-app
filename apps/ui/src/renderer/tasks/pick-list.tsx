@@ -176,11 +176,13 @@ export function PickList(props: PickListProps): React.JSX.Element {
     } else if (row.option.value !== props.value) {
       props.onChange(row.option.value);
     }
-    if (props.multiple) {
-      search('');
-    } else {
+    if (!props.multiple) {
       onDone?.();
+      return;
     }
+    setQuery('');
+    // The highlight stays on what was just toggled or made.
+    setHeld(row.kind === 'create' ? optionKey(text) : row.key);
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {

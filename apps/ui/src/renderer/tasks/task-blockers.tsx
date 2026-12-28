@@ -152,7 +152,7 @@ export function TaskBlockersEditor(
         aria-expanded={open}
         className={cn(
           PHONE_TOUCH_REACH_CLASS,
-          '-ml-[12px] self-start text-hint',
+          '-ml-[8px] self-start text-hint',
         )}
         disabled={candidates.length === 0}
         onClick={() => setOpen((current) => !current)}>

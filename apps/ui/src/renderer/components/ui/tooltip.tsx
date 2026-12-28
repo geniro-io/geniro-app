@@ -113,6 +113,44 @@ function titledBeneath(hit: Element, x: number, y: number): Element | null {
   return null;
 }
 
+const words = (text: string): string =>
+  text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Text under `element` a reader can see: words kept for a screen reader alone are none of it. */
+function visibleWords(element: Element): string {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let seen = '';
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node.parentElement?.closest('.sr-only') === null) {
+      seen += ` ${node.textContent ?? ''}`;
+    }
+  }
+  return words(seen);
+}
+
+const isCut = (element: Element): boolean =>
+  element.scrollWidth > element.clientWidth + 1 &&
+  getComputedStyle(element).textOverflow === 'ellipsis';
+
+const isClamped = (element: Element): boolean =>
+  element.scrollHeight > element.clientHeight + 1 &&
+  getComputedStyle(element).webkitLineClamp !== 'none';
+
+/** Whether the title only repeats words that already stand on the element in full. */
+function repeatsItsWords(element: Element, title: string): boolean {
+  if (!visibleWords(element).includes(words(title))) {
+    return false;
+  }
+  const around = [
+    element,
+    element.parentElement,
+    element.parentElement?.parentElement,
+  ];
+  return ![...around, ...element.querySelectorAll('*')].some(
+    (box) => box instanceof HTMLElement && (isCut(box) || isClamped(box)),
+  );
+}
+
 function park(element: Element): string {
   const title = element.getAttribute('title');
   if (title !== null) {
@@ -212,7 +250,7 @@ export function TooltipLayer(): React.JSX.Element | null {
         return;
       }
       const text = park(element).trim();
-      if (text === '') {
+      if (text === '' || repeatsItsWords(element, text)) {
         return;
       }
       shown = true;

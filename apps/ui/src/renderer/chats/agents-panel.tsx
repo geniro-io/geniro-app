@@ -2889,7 +2889,7 @@ function AgentContextRing({
           fraction={0}
           size={14}
           label={label}
-          className="text-muted-foreground/60"
+          className="[&>circle:first-child]:stroke-muted-foreground/50"
         />
       </span>
     );

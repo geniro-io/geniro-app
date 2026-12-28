@@ -19,4 +19,5 @@
 
 ### Fixed
 
+- **Hints:** a hint that only repeats the words already on screen is gone, all over the app
 - **Hints:** a press that opens or hides a panel no longer brings up the hint of whatever slid under the mouse

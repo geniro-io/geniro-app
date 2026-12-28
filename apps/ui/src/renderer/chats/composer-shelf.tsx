@@ -81,6 +81,7 @@ import {
   type AgentTaskGroup,
   TaskGroupRows,
   TaskIcon,
+  TaskRows,
   TaskScrollRows,
 } from './task-list';
 import type { AgentTaskRow } from './task-payload';
@@ -584,6 +585,7 @@ function PullRequestListChip({
       onOpen?.();
     }
   }, []);
+  const phone = useNarrowViewport();
   const open = results.filter(isOpenPullRequest).length;
   const count = `${results.length} ${results.length === 1 ? 'pull request' : 'pull requests'}`;
   const summary = open === 0 ? count : `${count} · ${open} open`;
@@ -597,6 +599,7 @@ function PullRequestListChip({
       label={`${face?.label ?? summary} — show the list`}
       title={face?.label ?? `Pull requests · ${open} open of ${results.length}`}
       panelLabel="Pull requests"
+      sheetTitle={summary}
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -626,10 +629,14 @@ function PullRequestListChip({
         )
       }>
       {(close) => (
-        <div data-slot="thread-pull-request-list" className="flex flex-col">
-          <p className="m-0 px-2 pt-0.5 pb-1 text-[11px] text-muted-foreground">
-            {summary}
-          </p>
+        <div
+          data-slot="thread-pull-request-list"
+          className="flex flex-col max-sm:px-[4px] max-sm:pt-[2px]">
+          {phone ? null : (
+            <p className="m-0 px-2 pt-0.5 pb-1 text-[11px] text-muted-foreground">
+              {summary}
+            </p>
+          )}
           {children(close, showRepo)}
         </div>
       )}
@@ -678,7 +685,7 @@ export function ThreadPullRequestChips({
         results={shown.flatMap((group) => group.results)}
         onOpen={onOpen}>
         {(close, showRepo) => (
-          <div className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5">
+          <div className="flex flex-col gap-3 px-0.5 sm:max-h-[26rem] sm:overflow-y-auto sm:overscroll-contain">
             {shown.map((group) => {
               const open = group.results.filter(isOpenPullRequest).length;
               return (
@@ -798,10 +805,10 @@ export function ThreadPullRequestChips({
           )}
           <div
             className={cn(
-              'flex flex-col overflow-y-auto overscroll-contain',
+              'flex flex-col sm:overflow-y-auto sm:overscroll-contain',
               fixing === undefined
-                ? 'max-h-80 gap-0.5'
-                : 'max-h-[26rem] divide-y divide-border',
+                ? 'gap-0.5 sm:max-h-80'
+                : 'divide-y divide-border sm:max-h-[26rem]',
             )}>
             {openFirst(results).map((result) =>
               fixing === undefined ? (
@@ -827,7 +834,7 @@ export function ThreadPullRequestChips({
               type="button"
               variant="ghost"
               size="sm"
-              className="w-full justify-start px-2 font-normal text-muted-foreground hover:text-foreground"
+              className="w-full justify-start px-2 font-normal text-muted-foreground hover:text-foreground max-sm:h-touch"
               onClick={() => {
                 close();
                 revealThreadPullRequests(runId);
@@ -1121,11 +1128,14 @@ export function TaskListChip({
    */
   live: boolean;
 }): React.JSX.Element | null {
+  const phone = useNarrowViewport();
   if (total === 0) {
     return null;
   }
   const lists = groups === undefined || groups.length < 2 ? 0 : groups.length;
   const across = lists === 0 ? '' : ` across ${lists} lists`;
+  const heading = lists === 0 ? 'Steps' : 'Steps of every agent';
+  const summary = `${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`;
   return (
     <HoverPopover
       slot="open-tasks"
@@ -1137,6 +1147,7 @@ export function TaskListChip({
           : `Steps of every agent · ${done} of ${total} done${across}`
       }
       panelLabel="Steps"
+      sheetTitle={`${heading} · ${summary}`}
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -1164,14 +1175,23 @@ export function TaskListChip({
           </span>
         </>
       }>
-      <ShelfPanelHeader
-        title={lists === 0 ? 'Steps' : 'Steps of every agent'}
-        summary={`${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`}
-      />
-      {groups === undefined ? (
-        <TaskScrollRows tasks={tasks} live={live} />
+      {phone ? (
+        <div className="px-[12px]">
+          {groups === undefined ? (
+            <TaskRows tasks={tasks} live={live} />
+          ) : (
+            <TaskGroupRows groups={groups} live={live} bounded={false} />
+          )}
+        </div>
       ) : (
-        <TaskGroupRows groups={groups} live={live} />
+        <>
+          <ShelfPanelHeader title={heading} summary={summary} />
+          {groups === undefined ? (
+            <TaskScrollRows tasks={tasks} live={live} />
+          ) : (
+            <TaskGroupRows groups={groups} live={live} />
+          )}
+        </>
       )}
     </HoverPopover>
   );

@@ -53,8 +53,4 @@ export const NOTIFICATIONS_SETTINGS = defineSettings('notifications', {
     description: 'A plugin writes to you in the Manager’s chat.',
     words: 'notify me about plugin messages',
   },
-  recentNotifications: {
-    label: 'Sent lately',
-    words: 'recent notifications sent not sent why',
-  },
 });

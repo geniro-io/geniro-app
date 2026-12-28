@@ -17,7 +17,6 @@ import {
   type DaemonStartPhase,
   IPC,
   type MicrophoneAccess,
-  type NotificationLogState,
   type Settings,
   type SettingsChangeResult,
   type TaskStartPlaceResult,
@@ -134,7 +133,7 @@ import {
 } from './line-measurement-flush';
 import { applyTheme } from './native-appearance';
 import { dockBadge } from './notifications/dock-badge';
-import { appNotificationLog } from './notifications/notification-log';
+import { appPermissionAnswer } from './notifications/notification-permission';
 import { openNotificationSettings } from './notifications/notification-settings';
 import {
   NotificationService,
@@ -263,12 +262,6 @@ function redactHandleCredential(value: unknown): unknown {
   return { ...(value as DaemonHandle), host: '', port: 0, token: '' };
 }
 
-/** The macOS permission is the Mac's own to read; a paired device gets the records alone. */
-function withoutPermissionVerdict(value: unknown): unknown {
-  const { verdict: _verdict, ...log } = value as NotificationLogState;
-  return log;
-}
-
 /**
  * A `RemoteAccessState` with the live pairing code blanked.
  *
@@ -339,13 +332,12 @@ export function registerIpc(
   // function every other handler here does — so the toggle it consults is
   // always the file's current state, never a value captured at registration.
   const notifications = new NotificationService(readSettings);
-  appNotificationLog.onChange(() => {
+  appPermissionAnswer.onChange(() => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
-        win.webContents.send(IPC.onNotificationLog);
+        win.webContents.send(IPC.onNotificationPermission);
       }
     }
-    remoteAccess?.().notificationLogChanged();
   });
   const cliUpdates = createCliUpdateService({
     run: (kind) => {
@@ -1428,9 +1420,9 @@ export function registerIpc(
   );
 
   handle(
-    IPC.getNotificationLog,
-    allowRemotelyRedacted(withoutPermissionVerdict),
-    () => notifications.readLog(),
+    IPC.getNotificationPermission,
+    denyRemotely('reads what macOS answered on the computer running geniro'),
+    () => notifications.readPermission(),
   );
 
   handle(

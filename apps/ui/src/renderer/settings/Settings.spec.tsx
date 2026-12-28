@@ -14,8 +14,7 @@ import {
 import type {
   CliDetection,
   CliKind,
-  NotificationLogState,
-  NotificationRecord,
+  NotificationPermissionState,
   Settings as SettingsShape,
   UpdateState,
 } from '../../shared/contracts';
@@ -37,7 +36,10 @@ import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
 import { STORAGE_SETTINGS } from './catalog/storage';
 import { MAC_ONLY_SECTIONS_TEXT } from './mac-only-sections';
-import { RecentNotifications, useNotificationLog } from './notification-rows';
+import {
+  NotificationPermissionRow,
+  useNotificationPermission,
+} from './notification-rows';
 import { Settings, type SettingsSection } from './Settings';
 import { SECTION_LABEL, SETTINGS_SECTIONS } from './settings-sections';
 
@@ -520,7 +522,7 @@ describe('Settings notifications section', () => {
   }
 
   const refusedByMac = (): void => {
-    window.geniro.getNotificationLog = () =>
+    window.geniro.getNotificationPermission = () =>
       Promise.resolve({
         supported: true,
         verdict: {
@@ -528,7 +530,6 @@ describe('Settings notifications section', () => {
           error: 'refused (UNErrorDomain error 1.)',
           at: new Date().toISOString(),
         },
-        records: [],
       });
   };
 
@@ -608,49 +609,14 @@ describe('Settings notifications section', () => {
     expect(eventSwitch('question')!.getAttribute('aria-checked')).toBe('true');
   });
 
-  it('says macOS does not allow notifications, and what became of each', async () => {
-    const at = new Date().toISOString();
-    const error =
-      'The operation couldn’t be completed. (UNErrorDomain error 1.)';
-    window.geniro.getNotificationLog = () =>
-      Promise.resolve({
-        supported: true,
-        verdict: { shown: false, error, at },
-        records: [
-          {
-            id: 2,
-            at,
-            kind: 'question',
-            runId: 'r1',
-            title: 'Fix the parser',
-            outcome: 'refused',
-            reason: null,
-            error,
-          },
-          {
-            id: 1,
-            at,
-            kind: 'finished',
-            runId: 'r2',
-            title: 'Write the docs',
-            outcome: 'withheld',
-            reason: 'event-off',
-            error: null,
-          },
-        ],
-      });
+  it('says macOS does not allow notifications', async () => {
+    refusedByMac();
     await mount('notifications');
 
     expect(
       container.querySelector('[data-slot="notification-permission"]')
         ?.textContent,
     ).toContain('Not allowed');
-    const rows = [
-      ...container.querySelectorAll('[data-slot="notification-record"]'),
-    ].map((row) => row.textContent);
-    expect(rows[0]).toContain('Fix the parser');
-    expect(rows[0]).toContain('macOS does not allow');
-    expect(rows[1]).toMatch(/Not sent.*off/);
   });
 
   it('never says the permission is granted before macOS has answered', async () => {
@@ -701,74 +667,33 @@ describe('Settings notifications section', () => {
     expect(buttonNamed('Send a test')).toBeUndefined();
   });
 
-  it('shows a paired device what became of the Mac’s notifications, after a failed read too, and follows them', async () => {
-    const at = new Date().toISOString();
-    const record = {
-      id: 1,
-      at,
-      kind: 'question' as const,
-      runId: 'r1',
-      title: 'Fix the parser',
-      outcome: 'withheld' as const,
-      reason: 'watching' as const,
-      error: null,
-    };
-    let records: NotificationRecord[] = [];
-    let moved = (): void => {};
-    window.geniro.onNotificationLog = (listener) => {
-      moved = listener;
-      return () => {};
-    };
-    const read = vi
-      .fn(() => Promise.resolve({ supported: true, verdict: null, records }))
-      .mockRejectedValueOnce(new Error('cut off'));
-    window.geniro.getNotificationLog = read;
-    const row = (): string | null | undefined =>
-      container.querySelector(
-        '[data-setting-id="notifications.recentNotifications"]',
-      )?.textContent;
+  it('leaves the permission read to the Mac and lists no past notifications', async () => {
+    const read = vi.fn();
+    window.geniro.getNotificationPermission = read;
     runtime.remote = true;
     onTestFinished(() => {
       runtime.remote = false;
     });
     await mount('notifications');
-    expect(row()).toContain('Couldn’t load the recent notifications');
 
-    await act(async () => moved());
-    expect(row()).toContain('None since Geniro started');
-
-    records = [record];
-    await act(async () => moved());
-    expect(row()).toContain('Fix the parser');
-    expect(row()).toContain('Not sent: you had the chat open');
+    expect(read).not.toHaveBeenCalled();
+    expect(page().textContent).not.toContain('Sent lately');
   });
 
-  it('catches up on a notification whose read was lost with the connection', async () => {
+  it('catches up on the permission whose read was lost with the connection', async () => {
     const at = new Date().toISOString();
-    const log = (title: string): NotificationLogState => ({
+    const state = (shown: boolean): NotificationPermissionState => ({
       supported: true,
-      verdict: null,
-      records: [
-        {
-          id: 1,
-          at,
-          kind: 'finished',
-          runId: 'r1',
-          title,
-          outcome: 'shown',
-          reason: null,
-          error: null,
-        },
-      ],
+      verdict: { shown, error: shown ? null : 'UNErrorDomain error 1', at },
     });
     let moved = (): void => {};
-    window.geniro.onNotificationLog = (listener) => {
+    window.geniro.onNotificationPermission = (listener) => {
       moved = listener;
       return () => {};
     };
-    window.geniro.getNotificationLog = vi
-      .fn(() => Promise.resolve(log('Second')))
-      .mockResolvedValueOnce(log('First'))
+    window.geniro.getNotificationPermission = vi
+      .fn(() => Promise.resolve(state(true)))
+      .mockResolvedValueOnce(state(false))
       .mockRejectedValueOnce(new Error('cut off'));
     let back = (): void => {};
     const reconnects = {
@@ -777,22 +702,25 @@ describe('Settings notifications section', () => {
         return () => {};
       },
     };
-    const Log = (): React.JSX.Element => (
-      <RecentNotifications reading={useNotificationLog()} />
+    const Row = (): React.JSX.Element => (
+      <NotificationPermissionRow
+        reading={useNotificationPermission(true)}
+        enabled
+      />
     );
     ({ root, container } = openRoot());
     await act(async () =>
       root!.render(
         <ReconnectContext.Provider value={reconnects}>
-          <Log />
+          <Row />
         </ReconnectContext.Provider>,
       ),
     );
     await act(async () => moved());
-    expect(container.textContent).toContain('First');
+    expect(container.textContent).toContain('Not allowed');
 
     await act(async () => back());
-    expect(container.textContent).toContain('Second');
+    expect(container.textContent).toContain('Allowed at');
   });
 
   describe('memory and disk watch switch', () => {

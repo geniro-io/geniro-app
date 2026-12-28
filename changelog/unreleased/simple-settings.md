@@ -1,11 +1,12 @@
 ### New
 
-- **Settings → Notifications:** a page of its own for what Geniro tells you about, with a test and the notifications sent lately
+- **Settings → Notifications:** a page of its own for what Geniro tells you about, with a test
 
   It used to be part of General. A paired phone can change which events count too.
 
 ### Improved
 
+- **Settings → Notifications** no longer lists the notifications sent lately
 - **Settings:** every page is shorter and in plain words: a name, one line and the control, with what waits for you first. No setting was removed and none changed its value
 - **Settings search** still finds a setting by its old name and says which group it is in
 - **Settings → Agent apps:** one row for each app says whether it is ready and how many accounts it has; accounts and rare options open under it

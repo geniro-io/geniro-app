@@ -151,8 +151,7 @@ import {
 import {
   NotificationEventRows,
   NotificationPermissionRow,
-  RecentNotifications,
-  useNotificationLog,
+  useNotificationPermission,
 } from './notification-rows';
 import { PageBannerSlotContext } from './page-banner';
 import { PluginsSettings } from './plugins-settings';
@@ -777,7 +776,7 @@ export function Settings({
   // What the daemon was actually spawned with — the switch must report the
   // port's real state, not the stored `null`.
   const inspectEnabled = resolveDaemonInspect(storedInspect, isPackaged);
-  const notificationLog = useNotificationLog();
+  const notificationPermission = useNotificationPermission(!remote);
   // The app's shared capabilities answer, read once for this whole screen; the
   // per-CLI config-directory slice goes through the pure selector below rather
   // than a hook of its own.
@@ -2480,7 +2479,7 @@ export function Settings({
                         ) : (
                           <>
                             <NotificationPermissionRow
-                              reading={notificationLog}
+                              reading={notificationPermission}
                               enabled={notificationsEnabled}
                             />
                             <SettingsPanelRow
@@ -2513,7 +2512,6 @@ export function Settings({
                           onChange={onToggleNotificationEvent}
                         />
                       </SettingsGroup>
-                      <RecentNotifications reading={notificationLog} />
                     </SettingsGroups>
                   ) : section === 'fast-actions' ? (
                     <FastActionsPane

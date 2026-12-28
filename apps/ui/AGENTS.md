@@ -79,11 +79,11 @@ Rules: `renderer-design-system.md`, `renderer-components.md`. Not covered there:
 
 ## System notifications
 
-The renderer decides when (`renderer/notifications/run-notifications.ts`); `main/notifications/` decides whether, posts and keeps the log, and `notifier.ts` is the only file that touches a notification API (Electron's `Notification`, never `node-notifier`).
+The renderer decides when (`renderer/notifications/run-notifications.ts`); `main/notifications/` decides whether and posts, and `notifier.ts` is the only file that touches a notification API (Electron's `Notification`, never `node-notifier`).
 
 - The rules read display statuses, never the daemon's row, over `runs + offScopeRuns`, because "absent" reads as deleted. `notificationsEnabled` and `notificationEvents` are read at the moment of posting.
 - Every banner about a thread is one event of `NOTIFICATION_EVENTS`, never two (`notificationEventOf`): a finish that recorded something for the user, and `notify_user`, are a decision. Other notices follow `notificationsEnabled` alone.
-- What is not posted is still sent to main with its reason (`watched`), so the log can say it. The log is in memory only; its change announce is empty, and the Mac and a paired phone both read it again (a phone also when its event stream opens, and either once the daemon is back after a lost read). A phone never posts, tests or counts. Electron cannot read the macOS permission: never call it allowed before a post was answered.
+- What the user is watching is still sent to main (`watched`), which posts nothing for it. A phone never posts, tests or counts. Electron cannot read the macOS permission: main keeps only what macOS last answered, in memory, and it is never called allowed before a post was answered.
 - The Dock count is the one "needs you" number (`needsYou`, `ui-chats-layout.md` → _The Inbox_; `useDockBadge`), sent by the desktop window alone; main clears it when that window's page is gone.
 - A run seen for the first time never notifies. A cancelled turn is not announced; a failed one is. The open chat is withheld only while the window has focus and Chats is on screen.
 - A turn output of a still running monitor opened (`hostTurn`) is a `monitor` event, off by default.

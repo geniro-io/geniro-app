@@ -491,14 +491,15 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.openNotificationSettings) as ReturnType<
       GeniroApi['openNotificationSettings']
     >,
-  getNotificationLog: () =>
-    ipcRenderer.invoke(IPC.getNotificationLog) as ReturnType<
-      GeniroApi['getNotificationLog']
+  getNotificationPermission: () =>
+    ipcRenderer.invoke(IPC.getNotificationPermission) as ReturnType<
+      GeniroApi['getNotificationPermission']
     >,
-  onNotificationLog: (listener) => {
+  onNotificationPermission: (listener) => {
     const handler = (): void => listener();
-    ipcRenderer.on(IPC.onNotificationLog, handler);
-    return () => ipcRenderer.removeListener(IPC.onNotificationLog, handler);
+    ipcRenderer.on(IPC.onNotificationPermission, handler);
+    return () =>
+      ipcRenderer.removeListener(IPC.onNotificationPermission, handler);
   },
   setDockBadge: (count) =>
     ipcRenderer.invoke(IPC.setDockBadge, count) as ReturnType<

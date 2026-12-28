@@ -682,11 +682,11 @@ export function createPreloadStub(
       note('openNotificationSettings');
       return Promise.resolve();
     },
-    getNotificationLog: () => {
-      note('getNotificationLog');
-      return Promise.resolve({ supported: true, verdict: null, records: [] });
+    getNotificationPermission: () => {
+      note('getNotificationPermission');
+      return Promise.resolve({ supported: true, verdict: null });
     },
-    onNotificationLog: () => noSubscription('onNotificationLog'),
+    onNotificationPermission: () => noSubscription('onNotificationPermission'),
     setDockBadge: () => {
       note('setDockBadge');
       return Promise.resolve();

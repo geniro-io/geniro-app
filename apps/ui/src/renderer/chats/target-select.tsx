@@ -350,7 +350,7 @@ function LibrarySelect({
                   <AgentPreviewHead agent={agent} library={agents} />
                   <AgentPreviewFacts agent={agent} agentsApi={api} />
                   <PreviewNote>
-                    Model and approvals come from the agent.
+                    Model and permissions come from the agent.
                   </PreviewNote>
                 </>
               ),

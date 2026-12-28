@@ -184,12 +184,6 @@ function Harness(): React.JSX.Element {
         onRequestHandled={() => undefined}
         onScheduleShown={() => undefined}
         onOpenThread={() => undefined}
-        place={{
-          projectId: 'p1',
-          projectPresses: 0,
-          columnToggle: null,
-          phoneHeader: null,
-        }}
       />
       <NoticeHost />
     </NoticeHostProvider>
@@ -219,6 +213,8 @@ async function mount(): Promise<HTMLDivElement> {
 }
 
 beforeEach(() => {
+  // The list filtered to Alpha, which New schedule then fills in.
+  localStorage.setItem('geniro:scheduled:project', 'p1');
   agents = freshAgents();
   apis = {
     schedules: api,
@@ -246,6 +242,7 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  localStorage.clear();
   vi.clearAllMocks();
 });
 

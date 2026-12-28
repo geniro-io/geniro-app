@@ -77,7 +77,6 @@ import {
   PROJECT_MEANING,
   PROJECT_MEANING_MORE,
 } from '../projects/project-meaning';
-import type { ScheduledPlace } from '../scheduled/Scheduled';
 import { useTeamLibrary } from '../teams/use-team-library';
 import { AutopilotControl } from './autopilot-control';
 import { blockedDetails, blockedSentence } from './blocked-words';
@@ -171,8 +170,8 @@ export function Tasks({
   projectRequest?: BoardRequest | null;
   onProjectRequestHandled?: () => void;
   onOpenProjectPage?: (projectId: string) => void;
-  /** The section's other page, drawn beside the projects column in place of the board. */
-  scheduled?: ((place: ScheduledPlace) => React.ReactNode) | null;
+  /** The section's other page, drawn in place of the board and its projects column. */
+  scheduled?: React.ReactNode;
 }): React.JSX.Element {
   const [columnHidden, setColumnHidden] = useSideColumnHidden('tasks');
   const { onNavigate } = useContext(SectionNavContext);
@@ -180,7 +179,6 @@ export function Tasks({
   useEffect(() => {
     setApis(handle ? createDaemonApis(handle) : null);
   }, [handle]);
-  const [projectPresses, setProjectPresses] = useState(0);
   const [ownInbox] = useState(createInboxStore);
   const inboxView = (inbox ?? ownInbox).view;
   const needs = useLiveValueFact(inboxView, (view) => view.needs);
@@ -586,11 +584,6 @@ export function Tasks({
     }
   };
   const showProject = (id: string, next: BoardSection): void => {
-    if (scheduled !== null && next.kind === 'tasks') {
-      setProjectPresses((count) => count + 1);
-      board.selectProject(id);
-      return;
-    }
     if (id === projectId) {
       setOpenTaskId(null);
       setSection(next);
@@ -613,17 +606,6 @@ export function Tasks({
     },
   };
   const failure = board.error ?? views.error;
-  const phoneHeader = (
-    <header className="flex h-[52px] shrink-0 items-center gap-[4px] px-[8px]">
-      <ProjectSheet
-        board={board}
-        colors={colors}
-        waits={(id) => boardsWaiting.has(id)}
-        {...(onOpenProjectPage === undefined ? {} : { onOpenProjectPage })}
-        onNewProject={() => setNewProjectOpen(true)}
-      />
-    </header>
-  );
 
   const show = (
     <ShowButton
@@ -930,7 +912,7 @@ export function Tasks({
         data-slot="tasks-page"
         onKeyDown={moveBetweenRows}
         className="relative flex h-full min-h-0">
-        {phone || columnHidden ? null : (
+        {phone || columnHidden || scheduled !== null ? null : (
           <TasksNav
             apis={apis}
             client={client}
@@ -940,7 +922,7 @@ export function Tasks({
             failed={!board.projectsLoaded && board.projectsError !== null}
             onRetry={board.refreshProjects}
             selectedProjectId={projectId}
-            section={scheduled === null ? section : { kind: 'tasks' }}
+            section={section}
             epics={openEpics}
             tasksWait={tasksWait}
             epicWaits={waitsForUser}
@@ -961,17 +943,7 @@ export function Tasks({
           />
         )}
         {scheduled === null ? null : (
-          <div className="flex min-w-0 flex-1 flex-col">
-            {scheduled({
-              projectId:
-                board.projectsLoaded || board.projectsError !== null
-                  ? projectId
-                  : undefined,
-              projectPresses,
-              columnToggle,
-              phoneHeader,
-            })}
-          </div>
+          <div className="flex min-w-0 flex-1 flex-col">{scheduled}</div>
         )}
         <div
           inert={cardCoversBoard}
@@ -982,7 +954,17 @@ export function Tasks({
             className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
             {phone ? (
               <>
-                {phoneHeader}
+                <header className="flex h-[52px] shrink-0 items-center gap-[4px] px-[8px]">
+                  <ProjectSheet
+                    board={board}
+                    colors={colors}
+                    waits={(id) => boardsWaiting.has(id)}
+                    {...(onOpenProjectPage === undefined
+                      ? {}
+                      : { onOpenProjectPage })}
+                    onNewProject={() => setNewProjectOpen(true)}
+                  />
+                </header>
                 <SectionTabs view="tasks" />
               </>
             ) : (

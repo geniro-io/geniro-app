@@ -18,12 +18,11 @@ import {
 } from '../components/floating-status';
 import { DataState } from '../components/load-state';
 import { SectionHeader } from '../components/section-header';
+import { SectionNavContext } from '../components/section-nav';
 import { SectionTabs } from '../components/section-tabs';
 import { Button } from '../components/ui/button';
-import { FoldChevron } from '../components/ui/fold-chevron';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { focusOnNothing } from '../components/ui/return-focus';
-import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -37,13 +36,12 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import { useProjects } from '../projects/use-projects';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
-import { WaitsDot } from '../tasks/board-state';
 import { targetOf } from '../tasks/task-target';
 import { ScheduleDetail } from './schedule-detail';
 import { ScheduleEditor } from './schedule-editor';
 import type { ScheduleAction } from './schedule-menu';
 import {
-  attentionCount,
+  attentionOf,
   draftOf,
   duplicateDraft,
   newDraft,
@@ -52,6 +50,7 @@ import {
   type ScheduleEditorField,
   scheduleInput,
 } from './schedule-model';
+import { ScheduleProjectFilter } from './schedule-project-filter';
 import { ScheduleRow } from './schedule-row';
 import { type SchedulesList, useScheduleFires } from './use-schedules';
 
@@ -62,17 +61,8 @@ export interface ScheduledRequest {
   scheduleId: string | null;
 }
 
-/** What the page takes from the section it is a tab of. */
-export interface ScheduledPlace {
-  /** The project open in the section; undefined until the projects were read. */
-  projectId: string | null | undefined;
-  /** Counts the presses of a project in the column beside the page, which close the open schedule. */
-  projectPresses: number;
-  /** Before the header's tabs: the button that shows the hidden projects column. */
-  columnToggle: React.ReactNode;
-  /** A phone's header, over the tabs: the open project and the way to the others. */
-  phoneHeader: React.ReactNode;
-}
+/** Where the project filter is remembered, on this device. */
+const PROJECT_FILTER_KEY = 'geniro:scheduled:project';
 
 interface Editing {
   title: string;
@@ -83,8 +73,8 @@ interface Editing {
 }
 
 /**
- * The schedules of the open project, and those of the others folded under
- * them; a schedule opens as a page in place of the list.
+ * Every project's schedules in one list, narrowed by the project filter; a
+ * schedule opens as a page in place of the list.
  */
 export function Scheduled({
   apis,
@@ -94,7 +84,6 @@ export function Scheduled({
   onRequestHandled,
   onScheduleShown,
   onOpenThread,
-  place,
   phoneHomeSignal = 0,
 }: {
   apis: DaemonApis | null;
@@ -107,7 +96,6 @@ export function Scheduled({
   /** The schedule on show (null for the list), for the address bar. */
   onScheduleShown: (scheduleId: string | null) => void;
   onOpenThread: (runId: string) => void;
-  place: ScheduledPlace;
   /** Counts the presses of the tab already on show, which close the open schedule. */
   phoneHomeSignal?: number;
 }): React.JSX.Element {
@@ -116,8 +104,10 @@ export function Scheduled({
   const identities = useContext(AgentIdentityContext);
   const projectList = useProjects(apis, client);
   const sources = useRunConfigSources(apis);
-  const { projectId: openProjectId } = place;
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const { onNavigate } = useContext(SectionNavContext);
+  const [chosen, setChosen] = useState(() =>
+    localStorage.getItem(PROJECT_FILTER_KEY),
+  );
   const [openId, setOpenId] = useState<string | null>(
     request?.scheduleId ?? null,
   );
@@ -153,16 +143,17 @@ export function Scheduled({
       ),
     [projects],
   );
-  const unfold = (projectId: string, open: boolean): void =>
-    setUnfolded((current) => {
-      const next = new Set(current);
-      if (open) {
-        next.add(projectId);
-      } else {
-        next.delete(projectId);
-      }
-      return next;
-    });
+  // A remembered project that is gone filters nothing.
+  const filtered = projects?.find((project) => project.id === chosen) ?? null;
+  const filterId = filtered?.id ?? null;
+  const choose = (projectId: string | null): void => {
+    setChosen(projectId);
+    if (projectId === null) {
+      localStorage.removeItem(PROJECT_FILTER_KEY);
+    } else {
+      localStorage.setItem(PROJECT_FILTER_KEY, projectId);
+    }
+  };
 
   const shown =
     openId === null
@@ -193,12 +184,6 @@ export function Scheduled({
   );
   useEffect(() => {
     if (shown !== null) {
-      if (
-        lastShown.current?.id !== shown.id &&
-        shown.projectId !== openProjectId
-      ) {
-        unfold(shown.projectId, true);
-      }
       lastShown.current = shown;
     } else if (openId !== null && schedules !== null) {
       setOpenId(null);
@@ -206,7 +191,7 @@ export function Scheduled({
         goneNotice(lastShown.current.name);
       }
     }
-  }, [shown, openId, schedules, openProjectId, goneNotice]);
+  }, [shown, openId, schedules, goneNotice]);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const closePage = (): void => {
@@ -231,7 +216,6 @@ export function Scheduled({
       closeForPhone();
     }
   });
-  useHomeSignal(place.projectPresses, () => setOpenId(null));
 
   const marked = (
     set: typeof setPending,
@@ -318,9 +302,9 @@ export function Scheduled({
   const startNew = (): void =>
     setEditing({
       title: 'New schedule',
-      draft: newDraft(openProjectId ?? ''),
+      draft: newDraft(filterId ?? ''),
       scheduleId: null,
-      askProject: !openProjectId,
+      askProject: filterId === null,
     });
   const editAt = (schedule: Schedule, field?: ScheduleEditorField): void =>
     setEditing({
@@ -425,29 +409,27 @@ export function Scheduled({
     return color === undefined ? null : <PaletteDot color={color} size="sm" />;
   };
 
-  const groups = useMemo(() => {
-    const byProject = new Map<string, Schedule[]>();
-    for (const schedule of schedules ?? []) {
-      byProject.set(schedule.projectId, [
-        ...(byProject.get(schedule.projectId) ?? []),
-        schedule,
-      ]);
-    }
-    return [...byProject]
-      .map(([projectId, rows]) => ({
-        projectId,
-        name:
-          projects?.find((project) => project.id === projectId)?.name ??
-          'Project',
-        rows: [...rows].sort((a, b) => a.name.localeCompare(b.name)),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [schedules, projects]);
-  const own = groups.find((group) => group.projectId === openProjectId);
-  const others = groups.filter((group) => group !== own);
-  const openProjectName = projects?.find(
-    (project) => project.id === openProjectId,
-  )?.name;
+  const sorted = useMemo(
+    () => [...(schedules ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    [schedules],
+  );
+  const listedRows =
+    filterId === null
+      ? sorted
+      : sorted.filter((schedule) => schedule.projectId === filterId);
+  const needsLook = new Set(
+    sorted
+      .filter((schedule) => attentionOf(schedule) !== null)
+      .map((schedule) => schedule.projectId),
+  );
+  const rowProject = (
+    schedule: Schedule,
+  ): { name: string; dot: React.ReactNode } | null => {
+    const project = projectOf(schedule);
+    return filterId !== null || project === undefined
+      ? null
+      : { name: project.name, dot: dotOf(project.id) };
+  };
 
   const listError =
     schedules !== null &&
@@ -480,90 +462,78 @@ export function Scheduled({
       New schedule
     </Button>
   );
-  const rowsOf = (
-    rows: readonly Schedule[],
-    name: string,
-  ): React.JSX.Element => (
-    <ul
-      aria-label={`${name} schedules`}
-      className="m-0 flex list-none flex-col p-0">
-      {rows.map((schedule) => (
-        <ScheduleRow
-          key={schedule.id}
-          schedule={schedule}
-          who={whoOf(schedule)?.name ?? null}
-          pressed={pressed.has(schedule.id)}
-          pending={pending.has(schedule.id)}
-          toggling={toggling.has(schedule.id)}
-          onAct={act}
-        />
-      ))}
-    </ul>
+  const noProjects = projects?.length === 0;
+  // The empty page holds the one create button while nothing is scheduled.
+  const creates = sorted.length > 0;
+  const filter = (
+    <ScheduleProjectFilter
+      projects={projects ?? []}
+      colors={colors}
+      selected={filterId}
+      needsLook={needsLook}
+      onSelect={choose}
+    />
   );
   const listed = (
-    <div className="flex flex-col gap-[18px] px-[8px] pt-[8px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-[4px]">
-      {own === undefined ? (
+    <div className="flex flex-col px-[8px] pt-[8px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-[4px]">
+      {noProjects ? (
         <EmptyState
-          className={others.length === 0 ? 'py-[96px]' : 'py-[48px]'}
+          className="py-[96px]"
           icon={<CalendarClock aria-hidden="true" />}
-          heading={
-            openProjectName === undefined
-              ? 'Nothing scheduled yet'
-              : `Nothing scheduled in ${openProjectName}`
-          }
+          heading="No projects yet"
+          actions={
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => onNavigate('tasks')}>
+              Open Tasks
+            </Button>
+          }>
+          A schedule runs in a project's folder. Add a project on the Tasks tab
+          first.
+        </EmptyState>
+      ) : sorted.length === 0 ? (
+        <EmptyState
+          className="py-[96px]"
+          icon={<CalendarClock aria-hidden="true" />}
+          heading="Nothing scheduled yet"
           actions={newButton}>
           An agent can do the same job every day, every week or when you press
           Run. It works while Geniro is open.
         </EmptyState>
+      ) : listedRows.length === 0 ? (
+        <EmptyState
+          className="py-[96px]"
+          icon={<CalendarClock aria-hidden="true" />}
+          heading={`Nothing scheduled in ${filtered?.name ?? 'this project'}`}
+          actions={
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => choose(null)}>
+              Show all projects
+            </Button>
+          }
+        />
       ) : (
-        <section aria-label={own.name} data-slot="schedule-group">
-          <h2 className="m-0 flex h-[34px] min-w-0 items-center gap-[8px] px-[12px] text-[13px] font-semibold text-foreground max-sm:h-[40px] max-sm:text-[15px]">
-            <span className="truncate">{own.name}</span>
-            <span className="font-normal text-hint tabular-nums">
-              {own.rows.length}
-            </span>
-          </h2>
-          {rowsOf(own.rows, own.name)}
-        </section>
-      )}
-      {others.length === 0 ? null : (
-        <div data-slot="other-projects" className="flex flex-col">
-          <h2 className="m-0 flex h-[34px] items-center px-[12px] text-[13px] font-semibold text-foreground max-sm:h-[40px] max-sm:text-[15px]">
-            Other projects
-          </h2>
-          {others.map(({ projectId, name, rows }) => {
-            const open = unfolded.has(projectId);
-            return (
-              <section
-                key={projectId}
-                aria-label={name}
-                data-slot="schedule-group"
-                className="flex flex-col">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => unfold(projectId, !open)}
-                  className={cn(
-                    'flex h-[38px] min-w-0 cursor-pointer items-center gap-[8px] rounded-control px-[12px] text-left text-[13px] text-foreground transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55 max-sm:h-touch max-sm:text-[16px]',
-                    PHONE_TOUCH_REACH_CLASS,
-                  )}>
-                  <FoldChevron open={open} className="size-[13px] text-hint" />
-                  {dotOf(projectId)}
-                  <span className="min-w-0 truncate">{name}</span>
-                  <span className="text-hint tabular-nums">{rows.length}</span>
-                  {attentionCount(rows) === 0 ? null : (
-                    <WaitsDot label="A schedule here needs a look" />
-                  )}
-                </button>
-                {open ? rowsOf(rows, name) : null}
-              </section>
-            );
-          })}
-        </div>
+        <ul aria-label="Schedules" className="m-0 flex list-none flex-col p-0">
+          {listedRows.map((schedule) => (
+            <ScheduleRow
+              key={schedule.id}
+              schedule={schedule}
+              project={rowProject(schedule)}
+              who={whoOf(schedule)?.name ?? null}
+              pressed={pressed.has(schedule.id)}
+              pending={pending.has(schedule.id)}
+              toggling={toggling.has(schedule.id)}
+              onAct={act}
+            />
+          ))}
+        </ul>
       )}
     </div>
   );
-  const ready = projects !== null && openProjectId !== undefined;
+  const ready = projects !== null;
   const shownProject = shown === null ? undefined : projectOf(shown);
   const shownWho = shown === null ? null : whoOf(shown);
 
@@ -576,20 +546,28 @@ export function Scheduled({
         className="@container/schedules relative flex min-w-0 flex-1 flex-col [&[hidden]]:hidden">
         {phone ? (
           <>
-            {place.phoneHeader}
+            <header className="flex h-[52px] shrink-0 items-center gap-[4px] px-[8px]">
+              {ready && !noProjects ? filter : null}
+            </header>
             <SectionTabs view="scheduled" />
           </>
         ) : (
           <SectionHeader
             view="scheduled"
-            lead={place.columnToggle}
-            actions={newButton}
+            actions={
+              ready && !noProjects ? (
+                <>
+                  {filter}
+                  {creates ? newButton : null}
+                </>
+              ) : undefined
+            }
           />
         )}
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {own === undefined || !ready ? null : (
+          {creates && ready ? (
             <CreatePill label="New schedule" onPress={startNew} />
-          )}
+          ) : null}
           <div
             className={cn(
               'min-h-0 flex-1 overflow-y-auto',

@@ -2128,29 +2128,24 @@ export function App(): React.JSX.Element {
                                           setView('projects');
                                         }}
                                         scheduled={
-                                          view === 'scheduled'
-                                            ? (place) => (
-                                                <Scheduled
-                                                  apis={apis}
-                                                  client={clientRef.current}
-                                                  list={schedules}
-                                                  request={scheduleRequest}
-                                                  onRequestHandled={() =>
-                                                    setScheduleRequest(null)
-                                                  }
-                                                  onScheduleShown={
-                                                    setShownScheduleId
-                                                  }
-                                                  onOpenThread={
-                                                    openThreadFromPage
-                                                  }
-                                                  place={place}
-                                                  phoneHomeSignal={
-                                                    homeSignals.scheduled ?? 0
-                                                  }
-                                                />
-                                              )
-                                            : null
+                                          view === 'scheduled' ? (
+                                            <Scheduled
+                                              apis={apis}
+                                              client={clientRef.current}
+                                              list={schedules}
+                                              request={scheduleRequest}
+                                              onRequestHandled={() =>
+                                                setScheduleRequest(null)
+                                              }
+                                              onScheduleShown={
+                                                setShownScheduleId
+                                              }
+                                              onOpenThread={openThreadFromPage}
+                                              phoneHomeSignal={
+                                                homeSignals.scheduled ?? 0
+                                              }
+                                            />
+                                          ) : null
                                         }
                                       />
                                     ) : null}

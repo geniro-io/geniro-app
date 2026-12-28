@@ -509,6 +509,10 @@ Open point for the implementation: the "accent edge" of an overridden row is rec
 
 Page `redesign-step-9` (file `step-9-knowledge.html`, screenshots `shots/step-9/`, current state `shots/current-step-9/`, generator `build/step9.cjs` with `build/step9.css` over `build/lib.cjs`). Scenes: desktop list with a document open; desktop with an agent's proposed change; desktop editing; tablet with the list collapsed on the History tab; phone list, document, review, edit.
 
+### Changed (user decision 2026-12-28)
+
+`kn-layout` is **pages** now: the list takes the whole page in cards, as Connections does, and a document opens in its place with the way back, its place in the list ("2 / 6") and arrows. The tablet's folding list is gone. When agents last read a document stands on its row.
+
 ### Changed (user decision 2026-12-23)
 
 These replace the matching lines of the proposal below; the two panes, the tablet's folding list, search, the filters, the tabs, the edit form, the review and the diff stay.

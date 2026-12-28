@@ -95,6 +95,8 @@ export function ScheduleDetail({
   toggling,
   status,
   onClose,
+  onUp,
+  backLabel,
   onAct,
   onEditAt,
   onOpenThread,
@@ -113,7 +115,12 @@ export function ScheduleDetail({
   toggling: boolean;
   /** An error that comes and goes, floated over the page's end. */
   status: React.ReactNode;
+  /** Back: to where the schedule was opened from. */
   onClose: () => void;
+  /** One level up, to the list. */
+  onUp?: () => void;
+  /** Where `onClose` goes, when that is not the list. */
+  backLabel?: string;
   onAct: (schedule: Schedule, action: ScheduleAction) => void;
   onEditAt: (schedule: Schedule, field: ScheduleEditorField) => void;
   onOpenThread: (runId: string) => void;
@@ -317,6 +324,8 @@ export function ScheduleDetail({
           slot="schedule-detail"
           label={schedule.name}
           back="Scheduled"
+          backLabel={backLabel}
+          onUp={onUp}
           actions={
             <>
               {menu}

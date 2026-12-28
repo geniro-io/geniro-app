@@ -199,6 +199,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           runId,
           memberId,
           requestId,
+          said.status === 'answered',
           deferredAnswerMessage(
             said.status === 'answered',
             said.status === 'answered' ? said.answer : undefined,
@@ -904,6 +905,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       runId,
       memberId,
       requestId,
+      allow,
       message,
       () => {
         this.unheard.delete(requestId);
@@ -913,11 +915,16 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     );
   }
 
-  /** Wake the member with an answer; it leaves the outbox once the wake has started. */
+  /**
+   * Wake the member with an answer; it leaves the outbox once the wake has
+   * started, or is shown as not sent when none can. A dismissal no turn takes
+   * is owed to the member's next one.
+   */
   private tellMember(
     runId: string,
     memberId: string,
     requestId: string,
+    answered: boolean,
     message: string,
     handedOver?: () => void,
     withdrawn?: () => boolean,
@@ -933,6 +940,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         handedOver?.();
       },
       withdrawn,
+      answered,
     );
   }
 
@@ -1122,9 +1130,17 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     asker?: string,
     onStarted?: () => void,
     withdrawn?: () => boolean,
+    shownWhenDropped = false,
   ): Promise<void> {
-    const started: [(() => boolean)?, (() => void)?] =
+    const notSent = async (reason?: string): Promise<void> => {
+      await this.answerOutbox?.notSent(runId, [requestId], reason);
+      onStarted?.();
+    };
+    const started: [(() => boolean)?, (() => void)?, (() => void)?] =
       onStarted === undefined ? [] : [withdrawn, onStarted];
+    if (shownWhenDropped) {
+      started[2] = () => void notSent();
+    }
     try {
       await this.stageWakes.wakeLead(
         runId,
@@ -1138,12 +1154,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       this.logger.error(
         `team run ${runId} could not tell the lead the card's verdict: ${error instanceof Error ? error.message : String(error)}`,
       );
-      await this.answerOutbox?.notSent(
-        runId,
-        [requestId],
-        error instanceof Error ? error.message : String(error),
-      );
-      onStarted?.();
+      await notSent(error instanceof Error ? error.message : String(error));
     }
   }
 

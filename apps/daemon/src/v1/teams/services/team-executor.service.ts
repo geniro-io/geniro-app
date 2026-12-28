@@ -3317,28 +3317,34 @@ export class TeamExecutorService
     row: Record<string, unknown>,
   ): Promise<boolean> {
     try {
-      const em = this.em.fork();
-      const found = await this.runDao.getById(runId, em);
-      if (
-        found === null ||
-        found.teamId === null ||
-        found.archivedAt !== null
-      ) {
-        return false;
-      }
-      const run = assertTeamRun(found, runId);
-      const team = await this.runTeams.teamOf(run, em);
-      if (triggerMemberId(team) !== memberId) {
-        return false;
-      }
-      await this.walkAgain(em, run, text, [], row);
-      return true;
+      return await this.continueThroughLead(runId, memberId, text, row);
     } catch (err) {
       this.logger.warn(
         `team run ${runId}: could not continue it through ${memberId}: ${err instanceof Error ? err.message : String(err)}`,
       );
       return false;
     }
+  }
+
+  /** {@link continueAsHost}, throwing what refused the pass; false when `memberId` leads no run that can go on. */
+  async continueThroughLead(
+    runId: string,
+    memberId: string,
+    text: string,
+    row: Record<string, unknown>,
+  ): Promise<boolean> {
+    const em = this.em.fork();
+    const found = await this.runDao.getById(runId, em);
+    if (found === null || found.teamId === null || found.archivedAt !== null) {
+      return false;
+    }
+    const run = assertTeamRun(found, runId);
+    const team = await this.runTeams.teamOf(run, em);
+    if (triggerMemberId(team) !== memberId) {
+      return false;
+    }
+    await this.walkAgain(em, run, text, [], row);
+    return true;
   }
 
   /** Into the lead's running turn, when a message from another thread can go there. */

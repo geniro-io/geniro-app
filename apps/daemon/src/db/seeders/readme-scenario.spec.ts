@@ -148,7 +148,8 @@ describe('the readme scenario', () => {
       const run = await orm.em
         .fork()
         .findOneOrFail(Run, fixtureId('stand-readme-partial-refunds'));
-      expect(run.pendingQuestion).toContain('captured amount');
+      expect(run.pendingQuestion).toBeNull();
+      expect(run.pendingMemberQuestions).toContain('captured amount');
       const stages = JSON.parse(run.stageProgress ?? '{}') as {
         stages?: { id: string; status: string }[];
       };

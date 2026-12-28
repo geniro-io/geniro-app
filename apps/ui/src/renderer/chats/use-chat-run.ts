@@ -596,7 +596,6 @@ export interface ChatRunState {
   openedRunId: string | null;
   /** The open run once its room's join has settled; null before then. */
   joinedRunId: string | null;
-  /** The open run once its members' readings may be read. */
   nodeReadingsRunId: string | null;
   /** See `RunStream.arrivals`. */
   arrivals: ChatItem[];

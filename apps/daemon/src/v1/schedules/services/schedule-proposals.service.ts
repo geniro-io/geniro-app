@@ -562,7 +562,7 @@ export class ScheduleProposalsService {
   private async deliverRefusal(
     { runId, requestId }: RaisedCard,
     scheduleName: string,
-    why: BaseException,
+    why: Error,
   ): Promise<void> {
     const host = await this.hostOf(runId);
     await host.deliverOwnedCardVerdict(

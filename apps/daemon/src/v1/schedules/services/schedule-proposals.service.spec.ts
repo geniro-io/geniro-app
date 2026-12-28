@@ -642,6 +642,31 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       ]);
     });
 
+    it('closes the card as not applied when the run cannot start', async () => {
+      const row = await db.seedSchedule(projectId, { name: 'Weekly' });
+      await service.propose('chat-1', {
+        action: 'run_now',
+        scheduleId: row.id,
+      });
+      await press(true);
+      const [fire] = await db.firesOf(row.id);
+      built.startProjectRun.mockRejectedValueOnce(new Error('no CLI found'));
+
+      await expect(built.fires.start(fire!.id, START)).rejects.toThrow(
+        'no CLI found',
+      );
+
+      await vi.waitFor(() =>
+        expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(2),
+      );
+      expect(deliverOwnedCardVerdict.mock.calls[1]!.slice(2)).toEqual([
+        true,
+        'The user approved your run_now proposal for the schedule "Weekly", but it was not started: no CLI found.',
+        'no CLI found',
+        { kind: 'not-saved', cause: 'write-failed' },
+      ]);
+    });
+
     it.each(changes)(
       'starts no run when its %s changed between the press and the start, and closes the card as not applied',
       async (_what, change) => {

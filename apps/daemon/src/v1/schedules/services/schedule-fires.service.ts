@@ -40,10 +40,7 @@ import {
 
 const SKIPPED_BUSY_REASON = 'previous run still working';
 
-/** What the refused run's card and the agent are told. */
-type RunRefusal = ScheduleChangedException | ScheduleGoneException;
-
-type RunRefusedListener = (approved: ApprovedRun, why: RunRefusal) => void;
+type RunRefusedListener = (approved: ApprovedRun, why: Error) => void;
 
 /** Whether a fire approved on a card would still run what the card showed. */
 function stillApproved(fire: ScheduleFire, schedule: Schedule): boolean {
@@ -108,12 +105,12 @@ export class ScheduleFiresService {
     return this.serialized(() => this.claimDueNow(now));
   }
 
-  /** Told when an approved run is refused after its claim: its schedule changed, or is gone. */
+  /** Told when an approved run does not start after its claim, with what stopped it. */
   onRunRefused(listener: RunRefusedListener): void {
     this.runRefused = listener;
   }
 
-  private tellCards(fire: ScheduleFire, why: RunRefusal): void {
+  private tellCards(fire: ScheduleFire, why: Error): void {
     if (fire.approvedRun !== null) {
       this.runRefused?.(JSON.parse(fire.approvedRun) as ApprovedRun, why);
     }
@@ -192,6 +189,7 @@ export class ScheduleFiresService {
         reason,
       })
     ) {
+      this.tellCards(fire, new Error(reason));
       await this.countFailure(fire.scheduleId);
     }
   }
@@ -338,12 +336,15 @@ export class ScheduleFiresService {
       new Date(now.getTime() - SCHEDULE_MISSED_GRACE_MS),
       em,
     );
+    const dropped: { fire: ScheduleFire; why: Error }[] = [];
+    const stalledWhy = new Error('Geniro stopped while it was starting');
     for (const fire of stalled) {
       fire.state = 'failed';
-      fire.reason = 'Geniro stopped while it was starting';
+      fire.reason = stalledWhy.message;
+      dropped.push({ fire, why: stalledWhy });
     }
-    const gone: ScheduleFire[] = [];
     const goneWhy = new ScheduleGoneException();
+    const lateWhy = new Error('Geniro could not start it in time');
     const out: DueScheduleFire[] = [];
     const stale: string[] = [];
     for (const fire of await this.startable(em)) {
@@ -355,12 +356,13 @@ export class ScheduleFiresService {
       if (schedule === null || project === null) {
         fire.state = 'failed';
         fire.reason = goneWhy.message;
-        gone.push(fire);
+        dropped.push({ fire, why: goneWhy });
         continue;
       }
       if (now.getTime() - fire.createdAt.getTime() > SCHEDULE_MISSED_GRACE_MS) {
         fire.state = 'missed';
-        fire.reason = 'Geniro could not start it in time';
+        fire.reason = lateWhy.message;
+        dropped.push({ fire, why: lateWhy });
         fire.missedCount = 1;
         const streak = schedule.missedDueAt !== null;
         await this.markMissed(em, schedule, fire.dueAt, 0);
@@ -384,8 +386,8 @@ export class ScheduleFiresService {
     for (const scheduleId of stale) {
       this.events.publish({ scheduleId, reason: 'missed' });
     }
-    for (const fire of gone) {
-      this.tellCards(fire, goneWhy);
+    for (const { fire, why } of dropped) {
+      this.tellCards(fire, why);
     }
     return out;
   }
@@ -450,11 +452,13 @@ export class ScheduleFiresService {
         agentOptions: input.agentOptions,
       }));
     } catch (error) {
+      const why = error instanceof Error ? error : new Error(String(error));
       await this.fireDao.transition(fireId, 'started', {
         state: 'failed',
-        reason: error instanceof Error ? error.message : String(error),
+        reason: why.message,
         detail: detailOf(error),
       });
+      this.tellCards(fire, why);
       await this.countFailure(schedule.id);
       throw error;
     }

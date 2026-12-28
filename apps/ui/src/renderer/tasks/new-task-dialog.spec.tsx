@@ -639,7 +639,11 @@ describe('a new task with everything set', () => {
       });
     const pickRow = async (words: string): Promise<void> => {
       await act(async () => {
-        [...document.body.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+        [
+          ...document.body.querySelectorAll<HTMLElement>(
+            '[role^="menuitem"], [role="option"]',
+          ),
+        ]
           .find((node) => node.textContent?.startsWith(words))!
           .click();
       });
@@ -681,7 +685,7 @@ describe('a new task with everything set', () => {
     await pickRow('High');
     openFromAdd('Labels');
     const label = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="New label"]',
+      'input[aria-label="Add labels…"]',
     )!;
     act(() => {
       Object.getOwnPropertyDescriptor(
@@ -780,7 +784,11 @@ describe('a new task on a phone', () => {
     });
     openFromAdd('Priority');
     act(() => {
-      [...document.body.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[role^="menuitem"], [role="option"]',
+        ),
+      ]
         .find((node) => node.textContent?.startsWith('High'))!
         .click();
     });

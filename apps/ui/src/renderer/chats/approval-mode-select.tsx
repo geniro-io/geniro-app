@@ -86,6 +86,7 @@ export function ApprovalModeSelect({
   inherited,
   rowLabel,
   own = false,
+  leadingIcon,
 }: {
   /**
    * This agent's approval capability (its modes plus any probe), or
@@ -111,6 +112,8 @@ export function ApprovalModeSelect({
   rowLabel?: string;
   /** The mode is set here rather than taken from below: the row states it in bold. */
   own?: boolean;
+  /** A glyph on the closed control. */
+  leadingIcon?: React.ReactNode;
   /**
    * What an unset mode takes from a level above: a default row named `label`
    * that `onReset` picks, and the trigger states `mode` while unset.
@@ -149,6 +152,7 @@ export function ApprovalModeSelect({
       aria-label={ariaLabel}
       title="Permissions"
       className={className}
+      leadingIcon={leadingIcon}
       groups={[
         { items: [...options] },
         ...(inherited === undefined

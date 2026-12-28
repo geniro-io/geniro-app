@@ -122,7 +122,7 @@ function Page({
     <EpicPage
       epic={epic}
       tasks={tasks}
-      facts={{ taskKey: 'WEB', stateOf: () => null }}
+      facts={{ taskKey: 'WEB', stateOf: () => null, faceOf: () => null }}
       api={api}
       autopilot={autopilot}
       onResumeAutopilot={onResumeAutopilot}

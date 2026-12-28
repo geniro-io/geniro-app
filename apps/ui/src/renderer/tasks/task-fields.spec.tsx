@@ -31,7 +31,7 @@ import {
   type TaskFieldsContext,
   type TaskFieldsPatch,
   TaskWorkerRows,
-  WorksInRow,
+  WorksInField,
 } from './task-fields';
 import { NEVER_ASKS } from './task-target';
 
@@ -177,7 +177,7 @@ function optionNamed(text: string): HTMLElement {
 }
 
 type RowsProps = React.ComponentProps<typeof TaskWorkerRows> &
-  Pick<React.ComponentProps<typeof WorksInRow>, 'value' | 'lastRun'>;
+  Pick<React.ComponentProps<typeof WorksInField>, 'value' | 'lastRun'>;
 
 function renderRunConfig(props: Partial<RowsProps> = {}): {
   onChange: ReturnType<typeof vi.fn<(patch: TaskFieldsPatch) => void>>;
@@ -197,7 +197,7 @@ function renderRunConfig(props: Partial<RowsProps> = {}): {
     root!.render(
       <>
         <TaskWorkerRows {...rows} />
-        <WorksInRow {...rows} />
+        <WorksInField {...rows} />
       </>,
     );
   });

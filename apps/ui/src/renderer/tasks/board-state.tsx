@@ -17,6 +17,7 @@ import { useSecondClock } from '../components/use-second-tick';
 import { formatDuration } from '../stats/stats-format';
 import { startsAfter } from './blocked-words';
 import { blockerName, unfinishedBlockers } from './task-blockers';
+import { PILL_CLASS } from './task-parts';
 import { isClosed } from './task-status';
 
 /** The one thing a row says at its right edge. */
@@ -184,7 +185,7 @@ export function RowStateMark({
       );
     case 'cannot-start':
       return (
-        <span className={QUIET_CLASS} title={state.reason}>
+        <span className={PILL_CLASS} title={state.reason}>
           <TriangleAlert className="size-[12px] shrink-0" aria-hidden />
           Can’t start
         </span>
@@ -192,7 +193,7 @@ export function RowStateMark({
     case 'waits': {
       const names = state.for.map((blocker) => blockerName(taskKey, blocker));
       return (
-        <span className={QUIET_CLASS} title={startsAfter(names)}>
+        <span className={cn(PILL_CLASS, 'shrink')} title={startsAfter(names)}>
           <Lock className="size-[12px] shrink-0" aria-hidden />
           <span className="min-w-0 truncate">After {names[0]}</span>
           {names.length > 1 ? ` +${names.length - 1}` : null}

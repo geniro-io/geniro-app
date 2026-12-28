@@ -25,7 +25,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useScheduleNotifications } from '../notifications/use-schedule-notifications';
 import { attentionCount } from './schedule-model';
-import { Scheduled, type ScheduledPlace } from './Scheduled';
+import { Scheduled } from './Scheduled';
 import { useSchedules } from './use-schedules';
 
 (
@@ -126,18 +126,7 @@ const client = {
 const post = vi.fn();
 const onOpenThread = vi.fn();
 
-const PLACE: ScheduledPlace = {
-  projectId: 'p1',
-  projectPresses: 0,
-  columnToggle: null,
-  phoneHeader: null,
-};
-
-function Harness({
-  place = {},
-}: {
-  place?: Partial<ScheduledPlace>;
-}): React.JSX.Element {
+function Harness(): React.JSX.Element {
   const list = useSchedules(apis, client);
   useScheduleNotifications({
     schedules: list.schedules,
@@ -159,7 +148,6 @@ function Harness({
         onRequestHandled={() => undefined}
         onScheduleShown={() => undefined}
         onOpenThread={onOpenThread}
-        place={{ ...PLACE, ...place }}
       />
       <NoticeHost />
     </NoticeHostProvider>
@@ -179,10 +167,10 @@ async function settle(): Promise<void> {
   }
 }
 
-async function mount(place?: Partial<ScheduledPlace>): Promise<HTMLDivElement> {
+async function mount(): Promise<HTMLDivElement> {
   ({ root, container } = openRoot());
   act(() => {
-    root!.render(<Harness place={place} />);
+    root!.render(<Harness />);
   });
   await settle();
   return container;
@@ -217,6 +205,7 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  localStorage.clear();
   Reflect.deleteProperty(window, 'matchMedia');
   vi.clearAllMocks();
 });
@@ -318,6 +307,22 @@ const buttonNamed = (
     (button) => button.textContent === text,
   ) ?? null;
 
+const filterTrigger = (): HTMLElement =>
+  document.body.querySelector<HTMLElement>('[data-slot="filter-button"]')!;
+
+/** Picks a project (or All projects) in the list's filter. */
+async function filterBy(name: string): Promise<void> {
+  press(filterTrigger());
+  press(
+    [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"], [role="option"]',
+      ),
+    ].find((node) => node.textContent?.startsWith(name)) ?? null,
+  );
+  await settle();
+}
+
 const page = (): HTMLElement | null =>
   document.body.querySelector('[data-slot="schedule-detail"]');
 
@@ -329,7 +334,21 @@ const missedRun = {
 };
 
 describe('the Scheduled list', () => {
-  it('shows the open project’s schedules, and the others folded with a count and a mark for one that needs a look', async () => {
+  it('lists the schedules of every project in one list, each row saying its project', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule(),
+        aSchedule({ id: 's2', name: 'Nightly audit', projectId: 'p2' }),
+      ],
+    });
+    const el = await mount();
+
+    expect(filterTrigger().textContent).toContain('All projects');
+    expect(rowNamed(el, 'Dependency check').textContent).toContain('Alpha');
+    expect(rowNamed(el, 'Nightly audit').textContent).toContain('Beta');
+  });
+
+  it('narrows the list to the picked project and keeps it for the next visit', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [
         aSchedule(),
@@ -339,43 +358,64 @@ describe('the Scheduled list', () => {
           projectId: 'p2',
           missed: missedRun,
         }),
-        aSchedule({ id: 's3', name: 'Digest', projectId: 'p2' }),
       ],
     });
-    const el = await mount();
+    let el = await mount();
+    await filterBy('Alpha');
 
     expect(rowNamed(el, 'Dependency check')).toBeDefined();
     expect(rowNamed(el, 'Nightly audit')).toBeUndefined();
-    const fold = el.querySelector<HTMLElement>(
-      '[data-slot="other-projects"] [aria-expanded]',
-    )!;
-    expect(fold.textContent).toContain('Beta2');
-    expect(byLabel('A schedule here needs a look', fold)).not.toBeNull();
+    expect(
+      byLabel('A schedule in another project needs a look'),
+    ).not.toBeNull();
 
-    press(fold);
-    expect(rowNamed(el, 'Nightly audit')).toBeDefined();
-    expect(rowNamed(el, 'Digest')).toBeDefined();
+    act(() => root!.unmount());
+    document.body.innerHTML = '';
+    el = await mount();
+
+    expect(filterTrigger().textContent).toContain('Alpha');
+    expect(rowNamed(el, 'Nightly audit')).toBeUndefined();
   });
 
-  it('leaves the open project folded for the next one after its schedule was open', async () => {
+  it('says a picked project has nothing scheduled and shows every project again on a press', async () => {
     api.listSchedules.mockResolvedValue({
-      schedules: [aSchedule(), aSchedule({ id: 's2', projectId: 'p2' })],
+      schedules: [aSchedule({ projectId: 'p2' })],
     });
     const el = await mount();
-    press(byLabel('Dependency check', el));
+    await filterBy('Alpha');
+
+    expect(el.textContent).toContain('Nothing scheduled in Alpha');
+
+    press(buttonNamed('Show all projects'));
     await settle();
 
-    act(() => {
-      root!.render(<Harness place={{ projectId: 'p2', projectPresses: 1 }} />);
-    });
-    await settle();
+    expect(rowNamed(el, 'Dependency check')).toBeDefined();
+  });
 
-    expect(page()).toBeNull();
+  it('shows one New schedule button while nothing is scheduled', async () => {
+    api.listSchedules.mockResolvedValue({ schedules: [] });
+    await mount();
+
     expect(
-      el
-        .querySelector('[data-slot="other-projects"] [aria-expanded]')
-        ?.getAttribute('aria-expanded'),
-    ).toBe('false');
+      [...document.body.querySelectorAll('button')].filter(
+        (button) => button.textContent === 'New schedule',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('narrows the list from the sheet on a phone', async () => {
+    phoneViewport();
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule(),
+        aSchedule({ id: 's2', name: 'Nightly audit', projectId: 'p2' }),
+      ],
+    });
+    const el = await mount();
+    await filterBy('Beta');
+
+    expect(rowNamed(el, 'Nightly audit')).toBeDefined();
+    expect(rowNamed(el, 'Dependency check')).toBeUndefined();
   });
 
   it('names who works in the project for a schedule that names nobody', async () => {
@@ -387,16 +427,6 @@ describe('the Scheduled list', () => {
     expect(rowNamed(el, 'Dependency check').textContent).toContain(
       'Every day at 09:00 · ada',
     );
-  });
-
-  it('leaves a folded project unmarked while nothing there needs a look', async () => {
-    api.listSchedules.mockResolvedValue({
-      schedules: [aSchedule({ projectId: 'p2' })],
-    });
-    const el = await mount();
-
-    expect(el.textContent).toContain('Nothing scheduled in Alpha');
-    expect(byLabel('A schedule here needs a look', el)).toBeNull();
   });
 
   it('shows a failed first read with Retry, which reads the list again', async () => {
@@ -872,6 +902,11 @@ describe('Run now while a run is at work', () => {
 });
 
 describe('the editor', () => {
+  // The list filtered to Alpha, which New schedule then fills in.
+  beforeEach(() => {
+    localStorage.setItem('geniro:scheduled:project', 'p1');
+  });
+
   it('refuses an empty name and prompt, and says so beside each', async () => {
     api.listSchedules.mockResolvedValue({ schedules: [] });
     await mount();
@@ -981,17 +1016,19 @@ describe('the editor', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Repeats');
   });
 
-  it('asks for the project only where none is open', async () => {
+  it('asks for the project only while the filter shows every project', async () => {
+    localStorage.clear();
     api.listSchedules.mockResolvedValue({ schedules: [] });
     await mount();
     press(newScheduleButton());
-    expect(byLabel('Project')).toBeNull();
+    expect(byLabel('Project')).not.toBeNull();
     act(() => root!.unmount());
     document.body.innerHTML = '';
 
-    await mount({ projectId: null });
+    await mount();
+    await filterBy('Alpha');
     press(newScheduleButton());
-    expect(byLabel('Project')).not.toBeNull();
+    expect(byLabel('Project')).toBeNull();
   });
 
   it('saves a new name of a one-off that already ran, whose time is past', async () => {

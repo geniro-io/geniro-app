@@ -11,7 +11,7 @@ export const VALUE_ROW_CLASS =
   'flex min-h-row w-full min-w-0 items-center gap-[12px] px-[14px] py-[9px] text-left text-[13px] font-normal text-foreground max-sm:min-h-[52px] max-sm:py-[10px] max-sm:text-[15px]';
 
 export const VALUE_ROW_PRESS_CLASS =
-  'cursor-pointer transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline-inset disabled:cursor-not-allowed disabled:opacity-45';
+  'cursor-pointer transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline-inset disabled:cursor-not-allowed disabled:opacity-45';
 
 const valueVariants = cva(
   'ml-auto flex min-w-0 shrink-[3] items-center justify-end gap-[6px] text-right',

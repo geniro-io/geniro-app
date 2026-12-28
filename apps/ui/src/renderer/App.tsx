@@ -71,7 +71,6 @@ import { ShortcutsDialog } from './components/shortcuts-dialog';
 import { useSideColumnHidden } from './components/side-column';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
-import { DialogTakesBackContext } from './components/ui/dialog';
 import { cn } from './components/ui/utils';
 import {
   chordBlockedAt,
@@ -117,6 +116,7 @@ import { formatRoute, parseRoute, type Route } from './routing';
 import { attentionCount } from './scheduled/schedule-model';
 import type { ScheduledRequest } from './scheduled/Scheduled';
 import { useSchedules } from './scheduled/use-schedules';
+import { SectionsBoundary } from './sections-boundary';
 import { answerLineFlush } from './stats/line-flush';
 import { EpicAskContext } from './tasks/epic-thread-ask';
 import type { BoardRequest } from './tasks/Tasks';
@@ -129,6 +129,7 @@ import {
   useTerminalTabs,
 } from './terminal/use-terminal-tabs';
 import { answerSaveEdits } from './unsaved-edits';
+import { countWorkingThreads } from './updates/count-working-threads';
 import { footerUpdate } from './updates/update-status';
 import { useUpdateState } from './updates/use-update-state';
 import { useAgentSlots } from './use-agent-slots';
@@ -272,6 +273,8 @@ function viewOf(view: Route['view']): AppView {
 
 // A socket failure this soon after a Retry brought the daemon back is the socket catching up.
 const RETRY_SETTLE_MS = 6_000;
+/** How often a phone asks a Mac that did not answer, while the page is on screen. */
+const STATUS_RETRY_MS = 5_000;
 const SETTINGS_BACK_OWNERS = [SETTINGS_PAGE_BACK_OWNER];
 
 // Main's autopilot holds no socket until it finds a project armed, so a switch just turned on is told to it here.
@@ -1102,12 +1105,14 @@ export function App(): React.JSX.Element {
     window.addEventListener('online', again);
     window.addEventListener('focus', again);
     document.addEventListener('visibilitychange', again);
+    const timer = remote ? setInterval(again, STATUS_RETRY_MS) : undefined;
     return () => {
+      clearInterval(timer);
       window.removeEventListener('online', again);
       window.removeEventListener('focus', again);
       document.removeEventListener('visibilitychange', again);
     };
-  }, [statusError, readStatus]);
+  }, [statusError, readStatus, remote]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1138,12 +1143,20 @@ export function App(): React.JSX.Element {
       } else if (destination?.route === 'practice' && !remote) {
         setView('chats');
         setPracticeQueued(true);
+      } else if (destination?.route === 'explore') {
+        setGuideOpen(true);
       }
       if (!handle) {
         void connectDaemon();
       }
     },
     [connectDaemon, handle, remote],
+  );
+
+  const countWorking = useLatestCallback(
+    async (): Promise<number | null> =>
+      apis === null ? null : countWorkingThreads(apis),
+    [apis],
   );
 
   const runOnboardingAgain = useLatestCallback((): void => {
@@ -1760,6 +1773,7 @@ export function App(): React.JSX.Element {
                             ? { kind: 'none' }
                             : footerUpdate(update.state, updateEngaged)
                         }
+                        countWorking={countWorking}
                         onInstallUpdate={() => {
                           setUpdateEngaged(true);
                           void update.install();
@@ -1915,8 +1929,9 @@ export function App(): React.JSX.Element {
                           {/* A phone's Back closes a dialog of any screen before it leaves the
                               screen. Only the screens: what the shell opens by itself has no
                               press behind it, and a browser's Back skips an entry pushed so. */}
-                          <DialogTakesBackContext.Provider
-                            value={narrowViewport}>
+                          <SectionsBoundary
+                            section={view}
+                            narrow={narrowViewport}>
                             <SectionNavContext.Provider value={sectionNav}>
                               {/* Chats stays mounted (hidden) across nav switches so its live WS room
             and active-run selection survive a trip to Settings/Teams. */}
@@ -2270,6 +2285,7 @@ export function App(): React.JSX.Element {
                                       onAddMcpByHand={addMcpByHand}
                                       onOpenKnowledge={() => openKnowledge({})}
                                       onRunOnboarding={runOnboardingAgain}
+                                      countWorking={countWorking}
                                       practice={practice}
                                       onStartPractice={() =>
                                         void startPractice()
@@ -2288,7 +2304,7 @@ export function App(): React.JSX.Element {
                                 ) : null}
                               </Suspense>
                             </SectionNavContext.Provider>
-                          </DialogTakesBackContext.Provider>
+                          </SectionsBoundary>
                           {/* Above the debug drawer and, like it, below every view. */}
                           <div ref={setTerminalFoot} className="shrink-0" />
                           <TerminalDock place={terminalPlace}>
@@ -2356,7 +2372,7 @@ export function App(): React.JSX.Element {
                   <WhatsNewDialog
                     open={whatsNew.releases.length > 0}
                     releases={whatsNew.releases}
-                    since={whatsNew.since}
+                    changes={whatsNew.changes}
                     current={whatsNew.current ?? ''}
                     onClose={whatsNew.dismiss}
                     onOpenFullChangelog={() => {

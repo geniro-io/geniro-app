@@ -4141,16 +4141,37 @@ describe('Teams — the knowledge question of a delete from the library', () => 
 });
 
 describe('first team from onboarding', () => {
-  it('creates the example once, then opens it without starting a run', async () => {
-    const launch: TeamLaunch = {
-      route: 'team',
-      agent: 'codex',
-      teamMethod: 'example',
-      brief: '',
-    };
+  const launch = (
+    brief = '',
+    teamMethod: TeamLaunch['teamMethod'] = 'ai',
+  ): TeamLaunch => ({ route: 'team', agent: 'codex', teamMethod, brief });
+  const inDialog = (text: string): HTMLButtonElement =>
+    [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+    ].find((button) => button.textContent?.startsWith(text))!;
+  const pressInDialog = (text: string): Promise<void> =>
+    act(async () => inDialog(text).click());
+
+  it('asks how to start once the view is active, making nothing before a press; Cancel leaves the list', async () => {
     const handled = vi.fn();
-    await paint(true, launch, handled);
-    await paint(true, launch, handled);
+    const first = launch();
+    await paint(false, first, handled);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await paint(true, first, handled);
+    expect(inDialog('Start with an example')).toBeDefined();
+
+    await pressInDialog('Cancel');
+    await paint(true, first, handled);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(createTeam).not.toHaveBeenCalled();
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates the example and opens it without starting a run', async () => {
+    const handled = vi.fn();
+    await paint(true, launch(), handled);
+    await pressInDialog('Start with an example');
+
     expect(createTeam).toHaveBeenCalledTimes(1);
     expect(createTeam).toHaveBeenCalledWith({
       createTeamDto: { team: starterTeam('codex') },
@@ -4160,16 +4181,10 @@ describe('first team from onboarding', () => {
     expect(startTeamChat).not.toHaveBeenCalled();
   });
 
-  it('creates a one-member team for manual setup, on the chosen CLI, once the view is active', async () => {
-    const launch: TeamLaunch = {
-      route: 'team',
-      agent: 'codex',
-      teamMethod: 'graph',
-      brief: '',
-    };
-    await paint(false, launch);
-    expect(createTeam).not.toHaveBeenCalled();
-    await paint(true, launch);
+  it('Start empty creates a one-member team on the chosen agent', async () => {
+    await paint(true, launch());
+    await pressInDialog('Start empty');
+
     expect(createTeam).toHaveBeenCalledWith({
       createTeamDto: {
         team: {
@@ -4190,15 +4205,9 @@ describe('first team from onboarding', () => {
     expect(startTeamChat).not.toHaveBeenCalled();
   });
 
-  it('opens the builder chat on the brief typed at first launch, on the CLI chosen', async () => {
-    const launch: TeamLaunch = {
-      route: 'team',
-      agent: 'codex',
-      teamMethod: 'ai',
-      brief: 'Add a QA member',
-    };
-
-    await paint(true, launch, vi.fn());
+  it('opens the builder chat on the described job, a job typed in an older setup included', async () => {
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
 
     expect(startTeamChat).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -4206,8 +4215,65 @@ describe('first team from onboarding', () => {
         startTeamChatDto: expect.objectContaining({ agentKind: 'codex' }),
       }),
     );
-    expect(listTeamChats).not.toHaveBeenCalled();
     expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+  });
+
+  it('keeps the dialog and the described job when the team could not be made', async () => {
+    createTeam.mockRejectedValueOnce(new Error('disk full'));
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('disk full');
+    expect(dialog.querySelector('textarea')?.value).toBe('Add a QA member');
+    expect(startTeamChat).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog and the described job when only the chat did not open, and tries the chat alone again', async () => {
+    const handled = vi.fn();
+    startTeamChat.mockRejectedValueOnce(new Error('service unavailable'));
+    await paint(true, launch('Add a QA member'), handled);
+    await pressInDialog('Make the team');
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('service unavailable');
+    expect(dialog.querySelector('textarea')?.value).toBe('Add a QA member');
+    expect(handled).not.toHaveBeenCalled();
+    expect(inDialog('Start with an example').disabled).toBe(true);
+
+    await pressInDialog('Open the chat');
+
+    expect(createTeam).toHaveBeenCalledTimes(1);
+    expect(startTeamChat).toHaveBeenCalledTimes(2);
+    expect(startTeamChat).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slug: 'first-team' }),
+    );
+    expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be left while the team is being made', async () => {
+    let answer: (saved: { slug: string }) => void = () => {};
+    createTeam.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
+
+    expect(inDialog('Cancel').disabled).toBe(true);
+    await act(async () => answer({ slug: 'first-team' }));
+    expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+  });
+
+  it('starts on the way picked in an older setup, and makes nothing by itself', async () => {
+    await paint(true, launch('', 'example'));
+
+    expect(document.activeElement).toBe(inDialog('Start with an example'));
+    expect(createTeam).not.toHaveBeenCalled();
   });
 });
 

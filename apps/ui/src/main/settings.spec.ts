@@ -87,7 +87,7 @@ describe('readSettings', () => {
 
     const settings = readSettings();
     expect(settings.onboardingProgress).toEqual({
-      step: 'profiles',
+      step: 'agents',
       agent: null,
       route: 'chat',
       teamMethod: 'ai',

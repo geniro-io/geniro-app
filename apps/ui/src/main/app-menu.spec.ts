@@ -193,7 +193,7 @@ describe('applicationMenuTemplate', () => {
     expect(rows.map((row) => row.role)).not.toContain('forceReload');
   });
 
-  it('leads Help with Geniro guide, and that row opens the guide', () => {
+  it('leads Help with Look around Geniro, and that row opens the tour', () => {
     const openGuide = vi.fn();
     const help = applicationMenuTemplate({ ...APP, openGuide }).find(
       (item) => item.role === 'help',
@@ -202,7 +202,7 @@ describe('applicationMenuTemplate', () => {
     const rows = Array.isArray(submenu) ? submenu : [];
 
     expect(rows.map((row) => row.label)).toEqual([
-      'Geniro guide',
+      'Look around Geniro',
       'Practice with sample items',
       'Keyboard Shortcuts',
     ]);

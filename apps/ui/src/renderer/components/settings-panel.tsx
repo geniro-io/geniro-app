@@ -155,6 +155,7 @@ export function SettingsPanelRow({
   htmlFor,
   description,
   hint,
+  hintReach,
   error,
   layout,
   settingId,
@@ -170,6 +171,8 @@ export function SettingsPanelRow({
   description?: React.ReactNode;
   /** A longer explanation behind a "?" after the label, shown on hover or keyboard focus. */
   hint?: React.ReactNode;
+  /** `past`: on a touch screen the "?" presses a full 44px, in room kept free after it. */
+  hintReach?: 'past';
   /** What is wrong with the value, in the description's place while it stands. */
   error?: React.ReactNode;
   /**
@@ -189,7 +192,11 @@ export function SettingsPanelRow({
       {attention ? <AttentionBar /> : null}
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
-          <span className="flex items-center gap-[6px]">
+          <span
+            className={cn(
+              'flex items-center gap-[6px]',
+              hintReach === 'past' && 'pointer-coarse:pr-[20px]',
+            )}>
             <Label
               htmlFor={htmlFor}
               className={cn(
@@ -202,7 +209,9 @@ export function SettingsPanelRow({
               <HelpHint
                 subject={label}
                 slot="settings-panel-hint"
-                reach={htmlFor === undefined ? 'words' : 'tight'}>
+                reach={
+                  hintReach ?? (htmlFor === undefined ? 'words' : 'tight')
+                }>
                 {typeof hint === 'string' ? (
                   hint
                     .split('\n\n')

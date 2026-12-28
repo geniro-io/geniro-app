@@ -237,12 +237,12 @@ describe('settings-0002-onboarding-step-ids', () => {
   });
 
   it.each([
-    [0, 'intro'],
+    [0, 'agents'],
     [1, 'agents'],
-    [2, 'profiles'],
+    [2, 'agents'],
     [3, 'start'],
   ])(
-    'names the numbered step %i as %s, keeping the other fields',
+    'opens the numbered step %i at %s, keeping the other fields',
     (number, name) => {
       writeRaw(
         JSON.stringify({
@@ -287,6 +287,58 @@ describe('settings-0002-onboarding-step-ids', () => {
 
     expect(result?.to).toBe(SETTINGS_VERSION);
     expect(readRaw().remoteAccessEnabled).toBe(false);
+  });
+});
+
+describe('settings-0005-three-onboarding-steps', () => {
+  const progress = (step: unknown) => ({
+    step,
+    agent: 'claude',
+    route: 'team',
+    teamMethod: 'example',
+    brief: 'Draft the spec',
+  });
+
+  it.each([
+    ['intro', 'agents'],
+    ['tour', 'agents'],
+    ['agents', 'agents'],
+    ['profiles', 'agents'],
+    ['settings', 'settings'],
+    ['start', 'start'],
+  ])(
+    'a setup left at %s goes on at %s with everything chosen before',
+    (before, after) => {
+      writeRaw(
+        JSON.stringify({
+          settingsVersion: 4,
+          onboardingProgress: progress(before),
+        }),
+      );
+
+      migrateSettingsFile(mocks.userData, undefined, NOW);
+
+      expect(readRaw().onboardingProgress).toEqual(progress(after));
+      expect(readSettings().onboardingProgress).toEqual(progress(after));
+    },
+  );
+
+  it.each([
+    ['no saved step', null],
+    ['a malformed one', 'tour'],
+  ])('leaves a finished profile with %s finished', (_label, saved) => {
+    writeRaw(
+      JSON.stringify({
+        settingsVersion: 4,
+        onboardingComplete: true,
+        onboardingProgress: saved,
+      }),
+    );
+
+    migrateSettingsFile(mocks.userData, undefined, NOW);
+
+    expect(readRaw().onboardingProgress).toEqual(saved);
+    expect(readSettings().onboardingComplete).toBe(true);
   });
 });
 
@@ -359,7 +411,7 @@ describe('settings-0004-code-mode-edits-on', () => {
 
       expect(result).toEqual({
         from: 3,
-        to: 4,
+        to: SETTINGS_VERSION,
         backup: join(
           mocks.userData,
           SETTINGS_BACKUPS_DIR,
@@ -369,7 +421,7 @@ describe('settings-0004-code-mode-edits-on', () => {
       });
       expect(readFileSync(result?.backup ?? '', 'utf8')).toBe(original);
       expect(readRaw()).toEqual({
-        settingsVersion: 4,
+        settingsVersion: SETTINGS_VERSION,
         geniroTools: 'code',
         codeModeBridges: expected,
       });
@@ -379,7 +431,7 @@ describe('settings-0004-code-mode-edits-on', () => {
   it('runs once: an edits bridge switched off after it stays off', () => {
     writeRaw(
       JSON.stringify({
-        settingsVersion: 4,
+        settingsVersion: SETTINGS_VERSION,
         codeModeBridges: { files: true, shell: true, edits: false },
       }),
     );
@@ -393,7 +445,7 @@ describe('settings-0004-code-mode-edits-on', () => {
   });
 
   it('is the version this build writes', () => {
-    expect(SETTINGS_VERSION).toBe(4);
+    expect(SETTINGS_VERSION).toBe(5);
   });
 });
 

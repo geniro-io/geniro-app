@@ -109,6 +109,7 @@ import { currentRunSettings } from '../run-settings';
 import { useUnsavedEdits } from '../unsaved-edits';
 import { useSharedCapabilities } from '../use-capabilities';
 import { ChangedElsewhereNotice } from './changed-elsewhere-notice';
+import { FirstTeamDialog, type FirstTeamWay } from './first-team-dialog';
 import { HeldProblems } from './held-problems';
 import { InstructionsCard } from './instructions-card';
 import { inHeldOrder, isUnreadable, type LibraryEntry } from './library-order';
@@ -661,6 +662,9 @@ export function Teams({
   );
   const narrow = useNarrowViewport();
   const launchClaimed = useRef<TeamLaunch | null>(null);
+  const [firstTeam, setFirstTeam] = useState<TeamLaunch | null>(null);
+  /** The first team, made, while its chat has not opened yet. */
+  const [firstTeamMade, setFirstTeamMade] = useState<string | null>(null);
   const openClaimed = useRef<string | null>(null);
   /** A requested team waiting on the "Leave without saving?" answer. */
   const openAfterLeave = useRef<string | null>(null);
@@ -1471,19 +1475,15 @@ export function Teams({
   const startBuilderChat = useLatestCallback(
     async (slug: string, agent: CliKind, draft: string): Promise<void> => {
       if (!apis) {
-        return;
+        throw new Error('Geniro is not connected.');
       }
-      try {
-        const run = await startChangeChat(
-          (startTeamChatDto) =>
-            apis.teams.startTeamChat({ slug, startTeamChatDto }),
-          agent,
-        );
-        builderChat.refresh();
-        onOpenThread?.(run.id, draft);
-      } catch (err) {
-        setError(describeDaemonError(err));
-      }
+      const run = await startChangeChat(
+        (startTeamChatDto) =>
+          apis.teams.startTeamChat({ slug, startTeamChatDto }),
+        agent,
+      );
+      builderChat.refresh();
+      onOpenThread?.(run.id, draft);
     },
     [apis, builderChat.refresh, onOpenThread],
   );
@@ -1629,48 +1629,78 @@ export function Teams({
       return;
     }
     launchClaimed.current = firstLaunch;
-    const launch = firstLaunch;
-    void (async () => {
-      try {
-        if (launch.teamMethod === 'import') {
-          await importTeam();
-        } else {
-          const brief = launch.brief.trim();
-          const created =
-            launch.teamMethod === 'example'
-              ? starterTeam(launch.agent)
-              : teamFromMeta(
-                  {
-                    name: 'My first team',
-                    ...(brief ? { description: brief } : {}),
-                  },
-                  launch.agent,
-                );
-          const saved = await api.createTeam({
-            createTeamDto: { team: created },
-          });
-          await refreshList();
-          await openTeam(saved.slug);
-          if (launch.teamMethod === 'ai') {
-            await startBuilderChat(saved.slug, launch.agent, brief);
-          }
-        }
-      } catch (err) {
-        setError(describeDaemonError(err));
-      } finally {
-        onFirstLaunchHandled?.();
+    setFirstTeam(firstLaunch);
+  }, [firstLaunch, active, api]);
+
+  const closeFirstTeam = useLatestCallback((): void => {
+    setFirstTeam(null);
+    setFirstTeamMade(null);
+    onFirstLaunchHandled?.();
+  }, [onFirstLaunchHandled]);
+
+  const startFirstTeam = useLatestCallback(
+    async (way: FirstTeamWay, brief: string): Promise<void> => {
+      if (firstTeam === null) {
+        return;
       }
-    })();
-  }, [
-    firstLaunch,
-    active,
-    api,
-    refreshList,
-    openTeam,
-    importTeam,
-    startBuilderChat,
-    onFirstLaunchHandled,
-  ]);
+      if (!api) {
+        throw new Error('Geniro is not connected.');
+      }
+      const { agent } = firstTeam;
+      if (way === 'import') {
+        closeFirstTeam();
+        await importTeam();
+        return;
+      }
+      let slug = firstTeamMade;
+      if (slug === null) {
+        try {
+          const saved = await api.createTeam({
+            createTeamDto: {
+              team:
+                way === 'example'
+                  ? starterTeam(agent)
+                  : teamFromMeta(
+                      {
+                        name: 'My first team',
+                        ...(brief ? { description: brief } : {}),
+                      },
+                      agent,
+                    ),
+            },
+          });
+          slug = saved.slug;
+        } catch (err) {
+          throw new Error(describeDaemonError(err), { cause: err });
+        }
+      }
+      if (way === 'ai') {
+        try {
+          await startBuilderChat(slug, agent, brief);
+        } catch (err) {
+          setFirstTeamMade(slug);
+          void refreshList();
+          throw new Error(
+            `The team is ready, but its chat did not open. ${describeDaemonError(err)}`,
+            { cause: err },
+          );
+        }
+      }
+      closeFirstTeam();
+      await refreshList();
+      await openTeam(slug);
+    },
+    [
+      firstTeam,
+      firstTeamMade,
+      api,
+      closeFirstTeam,
+      importTeam,
+      refreshList,
+      openTeam,
+      startBuilderChat,
+    ],
+  );
 
   useEffect(() => {
     if (openRequest === null) {
@@ -2276,6 +2306,15 @@ export function Teams({
               setCreateOpen(false);
               setNewAgentOpen(true);
             }}
+          />
+        )}
+        {firstTeam === null ? null : (
+          <FirstTeamDialog
+            brief={firstTeam.brief}
+            earlier={firstTeam.teamMethod}
+            teamMade={firstTeamMade !== null}
+            onStart={startFirstTeam}
+            onClose={closeFirstTeam}
           />
         )}
         {newAgentDialog((wire) => onOpenAgent?.(wire.id))}

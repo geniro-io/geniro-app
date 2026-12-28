@@ -14,6 +14,10 @@
 - The terminal is a drawer under the open chat, 240px high, not across the window; on another page it stands at the window's foot. The browser and the terminal open from ⋯.
 - An agent has one colour everywhere in a chat: its card, its page, its lane in Time and cost.
 - Usage (replaces Step 10's layout): the four figures carry no sparkline, lines added and removed stand under Pull requests, whose chart switches to them, the running total is "Total", and Replies and tokens, How chats ended, Tools and connections and Geniro's own requests are rows that each state a figure and open a page of their own. A phone lists Where it went as name, amount and bar; a press opens the rest of a row.
+- First run (replaces Step 12's onboarding frame and the whole of Step 12b's structure): three steps, Connect an agent app, Bring your work in, Where do you want to start; accounts open inside an app's row, and Later stands on every step. The settings it no longer asks keep their defaults. The tour is **Look around Geniro**, in Help and as the last step's fourth choice; the setup opens again from Settings → General.
+- Pairing: "Connect to your Mac", six boxes in two groups of three over one field, Connect right under them, both in view with the keyboard up.
+- Faults: one screen for a failed start, a Mac that does not answer and a broken page (what happened, what is safe, one button, Copy details); a broken page leaves the navigation in place.
+- Updates: "Restart to update" opens a card with Restart now and Later. What's new is a centred 500px dialog with one highlight and "All N changes" (it was 680px with every kind listed). After a crash the stopped chats stand ticked at once.
 - Hint text: `#686868` light, `#929292` dark, for 4.5:1 on every surface; the mocks draw `#6e6e6e` and `#8f8f8f`.
 
 Card GEN-363. The redesign is agreed screen by screen with the user, then implemented in one go after the last screen. This file is the running record: what was shown, what was decided, what the implementation must do. **Repository copy:** start from `README.md`. `references.md` labels every reference screenshot under `shots/`; rejected and alternative drawings, and the screenshots of the app before the redesign (`shots/current*`), are not in the repository. The section "Open questions resolved" near the end overrides earlier steps where they disagree.
@@ -664,6 +668,8 @@ Every setting, its label and its hint; autosave; every delete asking first; the 
 
 ## Step 12 — Service screens (decided 2026-11-29)
 
+**Changed 2026-12-27:** first run, pairing, the fault screens, the update card and What's new follow the list at the top of this file; the look of these screens and the logo stay.
+
 Page `redesign-step-12` (file `step-12-service.html`, screenshots `shots/step-12/`, current state `shots/current-step-12/`, generator `build/step12.cjs` over `build/step12-a.cjs`, `build/step11-a.cjs`, `build/step11.css` and `build/step12.css`). Scenes: desktop onboarding step 2 and step 4, the app with one alert strip, the update control and an in-app notice, the What's new dialog, startup; a paired tablet's pairing screen; phone pairing (typing, wrong code), lost connection, startup, a crashed screen.
 
 Since this step the mock pages are photographed with `build/shoot.cjs` (plain CDP over a browser's debugging address; `agent-browser get cdp-url` gives one), because the Playwright tools are no longer connected.
@@ -733,6 +739,8 @@ The six onboarding steps (Step 12b) and every branch of the last one, Where to s
 - The current phone and tablet look of these screens was not captured.
 
 ## Step 12b — onboarding tour and settings (decided 2026-12-03)
+
+**Replaced 2026-12-27** by the three-step first run at the top of this file. The tour's scenes and rules 3, 5, 6, 7 and 8 stand.
 
 Page `redesign-step-12b` (file `step-12b-onboarding.html`, screenshots `shots/step-12b/`, references in `references.md`). The frames and the scene and settings data are the approved plan page v6; the Russian narrative, the callouts, the side panel and the Today / Proposed switch are left out.
 

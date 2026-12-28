@@ -12,7 +12,6 @@ const HEADINGS = [
   'chats/target-list.tsx',
   'chats/target-select.tsx',
   'chats/who-chip.tsx',
-  'onboarding/Onboarding.tsx',
   'onboarding/feature-tour.tsx',
   'onboarding/tour-scenes/scene-parts.tsx',
   'settings/Settings.tsx',

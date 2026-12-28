@@ -609,7 +609,7 @@ describe('App — the first question to main goes unanswered', () => {
     await flush();
 
     expect(startupScreen()?.dataset.state).toBe('failed');
-    expect(startupScreen()?.textContent).toContain(MAC_NOT_ANSWERING);
+    expect(startupScreen()?.textContent).toContain('Your Mac isn’t answering');
     expect(ensureDaemon).not.toHaveBeenCalled();
 
     back();
@@ -618,6 +618,31 @@ describe('App — the first question to main goes unanswered', () => {
     });
     await flush();
 
+    expect(startupScreen()?.dataset.state).toBe('starting');
+    expect(ensureDaemon).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again by itself while the Mac is away, with no press and no news from the device', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { ensureDaemon, back } = offline();
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const wait = async (): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await flush();
+    };
+    await wait();
+    expect(startupScreen()?.dataset.state).toBe('failed');
+
+    back();
+    await wait();
     expect(startupScreen()?.dataset.state).toBe('starting');
     expect(ensureDaemon).toHaveBeenCalledTimes(1);
   });
@@ -700,6 +725,9 @@ describe('App — while the daemon starts', () => {
     await flush();
 
     expect(startupScreen()?.dataset.state).toBe('failed');
+    await act(async () => {
+      buttonNamed('Details')!.click();
+    });
     expect(startupScreen()?.textContent).toContain(
       'not answering its health check',
     );
@@ -711,6 +739,9 @@ describe('App — while the daemon starts', () => {
 
     expect(ensureDaemon).toHaveBeenCalledTimes(2);
     // The second attempt's own reason, not the first one left standing.
+    await act(async () => {
+      buttonNamed('Details')!.click();
+    });
     expect(startupScreen()?.textContent).toContain('exited during startup');
   });
 
@@ -943,7 +974,7 @@ describe('App — What’s new across an in-app update', () => {
   });
 });
 
-describe('App — the Geniro guide', () => {
+describe('App — Look around Geniro', () => {
   const READY = {
     onboardingComplete: true,
     daemon: { connected: false, handle: null, migrating: null },
@@ -1022,7 +1053,7 @@ describe('App — the Geniro guide', () => {
       },
     );
     const close = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === 'Close guide',
+      (button) => button.textContent?.trim() === 'Done',
     );
 
     await act(async () => {
@@ -1060,63 +1091,71 @@ describe('App — the Geniro guide', () => {
     expect(guide()).not.toBeNull();
   });
 
-  it('ignores a guide push while onboarding runs, and finishing onboarding does not open it', async () => {
-    let pushGuide: (() => void) | null = null;
-    let stored: Settings = {
-      ...DEFAULT_SETTINGS,
-      onboardingComplete: false,
-      featureGuideShown: false,
-      lastSeenChangelogVersion: READY.appVersion,
-      onboardingProgress: {
-        step: 'start',
-        agent: null,
-        route: 'explore',
-        teamMethod: 'ai',
-        brief: '',
-      },
-    };
-    runtimeOverride.remote = false;
-    window.geniro = createPreloadStub({
-      ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
-      getStatus: () => Promise.resolve({ ...READY, onboardingComplete: false }),
-      getSettings: () => Promise.resolve(stored),
-      completeOnboarding: () => {
-        stored = {
-          ...stored,
-          onboardingComplete: true,
-          featureGuideShown: true,
-        };
-        return Promise.resolve(stored);
-      },
-      onOpenGuide: (listener) => {
-        pushGuide = listener;
-        return () => undefined;
-      },
-    });
-    await act(async () => {
-      root.render(<App />);
-    });
-    await flush();
-    await flush();
-    expect(container.querySelector('[data-slot="onboarding"]')).not.toBeNull();
+  for (const [press, opens] of [
+    ['Later', false],
+    ['Start', true],
+  ] as const) {
+    it(`ignores a guide push while onboarding runs; with Look around chosen, ${press} ${opens ? 'opens' : 'does not open'} the tour`, async () => {
+      let pushGuide: (() => void) | null = null;
+      let stored: Settings = {
+        ...DEFAULT_SETTINGS,
+        onboardingComplete: false,
+        featureGuideShown: false,
+        lastSeenChangelogVersion: READY.appVersion,
+        onboardingProgress: {
+          step: 'start',
+          agent: null,
+          route: 'explore',
+          teamMethod: 'ai',
+          brief: '',
+        },
+      };
+      runtimeOverride.remote = false;
+      window.geniro = createPreloadStub({
+        ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
+        getStatus: () =>
+          Promise.resolve({ ...READY, onboardingComplete: false }),
+        getSettings: () => Promise.resolve(stored),
+        completeOnboarding: () => {
+          stored = {
+            ...stored,
+            onboardingComplete: true,
+            featureGuideShown: true,
+          };
+          return Promise.resolve(stored);
+        },
+        onOpenGuide: (listener) => {
+          pushGuide = listener;
+          return () => undefined;
+        },
+      });
+      await act(async () => {
+        root.render(<App />);
+      });
+      await flush();
+      await flush();
+      expect(
+        container.querySelector('[data-slot="onboarding"]'),
+      ).not.toBeNull();
 
-    await act(async () => {
-      pushGuide?.();
-    });
-    expect(guide()).toBeNull();
+      await act(async () => {
+        pushGuide?.();
+      });
+      expect(guide()).toBeNull();
 
-    const explore = [
-      ...container.querySelectorAll<HTMLButtonElement>('footer button'),
-    ].find((button) => button.textContent?.trim() === 'Explore Geniro');
-    await act(async () => {
-      explore?.click();
-    });
-    await flush();
-    await flush();
+      const finish = [
+        ...container.querySelectorAll<HTMLButtonElement>('footer button'),
+      ].find((button) => button.textContent?.trim() === press);
+      await act(async () => {
+        finish?.click();
+      });
+      await flush();
+      await flush();
 
-    expect(container.querySelector('[data-slot="onboarding"]')).toBeNull();
-    expect(guide()).toBeNull();
-  });
+      expect(container.querySelector('[data-slot="onboarding"]')).toBeNull();
+      expect(guide() !== null).toBe(opens);
+    });
+  }
 
   it('opens when the Help menu sends the guide channel', async () => {
     let pushGuide: (() => void) | null = null;
@@ -1287,7 +1326,7 @@ describe('App — the Geniro guide', () => {
       expect(offer()).toBeNull();
 
       const close = [...document.querySelectorAll('button')].find(
-        (button) => button.textContent?.trim() === 'Close guide',
+        (button) => button.textContent?.trim() === 'Done',
       );
       await act(async () => {
         close?.click();
@@ -1751,7 +1790,7 @@ describe('App — the Geniro guide', () => {
 
       const start = [
         ...container.querySelectorAll<HTMLButtonElement>('footer button'),
-      ].find((button) => button.textContent?.trim() === 'Start practice');
+      ].find((button) => button.textContent?.trim() === 'Start');
       if (realSequence) {
         const actEnvironment = globalThis as {
           IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -1987,7 +2026,7 @@ describe('App — the Geniro guide', () => {
       await flush();
       expect(popup()).toBe(false);
       const closeGuide = [...document.querySelectorAll('button')].find(
-        (button) => button.textContent?.trim() === 'Close guide',
+        (button) => button.textContent?.trim() === 'Done',
       );
       expect(closeGuide).toBeDefined();
 
@@ -3518,8 +3557,10 @@ describe('App — phone pages and the tab bar', () => {
     });
     await waitUntil(() => onboarding() !== null);
     expect(
-      onboarding()?.querySelector('[aria-current="step"]')?.textContent,
-    ).toContain('Welcome');
+      onboarding()
+        ?.querySelector('[aria-current="step"]')
+        ?.getAttribute('aria-label'),
+    ).toContain('Step 1 of 3');
     expect(shell()).not.toBeNull();
     expect(terminalMock.mounts).toBeGreaterThan(0);
 

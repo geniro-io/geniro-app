@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   addToReleases,
   type ChangelogRelease,
-  digestReleases,
   parseChangelog,
   parseFragment,
   planWhatsNew,
+  releaseHighlight,
   renderChangelog,
 } from './changelog';
 
@@ -288,13 +288,13 @@ describe('planWhatsNew', () => {
 
     expect(plan.show.map((r) => r.version)).toEqual(['1.4.0', '1.2.0']);
     expect(plan.record).toBe('1.4.0');
-    expect(plan.since).toBe('1.1.0');
+    expect(plan.changes).toBe(3);
   });
 
   it('never opens or records on a beta, so the next stable covers everything since the last stable seen', () => {
     expect(
       planWhatsNew({ ...base, lastSeen: '1.1.0', current: '1.5.0-beta.3' }),
-    ).toEqual({ show: [], record: null, since: null });
+    ).toEqual({ show: [], changes: 0, record: null });
 
     const withBetas = [
       { ...release('1.5.0-beta.3'), prerelease: true },
@@ -339,7 +339,7 @@ describe('planWhatsNew', () => {
   it('records silently when the skipped releases hold only Internal entries', () => {
     const plan = planWhatsNew({ ...base, lastSeen: '1.2.0', current: '1.3.0' });
 
-    expect(plan).toEqual({ show: [], record: '1.3.0', since: '1.2.0' });
+    expect(plan).toEqual({ show: [], changes: 1, record: '1.3.0' });
   });
 
   it('opens nothing and records nothing once the running version was seen', () => {
@@ -347,8 +347,8 @@ describe('planWhatsNew', () => {
       planWhatsNew({ ...base, lastSeen: '1.4.0', current: '1.4.0' }),
     ).toEqual({
       show: [],
+      changes: 0,
       record: null,
-      since: null,
     });
   });
 
@@ -360,14 +360,13 @@ describe('planWhatsNew', () => {
       current: '1.4.0',
     });
 
-    expect(plan).toEqual({ show: [], record: '1.4.0', since: null });
+    expect(plan).toEqual({ show: [], changes: 0, record: '1.4.0' });
   });
 
   it('shows only the running release to a profile that never recorded one', () => {
     const plan = planWhatsNew({ ...base, lastSeen: null, current: '1.4.0' });
 
     expect(plan.show.map((r) => r.version)).toEqual(['1.4.0']);
-    expect(plan.since).toBeNull();
   });
 
   it('records without showing after a downgrade', () => {
@@ -375,8 +374,8 @@ describe('planWhatsNew', () => {
       planWhatsNew({ ...base, lastSeen: '1.4.0', current: '1.2.0' }),
     ).toEqual({
       show: [],
+      changes: 0,
       record: '1.2.0',
-      since: '1.4.0',
     });
   });
 
@@ -390,8 +389,8 @@ describe('planWhatsNew', () => {
       }),
     ).toEqual({
       show: [],
+      changes: 0,
       record: null,
-      since: null,
     });
   });
 
@@ -403,47 +402,54 @@ describe('planWhatsNew', () => {
     });
 
     expect(plan.show.map((r) => r.version)).toEqual(['1.4.0']);
-    expect(plan.since).toBeNull();
   });
 });
 
-describe('digestReleases', () => {
-  it('lists each kind once, in kind order, with every release’s entries tagged and Internal left out', () => {
+describe('releaseHighlight', () => {
+  const NOTE = `A short lead.
+
+## Highlights
+
+### Talk instead of typing
+Press the microphone and talk. **Nothing** is sent.
+
+![Dictation settings](./assets/dictation.png)
+
+### A second one
+Not this.
+
+## Also new
+- A line`;
+
+  it('is the first highlight of the newest note, its picture apart from its words', () => {
     expect(
-      digestReleases([
-        {
-          version: '1.3.0',
-          date: '2026-03-01',
-          sections: [
-            { kind: 'new', entries: [{ text: 'n3' }] },
-            { kind: 'fixed', entries: [{ text: 'f3a' }, { text: 'f3b' }] },
-            { kind: 'internal', entries: [{ text: 'i3' }] },
-          ],
-        },
-        {
-          version: '1.2.0',
-          date: '2026-02-01',
-          sections: [
-            { kind: 'improved', entries: [{ text: 'm2' }] },
-            { kind: 'fixed', entries: [{ text: 'f2' }] },
-          ],
-        },
+      releaseHighlight([
+        release('1.5.1', 'fixed'),
+        { ...release('1.5.0'), notes: NOTE },
+        { ...release('1.4.0'), notes: '### Older' },
       ]),
-    ).toEqual([
-      { kind: 'new', entries: [{ text: 'n3', version: '1.3.0' }] },
-      { kind: 'improved', entries: [{ text: 'm2', version: '1.2.0' }] },
-      {
-        kind: 'fixed',
-        entries: [
-          { text: 'f3a', version: '1.3.0' },
-          { text: 'f3b', version: '1.3.0' },
-          { text: 'f2', version: '1.2.0' },
-        ],
-      },
-    ]);
+    ).toEqual({
+      title: 'Talk instead of typing',
+      text: 'Press the microphone and talk. **Nothing** is sent.',
+      picture: { src: './assets/dictation.png', alt: 'Dictation settings' },
+    });
   });
 
-  it('is empty when the releases hold only Internal entries', () => {
-    expect(digestReleases([release('1.1.0', 'internal')])).toEqual([]);
+  it('reads the address a packaged build writes in angle brackets', () => {
+    const src = 'file:///Applications/Geniro%20(1).app/assets/row.png';
+    expect(
+      releaseHighlight([
+        { ...release('1.5.0'), notes: `### Rows\n![The row](<${src}>)` },
+      ])?.picture,
+    ).toEqual({ src, alt: 'The row' });
+  });
+
+  it('is the newest release’s first change when no release has a note with a highlight', () => {
+    expect(
+      releaseHighlight([
+        { ...release('1.5.0', 'fixed'), notes: 'Only a lead.' },
+        release('1.4.0'),
+      ]),
+    ).toEqual({ title: 'entry 1.5.0', text: '', picture: null });
   });
 });

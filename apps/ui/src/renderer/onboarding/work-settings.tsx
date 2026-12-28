@@ -1,14 +1,28 @@
 import { useState } from 'react';
 
+import {
+  isReplyLanguage,
+  REPLY_LANGUAGE_MAX_LENGTH,
+} from '../../shared/contracts';
+import { LiveInput } from '../components/live-text-fields';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from '../components/live-value';
 import { MemoryImportDialog } from '../components/memory-import-dialog';
-import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
 import { Switch } from '../components/ui/switch';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import { useProjects } from '../projects/use-projects';
+import { GENERAL_SETTINGS } from '../settings/catalog/general';
+import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
+import { NOTIFICATIONS_SETTINGS } from '../settings/catalog/notifications';
 import { SEARCH_SETTINGS } from '../settings/catalog/search';
 import {
   messageOf,
@@ -16,6 +30,7 @@ import {
   useSearchModelState,
 } from '../settings/search-model-state';
 import { useMemoryImport } from '../settings/use-memory-import';
+import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import {
   searchNote,
   type SettingsWriteQueue,
@@ -26,11 +41,10 @@ import {
 const NO_PROJECTS: readonly { id: string; name: string }[] = [];
 
 /**
- * Onboarding's first step: the choices that carry what the user already has
- * into Geniro — shared memory, the notes their CLIs kept, one notebook, and
- * search by meaning over notes, documents and chats.
+ * Setup's second step: what carries the user's work into Geniro, and how it
+ * looks and answers. Every change is written at once, through `enqueue`.
  */
-export function MoveInSettings({
+export function WorkSettings({
   apis,
   enqueue,
   onError,
@@ -39,9 +53,15 @@ export function MoveInSettings({
   enqueue: SettingsWriteQueue;
   onError: (message: string) => void;
 }): React.JSX.Element {
-  const { settings, write, reload } = useStepSettings({ enqueue, onError });
+  const replyLanguage = useOwnLiveValue('');
+  const { settings, write, reload } = useStepSettings({
+    enqueue,
+    onError,
+    onLoaded: (loaded) => replyLanguage.set(loaded.replyLanguage ?? ''),
+  });
   const search = useSearchModelState();
   const projects = useProjects(apis, null).projects ?? NO_PROJECTS;
+  const phone = useNarrowViewport();
   const [imported, setImported] = useState<string | null>(null);
   const memoryImport = useMemoryImport({
     api: apis?.memories ?? null,
@@ -54,14 +74,14 @@ export function MoveInSettings({
   });
 
   if (settings === null) {
-    return <Skeleton className="h-[300px] w-full rounded-card" />;
+    return <Skeleton className="h-[340px] w-full rounded-card" />;
   }
 
   const memoryOn = settings.memory.enabled;
   const meaningOn = search.state !== null && switchReadsOn(search.state.phase);
 
   return (
-    <SettingsGroup title="Bring your work in">
+    <>
       <SettingsPanel>
         <StepRow
           entry={MEMORY_SETTINGS.sharedMemory}
@@ -74,13 +94,12 @@ export function MoveInSettings({
         </StepRow>
         <StepRow
           entry={MEMORY_SETTINGS.import}
-          label="Notes your CLIs already keep"
           note={imported}
           disabled={!memoryOn}>
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={!memoryOn || apis === null}
             onClick={memoryImport.start}>
             Import…
@@ -103,10 +122,11 @@ export function MoveInSettings({
           entry={SEARCH_SETTINGS.searchByMeaning}
           htmlFor="onboarding-search-enabled"
           macOnly
+          macValue={meaningOn ? 'On' : 'Off'}
           note={searchNote(search.state)}>
           {search.state?.phase === 'downloading' ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               title="Stop the download and delete the part that arrived"
               onClick={() =>
@@ -134,6 +154,34 @@ export function MoveInSettings({
             }
           />
         </StepRow>
+        <StepRow
+          entry={NOTIFICATIONS_SETTINGS.notifications}
+          htmlFor="onboarding-notifications">
+          <Switch
+            id="onboarding-notifications"
+            checked={settings.notificationsEnabled}
+            onCheckedChange={(on) => void write({ notificationsEnabled: on })}
+          />
+        </StepRow>
+        <ReplyLanguageRow
+          text={replyLanguage}
+          saved={settings.replyLanguage ?? ''}
+          write={write}
+        />
+        <StepRow entry={GENERAL_SETTINGS.theme} layout="choice">
+          <SegmentedControl
+            ariaLabel={GENERAL_SETTINGS.theme.label}
+            options={THEME_OPTIONS}
+            value={settings.theme}
+            size={phone ? 'touch' : 'default'}
+            className={phone ? 'mt-[10px] w-full' : undefined}
+            onSelect={(theme) =>
+              void write({ theme }, () =>
+                saveThemePreference(theme, settings.theme),
+              )
+            }
+          />
+        </StepRow>
       </SettingsPanel>
       <MemoryImportDialog
         open={memoryImport.open}
@@ -145,6 +193,44 @@ export function MoveInSettings({
         projects={projects}
         onImport={(rows) => void memoryImport.run(rows)}
       />
-    </SettingsGroup>
+    </>
+  );
+}
+
+function ReplyLanguageRow({
+  text,
+  saved,
+  write,
+}: {
+  text: LiveValue<string>;
+  saved: string;
+  write: ReturnType<typeof useStepSettings>['write'];
+}): React.JSX.Element {
+  const valid = useLiveValueFact(text, (value) => isReplyLanguage(value));
+  return (
+    <StepRow
+      entry={INSTRUCTIONS_SETTINGS.replyLanguage}
+      htmlFor="onboarding-reply-language"
+      error={
+        valid
+          ? null
+          : 'Contains a line break or an invisible character — not saved. Type the language’s name.'
+      }>
+      <LiveInput
+        id="onboarding-reply-language"
+        className="w-[150px]"
+        text={text}
+        maxLength={REPLY_LANGUAGE_MAX_LENGTH}
+        placeholder="Any language"
+        aria-invalid={valid ? undefined : true}
+        onBlur={() => {
+          const language = text.get().trim();
+          if (isReplyLanguage(text.get()) && language !== saved) {
+            text.set(language);
+            void write({ replyLanguage: language });
+          }
+        }}
+      />
+    </StepRow>
   );
 }

@@ -20,6 +20,6 @@
 
 ![A new chat: the New chat menu lists three saved setups (Opus with high effort, Codex, Cursor)](../screenshots/run-configs.png)
 
-![Settings, General: the theme, keyboard shortcuts, running onboarding again, practice with sample items, and the notification rows for system banners, macOS permission, the Dock count, memory and disk warnings and recent notifications](../screenshots/settings.png)
+![Settings, General: the theme, keyboard shortcuts, setting Geniro up again, practice with sample items, and the notification rows for system banners, macOS permission, the Dock count, memory and disk warnings and recent notifications](../screenshots/settings.png)
 
 ![The same chat in the dark theme](../screenshots/theme-dark.png)

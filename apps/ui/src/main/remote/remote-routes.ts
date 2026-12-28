@@ -231,11 +231,13 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       if (result.outcome === 'incorrect') {
         // Deliberately no detail about attempts left or which digits
         // matched — the caller learns only that it was wrong.
-        const refusal: PairingRefusal = { message: 'Incorrect code.' };
+        const refusal: PairingRefusal = {
+          message: 'Wrong or old number. Type the one on the Mac.',
+        };
         return { status: 401, body: refusal };
       }
       const refusal: PairingRefusal = {
-        message: 'Too many attempts — try again later.',
+        message: 'Too many tries.',
         retryAfterMs: result.retryAfterMs,
       };
       return { status: 429, body: refusal };

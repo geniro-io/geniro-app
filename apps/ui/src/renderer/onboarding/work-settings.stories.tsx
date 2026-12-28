@@ -1,22 +1,22 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { MoveInSettings } from './move-in-settings';
+import { WorkSettings } from './work-settings';
 
 const meta = {
-  title: 'Onboarding/MoveInSettings',
-  component: MoveInSettings,
+  title: 'Onboarding/WorkSettings',
+  component: WorkSettings,
   args: {
     apis: null,
     enqueue: (write) => write(),
     onError: () => undefined,
   },
   decorators: [(story) => <div className="max-w-[680px]">{story()}</div>],
-} satisfies Meta<typeof MoveInSettings>;
+} satisfies Meta<typeof WorkSettings>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The first step's group: four rows, and Import… off with no daemon to read from. */
+/** The second step: seven rows, and Import… off with no daemon to read from. */
 export const Default: Story = {};
 
 /** A phone-width column: the rows keep their controls under their labels. */

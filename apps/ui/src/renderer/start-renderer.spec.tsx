@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => {
     },
     createRoot: vi.fn(() => ({ render: vi.fn(), unmount: vi.fn() })),
     remote: false,
+    pairing: 'paired',
     pairingLost: null as (() => void) | null,
   };
 });
@@ -47,7 +49,7 @@ vi.mock('./styles/global.css', () => ({}));
 vi.mock('./remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<typeof remoteSessionModule>()),
   isRemoteRuntime: () => mocks.remote,
-  readSession: () => Promise.resolve({ paired: true, deviceId: 'phone' }),
+  readPairing: () => Promise.resolve(mocks.pairing),
 }));
 vi.mock('./remote/install-remote-bridge', () => ({
   installRemoteBridge: () => undefined,
@@ -78,6 +80,13 @@ function stubMatchMedia(dark: boolean): void {
     })),
   );
 }
+
+// Loaded once up front: every start below imports them, and Vitest leaves all but
+// the first of several imports of one mocked module that overlap unanswered.
+beforeAll(async () => {
+  await import('./command-center/retire-thread-cards');
+  await import('./App');
+});
 
 beforeEach(() => {
   stubMatchMedia(false);
@@ -241,4 +250,31 @@ describe('startRenderer', () => {
       true,
     );
   });
+
+  for (const { pairing, screen, asksForCode } of [
+    { pairing: 'unpaired', screen: 'the pairing screen', asksForCode: true },
+    { pairing: 'unknown', screen: 'the app', asksForCode: false },
+  ] as const) {
+    it(`on a phone whose pairing reads ${pairing}, opens ${screen}`, async () => {
+      mocks.remote = true;
+      mocks.pairing = pairing;
+      mocks.getSettings.mockReturnValue(new Promise(() => {}));
+      const render = vi.fn();
+      mocks.createRoot.mockImplementation(() => ({
+        render,
+        unmount: vi.fn(),
+      }));
+      onTestFinished(() => {
+        mocks.remote = false;
+        mocks.pairing = 'paired';
+      });
+
+      startRenderer();
+      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+
+      const shown = render.mock.calls.at(-1)?.[0];
+      expect(containsType(shown, PairingScreen)).toBe(asksForCode);
+      expect(containsType(shown, mocks.App)).toBe(!asksForCode);
+    });
+  }
 });

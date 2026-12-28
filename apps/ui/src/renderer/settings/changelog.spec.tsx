@@ -574,7 +574,9 @@ describe('ChangelogPage with release notes and betas', () => {
 
     act(() =>
       [...container.querySelectorAll('button')]
-        .find((candidate) => candidate.textContent === 'Read the full note')!
+        .find((candidate) =>
+          candidate.textContent?.startsWith('Read the full note'),
+        )!
         .click(),
     );
 
@@ -599,7 +601,9 @@ describe('ChangelogPage with release notes and betas', () => {
     ]);
     act(() =>
       [...container.querySelectorAll('button')]
-        .find((candidate) => candidate.textContent === 'Read the full note')!
+        .find((candidate) =>
+          candidate.textContent?.startsWith('Read the full note'),
+        )!
         .click(),
     );
     expect(

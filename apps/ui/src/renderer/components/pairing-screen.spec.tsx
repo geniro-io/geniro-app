@@ -119,6 +119,23 @@ describe('PairingScreen', () => {
     expect(codeInput().value).toBe('123456');
   });
 
+  it('takes the number as the Mac shows it, and what is typed after a refused one starts the next', async () => {
+    submitPairingCodeMock.mockResolvedValue({ ok: false, message: 'Old.' });
+    render();
+    typeCode('123 456');
+    expect(codeInput().value).toBe('123456');
+    await act(async () => {
+      submitForm();
+      await Promise.resolve();
+    });
+
+    typeCode('1234567');
+    expect(codeInput().value).toBe('7');
+    typeCode('765432');
+    typeCode('765432 111 222');
+    expect(codeInput().value).toBe('111222');
+  });
+
   it('submits the code and calls onPaired on success', async () => {
     submitPairingCodeMock.mockResolvedValue({ ok: true });
     const onPaired = vi.fn();
@@ -156,7 +173,7 @@ describe('PairingScreen', () => {
   it('appends when a lockout may be retried, from retryAfterMs', async () => {
     submitPairingCodeMock.mockResolvedValue({
       ok: false,
-      message: 'Too many attempts — try again later.',
+      message: 'Too many tries.',
       retryAfterMs: 125_000,
     });
     render();
@@ -168,15 +185,13 @@ describe('PairingScreen', () => {
     });
 
     const alert = container.querySelector('[data-slot="field-error"]');
-    expect(alert?.textContent).toBe(
-      'Too many attempts — try again later. Try again in 3 minutes.',
-    );
+    expect(alert?.textContent).toBe('Too many tries. Try again in 3 minutes.');
   });
 
   it('holds the button while a lockout stands, until the code is edited', async () => {
     submitPairingCodeMock.mockResolvedValue({
       ok: false,
-      message: 'Too many attempts — try again later.',
+      message: 'Too many tries.',
       retryAfterMs: 30_000,
     });
     render();
@@ -200,7 +215,7 @@ describe('PairingScreen', () => {
     try {
       submitPairingCodeMock.mockResolvedValue({
         ok: false,
-        message: 'Too many attempts — try again later.',
+        message: 'Too many tries.',
         retryAfterMs: 30_000,
       });
       render();
@@ -239,11 +254,7 @@ describe('PairingScreen', () => {
     });
 
     expect(submitButton().disabled).toBe(true);
-    expect(codeInput().disabled).toBe(true);
-    expect(
-      submitButton().querySelector('[data-slot="button-busy-label"]')
-        ?.textContent,
-    ).toBe('Pairing…');
+    expect(codeInput().readOnly).toBe(true);
 
     await act(async () => {
       resolveCall({ ok: true });

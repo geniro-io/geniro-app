@@ -16,11 +16,7 @@ import {
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { AgentIdentityContext } from '../agent-identity';
-import {
-  addConfigProfile,
-  ConfigProfileList,
-  defaultName,
-} from './config-profiles';
+import { ConfigProfileList, defaultName } from './config-profiles';
 
 vi.mock('../remote/remote-session', async (importOriginal) =>
   (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
@@ -48,7 +44,6 @@ function render(
   profiles: ConfigProfile[],
   pick: () => Promise<string | null> = async () => null,
   agent: CliKind = 'claude',
-  compact = false,
 ): { el: HTMLElement; changes: ConfigProfile[][] } {
   ({ root, container } = openRoot());
   const changes: ConfigProfile[][] = [];
@@ -56,7 +51,6 @@ function render(
     root.render(
       <ConfigProfileList
         installed
-        compact={compact}
         agent={agent}
         profiles={profiles}
         onChange={(_id, edit) => changes.push(edit(profiles))}
@@ -141,33 +135,6 @@ function byLabel(el: HTMLElement, text: string): HTMLElement {
 }
 
 describe('ConfigProfileList', () => {
-  it('adds a picked folder as a new profile once, named after the folder', async () => {
-    const changes: ConfigProfile[][] = [];
-    await addConfigProfile(
-      'claude',
-      [],
-      async () => '/tmp/.work-profile',
-      (_id, edit) => changes.push(edit([])),
-    );
-    expect(changes).toEqual([
-      [
-        expect.objectContaining({
-          agent: 'claude',
-          dir: '/tmp/.work-profile',
-          name: 'work-profile',
-        }),
-      ],
-    ]);
-    const listed = changes[0]!;
-    await addConfigProfile(
-      'claude',
-      listed,
-      async () => '/tmp/.work-profile',
-      (_id, edit) => changes.push(edit(listed)),
-    );
-    expect(changes).toHaveLength(1);
-  });
-
   it('says on a paired phone that accounts are added on the Mac, offering no add and never asking for the Mac’s dialog', async () => {
     runtime.remote = true;
     const pick = vi.fn(async () => '/Users/x/.claude-new');

@@ -1313,7 +1313,9 @@ describe('Settings updates section', () => {
         '[data-setting-id="general.updateStatus"]',
       );
       expect(row?.textContent).toContain('On your Mac');
-      expect(row?.textContent).not.toMatch(/Update now|Restart now|Check now/);
+      expect(row?.textContent).not.toMatch(
+        /Update now|Restart to update|Check now/,
+      );
     },
   );
 

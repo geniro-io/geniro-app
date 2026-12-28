@@ -35,5 +35,5 @@ paths:
 - `useSuggestedReply` is the one client; a surface with its own composer passes it what it knows and hands `MessageComposer` the `suggestion` it returns. It asks only while somebody looks at the thread with an empty field, and draws nothing about a request under way or a reason for none. A settings change, or a lost connection coming back, takes down what is drawn at once; it is asked for again only where somebody looks.
 - The text is a layer over the field, never its placeholder: the field, the transcript and the row of controls keep their size and place while a suggestion comes, stands and goes.
 - A press only puts the text in the field; a key still held from that press sends, stops and moves nothing. On a touch screen Use never raises the keyboard.
-- What stands in the way of suggestions is said in Settings alone, with a count on it (user decision), never over a thread. Onboarding draws the same two rows as Settings (`SuggestedRepliesRows`), never a copy of them.
+- What stands in the way of suggestions is said in Settings alone, with a count on it (user decision), never over a thread.
 - A model is called by the name its agent's list gives it, never by an id the list can name. The chosen one keeps that name in the settings (`chosen.modelName`), so the warning and the picker still call it alike once the list drops it; the daemon is not sent it.

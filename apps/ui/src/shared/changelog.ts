@@ -364,47 +364,62 @@ export interface WhatsNewInput {
   onboardingComplete: boolean;
 }
 
+/** What "What's new" opens with: one thing that is new, its words and its picture. */
+export interface ReleaseHighlight {
+  title: string;
+  /** Markdown, its picture taken out. */
+  text: string;
+  picture: { src: string; alt: string } | null;
+}
+
+/** A markdown picture; an address with spaces or brackets stands in `<…>`. */
+const PICTURE = /!\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))\)/;
+
+/** The first highlight of the newest release with a note; without one, the newest release's first change. */
+export function releaseHighlight(
+  releases: readonly ChangelogRelease[],
+): ReleaseHighlight | null {
+  for (const { notes } of releases) {
+    const lines = (notes ?? '').split(/\r?\n/);
+    const start = lines.findIndex((line) => line.startsWith('### '));
+    if (start === -1) {
+      continue;
+    }
+    const after = lines.slice(start + 1);
+    const end = after.findIndex((line) => /^#{2,3} /.test(line));
+    const body = (end === -1 ? after : after.slice(0, end)).join('\n');
+    const picture = PICTURE.exec(body);
+    return {
+      title: lines[start]!.slice(4).trim(),
+      text: body.replace(new RegExp(PICTURE, 'g'), '').trim(),
+      picture:
+        picture === null
+          ? null
+          : { alt: picture[1]!, src: (picture[2] ?? picture[3])! },
+    };
+  }
+  const first = releases[0]?.sections[0]?.entries[0];
+  return first === undefined
+    ? null
+    : { title: first.text, text: first.description ?? '', picture: null };
+}
+
+/** How many changes these releases carry, every kind counted. */
+export function countChanges(releases: readonly ChangelogRelease[]): number {
+  return releases.reduce(
+    (sum, { sections }) =>
+      sections.reduce((inner, { entries }) => inner + entries.length, sum),
+    0,
+  );
+}
+
 export interface WhatsNewPlan {
   /** The releases the dialog shows, newest first; empty when it stays shut. */
   show: ChangelogRelease[];
+  /** Every change since the last version seen, the internal ones included, as Settings lists them. */
+  changes: number;
   /** The version to record as seen — at once when `show` is empty, else on close. */
   record: string | null;
-  /** The version this profile last saw, which `show` starts after; null when it had none. */
-  since: string | null;
-}
-
-export interface ChangelogDigestEntry extends ChangelogEntry {
-  version: string | null;
-}
-
-export interface ChangelogDigestSection {
-  kind: ChangelogKind;
-  entries: ChangelogDigestEntry[];
-}
-
-/**
- * Every user-facing change of these releases in one list per kind, kinds in
- * their fixed order, each entry tagged with its release and kept in the
- * releases' order.
- */
-export function digestReleases(
-  releases: readonly ChangelogRelease[],
-): ChangelogDigestSection[] {
-  return CHANGELOG_KINDS.filter((kind) => kind !== 'internal')
-    .map((kind) => ({
-      kind,
-      entries: releases.flatMap((release) =>
-        release.sections
-          .filter((section) => section.kind === kind)
-          .flatMap((section) =>
-            section.entries.map((entry) => ({
-              ...entry,
-              version: release.version,
-            })),
-          ),
-      ),
-    }))
-    .filter((section) => section.entries.length > 0);
 }
 
 /**
@@ -416,7 +431,11 @@ export function digestReleases(
  */
 export function planWhatsNew(input: WhatsNewInput): WhatsNewPlan {
   const { current, lastSeen } = input;
-  const nothing: WhatsNewPlan = { show: [], record: null, since: null };
+  const nothing: WhatsNewPlan = {
+    show: [],
+    changes: 0,
+    record: null,
+  };
   if (
     !input.isPackaged ||
     parseVersion(current) === null ||
@@ -433,18 +452,20 @@ export function planWhatsNew(input: WhatsNewInput): WhatsNewPlan {
     (seen === null && !input.onboardingComplete) ||
     (seen !== null && compareVersions(seen, current) > 0)
   ) {
-    return { show: [], record: current, since: seen };
+    return { ...nothing, record: current };
   }
-  const show = userFacingReleases(
-    input.releases.filter(
-      (release) =>
-        release.version !== null &&
-        release.prerelease !== true &&
-        compareVersions(release.version, current) <= 0 &&
-        (seen === null
-          ? compareVersions(release.version, current) === 0
-          : compareVersions(release.version, seen) > 0),
-    ),
+  const between = input.releases.filter(
+    (release) =>
+      release.version !== null &&
+      release.prerelease !== true &&
+      compareVersions(release.version, current) <= 0 &&
+      (seen === null
+        ? compareVersions(release.version, current) === 0
+        : compareVersions(release.version, seen) > 0),
   );
-  return { show: sortReleases(show), record: current, since: seen };
+  return {
+    show: sortReleases(userFacingReleases(between)),
+    changes: countChanges(between),
+    record: current,
+  };
 }

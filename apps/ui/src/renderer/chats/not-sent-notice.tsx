@@ -5,7 +5,7 @@ import type { ResendState } from './not-sent-messages';
 
 /**
  * The line under a user message the agent never received — its turn ended
- * before the agent took it, or its CLI refused it — with the one thing the
+ * before the agent took it, or could not start — with the one thing the
  * user can do, until the message has been sent again.
  */
 export function NotSentNotice({
@@ -13,7 +13,7 @@ export function NotSentNotice({
   again = null,
   onResend,
 }: {
-  /** What the CLI said refusing it; null when its turn simply ended first. */
+  /** Why it could not be delivered; null when its turn simply ended first. */
   reason: string | null;
   /** Null while nobody has sent it again. */
   again?: ResendState | null;
@@ -53,6 +53,6 @@ function noticeText(reason: string | null, again: ResendState | null): string {
     case null:
       return reason === null
         ? 'Not sent — the turn was stopped first'
-        : `Not sent — the agent refused it (${reason})`;
+        : `Not sent — it could not be delivered (${reason})`;
   }
 }

@@ -34,6 +34,10 @@ import { BoardMenu } from '../tasks/board-menu';
 import { type KnowledgeMoveState, moveHeld } from './knowledge-form';
 import { readersOf, timeAgo, whoOf } from './knowledge-text';
 
+/** The column a document is read and written in, in the middle of its pane; its head stands on the same edges. */
+export const DOCUMENT_COLUMN_CLASS =
+  'mx-auto w-full max-w-[768px] px-[28px] max-sm:px-[16px]';
+
 const PHONE_ICON = cn('rounded-full text-foreground', PHONE_TOUCH_TILE_CLASS);
 
 /** A phone's head holds two lines: a title past them stands whole over the text instead, and the head names the page. */
@@ -414,30 +418,36 @@ export function KnowledgeDocHead({
   return (
     <div
       data-slot="knowledge-doc-head"
-      className="flex flex-none items-start gap-[12px] pt-[16px] pr-[16px] pb-[4px] pl-[28px]">
-      {listToggle === null ? null : <ToggleButton toggle={listToggle} />}
-      <h2 className="m-0 min-w-0 flex-1 text-[20px] leading-[28px] font-semibold wrap-anywhere text-foreground">
-        {document.title}
-      </h2>
-      {archived ? (
-        <span className="flex h-control items-center">
-          <Tag>Archived</Tag>
-        </span>
-      ) : null}
-      {proposed ? null : (
-        <div className="flex shrink-0 items-center gap-[6px]">
-          {archived ? (
-            <Button type="button" variant="secondary" onClick={onRestore}>
-              <RotateCcw aria-hidden="true" /> Restore
-            </Button>
-          ) : (
-            <Button type="button" variant="secondary" onClick={onEdit}>
-              <Pencil aria-hidden="true" /> Edit
-            </Button>
-          )}
-          {menu}
-        </div>
-      )}
+      className="flex-none overflow-hidden [scrollbar-gutter:stable]">
+      <div
+        className={cn(
+          DOCUMENT_COLUMN_CLASS,
+          'flex items-start gap-[12px] pt-[16px] pb-[4px]',
+        )}>
+        {listToggle === null ? null : <ToggleButton toggle={listToggle} />}
+        <h2 className="m-0 min-w-0 flex-1 text-[20px] leading-[28px] font-semibold wrap-anywhere text-foreground">
+          {document.title}
+        </h2>
+        {archived ? (
+          <span className="flex h-control items-center">
+            <Tag>Archived</Tag>
+          </span>
+        ) : null}
+        {proposed ? null : (
+          <div className="flex shrink-0 items-center gap-[6px]">
+            {archived ? (
+              <Button type="button" variant="secondary" onClick={onRestore}>
+                <RotateCcw aria-hidden="true" /> Restore
+              </Button>
+            ) : (
+              <Button type="button" variant="secondary" onClick={onEdit}>
+                <Pencil aria-hidden="true" /> Edit
+              </Button>
+            )}
+            {menu}
+          </div>
+        )}
+      </div>
       {deleteDialog}
     </div>
   );

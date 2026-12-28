@@ -395,6 +395,10 @@ function Empty({
       </EmptyState>
     );
   }
+  return <NoDocuments />;
+}
+
+export function NoDocuments(): React.JSX.Element {
   return (
     <EmptyState
       icon={<BookOpen aria-hidden="true" />}
@@ -423,6 +427,7 @@ export function KnowledgeList({
   revealId,
   onRevealed,
   agentsOff,
+  emptyBeside,
   onOpen,
 }: {
   list: KnowledgeListState;
@@ -444,6 +449,8 @@ export function KnowledgeList({
   revealId: string | null;
   onRevealed: () => void;
   agentsOff: boolean;
+  /** The pane beside says the store is empty, so the list does not. */
+  emptyBeside: boolean;
   onOpen: (document: KnowledgeHead) => void;
 }): React.JSX.Element {
   const searching = query.trim().length > 0;
@@ -572,7 +579,9 @@ export function KnowledgeList({
             </div>
           ) : null
         ) : documents.length === 0 ? (
-          <Empty status={status} query={query} placeName={placeName} />
+          emptyBeside ? null : (
+            <Empty status={status} query={query} placeName={placeName} />
+          )
         ) : searching ? (
           <ul className={LIST_CLASS}>
             {documents.map((document) =>

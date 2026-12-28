@@ -48,6 +48,7 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import { failureCause } from '../strip-failure';
 import {
+  DOCUMENT_COLUMN_CLASS,
   type KnowledgeDeleteRefusal,
   KnowledgeDocHead,
   KnowledgeEditHead,
@@ -70,7 +71,7 @@ import {
 } from './knowledge-form';
 import { appliedRevisions } from './knowledge-history';
 import { KnowledgeLastRead } from './knowledge-last-read';
-import { KnowledgeFilter, KnowledgeList } from './knowledge-list';
+import { KnowledgeFilter, KnowledgeList, NoDocuments } from './knowledge-list';
 import { approvalOf, ReviewActions } from './knowledge-review-actions';
 import {
   appliedAt,
@@ -1142,6 +1143,16 @@ export function Knowledge({
   });
   const listVisible = phone ? !docOpen : !tablet || !docOpen || listForced;
   const docVisible = !phone || docOpen;
+  const emptyBeside =
+    !phone &&
+    !docOpen &&
+    placesSettled &&
+    !list.stale &&
+    list.error === null &&
+    list.documents?.length === 0 &&
+    status === 'active' &&
+    place === null &&
+    q.trim().length === 0;
   const listWasVisible = useRef(listVisible);
   useEffect(() => {
     if (listVisible && !listWasVisible.current) {
@@ -1216,7 +1227,11 @@ export function Knowledge({
         />
         {failure}
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-          <div className="flex max-w-[768px] flex-col gap-[14px] px-[28px] pt-[14px] pb-[24px] max-sm:px-[16px]">
+          <div
+            className={cn(
+              DOCUMENT_COLUMN_CLASS,
+              'flex flex-col gap-[14px] pt-[14px] pb-[24px]',
+            )}>
             {infoLine}
             <KnowledgeForm
               key={formRound}
@@ -1275,7 +1290,11 @@ export function Knowledge({
         />
         {failure}
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-          <div className="flex max-w-[768px] flex-col gap-[14px] px-[28px] pt-[10px] pb-[24px] max-sm:px-[16px] max-sm:pt-[6px]">
+          <div
+            className={cn(
+              DOCUMENT_COLUMN_CLASS,
+              'flex flex-col gap-[14px] pt-[10px] pb-[24px] max-sm:pt-[6px]',
+            )}>
             {infoLine}
             <KnowledgeDocumentView
               key={document.id}
@@ -1328,15 +1347,21 @@ export function Knowledge({
       <div className="min-h-0 flex-1">
         {failure}
         {infoLine === null ? null : (
-          <div className="px-[28px] pt-[16px] max-sm:px-[16px]">{infoLine}</div>
+          <div className={cn(DOCUMENT_COLUMN_CLASS, 'pt-[16px]')}>
+            {infoLine}
+          </div>
         )}
-        <KnowledgeLastRead
-          apis={apis}
-          client={client}
-          place={place}
-          pickable={(list.documents?.length ?? 0) > 0}
-          onOpen={openRow}
-        />
+        {emptyBeside ? (
+          <NoDocuments />
+        ) : (
+          <KnowledgeLastRead
+            apis={apis}
+            client={client}
+            place={place}
+            pickable={(list.documents?.length ?? 0) > 0}
+            onOpen={openRow}
+          />
+        )}
       </div>
     );
   }
@@ -1412,6 +1437,7 @@ export function Knowledge({
               revealId={revealId}
               onRevealed={clearReveal}
               agentsOff={agentsOff}
+              emptyBeside={emptyBeside}
               onOpen={openRow}
             />
           </aside>

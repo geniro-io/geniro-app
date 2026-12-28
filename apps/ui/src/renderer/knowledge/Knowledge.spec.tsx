@@ -421,14 +421,15 @@ describe('Knowledge — the list', () => {
     expect(narrowed(el)).toBe('Only Delivery');
   });
 
-  it('keeps the list, its search and filter over an empty store, with one New document button', async () => {
+  it('says the store is empty in the middle of the page, and keeps the list, its search and filter with one New document button', async () => {
     listHolds(page([]));
     const el = await mount();
     const list = el.querySelector<HTMLElement>('[data-slot="knowledge-list"]')!;
 
     expect(
-      list.querySelector('[data-slot="empty-state"]')!.textContent,
+      el.querySelector('[data-slot="knowledge-pane"]')!.textContent,
     ).toContain('No documents yet');
+    expect(list.textContent).not.toContain('No documents yet');
     expect(
       list.querySelector('input[aria-label="Search documents"]'),
     ).not.toBeNull();
@@ -481,6 +482,16 @@ describe('Knowledge — the list', () => {
       '[data-slot="knowledge-row-place"]',
     );
     expect(place?.textContent).toBe('Atlas');
+  });
+
+  it('says the store is empty in the list on a phone, which has no pane beside it', async () => {
+    stubWidth('phone');
+    listHolds(page([]));
+    const el = await mount();
+
+    expect(
+      el.querySelector('[data-slot="knowledge-list"]')!.textContent,
+    ).toContain('No documents yet');
   });
 
   it('clears the search with a cross that takes a full press on a phone', async () => {

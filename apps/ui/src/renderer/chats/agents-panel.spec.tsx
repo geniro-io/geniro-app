@@ -388,9 +388,9 @@ describe('AgentsPage — the lead mark', () => {
             contextTokens: 50_000,
             contextWindowTokens: 200_000,
           },
-          { ...agents[1]!, threads: [] },
+          agents[2]!,
           {
-            ...agents[1]!,
+            ...agents[2]!,
             id: 'called',
             name: 'Called',
             threads: [

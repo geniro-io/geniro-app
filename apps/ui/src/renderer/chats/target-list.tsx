@@ -26,6 +26,9 @@ import {
   type TargetTeam,
 } from './target-options';
 
+/** How many agents or teams a list shows before Show all. */
+export const TARGETS_SHOWN = 5;
+
 /** The row for who works in a project by default, above the lists. */
 export interface ProjectDefaultChoice {
   /** The project's own worker, or null when it names nobody. */
@@ -268,7 +271,13 @@ export function targetSections({
     ['Agent apps', cliItems] as const,
   ]) {
     if (items.length > 0) {
-      sections.push({ label, items });
+      sections.push({
+        label,
+        items,
+        ...(q === '' && label !== 'CLIs'
+          ? { fold: { limit: TARGETS_SHOWN, noun: label.toLowerCase() } }
+          : {}),
+      });
     } else if (label === 'Agents' && agentsUnread !== null) {
       sections.push({
         label,

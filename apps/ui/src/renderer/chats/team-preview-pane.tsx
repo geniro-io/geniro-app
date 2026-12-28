@@ -147,7 +147,7 @@ function TeamDescription({
       data-slot="team-preview-description"
       className={cn(
         INSET,
-        'line-clamp-2 type-description text-muted-foreground',
+        'type-description break-words whitespace-pre-line text-muted-foreground',
       )}>
       {description}
     </p>

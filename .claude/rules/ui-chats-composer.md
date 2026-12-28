@@ -6,6 +6,11 @@ paths:
   - "apps/ui/src/renderer/chats/choice-model-settings*"
   - "apps/ui/src/renderer/chats/custom-model-field*"
   - "apps/ui/src/renderer/chats/target-select*"
+  - "apps/ui/src/renderer/chats/target-list*"
+  - "apps/ui/src/renderer/chats/target-preview*"
+  - "apps/ui/src/renderer/chats/who-chip*"
+  - "apps/ui/src/renderer/chats/hover-preview*"
+  - "apps/ui/src/renderer/chats/composer-panel*"
   - "apps/ui/src/renderer/chats/branch-select*"
   - "apps/ui/src/renderer/chats/model-*"
   - "apps/ui/src/renderer/chats/auto-compact*"
@@ -34,6 +39,8 @@ paths:
 - The Profile row is absent, never disabled, when the CLI's `configDirs[]` row names a reason; an axis with an empty listing has no row.
 - Who runs is one list everywhere (`target-select`, `target-list.tsx`): the project's own worker on top, saved agents, teams, then CLIs; inside a project the library is cut to what it offers (`target-options.ts`). A saved agent's model and approvals picked in a chat are for that chat only and never written into the CLI's remembered choices.
 - `target-select` shows a CLI this machine cannot run disabled, never hidden, and never refuses the current target.
+- That list shows five agents and five teams, the chosen one among them, then Show all; a search looks through all of them.
+- The details beside it follow the row under the pointer. A mouse on its way to them changes nothing, whatever rows it crosses; one that stops or turns away switches. A hover redraws the details alone, never the list, the chip or the page.
 - `BranchSelect` switches the checkout; `BranchValueSelect` only records a name.
 - Context windows and model parameters come from the CLI per (CLI, model), never from a table here. Choosing a model clears both everywhere they are stored. Edit a parameter with `withModelParameter`; an inline spread writes `{id: undefined}`.
 - Auto-compact bounds are twinned in `shared/contracts.ts`.

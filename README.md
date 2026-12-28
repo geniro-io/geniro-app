@@ -66,7 +66,7 @@ Teams are plain `*.team.yaml` files you can export, review and share, and an age
 Stages are the steps every run walks, such as Plan, Build, Review and Ship, each with its goal and the agents who do it.
 The transcript shows the stage moves and each call to an agent as the run goes. [Stages in detail](docs/features/teams.md).
 
-<img src="docs/screenshots/workflow-run.png" alt="A finished team run: the lead's plan, the stage moves and each call to a member in one transcript, and the agents panel with every member's model, context, spend and time" width="100%">
+<img src="docs/screenshots/workflow-run.png" alt="A finished team run: the lead's plan, the stage moves and each call to a member in one transcript, and the Details panel with every member's state, model and context" width="100%">
 
 ### Task board
 

@@ -28,13 +28,13 @@ A dash means the agent app did not report the figure; it is never shown as zero.
 <table>
 <tr>
 <td width="50%"><img src="../screenshots/stats.png" alt="The Usage page: spent, worked, chats and pull requests, a per-day chart, and where it went by agent, model, project, team and chat"></td>
-<td width="50%"><img src="../screenshots/run-waterfall.png" alt="Time and cost: a waterfall of each agent's turns on one clock with their cost, and a breakdown of the tools the run used"></td>
+<td width="50%"><img src="../screenshots/run-waterfall.png" alt="Time and cost: the total and working time and the cost, what took longest, and who worked when on one clock"></td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td width="38%" valign="top"><img src="../screenshots/app-usage.png" alt="The title-bar usage meter: 10 processes using 1.21 GB, memory split across three threads, each with its CPU and memory, then the agent slots and three kept agents"></td>
+<td width="38%" valign="top"><img src="../screenshots/app-usage.png" alt="The title bar's Activity on This Mac: 10 processes using 1.2 GB, memory split by chat with each chat's CPU and memory, then Geniro itself"></td>
 <td width="62%" valign="top"><img src="../screenshots/processes.png" alt="One thread's processes: the Claude agent, its two MCP servers, and a detached node dev server with Stop and Stop all"></td>
 </tr>
 <tr>

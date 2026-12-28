@@ -252,7 +252,7 @@ export function ProjectDetail({
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — the project's own chat. */
   onOpenThread?: (runId: string) => void;
-  /** Back to the gallery. */
+  /** Back to the list. */
   onBack: () => void;
   /** To the list of projects. */
   onUp: () => void;
@@ -263,7 +263,7 @@ export function ProjectDetail({
   /** Its delete question is being read: the menu stays open on it. */
   deleteAsking: boolean;
   onDeleteDropped: () => void;
-  /** Open with the details dialog up, from a gallery card's menu. */
+  /** Open with the details dialog up, from a row's menu. */
   startWithDetails?: boolean;
   /** The section a link asks for: the page opens on it, and turns to it when asked again. */
   sectionAsk?: SectionAsk | null;

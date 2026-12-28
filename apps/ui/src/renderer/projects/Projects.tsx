@@ -34,6 +34,7 @@ import { ProjectPageSlotsContext } from './project-page-slots';
 import { ProjectsLibrary } from './projects-library';
 import { UnboundRunConfigs } from './unbound-run-configs';
 import { useBindRunConfigsByFolder } from './use-bind-run-configs';
+import { useProjectActivity } from './use-project-activity';
 import { useProjectQueues } from './use-project-queues';
 import { useProjects } from './use-projects';
 import { useRunConfigSources } from './use-run-config-sources';
@@ -47,7 +48,7 @@ const PAGE_BACK_OWNERS = [
   ...MEMBER_VIEW_BACK_OWNERS,
 ];
 
-/** What a link or another screen asked the Projects screen to show: one project, or the gallery (null). */
+/** What a link or another screen asked the Projects screen to show: one project, or the list (null). */
 export interface ProjectsRequest {
   projectId: string | null;
   /** The section the project's page opens on; the project itself when absent. */
@@ -56,7 +57,7 @@ export interface ProjectsRequest {
 
 /**
  * Every project — a folder, its board and its standing instructions — as a
- * gallery of cards; a card opens that project's page.
+ * list; a row opens that project's page.
  */
 export function Projects({
   handle,
@@ -77,7 +78,7 @@ export function Projects({
   /** Taken once, then handed back through `onRequestHandled`. */
   request: ProjectsRequest | null;
   onRequestHandled: () => void;
-  /** The project on show (null for the gallery), for the address bar. */
+  /** The project on show (null for the list), for the address bar. */
   onProjectShown: (projectId: string | null) => void;
   /** The part of its page on show, for a way back to it. */
   onSectionShown?: (section: ProjectPart | null) => void;
@@ -185,6 +186,11 @@ export function Projects({
     [openId, projects],
   );
   const queues = useProjectQueues(apis, client, queuedIds, openId);
+  const activity = useProjectActivity(
+    apis,
+    client,
+    openId === null ? projects : null,
+  );
 
   const shown =
     openId === null
@@ -294,6 +300,7 @@ export function Projects({
           teams={sources.teams}
           agents={sources.agents}
           queues={queues}
+          activity={activity}
           onOpen={(projectId) => {
             setDetailsOnOpen(false);
             setSectionAsk(null);

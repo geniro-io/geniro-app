@@ -267,7 +267,7 @@ describe('ProjectDetail · a write that was refused', () => {
     expect(state()).toBe('saved');
   });
 
-  /** Leaves the page as the gallery does, then opens the same project again. */
+  /** Leaves the page as the list does, then opens the same project again. */
   async function leaveAndReturn(element: React.JSX.Element): Promise<void> {
     await act(async () => {
       root!.render(<></>);
@@ -1404,6 +1404,7 @@ describe('ProjectsLibrary · before the list answers', () => {
           {...props}
           teams={[]}
           queues={new Map()}
+          activity={new Map()}
           onOpen={vi.fn()}
           onNew={vi.fn()}
         />,

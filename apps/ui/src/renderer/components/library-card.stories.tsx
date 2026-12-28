@@ -1,14 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Ellipsis, TriangleAlert } from 'lucide-react';
 
-import { PROFILE_COLORS } from '../../shared/contracts';
 import { ThemePair } from '../__stories__/sheet';
-import { ProjectDot } from '../teams/project-mark';
-import {
-  LIBRARY_GRID_CLASS,
-  LibraryCard,
-  LibraryCardName,
-} from './library-card';
+import { LIBRARY_GRID_CLASS, LibraryCard } from './library-card';
 import { AvatarStack } from './member-avatar';
 import { Button } from './ui/button';
 import { WarnPill } from './warn-pill';
@@ -62,19 +56,6 @@ function Cards(): React.JSX.Element {
           </>
         }
       />
-      <LibraryCard
-        label="Open Atlas"
-        onOpen={() => {}}
-        top={
-          <>
-            <ProjectDot color={PROFILE_COLORS[0]} />
-            <LibraryCardName>Atlas</LibraryCardName>
-          </>
-        }
-        aside={<span className="text-[13px] text-hint">Dev Team</span>}
-        menu={<More />}
-        line="2 in review · 1 working · 5 open"
-      />
     </ul>
   );
 }
@@ -98,7 +79,7 @@ export const Playground: Story = {
   decorators: [(story) => <ul className="w-[340px]">{story()}</ul>],
 };
 
-/** A team card, one with a needs-setup mark, and a project card; ⋯ shows on hover. */
+/** A team card and one with a needs-setup mark; ⋯ shows on hover. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair surface="page">

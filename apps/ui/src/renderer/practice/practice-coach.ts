@@ -192,17 +192,17 @@ function configTarget(
   );
 }
 
-/** The way onto the sample project's page: its card in the gallery, else Projects. */
+/** The way onto the sample project's page: its row in the list, else Projects. */
 function intoProject(projectName: string | null): CoachTarget | null {
   if (projectName === null) {
     return navTarget('projects');
   }
-  const card = firstVisible(
-    `[data-slot="library-card"] [aria-label="${CSS.escape(`Open ${projectName}`)}"]`,
+  const row = firstVisible(
+    `[data-slot="project-library"] [aria-label="${CSS.escape(`Open ${projectName}`)}"]`,
   );
-  return card === null
+  return row === null
     ? navTarget('projects')
-    : { element: card, text: `Open “${projectName}”.` };
+    : { element: row, text: `Open “${projectName}”.` };
 }
 
 function teamTarget(

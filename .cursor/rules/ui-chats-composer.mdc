@@ -51,7 +51,7 @@ alwaysApply: false
 - A box holding the person's own text keeps it and offers `Use the prompt of <name>`. A prompt put in and left untouched is replaced by another configuration's and cleared by New chat, across a reload (`inserted` in `composer-draft-store.ts`).
 - A configuration's target is a CLI, a team, a saved agent or `project` (the project's worker, whatever it is then). Only a bare CLI carries per-CLI choices; a saved agent carries at most a model and approvals for the one chat.
 - Every configuration belongs to a project and is kept on its page, through the one `RunConfigPicker`. The editor refuses a draft with no listed project (`runConfigRefusal`).
-- One with no project is never deleted for it: it is bound to its folder's project by the daemon's rule, else listed under the gallery (`UnboundRunConfigs`). Deleting a project keeps its configurations and clears the id.
+- One with no project is never deleted for it: it is bound to its folder's project by the daemon's rule, else listed under the projects list (`UnboundRunConfigs`). Deleting a project keeps its configurations and clears the id.
 - The per-CLI choices are edited one entry at a time through `useRememberedPicks`, on screen and in settings.json alike, a clearing included: a read that began before an edit has it applied again, and another device's entries stay.
 - A team, agent or `project` target writes none of the per-CLI choices: a `null` through those setters deletes the remembered entry.
 - A branch refusal is a partial success: amber, through `composerNotice`, with no worktree redirect.

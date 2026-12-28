@@ -9,13 +9,11 @@ export const LIBRARY_GRID_CLASS =
   'm-0 grid list-none grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-[12px] p-0 max-sm:grid-cols-1';
 
 /**
- * One card of a library (teams, projects): padding 16, rows 12 apart. The top
- * row holds `top` (a portrait stack, or a project's dot and name) and at its
- * right `aside`, which gives way before the name does; `menu` (the ⋯) takes the aside's slot while the card is
- * hovered or holds focus, so nothing moves, and is not drawn on a phone, where
+ * One card of the teams library: padding 16, rows 12 apart. The top row holds
+ * `top` (a portrait stack) and at its right `menu` (the ⋯), shown while the card
+ * is hovered or holds focus, so nothing moves, and not drawn on a phone, where
  * the item's own page holds it. Under it the `title`, the item's own
- * `description` in at most two lines, and one `line` of what matters now;
- * `sub` is one line right under the top row, such as who runs a project. A
+ * `description` in at most two lines, and one `line` of what matters now. A
  * card given a `description`, blank or null too, keeps the room of both lines,
  * so its height never follows the text. The whole card opens the item; hover
  * is a tint only.
@@ -24,9 +22,7 @@ export function LibraryCard({
   label,
   onOpen,
   top,
-  aside,
   menu,
-  sub,
   title,
   description,
   line,
@@ -35,16 +31,13 @@ export function LibraryCard({
   label: string;
   onOpen: () => void;
   top: React.ReactNode;
-  aside?: React.ReactNode;
   menu?: React.ReactNode;
-  sub?: React.ReactNode;
   title?: React.ReactNode;
   description?: string | null;
   line: React.ReactNode;
 }): React.JSX.Element {
   const about = description?.trim() ?? '';
   const hasMenu = menu !== undefined && menu !== null;
-  const hasAside = aside !== undefined && aside !== null;
   return (
     <NavListItem
       active={false}
@@ -60,37 +53,14 @@ export function LibraryCard({
         <div className="flex min-w-0 flex-auto items-center gap-[10px]">
           {top}
         </div>
-        <div
-          className={cn(
-            'grid min-w-0 shrink-[999] items-center justify-items-end',
-            hasAside && 'min-w-[72px]',
-          )}>
-          {!hasAside ? null : (
-            <div
-              className={cn(
-                'col-start-1 row-start-1 flex max-w-full min-w-0 items-center transition-opacity duration-fast ease-standard',
-                hasMenu &&
-                  'sm:group-focus-within/card:opacity-0 sm:group-hover/card:opacity-0',
-              )}>
-              {aside}
-            </div>
-          )}
-          {hasMenu ? (
-            <div
-              data-slot="library-card-menu"
-              className="col-start-1 row-start-1 -my-[4px] flex items-center opacity-0 transition-opacity duration-fast ease-standard group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-sm:hidden">
-              {menu}
-            </div>
-          ) : null}
-        </div>
+        {hasMenu ? (
+          <div
+            data-slot="library-card-menu"
+            className="-my-[4px] flex shrink-0 items-center opacity-0 transition-opacity duration-fast ease-standard group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-sm:hidden">
+            {menu}
+          </div>
+        ) : null}
       </div>
-      {sub === undefined ? null : (
-        <div
-          data-slot="library-card-sub"
-          className="-mt-[10px] flex min-w-0 text-[13px] leading-[18px] text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
-          {sub}
-        </div>
-      )}
       <div className="flex min-w-0 flex-col gap-[4px]">
         {title === undefined ? null : (
           <LibraryCardName>{title}</LibraryCardName>
@@ -114,20 +84,13 @@ export function LibraryCard({
 }
 
 /** The name of what a library card opens. */
-export function LibraryCardName({
-  whole = false,
+function LibraryCardName({
   children,
 }: {
-  /** Never cut, on as many lines as it takes. */
-  whole?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <h3
-      className={cn(
-        'm-0 min-w-0 text-[14px] leading-[20px] font-semibold max-sm:text-[16px] max-sm:leading-[1.45]',
-        whole ? 'wrap-anywhere' : 'truncate',
-      )}>
+    <h3 className="m-0 min-w-0 truncate text-[14px] leading-[20px] font-semibold max-sm:text-[16px] max-sm:leading-[1.45]">
       {children}
     </h3>
   );

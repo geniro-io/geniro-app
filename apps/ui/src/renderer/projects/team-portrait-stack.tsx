@@ -4,19 +4,22 @@ import { AvatarStack } from '../components/member-avatar';
 /** A team's members as one stack of faces: three shown, the rest counted. */
 export function TeamPortraitStack({
   portrait,
+  total,
 }: {
   portrait: readonly TeamPortraitMember[];
+  /** How many members the team has, when the portrait holds only the first few. */
+  total?: number;
 }): React.JSX.Element {
   return (
     <AvatarStack
       size={20}
       max={3}
+      total={total}
       people={portrait.map((member) => ({
         key: member.id,
         name: member.name,
         avatar: member.avatar,
       }))}
-      ringClassName="ring-card"
     />
   );
 }

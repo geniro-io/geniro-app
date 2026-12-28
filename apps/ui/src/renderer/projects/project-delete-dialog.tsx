@@ -123,7 +123,7 @@ export function useProjectDelete({
   scope,
 }: {
   apis: DaemonApis | null;
-  /** Changes when the page turns to another project or the gallery. */
+  /** Changes when the page turns to another project or the list. */
   scope: string;
 }) {
   const { ask: askFor, ...question } = useDeleteQuestion<ProjectDeleteQuestion>(
@@ -219,7 +219,7 @@ function ProjectMcpServersPick({
 
 /**
  * The delete question for one project, asked by the screen that holds both
- * the gallery and the project page, so a delete from either asks the same thing.
+ * the list and the project page, so a delete from either asks the same thing.
  */
 export function ProjectDeleteDialog({
   question,

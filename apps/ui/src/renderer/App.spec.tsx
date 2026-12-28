@@ -289,6 +289,9 @@ vi.mock('./daemon-client', () => ({
       this.runStatusListeners.push(listener);
       return () => {};
     }
+    onRunDeleted(): () => void {
+      return () => {};
+    }
     // The shell reads the command center's board for the Chats waiting count.
     onCommandCenterChanged(): () => void {
       return () => {};

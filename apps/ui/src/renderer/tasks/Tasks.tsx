@@ -62,6 +62,7 @@ import {
   SideColumnToggle,
   useSideColumnHidden,
 } from '../components/side-column';
+import { SideSheetHost } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { focusOnNothing } from '../components/ui/return-focus';
@@ -1140,7 +1141,9 @@ export function Tasks({
           ) : null}
           {phone ? null : card}
         </div>
-        {phone && scheduled === null ? card : null}
+        {phone && scheduled === null && card !== null ? (
+          <SideSheetHost>{card}</SideSheetHost>
+        ) : null}
         <RunTaskDialog
           open={runTaskId !== null}
           task={runTask}

@@ -7,6 +7,7 @@ import {
   TranscriptCardHeader,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
@@ -127,8 +128,9 @@ export function BrowserScreenshotCard({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="min-w-0 truncate text-left focus-outline">
-            {caption}
+            className="flex max-w-full min-w-0 items-center gap-[6px] rounded-sm text-left focus-outline">
+            <FoldChevron open={open} className="size-[14px] text-hint" />
+            <span className="min-w-0 truncate">{caption}</span>
           </button>
         }
         aside={

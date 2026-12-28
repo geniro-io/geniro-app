@@ -1,6 +1,7 @@
 import { Flag } from 'lucide-react';
 import { useState } from 'react';
 
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import type { BlockStatus } from './block-shell';
@@ -358,9 +359,10 @@ export function FlagToolRow({
         onClick={() => setOpen(!open)}
         className={cn(
           LINE_CLASS,
-          '-mx-1 w-full rounded-md px-1 text-left hover:bg-accent/50 hover:text-foreground',
+          '-mx-1 flex w-full items-center gap-[6px] rounded-md px-1 text-left focus-outline hover:bg-accent/50 hover:text-foreground',
         )}>
-        {line}
+        <FoldChevron open={open} className="size-[14px] text-hint" />
+        <span className="min-w-0 flex-1">{line}</span>
       </button>
       {open ? (
         <div className="max-h-[min(24rem,60vh)] overflow-y-auto rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 text-xs whitespace-pre-wrap break-words text-foreground">

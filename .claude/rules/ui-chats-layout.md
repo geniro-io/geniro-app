@@ -40,7 +40,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 - The open chat's header holds its title, one state, the goals proven, Details and ⋯, nothing else. On a phone it is two lines, and ⋯ opens Details, with the chat's actions and what its row in the list offers (pin, colour, group) at the foot.
 - An action on the chat is a row of ⋯ and of the foot of a phone's Details, both from `header-actions.tsx`, never a button beside the title. A system chat keeps one text button there, its source or its first own action. The foot leaves out what the list above it already opens, and says in a line that the browser and the terminal are on the Mac.
-- What a chat has besides its three shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
+- What a chat has besides its shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
 - The rows that change a chat's place are built in `chat-place-menu.tsx` for the list and for ⋯ alike.
 
 ## Details, the thread inspector (user decisions, 2026-12-27)
@@ -73,12 +73,12 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Looks redundant, is not
 
-- The task list in both the transcript and the inspector (the user wants both). The shelf's Steps, Changes and pull requests restate Details on purpose; nothing else does.
+- The task list in both the transcript and the inspector (the user wants both). The shelf's Steps, Changes, pull requests and Agents restate Details on purpose; nothing else does.
 - The chat-list row is two lines (owner decision); do not add a third. Every row keeps its state glyph, and only the open row has a bar at its left edge (user decision 2026-12-27). Classes shared by a chat, the Manager and the section headers: `chats/chat-row-look.ts`. Marks stand at the right end of the second line; who runs the chat is not on the row. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
 - The ⋯ of a row and of a group stays on a phone beside the long press (`components/use-long-press.ts`), which is only a second way to it.
 - One button beside the list's title holds everything that narrows it (`chats/chat-list-menu.tsx`): what is shown, dates, project, the Needs you card's switch, New group. Never a row of filters under the header (user decision 2026-12-27). Move up and Move down stand only where the user's own order holds: pinned chats and groups. A pin the list does not show keeps its place when the shown ones are reordered.
 - The tail `ResizeObserver` watches the scroller itself as well as its children, because a shrinking viewport fires nothing else.
-- The composer shelf holds three chips — Steps, Changes, pull requests (user decision 2026-12-27) — and reserves its height. When their words do not fit, the pull request chip drops its words first, and only then all fold to glyph and figure (`useShelfFit` sets `data-shelf-compact`; words take `SHELF_LABEL_CLASS`); glyphs that still do not fit scroll sideways, under an edge arrow (a phone has none and swipes, its fade washed amber while a chip past it needs the user — user decision 2026-12-23). What else a chat has is a row of Details, never a fourth chip. The manager's chat adds what its threads watch.
+- The composer shelf holds three chips — Steps, Changes, pull requests (user decision 2026-12-27) — with a team's Agents chip pinned at its end (user decision 2026-12-28), and reserves its height. When their words do not fit, the pull request chip drops its words first, and only then all fold to glyph and figure (`useShelfFit` sets `data-shelf-compact`; words take `SHELF_LABEL_CLASS`); glyphs that still do not fit scroll sideways, under an edge arrow (a phone has none and swipes, its fade washed amber while a chip past it needs the user — user decision 2026-12-23). What else a chat has is a row of Details, never another chip. The manager's chat adds what its threads watch.
 - What asks for a press now — an agent's buttons, a promised continue, the queue, messages that wait (`waiting-messages-strip.tsx`), the plugins' line (`plugin-strip.tsx`), an error — stands over the shelf in one block (`composer-lines`), each only while there is one, and the whole block leaves while a request takes the message box's place. Every item is one chip look (`shelfChip`): a reading is a counter, a press is an action.
 
 ## Do not reintroduce (user decisions)

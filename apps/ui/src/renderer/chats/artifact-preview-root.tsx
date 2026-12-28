@@ -1,6 +1,9 @@
 import { type ComponentType, useEffect, useState } from 'react';
 
-import type { ArtifactPreviewRoute } from '../../shared/artifact-preview-route';
+import {
+  ARTIFACT_PREVIEW_MAX_HEIGHT,
+  type ArtifactPreviewRoute,
+} from '../../shared/artifact-preview-route';
 import { ARTIFACT_FRAME_BORDER_PX, ArtifactFrame } from './artifact-frame';
 import {
   ArtifactUrlContext,
@@ -45,8 +48,9 @@ function markGround(): void {
 /**
  * The window `show_artifact` previews a page in: the transcript's own
  * {@link ArtifactFrame} on the transcript's ground, in one theme, as tall as the
- * page. Once the page's height has held still it marks the document with that
- * height and the ground, which Electron main waits on before it reads the frame.
+ * page, though it grows no further once it covers the stretch a preview pictures.
+ * Once the page's height has held still it marks the document with that height
+ * and the ground, which Electron main waits on before it reads the frame.
  * Until then it marks the latest reported height and how often it changed, which
  * main reads off a page that never held still.
  */
@@ -54,6 +58,7 @@ export function ArtifactPreviewRoot({
   src,
 }: ArtifactPreviewRoute): React.JSX.Element {
   const [height, setHeight] = useState<number | null>(null);
+  const [frameHeight, setFrameHeight] = useState<number | null>(null);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
@@ -83,6 +88,13 @@ export function ArtifactPreviewRoot({
         }
         root.dataset.previewReported = reported;
         setHeight(framed);
+        setFrameHeight((current) =>
+          current !== null &&
+          current >= ARTIFACT_PREVIEW_MAX_HEIGHT &&
+          framed > current
+            ? current
+            : framed,
+        );
       }
     };
     window.addEventListener('message', onMessage);
@@ -107,7 +119,7 @@ export function ArtifactPreviewRoot({
       <div
         data-slot="artifact-preview"
         className="bg-background"
-        style={{ height: height ?? 240 }}>
+        style={{ height: frameHeight ?? 240 }}>
         <ArtifactFrame artifact={PREVIEW_ARTIFACT} fill className="h-full" />
       </div>
     </ArtifactUrlContext.Provider>

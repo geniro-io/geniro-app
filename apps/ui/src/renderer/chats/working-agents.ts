@@ -244,6 +244,88 @@ export function workingAgentsSummary(rows: readonly WorkingAgentRow[]): string {
   return standingsSummary(rows.map(({ standing }) => standing));
 }
 
+/**
+ * Who stands for the whole set on the folded card: whoever works, newest first,
+ * then the other live conversations, then an unseen failure, then the rest — so
+ * the face is always who is out now, and a failure leads only once nobody is.
+ * `others` counts the other live conversations, or with nobody live the run's
+ * other conversations.
+ */
+export function leadWorkingAgent(
+  rows: readonly WorkingAgentRow[],
+  isUnseenFailure: (row: WorkingAgentRow) => boolean,
+): { lead: WorkingAgentRow; others: number } | null {
+  const rank = (row: WorkingAgentRow): number => {
+    if (isWorkingAgentBusy(row)) {
+      return 0;
+    }
+    if (isWorkingAgentLive(row)) {
+      return 1;
+    }
+    return isUnseenFailure(row) ? 2 : 3;
+  };
+  const lead = rows.reduce<WorkingAgentRow | null>(
+    (best, row) => (best === null || rank(row) < rank(best) ? row : best),
+    null,
+  );
+  if (lead === null) {
+    return null;
+  }
+  const live = rows.filter(isWorkingAgentLive);
+  const counted = live.length > 0 ? live : rows;
+  return {
+    lead,
+    others: counted.filter((row) => row !== lead).length,
+  };
+}
+
+/** An agent's face as the Agents chip draws it. */
+export interface AgentsChipFace {
+  name: string;
+  key: string;
+  avatar?: AvatarLook;
+}
+
+/**
+ * What the Agents chip's face and ring say, drawn only once a member has been
+ * called: the lead's own work is the composer's to show. The ring spins while
+ * a called member works, or while one is live and the run works by the status
+ * the header and the chat list read (`runWorking`: an agent carrying on after
+ * its call returned, a command or monitor left running), and rests once every
+ * called member has settled.
+ */
+export function agentsChipTile(
+  rows: readonly WorkingAgentRow[],
+  runWorking: boolean,
+  isUnseenFailure: (row: WorkingAgentRow) => boolean,
+): {
+  face: AgentsChipFace;
+  others: number;
+  activity: 'working' | 'waiting' | 'idle';
+} | null {
+  const tile = leadWorkingAgent(rows, isUnseenFailure);
+  if (tile === null) {
+    return null;
+  }
+  const live = rows.filter(isWorkingAgentLive);
+  const busy = rows.some(isWorkingAgentBusy);
+  const activity =
+    busy || (runWorking && live.length > 0)
+      ? 'working'
+      : live.length > 0
+        ? 'waiting'
+        : 'idle';
+  return {
+    face: {
+      name: tile.lead.callee,
+      key: tile.lead.calleeKey,
+      avatar: tile.lead.calleeAvatar,
+    },
+    others: live.length > 0 ? 0 : tile.others,
+    activity,
+  };
+}
+
 /** What decides which agents the transcript draws a working row for. */
 export interface WorkingRowFacts {
   /** The run is a team run. */

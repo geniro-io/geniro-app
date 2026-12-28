@@ -1114,9 +1114,9 @@ describe('SubagentBlock figures', () => {
       const chevron = (): Element =>
         disclosure()!.querySelector('[data-slot="fold-chevron"]')!;
       expect(chevron().getAttribute('data-state')).toBe('closed');
-      expect(chevron().nextElementSibling?.getAttribute('class')).toContain(
-        'lucide-bot',
-      );
+      expect(
+        chevron().nextElementSibling?.querySelector('.lucide-bot'),
+      ).not.toBeNull();
 
       act(() => {
         disclosure()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));

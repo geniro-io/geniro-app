@@ -138,9 +138,9 @@ describe('PluginMessageCard', () => {
     api.startPluginMessageItem.mockResolvedValue(stored);
     await draw();
 
-    await press('Start a thread from item 1');
+    await press('Start a chat from item 1');
     expect(document.body.textContent).toContain(stored.items[0]!.task);
-    expect(named('Start thread')?.disabled).toBe(true);
+    expect(named('Start chat')?.disabled).toBe(true);
     expect(api.startPluginMessageItem).not.toHaveBeenCalled();
 
     await act(async () =>
@@ -155,7 +155,7 @@ describe('PluginMessageCard', () => {
         .find((option) => option.textContent?.includes('Docs'))!
         .click(),
     );
-    await press('Start thread');
+    await press('Start chat');
 
     expect(api.startPluginMessageItem).toHaveBeenCalledWith({
       messageId: 'm1',
@@ -169,7 +169,7 @@ describe('PluginMessageCard', () => {
     await draw(1);
 
     expect(api.startPluginMessageItem).not.toHaveBeenCalled();
-    await press('Start thread');
+    await press('Start chat');
 
     expect(api.startPluginMessageItem).toHaveBeenCalledWith({
       messageId: 'm1',
@@ -195,7 +195,7 @@ describe('PluginMessageCard', () => {
     const el = await draw();
 
     expect(el.textContent).toContain('the folder is gone');
-    expect(named('Start a thread from item 1')?.disabled).toBe(false);
+    expect(named('Start a chat from item 1')?.disabled).toBe(false);
   });
 
   it.each(['replaced', 'plugin'] as const)(
@@ -208,7 +208,7 @@ describe('PluginMessageCard', () => {
       await act(async () => changed.forEach((listener) => listener()));
 
       expect(named('Not needed, item 1')).toBeUndefined();
-      expect(named('Start a thread from item 1')).toBeUndefined();
+      expect(named('Start a chat from item 1')).toBeUndefined();
     },
   );
 

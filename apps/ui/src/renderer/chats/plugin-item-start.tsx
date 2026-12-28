@@ -66,7 +66,7 @@ export function PluginItemStart({
       <p className="m-0 font-medium break-words">{item.title}</p>
       <Field label="Project">
         <Select
-          aria-label="Project the thread works in"
+          aria-label="Project the chat works in"
           value={projectId}
           placeholder="Pick a project"
           disabled={busy}
@@ -101,11 +101,11 @@ export function PluginItemStart({
           disabled={offline || projectId === null}
           title={
             projectId === null
-              ? 'Pick the project the thread works in first'
-              : 'Start a thread with this task'
+              ? 'Pick the project the chat works in first'
+              : 'Start a chat with this task'
           }
           onClick={() => void start()}>
-          Start thread
+          Start chat
         </Button>
       </div>
     </div>
@@ -124,7 +124,7 @@ export function PluginItemStartDialog({
     <Dialog
       open
       onClose={onClose}
-      title="Start a thread?"
+      title="Start a chat?"
       className="max-w-[480px]">
       <PluginItemStart
         {...props}

@@ -4812,6 +4812,32 @@ describe('Chats transcript auto-scroll', () => {
       }
     };
 
+    it('takes Latest away once the end comes back to a reader who never left it, with no scroll to tell of it', async () => {
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'the end')]);
+      await withResizeObserverStub(async (resize) => {
+        const container = await mount(makeClient().client);
+        await clickRun(container, 'My chat');
+        const scroller = scrollerOf(container);
+        const state = { top: 600, height: 1000, view: 400 };
+        wireScroller(scroller, state);
+        const latestHidden = (): string | null =>
+          container
+            .querySelector('[data-slot="jump-to-latest"]')!
+            .getAttribute('aria-hidden');
+
+        state.height = 4000;
+        await act(async () => {
+          scroller.dispatchEvent(new Event('scroll'));
+        });
+        expect(latestHidden()).toBe('false');
+
+        state.height = 1000;
+        await resize();
+
+        expect(latestHidden()).toBe('true');
+      });
+    });
+
     it('moves no row on screen, above the line or below it, while the thread is read on another device', async () => {
       api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 2 }]);
       api.listRunItems.mockResolvedValue(
@@ -17205,6 +17231,50 @@ describe('Chats queued messages', () => {
     } finally {
       vi.useRealTimers();
     }
+  }, 20_000);
+
+  it('asks for one older page on one press of Home, though the scroll it started still reports the top once the page lands', async () => {
+    const page = (from: number): ChatItem[] =>
+      Array.from({ length: SMALL_PAGE }, (_, i) =>
+        msg(from + i, 'user', `m${from + i}`),
+      );
+    openAtSmallestPage();
+    api.listRunItems.mockResolvedValue(page(1000));
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    api.listRunItems.mockResolvedValue(page(1000 - SMALL_PAGE));
+    const scroller = container.querySelector<HTMLElement>(
+      '[data-slot="transcript"]',
+    )!;
+    Object.defineProperty(scroller, 'scrollHeight', {
+      value: 10_000,
+      configurable: true,
+    });
+    Object.defineProperty(scroller, 'clientHeight', {
+      value: 1_000,
+      configurable: true,
+    });
+    const scrolledTo = async (top: number): Promise<void> => {
+      scroller.scrollTop = top;
+      await act(async () => {
+        scroller.dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+    };
+    await scrolledTo(9_000);
+
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Home', bubbles: true }),
+    );
+    await scrolledTo(100);
+    expect(container.textContent).toContain(`m${1000 - SMALL_PAGE}`);
+    await scrolledTo(0);
+
+    expect(
+      api.listRunItems.mock.calls.filter(
+        ([request]) => request.beforeSeq !== undefined,
+      ),
+    ).toHaveLength(1);
   }, 20_000);
 
   it('keeps paging on ONE press while the page it loaded adds nothing on screen', async () => {

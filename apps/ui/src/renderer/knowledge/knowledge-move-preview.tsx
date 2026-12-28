@@ -65,7 +65,7 @@ function referenceWords(
     case 'loses':
       return `${where} stops finding it${some}`;
     case 'redirects':
-      return `${where} finds another document of this short name instead${some}`;
+      return `${where} finds another document of the same name instead${some}`;
     case 'captures':
       return `${where} finds this document instead of the one it named${some}`;
   }
@@ -283,23 +283,20 @@ export function KnowledgeMoveFailed({
 }
 
 /**
- * What saving a new place or handle would change, shown before the save: a
- * handle the new place already holds, who gains and loses the document, the
- * documents of the same handle on either side, and every reference that would
- * stop finding it. The same preview an agent's card is built from. With
- * `rewrites` the save replaces the text too, and the text it replaces joins
- * the versions the new readers can read.
+ * What saving a new place would change, shown before the save: who gains and
+ * loses the document, the documents of the same name on either side, and every
+ * reference that would stop finding it. The same preview an agent's card is
+ * built from. With `rewrites` the save replaces the text too, and the text it
+ * replaces joins the versions the new readers can read.
  */
 export function KnowledgeMovePreview({
   preview,
   places,
   rewrites,
-  onUseHandle,
 }: {
   preview: KnowledgeMovePreviewDto;
   places: readonly KnowledgePlace[];
   rewrites: boolean;
-  onUseHandle: (handle: string) => void;
 }): React.JSX.Element {
   if (preview.unchanged) {
     return (
@@ -316,20 +313,6 @@ export function KnowledgeMovePreview({
   const words = (audiences: readonly KnowledgeAudience[]) =>
     audiences.map((audience) => audienceWords(audience, places)).join('; ');
   const first = [
-    preview.conflict === null ? null : (
-      <Line key="conflict" icon={TriangleAlert} tone="attention">
-        <span data-slot="knowledge-move-conflict">
-          {preview.conflict.handle} is taken in {placeLabel(preview.to, places)}
-          ; nothing there is overwritten.{' '}
-          <button
-            type="button"
-            className={cn(TEXT_ACTION_CLASS, 'inline')}
-            onClick={() => onUseHandle(preview.conflict?.suggested ?? '')}>
-            Use {preview.conflict.suggested}
-          </button>
-        </span>
-      </Line>
-    ),
     archived && preview.gains.length > 0 ? (
       <Line key="archived" icon={Info} tone="muted">
         <span data-slot="knowledge-move-archived">
@@ -372,11 +355,7 @@ export function KnowledgeMovePreview({
   return (
     <MoveCheckBox
       slot="knowledge-move-preview"
-      head={
-        preview.from === preview.to
-          ? `Renames to ${preview.handle}`
-          : `Moves from ${placeLabel(preview.from, places)} to ${placeLabel(preview.to, places)}`
-      }
+      head={`Moves from ${placeLabel(preview.from, places)} to ${placeLabel(preview.to, places)}`}
       aside="— the same document, its history kept, no copy made."
       hidden={
         references.length === 0

@@ -11,6 +11,11 @@ import type {
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { DiffFigures } from '../components/diff-figures';
 import { ErrorBanner } from '../components/error-banner';
+import {
+  LIST_CLASS,
+  LIST_ROW_CLASS,
+  LIST_ROW_OPEN_CLASS,
+} from '../components/list-row';
 import { LoadingState } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Row } from '../components/ui/row';
@@ -134,7 +139,7 @@ export function KnowledgeHistory({
         />
       )}
       <div className="flex min-w-0 items-start gap-[16px] max-sm:flex-col">
-        <ul className="m-0 flex w-[248px] shrink-0 list-none flex-col gap-px p-0 max-sm:w-full">
+        <ul className={cn(LIST_CLASS, 'w-[248px] shrink-0 max-sm:w-full')}>
           {applied.map((revision) => {
             const size = figures.get(revision.id);
             return (
@@ -144,8 +149,9 @@ export function KnowledgeHistory({
                   aria-pressed={revision.id === selected}
                   onClick={() => setPicked(revision.id)}
                   className={cn(
-                    'block w-full min-w-0 cursor-pointer rounded-lg px-[10px] py-[8px] text-left text-[12.5px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent',
-                    revision.id === selected && 'bg-accent',
+                    LIST_ROW_CLASS,
+                    'block w-full min-w-0 px-[10px] py-[8px] text-left text-[12.5px]',
+                    revision.id === selected && LIST_ROW_OPEN_CLASS,
                   )}>
                   <Row gap={1.5}>
                     <span className="text-[13px] font-semibold text-foreground">

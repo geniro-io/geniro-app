@@ -158,6 +158,18 @@ describe('KnowledgeService', () => {
       ]);
     });
 
+    it('makes a name for a title of any script, and one for a title with no letters', async () => {
+      const named = async (title: string, body: string) =>
+        applied(await service.create(doc({ title, body }))).handle;
+
+      expect([
+        await named('Чек-лист релиза', 'a'),
+        await named('发布流程', 'b'),
+        await named('🚀🚀', 'c'),
+        await named('🚀', 'd'),
+      ]).toEqual(['чек-лист-релиза', '发布流程', 'document', 'document-2']);
+    });
+
     it('takes a Cyrillic handle and refuses an uppercase one', async () => {
       expect(
         applied(await service.create(doc({ handle: 'чек-лист' }))).handle,

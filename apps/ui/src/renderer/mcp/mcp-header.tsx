@@ -1,13 +1,7 @@
-import {
-  Ellipsis,
-  Import,
-  ListFilter,
-  Plus,
-  RefreshCw,
-  Search,
-} from 'lucide-react';
+import { Ellipsis, Import, Plus, RefreshCw, Search } from 'lucide-react';
 
 import type { ProfileColor } from '../../shared/contracts';
+import { FilterButton } from '../components/filter-button';
 import type { LiveValue } from '../components/live-value';
 import { SearchField } from '../components/search-panel';
 import { Button } from '../components/ui/button';
@@ -76,16 +70,15 @@ function ConnectionsFilter({
         onPick(value === ALL ? null : value.slice(PROJECT.length))
       }
       trigger={(props) => (
-        <Button
+        <FilterButton
           {...props}
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Filter connections"
+          open={props['aria-expanded']}
+          label="Filter connections"
           title="Filter connections"
-          className={cn(ICON_BUTTON_CLASS, picked !== null && 'bg-accent')}>
-          <ListFilter aria-hidden="true" className="max-sm:size-[20px]" />
-        </Button>
+          words={null}
+          narrowed={picked !== null}
+          className={ICON_BUTTON_CLASS}
+        />
       )}
     />
   );

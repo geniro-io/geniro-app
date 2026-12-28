@@ -421,20 +421,25 @@ describe('Knowledge — the list', () => {
     expect(narrowed(el)).toBe('Only Delivery');
   });
 
-  it('says there are no documents, with one New document button in the empty state', async () => {
+  it('keeps the list, its search and filter over an empty store, with one New document button', async () => {
     listHolds(page([]));
     const el = await mount();
-    const empty = el.querySelector<HTMLElement>('[data-slot="empty-state"]')!;
+    const list = el.querySelector<HTMLElement>('[data-slot="knowledge-list"]')!;
 
-    expect(empty.textContent).toContain('No documents yet');
-    expect(empty.querySelectorAll('button')).toHaveLength(1);
     expect(
-      [...el.querySelectorAll('header button')].filter((item) =>
-        item.textContent?.includes('New document'),
+      list.querySelector('[data-slot="empty-state"]')!.textContent,
+    ).toContain('No documents yet');
+    expect(
+      list.querySelector('input[aria-label="Search documents"]'),
+    ).not.toBeNull();
+    expect(button(list, 'Filter documents')).toBeDefined();
+    expect(el.textContent).not.toContain('Pick a document');
+    expect(
+      [...el.querySelectorAll('button')].filter(
+        (item) => item.textContent?.trim() === 'New document',
       ),
-    ).toEqual([]);
-    expect(el.querySelector('[data-slot="knowledge-list"]')).toBeNull();
-    await press(empty, 'New document');
+    ).toHaveLength(1);
+    await press(el, 'New document');
     expect(formBody(el)).not.toBeNull();
   });
 
@@ -734,7 +739,7 @@ describe('Knowledge — documents by place', () => {
       'To review',
       'Archived',
       'Anyone',
-      'Atlasw',
+      'Atlas',
       'Delivery',
       'Global',
     ]);
@@ -2084,35 +2089,6 @@ describe('Knowledge — editing in the pane', () => {
     expect(formBody(await mount({ draft }))?.value).toBe('Text of B');
   });
 
-  it('asks for a short name instead of a check that never comes when it was emptied', async () => {
-    const el = await mount();
-    await openRow(el);
-    await press(pane(el), 'Edit');
-    await type(
-      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')!,
-      '',
-    );
-    await press(pane(el), 'Save');
-
-    expect(pane(el).textContent).toContain('Give the document a short name');
-    expect(pane(el).textContent).not.toContain('Wait for the check');
-  });
-
-  it('gives a new document begun over an open edit a handle that follows its title', async () => {
-    const el = await mount();
-    await openRow(el);
-    await press(pane(el), 'Edit');
-    await press(el, 'New document');
-    await type(
-      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
-      'Release steps',
-    );
-
-    expect(
-      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
-    ).toBe('release-steps');
-  });
-
   it('leaves the form once a document was created, though it could not be opened, so Save cannot create it twice', async () => {
     knowledgeApi.createKnowledge.mockResolvedValue(
       aKnowledgeDocument({ id: 'd9', title: 'Release steps' }),
@@ -2443,7 +2419,7 @@ describe('Knowledge — a new document', () => {
     );
   });
 
-  it('opens the same form, follows the title with the handle, and creates', async () => {
+  it('creates a document whose name the daemon makes from the title, with the when-to-read line kept on one line', async () => {
     knowledgeApi.createKnowledge.mockResolvedValue(
       aKnowledgeDocument({ id: 'new1', handle: 'my-guide' }),
     );
@@ -2456,11 +2432,11 @@ describe('Knowledge — a new document', () => {
       'My Guide',
     );
     expect(
-      form.querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
-    ).toBe('my-guide');
+      form.querySelectorAll('input[type="text"], input:not([type])'),
+    ).toHaveLength(1);
     await type(
       form.querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
-      'When writing guides.',
+      'When writing\n  guides.',
     );
     await act(async () => {
       form
@@ -2475,26 +2451,31 @@ describe('Knowledge — a new document', () => {
 
     expect(knowledgeApi.createKnowledge).toHaveBeenCalledWith({
       createKnowledgeDto: {
-        place: 'project:p1',
+        place: 'global',
         title: 'My Guide',
         whenToRead: 'When writing guides.',
         body: '# Guide',
-        handle: 'my-guide',
       },
     });
     expect(el.textContent).toContain('Created');
   });
 
   it.each(['desktop', 'phone'] as const)(
-    'files nothing from the whole list until the user picks who can read it, on a %s',
+    'starts a new document in Global, also with the list narrowed to a project, on a %s',
     async (width) => {
       stubWidth(width);
       knowledgeApi.createKnowledge.mockResolvedValue(
         aKnowledgeDocument({ id: 'new1' }),
       );
-      const el = await mount();
+      const el = await mount({ place: 'project:p1' });
       await press(el, 'New document');
       const form = pane(el);
+      const place = form.querySelector('[aria-label="Who can read it"]')!;
+
+      expect(place.textContent).toContain('Global');
+      expect(place.getAttribute('aria-invalid')).toBe('false');
+      expect(form.textContent).toContain('Every chat can read it.');
+
       await type(
         form.querySelector<HTMLInputElement>('input[id$="-title"]')!,
         'My Guide',
@@ -2509,44 +2490,11 @@ describe('Knowledge — a new document', () => {
       );
       await press(form, 'Save');
 
-      const place = form.querySelector('[aria-label="Who can read it"]')!;
-      expect(knowledgeApi.createKnowledge).not.toHaveBeenCalled();
-      expect(place.getAttribute('aria-invalid')).toBe('true');
-      expect(document.activeElement).toBe(place);
-
-      await pickPlace(form, 'Global');
-      await press(form, 'Save');
       expect(knowledgeApi.createKnowledge).toHaveBeenCalledWith({
         createKnowledgeDto: expect.objectContaining({ place: 'global' }),
       });
     },
   );
-
-  it('says a taken short name on its field', async () => {
-    knowledgeApi.createKnowledge.mockRejectedValue(
-      new Error(
-        'daemon POST /v1/knowledge failed (409): {"code":"HANDLE_TAKEN","message":"taken"}',
-      ),
-    );
-    const el = await mount({ place: 'project:p1' });
-    await press(el, 'New document');
-    const form = pane(el);
-    await type(
-      form.querySelector<HTMLInputElement>('input[id$="-title"]')!,
-      'T',
-    );
-    await type(
-      form.querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
-      'W',
-    );
-    await type(
-      form.querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!,
-      'B',
-    );
-    await press(form, 'Save');
-
-    expect(form.textContent).toContain('This short name is taken in Atlas.');
-  });
 });
 
 const movePreview = (over = {}) => ({
@@ -2628,7 +2576,6 @@ describe('Knowledge — moving a document from its form', () => {
     expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledWith({
       id: 'd1',
       to: 'global',
-      handle: 'release-checklist',
     });
     const preview = pane(el).querySelector(
       '[data-slot="knowledge-move-preview"]',
@@ -2819,21 +2766,13 @@ describe('Knowledge — moving a document from its form', () => {
         },
         'knowledge-move-preview',
       ],
-      [
-        { conflict: { handle: 'release-checklist', suggested: 'r-2' } },
-        'knowledge-move-preview',
-      ],
       [{ unchanged: true }, 'knowledge-move-preview'],
     ];
-    for (const [answer, slot] of answers) {
+    for (const [index, [answer, slot]] of answers.entries()) {
       await act(async () => settleCheck(answer));
       await settle();
       expect(box(el)).toEqual({ ...checking, slot });
-      const handle = pane(el).querySelector<HTMLInputElement>(
-        'input[id$="-handle"]',
-      )!;
-      await type(handle, `${handle.value}x`);
-      await restForCheck();
+      await pickPlace(pane(el), index % 2 === 0 ? 'Delivery' : 'Global');
       expect(box(el)).toEqual(checking);
     }
   });
@@ -2849,9 +2788,6 @@ describe('Knowledge — moving a document from its form', () => {
     const placeError = (el: HTMLElement): string | null | undefined =>
       document.getElementById(placeField(el).getAttribute('aria-describedby')!)
         ?.textContent;
-    const handleField = (el: HTMLElement): HTMLInputElement =>
-      formOf(el).querySelector<HTMLInputElement>('input[id$="-handle"]')!;
-
     async function moveToBorealis(): Promise<HTMLDivElement> {
       projectsApi.listProjects.mockResolvedValue([
         aProject({ id: 'p1', name: 'Atlas' }),
@@ -2894,24 +2830,22 @@ describe('Knowledge — moving a document from its form', () => {
       ]);
       expect(placeField(el).getAttribute('aria-invalid')).toBe('true');
       expect(placeError(el)).toBe('This place is gone: pick another.');
-      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
       expect(headSave(el).disabled).toBe(true);
       expect(pane(el).textContent).not.toContain('p2');
 
       knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
       await pickPlace(formOf(el), 'Global');
-      expect(placeError(el)).toBe('');
+      expect(placeError(el)).toBe('Every chat can read it.');
       expect(placeField(el).getAttribute('aria-invalid')).toBe('false');
       expect(headSave(el).disabled).toBe(false);
     });
 
-    it('puts a refused save on the field of who can read it, not on the short name, and checks again', async () => {
+    it('puts a refused save on the field of who can read it and checks again', async () => {
       const el = await moveToBorealis();
       knowledgeApi.moveKnowledge.mockRejectedValue(NO_PROJECT);
 
       await press(pane(el), 'Save');
       expect(placeError(el)).toBe('This place is gone: pick another.');
-      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
       await restForCheck();
 
       expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
@@ -2921,7 +2855,7 @@ describe('Knowledge — moving a document from its form', () => {
       );
       expect(pane(el).textContent).not.toContain('no project p2');
       await submitByKey(el);
-      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
+      expect(placeError(el)).toBe('This place is gone: pick another.');
     });
   });
 
@@ -3074,11 +3008,11 @@ describe('Knowledge — moving a document from its form', () => {
     expect(preview?.textContent).not.toContain('they can read');
   });
 
-  it('offers the free handle when the new place holds the same one, and moves under it', async () => {
+  it('moves under a free name by itself where the place holds the same one, with no name to pick', async () => {
     knowledgeApi.previewKnowledgeMove.mockImplementation(
-      async ({ handle }: { handle: string }) =>
+      async ({ handle }: { handle?: string }) =>
         movePreview(
-          handle === 'release-checklist'
+          handle === undefined
             ? {
                 conflict: {
                   handle: 'release-checklist',
@@ -3096,25 +3030,7 @@ describe('Knowledge — moving a document from its form', () => {
     await press(pane(el), 'Edit');
     await pickPlace(pane(el), 'Global');
 
-    expect(
-      pane(el).querySelector('[data-slot="knowledge-move-conflict"]')
-        ?.textContent,
-    ).toContain(
-      'release-checklist is taken in Global; nothing there is overwritten.',
-    );
-    await press(pane(el), 'Use release-checklist-2');
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 300);
-      });
-    });
-    expect(
-      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
-    ).toBe('release-checklist-2');
-    expect(
-      pane(el).querySelector('[data-slot="knowledge-move-conflict"]'),
-    ).toBeNull();
-
+    expect(pane(el).textContent).not.toContain('release-checklist');
     await press(pane(el), 'Save');
     expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
       id: 'd1',
@@ -3127,11 +3043,11 @@ describe('Knowledge — moving a document from its form', () => {
     });
   });
 
-  it('keeps the form and names the place when the move is refused for a taken handle', async () => {
+  it('checks again, naming no name, when the move is refused for one taken meanwhile', async () => {
     knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
     knowledgeApi.moveKnowledge.mockRejectedValue(
       new Error(
-        'daemon POST /v1/knowledge/d1/move failed (409): {"code":"HANDLE_TAKEN","message":"taken"}',
+        'daemon POST /v1/knowledge/d1/move failed (409): {"code":"HANDLE_TAKEN","message":"release-checklist is taken"}',
       ),
     );
     const el = await mount();
@@ -3141,12 +3057,14 @@ describe('Knowledge — moving a document from its form', () => {
     await press(pane(el), 'Save');
 
     expect(pane(el).textContent).toContain(
-      'This short name is taken in Global.',
+      'This changed meanwhile: look again, then save.',
     );
+    expect(pane(el).textContent).not.toContain('release-checklist');
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
     expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
   });
 
-  it('saves a text edit in place with no move', async () => {
+  it('renames the title in place, keeping the name agents find it by', async () => {
     knowledgeApi.updateKnowledge.mockResolvedValue(aKnowledgeHead({ rev: 8 }));
     const el = await mount();
     await openRow(el);
@@ -3157,6 +3075,15 @@ describe('Knowledge — moving a document from its form', () => {
     );
     await press(pane(el), 'Save');
 
+    expect(knowledgeApi.updateKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      updateKnowledgeDto: {
+        rev: 7,
+        title: 'Release list',
+        whenToRead: expect.any(String),
+        body: expect.any(String),
+      },
+    });
     expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
     expect(knowledgeApi.previewKnowledgeMove).not.toHaveBeenCalled();
     expect(el.textContent).toContain('Saved as version 8');
@@ -3166,9 +3093,9 @@ describe('Knowledge — moving a document from its form', () => {
 describe('Knowledge — typing redraws the field, not the screen', () => {
   it('leaves the edit head alone while a new document is typed, and creates it with the typed text', async () => {
     knowledgeApi.createKnowledge.mockResolvedValue(
-      aKnowledgeDocument({ id: 'new1', handle: 'my-guide' }),
+      aKnowledgeDocument({ id: 'new1' }),
     );
-    const el = await mount({ place: 'project:p1' });
+    const el = await mount();
     await press(el, 'New document');
     const title = pane(el).querySelector<HTMLInputElement>(
       'input[id$="-title"]',
@@ -3194,7 +3121,6 @@ describe('Knowledge — typing redraws the field, not the screen', () => {
         title: 'My Gu',
         whenToRead: 'When writing guides.',
         body: '# Guide',
-        handle: 'my-gu',
       }),
     });
   });

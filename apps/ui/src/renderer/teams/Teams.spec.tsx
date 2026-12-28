@@ -6054,4 +6054,54 @@ describe('Teams — agents a team is made of', () => {
       moveKnowledgeDto: { to: 'team:dev-team', rev: 3, consent: 'consent-1' },
     });
   });
+
+  it('moves a document under a free name where the team holds its own, with nothing to pick', async () => {
+    const note = {
+      id: 'k1',
+      title: 'Release steps',
+      place: 'global',
+      status: 'active',
+      pending: 0,
+      rev: 3,
+    };
+    listKnowledge.mockImplementation(async ({ place }) => ({
+      documents: place === 'global' ? [note] : [],
+      next: null,
+    }));
+    previewKnowledgeMove.mockImplementation(async ({ handle }) => ({
+      document: note,
+      from: 'global',
+      to: 'team:dev-team',
+      handle: handle ?? 'release-steps',
+      unchanged: false,
+      conflict:
+        handle === undefined
+          ? { handle: 'release-steps', suggested: 'release-steps-2' }
+          : null,
+      gains: [],
+      loses: [],
+      shadowedBy: [],
+      hides: [],
+      references: [],
+      incomplete: [],
+      earlierVersions: 0,
+      consent: 'consent-2',
+    }));
+    moveKnowledge.mockImplementation(async () => ({}));
+    await openBuilder();
+    await openSection('knowledge');
+    await press('Add document');
+    await pickOption('Release steps');
+    await act(async () => confirmInDialog('Move').click());
+
+    expect(moveKnowledge).toHaveBeenCalledWith({
+      id: 'k1',
+      moveKnowledgeDto: {
+        to: 'team:dev-team',
+        rev: 3,
+        consent: 'consent-2',
+        handle: 'release-steps-2',
+      },
+    });
+  });
 });

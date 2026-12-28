@@ -448,10 +448,13 @@ export function VoiceSettings(): React.JSX.Element {
           <SettingsPanelRow {...settingRow(VOICE_SETTINGS.shortcut)}>
             <Kbd variant="tone">{primaryKeys('dictate')}</Kbd>
           </SettingsPanelRow>
-          <SettingsPanelRow {...settingRow(VOICE_SETTINGS.otherDictation)}>
-            {null}
-          </SettingsPanelRow>
         </SettingsPanel>
+        <p
+          data-slot="macos-dictation-note"
+          className="m-0 px-[14px] text-[12px] leading-[1.45] text-hint max-sm:text-[13px]">
+          macOS Dictation works too. Don’t press {primaryKeys('stop')} to stop
+          it — {primaryKeys('stop')} stops the agent.
+        </p>
       </SettingsGroup>
 
       <SettingsGroup

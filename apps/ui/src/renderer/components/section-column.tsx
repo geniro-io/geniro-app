@@ -8,11 +8,7 @@ import {
   sectionOf,
   sectionPages,
 } from './nav-rail';
-import {
-  menuColumnOf,
-  passColumnFocus,
-  SideColumnToggle,
-} from './side-column';
+import { menuColumnOf, passColumnFocus, SideColumnToggle } from './side-column';
 import { cn } from './ui/utils';
 
 /**

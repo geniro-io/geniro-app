@@ -54,7 +54,10 @@ export function SideColumnToggle({
   const label = `${hidden ? 'Show' : 'Hide'} the ${NAMES[column]}`;
   const button = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    if (focusWanted === column && button.current?.checkVisibility?.() !== false) {
+    if (
+      focusWanted === column &&
+      button.current?.checkVisibility?.() !== false
+    ) {
       focusWanted = null;
       button.current?.focus();
     }

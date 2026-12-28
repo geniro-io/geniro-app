@@ -60,9 +60,7 @@ export const WithStatus: Story = {
     <ThemePair surface="page" className="flex h-[320px] w-[860px]">
       <DetailPage
         {...args}
-        mark={
-          <span className="font-mono text-[12px] text-hint">WEB-44</span>
-        }
+        mark={<span className="font-mono text-[12px] text-hint">WEB-44</span>}
         status={
           <ErrorBanner
             message="The change was not saved."

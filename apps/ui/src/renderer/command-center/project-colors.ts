@@ -43,7 +43,9 @@ export function useProjectColors(
 ): ReadonlyMap<string, ProfileColor> {
   return useMemo(
     () =>
-      new Map(projectColorsOf(projects ?? []).map(({ id, color }) => [id, color])),
+      new Map(
+        projectColorsOf(projects ?? []).map(({ id, color }) => [id, color]),
+      ),
     [projects],
   );
 }

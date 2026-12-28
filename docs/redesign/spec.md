@@ -519,7 +519,7 @@ Page `redesign-step-9` (file `step-9-knowledge.html`, screenshots `shots/step-9/
 
 ### Changed (user decision 2026-12-28)
 
-`kn-layout` is **pages** now: the list takes the whole page in cards, as Connections does, and a document opens in its place with the way back, its place in the list ("2 / 6") and arrows. The tablet's folding list is gone. When agents last read a document stands on its row.
+`kn-layout` is **pages** now: the list takes the whole page in cards, as Connections does, and a document opens in its place with the way back, its place in the list ("2 / 6") and arrows. The tablet's folding list is gone. A row is the title and when to read it, one line each, and when agents last read it.
 
 ### Changed (user decision 2026-12-23)
 

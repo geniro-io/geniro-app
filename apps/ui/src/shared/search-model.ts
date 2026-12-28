@@ -28,5 +28,5 @@ export const SEARCH_MODEL_FAILURE_SENTENCES: Record<
 /** The folder under `<userData>` that holds the downloaded models. Main owns it. */
 export const SEARCH_MODEL_DIR_NAME = 'models';
 
-/** The title of the banner a failed download posts when Settings → Search is not showing. */
+/** The title of the banner a failed download posts when Settings → Knowledge and search is not showing. */
 export const SEARCH_MODEL_FAILED_TITLE = 'Search model download failed';

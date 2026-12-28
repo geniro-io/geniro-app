@@ -1670,11 +1670,11 @@ export type RunNotificationKind =
 
 /**
  * Where a clicked notification leads. A run opens its chat; the search-model
- * banner opens Settings → Search; a schedule's banner opens that schedule.
+ * banner opens Settings → Knowledge and search; a schedule's banner opens that schedule.
  */
 export type NotificationActivation =
   | { kind: 'run'; runId: string }
-  | { kind: 'settings'; section: 'search' }
+  | { kind: 'settings'; section: 'knowledge' }
   | { kind: 'schedule'; scheduleId: string };
 
 /** One notification the renderer asks main to post. */

@@ -31,6 +31,9 @@ const LEGACY_TEAMS_VIEW = 'workflows';
 /** The settings section the Connections page was, still named by links in old messages. */
 const LEGACY_MCP_SECTION = 'mcp';
 
+/** Search by meaning's own section before it joined Knowledge. */
+const LEGACY_SEARCH_SECTION = 'search';
+
 /** The statistics page before it became the Usage section of Settings. */
 const LEGACY_STATS_VIEW = 'stats';
 
@@ -157,6 +160,9 @@ function projectRoute(
 }
 
 function sectionNamed(name: string): SettingsSection | null {
+  if (name === LEGACY_SEARCH_SECTION) {
+    return 'knowledge';
+  }
   return SETTINGS_SECTIONS.find((section) => section === name) ?? null;
 }
 

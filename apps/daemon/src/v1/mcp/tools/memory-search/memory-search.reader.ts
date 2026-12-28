@@ -31,7 +31,7 @@ export const MemorySearchArgsSchema = z
       .min(2)
       .max(300)
       .describe(
-        'Words to find in titles and bodies (prefix match), title matches first; every word must match, and when none does, any word may. `OR` between words means either. When search by meaning is on in Settings → Search, entries that mean the same in other words are found too.',
+        'Words to find in titles and bodies (prefix match), title matches first; every word must match, and when none does, any word may. `OR` between words means either. When search by meaning is on in Settings → Knowledge and search, entries that mean the same in other words are found too.',
       ),
     limit: z
       .number()

@@ -218,8 +218,14 @@ const SUMMARY_PARTS: readonly [
   [['dropped_by_check'], 'dropped by the check'],
 ];
 
+const SCOPE_WORDS: Record<LessonScope, string> = {
+  global: 'every chat',
+  project: 'this project',
+  team: 'this team',
+};
+
 function scopeLabel(scope: LessonScope): string {
-  return `Memory · ${scope}`;
+  return `Memory · ${SCOPE_WORDS[scope]}`;
 }
 
 function memberName(memberId: string, places: LessonPlaces): string {
@@ -240,11 +246,11 @@ function targetReach(target: LessonTarget): string {
     case 'project_instructions':
       return 'Every agent in this project reads it each chat.';
     case 'team_instructions':
-      return 'Every member reads this in every project using this team.';
+      return 'Every agent of this team reads it, in every project.';
     case 'overlay_instructions':
       return 'Only this team in this project receives this exception.';
     case 'member_instructions':
-      return 'Only this team member reads it.';
+      return 'Only this agent of the team reads it.';
     case 'knowledge':
       return target.handle === null
         ? 'Starts a new document agents can open.'
@@ -351,15 +357,15 @@ export function unavailableReason(
   switch (target.kind) {
     case 'memory':
       if (target.scope === 'project' && !places.project) {
-        return 'this thread belongs to no project';
+        return 'this chat belongs to no project';
       }
       return target.scope === 'team' && !places.team
-        ? 'this thread is not a team run'
+        ? 'this chat has no team'
         : null;
     case 'project_instructions':
-      return places.project ? null : 'this thread belongs to no project';
+      return places.project ? null : 'this chat belongs to no project';
     case 'team_instructions':
-      return places.team ? null : 'this thread is not a team run';
+      return places.team ? null : 'this chat has no team';
     case 'overlay_instructions':
       if (!places.overlay) {
         return 'this team is not the project default';
@@ -372,18 +378,18 @@ export function unavailableReason(
           );
     case 'member_instructions':
       if (!places.team) {
-        return 'this thread is not a team run';
+        return 'this chat has no team';
       }
       return places.members.length === 0 ||
         places.members.some((member) => member.id === target.memberId)
         ? null
-        : `${target.memberId} is not a member of this team run`;
+        : `${target.memberId} is not in this chat’s team`;
     case 'knowledge':
       if (target.place === 'team') {
-        return places.teamSlug ? null : 'this thread is not a team run';
+        return places.teamSlug ? null : 'this chat has no team';
       }
       return places.projectId === null
-        ? 'this thread belongs to no project'
+        ? 'this chat belongs to no project'
         : null;
   }
 }
@@ -519,8 +525,8 @@ function pickerGroups(choices: readonly TargetChoice[]): MenuGroup[] {
 }
 
 /**
- * Where "Move up" puts a rule broken again: its entry into every chat's memory
- * index, the least-reaching step; the project's instructions stay a target in
+ * Where "Move up" puts a rule broken again: its entry into the memory index of the chats
+ * that read it, the least-reaching step; the project's instructions stay a target in
  * the menu. Twin of the daemon's `moveUpOf`.
  */
 export function namesMemoryEntry(lesson: LessonView): boolean {
@@ -558,7 +564,7 @@ function dedupLabel(
           : `Broken again ${dedup.handle}`;
     }
   })();
-  return entryOtherScope ? `${label} (another scope)` : label;
+  return entryOtherScope ? `${label} (read by others)` : label;
 }
 
 function footerText(view: LessonsReflectionView, look: LessonsLook): string {
@@ -924,9 +930,9 @@ export function DecidedRow({
           variant="ghost"
           title={
             ownEntry
-              ? 'Forget the memory entry this lesson made.'
+              ? 'Forget the note this lesson made.'
               : lesson.dedup.verdict === 'broken_again'
-                ? 'Take the note back out of the memory index.'
+                ? 'Take the note back out of new chats’ memory.'
                 : 'Put back the note’s text from before this lesson.'
           }
           busy={request === 'undo'}
@@ -938,7 +944,7 @@ export function DecidedRow({
           <Button
             size="sm"
             variant="ghost"
-            title="Change the title and rule of the saved entry."
+            title="Change the title and text of the saved note."
             disabled={busy || onEdit === undefined}
             onClick={() => setEditing(true)}>
             Edit
@@ -951,7 +957,7 @@ export function DecidedRow({
         <Button
           size="sm"
           variant="ghost"
-          title="Forget the memory entry this lesson made."
+          title="Forget the note this lesson made."
           busy={request === 'undo'}
           disabled={undoHeld}
           onClick={undo}>
@@ -959,7 +965,7 @@ export function DecidedRow({
         </Button>
         <Button
           size="sm"
-          title="Approve it, so agents can find this entry."
+          title="Approve it, so agents can find this note."
           busy={request === 'approve'}
           disabled={(busy && request !== 'approve') || onApprove === undefined}
           onClick={approve}>
@@ -1151,12 +1157,12 @@ function savedStatusText(
       ) {
         const byItself = changedNoteBy(outcome, lesson) ? ' by itself' : '';
         return lesson.dedup.verdict === 'broken_again'
-          ? `${outcome.memoryHandle} moved into the memory index${byItself}`
+          ? `${outcome.memoryHandle} now in new chats’ memory${byItself}`
           : `Updated ${outcome.memoryHandle}${byItself}`;
       }
       return outcome.by === 'auto' && !edited
-        ? `Saved to memory · ${target.scope} · Searchable only`
-        : `Saved to memory · ${target.scope}`;
+        ? `Saved to memory · ${SCOPE_WORDS[target.scope]} · Only when searched`
+        : `Saved to memory · ${SCOPE_WORDS[target.scope]}`;
     case 'project_instructions':
       return 'Saved to project instructions';
     case 'team_instructions':
@@ -1188,7 +1194,7 @@ function decidedStatusText(
     case 'saved':
       return savedStatusText(outcome, edited, places, lesson);
     case 'pending':
-      return 'Waiting for review';
+      return 'Waiting for you';
     case 'undone':
       return 'Undone';
     case 'skipped_duplicate':
@@ -1198,15 +1204,15 @@ function decidedStatusText(
     case 'rejected':
       return outcome.reason === null
         ? '✗ Rejected'
-        : `✗ Rejected — ${outcome.reason}`;
+        : `✗ Rejected: ${outcome.reason}`;
     case 'dropped_by_check':
       return outcome.reason === null
         ? 'Dropped by the check'
-        : `Dropped by the check — ${outcome.reason}`;
+        : `Dropped by the check: ${outcome.reason}`;
     case 'checking':
       return 'Being checked by a second model';
     case 'failed':
-      return 'Not saved: the reflection failed';
+      return 'Not saved: the chat could not be read';
   }
 }
 
@@ -1221,7 +1227,7 @@ function LessonWhy({
   return (
     <Disclosure
       label={
-        <span title="Why the reflection proposed this, and the message it quotes.">
+        <span title="Why this was proposed, and the message it quotes.">
           {`Why · message #${lesson.evidence.seq}`}
         </span>
       }
@@ -1240,7 +1246,7 @@ function LessonWhy({
                 title="Scroll the chat to the message this lesson is based on."
                 className="p-0 text-xs"
                 onClick={() => onShowInThread(lesson.evidence.seq)}>
-                Show in thread
+                Show in chat
               </Button>
             </>
           )}
@@ -1253,7 +1259,7 @@ function LessonWhy({
 const UPDATE_CHOICE = 'update';
 const MOVE_UP_CHOICE = 'move-up';
 
-const MOVE_UP_LABEL = 'Move up to the memory index';
+const MOVE_UP_LABEL = 'Put it in new chats’ memory';
 
 /**
  * What the primary button can do for a lesson: update the entry it refines or
@@ -1271,29 +1277,30 @@ function actionGroups(
   const first =
     updateLabel === null
       ? {
-          label: 'Move up',
+          label: 'Put in new chats',
           items: [
             {
               value: MOVE_UP_CHOICE,
               label: MOVE_UP_LABEL,
-              subLabel: 'Every new chat starts with its title.',
+              subLabel:
+                'New chats that can read it start with its title, as long as it fits.',
             },
           ],
         }
       : {
-          label: 'Update the entry',
+          label: 'Update the note',
           items: [
             {
               value: UPDATE_CHOICE,
               label: updateLabel,
-              subLabel: 'Rewrites the entry this lesson refines.',
+              subLabel: 'Rewrites the note this lesson refines.',
             },
           ],
         };
   return [
     first,
     {
-      label: 'Or save as a new entry',
+      label: 'Or save as a new note',
       items: pickerGroups(choices).flatMap((group) => group.items),
     },
   ];
@@ -1329,7 +1336,7 @@ function MetaDot(): React.JSX.Element {
 /**
  * One lesson still waiting for the user: one line of where it came from, the
  * lesson itself, and one primary action that names its outcome, whose menu
- * picks the target. The card and Settings → Memory → Lessons draw it the same
+ * picks the target. The card and Settings → Memory → Learn from finished chats draw it the same
  * way. In the `row` layout it is drawn like a Settings entry row instead: the
  * waiting bar, the rule held to two lines, one quiet meta line, and every
  * action in a ⋯ menu.
@@ -1693,8 +1700,8 @@ export function LessonRow({
         data-layout="row"
         className="relative flex min-w-0 flex-col gap-1 px-[14px] py-[10px]">
         <AttentionBar />
-        <div className="flex min-w-0 items-start gap-2">
-          <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-start gap-2 max-sm:flex-wrap max-sm:gap-y-3 max-sm:pb-2">
+          <div className="min-w-0 flex-1 max-sm:basis-full">
             {editing ? (
               <div className="flex min-w-0 flex-col gap-2">
                 <LessonTitleInput
@@ -1732,7 +1739,13 @@ export function LessonRow({
                 aria-label={outcomeLabel}
                 className="-my-1 shrink-0 rounded-control px-2.5 text-xs"
                 onClick={runPrimary}>
-                {{ save: 'Save', update: 'Update', moveUp: 'Move up' }[action]}
+                {
+                  {
+                    save: 'Save',
+                    update: 'Update',
+                    moveUp: 'Put in new chats',
+                  }[action]
+                }
               </Button>
               <Button
                 type="button"

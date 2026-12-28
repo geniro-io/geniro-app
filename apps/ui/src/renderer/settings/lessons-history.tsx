@@ -13,6 +13,8 @@ import {
   useLessonsChanges,
 } from '../components/use-lessons-changes';
 import type { DaemonApis } from '../daemon-api';
+import { MEMORY_SETTINGS } from './catalog/memory';
+import { settingRow } from './settings-catalog';
 import { LessonProposalRow } from './waiting-lessons';
 
 const HISTORY_PAGE = 20;
@@ -162,7 +164,7 @@ export function historySummary(counts: LessonHistoryCounts): string {
     `${counts.total.toLocaleString('en-US')} ${counts.total === 1 ? 'lesson' : 'lessons'}`,
     counts.saved > 0 ? `${counts.saved.toLocaleString('en-US')} saved` : null,
     counts.waiting > 0
-      ? `${counts.waiting.toLocaleString('en-US')} waiting for review`
+      ? `${counts.waiting.toLocaleString('en-US')} waiting for you`
       : null,
     counts.checking > 0
       ? `${counts.checking.toLocaleString('en-US')} being checked`
@@ -176,8 +178,8 @@ export function historySummary(counts: LessonHistoryCounts): string {
 }
 
 /**
- * Settings → Memory → Lessons → History: the counts of every lesson a
- * reflection ever found, and Open…, a dialog listing each one newest first
+ * The row of past lessons: the counts of every lesson a
+ * reflection ever found, and Open, a dialog listing each one newest first
  * with what became of it, a page at a time.
  */
 export function LessonsHistory({
@@ -197,33 +199,28 @@ export function LessonsHistory({
   return (
     <>
       <SettingsPanelRow
-        label="History"
-        hint="Every lesson a reflection has found, newest first: which chat it came from, the rule, why it was proposed, and what became of it — saved to memory, to project or member instructions or to knowledge, still waiting for you, or not saved and why."
-        description={
-          counts === null
-            ? 'Every lesson found so far, and what became of it.'
-            : historySummary(counts)
-        }>
+        {...settingRow(MEMORY_SETTINGS.lessonsHistory)}
+        description={counts === null ? undefined : historySummary(counts)}>
         {counts === null || counts.total === 0 ? null : (
           <Button
             size="sm"
             variant="outline"
             title="List every lesson found so far and what became of it."
             onClick={() => setOpen(true)}>
-            Open…
+            Open
           </Button>
         )}
       </SettingsPanelRow>
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
-        title="Lessons history"
+        title="Past lessons"
         className="w-[40rem] max-w-[calc(100vw-2rem)]">
         <div className="flex min-w-0 flex-col gap-3">
           {counts === null ? null : (
             <p
               data-slot="lessons-history-summary"
-              className="m-0 text-xs text-muted-foreground">
+              className="m-0 text-xs text-muted-foreground max-sm:text-[13px]">
               {historySummary(counts)}
             </p>
           )}

@@ -6,19 +6,20 @@ import { defineSettings, searchSettings } from './settings-catalog';
 const general = defineSettings('general', {
   updateStatus: {
     label: 'Status',
-    hint: 'Shows whether an update is available.',
+    description: 'Shows whether an update is available.',
   },
   checkForUpdates: {
     label: 'Check for updates automatically',
-    hint: 'Looks for a newer release once a day.',
+    description: 'Looks for a newer release once a day.',
   },
   theme: {
     label: 'Theme',
-    hint: 'Light or dark, or follow the Mac.',
+    help: 'Light or dark, or follow the Mac.',
   },
   archivedChats: {
     label: 'Archived chats',
-    hint: 'Deleted chats are gone for good.',
+    description: 'Deleted chats are gone for good.',
+    words: 'old threads',
     desktopOnly: true,
   },
 });
@@ -40,6 +41,20 @@ describe('searchSettings', () => {
     ]);
   });
 
+  it('finds a row by another name of it, after the labels and before the explanations', () => {
+    expect(idsOf('threads')).toEqual(['general.archivedChats']);
+    const ranked = defineSettings('general', {
+      explained: { label: 'First', description: 'About the threads here.' },
+      renamed: { label: 'Second', words: 'threads' },
+      named: { label: 'Threads kept' },
+    });
+    expect(
+      searchSettings(Object.values(ranked), 'threads', false).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(['general.named', 'general.renamed', 'general.explained']);
+  });
+
   it('drops desktop-only entries from a paired device and keeps them on the Mac', () => {
     expect(idsOf('chats')).toContain('general.archivedChats');
     expect(idsOf('chats', true)).not.toContain('general.archivedChats');
@@ -55,6 +70,23 @@ describe('searchSettings over the app’s own settings', () => {
 
     expect(sharing(false)).toContain('sharing.defaultPlace');
     expect(sharing(true)).toEqual([]);
+  });
+});
+
+describe('the app’s own catalog', () => {
+  it('never says a row’s line a second time behind its "?"', () => {
+    const repeated = SETTINGS_CATALOG.filter(
+      (entry) =>
+        entry.help !== undefined &&
+        entry.description !== undefined &&
+        (entry.help.includes(entry.description.replace(/\.$/, '')) ||
+          entry.description.includes(entry.help.replace(/\.$/, ''))),
+    ).map((entry) => entry.id);
+
+    expect(SETTINGS_CATALOG.some((entry) => entry.help !== undefined)).toBe(
+      true,
+    );
+    expect(repeated).toEqual([]);
   });
 });
 

@@ -6,9 +6,9 @@ import type {
 } from '../../shared/contracts';
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed } from '../components/load-state';
+import { OnYourMacValue } from '../components/on-your-mac-value';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { Button } from '../components/ui/button';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useLiveDaemonRead } from '../use-live-daemon-read';
@@ -25,8 +25,8 @@ import { useNestedSetting } from './use-nested-setting';
 type Profiles = Pick<Settings, 'recentConfigDirs' | 'configProfiles'>;
 
 /**
- * Settings → General → Suggested replies: the two rows onboarding shows too, and
- * what the last days of suggestions came to.
+ * Settings → General → Suggested replies: the two rows onboarding shows too, the
+ * first saying what the last days of suggestions came to.
  */
 export function SuggestedRepliesSettingsGroup({
   apis,
@@ -50,6 +50,12 @@ export function SuggestedRepliesSettingsGroup({
   );
   const [error, setError] = useState<string | null>(null);
   const track = useSettingsSave();
+  const figures = useLiveDaemonRead(
+    apis,
+    'suggested-reply-figures',
+    (source) => source.suggestedReplies.suggestedReplyFigures(),
+    { client: client ?? null },
+  );
 
   const save = (patch: Partial<SuggestedRepliesSettings>): void => {
     setError(null);
@@ -88,8 +94,18 @@ export function SuggestedRepliesSettingsGroup({
           profiles={profiles}
           onSave={save}
           remote={remote}
+          figures={figures.data === null ? null : figuresLine(figures.data)}
         />
-        <FiguresRow apis={apis} client={client ?? null} />
+        {figures.data === null && figures.error !== null ? (
+          <SettingsPanelRow layout="block">
+            <LoadFailed
+              layout="inline"
+              what="how many were shown and used"
+              message={figures.error}
+              onRetry={figures.reload}
+            />
+          </SettingsPanelRow>
+        ) : null}
       </SettingsPanel>
     </SettingsGroup>
   );
@@ -101,7 +117,7 @@ function SettingsRepliesRow({
   htmlFor,
   layout,
   attention,
-  macNote,
+  valueOnPhone,
   children,
 }: SuggestedRepliesRowProps): React.JSX.Element {
   return (
@@ -110,45 +126,12 @@ function SettingsRepliesRow({
       htmlFor={htmlFor}
       layout={layout}
       attention={attention}
-      description={[line, macNote].filter(Boolean).join(' ')}>
-      {children}
-    </SettingsPanelRow>
-  );
-}
-
-function FiguresRow({
-  apis,
-  client,
-}: {
-  apis: Pick<DaemonApis, 'suggestedReplies'> | null;
-  client: DaemonClient | null;
-}): React.JSX.Element {
-  const figures = useLiveDaemonRead(
-    apis,
-    'suggested-reply-figures',
-    (source) => source.suggestedReplies.suggestedReplyFigures(),
-    { client },
-  );
-  const failed = figures.data === null && figures.error !== null;
-  return (
-    <SettingsPanelRow
-      label={`Last ${figures.data?.days ?? 30} days`}
-      description={
-        failed
-          ? 'These figures could not be read.'
-          : figures.data === null
-            ? '\u00a0'
-            : figuresLine(figures.data)
-      }>
-      {failed ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={figures.reload}>
-          Retry
-        </Button>
-      ) : null}
+      description={line}>
+      {valueOnPhone === undefined ? (
+        children
+      ) : (
+        <OnYourMacValue value={valueOnPhone} />
+      )}
     </SettingsPanelRow>
   );
 }

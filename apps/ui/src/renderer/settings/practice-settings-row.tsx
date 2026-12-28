@@ -37,17 +37,13 @@ export function PracticeSettingsRow({
       layout={samples ? 'choice' : 'inline'}
       error={removal.error ?? (practice.busy === null ? practice.error : null)}>
       {active && !finished ? (
-        <Button
-          variant="secondary"
-          title="Show the practice and go to Chats"
-          onClick={onContinue}>
+        <Button variant="secondary" onClick={onContinue}>
           Continue
         </Button>
       ) : (
         <Button
           variant="secondary"
           busy={practice.busy === 'starting'}
-          title="Make the sample threads and open the practice beside Chats"
           onClick={onStart}>
           {samples || finished ? 'Start again' : 'Start'}
         </Button>

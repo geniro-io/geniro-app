@@ -399,7 +399,7 @@ export function KnowledgeList({
           {agentsOff ? (
             <KnowledgeNote>
               Agents do not read knowledge right now. Turn it on in Settings →
-              Knowledge. The documents below stay here to edit.
+              Knowledge and search. The documents below stay here to edit.
             </KnowledgeNote>
           ) : null}
           {list.error === null ? null : (

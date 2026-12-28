@@ -16,6 +16,7 @@ import {
   type LessonSaveRequest,
   type LessonView,
 } from '../components/lessons-card';
+import { SettingsGroup } from '../components/settings-group';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -138,10 +139,12 @@ function SourceLine({
         </time>
       ) : null}
       <span className="min-w-0 truncate">
-        {proposal.sourceTitle ?? 'Untitled thread'}
+        {proposal.sourceTitle ?? 'Untitled chat'}
       </span>
       {proposal.sourceExists ? null : (
-        <Tag className="px-1.5 py-0 text-[11px]">thread deleted</Tag>
+        <Tag className="px-1.5 py-0 text-[11px] max-sm:text-[13px]">
+          chat deleted
+        </Tag>
       )}
     </span>
   );
@@ -295,19 +298,7 @@ export function SavedLessons({
     return null;
   }
   return (
-    <section
-      aria-label="Saved to memory"
-      data-slot="saved-lessons"
-      className="flex flex-col gap-2">
-      <div className="flex flex-col gap-0.5">
-        <h3 className="m-0 text-sm font-medium">
-          Saved to memory · {proposals.length}
-        </h3>
-        <p className="m-0 text-xs text-muted-foreground">
-          Lessons now in memory. Undo forgets a new entry, or puts back an agent
-          note a lesson changed by itself; Edit makes a new entry yours.
-        </p>
-      </div>
+    <SettingsGroup title="Saved to memory" count={proposals.length}>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {shown.map((proposal) => (
           <li key={proposal.id} data-slot="saved-lesson" className="min-w-0">
@@ -326,6 +317,6 @@ export function SavedLessons({
         noun="lessons"
         onToggle={() => setExpanded(!expanded)}
       />
-    </section>
+    </SettingsGroup>
   );
 }

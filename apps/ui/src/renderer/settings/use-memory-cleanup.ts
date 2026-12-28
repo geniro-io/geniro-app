@@ -62,8 +62,8 @@ const TYPES: readonly ListMemoryReviewTypeEnum[] = [
   'reference',
 ];
 
-export function entries(n: number): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? 'entry' : 'entries'}`;
+export function notes(n: number): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'note' : 'notes'}`;
 }
 
 function figureOf(summary: MemoryReviewSummaryDto): AutoForgetFigure | null {
@@ -422,9 +422,9 @@ export function useMemoryCleanup(
     const skipped =
       result.skipped.length === 0
         ? ''
-        : ` ${entries(result.skipped.length)} changed meanwhile and stayed as ${result.skipped.length === 1 ? 'it was' : 'they were'}.`;
+        : ` ${notes(result.skipped.length)} changed meanwhile and stayed as ${result.skipped.length === 1 ? 'it was' : 'they were'}.`;
     setNotice({
-      text: `Forgot ${entries(result.forgotten)}.${skipped}`,
+      text: `Forgot ${notes(result.forgotten)}.${skipped}`,
       batchId: result.batchId,
     });
     untick(ids);
@@ -461,8 +461,8 @@ export function useMemoryCleanup(
         setNotice({
           text:
             restored === 0
-              ? 'Nothing to restore: every entry of that cleanup was changed since.'
-              : `Restored ${entries(restored)}. Each is back as it was.`,
+              ? 'Nothing to restore: every note of that clean-up was changed since.'
+              : `Restored ${notes(restored)}. Each is back as it was.`,
           batchId: null,
         });
       })

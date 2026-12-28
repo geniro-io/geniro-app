@@ -1,41 +1,49 @@
 import { defineSettings } from '../settings-catalog';
 
 export const SYSTEM_ANALYSIS_SETTINGS = defineSettings('system-analysis', {
+  lookBack: {
+    label: 'Look back at my chats',
+    words: 'Run an analysis Start analysis system analysis report',
+  },
   period: {
     label: 'Period',
-    hint: 'The threads whose last activity falls in this period are read.',
+    within: 'Look back at my chats',
+    words: 'last day last 7 days the chats whose last activity falls in it',
   },
   mostThreads: {
-    label: 'Most threads',
-    hint: "How many of your threads with signals are read, most troubled first; Geniro's own threads are read beside them, up to 10.",
-  },
-  threads: {
-    label: 'Threads',
-    hint: 'Threads with a signal in the period. Start needs at least one.',
+    label: 'How many chats',
+    within: 'Look back at my chats',
+    words:
+      'Most threads Threads Show threads list of chats in this period, the most troubled are read first',
   },
   agent: {
-    label: 'Agent',
-    hint: 'The CLI that reads the threads and writes the report, with the model and its settings picked beside it.',
+    label: 'Who reads them',
+    within: 'Look back at my chats',
+    words:
+      'Agent model effort thinking list price cost CLI who writes the report',
   },
-  listPrice: {
-    label: 'List price',
-    hint: 'What the picked model costs per million tokens, from the published price list.',
+  pastAnalyses: {
+    label: 'Past analyses',
+    words: 'history of reports ideas tasks',
   },
-  toolsCountedSince: {
-    label: 'Counted since',
-    hint: 'Counters only add up; tools start with what the call log already holds.',
+  numbers: {
+    label: 'Numbers',
+    words: 'figures statistics',
   },
-  toolsNeverCalled: {
-    label: 'Never called',
-    hint: 'Geniro tools and capabilities with no call since counting began.',
+  tools: {
+    label: 'Tools agents use',
+    words:
+      'Tools and capabilities Counted since Never called Counters tool usage skills commands MCP connections',
+  },
+  scripts: {
+    label: 'Scripts and replies',
+    words: 'Scripts and turns script turns code mode Agent and model',
   },
   toolLog: {
-    label: 'Detailed tool log',
-    hint: 'One row per call, used by team stats and thread failures. Rows older than this are deleted for good, so the tool tables on the Usage page and in team stats cover only this period.',
+    label: 'Keep the detailed log',
+    description: 'Older calls are deleted for good.',
+    words:
+      'Detailed tool log retention one row per call, used by team stats and thread failures',
     desktopOnly: true,
-  },
-  toolCounters: {
-    label: 'Counters',
-    hint: 'What the table and the analysis read.',
   },
 });

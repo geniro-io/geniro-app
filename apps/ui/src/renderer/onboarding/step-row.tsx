@@ -21,7 +21,7 @@ export type SettingsWriteQueue = (
   write: () => Promise<Settings>,
 ) => Promise<Settings>;
 
-/** A setting's row: its catalog label and line, and "Why?" opening the catalog hint. */
+/** A setting's row: its catalog label and line, and "Why?" opening the catalog's explanation. */
 export function StepRow({
   entry,
   label,
@@ -54,6 +54,7 @@ export function StepRow({
 }): React.JSX.Element {
   const [why, setWhy] = useState(false);
   const whyId = useId();
+  const explanation = entry.why ?? entry.help;
   const locked = (macOnly || entry.desktopOnly === true) && isRemoteRuntime();
   return (
     <div
@@ -78,17 +79,19 @@ export function StepRow({
             {locked ? (
               <span className="block">Change this on your Mac.</span>
             ) : null}
-            <span className="block">
-              <Button
-                variant="link"
-                size="sm"
-                aria-expanded={why}
-                aria-controls={whyId}
-                className="h-auto w-fit p-0 text-[12px] font-normal text-hint underline decoration-dotted underline-offset-2"
-                onClick={() => setWhy((open) => !open)}>
-                Why?
-              </Button>
-            </span>
+            {explanation === undefined ? null : (
+              <span className="block">
+                <Button
+                  variant="link"
+                  size="sm"
+                  aria-expanded={why}
+                  aria-controls={whyId}
+                  className="h-auto w-fit p-0 text-[12px] font-normal text-hint underline decoration-dotted underline-offset-2"
+                  onClick={() => setWhy((open) => !open)}>
+                  Why?
+                </Button>
+              </span>
+            )}
           </>
         }>
         {locked && !selfLocked ? (
@@ -101,7 +104,7 @@ export function StepRow({
       </SettingsPanelRow>
       <Expand open={why} id={whyId}>
         <div className="flex flex-col gap-[6px] px-[14px] pb-[10px] text-[12.5px] leading-[1.45] text-muted-foreground">
-          {entry.hint.split('\n\n').map((paragraph) => (
+          {(explanation ?? '').split('\n\n').map((paragraph) => (
             <p key={paragraph}>{paragraph}</p>
           ))}
         </div>

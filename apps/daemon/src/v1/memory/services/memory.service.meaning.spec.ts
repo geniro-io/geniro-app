@@ -139,7 +139,7 @@ describe('MemoryService.search by meaning', () => {
 
   it("hands memory_search the index's note for memory, and none without an index", () => {
     const note =
-      'Search by meaning is off for memory in Settings → Search, so only word matches are listed.';
+      'Search by meaning is off for memory in Settings → Knowledge and search, so only word matches are listed.';
     fake.notes = { memory: note };
 
     expect(meaning.meaningNote()).toBe(note);

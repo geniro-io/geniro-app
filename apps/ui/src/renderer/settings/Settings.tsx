@@ -67,6 +67,7 @@ import {
   countServersToMove,
   McpMigrationDialog,
 } from '../components/mcp-migration-dialog';
+import { OnYourMacValue } from '../components/on-your-mac-value';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { keepIfSame } from '../components/same-read';
 import { SaveState } from '../components/save-state';
@@ -92,6 +93,7 @@ import { cn } from '../components/ui/utils';
 import { useBinaryPaths } from '../components/use-binary-paths';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatBytes } from '../format-bytes';
@@ -104,19 +106,21 @@ import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { useThemePreference } from '../theme/apply-theme';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import {
+  heldBetaNote,
   UPDATE_CHANNEL_OPTIONS,
-  updateChannelNote,
 } from '../updates/update-channel';
 import { updateStatusLine, updateStatusText } from '../updates/update-status';
 import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, loginBesideAccount, useCliLogin } from '../use-cli-login';
-import { AGENTS_SETTINGS } from './catalog/agents';
+import { AGENTS_SETTINGS, SCRIPT_RIGHTS_HELP } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { GENERAL_SETTINGS } from './catalog/general';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { MEMORY_SETTINGS } from './catalog/memory';
+import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
+import { USAGE_SETTINGS } from './catalog/usage';
 import { ChangelogPage } from './changelog';
 import {
   type ConfigProfileEdit,
@@ -130,8 +134,10 @@ import {
   type FastActionDraft,
   FastActionsPane,
 } from './fast-actions';
+import { FoundSettingContext } from './found-setting';
 import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
+import { MacOnlySections } from './mac-only-sections';
 import { Memory } from './memory';
 import {
   type McpSource,
@@ -148,6 +154,7 @@ import {
   RecentNotifications,
   useNotificationLog,
 } from './notification-rows';
+import { PageBannerSlotContext } from './page-banner';
 import { PluginsSettings } from './plugins-settings';
 import { PracticeSettingsRow } from './practice-settings-row';
 import { RemoteAccess } from './remote-access';
@@ -156,6 +163,7 @@ import {
   ARCHIVE_RETENTION_OPTIONS,
   archiveRetentionDaysOf,
   archiveRetentionValue,
+  COMMIT_MARKING_OPTIONS,
   GENIRO_TOOLS_OPTIONS,
 } from './setting-choices';
 import {
@@ -175,8 +183,9 @@ import {
   useSettingsSaveState,
 } from './settings-save';
 import {
+  MAC_ONLY_SECTIONS,
   SECTION_LABEL,
-  SECTION_LEAD,
+  SETTINGS_PAGE_BACK_OWNER,
   type SettingsSection,
 } from './settings-sections';
 import { Sharing } from './sharing';
@@ -199,8 +208,8 @@ const HISTORY_PAGE_OPTIONS: SelectGroup[] = [
       value: String(size),
       label:
         size === DEFAULT_HISTORY_PAGE_SIZE
-          ? `${size.toLocaleString('en-US')} items (default)`
-          : `${size.toLocaleString('en-US')} items`,
+          ? `${size.toLocaleString('en-US')} (default)`
+          : size.toLocaleString('en-US'),
     })),
   },
 ];
@@ -253,6 +262,31 @@ function savableInstructions(value: string): boolean {
 
 type AgentOptions = Partial<Record<CliKind, Record<string, boolean>>>;
 
+const CODE_MODE_BRIDGES: readonly {
+  bridge: keyof CodeModeBridgesSettings;
+  entry: CatalogEntry;
+}[] = [
+  { bridge: 'files', entry: AGENTS_SETTINGS.codeModeFiles },
+  { bridge: 'edits', entry: AGENTS_SETTINGS.codeModeEdits },
+  { bridge: 'shell', entry: AGENTS_SETTINGS.codeModeShell },
+];
+
+/** What the phone's list of sections says of settings this screen keeps no other copy of. */
+interface ListedValues {
+  phoneAccess: boolean;
+  knowledge: boolean;
+  commits: SettingsShape['commitAttribution']['mode'];
+}
+
+/** The settings on the page behind Learn from finished chats. */
+const LESSONS_PAGE_SETTINGS: readonly CatalogEntry[] = [
+  MEMORY_SETTINGS.reflections,
+  MEMORY_SETTINGS.memoryModel,
+  MEMORY_SETTINGS.checkFoundLessons,
+  MEMORY_SETTINGS.lessonsCost,
+  MEMORY_SETTINGS.lessonsHistory,
+];
+
 const Stats = lazy(() =>
   import('../stats/Stats').then((m) => ({ default: m.Stats })),
 );
@@ -262,6 +296,7 @@ const OWN_SECTIONS: readonly SettingsSection[] = [
   'agents',
   'instructions',
   'general',
+  'notifications',
   'fast-actions',
 ];
 
@@ -286,10 +321,12 @@ function PreambleDisclosure({
   return (
     <details
       data-slot="host-preamble"
+      data-setting-id={INSTRUCTIONS_SETTINGS.hostPreamble.id}
+      className="data-[highlight=true]:bg-info-soft"
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
-        Geniro already tells every agent this first
+      <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium max-sm:min-h-[52px] max-sm:text-[15px] [&::-webkit-details-marker]:hidden">
+        {INSTRUCTIONS_SETTINGS.hostPreamble.label}
         <FoldChevron open={open} className="size-[14px] text-hint" />
       </summary>
       {children}
@@ -327,6 +364,55 @@ function TextChangedElsewhere({
   );
 }
 
+/** One instructions text: its field, and under it one line that a refused or displaced text replaces, so nothing below moves. */
+function InstructionsGroup({
+  entry,
+  id,
+  stored,
+  invalid,
+  rows,
+  placeholder,
+  note,
+}: {
+  entry: CatalogEntry;
+  id: string;
+  stored: ReturnType<typeof useStoredText>;
+  invalid: boolean;
+  rows: number;
+  placeholder: string;
+  note: string;
+}): React.JSX.Element {
+  return (
+    <SettingsGroup title={entry.label} settingId={entry.id}>
+      <SettingsPanel>
+        <SettingsPanelRow layout="block">
+          <LiveExpandableTextarea
+            id={id}
+            title={entry.label}
+            ariaLabel={entry.label}
+            text={stored.text}
+            onChange={stored.schedule}
+            rows={rows}
+            placeholder={placeholder}
+          />
+          {stored.changedElsewhere ? (
+            <TextChangedElsewhere onKeepMine={stored.keepMine} />
+          ) : invalid ? (
+            <ErrorText>
+              Contains invisible control characters — not saved. Pasting from a
+              word processor can add them; retype it or paste as plain text.
+            </ErrorText>
+          ) : (
+            <p className="type-description text-muted-foreground max-sm:text-[13px]">
+              {note}
+            </p>
+          )}
+        </SettingsPanelRow>
+      </SettingsPanel>
+    </SettingsGroup>
+  );
+}
+
 /**
  * Post-onboarding configuration. Reuses the onboarding agent-config UI
  * (`AgentConfigList`) so binary paths are edited the same way everywhere, and
@@ -357,13 +443,13 @@ export function Settings({
   onStartPractice,
   onContinuePractice,
 }: {
-  /** Settings → General's Run onboarding again: the shell opens onboarding at its first step. */
+  /** Settings → General's Set up Geniro again: the shell opens onboarding at its first step. */
   onRunOnboarding: () => void;
   /** The practice on sample items, for Settings → General's row; absent draws no row. */
   practice?: PracticeController;
   onStartPractice?: () => void;
   onContinuePractice?: () => void;
-  /** Settings → Knowledge's Documents row: the Knowledge page. */
+  /** Settings → Knowledge and search's Your documents row: the Knowledge page. */
   onOpenKnowledge?: () => void;
   handle: DaemonHandle | null;
   /** The live socket, for the panes that follow the daemon's announcements. */
@@ -397,6 +483,7 @@ export function Settings({
   /** Open a chat on the Chats screen — a system analysis's report. */
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element {
+  const remote = isRemoteRuntime();
   const narrowViewport = useNarrowViewport();
   const [listHidden, setListHidden] = useSideColumnHidden('settings');
   const listToggle =
@@ -443,6 +530,8 @@ export function Settings({
     agents: waitingTitles.agents,
     memory: waitingTitles.memory,
   };
+  const navNotes: Partial<Record<SettingsSection, string>> =
+    waiting.general > 0 ? { general: 'Needs a model' } : {};
   const readyAgents =
     detections === null
       ? null
@@ -453,34 +542,63 @@ export function Settings({
             !cli.loginUnreadable &&
             !cli.unreadableProfiles?.length,
         ).length;
-  const [remoteAccessOn, setRemoteAccessOn] = useState(false);
-  const navValues: Partial<Record<SettingsSection, string>> = {
-    ...(readyAgents === null ? {} : { agents: `${readyAgents} ready` }),
-    ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
-  };
+  const [listed, setListed] = useState<ListedValues | null>(null);
   const saveState = useSettingsSaveState();
   const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResultsOf = (text: string): readonly CatalogEntry[] =>
-    searchSettings(SETTINGS_CATALOG, text, isRemoteRuntime()).filter(
+    searchSettings(SETTINGS_CATALOG, text, remote).filter(
       (entry) =>
         entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
         (memoryWaiting ?? 0) > 0,
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [bannerSlot, setBannerSlot] = useState<HTMLElement | null>(null);
+  const [found, setFound] = useState<CatalogEntry | null>(null);
+  /** The page Memory opens inside itself. */
+  const [lessonsOpen, setLessonsOpen] = useState(false);
+  const lessonsShown = section === 'memory' && lessonsOpen;
+  const memoryScroll = useRef(0);
+  const closeLessons = usePhoneBackEntry(
+    SETTINGS_PAGE_BACK_OWNER,
+    narrowViewport && sectionOpen && lessonsShown,
+    () => setLessonsOpen(false),
+  );
+  const openLessons = useLatestCallback((): void => {
+    memoryScroll.current = scrollRef.current?.scrollTop ?? 0;
+    setLessonsOpen(true);
+  }, []);
+  if (
+    lessonsOpen &&
+    (section !== 'memory' ||
+      (narrowViewport && !sectionOpen) ||
+      memoryFocus !== null ||
+      memoryConflicts)
+  ) {
+    memoryScroll.current = 0;
+    setLessonsOpen(false);
+  }
   // The sections share one scroller; a setting found by search is scrolled to after this.
   useLayoutEffect(() => {
     if (scrollRef.current !== null) {
-      scrollRef.current.scrollTop = 0;
+      scrollRef.current.scrollTop =
+        section === 'memory' && !lessonsShown ? memoryScroll.current : 0;
     }
-  }, [section]);
-  const [found, setFound] = useState<CatalogEntry | null>(null);
+    if (section !== 'memory') {
+      memoryScroll.current = 0;
+    }
+  }, [section, lessonsShown]);
   const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
   const pickSetting = useLatestCallback(
     (entry: CatalogEntry): void => {
+      if (entry.address !== undefined) {
+        window.location.hash = entry.address;
+        return;
+      }
       onSectionChange?.(entry.section);
       onSectionOpenChange?.(true);
-      setFound(entry);
+      setLessonsOpen(LESSONS_PAGE_SETTINGS.includes(entry));
+      setFound(entry === USAGE_SETTINGS.usage ? null : entry);
     },
     [onSectionChange, onSectionOpenChange],
   );
@@ -492,10 +610,12 @@ export function Settings({
     if (found === null || found.section !== section || pane === null) {
       return undefined;
     }
-    const selector = `[data-setting-id="${found.id}"]`;
+    const selector = `[data-setting-id~="${found.id}"]`;
     const show = (row: HTMLElement): void => {
       setFound(null);
-      row.scrollIntoView({ block: 'center' });
+      row.scrollIntoView({
+        block: row.offsetHeight > pane.clientHeight / 2 ? 'start' : 'center',
+      });
       clearTimeout(highlightTimer.current);
       if (highlightedRow.current !== null) {
         delete highlightedRow.current.dataset.highlight;
@@ -657,7 +777,6 @@ export function Settings({
   // What the daemon was actually spawned with — the switch must report the
   // port's real state, not the stored `null`.
   const inspectEnabled = resolveDaemonInspect(storedInspect, isPackaged);
-  const remote = isRemoteRuntime();
   const notificationLog = useNotificationLog();
   // The app's shared capabilities answer, read once for this whole screen; the
   // per-CLI config-directory slice goes through the pure selector below rather
@@ -752,7 +871,13 @@ export function Settings({
         setSeenChangelog(s.lastSeenChangelogVersion);
         binaryPaths.load(s.cliPaths ?? {});
       }
-      setRemoteAccessOn(s.remoteAccessEnabled);
+      setListed((held) =>
+        keepIfSame(held, {
+          phoneAccess: s.remoteAccessEnabled,
+          knowledge: s.knowledge.enabled,
+          commits: s.commitAttribution.mode,
+        }),
+      );
       if (free('checkForUpdates')) {
         setCheckForUpdates(s.checkForUpdates);
       }
@@ -1033,7 +1158,7 @@ export function Settings({
         setForgetResult(
           cleared === 0
             ? 'No existing chat was carrying custom instructions.'
-            : `Removed from ${cleared} existing ${cleared === 1 ? 'run' : 'runs'}.`,
+            : `Removed from ${cleared} existing ${cleared === 1 ? 'chat' : 'chats'}.`,
         );
       } catch (err) {
         throw new Error(describeDaemonError(err), { cause: err });
@@ -1324,7 +1449,7 @@ export function Settings({
       offerMigrationFor(kind, dir);
       if (copyError !== null) {
         setError(
-          `${request.name} was created, but its MCP servers were not copied: ${copyError}`,
+          `${request.name} was created, but its connections were not copied: ${copyError}`,
         );
       }
     },
@@ -1540,967 +1665,955 @@ export function Settings({
     [agentOptions, saveState.save, showError],
   );
 
+  const onOff = (on: boolean): string => (on ? 'On' : 'Off');
+  const navValues: Partial<Record<SettingsSection, string>> = {
+    ...(!settingsRead || listed === null
+      ? {}
+      : {
+          notifications: onOff(notificationsEnabled),
+          'git-commits': COMMIT_MARKING_OPTIONS.find(
+            ({ id }) => id === listed.commits,
+          )?.label,
+          knowledge: onOff(listed.knowledge),
+          'remote-access': onOff(listed.phoneAccess),
+          ...(fastActions.length === 0
+            ? {}
+            : { 'fast-actions': String(fastActions.length) }),
+        }),
+    ...(cliAttention.signInsNeeded > 0
+      ? { agents: 'Sign in' }
+      : readyAgents === null
+        ? {}
+        : { agents: `${readyAgents} ready` }),
+    ...(appVersion === null ? {} : { changelog: appVersion }),
+  };
+  const macOnlyHere = remote && MAC_ONLY_SECTIONS.includes(section);
+  const pageTitle = lessonsShown
+    ? MEMORY_SETTINGS.learn.label
+    : SECTION_LABEL[section];
+
   return (
     <SettingsSaveContext.Provider value={saveState.save}>
-      <div className="flex h-full min-h-0">
-        {listHidden && !narrowViewport ? null : (
-          <SettingsNav
-            section={section}
-            sectionOpen={sectionOpen}
-            narrow={narrowViewport}
-            onOpen={(key) => {
-              onSectionChange?.(key);
-              onSectionOpenChange?.(true);
-            }}
-            counts={navCounts}
-            countTitles={navCountTitles}
-            values={navValues}
-            query={searchQuery}
-            resultsOf={searchResultsOf}
-            onPick={pickSetting}
-            resultCount={(entry) =>
-              entry.id === MEMORY_SETTINGS.waitingForReview.id
-                ? waiting.memory
-                : 0
-            }
-            onHide={() => setListHidden(true)}
-          />
-        )}
-        {section === 'usage' ? (
-          <div
-            className={cn(
-              'min-h-0 min-w-0 flex-1',
-              !sectionOpen && 'max-sm:hidden',
-            )}>
-            <Suspense fallback={<LoadingState>Loading…</LoadingState>}>
-              <Stats
-                handle={handle}
-                client={client}
-                headerLead={listToggle}
-                onBack={() => onSectionOpenChange?.(false)}
+      <FoundSettingContext.Provider value={found}>
+        <PageBannerSlotContext.Provider value={bannerSlot}>
+          <div className="flex h-full min-h-0">
+            {listHidden && !narrowViewport ? null : (
+              <SettingsNav
+                section={section}
+                sectionOpen={sectionOpen}
+                narrow={narrowViewport}
+                remote={remote}
+                onOpen={(key) => {
+                  onSectionChange?.(key);
+                  onSectionOpenChange?.(true);
+                }}
+                counts={navCounts}
+                countTitles={navCountTitles}
+                notes={navNotes}
+                values={navValues}
+                query={searchQuery}
+                resultsOf={searchResultsOf}
+                onMacOnly={(text) =>
+                  remote &&
+                  searchSettings(SETTINGS_CATALOG, text, false).some(
+                    (entry) => entry.desktopOnly,
+                  )
+                }
+                onPick={pickSetting}
+                resultCount={(entry) =>
+                  entry.id === MEMORY_SETTINGS.waitingForReview.id
+                    ? waiting.memory
+                    : 0
+                }
+                onHide={() => setListHidden(true)}
               />
-            </Suspense>
-          </div>
-        ) : null}
-        <div
-          className={cn(
-            'relative flex min-w-0 flex-1 flex-col',
-            !sectionOpen && 'max-sm:hidden',
-            section === 'usage' && 'hidden',
-          )}>
-          <div className="max-sm:hidden">
-            <PageHeader
-              title={SECTION_LABEL[section]}
-              titleLead={listToggle}
-              column={SETTINGS_COLUMN}
-              saveState={headerSaveState}
-            />
-          </div>
-          <SettingsPhoneHeader
-            section={section}
-            onBack={() => onSectionOpenChange?.(false)}
-            trailing={headerSaveState}
-          />
-          <div
-            ref={scrollRef}
-            data-slot="settings-pane"
-            className={PAGE_BODY_SCROLL}>
+            )}
+            {section === 'usage' ? (
+              <div
+                className={cn(
+                  'min-h-0 min-w-0 flex-1',
+                  !sectionOpen && 'max-sm:hidden',
+                )}>
+                <Suspense fallback={<LoadingState>Loading…</LoadingState>}>
+                  <Stats
+                    handle={handle}
+                    client={client}
+                    headerLead={listToggle}
+                    onBack={() => onSectionOpenChange?.(false)}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
             <div
               className={cn(
-                SETTINGS_COLUMN,
-                'flex flex-col gap-[20px] pt-[16px] pb-[32px] max-sm:gap-[18px] max-sm:pt-[4px]',
+                'relative flex min-w-0 flex-1 flex-col',
+                !sectionOpen && 'max-sm:hidden',
+                section === 'usage' && 'hidden',
               )}>
-              <p className="text-[13px] leading-[1.5] text-muted-foreground max-sm:hidden">
-                {SECTION_LEAD[section]}
-              </p>
-              {!settingsRead && OWN_SECTIONS.includes(section) ? (
-                settingsReadError === null ? (
-                  <LoadingState className="h-auto">
-                    Loading settings…
-                  </LoadingState>
-                ) : (
-                  <LoadFailed
-                    className="h-auto"
-                    what="your settings"
-                    message={settingsReadError}
-                    onRetry={readSettings}
-                  />
-                )
-              ) : section === 'agents' ? (
-                <SettingsGroups>
-                  {/* The sign-in's own error lives in its progress panel — but a sign-in that
-          failed to START has no panel to live in, and would otherwise be a
-          button press with no visible outcome. It falls through to here. */}
-                  {(error ?? (login.login === null ? login.error : null)) ? (
-                    <ErrorText>
-                      {error ?? (login.login === null ? login.error : null)}
-                    </ErrorText>
-                  ) : null}
-                  <SettingsGroup
-                    title="Agent apps"
-                    actions={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        title="Look for each agent program on this Mac again: whether it is installed, its version and whether you are signed in. Use it after installing or signing in from a terminal."
-                        onClick={() => void recheckClis()}>
-                        <RefreshCw aria-hidden="true" />
-                        Re-check
-                      </Button>
-                    }>
-                    <AgentConfigList
-                      clis={clis}
-                      open={open}
-                      onToggle={toggle}
-                      binaryPaths={binaryPaths.shown}
-                      onBinaryPathChange={binaryPaths.edit}
-                      onBinaryPathCommit={(kind) => void commitBinaryPath(kind)}
-                      onBrowse={(kind) => void browse(kind)}
-                      pathLocked={remote}
-                      // Withheld until the daemon answers: `AgentConfigList` renders no
-                      // control for an absent handler, which is the honest state on a slow
-                      // launch. Passed unconditionally, the button would resolve nothing
-                      // and report nothing — `signInToCli` cannot even set an error,
-                      // because it has no transport to fail on.
-                      onSignIn={
-                        apis ? (kind) => void signInToCli(kind) : undefined
-                      }
-                      onSignOut={
-                        apis && !remote
-                          ? (kind) => void signOutFromCli(kind)
-                          : undefined
-                      }
-                      // The press is answered before the daemon replies. That reply is
-                      // held until the CLI prints its URL — measured at 4001ms — and the
-                      // panel below only appears once it lands, so without this the
-                      // button sits unchanged while a browser tab opens behind the
-                      // window.
-                      signingIn={
-                        login.starting?.server === null
-                          ? login.starting.kind
-                          : null
-                      }
-                      // Needs no daemon, unlike the account controls above: this
-                      // runs the user's own binary through main, so it works on a
-                      // launch where the daemon has not answered yet.
-                      onUpdate={(kind) => void cliUpdates.update(kind)}
-                      updating={cliUpdates.updating}
-                      updateResults={cliUpdates.results}
-                      // Like Update, needs no daemon: main runs the vendor's
-                      // installer. Only the sign-in that follows does.
-                      onInstall={(kind) => void cliInstall.install(kind)}
-                      installing={cliInstall.installing}
-                      installResults={cliInstall.results}
-                      profileScopedKinds={profileScopedKinds}
-                      // Whatever is true of ONE CLI lives on that CLI's card —
-                      // built from `GET /v1/capabilities` `options[]`, never a
-                      // hand-written switch per CLI — so a CLI's settings are
-                      // never split between its card and a section elsewhere.
-                      agentSettings={Object.fromEntries(
-                        CLI_KINDS.map((kind) => [
-                          kind,
-                          <Fragment key={kind}>
-                            {(agentOptionsByAgent.get(kind) ?? []).map(
-                              (option) => (
-                                <AgentSetting
-                                  key={option.id}
-                                  id={`settings-agent-option-${kind}-${option.id}`}
-                                  checked={
-                                    agentOptions[kind]?.[option.id] ??
-                                    option.defaultValue
-                                  }
-                                  onCheckedChange={(next) =>
-                                    onToggleAgentOption(kind, option.id, next)
-                                  }
-                                  label={option.label}
-                                  note={option.description}
-                                />
-                              ),
-                            )}
-                          </Fragment>,
-                        ]),
-                      )}
-                      agentConfigurations={Object.fromEntries(
-                        CLI_KINDS.map((kind) => [
-                          kind,
-                          configDirCapability.unavailableReasonFor(kind) ===
-                          null ? (
-                            <ConfigProfileList
-                              agent={kind}
-                              installed={hasCliProgram(clis, kind)}
-                              profiles={configProfiles.filter(
-                                (profile) => profile.agent === kind,
-                              )}
-                              onChange={(id, edit) =>
-                                editConfigProfiles(kind, id, edit)
-                              }
-                              onPickDirectory={() =>
-                                window.geniro.pickProjectFolder()
-                              }
-                              // Withheld until the daemon answers, on the card's
-                              // own rule above: an absent handler renders no
-                              // control, which is the honest state on a slow launch.
-                              onSignIn={
-                                apis
-                                  ? (dir) => void signInToCli(kind, dir)
-                                  : undefined
-                              }
-                              onSignOut={
-                                apis && !remote
-                                  ? (dir) => void signOutFromCli(kind, dir)
-                                  : undefined
-                              }
-                              onCreateNew={
-                                apis && !remote
-                                  ? () => setNewConfigFor(kind)
-                                  : undefined
-                              }
-                              signingIn={login.starting?.configDir ?? null}
-                              // The progress panel is the CARD's, drawn under this
-                              // list for every sign-in on it — so a flow still
-                              // RUNNING there blocks a row as much as one starting.
-                              // A FINISHED one does not: the panel stays up until
-                              // Dismiss, so blocking on it would leave every row
-                              // dead after the first sign-in succeeded.
-                              busy={
-                                login.starting !== null ||
-                                (login.login !== null &&
-                                  !isLoginOver(login.login.session))
-                              }
-                              logins={
-                                clis?.find((cli) => cli.kind === kind)
-                                  ?.profileLogins
-                              }
-                              unreadable={
-                                clis?.find((cli) => cli.kind === kind)
-                                  ?.unreadableProfiles
-                              }
-                              accounts={
-                                clis?.find((cli) => cli.kind === kind)
-                                  ?.profileAccounts
-                              }
-                            />
-                          ) : null,
-                        ]),
-                      )}
-                      login={
-                        ownLogin
-                          ? {
-                              kind: ownLogin.kind,
-                              session: ownLogin.session,
-                              error: login.error,
-                              onSubmitCode: (code) =>
-                                void login.submitCode(code),
-                              onCancel: () => void login.cancel(),
-                              onDismiss: login.dismiss,
-                            }
-                          : null
-                      }
-                    />
-                    {newConfigFor !== null ? (
-                      <NewConfigProfileDialog
-                        agent={newConfigFor}
-                        open
-                        sources={newConfigSources}
-                        readSource={readNewConfigSource}
-                        onCreate={(request) =>
-                          createConfiguration(newConfigFor, request)
-                        }
-                        onClose={() => setNewConfigFor(null)}
+              <div className="max-sm:hidden">
+                <PageHeader
+                  title={pageTitle}
+                  titleLead={listToggle}
+                  parents={
+                    lessonsShown
+                      ? [{ label: SECTION_LABEL.memory, onPress: closeLessons }]
+                      : undefined
+                  }
+                  column={SETTINGS_COLUMN}
+                  saveState={headerSaveState}
+                />
+              </div>
+              <SettingsPhoneHeader
+                title={pageTitle}
+                parent={lessonsShown ? SECTION_LABEL.memory : 'Settings'}
+                onBack={
+                  lessonsShown
+                    ? closeLessons
+                    : () => onSectionOpenChange?.(false)
+                }
+                trailing={headerSaveState}
+              />
+              <div
+                ref={scrollRef}
+                data-slot="settings-pane"
+                className={PAGE_BODY_SCROLL}>
+                <div
+                  ref={setBannerSlot}
+                  className={cn(
+                    SETTINGS_COLUMN,
+                    'pointer-events-none sticky top-0 z-10 flex flex-col gap-[8px] bg-background pt-[8px] empty:pt-0',
+                  )}
+                />
+                <div
+                  className={cn(
+                    SETTINGS_COLUMN,
+                    'flex flex-col gap-[20px] pt-[20px] pb-[32px] max-sm:gap-[18px] max-sm:pt-[8px]',
+                  )}>
+                  {macOnlyHere ? (
+                    <MacOnlySections />
+                  ) : !settingsRead && OWN_SECTIONS.includes(section) ? (
+                    settingsReadError === null ? (
+                      <LoadingState className="h-auto">
+                        Loading settings…
+                      </LoadingState>
+                    ) : (
+                      <LoadFailed
+                        className="h-auto"
+                        what="your settings"
+                        message={settingsReadError}
+                        onRetry={readSettings}
                       />
-                    ) : null}
-                  </SettingsGroup>
-                  <SettingsGroup title="Geniro tools">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(AGENTS_SETTINGS.geniroTools)}
-                        layout="choice"
-                        description={AGENTS_SETTINGS.geniroTools.description}>
-                        <SegmentedControl
-                          ariaLabel="Geniro tools"
-                          options={GENIRO_TOOLS_OPTIONS}
-                          value={geniroTools}
-                          onSelect={onGeniroToolsChange}
-                          size={narrowViewport ? 'touch' : 'default'}
-                          className={narrowViewport ? 'w-full' : undefined}
-                        />
-                      </SettingsPanelRow>
-                      {geniroTools === 'code' ? (
-                        <>
-                          <SettingsPanelRow
-                            {...settingRow(AGENTS_SETTINGS.codeModeFiles)}
-                            htmlFor="settings-code-mode-files"
-                            description={
-                              AGENTS_SETTINGS.codeModeFiles.description
-                            }>
-                            <Switch
-                              id="settings-code-mode-files"
-                              checked={codeModeBridges.files}
-                              onCheckedChange={(on) =>
-                                onToggleCodeModeBridge('files', on)
-                              }
-                            />
-                          </SettingsPanelRow>
-                          <SettingsPanelRow
-                            {...settingRow(AGENTS_SETTINGS.codeModeShell)}
-                            htmlFor="settings-code-mode-shell"
-                            description={
-                              AGENTS_SETTINGS.codeModeShell.description
-                            }>
-                            <Switch
-                              id="settings-code-mode-shell"
-                              checked={codeModeBridges.shell}
-                              onCheckedChange={(on) =>
-                                onToggleCodeModeBridge('shell', on)
-                              }
-                            />
-                          </SettingsPanelRow>
-                          <SettingsPanelRow
-                            {...settingRow(AGENTS_SETTINGS.codeModeEdits)}
-                            htmlFor="settings-code-mode-edits"
-                            description={
-                              AGENTS_SETTINGS.codeModeEdits.description
-                            }>
-                            <Switch
-                              id="settings-code-mode-edits"
-                              checked={codeModeBridges.edits}
-                              onCheckedChange={(on) =>
-                                onToggleCodeModeBridge('edits', on)
-                              }
-                            />
-                          </SettingsPanelRow>
-                        </>
-                      ) : null}
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SettingsGroup title="Kept running">
-                    {/* Beside the cards rather than in one: the window is the same
-                    for every CLI, and for a card's run as for a chat. */}
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(AGENTS_SETTINGS.keepIdleAgent)}>
-                        <Stepper
-                          value={keptSessionIdleMinutes}
-                          min={MIN_KEPT_SESSION_IDLE_MINUTES}
-                          max={MAX_KEPT_SESSION_IDLE_MINUTES}
-                          step={5}
-                          onChange={onKeptSessionIdleChange}
-                          aria-label="Minutes to keep an idle agent running"
-                        />
-                        <span className="text-[12.5px] text-hint">min</span>
-                      </SettingsPanelRow>
-                      {remote ? null : (
-                        <SettingsPanelRow
-                          {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
-                          hint={
-                            <>
-                              {AGENTS_SETTINGS.keptRunningAtOnce.hint}
-                              {keptSessionFigures === null
-                                ? null
-                                : ` "Recently" is the last ${keptSessionFigures.recentlyUsedMinutes} minutes. Automatic picks ${keptSessionFigures.automaticLimit} for this Mac, from an eighth of its memory.`}
-                            </>
-                          }
-                          description={
-                            keptSessionFigures === null ||
-                            shownKeptSessionLimit === null ? undefined : (
-                              <span data-testid="kept-session-memory-estimate">
-                                {`Up to ≈ ${formatBytes(shownKeptSessionLimit * keptSessionFigures.sessionMemoryBytes)} of this Mac's ${formatBytes(keptSessionFigures.totalMemoryBytes)}, at about ${formatBytes(keptSessionFigures.sessionMemoryBytes)} per agent.`}
-                              </span>
-                            )
-                          }>
-                          {shownKeptSessionLimit === null ? null : (
-                            <Stepper
-                              value={shownKeptSessionLimit}
-                              min={MIN_KEPT_SESSION_LIMIT}
-                              max={MAX_KEPT_SESSION_LIMIT}
-                              onChange={onKeptSessionLimitChange}
-                              aria-label="Agents to keep running at once"
-                            />
-                          )}
-                          {keptSessionLimit === null ? (
-                            <Tag>Automatic</Tag>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              title="Let Geniro choose the number from this Mac's memory again, instead of the number you set."
-                              onClick={() => onKeptSessionLimitChange(null)}>
-                              Use automatic
-                            </Button>
-                          )}
-                        </SettingsPanelRow>
-                      )}
-                      <SettingsPanelRow
-                        {...settingRow(AGENTS_SETTINGS.preventSleep)}
-                        htmlFor="settings-prevent-sleep">
-                        <Switch
-                          id="settings-prevent-sleep"
-                          checked={preventSleepWhileWorking}
-                          onCheckedChange={onTogglePreventSleep}
-                        />
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                  </SettingsGroup>
-                </SettingsGroups>
-              ) : section === 'instructions' ? (
-                <SettingsGroups>
-                  <SettingsGroup title="Custom instructions">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(INSTRUCTIONS_SETTINGS.replyLanguage)}
-                        htmlFor="settings-reply-language"
-                        description={
-                          INSTRUCTIONS_SETTINGS.replyLanguage.description
+                    )
+                  ) : section === 'agents' ? (
+                    <SettingsGroups>
+                      <SettingsGroup
+                        title="Installed"
+                        settingId={AGENTS_SETTINGS.apps.id}
+                        actions={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            title="Look for each agent app on this Mac again: whether it is installed, its version and whether you are signed in. Use it after installing or signing in from a terminal."
+                            onClick={() => void recheckClis()}>
+                            <RefreshCw aria-hidden="true" />
+                            Check again
+                          </Button>
                         }>
-                        {/* One column, so an error wraps under the field instead
-                        of widening the control and squeezing the label. */}
-                        <div className="flex w-[150px] flex-col gap-[4px]">
+                        <AgentConfigList
+                          clis={clis}
+                          open={open}
+                          onToggle={toggle}
+                          binaryPaths={binaryPaths.shown}
+                          onBinaryPathChange={binaryPaths.edit}
+                          onBinaryPathCommit={(kind) =>
+                            void commitBinaryPath(kind)
+                          }
+                          onBrowse={(kind) => void browse(kind)}
+                          pathLocked={remote}
+                          // Withheld until the daemon answers: `AgentConfigList` renders no
+                          // control for an absent handler, which is the honest state on a slow
+                          // launch. Passed unconditionally, the button would resolve nothing
+                          // and report nothing — `signInToCli` cannot even set an error,
+                          // because it has no transport to fail on.
+                          onSignIn={
+                            apis ? (kind) => void signInToCli(kind) : undefined
+                          }
+                          onSignOut={
+                            apis && !remote
+                              ? (kind) => void signOutFromCli(kind)
+                              : undefined
+                          }
+                          // The press is answered before the daemon replies. That reply is
+                          // held until the CLI prints its URL — measured at 4001ms — and the
+                          // panel below only appears once it lands, so without this the
+                          // button sits unchanged while a browser tab opens behind the
+                          // window.
+                          signingIn={
+                            login.starting?.server === null
+                              ? login.starting.kind
+                              : null
+                          }
+                          // Needs no daemon, unlike the account controls above: this
+                          // runs the user's own binary through main, so it works on a
+                          // launch where the daemon has not answered yet.
+                          onUpdate={(kind) => void cliUpdates.update(kind)}
+                          updating={cliUpdates.updating}
+                          updateResults={cliUpdates.results}
+                          // Like Update, needs no daemon: main runs the vendor's
+                          // installer. Only the sign-in that follows does.
+                          onInstall={(kind) => void cliInstall.install(kind)}
+                          installing={cliInstall.installing}
+                          installResults={cliInstall.results}
+                          profileScopedKinds={profileScopedKinds}
+                          // Whatever is true of ONE CLI lives on that CLI's card —
+                          // built from `GET /v1/capabilities` `options[]`, never a
+                          // hand-written switch per CLI — so a CLI's settings are
+                          // never split between its card and a section elsewhere.
+                          agentSettings={Object.fromEntries(
+                            CLI_KINDS.map((kind) => [
+                              kind,
+                              <Fragment key={kind}>
+                                {(agentOptionsByAgent.get(kind) ?? []).map(
+                                  (option) => (
+                                    <AgentSetting
+                                      key={option.id}
+                                      id={`settings-agent-option-${kind}-${option.id}`}
+                                      checked={
+                                        agentOptions[kind]?.[option.id] ??
+                                        option.defaultValue
+                                      }
+                                      onCheckedChange={(next) =>
+                                        onToggleAgentOption(
+                                          kind,
+                                          option.id,
+                                          next,
+                                        )
+                                      }
+                                      label={option.label}
+                                      note={option.description}
+                                    />
+                                  ),
+                                )}
+                              </Fragment>,
+                            ]),
+                          )}
+                          accountCounts={Object.fromEntries(
+                            CLI_KINDS.map((kind) => [
+                              kind,
+                              configProfiles.filter(
+                                (profile) => profile.agent === kind,
+                              ).length,
+                            ]),
+                          )}
+                          agentConfigurations={Object.fromEntries(
+                            CLI_KINDS.map((kind) => [
+                              kind,
+                              configDirCapability.unavailableReasonFor(kind) ===
+                              null ? (
+                                <ConfigProfileList
+                                  agent={kind}
+                                  installed={hasCliProgram(clis, kind)}
+                                  profiles={configProfiles.filter(
+                                    (profile) => profile.agent === kind,
+                                  )}
+                                  onChange={(id, edit) =>
+                                    editConfigProfiles(kind, id, edit)
+                                  }
+                                  onPickDirectory={() =>
+                                    window.geniro.pickProjectFolder()
+                                  }
+                                  // Withheld until the daemon answers, on the card's
+                                  // own rule above: an absent handler renders no
+                                  // control, which is the honest state on a slow launch.
+                                  onSignIn={
+                                    apis
+                                      ? (dir) => void signInToCli(kind, dir)
+                                      : undefined
+                                  }
+                                  onSignOut={
+                                    apis && !remote
+                                      ? (dir) => void signOutFromCli(kind, dir)
+                                      : undefined
+                                  }
+                                  onCreateNew={
+                                    apis && !remote
+                                      ? () => setNewConfigFor(kind)
+                                      : undefined
+                                  }
+                                  signingIn={login.starting?.configDir ?? null}
+                                  // The progress panel is the CARD's, drawn under this
+                                  // list for every sign-in on it — so a flow still
+                                  // RUNNING there blocks a row as much as one starting.
+                                  // A FINISHED one does not: the panel stays up until
+                                  // Dismiss, so blocking on it would leave every row
+                                  // dead after the first sign-in succeeded.
+                                  busy={
+                                    login.starting !== null ||
+                                    (login.login !== null &&
+                                      !isLoginOver(login.login.session))
+                                  }
+                                  logins={
+                                    clis?.find((cli) => cli.kind === kind)
+                                      ?.profileLogins
+                                  }
+                                  unreadable={
+                                    clis?.find((cli) => cli.kind === kind)
+                                      ?.unreadableProfiles
+                                  }
+                                  accounts={
+                                    clis?.find((cli) => cli.kind === kind)
+                                      ?.profileAccounts
+                                  }
+                                />
+                              ) : null,
+                            ]),
+                          )}
+                          login={
+                            ownLogin
+                              ? {
+                                  kind: ownLogin.kind,
+                                  session: ownLogin.session,
+                                  error: login.error,
+                                  onSubmitCode: (code) =>
+                                    void login.submitCode(code),
+                                  onCancel: () => void login.cancel(),
+                                  onDismiss: login.dismiss,
+                                }
+                              : null
+                          }
+                        />
+                        {/* A sign-in that failed to start has no panel of its own to say so. */}
+                        {(error ??
+                        (login.login === null ? login.error : null)) ? (
+                          <ErrorText>
+                            {error ??
+                              (login.login === null ? login.error : null)}
+                          </ErrorText>
+                        ) : null}
+                        {newConfigFor !== null ? (
+                          <NewConfigProfileDialog
+                            agent={newConfigFor}
+                            open
+                            sources={newConfigSources}
+                            readSource={readNewConfigSource}
+                            onCreate={(request) =>
+                              createConfiguration(newConfigFor, request)
+                            }
+                            onClose={() => setNewConfigFor(null)}
+                          />
+                        ) : null}
+                      </SettingsGroup>
+                      <SettingsGroup title="While they work">
+                        <SettingsPanel>
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.preventSleep)}
+                            htmlFor="settings-prevent-sleep">
+                            <Switch
+                              id="settings-prevent-sleep"
+                              checked={preventSleepWhileWorking}
+                              onCheckedChange={onTogglePreventSleep}
+                            />
+                          </SettingsPanelRow>
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.keepIdleAgent)}>
+                            <Stepper
+                              value={keptSessionIdleMinutes}
+                              min={MIN_KEPT_SESSION_IDLE_MINUTES}
+                              max={MAX_KEPT_SESSION_IDLE_MINUTES}
+                              step={5}
+                              unit="min"
+                              onChange={onKeptSessionIdleChange}
+                              aria-label="Minutes to keep an idle agent running"
+                            />
+                          </SettingsPanelRow>
+                          {remote ? null : (
+                            <SettingsPanelRow
+                              {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
+                              description={
+                                keptSessionFigures === null ||
+                                shownKeptSessionLimit === null ? undefined : (
+                                  <span data-testid="kept-session-memory-estimate">
+                                    {`They answer at once; up to ${formatBytes(shownKeptSessionLimit * keptSessionFigures.sessionMemoryBytes)} of this Mac's ${formatBytes(keptSessionFigures.totalMemoryBytes)} memory.`}
+                                  </span>
+                                )
+                              }>
+                              {keptSessionLimit === null ? (
+                                <span className="text-[12.5px] text-hint">
+                                  Automatic
+                                </span>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  title="Let Geniro choose the number from this Mac's memory again, instead of the number you set."
+                                  onClick={() =>
+                                    onKeptSessionLimitChange(null)
+                                  }>
+                                  Use automatic
+                                </Button>
+                              )}
+                              {shownKeptSessionLimit === null ? null : (
+                                <Stepper
+                                  value={shownKeptSessionLimit}
+                                  min={MIN_KEPT_SESSION_LIMIT}
+                                  max={MAX_KEPT_SESSION_LIMIT}
+                                  onChange={onKeptSessionLimitChange}
+                                  aria-label="Agents to keep running at once"
+                                />
+                              )}
+                            </SettingsPanelRow>
+                          )}
+                        </SettingsPanel>
+                      </SettingsGroup>
+                      <SettingsGroup
+                        title="What their scripts may do in Geniro"
+                        help={SCRIPT_RIGHTS_HELP.map((paragraph) => (
+                          <p key={paragraph}>{paragraph}</p>
+                        ))}>
+                        <SettingsPanel>
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.geniroTools)}
+                            htmlFor="settings-geniro-tools">
+                            <Select
+                              id="settings-geniro-tools"
+                              className="w-auto"
+                              aria-label={AGENTS_SETTINGS.geniroTools.label}
+                              groups={[
+                                {
+                                  items: GENIRO_TOOLS_OPTIONS.map(
+                                    ({ id, label }) => ({ value: id, label }),
+                                  ),
+                                },
+                              ]}
+                              value={geniroTools}
+                              onValueChange={(next) =>
+                                onGeniroToolsChange(
+                                  next as SettingsShape['geniroTools'],
+                                )
+                              }
+                            />
+                          </SettingsPanelRow>
+                          {geniroTools === 'code'
+                            ? CODE_MODE_BRIDGES.map(({ bridge, entry }) => (
+                                <SettingsPanelRow
+                                  key={bridge}
+                                  {...settingRow(entry)}
+                                  htmlFor={`settings-code-mode-${bridge}`}>
+                                  <Switch
+                                    id={`settings-code-mode-${bridge}`}
+                                    checked={codeModeBridges[bridge]}
+                                    onCheckedChange={(on) =>
+                                      onToggleCodeModeBridge(bridge, on)
+                                    }
+                                  />
+                                </SettingsPanelRow>
+                              ))
+                            : null}
+                        </SettingsPanel>
+                      </SettingsGroup>
+                    </SettingsGroups>
+                  ) : section === 'instructions' ? (
+                    <SettingsGroups>
+                      <SettingsPanel>
+                        <SettingsPanelRow
+                          {...settingRow(INSTRUCTIONS_SETTINGS.replyLanguage)}
+                          htmlFor="settings-reply-language"
+                          error={
+                            replyLanguageValid
+                              ? null
+                              : 'Contains a line break or an invisible character — not saved. Type the language’s name.'
+                          }>
                           <LiveInput
                             id="settings-reply-language"
-                            className="w-full"
+                            className="w-[200px] max-sm:w-[150px]"
                             text={language.text}
                             maxLength={REPLY_LANGUAGE_MAX_LENGTH}
                             onChange={(event) =>
                               language.schedule(event.target.value)
                             }
-                            placeholder="e.g. Russian"
+                            placeholder="Any language"
                             aria-invalid={replyLanguageValid ? undefined : true}
                           />
-                          <div className="min-h-[17px]">
-                            {replyLanguageValid ? null : (
-                              <ErrorText className="text-[12px] leading-[17px]">
-                                Contains a line break or an invisible character
-                                — not saved. Type the language's name.
-                              </ErrorText>
-                            )}
-                          </div>
-                        </div>
-                      </SettingsPanelRow>
-                      <SettingsPanelRow
-                        layout="block"
-                        {...settingRow(
-                          INSTRUCTIONS_SETTINGS.customInstructions,
-                        )}
-                        htmlFor="settings-custom-instructions">
-                        <LiveExpandableTextarea
-                          id="settings-custom-instructions"
-                          title="Custom instructions"
-                          text={instructions.text}
-                          onChange={instructions.schedule}
-                          rows={4}
-                          placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
-                        />
-                        {hasControlChars ? (
-                          <ErrorText>
-                            Contains invisible control characters — not saved.
-                            Pasting from a word processor can add them; retype
-                            it or paste as plain text.
-                          </ErrorText>
-                        ) : null}
-                        {/* The warning takes the hint's place in one cell, so nothing below moves. */}
-                        <div className="grid">
-                          {instructions.changedElsewhere ? (
-                            <TextChangedElsewhere
-                              className="col-start-1 row-start-1 self-start"
-                              onKeepMine={instructions.keepMine}
-                            />
-                          ) : null}
-                          <div
-                            inert={instructions.changedElsewhere}
-                            className={cn(
-                              'col-start-1 row-start-1 flex items-start justify-between gap-[12px]',
-                              instructions.changedElsewhere && 'invisible',
-                            )}>
-                            <p className="min-w-0 text-[12px] leading-[17px] text-hint">
-                              {
-                                INSTRUCTIONS_SETTINGS.customInstructions
-                                  .description
-                              }
-                            </p>
-                            <ConfirmActionButton
-                              variant="ghost"
-                              className="shrink-0"
-                              disabled={apis === null}
-                              title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
-                              question="Remove instructions from existing chats?"
-                              description="Every chat and team run that already started stops getting the instructions it began with. The text here and new chats are not changed. This can’t be undone."
-                              confirmLabel="Remove"
-                              busyLabel="Removing…"
-                              onConfirm={forgetExistingInstructions}>
-                              Remove from existing chats
-                            </ConfirmActionButton>
-                          </div>
-                        </div>
-                        {forgetResult ? (
-                          <p className="text-xs text-muted-foreground">
-                            {forgetResult}
-                          </p>
-                        ) : null}
-                      </SettingsPanelRow>
-                      {hostPreamble ? (
-                        <PreambleDisclosure>
-                          <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
-                            <p className="text-xs text-muted-foreground">
-                              The CLIs are built for a terminal and say so in
-                              their own system prompt, so geniro corrects that
-                              before your instructions. You cannot edit it — it
-                              describes how this app actually renders a reply.
-                            </p>
-                            <InstructionPreview text={hostPreamble} />
-                            {backgroundWorkNotes.length > 0 ? (
-                              <p className="text-xs text-muted-foreground">
-                                Then each CLI is told what happens to work it
-                                leaves running when its turn ends:
+                        </SettingsPanelRow>
+                      </SettingsPanel>
+                      <InstructionsGroup
+                        entry={INSTRUCTIONS_SETTINGS.customInstructions}
+                        id="settings-custom-instructions"
+                        stored={instructions}
+                        invalid={hasControlChars}
+                        rows={4}
+                        placeholder="e.g. Prefer small changes. Say what you checked and what you did not."
+                        note="New chats start with it; one already running keeps what it started with."
+                      />
+                      <InstructionsGroup
+                        entry={INSTRUCTIONS_SETTINGS.commandCenter}
+                        id="settings-command-center-instructions"
+                        stored={commandCenter}
+                        invalid={hasCommandCenterControlChars}
+                        rows={3}
+                        placeholder="e.g. Lead with the chats that need you. Keep each summary to three lines."
+                        note="Applies from the Manager’s next message."
+                      />
+                      <SettingsPanel>
+                        {hostPreamble ? (
+                          <PreambleDisclosure>
+                            <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
+                              <p className="type-description text-muted-foreground max-sm:text-[13px]">
+                                It describes how this app shows a reply, so you
+                                cannot edit it. Your instructions follow it.
                               </p>
-                            ) : null}
-                            {backgroundWorkNotes.map((entry) => (
-                              <InstructionPreview
-                                key={entry.agent}
-                                caption={agentDisplayName(
-                                  capabilities?.agents ?? [],
-                                  entry.agent,
-                                )}
-                                text={entry.note}
-                              />
-                            ))}
-                          </div>
-                        </PreambleDisclosure>
-                      ) : null}
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SettingsGroup
-                    title="Manager"
-                    description="Standing instructions for the manager in Chats. They apply from its next turn.">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        layout="block"
-                        settingId={INSTRUCTIONS_SETTINGS.commandCenter.id}>
-                        <LiveExpandableTextarea
-                          id="settings-command-center-instructions"
-                          title="Manager instructions"
-                          ariaLabel="Manager instructions"
-                          text={commandCenter.text}
-                          onChange={commandCenter.schedule}
-                          rows={3}
-                          placeholder="e.g. Lead with the threads that need you. Keep each summary to three lines."
-                        />
-                        {commandCenter.changedElsewhere ? (
-                          <TextChangedElsewhere
-                            onKeepMine={commandCenter.keepMine}
-                          />
+                              <InstructionPreview text={hostPreamble} />
+                              {backgroundWorkNotes.length > 0 ? (
+                                <p className="type-description text-muted-foreground max-sm:text-[13px]">
+                                  Then each agent app is told what happens to
+                                  work it leaves running when its reply ends:
+                                </p>
+                              ) : null}
+                              {backgroundWorkNotes.map((entry) => (
+                                <InstructionPreview
+                                  key={entry.agent}
+                                  caption={agentDisplayName(
+                                    capabilities?.agents ?? [],
+                                    entry.agent,
+                                  )}
+                                  text={entry.note}
+                                />
+                              ))}
+                            </div>
+                          </PreambleDisclosure>
                         ) : null}
-                        {hasCommandCenterControlChars ? (
-                          <ErrorText>
-                            Contains invisible control characters — not saved.
-                            Pasting from a word processor can add them; retype
-                            it or paste as plain text.
-                          </ErrorText>
-                        ) : null}
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                  </SettingsGroup>
-                </SettingsGroups>
-              ) : section === 'general' ? (
-                <SettingsGroups>
-                  <SettingsGroup title="Appearance">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.theme)}
-                        layout="choice"
-                        description={GENERAL_SETTINGS.theme.description}>
-                        <SegmentedControl
-                          ariaLabel="Theme"
-                          options={THEME_OPTIONS}
-                          value={theme}
-                          onSelect={onThemeChange}
-                          size={narrowViewport ? 'touch' : 'default'}
-                          className={narrowViewport ? 'w-full' : undefined}
-                        />
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SettingsGroup title="Keyboard shortcuts">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.keyboardShortcuts)}
-                        description="The same keys as Claude Code.">
-                        <Button
-                          variant="secondary"
-                          title="Every keyboard shortcut, grouped by where it acts"
-                          onClick={() => setShortcutsOpen(true)}>
-                          Show all
-                        </Button>
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                    <ShortcutsDialog
-                      open={shortcutsOpen}
-                      onClose={() => setShortcutsOpen(false)}
-                    />
-                  </SettingsGroup>
-                  <SettingsGroup title="Setup">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.runOnboarding)}
-                        description={
-                          GENERAL_SETTINGS.runOnboarding.description
-                        }>
-                        <Button
-                          variant="secondary"
-                          title="Open setup again from its first step, showing your current settings"
-                          onClick={onRunOnboarding}>
-                          Start
-                        </Button>
-                      </SettingsPanelRow>
-                      {!remote &&
-                      practice &&
-                      onStartPractice &&
-                      onContinuePractice ? (
-                        <PracticeSettingsRow
-                          practice={practice}
-                          onStart={onStartPractice}
-                          onContinue={onContinuePractice}
-                        />
-                      ) : null}
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SettingsGroup title="Notifications">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.notifications)}
-                        htmlFor="settings-notifications"
-                        description={
-                          GENERAL_SETTINGS.notifications.description
-                        }>
-                        <Switch
-                          id="settings-notifications"
-                          checked={notificationsEnabled}
-                          onCheckedChange={onToggleNotifications}
-                        />
-                      </SettingsPanelRow>
-                      <NotificationPermissionRow
-                        reading={notificationLog}
-                        enabled={notificationsEnabled}
+                        <SettingsPanelRow
+                          {...settingRow(
+                            INSTRUCTIONS_SETTINGS.removeFromOldChats,
+                          )}
+                          description={
+                            forgetResult ??
+                            INSTRUCTIONS_SETTINGS.removeFromOldChats.description
+                          }>
+                          <ConfirmActionButton
+                            variant="secondary"
+                            className="shrink-0"
+                            disabled={apis === null}
+                            title="Take your instructions out of chats that already started with them. New chats always get the current text."
+                            question="Remove your instructions from old chats?"
+                            description="Every chat that already started stops getting the instructions it began with. The text here and new chats are not changed. This can’t be undone."
+                            confirmLabel="Remove"
+                            busyLabel="Removing…"
+                            onConfirm={forgetExistingInstructions}>
+                            Remove…
+                          </ConfirmActionButton>
+                        </SettingsPanelRow>
+                      </SettingsPanel>
+                    </SettingsGroups>
+                  ) : section === 'general' ? (
+                    <SettingsGroups>
+                      <SettingsGroup title="Look">
+                        <SettingsPanel>
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.theme)}
+                            layout="choice">
+                            <SegmentedControl
+                              ariaLabel="Theme"
+                              options={THEME_OPTIONS}
+                              value={theme}
+                              onSelect={onThemeChange}
+                              size={narrowViewport ? 'touch' : 'default'}
+                              className={narrowViewport ? 'w-full' : undefined}
+                            />
+                          </SettingsPanelRow>
+                        </SettingsPanel>
+                      </SettingsGroup>
+                      <SettingsGroup title="Chats">
+                        <SettingsPanel>
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.collapseToolSteps)}
+                            htmlFor="settings-collapse-tool-steps">
+                            <Switch
+                              id="settings-collapse-tool-steps"
+                              checked={collapseToolSteps}
+                              onCheckedChange={onToggleCollapseToolSteps}
+                            />
+                          </SettingsPanelRow>
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.historyPageSize)}
+                            htmlFor="settings-history-page-size"
+                            description={
+                              remote ? 'A phone loads 250 at most.' : undefined
+                            }>
+                            <Select
+                              id="settings-history-page-size"
+                              className="w-auto"
+                              groups={HISTORY_PAGE_OPTIONS}
+                              value={String(historyPageSize)}
+                              onValueChange={onHistoryPageSizeChange}
+                              aria-label={
+                                GENERAL_SETTINGS.historyPageSize.label
+                              }
+                            />
+                          </SettingsPanelRow>
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.archivedChats)}
+                            htmlFor="settings-archive-retention">
+                            <Select
+                              id="settings-archive-retention"
+                              className="w-auto"
+                              groups={ARCHIVE_RETENTION_OPTIONS}
+                              value={archiveRetentionValue(
+                                archiveRetentionDays,
+                              )}
+                              onValueChange={onArchiveRetentionChange}
+                              aria-label={GENERAL_SETTINGS.archivedChats.label}
+                            />
+                          </SettingsPanelRow>
+                        </SettingsPanel>
+                      </SettingsGroup>
+                      <SuggestedRepliesSettingsGroup
+                        apis={apis}
+                        client={client}
+                        status={suggestedReplies}
+                        agentsApi={apis?.agents ?? null}
+                        capabilities={capabilities}
+                        capabilitiesLoading={capabilitiesLoading}
+                        cliDetections={clis}
+                        login={login}
                         remote={remote}
                       />
-                      {remote ? null : (
-                        <SettingsPanelRow
-                          {...settingRow(GENERAL_SETTINGS.dockBadge)}
-                          htmlFor="settings-dock-badge"
-                          description={GENERAL_SETTINGS.dockBadge.description}>
-                          <Switch
-                            id="settings-dock-badge"
-                            checked={dockBadge}
-                            onCheckedChange={onToggleDockBadge}
-                          />
-                        </SettingsPanelRow>
-                      )}
-                      {remote ? null : (
-                        <SettingsPanelRow
-                          {...settingRow(GENERAL_SETTINGS.resourceAlerts)}
-                          htmlFor="settings-resource-alerts"
-                          description={
-                            GENERAL_SETTINGS.resourceAlerts.description
-                          }>
-                          <Switch
-                            id="settings-resource-alerts"
-                            checked={resourceAlerts.enabled}
-                            onCheckedChange={onToggleResourceAlerts}
-                          />
-                        </SettingsPanelRow>
-                      )}
-                      <RecentNotifications reading={notificationLog} />
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SettingsGroup title="Notify me about">
-                    <NotificationEventRows
-                      events={notificationEvents}
-                      enabled={notificationsEnabled}
-                      onChange={onToggleNotificationEvent}
-                    />
-                  </SettingsGroup>
-                  <SettingsGroup title="Transcript">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.collapseToolSteps)}
-                        htmlFor="settings-collapse-tool-steps"
-                        description="A turn’s tool calls start folded, file edits included.">
-                        <Switch
-                          id="settings-collapse-tool-steps"
-                          checked={collapseToolSteps}
-                          onCheckedChange={onToggleCollapseToolSteps}
-                        />
-                      </SettingsPanelRow>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.historyPageSize)}
-                        htmlFor="settings-history-page-size"
-                        description="How much of a long chat opens at once; a paired phone takes at most 250.">
-                        <Select
-                          id="settings-history-page-size"
-                          className="w-auto"
-                          groups={HISTORY_PAGE_OPTIONS}
-                          value={String(historyPageSize)}
-                          onValueChange={onHistoryPageSizeChange}
-                          aria-label="Transcript items loaded at a time"
-                        />
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SuggestedRepliesSettingsGroup
-                    apis={apis}
-                    client={client}
-                    status={suggestedReplies}
-                    agentsApi={apis?.agents ?? null}
-                    capabilities={capabilities}
-                    capabilitiesLoading={capabilitiesLoading}
-                    cliDetections={clis}
-                    login={login}
-                    remote={remote}
-                  />
-                  <SettingsGroup title="Archive">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.archivedChats)}
-                        htmlFor="settings-archive-retention"
-                        description={
-                          GENERAL_SETTINGS.archivedChats.description
-                        }>
-                        <Select
-                          id="settings-archive-retention"
-                          className="w-auto"
-                          groups={ARCHIVE_RETENTION_OPTIONS}
-                          value={archiveRetentionValue(archiveRetentionDays)}
-                          onValueChange={onArchiveRetentionChange}
-                          aria-label="Archived chats"
-                        />
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SettingsGroup title="Updates">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.checkForUpdates)}
-                        htmlFor="settings-check-updates"
-                        description={
-                          GENERAL_SETTINGS.checkForUpdates.description
-                        }>
-                        <Switch
-                          id="settings-check-updates"
-                          checked={checkForUpdates}
-                          onCheckedChange={onToggleUpdates}
-                        />
-                      </SettingsPanelRow>
-                      {remote ? null : (
-                        <SettingsPanelRow
-                          {...settingRow(GENERAL_SETTINGS.updateChannel)}
-                          layout="choice"
-                          description={
-                            <span data-slot="update-channel-note">
-                              {updateChannelNote(
-                                updateChannel,
-                                appVersion,
-                                update.state,
-                              ) ?? GENERAL_SETTINGS.updateChannel.description}
-                            </span>
-                          }>
-                          <SegmentedControl
-                            ariaLabel="Update channel"
-                            options={UPDATE_CHANNEL_OPTIONS}
-                            value={updateChannel}
-                            onSelect={onUpdateChannelChange}
-                            size={narrowViewport ? 'touch' : 'default'}
-                            className={narrowViewport ? 'w-full' : undefined}
-                          />
-                        </SettingsPanelRow>
-                      )}
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.updateStatus)}
-                        description={
-                          update.state && updateLine ? (
-                            <span
-                              className={
-                                update.state.phase === 'error'
-                                  ? 'text-destructive'
-                                  : undefined
+                      <SettingsGroup title="Updates">
+                        <SettingsPanel>
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.updateStatus)}
+                            label={
+                              appVersion === null
+                                ? 'Geniro'
+                                : `Geniro ${appVersion}`
+                            }
+                            description={
+                              update.state && updateLine ? (
+                                <span
+                                  className={
+                                    update.state.phase === 'error'
+                                      ? 'text-destructive'
+                                      : undefined
+                                  }>
+                                  {updateLine}
+                                  {update.state.phase === 'downloading' ? (
+                                    <ProgressBar
+                                      fraction={update.state.progress}
+                                      label={`Update ${update.state.version} progress`}
+                                      className="ml-[8px] inline-block w-[120px] align-middle"
+                                    />
+                                  ) : null}
+                                </span>
+                              ) : undefined
+                            }>
+                            {remote &&
+                            (updatePhase === 'downloading' ||
+                              updatePhase === 'installing' ||
+                              updatePhase === 'ready' ||
+                              (updatePhase === 'available' &&
+                                update.state?.canInstall)) ? (
+                              <OnYourMacValue />
+                            ) : updatePhase === 'downloading' ||
+                              updatePhase === 'installing' ? (
+                              <Button
+                                type="button"
+                                variant="default"
+                                size="sm"
+                                disabled
+                                title="Geniro is downloading or installing the new version. It starts after a restart.">
+                                Update now
+                              </Button>
+                            ) : updatePhase === 'ready' ||
+                              (updatePhase === 'available' &&
+                                update.state?.canInstall) ? (
+                              <AppUpdateActions update={update} />
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                busy={updatePhase === 'checking'}
+                                title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
+                                onClick={() => void update.check()}>
+                                Check now
+                              </Button>
+                            )}
+                          </SettingsPanelRow>
+                          {update.state?.lastFailure ? (
+                            <UpdateFailureRow
+                              failure={update.state.lastFailure}
+                              environment={update.state.environment}
+                              busy={
+                                updatePhase === 'checking' ||
+                                updatePhase === 'downloading' ||
+                                updatePhase === 'installing'
+                              }
+                              remote={remote}
+                              onRetry={() => void update.retry()}
+                              onOpenLog={() =>
+                                void window.geniro.openUpdateLog()
+                              }
+                            />
+                          ) : null}
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.checkForUpdates)}
+                            htmlFor="settings-check-updates">
+                            <Switch
+                              id="settings-check-updates"
+                              checked={checkForUpdates}
+                              onCheckedChange={onToggleUpdates}
+                            />
+                          </SettingsPanelRow>
+                          {remote ? null : (
+                            <SettingsPanelRow
+                              {...settingRow(GENERAL_SETTINGS.updateChannel)}
+                              htmlFor="settings-update-channel"
+                              description={
+                                heldBetaNote(
+                                  updateChannel,
+                                  appVersion,
+                                  update.state,
+                                ) ?? GENERAL_SETTINGS.updateChannel.description
                               }>
-                              {updateLine}
-                              {update.state.phase === 'downloading' ? (
-                                <ProgressBar
-                                  fraction={update.state.progress}
-                                  label={`Update ${update.state.version} progress`}
-                                  className="ml-[8px] inline-block w-[120px] align-middle"
-                                />
+                              <Select
+                                id="settings-update-channel"
+                                className="w-auto"
+                                aria-label={
+                                  GENERAL_SETTINGS.updateChannel.label
+                                }
+                                groups={[
+                                  {
+                                    items: UPDATE_CHANNEL_OPTIONS.map(
+                                      ({ id, label }) => ({ value: id, label }),
+                                    ),
+                                  },
+                                ]}
+                                value={updateChannel}
+                                onValueChange={(next) =>
+                                  onUpdateChannelChange(next as UpdateChannel)
+                                }
+                              />
+                            </SettingsPanelRow>
+                          )}
+                        </SettingsPanel>
+                      </SettingsGroup>
+                      <SettingsGroup title="Help">
+                        <SettingsPanel>
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.keyboardShortcuts)}>
+                            <Button
+                              variant="secondary"
+                              onClick={() => setShortcutsOpen(true)}>
+                              Show all
+                            </Button>
+                          </SettingsPanelRow>
+                          <SettingsPanelRow
+                            {...settingRow(GENERAL_SETTINGS.runOnboarding)}>
+                            <Button
+                              variant="secondary"
+                              onClick={onRunOnboarding}>
+                              Start
+                            </Button>
+                          </SettingsPanelRow>
+                          {!remote &&
+                          practice &&
+                          onStartPractice &&
+                          onContinuePractice ? (
+                            <PracticeSettingsRow
+                              practice={practice}
+                              onStart={onStartPractice}
+                              onContinue={onContinuePractice}
+                            />
+                          ) : null}
+                        </SettingsPanel>
+                        <ShortcutsDialog
+                          open={shortcutsOpen}
+                          onClose={() => setShortcutsOpen(false)}
+                        />
+                      </SettingsGroup>
+                      {remote ? null : (
+                        <SettingsGroup title="For developers">
+                          <SettingsPanel>
+                            <SettingsPanelRow
+                              {...settingRow(GENERAL_SETTINGS.daemonInspect)}
+                              htmlFor="settings-daemon-inspect"
+                              description={`At 127.0.0.1:${DAEMON_INSPECT_PORT}, after a restart of Geniro’s background service. While on, any program on this Mac can run code in Geniro.`}>
+                              {storedInspect === null ? (
+                                <Tag>
+                                  default for{' '}
+                                  {isPackaged ? 'the installed app' : 'dev'}
+                                </Tag>
                               ) : null}
-                            </span>
-                          ) : undefined
-                        }>
-                        {remote &&
-                        (updatePhase === 'downloading' ||
-                          updatePhase === 'installing' ||
-                          updatePhase === 'ready' ||
-                          (updatePhase === 'available' &&
-                            update.state?.canInstall)) ? (
-                          <span className="shrink-0 text-[12.5px] text-muted-foreground">
-                            Update it on your Mac.
-                          </span>
-                        ) : updatePhase === 'downloading' ||
-                          updatePhase === 'installing' ? (
-                          <Button
-                            type="button"
-                            variant="default"
-                            size="sm"
-                            disabled
-                            title="Geniro is downloading or installing the new version. It starts after a restart.">
-                            Update now
-                          </Button>
-                        ) : updatePhase === 'ready' ||
-                          (updatePhase === 'available' &&
-                            update.state?.canInstall) ? (
-                          <AppUpdateActions update={update} />
+                              <Switch
+                                id="settings-daemon-inspect"
+                                checked={inspectEnabled}
+                                onCheckedChange={onToggleInspect}
+                              />
+                            </SettingsPanelRow>
+                            <SettingsPanelRow
+                              {...settingRow(GENERAL_SETTINGS.debugLog)}>
+                              <Kbd>{primaryKeys('debug-log')}</Kbd>
+                            </SettingsPanelRow>
+                          </SettingsPanel>
+                        </SettingsGroup>
+                      )}
+                    </SettingsGroups>
+                  ) : section === 'notifications' ? (
+                    <SettingsGroups>
+                      <SettingsPanel>
+                        <SettingsPanelRow
+                          {...settingRow(NOTIFICATIONS_SETTINGS.notifications)}
+                          htmlFor="settings-notifications">
+                          <Switch
+                            id="settings-notifications"
+                            checked={notificationsEnabled}
+                            onCheckedChange={onToggleNotifications}
+                          />
+                        </SettingsPanelRow>
+                        {remote ? (
+                          <SettingsPanelRow
+                            {...settingRow(NOTIFICATIONS_SETTINGS.delivery)}>
+                            <OnYourMacValue />
+                          </SettingsPanelRow>
                         ) : (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            busy={updatePhase === 'checking'}
-                            title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
-                            onClick={() => void update.check()}>
-                            Check now
-                          </Button>
+                          <>
+                            <NotificationPermissionRow
+                              reading={notificationLog}
+                              enabled={notificationsEnabled}
+                            />
+                            <SettingsPanelRow
+                              {...settingRow(NOTIFICATIONS_SETTINGS.dockBadge)}
+                              htmlFor="settings-dock-badge">
+                              <Switch
+                                id="settings-dock-badge"
+                                checked={dockBadge}
+                                onCheckedChange={onToggleDockBadge}
+                              />
+                            </SettingsPanelRow>
+                            <SettingsPanelRow
+                              {...settingRow(
+                                NOTIFICATIONS_SETTINGS.resourceAlerts,
+                              )}
+                              htmlFor="settings-resource-alerts">
+                              <Switch
+                                id="settings-resource-alerts"
+                                checked={resourceAlerts.enabled}
+                                onCheckedChange={onToggleResourceAlerts}
+                              />
+                            </SettingsPanelRow>
+                          </>
                         )}
-                      </SettingsPanelRow>
-                      {update.state?.lastFailure ? (
-                        <UpdateFailureRow
-                          failure={update.state.lastFailure}
-                          environment={update.state.environment}
-                          busy={
-                            updatePhase === 'checking' ||
-                            updatePhase === 'downloading' ||
-                            updatePhase === 'installing'
-                          }
-                          remote={remote}
-                          onRetry={() => void update.retry()}
-                          onOpenLog={() => void window.geniro.openUpdateLog()}
+                      </SettingsPanel>
+                      <SettingsGroup title="Tell me about">
+                        <NotificationEventRows
+                          events={notificationEvents}
+                          enabled={notificationsEnabled}
+                          onChange={onToggleNotificationEvent}
                         />
-                      ) : null}
-                    </SettingsPanel>
-                  </SettingsGroup>
-                  <SettingsGroup title="Diagnostics">
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.daemonInspect)}
-                        htmlFor="settings-daemon-inspect"
-                        description={`Inspector on 127.0.0.1:${DAEMON_INSPECT_PORT}; add it in chrome://inspect → Configure. Restarts the daemon.`}>
-                        {storedInspect === null ? (
-                          // Named so the state is legible: the switch is showing a default
-                          // this build chose, not something the user set. Without it, a
-                          // developer who never opened Settings has no way to learn the
-                          // port is open.
-                          <Tag>
-                            default for{' '}
-                            {isPackaged ? 'the installed app' : 'dev'}
-                          </Tag>
-                        ) : null}
-                        <Switch
-                          id="settings-daemon-inspect"
-                          checked={inspectEnabled}
-                          onCheckedChange={onToggleInspect}
-                        />
-                      </SettingsPanelRow>
-                      <SettingsPanelRow
-                        label="Debug log"
-                        description="The daemon, agent and UI lines you can copy into a bug report.">
-                        <Kbd>{primaryKeys('debug-log')}</Kbd>
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                  </SettingsGroup>
-                </SettingsGroups>
-              ) : section === 'fast-actions' ? (
-                <FastActionsPane
-                  actions={fastActions}
-                  onSave={saveFastAction}
-                  onDelete={deleteFastAction}
-                  onConflict={setActionConflict}
-                />
-              ) : section === 'remote-access' ? (
-                <RemoteAccess onTurnedOff={() => setRemoteAccessOn(false)} />
-              ) : section === 'sharing' ? (
-                <Sharing api={apis?.shares ?? null} />
-              ) : section === 'storage' ? (
-                <Storage
-                  api={apis?.storage ?? null}
-                  search={apis?.embeddings ?? null}
-                />
-              ) : section === 'memory' ? (
-                <Memory
-                  api={apis?.memories ?? null}
-                  client={client}
-                  teams={apis?.teams ?? null}
-                  projects={projects}
-                  focus={memoryFocus}
-                  onFocusDone={onMemoryFocusDone}
-                  openConflicts={memoryConflicts}
-                  onConflictsOpened={onMemoryConflictsOpened}
-                  agentsApi={apis?.agents ?? null}
-                  capabilities={capabilities}
-                  capabilitiesLoading={capabilitiesLoading}
-                  lessonsApi={apis?.lessons ?? null}
-                  knowledgeApi={apis?.knowledge ?? null}
-                  lessonsClient={client}
-                  cliDetections={clis}
-                />
-              ) : section === 'knowledge' ? (
-                <Knowledge
-                  apis={apis}
-                  client={client}
-                  onOpenKnowledge={onOpenKnowledge}
-                />
-              ) : section === 'plugins' ? (
-                <PluginsSettings api={apis?.plugins ?? null} client={client} />
-              ) : section === 'git-commits' ? (
-                <GitCommits teamsApi={apis?.teams ?? null} />
-              ) : section === 'search' ? (
-                <SearchSettings
-                  api={apis?.embeddings ?? null}
-                  events={client}
-                />
-              ) : section === 'voice' ? (
-                <VoiceSettings />
-              ) : section === 'changelog' ? (
-                <ChangelogPage
-                  releases={CHANGELOG}
-                  current={appVersion}
-                  seenThrough={seenChangelog}
-                />
-              ) : section === 'system-analysis' ? (
-                <SystemAnalysisPage
-                  api={apis?.systemAnalyses ?? null}
-                  client={client}
-                  agentsApi={apis?.agents ?? null}
-                  statsApi={apis?.stats ?? null}
-                  cliDetections={clis}
-                  capabilities={capabilities}
-                  capabilitiesLoading={capabilitiesLoading}
-                  onOpenReport={openSystemReport}
-                />
-              ) : null}
+                      </SettingsGroup>
+                      <RecentNotifications reading={notificationLog} />
+                    </SettingsGroups>
+                  ) : section === 'fast-actions' ? (
+                    <FastActionsPane
+                      actions={fastActions}
+                      onSave={saveFastAction}
+                      onDelete={deleteFastAction}
+                      onConflict={setActionConflict}
+                    />
+                  ) : section === 'remote-access' ? (
+                    <RemoteAccess
+                      onTurnedOff={() =>
+                        setListed(
+                          (held) => held && { ...held, phoneAccess: false },
+                        )
+                      }
+                    />
+                  ) : section === 'sharing' ? (
+                    <Sharing api={apis?.shares ?? null} />
+                  ) : section === 'storage' ? (
+                    <Storage
+                      api={apis?.storage ?? null}
+                      search={apis?.embeddings ?? null}
+                    />
+                  ) : section === 'memory' ? (
+                    <Memory
+                      api={apis?.memories ?? null}
+                      client={client}
+                      teams={apis?.teams ?? null}
+                      projects={projects}
+                      focus={memoryFocus}
+                      onFocusDone={onMemoryFocusDone}
+                      openConflicts={memoryConflicts}
+                      onConflictsOpened={onMemoryConflictsOpened}
+                      lessonsOpen={lessonsShown}
+                      onOpenLessons={openLessons}
+                      agentsApi={apis?.agents ?? null}
+                      capabilities={capabilities}
+                      capabilitiesLoading={capabilitiesLoading}
+                      lessonsApi={apis?.lessons ?? null}
+                      knowledgeApi={apis?.knowledge ?? null}
+                      lessonsClient={client}
+                      cliDetections={clis}
+                    />
+                  ) : section === 'knowledge' ? (
+                    <SettingsGroups>
+                      <Knowledge
+                        apis={apis}
+                        client={client}
+                        onOpenKnowledge={onOpenKnowledge}
+                      />
+                      <SearchSettings
+                        api={apis?.embeddings ?? null}
+                        events={client}
+                      />
+                    </SettingsGroups>
+                  ) : section === 'plugins' ? (
+                    <PluginsSettings
+                      api={apis?.plugins ?? null}
+                      client={client}
+                    />
+                  ) : section === 'git-commits' ? (
+                    <GitCommits teamsApi={apis?.teams ?? null} />
+                  ) : section === 'voice' ? (
+                    <VoiceSettings />
+                  ) : section === 'changelog' ? (
+                    <ChangelogPage
+                      releases={CHANGELOG}
+                      current={appVersion}
+                      seenThrough={seenChangelog}
+                    />
+                  ) : section === 'system-analysis' ? (
+                    <SystemAnalysisPage
+                      api={apis?.systemAnalyses ?? null}
+                      client={client}
+                      agentsApi={apis?.agents ?? null}
+                      statsApi={apis?.stats ?? null}
+                      cliDetections={clis}
+                      capabilities={capabilities}
+                      capabilitiesLoading={capabilitiesLoading}
+                      onOpenReport={openSystemReport}
+                    />
+                  ) : null}
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
-      {migration !== null ? (
-        <McpMigrationDialog
-          open
-          onClose={closeMigration}
-          onAddByHand={openAddByHand}
-          only={migration.only}
-          api={apis?.mcpRegistry ?? null}
-          projects={apis?.projects ?? null}
-          teams={apis?.teams ?? null}
-          client={client}
-        />
-      ) : null}
+          {migration !== null ? (
+            <McpMigrationDialog
+              open
+              onClose={closeMigration}
+              onAddByHand={openAddByHand}
+              only={migration.only}
+              api={apis?.mcpRegistry ?? null}
+              projects={apis?.projects ?? null}
+              teams={apis?.teams ?? null}
+              client={client}
+            />
+          ) : null}
+        </PageBannerSlotContext.Provider>
+      </FoundSettingContext.Provider>
     </SettingsSaveContext.Provider>
   );
 }

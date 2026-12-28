@@ -184,6 +184,7 @@ import {
   settingsWaitingCounts,
   settingsWaitingTitles,
 } from './settings/settings-attention';
+import { SETTINGS_PAGE_BACK_OWNER } from './settings/settings-sections';
 import { useCliAttention } from './settings/use-cli-attention';
 import { useMemoryWaitingCount } from './settings/use-memory-waiting-count';
 import { useSuggestedRepliesStatus } from './settings/use-suggested-replies-status';
@@ -269,6 +270,7 @@ function viewOf(view: Route['view']): AppView {
 
 // A socket failure this soon after a Retry brought the daemon back is the socket catching up.
 const RETRY_SETTLE_MS = 6_000;
+const SETTINGS_BACK_OWNERS = [SETTINGS_PAGE_BACK_OWNER];
 
 // Main's autopilot holds no socket until it finds a project armed, so a switch just turned on is told to it here.
 function nudgeAutopilotOn(event: ProjectsChangedEvent): void {
@@ -498,6 +500,7 @@ export function App(): React.JSX.Element {
     'settings',
     narrowViewport && view === 'settings' && settingsSectionOpen,
     () => setSettingsSectionOpen(false),
+    { stackedOwners: SETTINGS_BACK_OWNERS },
   );
   const terminals = useTerminalTabs();
   /** The open thread's folder, reported up by `Chats` — where a new terminal starts. */
@@ -1192,7 +1195,7 @@ export function App(): React.JSX.Element {
     [],
   );
   useSearchModelFailureNotice(
-    view === 'settings' && settingsSection === 'search',
+    view === 'settings' && settingsSection === 'knowledge',
   );
 
   // ⌥⌘L opens the debug drawer, and since the title bar's trigger was removed

@@ -269,7 +269,7 @@ describe('Onboarding', () => {
     expect(pathInput('claude')?.value).toBe('/detected/claude');
     expect(pathInput('cursor-agent')?.value).toBe('');
 
-    await click(buttonByText('Re-check'));
+    await click(buttonByText('Check again'));
 
     expect(pathInput('claude')?.value).toBe('/detected/claude');
     // The still-blank field is backfilled by the re-check.
@@ -283,7 +283,7 @@ describe('Onboarding', () => {
     expect(input.value).toBe('/detected/claude'); // seeded from detection
 
     await typeInto(input, '/typed/claude');
-    await click(buttonByText('Re-check')); // same detections resolve again
+    await click(buttonByText('Check again')); // same detections resolve again
 
     expect(pathInput('claude')?.value).toBe('/typed/claude');
   });
@@ -497,13 +497,15 @@ describe('Onboarding', () => {
       expect(geniro.completeOnboarding).not.toHaveBeenCalled();
     });
 
-    it('shows a detected path, as Settings does, and saves none on Re-check or finish', async () => {
+    it('shows a detected path, as Settings does, and saves none on Check again or finish', async () => {
       await mount([], true, true);
       await click(buttonByText('claude'));
       expect(pathInput('claude')?.value).toBe('/detected/claude');
-      expect(container.textContent).toContain('Detected here');
+      expect(container.textContent).toContain(
+        'Set it only to use one specific copy of the program.',
+      );
 
-      await click(buttonByText('Re-check'));
+      await click(buttonByText('Check again'));
       expect(geniro.updateSettings).not.toHaveBeenCalled();
 
       await click(buttonByText('Continue'));

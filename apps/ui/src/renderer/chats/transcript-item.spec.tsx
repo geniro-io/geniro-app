@@ -1677,7 +1677,7 @@ describe('TranscriptItem — a turn refused for its login', () => {
       </CliLoginContext.Provider>,
     );
 
-  it('explains a login macOS withholds and offers Re-check, never a sign-in', async () => {
+  it('explains a login macOS withholds and offers Check again, never a sign-in', async () => {
     const recheck = vi.fn(() => Promise.resolve(true));
     renderRow('unreadable', recheck);
 
@@ -1685,7 +1685,7 @@ describe('TranscriptItem — a turn refused for its login', () => {
     expect(container.textContent).not.toContain('Not logged in');
     expect(button('Sign in')).toBeUndefined();
 
-    await act(async () => button('Re-check')!.click());
+    await act(async () => button('Check again')!.click());
     expect(recheck).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain('macOS still refuses it.');
   });
@@ -1733,7 +1733,7 @@ describe('TranscriptItem — a turn refused for its login', () => {
 
     draw('/cfg/work');
     expect(container.textContent).toContain('Not logged in');
-    expect(button('Re-check')).toBeUndefined();
+    expect(button('Check again')).toBeUndefined();
     await act(async () => button('Sign in')!.click());
     expect(signIn).toHaveBeenCalledWith('/cfg/work');
 
@@ -1746,13 +1746,13 @@ describe('TranscriptItem — a turn refused for its login', () => {
     renderRow('needed');
     expect(container.textContent).toContain('Not logged in');
     expect(button('Sign in')).toBeDefined();
-    expect(button('Re-check')).toBeUndefined();
+    expect(button('Check again')).toBeUndefined();
   });
 
   it('offers neither once the account works again', () => {
     renderRow('working');
     expect(button('Sign in')).toBeUndefined();
-    expect(button('Re-check')).toBeUndefined();
+    expect(button('Check again')).toBeUndefined();
   });
 });
 

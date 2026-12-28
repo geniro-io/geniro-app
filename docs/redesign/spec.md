@@ -5,6 +5,7 @@
 - Navigation: five sections on the rail and in the phone's tabs: Chats, Tasks (tabs Tasks, Scheduled), Projects, Agents (tabs Agents, Teams, Knowledge, Connections), Settings (with Usage). No More page.
 - The left column of Chats, Tasks and Settings can be put away; each project in Tasks folds its big tasks.
 - Names on screen: Needs you (Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Big task (Epic), Later (Backlog), Phone access (Remote access).
+- Settings (replaces Step 11's pages): Notifications is a page of its own, Search is part of Knowledge and search, Memory has no tabs and holds Learn from finished chats as a page inside it, and a row is a name, one line and a control. On a phone Voice, Storage and Sharing are one line, and a row only the Mac can change shows its value and "On your Mac".
 - Phone: a press is at least 44, the create button is a labelled pill over the tabs, and a page covers the whole screen inside the safe area.
 - Chat list: one button beside the title narrows it (it was All / Waiting / Working and a filter icon), one Needs you card without edges, rows without the agent's or team's name, group controls in one ⋯.
 - New chat: the place is a chip in the message box, not a pill under the heading; saved prompts, files and skills are under **+**; under the box at most three saved setups (it was both saved prompts and configurations).

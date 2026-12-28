@@ -24,7 +24,9 @@ import {
   memoryRowActions,
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { provenanceItems } from '../__tests__/provenance-items';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   MemoriesApiListMemoryReviewRequest,
@@ -48,9 +50,16 @@ import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { nearDuplicateHandles } from '../components/use-memory-editor';
 import type { DaemonApis } from '../daemon-api';
 import type { MemoryChangedEvent } from '../daemon-client';
+import type * as remoteSession from '../remote/remote-session';
 import { importProfiles } from './cli-profile-dirs';
 import { Memory } from './memory';
 import { importNote } from './use-memory-import';
+
+const device = vi.hoisted(() => ({ paired: false }));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSession>()),
+  isRemoteRuntime: () => device.paired,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -441,23 +450,73 @@ async function render(
   return api;
 }
 
-function entriesFigures(): string | null {
+/** How many titles a new chat starts with, said after the Notes count. */
+function everyChatFit(): string | null {
   return (
-    document.querySelector('[data-slot="memory-entries-summary"]')
+    entriesGroup().querySelector('header span[title]')?.textContent ?? null
+  );
+}
+
+/** The same for the place picked in the filter, said under the list. */
+function placeFit(): string | null {
+  return (
+    document.querySelector('[data-slot="memory-place-fit"]')?.textContent ??
+    null
+  );
+}
+
+function filterButton(): HTMLButtonElement {
+  const found = document.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Filter notes"]',
+  );
+  if (!found) {
+    throw new Error('no filter button');
+  }
+  return found;
+}
+
+function filterOption(label: string): HTMLElement {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find(
+    (candidate) =>
+      candidate.querySelector('[data-slot="menu-item-label"]')?.textContent ===
+      label,
+  );
+  if (!found) {
+    throw new Error(`no filter option ${label}`);
+  }
+  return found;
+}
+
+/** The count a filter's row says, with the menu open. */
+function filterHint(label: string): string | null {
+  return (
+    filterOption(label).querySelector('[data-slot="menu-item-hint"]')
       ?.textContent ?? null
   );
 }
 
-function quick(label: string): HTMLButtonElement {
-  const found = [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="quick-filters"] button',
-    ),
-  ].find((candidate) => candidate.textContent?.startsWith(label));
-  if (!found) {
-    throw new Error(`no quick filter ${label}`);
+async function pickFilter(
+  label: string,
+  under?: 'Type' | 'Who can read it',
+): Promise<void> {
+  await press(filterButton());
+  if (under !== undefined) {
+    await press(filterOption(under));
   }
-  return found;
+  await press(filterOption(label));
+}
+
+async function notesAction(label: string): Promise<void> {
+  const trigger = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="More about notes"]',
+  );
+  if (!trigger) {
+    throw new Error('no ⋯ beside New note');
+  }
+  await pressRowMenuItem(trigger, label);
+  await settle();
 }
 
 function dialogRow(handle: string): HTMLElement {
@@ -564,10 +623,12 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  device.paired = false;
+  vi.unstubAllGlobals();
 });
 
 describe('Memory', () => {
-  it('lists the active entries in Entries and the waiting ones in Waiting for review, repeating no tab on a row', async () => {
+  it('lists the active notes in Notes and the waiting ones in Waiting for you, repeating no filter on a row', async () => {
     const api = await render();
 
     expect(
@@ -589,7 +650,7 @@ describe('Memory', () => {
     });
   });
 
-  it('says how many of the index tab’s titles a new chat in the scope picked actually starts with', async () => {
+  it('says how many titles a new chat in the place picked actually starts with', async () => {
     const api = fakeApi();
     api.previewMemoryIndex.mockResolvedValue({
       listed: 22,
@@ -598,25 +659,43 @@ describe('Memory', () => {
     });
     await render({ api });
 
-    expect(entriesFigures()).toContain('22 of 326 titles in every new chat');
-    await choose('Scope', 'Billing');
+    expect(everyChatFit()).toBe('22 fit in a new chat');
+    await pickFilter('Billing', 'Who can read it');
     await settle();
 
     expect(api.previewMemoryIndex).toHaveBeenLastCalledWith({
       projectId: 'project-billing',
     });
-    expect(entriesFigures()).toContain('22 of 326 fit a new chat in Billing');
-    await press(tab(document.body, 'Search only'));
-    expect(quick('Search only').getAttribute('aria-pressed')).toBe('true');
-    expect(entriesFigures()).not.toContain('fit ·');
+    expect(placeFit()).toBe('22 of 326 fit a new chat in Billing');
+    await pickFilter('Only when searched');
+    expect(filterButton().getAttribute('aria-label')).toBe(
+      'Filter notes: Only when searched, Billing',
+    );
+    expect(placeFit()).toBeNull();
+  });
+
+  it('says on a phone too how many notes a new chat starts with', async () => {
+    stubPhoneViewport();
+    const api = fakeApi();
+    api.previewMemoryIndex.mockResolvedValue({
+      listed: 22,
+      eligible: 326,
+      ids: [],
+    });
+    await render({ api });
+
+    const line = [...entriesGroup().querySelectorAll('p')].find(
+      (el) => el.textContent === '22 fit in a new chat',
+    );
+    expect(line).toBeDefined();
   });
 
   it('narrows the list by each filter it offers', async () => {
     const api = await render();
 
-    await press(tab(document.body, 'Forgotten', '3'));
-    await choose('Scope', 'Billing');
-    await choose('Type', 'Feedback');
+    await pickFilter('Forgotten');
+    await pickFilter('Billing', 'Who can read it');
+    await pickFilter('Feedback', 'Type');
     await settle();
 
     expect(api.listMemories).toHaveBeenCalledWith({
@@ -658,7 +737,7 @@ describe('Memory', () => {
     await pressMemoryRowAction(rowOf('m1'), 'Forget…');
     await press(confirmInDialog('Forget'));
     await press(button(rowOf('m2'), 'Approve'));
-    await press(tab(document.body, 'Forgotten', '3'));
+    await pickFilter('Forgotten');
     await pressMemoryRowAction(rowOf('m3'), 'Restore');
 
     expect(api.updateMemory.mock.calls.map((call) => call[0])).toEqual([
@@ -684,9 +763,9 @@ describe('Memory', () => {
       }),
     );
 
-    await press(tab(document.body, 'Forgotten', '3'));
+    await pickFilter('Forgotten');
     expect(document.querySelector('[data-memory-handle="m1"]')).toBeNull();
-    expect(entriesGroup().textContent).toContain('Loading memory entries');
+    expect(entriesGroup().textContent).toContain('Loading notes');
     await act(async () => refuse(new Error('no answer')));
 
     expect(document.querySelector('[data-memory-handle="m1"]')).toBeNull();
@@ -701,14 +780,16 @@ describe('Memory', () => {
 
   it('does not call the picked filter empty while it is read, though the one left was', async () => {
     const api = await render({ api: fakeApi([ACTIVE]) });
-    await press(tab(document.body, 'Forgotten', '3'));
-    expect(entriesGroup().textContent).toContain('Nothing is forgotten.');
+    await pickFilter('Forgotten');
+    expect(entriesGroup().textContent).toContain('No note is forgotten.');
     api.listMemories.mockReturnValue(new Promise(() => {}));
 
-    await press(tab(document.body, 'Search only'));
+    await pickFilter('Only when searched');
 
-    expect(entriesGroup().textContent).not.toContain('No entry is search only');
-    expect(entriesGroup().textContent).toContain('Loading memory entries');
+    expect(entriesGroup().textContent).not.toContain(
+      'No note is kept for searches only.',
+    );
+    expect(entriesGroup().textContent).toContain('Loading notes');
   });
 
   it('keeps every entry shown past the daemon’s page limit when the memory changes', async () => {
@@ -756,7 +837,7 @@ describe('Memory', () => {
     expect(listed()).toBe(230);
   });
 
-  it('says why the lessons waiting for review are missing when they cannot be read', async () => {
+  it('says why the lessons waiting for you are missing when they cannot be read', async () => {
     const lessonsApi = lessonsApiOf(1, 0);
     lessonsApi.listLessonProposals = vi
       .fn()
@@ -764,9 +845,7 @@ describe('Memory', () => {
 
     await render({ lessonsApi });
 
-    expect(document.body.textContent).toContain(
-      'the lessons waiting for review',
-    );
+    expect(document.body.textContent).toContain('the lessons waiting for you');
   });
 
   it('turns memory off in settings and keeps every entry editable', async () => {
@@ -833,8 +912,8 @@ describe('Memory', () => {
     expect(() => button(rowOf('m1'), 'Approve')).toThrow();
     expect(await memoryRowActions(rowOf('m1'))).toEqual(['Edit', 'Forget…']);
     expect(() => button(rowOf('m5'), 'Approve')).toThrow();
-    await pressMemoryRowAction(rowOf('m5'), 'Search only');
-    await press(tab(document.body, 'Search only'));
+    await pressMemoryRowAction(rowOf('m5'), 'Only when searched');
+    await pickFilter('Only when searched');
 
     expect(() => button(rowOf('m4'), 'Approve')).toThrow();
     await pressMemoryRowAction(rowOf('m4'), 'Load into every chat');
@@ -849,7 +928,7 @@ describe('Memory', () => {
     expect(api.updateMemory).not.toHaveBeenCalled();
   });
 
-  it('turns each CLI’s own memory off once an import brought notes in, over the settings as they are then, and says so', async () => {
+  it('turns the agent apps’ own memory off once an import brought notes in, over the settings as they are then, and says so', async () => {
     const api = fakeApi();
     api.previewMemoryImport.mockResolvedValue({
       rows: [importableRow('claude:/n.md#1'), importableRow('big', 'too long')],
@@ -863,7 +942,7 @@ describe('Memory', () => {
       memory: { ...stored.memory, agentWrites: 'pending' },
     };
 
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await press(button(document.body, 'Import 1'));
 
     expect(api.importMemories).toHaveBeenCalledWith({
@@ -875,11 +954,11 @@ describe('Memory', () => {
     expect(writes).toEqual([{ memory: { nativeMemoryOff: true } }]);
     expect(stored.memory.agentWrites).toBe('pending');
     expect(document.body.textContent).toContain(
-      "Imported 1 note; 1 note could not be imported. Each CLI's own memory is now off for new chats",
+      'Imported 1 note; 1 note could not be imported. The agent apps’ own memory is now off for new chats',
     );
   });
 
-  it('leaves each CLI’s own memory alone after an import that brought nothing in, or when it is already off', async () => {
+  it('leaves the agent apps’ own memory alone after an import that brought nothing in, or when it is already off', async () => {
     const api = fakeApi();
     api.previewMemoryImport.mockResolvedValue({
       rows: [importableRow('claude:/n.md#1')],
@@ -892,7 +971,7 @@ describe('Memory', () => {
     });
     await render({ api });
 
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await press(button(document.body, 'Import 1'));
 
     expect(writes).toEqual([]);
@@ -906,7 +985,7 @@ describe('Memory', () => {
       memory: { ...stored.memory, nativeMemoryOff: true },
     };
     api.importMemories.mockResolvedValue({ imported: 1, skipped: [] });
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await press(button(document.body, 'Import 1'));
 
     expect(writes).toEqual([]);
@@ -928,9 +1007,9 @@ describe('Memory', () => {
       triageAgents: [],
     };
     await render({ api });
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await press(button(document.body, 'Cancel'));
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await act(async () => reads[1]!(notes));
     await press(button(document.body, 'Untick all'));
 
@@ -947,7 +1026,7 @@ describe('Memory', () => {
       triageAgents: [],
     }));
     await render({ api });
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await press(
       document.querySelector<HTMLElement>(
         '[data-slot="memory-import-row"][data-key="first"] button[aria-pressed]',
@@ -955,7 +1034,7 @@ describe('Memory', () => {
     );
     await press(button(document.body, 'Cancel'));
 
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
 
     expect(button(document.body, 'Import 1').disabled).toBe(false);
   });
@@ -975,7 +1054,7 @@ describe('Memory', () => {
     });
     await render({ api });
 
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await press(button(document.body, 'Sort 2 notes'));
 
     expect(api.triageMemoryImport.mock.calls[0]![0]).toMatchObject({
@@ -989,7 +1068,7 @@ describe('Memory', () => {
       importMemoriesDto: { rows: [{ key: 'keep-me' }] },
     });
 
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     expect(document.body.textContent).toContain('AI: skip — task status');
     expect(api.triageMemoryImport).toHaveBeenCalledTimes(1);
   });
@@ -1011,7 +1090,7 @@ describe('Memory', () => {
       })),
     }) as unknown as DaemonApis['agents'];
     await render({ api, agentsApi });
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
 
     const settings = (): HTMLElement =>
       document.body.querySelector<HTMLElement>(
@@ -1076,7 +1155,7 @@ describe('Memory', () => {
       .mockRejectedValueOnce(new Error('daemon unreachable'));
     await render({ api });
 
-    await press(button(document.body, 'Import…'));
+    await notesAction('Import notes…');
     await press(button(document.body, 'Import 1001'));
 
     expect(api.importMemories).toHaveBeenCalledTimes(2);
@@ -1111,7 +1190,7 @@ describe('Memory', () => {
 
     expect(provenanceItems(rowOf('m5'))[1]?.textContent).toBe('Review crew');
 
-    await choose('Scope', 'Review crew');
+    await pickFilter('Review crew', 'Who can read it');
 
     expect(api.listMemories).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'team', teamSlug: 'review-crew' }),
@@ -1133,9 +1212,11 @@ describe('Memory', () => {
       teams: teams as unknown as React.ComponentProps<typeof Memory>['teams'],
     });
 
-    await expect(choose('Scope', 'Atlas crew')).rejects.toThrow(
-      'no option Atlas crew',
-    );
+    await press(filterButton());
+    await press(filterOption('Who can read it'));
+
+    expect(filterOption('Review crew')).toBeDefined();
+    expect(() => filterOption('Atlas crew')).toThrow();
   });
 
   it('files a new entry under a library team', async () => {
@@ -1154,7 +1235,7 @@ describe('Memory', () => {
       teams: teams as unknown as React.ComponentProps<typeof Memory>['teams'],
     });
 
-    await press(button(document.body, 'New entry'));
+    await press(button(document.body, 'New note'));
     const form = document.querySelector<HTMLElement>(
       '[data-slot="memory-form"]',
     )!;
@@ -1305,7 +1386,7 @@ describe('Memory', () => {
     );
     await render({ api });
 
-    await press(button(document.body, 'New entry'));
+    await press(button(document.body, 'New note'));
     await type(
       document.querySelector<HTMLInputElement>('input[id$="-title"]')!,
       'Use pnpm',
@@ -1319,9 +1400,7 @@ describe('Memory', () => {
       body.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await press(button(document.body, 'Add'));
-    expect(document.body.textContent).toContain(
-      'Similar entries exist: m3, m7',
-    );
+    expect(document.body.textContent).toContain('Similar notes exist: m3, m7');
     await press(button(document.body, 'Add'));
 
     expect(api.createMemory).toHaveBeenLastCalledWith({
@@ -1336,15 +1415,38 @@ describe('Memory', () => {
     });
   });
 
-  it('hides import and export on a paired phone, keeping Forget all', async () => {
-    await render({ remote: true });
-
-    const labels = [...document.querySelectorAll('button')].map((b) =>
-      b.textContent?.trim(),
+  it('greys import and export on a paired phone, saying they are on the Mac, and keeps Forget all', async () => {
+    device.paired = true;
+    stubPhoneViewport();
+    const saveMemoryExport = vi.fn(() =>
+      Promise.resolve({ saved: true as const, path: '/tmp/m.md' }),
     );
-    expect(labels).not.toContain('Import…');
-    expect(labels).not.toContain('Export…');
-    expect(labels).toContain('Forget all');
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+      saveMemoryExport,
+    });
+    const api = await render({ remote: true });
+    await press(
+      document.querySelector<HTMLElement>(
+        'button[aria-label="More about notes"]',
+      )!,
+    );
+    const row = (label: string): HTMLButtonElement =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="bottom-sheet"] [role="menuitem"]',
+        ),
+      ].find((item) => item.textContent?.startsWith(label))!;
+
+    for (const label of ['Import notes…', 'Export notes…']) {
+      expect(row(label).disabled, label).toBe(true);
+      expect(row(label).textContent, label).toContain('On your Mac');
+      await press(row(label));
+    }
+    expect(row('Forget all notes…').disabled).toBe(false);
+    expect(api.previewMemoryImport).not.toHaveBeenCalled();
+    expect(api.exportMemories).not.toHaveBeenCalled();
+    expect(saveMemoryExport).not.toHaveBeenCalled();
   });
 
   it('exports through the save dialog', async () => {
@@ -1357,10 +1459,36 @@ describe('Memory', () => {
     });
     await render();
 
-    await press(button(document.body, 'Export…'));
+    await notesAction('Export notes…');
 
     expect(saveMemoryExport).toHaveBeenCalledWith('# Geniro shared memory\n');
-    expect(document.body.textContent).toContain('Saved to /tmp/m.md');
+    expect(document.body.textContent).toContain('Notes exported');
+    expect(document.body.textContent).toContain('/tmp/m.md');
+  });
+});
+
+describe('Memory and the agent apps’ own memory', () => {
+  const toggle = () =>
+    document.querySelector<HTMLElement>('#settings-memory-native-off')!;
+
+  it('turns the apps’ own memory off when its switch is put on, and back on when it is put off', async () => {
+    install({ ...DEFAULT_SETTINGS.memory, nativeMemoryOff: false });
+    await render();
+    expect(
+      toggle().closest('[data-slot="settings-panel-row"]')?.textContent,
+    ).toContain('Turn off the agent apps’ own memory');
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+
+    await press(toggle());
+    expect(writes).toEqual([{ memory: { nativeMemoryOff: true } }]);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+
+    await press(toggle());
+    expect(writes).toEqual([
+      { memory: { nativeMemoryOff: true } },
+      { memory: { nativeMemoryOff: false } },
+    ]);
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
   });
 });
 
@@ -1489,10 +1617,10 @@ describe('Memory clean up', () => {
       })),
     });
 
-    expect(document.body.textContent).toContain(
-      '12 active · 4 read · 8 never read · 2 proposed now. Reads counted since Oct 29.',
+    expect(groupNamed('Clean up').textContent).toContain(
+      '2 to look at · 8 of 12 never read since Oct 29',
     );
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     expect(api.listMemoryReview).toHaveBeenCalledWith({
       tab: 'cold',
@@ -1535,13 +1663,13 @@ describe('Memory clean up', () => {
       ],
     });
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await settle();
 
     expect(sortPanel().textContent).toContain(
       'Nothing is forgotten until you press Forget.',
     );
-    await press(button(sortPanel(), 'Ask AI about 3 entries'));
+    await press(button(sortPanel(), 'Ask AI about 3 notes'));
     await settle();
 
     expect(api.triageMemoryImport).toHaveBeenCalledWith(
@@ -1561,7 +1689,7 @@ describe('Memory clean up', () => {
       },
       expect.anything(),
     );
-    expect(suggestionsTitle()).toBe('AI suggests forgetting 2 of 3 entries');
+    expect(suggestionsTitle()).toBe('AI suggests forgetting 2 of 3 notes');
     expect(suggestionTick('m21').getAttribute('aria-pressed')).toBe('true');
     expect(suggestionTick('m22').getAttribute('aria-pressed')).toBe('false');
     expect(suggestions().textContent).toContain('one sprint’s status');
@@ -1577,11 +1705,13 @@ describe('Memory clean up', () => {
     expect(api.forgetMemoryBatch).toHaveBeenCalledWith({
       forgetMemoryBatchDto: { ids: ['c1'] },
     });
-    expect(lastQuestion()?.textContent ?? '').not.toContain('Forget 1 entry?');
+    expect(
+      document.querySelectorAll('[role="dialog"][aria-modal="true"]'),
+    ).toHaveLength(1);
     expect(
       inDialog().querySelector('[data-slot="memory-cleanup-notice"]')
         ?.textContent,
-    ).toContain('Forgot 1 entry.');
+    ).toContain('Forgot 1 note.');
   });
 
   it('keeps a suggestion unticked by hand while the AI is asked about more entries', async () => {
@@ -1607,9 +1737,9 @@ describe('Memory clean up', () => {
       }),
     );
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await settle();
-    await press(button(sortPanel(), 'Ask AI about 2 entries'));
+    await press(button(sortPanel(), 'Ask AI about 2 notes'));
     await settle();
     await press(suggestionTick('m21'));
 
@@ -1649,9 +1779,9 @@ describe('Memory clean up', () => {
       ],
     });
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await settle();
-    await press(button(sortPanel(), 'Ask AI about 2 entries'));
+    await press(button(sortPanel(), 'Ask AI about 2 notes'));
     await settle();
 
     await press(suggestionTick('m22'));
@@ -1689,9 +1819,9 @@ describe('Memory clean up', () => {
       ],
     });
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await settle();
-    await press(button(sortPanel(), 'Ask AI about 4 entries'));
+    await press(button(sortPanel(), 'Ask AI about 4 notes'));
     await settle();
     return api;
   }
@@ -1730,7 +1860,7 @@ describe('Memory clean up', () => {
   it('suggests the sorted entries off the page too, and forgets the unwarned ones in one press', async () => {
     const api = await sortEveryMatch();
 
-    expect(suggestionsTitle()).toBe('AI suggests forgetting 3 of 4 entries');
+    expect(suggestionsTitle()).toBe('AI suggests forgetting 3 of 4 notes');
     expect(suggestionTick('m23').getAttribute('aria-pressed')).toBe('true');
     expect(suggestionTick('m22').getAttribute('aria-pressed')).toBe('false');
 
@@ -1750,7 +1880,7 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     expect(
       inDialog().querySelector('[data-slot="memory-cleanup-picked"]'),
@@ -1766,7 +1896,7 @@ describe('Memory clean up', () => {
       inDialog().querySelector('[data-slot="memory-cleanup-list-head"]')
         ?.textContent,
     ).toBe(
-      '2 entries nobody has read lately · Select all left out 1 that looks like a rule',
+      '2 notes nobody has read lately · Select all left out 1 that looks like a rule',
     );
 
     await press(pick('m22'));
@@ -1778,7 +1908,7 @@ describe('Memory clean up', () => {
     const notice = inDialog().querySelector(
       '[data-slot="memory-cleanup-notice"]',
     );
-    expect(notice?.textContent).toContain('Forgot 2 entries.');
+    expect(notice?.textContent).toContain('Forgot 2 notes.');
 
     await press(button(notice as HTMLElement, 'Undo'));
     expect(api.restoreMemoryBatch).toHaveBeenCalledWith({ batchId: 'batch-1' });
@@ -1807,7 +1937,7 @@ describe('Memory clean up', () => {
       });
     });
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await press(button(inDialog(), 'Select all'));
     await pressMemoryRowAction(dialogRow('m21'), 'Keep');
     await settle();
@@ -1831,7 +1961,7 @@ describe('Memory clean up', () => {
     }));
     api.forgetMemoryBatch.mockRejectedValue(new Error('database is busy'));
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     await press(pick('m21'));
     await press(button(inDialog(), 'Forget 1'));
@@ -1848,7 +1978,7 @@ describe('Memory clean up', () => {
           : { rows: [], total: 0, younger: null, next: null },
       ),
     });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     await pressMemoryRowAction(dialogRow('m21'), 'Keep');
     expect(api.keepMemory).toHaveBeenCalledWith({ memoryId: 'c1' });
@@ -1882,7 +2012,7 @@ describe('Memory clean up', () => {
     });
 
     expect(document.body.textContent).toContain(
-      'Automatic cleanup · Forgot 4 entries',
+      'Automatic clean-up · Forgot 4 notes',
     );
     await press(button(document.body, 'Undo'));
 
@@ -1941,7 +2071,7 @@ describe('Memory clean up', () => {
       ],
     });
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     await press(tab(inDialog(), 'Forgotten', '3'));
     expect(api.listMemoryReview).toHaveBeenLastCalledWith({
@@ -1951,8 +2081,8 @@ describe('Memory clean up', () => {
     const recent = inDialog().querySelector<HTMLElement>(
       '[data-slot="memory-cleanup-batches"]',
     );
-    expect(recent?.textContent).toContain('Forgot 3 entries');
-    expect(recent?.textContent).not.toContain('Automatic cleanup');
+    expect(recent?.textContent).toContain('Forgot 3 notes');
+    expect(recent?.textContent).not.toContain('Automatic clean-up');
     await press(button(recent as HTMLElement, 'Undo'));
 
     expect(api.restoreMemoryBatch).toHaveBeenCalledWith({ batchId: 'batch-7' });
@@ -1970,7 +2100,7 @@ describe('Memory clean up', () => {
           : { rows: [], total: 0, younger: 0, next: null },
       ),
     });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await press(tab(inDialog(), 'Kept', '1'));
     await pressMemoryRowAction(dialogRow('m31'), 'Forget…');
     await press(confirmInDialog('Forget'));
@@ -1992,7 +2122,7 @@ describe('Memory clean up', () => {
           : { rows: [], total: 0, younger: 0, next: null },
       ),
     });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await press(tab(inDialog(), 'Kept', '1'));
 
     await pressMemoryRowAction(
@@ -2012,7 +2142,7 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     const row = inDialog().querySelector<HTMLElement>(
       '[data-memory-handle="m22"]',
@@ -2041,14 +2171,14 @@ describe('Memory clean up', () => {
       warnedSkipped: 0,
     });
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await settle();
 
     await press(button(inDialog(), 'Select all'));
 
     expect(inDialog().textContent).toContain('1,000 selected');
     expect(inDialog().textContent).toContain(
-      'Select all takes 1,000 entries at a time',
+      'Select all takes 1,000 notes at a time',
     );
   });
 
@@ -2069,7 +2199,7 @@ describe('Memory clean up', () => {
       }),
     );
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     await press(button(inDialog(), 'Select all'));
     await press(tab(inDialog(), 'Kept', '1'));
@@ -2093,7 +2223,7 @@ describe('Memory clean up', () => {
 
   it('deletes a forgotten entry permanently, only after a confirm that says it cannot be undone', async () => {
     const api = await render({ api: fakeApi(undefined, FORGOTTEN_ONLY) });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await press(tab(inDialog(), 'Forgotten', '3'));
 
     await pressMemoryRowAction(dialogRow('m3'), 'Delete permanently…');
@@ -2116,7 +2246,7 @@ describe('Memory clean up', () => {
     const api = fakeApi(undefined, FORGOTTEN_ONLY);
     api.purgeMemory.mockRejectedValue(new Error('only a forgotten memory'));
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await press(tab(inDialog(), 'Forgotten', '3'));
 
     await pressMemoryRowAction(dialogRow('m3'), 'Delete permanently…');
@@ -2132,9 +2262,9 @@ describe('Memory clean up', () => {
     });
 
     expect(document.body.textContent).not.toContain(
-      'Forget cold entries automatically',
+      'Forget them automatically',
     );
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     expect(
       inDialog().querySelector('[data-slot="memory-cleanup-sort"]'),
     ).toBeNull();
@@ -2150,9 +2280,9 @@ describe('Memory clean up', () => {
     const toggle = document.querySelector<HTMLElement>(
       '#settings-memory-remove-not-useful',
     )!;
-    expect(document.body.textContent).toContain(
-      'Forgotten when three more threads mark an entry not useful than helped; restorable for 30 days.',
-    );
+    expect(
+      toggle.closest('[data-slot="settings-panel-row"]')?.textContent,
+    ).toContain('Restore it for 30 days.');
     expect(toggle.getAttribute('aria-checked')).toBe('true');
 
     await press(toggle);
@@ -2168,40 +2298,40 @@ describe('Memory clean up', () => {
   it('offers no removal switch on a paired device', async () => {
     await render({ remote: true });
 
+    expect(
+      document.querySelector('#settings-memory-remove-not-useful'),
+    ).toBeNull();
     expect(document.body.textContent).not.toContain(
-      'Remove entries agents mark as not useful',
+      'Drop notes agents call not useful',
     );
   });
 
   it('arms the automatic sweep only after a confirm naming what it would forget now', async () => {
     const api = await render();
-    expect(document.body.textContent).toContain(
-      'Moves them to Forgotten, with Undo. Never deletes, never asks a model.',
-    );
-
-    await choose('Forget cold entries automatically', 'After 30 days');
+    await choose('Forget them automatically', 'After 30 days');
 
     expect(api.memoryReviewSummary).toHaveBeenLastCalledWith({
       autoForgetDays: 30,
     });
     expect(lastQuestion()?.textContent).toContain(
-      'Right now this would forget 5 entries that nobody has read, edited or restored for 30 days',
+      'Right now this would forget 5 notes that nobody has read, edited or restored for 30 days',
     );
     expect(lastQuestion()?.textContent).toContain(
-      '2 entries with a warning are left alone.',
+      '2 notes with a warning are left alone.',
+    );
+    expect(lastQuestion()?.textContent).toContain(
+      'It runs once a day and asks no model. Each time can be undone: the notes move to Forgotten and none is deleted.',
     );
     await press(button(lastQuestion() as HTMLElement, 'Cancel'));
     expect(writes).toEqual([]);
 
-    await choose('Forget cold entries automatically', 'After 30 days');
+    await choose('Forget them automatically', 'After 30 days');
     await press(confirmInDialog('Turn on'));
 
     expect(writes).toEqual([{ memoryAutoForgetAfterDays: 30 }]);
-    expect(document.body.textContent).toContain(
-      'Runs once a day and moves them to Forgotten, with Undo. Would forget 5 entries now.',
-    );
+    expect(document.body.textContent).toContain('Would forget 5 notes now.');
 
-    await choose('Forget cold entries automatically', 'Off');
+    await choose('Forget them automatically', 'Off');
     expect(writes).toEqual([
       { memoryAutoForgetAfterDays: 30 },
       { memoryAutoForgetAfterDays: null },
@@ -2226,7 +2356,7 @@ describe('Memory duplicates and contradictions', () => {
     identities: React.ContextType<typeof AgentIdentityContext> = [],
   ): Promise<void> {
     await render({ api, ...props }, identities);
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     const tab = [...inDialog().querySelectorAll('button')].find((candidate) =>
       candidate.textContent?.startsWith('Conflicts'),
     );
@@ -2389,7 +2519,7 @@ describe('Memory duplicates and contradictions', () => {
       '[data-slot="memory-finding-merge"] input',
     );
     await type(title as HTMLInputElement, 'Restarting colima');
-    await press(button(finding(), 'Save merged entry'));
+    await press(button(finding(), 'Save merged note'));
 
     expect(api.mergeMemories).toHaveBeenCalledWith({
       mergeMemoriesDto: {
@@ -2422,7 +2552,7 @@ describe('Memory duplicates and contradictions', () => {
     await press(button(finding(), 'Merge…'));
     const slot = finding().querySelector('[data-slot="error-slot"]');
     expect(slot?.textContent).toBe('');
-    await press(button(finding(), 'Save merged entry'));
+    await press(button(finding(), 'Save merged note'));
 
     expect(slot?.textContent).toContain('similar entries exist: m7');
     expect(slot?.isConnected).toBe(true);
@@ -2501,15 +2631,16 @@ describe('Memory duplicates and contradictions', () => {
       '[data-slot="memory-finding-merge-filing"]',
     );
     expect(
-      filing?.querySelector('[aria-label="Merged entry scope"]')?.textContent,
+      filing?.querySelector('[aria-label="Who can read the merged note"]')
+        ?.textContent,
     ).toContain('Project: ');
     expect(
-      filing?.querySelector('[aria-label="Merged entry type"]')?.textContent,
+      filing?.querySelector('[aria-label="Merged note type"]')?.textContent,
     ).toContain('Reference');
 
-    await choose('Merged entry scope', 'Global', finding());
-    await choose('Merged entry type', 'Feedback', finding());
-    await press(button(finding(), 'Save merged entry'));
+    await choose('Who can read the merged note', 'Every chat', finding());
+    await choose('Merged note type', 'Feedback', finding());
+    await press(button(finding(), 'Save merged note'));
 
     expect(api.mergeMemories).toHaveBeenCalledWith({
       mergeMemoriesDto: {
@@ -2523,7 +2654,7 @@ describe('Memory duplicates and contradictions', () => {
     });
   });
 
-  it('merges an entry of a deleted project into Global, and offers no place that would be refused', async () => {
+  it('merges an entry of a deleted project into Every chat, and offers no place that would be refused', async () => {
     const left: MemoryFinding = {
       ...FINDING,
       a: { ...FINDING.a, projectId: 'project-gone' },
@@ -2534,9 +2665,10 @@ describe('Memory duplicates and contradictions', () => {
 
     await press(button(finding(), 'Merge…'));
     expect(
-      finding().querySelector('[aria-label="Merged entry scope"]')?.textContent,
-    ).toBe('Global');
-    await press(button(finding(), 'Save merged entry'));
+      finding().querySelector('[aria-label="Who can read the merged note"]')
+        ?.textContent,
+    ).toBe('Every chat');
+    await press(button(finding(), 'Save merged note'));
 
     expect(api.mergeMemories).toHaveBeenCalledWith({
       mergeMemoriesDto: expect.objectContaining({
@@ -2558,7 +2690,7 @@ describe('Memory duplicates and contradictions', () => {
     await openChecks(api);
 
     await press(button(finding(), 'Merge…'));
-    await press(button(finding(), 'Save merged entry'));
+    await press(button(finding(), 'Save merged note'));
 
     expect(api.mergeMemories).toHaveBeenCalledWith({
       mergeMemoriesDto: expect.objectContaining({
@@ -2571,11 +2703,11 @@ describe('Memory duplicates and contradictions', () => {
 });
 
 function entriesGroup(): HTMLElement {
-  return groupNamed('Entries');
+  return groupNamed('Notes');
 }
 
 function waitingGroup(): HTMLElement {
-  return groupNamed('Waiting for review');
+  return groupNamed('Waiting for you');
 }
 
 function groupNamed(name: string): HTMLElement {
@@ -2636,7 +2768,7 @@ function lessonsApiOf(waiting: number, saved: number): DaemonApis['lessons'] {
 }
 
 describe('Memory entries on the page', () => {
-  it('counts each tab as the daemon counts its list, whatever one new chat loads', async () => {
+  it('counts each filter as the daemon counts its list, whatever one new chat loads', async () => {
     const api = fakeApi();
     api.previewMemoryIndex.mockResolvedValue({
       listed: 1,
@@ -2644,26 +2776,31 @@ describe('Memory entries on the page', () => {
       ids: [],
     });
     await render({ api });
+    await press(filterButton());
 
-    expect(quick('In every chat').textContent).toBe('In every chat9');
-    expect(quick('Search only').textContent).toBe('Search only3');
+    expect(filterHint('In every chat')).toBe('9');
+    expect(filterHint('Only when searched')).toBe('3');
+    expect(filterHint('Forgotten')).toBe(String(SUMMARY.forgotten));
   });
 
-  it('lists every entry on the page, with the search, the quick filters and the summary line', async () => {
+  it('lists every note on the page, with the search, the filter and how many a new chat starts with', async () => {
     await render();
 
-    expect(entriesFigures()).toBe(
-      `1 of 1 titles in every new chat · 1 waiting for review · ${SUMMARY.forgotten} forgotten`,
-    );
-    expect(quick('In every chat').getAttribute('aria-pressed')).toBe('true');
+    expect(everyChatFit()).toBe('1 in every new chat');
     expect(
-      document.querySelector('input[aria-label="Search memory"]'),
+      waitingGroup().querySelector('[data-slot="count-badge"]')?.textContent,
+    ).toBe('1');
+    expect(filterButton().getAttribute('aria-label')).toBe(
+      'Filter notes: In every chat',
+    );
+    expect(
+      document.querySelector('input[aria-label="Search notes"]'),
     ).not.toBeNull();
     expect(document.querySelector('[data-memory-handle="m1"]')).not.toBeNull();
   });
 });
 
-describe('Memory waiting-for-review group', () => {
+describe('Memory waiting-for-you group', () => {
   it('leads the page with waiting entries and lessons as rows of one list, counted together in a count badge', async () => {
     const other = memoryEntry({
       id: 'e4',
@@ -2725,7 +2862,7 @@ describe('Memory waiting lessons cap', () => {
     expect(group.querySelectorAll('[data-slot="lesson-row"]')).toHaveLength(8);
   });
 
-  it('tags a lesson whose thread was deleted, and not one whose thread still exists', async () => {
+  it('tags a lesson whose chat was deleted, and not one whose chat still exists', async () => {
     const lessonsApi = {
       listLessonProposals: vi.fn(async () => ({
         proposals: [
@@ -2756,8 +2893,8 @@ describe('Memory waiting lessons cap', () => {
       row.textContent?.includes('Deleted thread'),
     );
     const live = rows.find((row) => row.textContent?.includes('Live thread'));
-    expect(gone?.textContent).toContain('thread deleted');
-    expect(live?.textContent).not.toContain('thread deleted');
+    expect(gone?.textContent).toContain('chat deleted');
+    expect(live?.textContent).not.toContain('chat deleted');
   });
 });
 
@@ -2785,7 +2922,7 @@ describe('Memory loading states', () => {
     const api = fakeApi();
     api.listMemoryReview.mockRejectedValueOnce(new Error('review boom'));
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
 
     const dialog = document.querySelector<HTMLElement>(
       '[data-slot="memory-cleanup"]',
@@ -2828,7 +2965,7 @@ describe('Memory keeps typed text and says what failed', () => {
 
     const leaves = [
       () => pressMemoryRowAction(rowOf('m9'), 'Edit'),
-      () => press(button(document.body, 'New entry')),
+      () => press(button(document.body, 'New note')),
       () => press(button(form()!, 'Cancel')),
       () =>
         act(async () => {
@@ -2999,7 +3136,7 @@ describe('Memory keeps typed text and says what failed', () => {
     await press(undo);
     expect(document.body.textContent).not.toContain('UNDO REFUSED');
 
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await pressMemoryRowAction(dialogRow('m21'), 'Keep');
     expect(inDialog().textContent).toContain('KEEP REFUSED');
 
@@ -3019,7 +3156,7 @@ describe('Memory keeps typed text and says what failed', () => {
     api.listMemoryReview.mockRejectedValueOnce(new Error('LIST REFUSED'));
     api.listMemoryReviewIds.mockRejectedValue(new Error('SELECT REFUSED'));
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     expect(inDialog().textContent).toContain('LIST REFUSED');
     const card = inDialog().closest('.rounded-dialog')!;
     expect(card.className).toContain('h-[min(640px,100%)]');
@@ -3052,7 +3189,7 @@ describe('Memory keeps typed text and says what failed', () => {
     await settle();
 
     expect(api.restoreMemoryBatch).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain('Restored 1 entry');
+    expect(document.body.textContent).toContain('Restored 1 note');
     expect(document.body.textContent).not.toContain('Nothing to restore');
   });
 
@@ -3130,7 +3267,7 @@ describe('Memory keeps typed text and says what failed', () => {
     api.listMemoryReviewPairs.mockRejectedValueOnce(new Error('NO PAIRS'));
     api.listMemoryFindings.mockRejectedValue(new Error('NO FINDINGS'));
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await press(tab(inDialog(), 'Conflicts'));
 
     expect(inDialog().textContent).not.toContain('Finding likely pairs');
@@ -3159,15 +3296,15 @@ describe('Memory keeps typed text and says what failed', () => {
       conflict('MEMORY_NEAR_DUPLICATE', 'similar entries exist: m33'),
     );
     await render({ api });
-    await press(button(document.body, 'Review…'));
+    await press(button(groupNamed('Clean up'), 'Review'));
     await press(tab(inDialog(), 'Conflicts'));
     await press(button(inDialog(), 'Merge…'));
 
-    await press(button(inDialog(), 'Save merged entry'));
+    await press(button(inDialog(), 'Save merged note'));
     expect(inDialog().textContent).toContain(
-      'Similar entries exist: m33. Save again to keep this one anyway.',
+      'Similar notes exist: m33. Save again to keep this one anyway.',
     );
-    await press(button(inDialog(), 'Save merged entry'));
+    await press(button(inDialog(), 'Save merged note'));
 
     expect(api.mergeMemories).toHaveBeenLastCalledWith({
       mergeMemoriesDto: expect.objectContaining({ notDuplicateOf: ['m33'] }),

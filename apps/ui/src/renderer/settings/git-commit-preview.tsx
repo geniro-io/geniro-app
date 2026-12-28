@@ -5,8 +5,6 @@ import {
   commitLineLength,
   type CommitMemberFacts,
 } from '../../shared/commit-identity';
-import { SettingsGroup } from '../components/settings-group';
-import { SettingsPanel } from '../components/settings-panel';
 import { cn } from '../components/ui/utils';
 
 const TOO_LONG_TITLE =
@@ -26,7 +24,7 @@ function CommitLine({
       data-slot="commit-preview-line"
       data-over={over || undefined}
       className="flex min-w-0 items-baseline gap-[12px]">
-      <code className="min-w-0 flex-1 type-mono break-all whitespace-pre-wrap text-foreground">
+      <code className="min-w-0 flex-1 type-mono break-all whitespace-pre-wrap text-foreground max-sm:text-[13px]">
         {text}
       </code>
       {counted ? (
@@ -34,7 +32,7 @@ function CommitLine({
           data-slot="commit-preview-length"
           title={over ? TOO_LONG_TITLE : undefined}
           className={cn(
-            'shrink-0 type-meta tabular-nums',
+            'shrink-0 type-meta tabular-nums max-sm:text-[13px]',
             over ? 'text-destructive' : 'text-hint',
           )}>
           {length}/{COMMIT_TRAILER_MAX_LENGTH}
@@ -59,42 +57,38 @@ export function GitCommitPreview({
   example: boolean;
 }): React.JSX.Element {
   const identity = commitIdentity(settings, facts);
-  const who = `${facts.memberName}, ${facts.teamName}`;
   return (
-    <SettingsGroup
-      title="Preview"
-      note={example ? `${who} · example` : who}
-      help="The lines a member of one of your teams would write into a commit under the settings above.">
-      <SettingsPanel>
-        <div
-          data-slot="commit-preview"
-          className="flex min-w-0 flex-col gap-[8px] px-[14px] py-[12px]">
-          {identity === null ? (
-            <p className="m-0 type-description text-muted-foreground">
-              Marking is off, so nothing is added. A project or a team that
-              turns it on signs with the name and address above.
-            </p>
-          ) : (
-            <ul className="m-0 flex min-w-0 list-none flex-col gap-[6px] p-0">
-              {identity.authorName === null ? null : (
-                <>
-                  <CommitLine
-                    text={`Author: ${identity.name} <${identity.address}>`}
-                  />
-                  <CommitLine text="Committer: you" />
-                </>
-              )}
-              {identity.trailers.map((line) => (
-                <CommitLine key={line} text={line} counted />
-              ))}
-            </ul>
+    <div
+      data-slot="commit-preview"
+      className="flex min-w-0 flex-col gap-[6px] px-[14px] py-[10px]">
+      <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+        {example ? 'Example: ' : 'Looks like this for '}
+        {facts.memberName}, {facts.teamName}
+      </p>
+      {identity === null ? (
+        <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+          Nothing is added. A project or a team that names its agents uses the
+          name and email below.
+        </p>
+      ) : (
+        <ul className="m-0 flex min-w-0 list-none flex-col gap-[4px] rounded-control bg-accent px-[10px] py-[8px]">
+          {identity.authorName === null ? null : (
+            <>
+              <CommitLine
+                text={`Author: ${identity.name} <${identity.address}>`}
+              />
+              <CommitLine text="Committer: you" />
+            </>
           )}
-          <p className="m-0 type-description text-muted-foreground">
-            Applies to team runs started after the change. The team name becomes
-            part of your repository history.
-          </p>
-        </div>
-      </SettingsPanel>
-    </SettingsGroup>
+          {identity.trailers.map((line) => (
+            <CommitLine key={line} text={line} counted />
+          ))}
+        </ul>
+      )}
+      <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+        For chats started after the change. These names stay in the repository’s
+        history.
+      </p>
+    </div>
   );
 }

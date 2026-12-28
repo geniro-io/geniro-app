@@ -98,7 +98,7 @@ function isTarget(row: SignInRow, target: CliLoginTarget | null): boolean {
  * screen's one sign-in controller and shows its progress under its row; a
  * Geniro server's runs Geniro's own sign-in in place. A phone signs in an
  * account but not a server, whose sign-in returns to the Mac. An account whose
- * saved login macOS refuses offers Re-check in place of Log in, which would
+ * saved login macOS refuses offers Check again in place of Log in, which would
  * only fail the same way, however its last sign-in ended.
  */
 export function SignInsCard({
@@ -176,7 +176,7 @@ export function SignInsCard({
             onClick={() =>
               void recheck(accountKeyOf(row), () => onRecheck(row))
             }>
-            Re-check
+            Check again
           </Button>
         ) : row.kind === 'registry' && registryOpen === row.server.id ? null : (
           <Button

@@ -172,7 +172,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
     expect(waits(container)).toBe(true);
     expect(writerRow(container).textContent).toContain('Choose a model.');
 
-    await pick(container, 'One model for every thread');
+    await pick(container, 'One model for every chat');
 
     expect(writes).toEqual([
       {
@@ -263,7 +263,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
       }),
     );
     expect(writerRow(container).textContent).toContain(
-      'Claude threads use Haiku 5.5, Codex threads use GPT-6 Luna.',
+      'Claude chats use Haiku 5.5, Codex chats use GPT-6 Luna.',
     );
   });
 
@@ -297,7 +297,7 @@ describe('SuggestedRepliesSettingsGroup', () => {
   it('says which agents’ threads get none with the thread’s own model', async () => {
     const container = await open({ ...HAIKU, writer: 'thread' }, status({}));
     expect(writerRow(container).textContent).toContain(
-      'Cursor threads get none.',
+      'Cursor chats get none.',
     );
   });
 
@@ -315,9 +315,8 @@ describe('SuggestedRepliesSettingsGroup', () => {
       }),
     );
 
-    expect(container.textContent).toContain('Last 30 days');
     expect(container.textContent).toContain(
-      '214 shown · 61 used · ≈$0.21 · showing fewer: the last 20 went unused',
+      '214 shown · 61 used in the last 30 days · ≈$0.21 · showing fewer: the last 20 went unused',
     );
   });
 
@@ -336,8 +335,10 @@ describe('SuggestedRepliesSettingsGroup', () => {
         unusedBeforeRest: 20,
       });
     const container = await open(HAIKU, status({}), false, null, read);
-    expect(container.textContent).toContain('These figures could not be read.');
-    expect(container.textContent).not.toContain('Nothing shown yet');
+    expect(container.textContent).toContain(
+      'Couldn’t load how many were shown and used.',
+    );
+    expect(container.textContent).not.toContain('0 shown');
 
     await act(async () => {
       [...container.querySelectorAll('button')]
@@ -345,31 +346,43 @@ describe('SuggestedRepliesSettingsGroup', () => {
         .click();
     });
 
-    expect(container.textContent).toContain('Nothing shown yet');
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain('Couldn’t load');
+    expect(container.textContent).toContain(
+      'A grey draft in the message field once an agent finishes.',
+    );
   });
 
-  it('is read whole and changed nowhere on a paired phone', async () => {
-    const container = await open(
+  const signedOutOnPhone = (): Promise<HTMLElement> =>
+    open(
       HAIKU,
       status({ state: 'signed_out', needsUser: true, agent: 'claude' }),
       true,
     );
+
+  it('is changed nowhere on a paired phone, which says where it is changed', async () => {
+    const container = await signedOutOnPhone();
+
     expect(writerRow(container).textContent).toContain('Claude is signed out.');
     expect(writerRow(container).textContent).toContain(
-      'Change this on your Mac.',
+      'One model for every chat',
     );
+    expect(writerRow(container).textContent).toContain('On your Mac');
     expect(writerRow(container).textContent).not.toContain('Sign in');
     expect(
-      container.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled,
-    ).toBe(true);
+      container.querySelector(
+        '[role="switch"], [role="combobox"], [aria-label="Written by"]',
+      ),
+    ).toBeNull();
     expect(
-      container.querySelector<HTMLButtonElement>('[aria-label="Written by"]')!
-        .disabled,
-    ).toBe(true);
-    expect(
-      container
-        .querySelector('[data-slot="memory-triage-settings"]')!
-        .closest('[inert]'),
-    ).not.toBeNull();
+      container.querySelector('[data-slot="memory-triage-settings"]'),
+    ).toBeNull();
+    expect(writes).toEqual([]);
+  });
+
+  it('names on a paired phone the model that writes the replies', async () => {
+    const container = await signedOutOnPhone();
+
+    expect(writerRow(container).textContent).toContain('Haiku 5.5');
   });
 });

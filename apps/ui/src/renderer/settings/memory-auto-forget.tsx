@@ -6,7 +6,7 @@ import { Select, type SelectGroup } from '../components/ui/select';
 import { describeDaemonError } from '../daemon-api';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { settingRow } from './settings-catalog';
-import { entries } from './use-memory-cleanup';
+import { notes } from './use-memory-cleanup';
 
 /** What the sweep with one window would take now, as the daemon counts it. */
 export interface AutoForgetFigure {
@@ -106,9 +106,9 @@ export function MemoryAutoForgetRow({
         {...settingRow(MEMORY_SETTINGS.forgetColdEntries)}
         htmlFor="settings-memory-auto-forget"
         description={
-          days === null || days === undefined
-            ? 'Moves them to Forgotten, with Undo. Never deletes, never asks a model.'
-            : `Runs once a day and moves them to Forgotten, with Undo.${figure === null ? '' : ` Would forget ${entries(figure.forget)} now.`}`
+          days === null || days === undefined || figure === null
+            ? undefined
+            : `Would forget ${notes(figure.forget)} now.`
         }>
         <Select
           id="settings-memory-auto-forget"
@@ -119,14 +119,14 @@ export function MemoryAutoForgetRow({
           }
           disabled={days === undefined}
           onValueChange={pick}
-          aria-label="Forget cold entries automatically"
+          aria-label={MEMORY_SETTINGS.forgetColdEntries.label}
         />
       </SettingsPanelRow>
       <ConfirmDialog
         open={pickedDays !== null}
         busy={busy}
         error={error}
-        title="Forget cold entries automatically?"
+        title="Forget unused notes automatically?"
         confirmLabel="Turn on"
         confirmVariant="default"
         busyLabel="Turning on…"
@@ -137,16 +137,16 @@ export function MemoryAutoForgetRow({
           'Counting what it would forget…'
         ) : (
           <>
-            Right now this would forget {entries(counted.forget)} that nobody
-            has read, edited or restored for {pickedDays} days, and more over
-            time.
+            Right now this would forget {notes(counted.forget)} that nobody has
+            read, edited or restored for {pickedDays} days, and more over time.
             {counted.warned > 0
-              ? ` ${entries(counted.warned)} with a warning ${counted.warned === 1 ? 'is' : 'are'} left alone.`
+              ? ` ${notes(counted.warned)} with a warning ${counted.warned === 1 ? 'is' : 'are'} left alone.`
               : ''}
             {counted.provisional
               ? ' Earlier chats are still being counted, so the first run waits for that and may forget fewer.'
               : ''}{' '}
-            Each run stays in Recent cleanups with Undo. It never deletes.
+            It runs once a day and asks no model. Each time can be undone: the
+            notes move to Forgotten and none is deleted.
           </>
         )}
       </ConfirmDialog>

@@ -23,7 +23,7 @@ export function searchModelLine(state: SearchModelState): string | null {
   if (switchReadsOn(state.phase)) {
     return null;
   }
-  return `A one-time download of the ${formatBytes(state.totalBytes)} search model from Geniro’s releases. It runs on this Mac.`;
+  return `Downloads a ${formatBytes(state.totalBytes)} model once. It runs on this Mac.`;
 }
 
 export function messageOf(err: unknown): string {

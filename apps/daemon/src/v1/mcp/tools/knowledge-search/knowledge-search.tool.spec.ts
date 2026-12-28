@@ -85,7 +85,7 @@ describe('KnowledgeSearchTool', () => {
 
   it('ends a query with the note that search by meaning left knowledge to words, and a plain listing without it', async () => {
     const note =
-      'Search by meaning is off for knowledge documents in Settings → Search, so only word matches are listed.';
+      'Search by meaning is off for knowledge documents in Settings → Knowledge and search, so only word matches are listed.';
     const { service } = fakeKnowledge(
       { hits: [RELEASE_HIT], total: 1 },
       true,

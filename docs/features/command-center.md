@@ -38,7 +38,7 @@ The golden number is the same on the card, on **Chats**, on **Needs you** in the
 - **Every project's plugins.** The line above the message box shows how each project stands, by the main figures of its [plugins](plugins.md); a press opens the plugin in **Details**, where all of them stand by project.
 - **Archive and restore.** "Archive the docs and release threads" archives exactly those; nothing is deleted, and it never archives a thread on its own. "Restore the thread about unsorted docs" brings one back with its history and tells you what archiving had stopped.
 - **Its own agent.** You pick its agent, account, model, effort and approval mode; **New chat** in its header starts a fresh conversation on those settings and deletes the current one, never the threads. Its list of threads and its notes on them survive compaction.
-- **Your standing instructions** for it are in **Settings → Instructions → Manager** ("answer in Russian", "never start threads on Fridays").
+- **Your standing instructions** for it are in **Settings → Instructions → For the Manager only** ("answer in Russian", "never start threads on Fridays").
 
 ## A project's own chat
 

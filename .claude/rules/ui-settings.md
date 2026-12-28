@@ -22,8 +22,11 @@ paths:
 
 ## The screen
 
-- Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). Usage is one of them and draws `stats/Stats.tsx`, a page with a header of its own. A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own.
-- A static row's label, hint and description live once, in `settings/catalog/<section>.ts`, and the row spreads `settingRow(entry)`, so search, onboarding and the screen read one text. A row hidden on a paired device is `desktopOnly`.
+- Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). Usage is one of them and draws `stats/Stats.tsx`, a page with a header of its own. A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own, and no group in it repeats the page's title.
+- A row is its name, at most one short line (`description`) and its control. `help` draws a "?" and is for what one line cannot say; `why` is onboarding's alone; a renamed row keeps its former name in `words`, so search still finds it; `within` tells apart a label that could be any setting's. All of it lives once, in `settings/catalog/<section>.ts`, and the row spreads `settingRow(entry)`. A row hidden on a paired device is `desktopOnly`.
+- A row a paired device can only read shows its value and "On your Mac" (`OnYourMacValue`) in place of the control; the sections only the Mac can change are one line of the phone's list, and their addresses still open it.
+- What a page announces stands in `PageBanner`, above the scrolled rows. A row that opens something is a `PressRow`; a row's ⋯ is `ActionMenu`, a menu on the Mac and a bottom sheet on a phone.
+- Search opens a row wherever it hides: a section that folds rows passes them to `useFoundSetting`, which unfolds them before the row is highlighted.
 - Memory, Lessons and Knowledge read and write their nested object through `useNestedSetting`: one field a write, read again on `onSettingsChanged`, so a phone and the Mac never put back each other's values.
 - Every settings write goes through `useSettingsSave().track` under the keys it writes, so the header reads Saving…, Saved or Not saved with Retry, and a refused write keeps its Retry until the same key is written again. Free text saves through `useDebouncedPersist`; an unsavable value stays on screen with its error and is never written.
 - Settings reads settings.json again on every change announce and after a reconnect, and puts it on screen except where a write is under way or refused (`isCurrent`). Until the first read lands its sections draw no control, and a failed one offers Retry: an empty field there would be typed over the stored text.
@@ -48,7 +51,7 @@ paths:
 
 ## Agents and MCP
 
-- An agent-specific setting is drawn in that agent's card from capabilities `options[]`; no card names a CLI's switch.
+- An agent-specific setting is drawn in that agent's row from capabilities `options[]`; no card names a CLI's switch.
 - A CLI update runs in main; the card keeps no running flag.
 - A new configuration merges the ticked MCP servers and never overwrites a name it already has; the entry is saved before the CLI's sign-in starts.
 - MCP Add and Edit JSON write at user scope to the listing's profile, never to a folder nor a member's `mcpDisabled`. A JSON save carries the version it was read at. Plugin servers are `plugins[]` beside the server rows, never rows.
@@ -56,19 +59,19 @@ paths:
 
 ## Custom instructions
 
-- **Remove from existing chats** is an explicit press, never a side effect of clearing the box, and does not touch the reply language. `commandCenterInstructions` is pushed on every change and is not snapshotted per run.
+- **Remove my instructions from old chats** is an explicit press, never a side effect of clearing the box, and does not touch the reply language. `commandCenterInstructions` is pushed on every change and is not snapshotted per run.
 - The preamble, the per-CLI notes and the block sizes are read from the daemon (`GET /v1/capabilities`, `POST /v1/teams/instruction-sizes`), never restated in the renderer.
 
 ## Storage
 
 - A clean-up is the daemon's job: the page polls `GET /v1/storage/job` one request at a time, never the measuring `GET /v1/storage`. Compact is scheduled and the page restarts the daemon, which compacts before it serves anything. Main asks again right before that restart and refuses it while any agent works; the marker then waits for the next start, and the page says so for as long as it holds the other clean-ups. Desktop only.
 - Archived chats are deleted with the daemon's own cutoff posted back verbatim (`archivedBefore`): the page never computes a date and deletes what it showed.
-- A size bar's colour comes from `STORAGE_LARGE_BYTES` / `STORAGE_VERY_LARGE_BYTES` (user decision); only what destroys something is red.
+- A part past `STORAGE_LARGE_BYTES` / `STORAGE_VERY_LARGE_BYTES` says Large or Very large in words (user decision); only what destroys something is red.
 
 ## Memory and lessons
 
 - `useMemoryEditor` is the one entry form of Settings, a team's page and the thread's card: every way out of typed text asks first, a list read again never closes it, and a stale save keeps the text and shows the entry as it stands.
-- A refused press says so beside itself: Undo of the last cleanup in its own row, one in the clean-up dialog on a line that stays in sight while the list scrolls. That dialog keeps one height, so its tabs never move as a list loads, fails or comes back, and a form scrolls its buttons back into sight when a refusal is added above them.
+- A refused press says so beside itself: Undo of the last clean-up in its own row, one in the clean-up dialog on a line that stays in sight while the list scrolls. That dialog keeps one height, so its tabs never move as a list loads, fails or comes back, and a form scrolls its buttons back into sight when a refusal is added above them.
 - An agent's entry not yet approved offers Approve; which entries the index may list: `daemon-memory.md` → _What a run carries_.
 - Least used draws no filters; its batch Forget asks nothing, since Undo covers it; a row's own Forget asks (user decisions). Arming automatic forgetting confirms with the daemon's figure first. The sweep is the daemon's.
 - A merge keeps the narrower scope by default, so a project's facts never turn global unasked.
@@ -102,6 +105,6 @@ paths:
 - The scope and its limit are read from the daemon before Start, asked again with its `readingId` until it answers; Start waits for that reading first, so the start itself never reads the period; a start opens the report as a system chat, under `SYSTEM_ANALYSIS_TIMEOUT_MS`: cut at the default limit it reads as failed while the paid run goes on. It can be started from a paired phone too (user decision).
 - Errors count every call that ended in an error, refused ones included, everywhere. A group under `minComparedTurns` is marked as not compared, and a figure an agent does not report is a dash.
 
-## Git & commits
+## Git and commits
 
 - An address, name or template past the daemon's bounds is held on screen, never written; the preview is built by `shared/commit-identity.ts`.

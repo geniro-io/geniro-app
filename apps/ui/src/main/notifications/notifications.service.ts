@@ -58,7 +58,7 @@ export interface NotificationTarget {
 
 const SEARCH_MODEL_ACTIVATION: NotificationActivation = {
   kind: 'settings',
-  section: 'search',
+  section: 'knowledge',
 };
 
 type NotificationSwitches = Pick<
@@ -172,7 +172,7 @@ export class NotificationService {
   }
 
   /**
-   * The banner for a download that failed while Settings → Search was not on
+   * The banner for a download that failed while Settings → Knowledge and search was not on
    * screen. A click opens that page, not a chat. Gated by the same switch as
    * every other banner.
    */

@@ -414,13 +414,13 @@ describe('OnboardingSettings', () => {
     ).toBe('false');
   });
 
-  it('saves one model for every thread and the model picked for it, under its name', async () => {
+  it('saves one model for every chat and the model picked for it, under its name', async () => {
     keepWrites();
     await mount({ apis: APIS, capabilities: CAPABILITIES });
 
     await pickOption(
       container.querySelector('[aria-label="Written by"]'),
-      'One model for every thread',
+      'One model for every chat',
     );
     await pickModel('Haiku 5.5');
 
@@ -436,7 +436,7 @@ describe('OnboardingSettings', () => {
     await mount({ apis: APIS });
     await pickOption(
       container.querySelector('[aria-label="Written by"]'),
-      'One model for every thread',
+      'One model for every chat',
     );
 
     await render({ apis: APIS, capabilities: CAPABILITIES });
@@ -481,11 +481,11 @@ describe('OnboardingSettings', () => {
     expect(picker.className).toContain('opacity-45');
   });
 
-  it('writes Agent notes as a memory patch', async () => {
+  it('writes what agents do with new notes as a memory patch', async () => {
     await mount();
 
     await click(
-      buttonIn(rowOf(MEMORY_SETTINGS.agentNotes.id), 'Wait for my review')!,
+      buttonIn(rowOf(MEMORY_SETTINGS.agentNotes.id), 'Ask me first')!,
     );
 
     expect(patchSettings).toHaveBeenLastCalledWith({
@@ -546,16 +546,16 @@ describe('OnboardingSettings', () => {
     });
   });
 
-  it('saves a delete period, and Keep for ever saves null', async () => {
+  it('saves a delete period, and Never saves null', async () => {
     await mount();
     const trigger = container.querySelector('#onboarding-archive-retention');
 
-    await pickOption(trigger, 'Delete after 30 days');
+    await pickOption(trigger, 'After 30 days');
     expect(patchSettings).toHaveBeenLastCalledWith({
       archiveRetentionDays: 30,
     });
 
-    await pickOption(trigger, 'Keep for ever');
+    await pickOption(trigger, 'Never');
     expect(patchSettings).toHaveBeenLastCalledWith({
       archiveRetentionDays: null,
     });

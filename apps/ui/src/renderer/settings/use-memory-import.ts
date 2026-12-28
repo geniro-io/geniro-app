@@ -57,7 +57,7 @@ export function importNote({
   }
   const line = `${parts.join('; ')}.`;
   return switchedNativeOff
-    ? `${line} Each CLI's own memory is now off for new chats, so they use only this one.`
+    ? `${line} The agent apps’ own memory is now off for new chats, so they use only this one.`
     : line;
 }
 

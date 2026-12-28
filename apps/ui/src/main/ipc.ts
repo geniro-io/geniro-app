@@ -592,7 +592,7 @@ export function registerIpc(
       ) {
         return moved;
       }
-      // The switch runs first, through the write Settings → Search uses, so a
+      // The switch runs first, through the write Settings → Knowledge and search uses, so a
       // failed download leaves every other field as it was.
       if (semanticSearch !== undefined) {
         const state = await searchModel.setEnabled(semanticSearch.enabled);

@@ -57,7 +57,7 @@ export function lessonExtractionTitle(
   modelName: string | null,
 ): string {
   return [
-    `After archiving, a background agent (${modelName ?? 'the default model'}) reads the thread and saves up to 3 lessons to memory for future agents.`,
+    `After archiving, a background agent (${modelName ?? 'the default model'}) reads the chat and saves up to 3 lessons to memory for future agents.`,
     lessons.check === null
       ? null
       : 'A second model checks each lesson it finds.',
@@ -97,5 +97,5 @@ function typicalSentence(
 export function segmentTitle(
   segment: Pick<LessonSegment, 'sourceTitle'>,
 ): string {
-  return segment.sourceTitle?.trim() || 'Untitled thread';
+  return segment.sourceTitle?.trim() || 'Untitled chat';
 }

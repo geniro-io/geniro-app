@@ -209,7 +209,7 @@ export class RemoteAccess {
     const gatewayState = this.gateway.state();
     if (!gatewayState.listening || gatewayState.port === null) {
       throw new Error(
-        'Remote access is not listening — switch it on before opening a public address.',
+        'Phone access is not on. Turn it on before you get a link.',
       );
     }
     await this.tunnel.start(gatewayState.port);

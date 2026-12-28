@@ -10,27 +10,32 @@ import {
 } from '../../shared/contracts';
 import { formatDayAndClock } from '../chats/relative-time';
 import { DataState, LoadingState } from '../components/load-state';
-import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
+import { SettingsGroup } from '../components/settings-group';
+import {
+  SettingsList,
+  SettingsPanel,
+  SettingsPanelRow,
+} from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
-import { StatusDot, type StatusTone } from '../components/status-dot';
+import type { StatusTone } from '../components/status-dot';
 import { Button } from '../components/ui/button';
-import { Row } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
 import { describeDaemonError } from '../daemon-api';
-import { GENERAL_SETTINGS } from './catalog/general';
+import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
 import { settingRow } from './settings-catalog';
 
 const VISIBLE_RECORDS = 5;
 
 const EVENT_ENTRY = {
-  question: GENERAL_SETTINGS.notifyQuestion,
-  approval: GENERAL_SETTINGS.notifyApproval,
-  decision: GENERAL_SETTINGS.notifyDecision,
-  finished: GENERAL_SETTINGS.notifyFinished,
-  failed: GENERAL_SETTINGS.notifyFailed,
-  monitor: GENERAL_SETTINGS.notifyMonitor,
+  question: NOTIFICATIONS_SETTINGS.notifyQuestion,
+  approval: NOTIFICATIONS_SETTINGS.notifyApproval,
+  decision: NOTIFICATIONS_SETTINGS.notifyDecision,
+  finished: NOTIFICATIONS_SETTINGS.notifyFinished,
+  failed: NOTIFICATIONS_SETTINGS.notifyFailed,
+  monitor: NOTIFICATIONS_SETTINGS.notifyMonitor,
 } as const satisfies Record<NotificationEvent, unknown>;
 
 /** One switch per thread event; all of them wait while notifications are off. */
@@ -50,8 +55,7 @@ export function NotificationEventRows({
         <SettingsPanelRow
           key={event}
           {...settingRow(EVENT_ENTRY[event])}
-          htmlFor={`settings-notify-${event}`}
-          description={EVENT_ENTRY[event].description}>
+          htmlFor={`settings-notify-${event}`}>
           <Switch
             id={`settings-notify-${event}`}
             checked={events[event]}
@@ -109,45 +113,39 @@ function notAllowed(error: string | null): boolean {
   return error !== null && NOT_ALLOWED.test(error);
 }
 
-/** What is known of the macOS permission, in a word and a sentence. */
+/** What is known of the macOS permission, in one line. */
 export function permissionReading(log: NotificationLogState | null): {
   tone: StatusTone;
-  word: string;
   text: string;
 } {
   if (log !== null && !log.supported) {
     return {
       tone: 'bad',
-      word: 'Not available',
-      text: 'This Mac reports no notification service.',
+      text: 'Not available: this Mac reports no notification service.',
     };
   }
   const verdict = log?.verdict ?? null;
   if (verdict === null) {
     return {
       tone: 'unknown',
-      word: 'Not checked yet',
-      text: 'macOS answers only when Geniro posts one. Send a test to find out.',
+      text: 'Not checked yet. Send a test to find out.',
     };
   }
   const at = formatDayAndClock(verdict.at);
   if (verdict.shown) {
     return {
       tone: 'ok',
-      word: 'Allowed',
-      text: `macOS took the last one at ${at}. A Focus can still hide its banner.`,
+      text: `Allowed at ${at}. A Focus can still hide the banner.`,
     };
   }
   return notAllowed(verdict.error)
     ? {
         tone: 'bad',
-        word: 'Not allowed',
-        text: `macOS refused one at ${at}. Allow Geniro in macOS settings, then send a test.`,
+        text: `Not allowed at ${at}. Allow Geniro in macOS settings, then send a test.`,
       }
     : {
         tone: 'bad',
-        word: 'Refused by macOS',
-        text: `The last one was refused at ${at}: ${verdict.error ?? 'no reason given'}`,
+        text: `Refused by macOS at ${at}: ${verdict.error ?? 'no reason given'}`,
       };
 }
 
@@ -159,12 +157,10 @@ export function permissionReading(log: NotificationLogState | null): {
 export function NotificationPermissionRow({
   reading,
   enabled,
-  remote,
 }: {
   reading: NotificationLogReading;
   /** The main switch above. */
   enabled: boolean;
-  remote: boolean;
 }): React.JSX.Element {
   const [testing, setTesting] = useState(false);
   const answeredAt = reading.log?.verdict?.at ?? null;
@@ -199,38 +195,32 @@ export function NotificationPermissionRow({
       )
       .finally(() => setTesting(false));
   }, []);
-  if (remote) {
-    return (
-      <SettingsPanelRow
-        {...settingRow(GENERAL_SETTINGS.delivery)}
-        hint={undefined}
-        description="Check it in Geniro on your Mac.">
-        {null}
-      </SettingsPanelRow>
-    );
-  }
-  const { tone, word, text } = permissionReading(reading.log);
+  const { tone, text } = permissionReading(reading.log);
   return (
     <SettingsPanelRow
-      {...settingRow(GENERAL_SETTINGS.delivery)}
+      {...settingRow(NOTIFICATIONS_SETTINGS.delivery)}
       description={
         <span
           data-slot="notification-permission"
+          data-tone={tone}
           aria-live="polite"
-          className="flex min-w-0 flex-col gap-[2px]">
-          <StatusDot tone={tone} word={word} />
-          <span>{noteText ?? text}</span>
+          className={cn(
+            tone === 'bad' && noteText === null && 'text-destructive',
+          )}>
+          {noteText ?? text}
         </span>
       }>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
-        onClick={() => void window.geniro.openNotificationSettings()}>
-        <ExternalLink aria-hidden="true" />
-        macOS settings
-      </Button>
+      {tone === 'bad' ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
+          onClick={() => void window.geniro.openNotificationSettings()}>
+          <ExternalLink aria-hidden="true" />
+          macOS settings
+        </Button>
+      ) : null}
       <Button
         type="button"
         variant="secondary"
@@ -246,12 +236,12 @@ export function NotificationPermissionRow({
 
 const KIND_WORD: Record<NotificationRecord['kind'], string> = {
   question: 'Question',
-  approval: 'Approval',
+  approval: 'Permission',
   decision: 'Decision',
   finished: 'Finished',
   failed: 'Failed',
-  monitor: 'Monitor',
-  'share-sign-in': 'Share sign-in',
+  monitor: 'Watching',
+  'share-sign-in': 'Sharing sign-in',
   'resource-alert': 'Memory and disk',
   lessons: 'Lessons',
   'scheduled-missed': 'Schedule',
@@ -296,7 +286,7 @@ function withheldWords({ kind, reason }: NotificationRecord): string {
     case 'event-off':
       return `${KIND_WORD[kind]} notifications are off`;
     case 'watching':
-      return 'you were looking at the thread';
+      return 'you had the chat open';
     case 'unsupported':
       return 'this Mac has no notification service';
     default:
@@ -312,10 +302,9 @@ export function RecentNotifications({
 }): React.JSX.Element {
   const recent = useShowAll(log?.records ?? [], VISIBLE_RECORDS);
   return (
-    <SettingsPanelRow
-      {...settingRow(GENERAL_SETTINGS.recentNotifications)}
-      layout="block"
-      description={GENERAL_SETTINGS.recentNotifications.description}>
+    <SettingsGroup
+      title={NOTIFICATIONS_SETTINGS.recentNotifications.label}
+      settingId={NOTIFICATIONS_SETTINGS.recentNotifications.id}>
       <DataState
         what="the recent notifications"
         data={log}
@@ -328,16 +317,20 @@ export function RecentNotifications({
         onRetry={retry}>
         {({ records }) =>
           records.length === 0 ? (
-            <p className="type-description text-muted-foreground">
-              None since Geniro started.
-            </p>
+            <SettingsPanel>
+              <SettingsPanelRow layout="block">
+                <p className="text-[13px] text-muted-foreground">
+                  None since Geniro started.
+                </p>
+              </SettingsPanelRow>
+            </SettingsPanel>
           ) : (
             <>
-              <ul className="m-0 flex list-none flex-col gap-[10px] p-0">
+              <SettingsList>
                 {recent.shown.map((record) => (
                   <RecordRow key={record.id} record={record} />
                 ))}
-              </ul>
+              </SettingsList>
               <ShowAllButton
                 total={records.length}
                 limit={VISIBLE_RECORDS}
@@ -349,7 +342,7 @@ export function RecentNotifications({
           )
         }
       </DataState>
-    </SettingsPanelRow>
+    </SettingsGroup>
   );
 }
 
@@ -363,21 +356,15 @@ function RecordRow({
     <li
       data-slot="notification-record"
       data-outcome={record.outcome}
-      className="flex min-w-0 flex-col gap-[2px]">
-      <Row gap={2} stackOnPhone className="items-baseline max-sm:gap-y-[2px]">
-        <span className="min-w-0 flex-1 text-[13px] break-words">
-          {record.title}
-        </span>
-        <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
-          {KIND_WORD[record.kind]} · {formatDayAndClock(record.at)}
-        </span>
-      </Row>
-      <StatusDot tone={tone} word={text} />
-      {detail === undefined ? null : (
-        <span className="text-[12px] break-words text-muted-foreground">
-          {detail}
-        </span>
-      )}
+      className="flex min-h-row min-w-0 flex-col justify-center gap-[2px] px-[14px] py-[10px]">
+      <span className="text-[13px] leading-[1.4] font-medium break-words max-sm:text-[15px]">
+        {record.title}
+      </span>
+      <span className="text-[12.5px] leading-[1.45] break-words text-muted-foreground max-sm:text-[13px]">
+        {KIND_WORD[record.kind]} · {formatDayAndClock(record.at)} ·{' '}
+        <span className={cn(tone === 'bad' && 'text-destructive')}>{text}</span>
+        {detail === undefined ? null : `: ${detail}`}
+      </span>
     </li>
   );
 }

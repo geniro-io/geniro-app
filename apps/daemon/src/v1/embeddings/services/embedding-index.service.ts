@@ -39,7 +39,7 @@ import { kyselyOverNodeSqlite } from '../worker/node-sqlite-dialect';
 import { EmbeddingProcessService } from './embedding-process.service';
 
 const DOCUMENT_BATCH = 16;
-/** The switch in Settings → Search that covers a document source. */
+/** The switch in Settings → Knowledge and search that covers a document source. */
 const SWITCH_OF: Record<DocumentSource, EmbeddingSource> = {
   memory: 'memory',
   knowledge: 'knowledge',
@@ -385,7 +385,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
       return null;
     }
     if (!this.config.sources[source]) {
-      return `Search by meaning is off for ${SOURCE_WORDS[source]} in Settings → Search, so only word matches are listed.`;
+      return `Search by meaning is off for ${SOURCE_WORDS[source]} in Settings → Knowledge and search, so only word matches are listed.`;
     }
     const days = this.config.chatWindowDays;
     if (source === 'chats' && days !== null) {

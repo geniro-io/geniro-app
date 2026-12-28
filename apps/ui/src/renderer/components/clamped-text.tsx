@@ -104,7 +104,7 @@ export function ClampedText({
               aria-expanded={onOpen === undefined ? expanded : undefined}
               onClick={onOpen ?? toggle}
               className={cn(
-                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
+                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:text-[13px] max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
                 PHONE_TOUCH_REACH_CLASS,
                 toggleClassName,
               )}>

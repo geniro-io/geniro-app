@@ -14,7 +14,11 @@ import {
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { shortenPath } from '../chats/directory-select';
 import { AccountButton } from '../components/account-button';
-import { AccountCaption } from '../components/account-caption';
+import {
+  AccountCaption,
+  accountCaptionText,
+} from '../components/account-caption';
+import { AccountRow } from '../components/account-row';
 import { KeychainUnreadableNote } from '../components/keychain-unreadable-note';
 import { LiveInput } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
@@ -24,15 +28,17 @@ import {
   SIGN_OUT,
   signedInMenu,
 } from '../components/signed-in-menu';
-import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { PALETTE_LABEL } from '../components/ui/palette';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { randomId } from '../random-id';
-import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { macDialogRow } from '../remote/on-your-mac';
 import { isRemoteRuntime } from '../remote/remote-session';
+
+const CHANGE_FOLDER = 'change-folder';
 
 /** An edit of one CLI's configurations, made on the list as it is stored when it is written. */
 export type ConfigProfileEdit = (
@@ -206,7 +212,7 @@ export function ConfigProfileList({
   const macOnly = isRemoteRuntime();
 
   return (
-    <div data-slot="config-profiles" className="flex flex-col gap-[8px]">
+    <div data-slot="config-profiles" className="flex flex-col">
       {profiles.length === 0 ? null : (
         <ul className="m-0 flex list-none flex-col p-0">
           {profiles.map((profile) => {
@@ -215,7 +221,7 @@ export function ConfigProfileList({
             const problem = refused
               ? 'Sign-in unavailable'
               : loggedIn === false
-                ? 'Not signed in'
+                ? 'Signed out'
                 : null;
             const menu = [
               ...(loggedIn === true
@@ -227,6 +233,14 @@ export function ConfigProfileList({
                   })
                 : []),
               {
+                value: CHANGE_FOLDER,
+                label: 'Change folder…',
+                subLabel: shortenPath(profile.dir, 2),
+                title: profile.dir,
+                disabled: busy,
+                ...macDialogRow(),
+              },
+              {
                 value: 'remove',
                 label: 'Remove',
                 tone: 'destructive' as const,
@@ -234,82 +248,62 @@ export function ConfigProfileList({
               },
             ];
             return (
-              <li
-                key={profile.id}
-                data-slot="config-profile-row"
-                className="flex min-w-0 flex-col first:border-t-0 border-t border-border">
-                {/* One centre line on every width: the directory gives way with an
-                    ellipsis, the identity at its start (the name) and its state at
-                    its end stay whole. */}
-                <div className="flex min-h-[40px] min-w-0 items-center gap-[9px] text-[12.5px]">
-                  {/* The app's ONE dropdown — never a native `<select>`, whose OS
-                    menu ignores every token and cannot draw a swatch at all. The
-                    dot is the colour; its NAME rides the menu and the label the
-                    screen reader hears. A fixed cell, so the names after it line
-                    up on every row. */}
-                  <Select
-                    aria-label={`Colour for ${profile.name} (${PALETTE_LABEL[profile.color]})`}
-                    title="The colour that marks this configuration wherever it is picked."
-                    value={profile.color}
-                    variant="ghost"
-                    className="w-[24px] shrink-0 justify-start px-0"
-                    leadingIcon={<PaletteDot color={profile.color} size="sm" />}
-                    triggerLabel=""
-                    groups={[
-                      {
-                        label: 'Colour',
-                        items: PROFILE_COLORS.map((color) => ({
-                          value: color,
-                          label: PALETTE_LABEL[color],
-                          icon: <PaletteDot color={color} size="lg" />,
-                        })),
-                      },
-                    ]}
-                    onValueChange={(color) =>
-                      replace(profile.id, { color: color as ProfileColor })
-                    }
-                  />
-                  <ProfileNameField
-                    profile={profile}
-                    onRename={(name) => replace(profile.id, { name })}
-                  />
-                  {/* The path is the identity and cannot be typed — a hand-edited
-                    one is a directory that may not exist, and the picker is the
-                    only thing that can answer that. Pressing it re-picks, on the
-                    Mac; a paired phone only reads it. */}
-                  {macOnly ? (
-                    <span className={PATH_CLASS} title={profile.dir}>
-                      <DirectoryPath path={shortenPath(profile.dir, 2)} />
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      title={`${profile.dir} — press to point this configuration somewhere else`}
-                      aria-label={`Change the directory for ${profile.name}`}
+              <li key={profile.id} data-slot="config-profile-row">
+                <AccountRow
+                  slot="config-profile"
+                  lead={
+                    <Select
+                      aria-label={`Colour for ${profile.name} (${PALETTE_LABEL[profile.color]})`}
+                      title="The colour that marks this account wherever it is picked."
+                      value={profile.color}
+                      variant="ghost"
                       className={cn(
-                        PATH_CLASS,
-                        'rounded-md is-hover:bg-accent is-hover:text-muted-foreground',
+                        PHONE_TOUCH_REACH_CLASS,
+                        'w-[24px] shrink-0 justify-center gap-0 px-0 [&_.lucide-chevron-down]:hidden',
                       )}
-                      onClick={() => {
-                        void onPickDirectory().then((dir) => {
-                          if (
-                            dir !== null &&
-                            !isListed(profiles, dir, profile.id)
-                          ) {
-                            replace(profile.id, { dir });
-                          }
-                        });
-                      }}>
-                      <DirectoryPath path={shortenPath(profile.dir, 2)} />
-                    </button>
-                  )}
-                  {problem !== null ? (
+                      leadingIcon={
+                        <PaletteDot color={profile.color} size="sm" />
+                      }
+                      triggerLabel=""
+                      groups={[
+                        {
+                          label: 'Colour',
+                          items: PROFILE_COLORS.map((color) => ({
+                            value: color,
+                            label: PALETTE_LABEL[color],
+                            icon: <PaletteDot color={color} size="lg" />,
+                          })),
+                        },
+                      ]}
+                      onValueChange={(color) =>
+                        replace(profile.id, { color: color as ProfileColor })
+                      }
+                    />
+                  }
+                  name={
+                    <ProfileNameField
+                      profile={profile}
+                      onRename={(name) => replace(profile.id, { name })}
+                    />
+                  }
+                  line={
                     <span
-                      data-slot="config-login-state"
-                      className="shrink-0 max-sm:hidden">
-                      <StatusDot tone="warn" word={problem} />
+                      className="flex min-w-0 items-center"
+                      title={profile.dir}>
+                      {problem !== null ? (
+                        <span
+                          data-slot="config-login-state"
+                          className="text-attention">
+                          {problem}
+                        </span>
+                      ) : loggedIn === true &&
+                        accountCaptionText(accounts[profile.dir]) !== null ? (
+                        <AccountCaption account={accounts[profile.dir]} />
+                      ) : (
+                        <DirectoryPath path={shortenPath(profile.dir, 2)} />
+                      )}
                     </span>
-                  ) : null}
+                  }>
                   {/* A new sign-in would be saved in the same Keychain and fail the same way. */}
                   {loggedIn === true || refused ? null : (
                     <AccountButton
@@ -324,40 +318,34 @@ export function ConfigProfileList({
                   )}
                   <RowActionsMenu
                     label={`Actions for ${profile.name}`}
+                    className={PHONE_TOUCH_REACH_CLASS}
                     items={menu}
                     onSelect={(value) => {
                       if (value === SIGN_IN_AGAIN) {
                         onSignIn?.(profile.dir);
-                        return;
-                      }
-                      if (value === SIGN_OUT) {
+                      } else if (value === SIGN_OUT) {
                         onSignOut?.(profile.dir);
-                        return;
+                      } else if (value === CHANGE_FOLDER) {
+                        void onPickDirectory().then((dir) => {
+                          if (
+                            dir !== null &&
+                            !isListed(profiles, dir, profile.id)
+                          ) {
+                            replace(profile.id, { dir });
+                          }
+                        });
+                      } else {
+                        onChange(profile.id, (own) =>
+                          own.filter((row) => row.id !== profile.id),
+                        );
                       }
-                      onChange(profile.id, (own) =>
-                        own.filter((row) => row.id !== profile.id),
-                      );
                     }}
                   />
-                </div>
-                {loggedIn === true ? (
-                  <AccountCaption
-                    account={accounts[profile.dir]}
-                    className="-mt-[6px] pb-[6px] pl-[39px]"
-                  />
-                ) : null}
-                {/* A phone has no room for the state on the row's line. */}
-                {problem !== null ? (
-                  <span
-                    data-slot="config-login-state-caption"
-                    className="-mt-[6px] pb-[6px] pl-[39px] sm:hidden">
-                    <StatusDot tone="warn" word={problem} />
-                  </span>
-                ) : null}
+                </AccountRow>
                 {refused ? (
                   <KeychainUnreadableNote
                     agent={agentName}
-                    className="pb-[6px] pl-[39px]"
+                    className="pb-[6px] pl-[30px]"
                   />
                 ) : null}
               </li>
@@ -368,39 +356,35 @@ export function ConfigProfileList({
 
       {/* Withheld at the cap rather than failing on press: the write would be
           refused by the schema and the user would be told nothing. */}
-      {!compact && profiles.length < MAX_CONFIG_PROFILES ? (
-        <div className="-ml-[8px] flex flex-wrap gap-[4px]">
+      {compact || profiles.length >= MAX_CONFIG_PROFILES ? null : macOnly ? (
+        <p className="m-0 flex min-h-[36px] items-center pl-[30px] text-[13px] text-hint">
+          Add accounts on your Mac
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-[4px] pl-[22px]">
           {onCreateNew ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="w-fit max-sm:h-touch"
               disabled={busy}
-              title={`Makes a new folder for ${agentName} in Geniro's data folder and opens the ${agentName} sign-in there, in your browser.`}
+              title={`Signs in to another ${agentName} account in your browser and keeps it apart from the others.`}
               onClick={onCreateNew}>
-              <Plus className="size-[14px] shrink-0" />
-              Sign in to a new configuration
+              <Plus aria-hidden="true" />
+              Add account
             </Button>
           ) : null}
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="w-fit max-sm:h-touch"
-            disabled={macOnly}
-            caption={macOnly ? ON_YOUR_MAC : undefined}
-            title={
-              macOnly
-                ? undefined
-                : `Choose a folder ${agentName} already uses as a configuration and add it to this list.`
-            }
+            title={`Adds an account from a folder ${agentName} already keeps one in.`}
             onClick={() => void add()}>
-            <FolderPlus className="size-[14px] shrink-0" />
-            {onCreateNew ? 'Add existing folder' : 'Add configuration'}
+            <FolderPlus aria-hidden="true" />
+            Add from a folder
           </Button>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -483,14 +467,11 @@ export function newConfigProfile(
 export function defaultName(dir: string): string {
   const leaf = dir.split('/').filter(Boolean).at(-1) ?? '';
   const trimmed = leaf.startsWith('.') ? leaf.slice(1) : leaf;
-  return (trimmed === '' ? 'Configuration' : trimmed).slice(
+  return (trimmed === '' ? 'Account' : trimmed).slice(
     0,
     MAX_CONFIG_PROFILE_NAME,
   );
 }
-
-const PATH_CLASS =
-  'type-mono flex min-w-0 flex-1 items-center gap-[6px] px-[6px] py-[2px] text-left text-hint';
 
 /**
  * A configuration's folder with its last segment always whole: the head gives
@@ -526,8 +507,8 @@ function ProfileNameField({
   return (
     <LiveInput
       aria-label={`Name for ${shortenPath(profile.dir)}`}
-      title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
-      className="h-[26px] w-[112px] shrink-0 truncate border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
+      title="The name shown when you pick this account for a chat. Saved when you leave the field."
+      className="-ml-[6px] h-[22px] w-[220px] max-w-full truncate border-transparent bg-transparent px-[6px] text-[13px] font-medium shadow-none hover:bg-accent max-sm:h-[28px]"
       maxLength={MAX_CONFIG_PROFILE_NAME}
       text={text}
       onBlur={() => {

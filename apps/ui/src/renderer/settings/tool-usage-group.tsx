@@ -14,7 +14,7 @@ import {
   formatShortDate,
 } from '../chats/relative-time';
 import { EmptyState } from '../components/empty-state';
-import { ErrorText } from '../components/error-text';
+import { ErrorBanner } from '../components/error-banner';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
 import { LiveInput } from '../components/live-text-fields';
 import {
@@ -23,12 +23,12 @@ import {
   useOwnLiveValue,
 } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import { SettingsGroup } from '../components/settings-group';
-import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
+import { SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import {
   formatCount,
@@ -37,6 +37,8 @@ import {
   NOT_MEASURED,
 } from '../stats/stats-format';
 import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
+import { PageBanner } from './page-banner';
+import { PANEL_PRESS_ROW_CLASS, PressRow } from './press-row';
 import { settingRow } from './settings-catalog';
 import {
   type ToolUsageClient,
@@ -45,7 +47,6 @@ import {
   useToolUsageSubject,
 } from './use-tool-usage';
 
-const TOP_ROWS = 8;
 const KEEP_FOREVER = 'forever';
 const HIGH_ERROR_SHARE = 0.08;
 
@@ -56,8 +57,8 @@ type SortKey =
 
 const KIND_LABEL: Record<RowKind, string> = {
   geniro: 'Geniro tool',
-  cli: 'CLI tool',
-  mcp: 'MCP tool',
+  cli: 'Agent app tool',
+  mcp: 'Connection tool',
   capability: 'Capability',
   skill: 'Skill',
   command: 'Command',
@@ -68,7 +69,7 @@ const ORIGIN_LABEL: Record<ToolUsageSubjectDtoByOriginInner['origin'], string> =
     direct: 'Direct',
     subagent: 'Sub-agent',
     script: 'Geniro script',
-    cliScript: 'CLI code mode',
+    cliScript: 'Agent app code mode',
   };
 
 const ORIGIN_ORDER: readonly ToolUsageSubjectDtoByOriginInner['origin'][] = [
@@ -81,12 +82,12 @@ const ORIGIN_ORDER: readonly ToolUsageSubjectDtoByOriginInner['origin'][] = [
 const KIND_FILTERS: { value: KindFilter; label: string }[] = [
   { value: 'all', label: 'All kinds' },
   { value: 'geniro', label: 'Geniro tools' },
-  { value: 'cli', label: 'CLI tools' },
-  { value: 'mcp', label: 'MCP tools' },
+  { value: 'cli', label: 'Agent app tools' },
+  { value: 'mcp', label: 'Connection tools' },
   { value: 'capability', label: 'Capabilities' },
   { value: 'skill', label: 'Skills' },
   { value: 'command', label: 'Commands' },
-  { value: 'never', label: 'Never called' },
+  { value: 'never', label: 'Never used' },
 ];
 
 const SORT_KEYS: readonly SortKey[] = [
@@ -134,8 +135,8 @@ function formatWhen(iso: string | null): string {
 
 export const SCRIPT_CALLS_KNOWN_FROM = 'Script calls known from';
 
-/** What the counters started late or left out, under Counted since: one line each. */
-function countingNotes(data: ToolUsageListDto): React.ReactNode {
+/** What the counters started late or left out, one line each. */
+function countingNotes(data: ToolUsageListDto): readonly string[] {
   const lines: string[] = [];
   if (data.liveSince !== null) {
     lines.push(
@@ -149,14 +150,19 @@ function countingNotes(data: ToolUsageListDto): React.ReactNode {
   ) {
     lines.push(`${SCRIPT_CALLS_KNOWN_FROM} ${formatDate(data.originsSince)}.`);
   }
-  if (lines.length === 0) {
-    return undefined;
+  return lines;
+}
+
+function toolsLine(data: ToolUsageListDto): string {
+  const never = data.neverCalled.length;
+  const total = data.rows.length + never;
+  if (total === 0) {
+    return 'Nothing counted yet';
   }
-  return lines.map((line) => (
-    <span key={line} className="block">
-      {line}
-    </span>
-  ));
+  if (never === 0) {
+    return `All ${formatCount(total)} were used`;
+  }
+  return `${formatCount(never)} of ${formatCount(total)} ${never === 1 ? 'was' : 'were'} never used`;
 }
 
 function formatFirstSeen(iso: string | null): string {
@@ -195,7 +201,7 @@ function sourceLine(
     case 'geniro':
       return 'Geniro';
     case 'mcp':
-      return `MCP · ${row.source}`;
+      return `Connection · ${row.source}`;
     case 'capability':
       return KIND_LABEL.capability;
     case 'cli':
@@ -278,149 +284,71 @@ function matchesFilter(row: ToolUsageRow, filter: KindFilter): boolean {
   return filter === 'all' || filter === 'never' || kindOf(row) === filter;
 }
 
-export function ToolUsageGroup({
+/** How often agents use each tool: one row that opens every figure of them. */
+export function ToolsRow({
   api,
   client,
-  remote,
 }: {
   api: DaemonApis['stats'] | null;
   client: ToolUsageClient | null;
-  remote: boolean;
 }): React.JSX.Element {
   const { data, error, reload } = useToolUsage(api, client);
   const [listFilter, setListFilter] = useState<KindFilter | null>(null);
   const [selected, setSelected] = useState<ToolUsageRow | null>(null);
-  const retention = useToolCallLogRetention();
+  const entry = SYSTEM_ANALYSIS_SETTINGS.tools;
 
   return (
-    <SettingsGroup
-      title="Tools and capabilities"
-      description="How often agents use each tool and Geniro feature, counted by Geniro itself."
-      help="Geniro counts every tool call, and the capabilities, skills and slash commands agents used. Use it to see what is worth keeping and what nobody calls.">
-      {error !== null && data !== null ? <ErrorText>{error}</ErrorText> : null}
-      {error !== null && data === null ? (
-        <div data-slot="tool-usage-error">
-          <SettingsPanel>
-            <LoadFailed
-              className="h-auto"
-              what="tool usage"
-              message={error}
-              onRetry={reload}
-            />
-          </SettingsPanel>
-        </div>
-      ) : data === null ? (
-        <LoadingState data-slot="tool-usage-loading" className="h-auto p-0">
-          Loading tool usage…
-        </LoadingState>
-      ) : (
-        <>
-          <SettingsPanel>
-            <SettingsPanelRow
-              {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolsCountedSince)}
-              layout="choice"
-              description={countingNotes(data)}>
-              <span
-                data-slot="tool-usage-since"
-                className="text-[13px] tabular-nums">
-                {formatDate(data.countingSince)} ·{' '}
-                {formatCount(data.rows.length + data.neverCalled.length)} tools
-                and capabilities
-              </span>
-            </SettingsPanelRow>
-            <SettingsPanelRow
-              {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolsNeverCalled)}>
-              <span className="text-[13px] tabular-nums">
-                {formatCount(data.neverCalled.length)}
-              </span>
+    <>
+      {error !== null && data !== null ? (
+        <PageBanner>
+          <ErrorBanner
+            message={error}
+            action={
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                disabled={data.neverCalled.length === 0}
-                onClick={() => setListFilter('never')}>
-                Show
+                variant="ghost"
+                className="max-sm:text-[13px]"
+                onClick={reload}>
+                Retry
               </Button>
-            </SettingsPanelRow>
-          </SettingsPanel>
-          {data.rows.length === 0 ? (
-            <EmptyState data-slot="tool-usage-empty">
-              No tool call has been counted yet.
-            </EmptyState>
-          ) : (
-            <div className="flex min-w-0 flex-col gap-2">
-              <UsageTable
-                rows={data.rows.slice(0, TOP_ROWS)}
-                ariaLabel="Most called tools and capabilities"
-                emptyLabel="Nothing was called."
-                onOpen={setSelected}
-              />
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span
-                  data-slot="tool-usage-more"
-                  className="text-[12px] text-muted-foreground">
-                  {data.rows.length > TOP_ROWS
-                    ? `+${formatCount(data.rows.length - TOP_ROWS)} more`
-                    : null}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setListFilter('all')}>
-                  Show all {formatCount(data.rows.length)}
-                </Button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-      <SettingsPanel>
-        {remote ? null : (
-          <SettingsPanelRow
-            {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolLog)}
-            layout="choice">
-            <Select
-              className="w-[160px]"
-              aria-label="How long to keep the detailed tool log"
-              placeholder="Loading…"
-              value={
-                retention.days === undefined
-                  ? null
-                  : retention.days === null
-                    ? KEEP_FOREVER
-                    : String(retention.days)
-              }
-              groups={[
-                {
-                  items: TOOL_CALL_LOG_RETENTION_CHOICES.map((days) => ({
-                    value: days === null ? KEEP_FOREVER : String(days),
-                    label: RETENTION_LABEL(days),
-                  })),
-                },
-              ]}
-              onValueChange={(next) =>
-                retention.setDays(next === KEEP_FOREVER ? null : Number(next))
-              }
-            />
-          </SettingsPanelRow>
-        )}
+            }
+          />
+        </PageBanner>
+      ) : null}
+      {error !== null && data === null ? (
         <SettingsPanelRow
-          {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolCounters)}>
-          <span data-slot="tool-usage-counters" className="text-[13px]">
-            Kept for good · one row per tool
-          </span>
+          {...settingRow(entry)}
+          description={
+            <span data-slot="tool-usage-error" className="block">
+              <LoadFailed
+                layout="inline"
+                what="tool usage"
+                message={error}
+                onRetry={reload}
+              />
+            </span>
+          }>
+          {null}
         </SettingsPanelRow>
-      </SettingsPanel>
-      {listFilter !== null && data !== null ? (
-        <ShowAllDialog
-          rows={data.rows}
-          neverCalled={data.neverCalled}
+      ) : (
+        <PressRow
+          data-slot="tool-usage-tools"
+          className={PANEL_PRESS_ROW_CLASS}
+          settingId={entry.id}
+          label={entry.label}
+          line={data === null ? 'Loading…' : toolsLine(data)}
+          onClick={() => setListFilter('all')}
+        />
+      )}
+      {listFilter === null ? null : (
+        <ToolsDialog
+          data={data}
           initialFilter={listFilter}
           onOpen={setSelected}
           onClose={() => setListFilter(null)}
         />
-      ) : null}
+      )}
       {selected === null ? null : (
         <ToolCardDialog
           api={api}
@@ -428,7 +356,41 @@ export function ToolUsageGroup({
           onClose={() => setSelected(null)}
         />
       )}
-    </SettingsGroup>
+    </>
+  );
+}
+
+/** How long the raw tool log is kept; desktop only. */
+export function ToolLogRow(): React.JSX.Element {
+  const retention = useToolCallLogRetention();
+  return (
+    <SettingsPanelRow
+      {...settingRow(SYSTEM_ANALYSIS_SETTINGS.toolLog)}
+      layout="choice">
+      <Select
+        className="w-auto"
+        aria-label="How long to keep the detailed tool log"
+        placeholder="Loading…"
+        value={
+          retention.days === undefined
+            ? null
+            : retention.days === null
+              ? KEEP_FOREVER
+              : String(retention.days)
+        }
+        groups={[
+          {
+            items: TOOL_CALL_LOG_RETENTION_CHOICES.map((days) => ({
+              value: days === null ? KEEP_FOREVER : String(days),
+              label: RETENTION_LABEL(days),
+            })),
+          },
+        ]}
+        onValueChange={(next) =>
+          retention.setDays(next === KEEP_FOREVER ? null : Number(next))
+        }
+      />
+    </SettingsPanelRow>
   );
 }
 
@@ -487,7 +449,7 @@ function UsageTable({
       align: 'end',
       hideBelow: '32rem',
       title: (row) =>
-        `Geniro script ${formatCount(row.scriptCalls)} · CLI code mode ${formatCount(row.cliScriptCalls)}`,
+        `Geniro script ${formatCount(row.scriptCalls)} · Agent app code mode ${formatCount(row.cliScriptCalls)}`,
       cell: (row) => formatCount(scriptCallsOf(row)),
     },
     {
@@ -542,56 +504,97 @@ function UsageTable({
   );
 }
 
-function ShowAllDialog({
-  rows,
-  neverCalled,
+function ToolsDialog({
+  data,
   initialFilter,
   onOpen,
   onClose,
 }: {
-  rows: readonly ToolUsageRow[];
-  neverCalled: readonly ToolUsageRow[];
+  data: ToolUsageListDto | null;
   initialFilter: KindFilter;
   onOpen: (row: ToolUsageRow) => void;
   onClose: () => void;
 }): React.JSX.Element {
   const [filter, setFilter] = useState<KindFilter>(initialFilter);
   const query = useOwnLiveValue('');
+  const phone = useNarrowViewport();
   return (
     <Dialog
       open
       onClose={onClose}
-      title="All tools and capabilities"
+      fullScreen={phone}
+      title={SYSTEM_ANALYSIS_SETTINGS.tools.label}
       className="max-w-4xl">
-      <div data-slot="tool-usage-all" className="flex min-w-0 flex-col gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <LiveInput
-            type="search"
-            aria-label="Search tools and capabilities"
-            placeholder="Search"
-            className="max-w-[320px]"
-            text={query}
-          />
-          <Select
-            variant="ghost"
-            aria-label="Kind of tool or capability"
-            value={filter}
-            groups={[{ items: KIND_FILTERS }]}
-            onValueChange={(next) =>
-              setFilter(
-                KIND_FILTERS.find((item) => item.value === next)?.value ??
-                  'all',
-              )
-            }
-          />
-        </div>
-        <ShowAllList
-          rows={rows}
-          neverCalled={neverCalled}
-          filter={filter}
-          query={query}
-          onOpen={onOpen}
-        />
+      <div
+        data-slot="tool-usage-all"
+        className="flex min-w-0 flex-col gap-3 max-sm:px-[16px] max-sm:py-[12px]">
+        {data === null ? (
+          <LoadingState data-slot="tool-usage-loading" className="h-auto p-0">
+            Loading tool usage…
+          </LoadingState>
+        ) : (
+          <>
+            <div className="flex min-w-0 flex-col gap-[2px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+              <p data-slot="tool-usage-since" className="m-0 tabular-nums">
+                Counted since {formatDate(data.countingSince)} ·{' '}
+                {formatCount(data.rows.length + data.neverCalled.length)} tools
+                and features
+              </p>
+              {countingNotes(data).map((line) => (
+                <p key={line} className="m-0">
+                  {line}
+                </p>
+              ))}
+              <p data-slot="tool-usage-counters" className="m-0">
+                Kept for good · one row per tool
+              </p>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <LiveInput
+                type="search"
+                aria-label="Search tools and capabilities"
+                placeholder="Search"
+                className="max-w-[320px]"
+                text={query}
+              />
+              <Select
+                variant="ghost"
+                aria-label="Kind of tool or capability"
+                value={filter}
+                groups={[{ items: KIND_FILTERS }]}
+                onValueChange={(next) =>
+                  setFilter(
+                    KIND_FILTERS.find((item) => item.value === next)?.value ??
+                      'all',
+                  )
+                }
+              />
+              {data.neverCalled.length === 0 || filter === 'never' ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="max-sm:text-[13px]"
+                  onClick={() => setFilter('never')}>
+                  Show never used
+                </Button>
+              )}
+            </div>
+            {data.rows.length === 0 && filter !== 'never' ? (
+              <EmptyState data-slot="tool-usage-empty">
+                No tool call has been counted yet.
+              </EmptyState>
+            ) : (
+              <ShowAllList
+                rows={data.rows}
+                neverCalled={data.neverCalled}
+                filter={filter}
+                query={query}
+                onOpen={onOpen}
+              />
+            )}
+          </>
+        )}
       </div>
     </Dialog>
   );
@@ -689,6 +692,7 @@ function ToolCardDialog({
 }): React.JSX.Element {
   const { data, error, retry } = useToolUsageSubject(api, listed);
   const identities = useContext(AgentIdentityContext);
+  const phone = useNarrowViewport();
   const row = data?.row ?? listed;
   const { refused } = outcomeOf(row);
   const heading = [
@@ -697,8 +701,15 @@ function ToolCardDialog({
     agentNames(row, identities),
   ].filter(Boolean);
   return (
-    <Dialog open onClose={onClose} title={row.subject} className="max-w-2xl">
-      <div data-slot="tool-card" className="flex min-w-0 flex-col gap-4">
+    <Dialog
+      open
+      onClose={onClose}
+      fullScreen={phone}
+      title={row.subject}
+      className="max-w-2xl">
+      <div
+        data-slot="tool-card"
+        className="flex min-w-0 flex-col gap-4 max-sm:px-[16px] max-sm:py-[12px]">
         <p
           data-slot="tool-card-kind"
           className="m-0 min-w-0 truncate text-[13px] text-muted-foreground">
@@ -757,7 +768,7 @@ function ToolCardDialog({
                 }))}
             />
             <SplitList
-              title="By CLI"
+              title="By agent app"
               items={data.byAgent.map((item) => ({
                 key: item.agentKind ?? '',
                 label:

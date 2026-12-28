@@ -89,7 +89,7 @@ export function ShowAllButton({
       aria-controls={controls}
       reach={!row}
       className={cn(
-        'gap-1.5 self-start text-muted-foreground',
+        'gap-1.5 self-start text-muted-foreground max-sm:text-[13px]',
         row &&
           'h-auto w-full justify-start rounded-none py-[5px] text-[12px] font-normal text-hint',
         row && PHONE_TOUCH_ROW_CLASS,

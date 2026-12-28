@@ -10,8 +10,10 @@ import {
 import { SearchField } from '../components/search-panel';
 import { SideColumnToggle } from '../components/side-column';
 import { cn } from '../components/ui/utils';
+import { MacOnlySections } from './mac-only-sections';
 import type { CatalogEntry } from './settings-catalog';
 import {
+  MAC_ONLY_SECTIONS,
   SECTION_ICON,
   SECTION_LABEL,
   SETTINGS_NAV,
@@ -23,15 +25,21 @@ export interface SettingsNavProps {
   /** On a phone, whether a section's screen is shown instead of this list. */
   sectionOpen: boolean;
   narrow: boolean;
+  /** A paired device: the sections only the Mac can change are one line. */
+  remote: boolean;
   onOpen: (section: SettingsSection) => void;
   /** What waits on the user, by section. */
   counts: Partial<Record<SettingsSection, number>>;
   countTitles: Partial<Record<SettingsSection, string>>;
+  /** What a section waits for, in words where a bare number would not say it. */
+  notes: Partial<Record<SettingsSection, string>>;
   /** The phone list's value at the right ("3 ready", "On"). */
   values: Partial<Record<SettingsSection, string>>;
   query: LiveValue<string>;
   /** The settings a search text finds; the list reads it as the text is typed. */
   resultsOf: (query: string) => readonly CatalogEntry[];
+  /** Whether a paired device's search finds something only the Mac shows. */
+  onMacOnly: (query: string) => boolean;
   onPick: (entry: CatalogEntry) => void;
   resultCount: (entry: CatalogEntry) => number;
   /** Puts the column away; a phone, whose list is a page, draws no control for it. */
@@ -39,13 +47,17 @@ export interface SettingsNavProps {
 }
 
 export function settingPath(entry: CatalogEntry): string {
-  return SECTION_LABEL[entry.section];
+  const section = SECTION_LABEL[entry.section];
+  if (entry.label === section) {
+    return 'Settings';
+  }
+  return entry.within === undefined ? section : `${section} · ${entry.within}`;
 }
 
 /**
  * The column of sections beside a section's page: its title, the search across
  * settings, then the sections under their four headings. On a phone it is a
- * page of its own, reached from More.
+ * page of its own.
  */
 export function SettingsNav(props: SettingsNavProps): React.JSX.Element {
   const { narrow, sectionOpen, onHide, query } = props;
@@ -96,9 +108,11 @@ function SectionList({
   section,
   sectionOpen,
   narrow,
+  remote,
   onOpen,
   counts,
   countTitles,
+  notes,
   values,
 }: SettingsNavProps): React.JSX.Element {
   return (
@@ -107,11 +121,12 @@ function SectionList({
         <div key={group.title} className="flex flex-col">
           <h2 className={GROUP_HEADING}>{group.title}</h2>
           <ul className={cn('m-0 flex list-none flex-col p-0', PHONE_BLOCK)}>
-            {group.sections.map((key) => {
+            {sectionsOf(group.sections, remote).map((key) => {
               const Icon = SECTION_ICON[key];
               const current = section === key && (sectionOpen || !narrow);
               const count = counts[key] ?? 0;
               const value = values[key];
+              const note = notes[key];
               return (
                 <li key={key} className="flex">
                   <button
@@ -136,12 +151,19 @@ function SectionList({
                     <span className="min-w-0 flex-1 truncate">
                       {SECTION_LABEL[key]}
                     </span>
-                    {narrow && value !== undefined ? (
+                    {note !== undefined ? (
+                      <span
+                        data-slot="section-note"
+                        title={countTitles[key]}
+                        className="shrink-0 text-[12px] text-attention max-sm:text-[13px]">
+                        {note}
+                      </span>
+                    ) : narrow && value !== undefined ? (
                       <span className="shrink-0 text-[13px] text-hint">
                         {value}
                       </span>
                     ) : null}
-                    {count > 0 ? (
+                    {count > 0 && note === undefined ? (
                       <span
                         data-slot="section-count"
                         title={countTitles[key]}
@@ -160,23 +182,37 @@ function SectionList({
           </ul>
         </div>
       ))}
+      {remote ? <MacOnlySections className="px-[30px] pt-[16px]" /> : null}
     </>
   );
+}
+
+function sectionsOf(
+  sections: readonly SettingsSection[],
+  remote: boolean,
+): readonly SettingsSection[] {
+  return remote
+    ? sections.filter((section) => !MAC_ONLY_SECTIONS.includes(section))
+    : sections;
 }
 
 function SearchResults({
   query,
   resultsOf,
+  onMacOnly,
   onPick,
   resultCount,
 }: SettingsNavProps): React.JSX.Element {
-  const results = resultsOf(useLiveValue(query));
+  const text = useLiveValue(query);
+  const results = resultsOf(text);
   if (results.length === 0) {
     return (
       <p
         data-slot="settings-search-empty"
-        className="px-[16px] pt-[12px] text-[12.5px] text-muted-foreground">
-        No setting matches
+        className="px-[16px] pt-[12px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+        {onMacOnly(text)
+          ? 'You set this up in Geniro on your Mac.'
+          : 'No setting matches.'}
       </p>
     );
   }
@@ -194,12 +230,12 @@ function SearchResults({
                 type="button"
                 data-setting-result={entry.id}
                 onClick={() => onPick(entry)}
-                className="mx-[8px] flex min-h-row min-w-0 flex-1 items-center gap-[8px] rounded-control px-[8px] text-left transition-colors duration-fast ease-standard hover:bg-card focus-outline max-sm:mx-0 max-sm:rounded-none max-sm:px-[14px] max-sm:hover:bg-accent">
+                className="mx-[8px] flex min-h-row min-w-0 flex-1 items-center gap-[8px] rounded-control px-[8px] text-left transition-colors duration-fast ease-standard hover:bg-card focus-outline max-sm:mx-0 max-sm:rounded-none max-sm:px-[14px] max-sm:py-[8px] max-sm:hover:bg-accent">
                 <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
                   <span className="truncate text-[13px] text-foreground max-sm:text-[15px]">
                     {entry.label}
                   </span>
-                  <span className="truncate text-[11.5px] text-hint max-sm:text-[13px]">
+                  <span className="truncate text-[11.5px] font-normal text-hint max-sm:text-[13px]">
                     {settingPath(entry)}
                   </span>
                 </span>

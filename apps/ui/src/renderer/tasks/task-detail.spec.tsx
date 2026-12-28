@@ -541,7 +541,7 @@ describe('status', () => {
       expect(agentTrigger(el)?.title).toBe('Same as project');
     });
 
-    it('shows the BIG TASK’s worker on a task of one that names none, not the project’s', () => {
+    it('shows the INITIATIVE’s worker on a task of one that names none, not the project’s', () => {
       const el = detailWith({
         ...project,
         teams: [...project.teams, { slug: 'web', name: 'Web crew' }],
@@ -550,7 +550,7 @@ describe('status', () => {
       });
 
       expect(agentTrigger(el)?.textContent).toContain('Web crew');
-      expect(agentTrigger(el)?.title).toBe('Same as big task');
+      expect(agentTrigger(el)?.title).toBe('Same as initiative');
     });
 
     it('offers a way back to the project’s worker, clearing every CLI-bound field', () => {
@@ -724,7 +724,7 @@ describe('TaskDetail — what the page asks the user to do', () => {
 
   it.each([
     ['Type', 'Bug', { type: 'bug' }],
-    ['Big task', 'Ship the board', { parentId: 'epic-1' }],
+    ['Initiative', 'Ship the board', { parentId: 'epic-1' }],
   ])('saves the %s the user picks', (name, option, patch) => {
     const onSave = saveSpy();
     const el = show(

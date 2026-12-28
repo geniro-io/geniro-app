@@ -739,7 +739,7 @@ export function TaskDetail({
           : [
               {
                 value: 'epic',
-                label: 'Make it a big task',
+                label: 'Make it an initiative',
                 subLabel: 'An agent proposes how to split it',
                 icon: (
                   <TaskTypeIcon type="epic" named className="size-[14px]" />
@@ -1066,7 +1066,7 @@ export function TaskDetail({
           />
         </div>
       </SideSection>
-      <SideSection name="Big task">
+      <SideSection name="Initiative">
         {epics.length === 0 && task.parent === null ? (
           <span className={cn(SIDE_ROW_CLASS, 'text-hint')}>
             <SideIcon>
@@ -1086,8 +1086,8 @@ export function TaskDetail({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Open the big task"
-                title="Open the big task"
+                aria-label="Open the initiative"
+                title="Open the initiative"
                 className={PHONE_TOUCH_REACH_CLASS}
                 onClick={() => onOpenEpic(epicId)}>
                 <ChevronRight className="size-[14px]" aria-hidden />

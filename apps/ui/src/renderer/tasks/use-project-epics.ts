@@ -13,7 +13,7 @@ export interface ProjectEpics {
   retry: () => void;
 }
 
-/** The big tasks of a project that is not the open one, read while `wanted` and again on its changes. */
+/** The initiatives of a project that is not the open one, read while `wanted` and again on its changes. */
 export function useProjectEpics({
   apis,
   client,

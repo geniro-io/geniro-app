@@ -14,3 +14,4 @@
 
 - **Tasks:** a task open in a popup keeps the list visible behind it
 - **Tasks:** an error in the task popup no longer pushes its content down
+- **Phone:** Cancel and Save of a long task description stand right above the keyboard, with no text showing under them

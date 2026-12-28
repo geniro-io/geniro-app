@@ -128,7 +128,7 @@ import {
   pressUnsentReply,
   unsentReplyOf,
 } from './unsent-replies';
-import { HISTORY_PAGE } from './use-chat-run';
+import { HISTORY_PAGE, QUIET_CATCH_UP_MS } from './use-chat-run';
 import { useManagerNotices } from './use-manager-notices';
 import {
   LOST_ANSWER_RESENDS,
@@ -7598,6 +7598,24 @@ describe('Chats — newest messages of a thread still being read', () => {
       runId: 'r1',
       markRunReadDto: { seq: 4 },
     });
+  });
+
+  it('says nothing of the read that follows an opening until it runs late', async () => {
+    const reads = holdNewerReads();
+    const container = await mount(makeClient().client);
+    vi.useFakeTimers();
+    try {
+      await clickRun(container, 'My chat');
+      expect(transcriptText(container)).toContain('hi');
+      expect(indicator(container)).toBeNull();
+
+      await act(async () => vi.advanceTimersByTime(QUIET_CATCH_UP_MS));
+      expect(indicator(container)?.textContent).toContain('Loading newest…');
+    } finally {
+      vi.useRealTimers();
+    }
+    await reads.answer([]);
+    expect(indicator(container)).toBeNull();
   });
 
   it('says the thread may be behind while the connection is down, and loads what was missed when it returns', async () => {

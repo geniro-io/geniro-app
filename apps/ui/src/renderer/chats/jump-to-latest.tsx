@@ -30,7 +30,7 @@ export function JumpToLatest({
   visible,
   onJump,
   count = 0,
-  catchUp: lag = null,
+  catchUp = null,
   onRetry,
   className,
 }: {
@@ -42,7 +42,6 @@ export function JumpToLatest({
   onRetry?: () => void;
   className?: string;
 }): React.JSX.Element {
-  const catchUp = lag?.quiet === true ? null : lag;
   const shown = visible || catchUp !== null;
   const loadingOnly = !visible && catchUp?.phase === 'loading';
   return (

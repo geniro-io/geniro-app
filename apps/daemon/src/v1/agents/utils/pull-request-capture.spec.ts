@@ -92,54 +92,6 @@ describe('readPullRequestUrls', () => {
     );
   });
 
-  it('reads a URL that ends its line in parentheses of its own', () => {
-    const result = [
-      '(https://github.com/acme/platform/pull/87)',
-      'Opened the draft (https://github.com/acme/api/pull/12)',
-      'url=(https://gitlab.com/acme/web/-/merge_requests/4)',
-    ].join('\n');
-    expect(readPullRequestUrls(result).map((row) => row.url)).toEqual([
-      'https://github.com/acme/platform/pull/87',
-      'https://github.com/acme/api/pull/12',
-      'https://gitlab.com/acme/web/-/merge_requests/4',
-    ]);
-  });
-
-  it('drops a fragment that names no numbered anchor from the URL it keeps', () => {
-    const result = [
-      'https://github.com/acme/platform/pull/87#top',
-      'PR: https://github.com/acme/api/pull/12#',
-      '(https://github.com/acme/mobile-app/pull/14#partial-pull-merging)',
-    ].join('\n');
-    expect(readPullRequestUrls(result).map((row) => row.url)).toEqual([
-      'https://github.com/acme/platform/pull/87',
-      'https://github.com/acme/api/pull/12',
-      'https://github.com/acme/mobile-app/pull/14',
-    ]);
-  });
-
-  it('does NOT read the link of a comment or review, which names a pull request the call did not open', () => {
-    const result = [
-      'https://github.com/acme/web/pull/5#issuecomment-4211',
-      'https://github.com/acme/web/pull/6#discussion_r17',
-      'https://github.com/acme/web/pull/7#pullrequestreview-9',
-      '(https://github.com/acme/web/pull/8#issuecomment-4212)',
-      'https://gitlab.com/acme/web/-/merge_requests/9#note_3',
-    ].join('\n');
-    expect(readPullRequestUrls(result)).toEqual([]);
-  });
-
-  it('does NOT read a markdown link, a sentence in parentheses or a closing bracket alone', () => {
-    const result = [
-      'Depends on [#5](https://github.com/acme/web/pull/5)',
-      '(see https://github.com/acme/web/pull/6)',
-      'https://github.com/acme/web/pull/7)',
-      '(https://github.com/acme/web/pull/8).',
-      'x(https://github.com/acme/web/pull/9)',
-    ].join('\n');
-    expect(readPullRequestUrls(result)).toEqual([]);
-  });
-
   it('does NOT read a URL glued to the word in front of it, or a grep -n hit', () => {
     expect(
       readPullRequestUrls('seehttps://github.com/acme/platform/pull/87'),

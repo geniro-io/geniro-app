@@ -639,7 +639,10 @@ function MoreMenu({
           size="icon"
           aria-label={`More for ${server.name}`}
           title="More">
-          <Ellipsis aria-hidden="true" className="max-sm:size-[20px]" />
+          <Ellipsis
+            aria-hidden="true"
+            className="size-[14px] max-sm:size-[20px]"
+          />
         </Button>
       )}
     />

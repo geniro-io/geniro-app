@@ -2692,7 +2692,7 @@ export function writeReadme(
       name: 'acme-web',
       taskKey: 'WEB',
       folder: ACME_WEB,
-      taskCounter: 10,
+      taskCounter: 11,
       description: 'The customer storefront: catalog, cart and checkout.',
       autopilotEnabled: false,
     },

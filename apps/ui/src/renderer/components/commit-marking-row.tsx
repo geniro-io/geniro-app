@@ -6,6 +6,7 @@ import {
   COMMIT_MARKING_OPTIONS,
 } from '../settings/setting-choices';
 import { Select } from './ui/select';
+import { useNarrowViewport } from './use-narrow-viewport';
 
 /** A scope's choice: its own mode, or whatever the scope above it resolves to. */
 export type CommitMarkingChoice = 'inherit' | CommitAttributionMode;
@@ -59,6 +60,8 @@ export function CommitMarkingRow({
   /** Whose choice `inherited` is; `app` where a team made none of its own. */
   resolvedBy?: CommitMarkingInheritsFrom;
 }): React.JSX.Element {
+  const phone = useNarrowViewport();
+  const same = SAME_AS[resolvedBy];
   return (
     <Select
       variant="row"
@@ -68,11 +71,20 @@ export function CommitMarkingRow({
       aria-label={LABEL}
       value={value}
       triggerLabel={
-        value !== 'inherit'
-          ? labelOf(value)
-          : inherited === null
-            ? SAME_AS[resolvedBy]
-            : `${SAME_AS[resolvedBy]} · ${labelOf(inherited)}`
+        value !== 'inherit' ? (
+          labelOf(value)
+        ) : inherited === null ? (
+          same
+        ) : phone ? (
+          `${same} · ${labelOf(inherited)}`
+        ) : (
+          <span
+            title={`${same} · ${labelOf(inherited)}`}
+            className="flex h-[1lh] min-w-0 flex-wrap content-end justify-end overflow-hidden">
+            <span className="whitespace-pre">{`${same} · `}</span>
+            <span className="whitespace-nowrap">{labelOf(inherited)}</span>
+          </span>
+        )
       }
       groups={[
         {

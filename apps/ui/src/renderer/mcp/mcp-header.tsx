@@ -130,7 +130,10 @@ export function ConnectionsHeaderActions({
           aria-pressed={search.open}
           className={ICON_BUTTON_CLASS}
           onClick={search.onToggle}>
-          <Search aria-hidden="true" className="max-sm:size-[20px]" />
+          <Search
+            aria-hidden="true"
+            className="size-[14px] max-sm:size-[20px]"
+          />
         </Button>
       )}
       {filter === null ? null : <ConnectionsFilter {...filter} />}
@@ -177,7 +180,10 @@ export function ConnectionsHeaderActions({
             aria-label="More for connections"
             title="More"
             className={ICON_BUTTON_CLASS}>
-            <Ellipsis aria-hidden="true" className="max-sm:size-[20px]" />
+            <Ellipsis
+              aria-hidden="true"
+              className="size-[14px] max-sm:size-[20px]"
+            />
           </Button>
         )}
       />

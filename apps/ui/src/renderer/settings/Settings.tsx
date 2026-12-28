@@ -2431,6 +2431,7 @@ export function Settings({
                 <Storage
                   api={apis?.storage ?? null}
                   search={apis?.embeddings ?? null}
+                  plugins={apis?.plugins ?? null}
                 />
               ) : section === 'memory' ? (
                 <Memory

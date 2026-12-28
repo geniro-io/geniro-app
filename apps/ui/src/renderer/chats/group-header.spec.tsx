@@ -3,6 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
 import { stubFocusVisible } from '../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../__tests__/stub-top-layer';
@@ -29,6 +30,7 @@ const render = mountIntoDocument();
 
 afterEach(() => {
   runtime.remote = false;
+  vi.unstubAllGlobals();
 });
 
 const GROUP: RunGroupDto = {
@@ -421,6 +423,43 @@ describe('GroupHeader options menu', () => {
       }
     }
     expect(onToggle).not.toHaveBeenCalled();
+  });
+});
+
+describe('GroupHeader colour on a phone', () => {
+  it('picks a colour from a bottom sheet, which the pick closes', () => {
+    stubPhoneViewport();
+    const onCommand = vi.fn();
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLElement>(
+        `[aria-label="Colour of ${GROUP.name}"]`,
+      )!.click();
+    });
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"]',
+    )!;
+    expect(sheet.querySelector('[aria-checked="true"]')?.textContent).toBe(
+      'Blue',
+    );
+    act(() => {
+      buttonNamed(sheet, 'Purple').click();
+    });
+
+    expect(onCommand).toHaveBeenCalledWith(GROUP.id, {
+      kind: 'color',
+      color: RunGroupColor.Purple,
+    });
+    expect(sheet.getAttribute('data-state')).toBe('closed');
   });
 });
 

@@ -23,3 +23,4 @@
 - **Chat list:** moving a pinned chat while the list shows only some dates no longer changes the place of the pins it hides
 - **Saved setups:** when a setup's branch could not be switched, the reason stays on screen beside the offer to use its prompt
 - **Phone:** one Back leaves the list after you pick your own range of dates
+- **Phone:** a group's colour opens as a sheet from the bottom edge, and the new chat's folder and agent buttons read whole, on two lines where one is too narrow

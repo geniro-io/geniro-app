@@ -1546,7 +1546,8 @@ export function Knowledge({
           <div
             ref={listPane}
             data-slot="knowledge-scroll"
-            className={cn(PAGE_BODY_SCROLL, CREATE_PILL_ROOM)}
+            // The groups' sticky heads stay under the create pill.
+            className={cn(PAGE_BODY_SCROLL, CREATE_PILL_ROOM, 'isolate')}
             onScroll={(event) => {
               listTop.current = event.currentTarget.scrollTop;
             }}>

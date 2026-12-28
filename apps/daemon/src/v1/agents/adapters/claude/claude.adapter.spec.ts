@@ -5203,12 +5203,22 @@ describe('ClaudeAdapter — a fresh session’s first cost', () => {
         turnEndedAsItQuit: (total: number) => billed(before, total),
         filedAsItQuit: (costUsd: number) =>
           before.noteSpendRecorded(sessionId, costUsd),
-        nextTurn: (restored: number, total: number) => {
-          mkdirSync(join(profile, 'projects', '-Users-x'), { recursive: true });
-          writeFileSync(
-            join(profile, 'projects', '-Users-x', `${sessionId}.jsonl`),
-            `${JSON.stringify({ type: 'cost-state', sessionId, totalCostUSD: restored })}\n`,
-          );
+        nextTurn: (
+          restored: number | 'none saved' | 'unreadable',
+          total: number,
+        ) => {
+          const folder = join(profile, 'projects', '-Users-x');
+          const transcript = join(folder, `${sessionId}.jsonl`);
+          mkdirSync(folder, { recursive: true });
+          if (restored === 'unreadable') {
+            mkdirSync(transcript);
+          } else {
+            const line =
+              restored === 'none saved'
+                ? { type: 'user', sessionId }
+                : { type: 'cost-state', sessionId, totalCostUSD: restored };
+            writeFileSync(transcript, `${JSON.stringify(line)}\n`);
+          }
           const after = new ArgsAdapter({ costTotalsPath });
           after.args({ ...turnInput, resumeSessionId: sessionId });
           after.line({
@@ -5258,6 +5268,20 @@ describe('ClaudeAdapter — a fresh session’s first cost', () => {
       daemon.filedAsItQuit(0.17);
 
       expect(daemon.nextTurn(0.37, 0.56)).toBeCloseTo(0.19, 8);
+    });
+
+    it('bills the whole next turn when the CLI was killed before it ever saved a total', () => {
+      const daemon = restartedDaemon();
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn('none saved', 0.19)).toBeCloseTo(0.19, 8);
+    });
+
+    it('measures from the filed total when the transcript cannot be read', () => {
+      const daemon = restartedDaemon();
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn('unreadable', 0.36)).toBeCloseTo(0.19, 8);
     });
   });
 });

@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 export interface TailCatchUp {
   runId: string;
   phase: 'loading' | 'failed' | 'offline';
+  quiet?: boolean;
 }
 
 const LABELS: Record<TailCatchUp['phase'], string> = {

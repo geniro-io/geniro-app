@@ -4435,6 +4435,23 @@ describe('Chats transcript auto-scroll', () => {
       expect(newMessagesLine(container)).toBeNull();
     });
 
+    it('draws a long thread in a few blocks, so a word written at its end never lays out every row', async () => {
+      api.listRunItems.mockResolvedValue(
+        Array.from({ length: 200 }, (_, at) =>
+          msg(at + 1, 'user', `question ${at + 1}`),
+        ),
+      );
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const scroller = scrollerOf(container);
+
+      expect(
+        scroller.querySelectorAll('[data-transcript-seq]').length,
+      ).toBeGreaterThanOrEqual(200);
+      expect(scroller.children.length).toBeLessThan(12);
+    });
+
     it('keeps following the tail after a return to a pane made shorter meanwhile, as by the notice of a lost connection', async () => {
       api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
       const { client, emitItem } = makeClient();
@@ -4568,7 +4585,10 @@ describe('Chats transcript auto-scroll', () => {
               34,
             );
           }
-          if (this.hasAttribute('data-transcript-seq')) {
+          if (
+            this.hasAttribute('data-transcript-seq') ||
+            this.hasAttribute('data-transcript-block')
+          ) {
             return rect(SCROLLER_TOP - state.top, 10 * ROW);
           }
           const seq = Number(this.getAttribute('data-row-seq'));

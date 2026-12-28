@@ -406,10 +406,15 @@ export class McpClientPool implements OnApplicationShutdown {
       }
     }
     const client = newClient('legacy');
-    await client.connect(
-      new SSEClientTransport(url, transportOptions),
-      options,
-    );
+    try {
+      await client.connect(
+        new SSEClientTransport(url, transportOptions),
+        options,
+      );
+    } catch (error) {
+      await client.close().catch(() => undefined);
+      throw error;
+    }
     return client;
   }
 

@@ -35,6 +35,8 @@
  */
 
 import { cssZoomOf } from '../components/ui/css-zoom';
+import { placedBoxOf } from './offscreen-rows';
+import { TRANSCRIPT_BLOCK } from './transcript-row';
 
 /** A row that has not moved for this long after the page landed has settled. */
 export const READING_ANCHOR_SETTLE_MS = 600;
@@ -76,10 +78,21 @@ const NO_GESTURE = (): boolean => false;
 const active = new WeakMap<HTMLElement, Hold>();
 
 function rows(scroller: HTMLElement): HTMLElement[] {
-  return Array.from(scroller.children).filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement && !child.matches(NOT_A_ROW),
-  );
+  const view = scroller.getBoundingClientRect();
+  return Array.from(scroller.children)
+    .flatMap((child) => {
+      if (!child.matches(TRANSCRIPT_BLOCK)) {
+        return [child];
+      }
+      const { top, bottom } = child.getBoundingClientRect();
+      return top < view.bottom && bottom > view.top
+        ? Array.from(child.children)
+        : [child];
+    })
+    .filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && !child.matches(NOT_A_ROW),
+    );
 }
 
 /**
@@ -90,7 +103,11 @@ function innermostAnchors(
   row: HTMLElement,
 ): { element: HTMLElement; rect: DOMRect }[] {
   return Array.from(row.querySelectorAll<HTMLElement>(JUMP_ANCHOR))
-    .filter((element) => element.querySelector(JUMP_ANCHOR) === null)
+    .filter(
+      (element) =>
+        element.querySelector(JUMP_ANCHOR) === null &&
+        placedBoxOf(element) === element,
+    )
     .map((element) => ({ element, rect: element.getBoundingClientRect() }))
     .filter(({ rect }) => rect.bottom > rect.top);
 }

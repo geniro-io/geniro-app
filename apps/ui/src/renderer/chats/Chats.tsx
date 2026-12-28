@@ -503,6 +503,7 @@ import { formatClockTime, formatRelativeTime } from './relative-time';
 import { triedRows, unsendableRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
+import { drawInBlocks } from './row-blocks';
 import { rowsShownOnCards } from './rows-shown-on-cards';
 import { savedAgentsUnreadOf } from './run-agents-context';
 import { useRunCommitMembers } from './run-commit-members';
@@ -17423,7 +17424,8 @@ export function Chats({
                                     }}
                                   />
                                 ) : null}
-                                {groupCallActivity(transcriptEntries).map(
+                                {drawInBlocks(
+                                  groupCallActivity(transcriptEntries),
                                   (unit) => {
                                     if (unit.type === 'call-activity') {
                                       const callSeq = entryStartSeq(

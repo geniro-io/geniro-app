@@ -356,7 +356,7 @@ import {
 import {
   ClaudeSessionCostLedger,
   listPricedUsage,
-  readClaudeUsage,
+  readClaudeOneShotUsage,
 } from './utils/claude-usage.utils';
 
 /**
@@ -2385,10 +2385,7 @@ export class ClaudeAdapter extends AgentAdapter {
     const usage =
       asRecord(row.usage) === null
         ? null
-        : readClaudeUsage(
-            row,
-            new ClaudeSessionCostLedger(this.costLedger.prices),
-          );
+        : readClaudeOneShotUsage(row, this.costLedger.prices);
     if (row.is_error !== true && row.structured_output !== undefined) {
       return {
         usage,
@@ -2953,6 +2950,7 @@ export class ClaudeAdapter extends AgentAdapter {
     } else {
       const sessionId = randomUUID();
       this.assignedSessionIds.set(input, sessionId);
+      this.costLedger.expectFresh(sessionId);
       args.push(CLAUDE_SESSION_ID_FLAG, sessionId);
     }
     const systemPromptPath = this.systemPromptPaths.get(input);

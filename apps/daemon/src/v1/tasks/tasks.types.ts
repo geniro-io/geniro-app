@@ -313,9 +313,9 @@ export type InstructionKind = z.infer<typeof InstructionKindSchema>;
  *
  * No `.meta({ id })` on this ROOT, on `TaskWireSchema`'s own rule: it backs an
  * array response DTO (`GET /v1/label-instructions`), and an id here would
- * register the component under that name while the array response still
- * points at the DTO class — the dangling `$ref` `setupSwagger` fails the boot
- * on.
+ * register the component under that name while the array response still points
+ * at the DTO class — the dangling `$ref` `setupSwagger` fails the document
+ * request on.
  */
 export const LabelInstructionWireSchema = z.object({
   id: z.string(),
@@ -364,7 +364,7 @@ export type TaskPriority = (typeof TASK_PRIORITIES)[number];
  * No `.meta({ id })` on this ROOT: it backs an array response DTO, and an id
  * here would register the component under that name while the array response
  * still points at the DTO class — the dangling `$ref` `setupSwagger` fails the
- * boot on.
+ * document request on.
  */
 /** One card another card waits on, as the waiting card's wire names it. */
 export const TaskBlockerSchema = z

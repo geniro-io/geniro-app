@@ -113,6 +113,23 @@ export function reloadForNewBundle(
   return true;
 }
 
+let readingAhead = 0;
+
+/**
+ * Reads a page's code nobody asked for yet. A failure is dropped, and reloads
+ * nothing: the press that opens the page reads it again and is answered.
+ */
+export async function readAhead(read: () => Promise<unknown>): Promise<void> {
+  readingAhead += 1;
+  try {
+    await read();
+  } catch {
+    // The press asks again.
+  } finally {
+    readingAhead -= 1;
+  }
+}
+
 /**
  * Reload as soon as vite reports a lazily imported chunk the server no longer
  * has, before anything renders the failure. The event is NOT cancelled: the
@@ -126,7 +143,7 @@ export function recoverFromStaleBundles(
 ): () => void {
   const onPreloadError = (event: Event): void => {
     const payload: unknown = Reflect.get(event, 'payload');
-    if (isStaleBundleError(payload)) {
+    if (readingAhead === 0 && isStaleBundleError(payload)) {
       reloadForNewBundle(reload);
     }
   };

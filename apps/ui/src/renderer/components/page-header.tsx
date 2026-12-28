@@ -52,12 +52,14 @@ export function PageHeader({
   tabs,
   titleLead,
   titleTail,
+  edgeLead,
   parents = [],
   count,
   saveState,
   actions,
   column,
   onBack,
+  backLabel,
   phoneSub,
 }: {
   title: string;
@@ -67,6 +69,8 @@ export function PageHeader({
   titleLead?: React.ReactNode;
   /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
   titleTail?: React.ReactNode;
+  /** A button at the header's own left edge, outside the column: the one that shows a hidden left column. */
+  edgeLead?: React.ReactNode;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
   parents?: readonly PageHeaderParent[];
   /** Null or absent draws nothing; a library's count is null until its first read lands. */
@@ -78,6 +82,8 @@ export function PageHeader({
   column: string;
   /** Back to the nearest parent, which a phone draws as a ‹; a lone or first parent given by name alone is this press too. */
   onBack?: () => void;
+  /** Where onBack goes, when that is not the nearest parent. */
+  backLabel?: string;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
 }): React.JSX.Element {
@@ -131,7 +137,7 @@ export function PageHeader({
         type="button"
         variant="ghost"
         size="icon"
-        aria-label={`Back to ${parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!)}`}
+        aria-label={`Back to ${backLabel ?? (parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!))}`}
         className={cn(
           'hidden size-touch max-sm:inline-flex',
           stacked ? '-ml-[12px]' : '-ml-[8px]',
@@ -204,7 +210,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        '@container/page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]',
+        '@container/page-header relative overflow-hidden border-b border-border [scrollbar-gutter:stable]',
         stacked
           ? 'h-[60px]'
           : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
@@ -217,6 +223,9 @@ export function PageHeader({
             : 'items-center gap-[10px]',
           column,
         )}>
+        {edgeLead ? (
+          <span className="absolute top-[9px] left-[8px]">{edgeLead}</span>
+        ) : null}
         {backSlot}
         {parents.map((parent, index) => {
           const label = labelOfParent(parent);

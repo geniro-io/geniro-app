@@ -54,8 +54,12 @@ import { BackgroundJobsButton } from './components/background-jobs-button';
 import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
 import { BottomTabBar, useHeldTabBar } from './components/bottom-tab-bar';
 import { useReportOverlayOpen } from './components/browser-occlusion';
+import {
+  CameFromContext,
+  useWayBackOf,
+  type WayBack,
+} from './components/came-from';
 import { watchHardwareKeyboard } from './components/hardware-keyboard';
-import { LoadingState } from './components/load-state';
 import {
   countServersToMove,
   McpMigrationDialog,
@@ -63,10 +67,13 @@ import {
 import {
   type AppView,
   type NavDetails,
+  navItem,
   NavRail,
   sectionOf,
 } from './components/nav-rail';
+import { pageChunk, preloadPages } from './page-chunk';
 import { SectionNavContext } from './components/section-nav';
+import { SectionPage } from './components/section-page';
 import { ShortcutsDialog } from './components/shortcuts-dialog';
 import { useSideColumnHidden } from './components/side-column';
 import { StartupScreen } from './components/startup-screen';
@@ -137,6 +144,7 @@ import {
   useBackgroundJobHistory,
   useBackgroundJobs,
 } from './use-background-jobs';
+import { useCameFrom } from './use-came-from';
 import {
   CapabilitiesContext,
   useAgentIdentities,
@@ -146,11 +154,9 @@ import {
 // Code-split the conditionally-rendered views: Teams and Settings each bring
 // their own tree — eager imports would put both in the startup chunk of the
 // always-mounted shell.
-const Teams = lazy(() =>
-  import('./teams/Teams').then((m) => ({ default: m.Teams })),
-);
-const AgentsPage = lazy(() =>
-  import('./agents/agents-page').then((m) => ({ default: m.AgentsPage })),
+const Teams = pageChunk(() => import('./teams/Teams').then((m) => m.Teams));
+const AgentsPage = pageChunk(() =>
+  import('./agents/agents-page').then((m) => m.AgentsPage),
 );
 const LibraryMovedDialog = lazy(() =>
   import('./agents/library-moved-dialog').then((m) => ({
@@ -189,22 +195,42 @@ import { useCliAttention } from './settings/use-cli-attention';
 import { useMemoryWaitingCount } from './settings/use-memory-waiting-count';
 import { useSuggestedRepliesStatus } from './settings/use-suggested-replies-status';
 
-const Settings = lazy(() =>
-  import('./settings/Settings').then((m) => ({ default: m.Settings })),
+const Settings = pageChunk(() =>
+  import('./settings/Settings').then((m) => m.Settings),
 );
-const Tasks = lazy(() =>
-  import('./tasks/Tasks').then((m) => ({ default: m.Tasks })),
+const Tasks = pageChunk(() => import('./tasks/Tasks').then((m) => m.Tasks));
+const Scheduled = pageChunk(() =>
+  import('./scheduled/Scheduled').then((m) => m.Scheduled),
 );
-const Scheduled = lazy(() =>
-  import('./scheduled/Scheduled').then((m) => ({ default: m.Scheduled })),
+const Projects = pageChunk(() =>
+  import('./projects/Projects').then((m) => m.Projects),
 );
-const Projects = lazy(() =>
-  import('./projects/Projects').then((m) => ({ default: m.Projects })),
+const Knowledge = pageChunk(() =>
+  import('./knowledge/Knowledge').then((m) => m.Knowledge),
 );
-const Knowledge = lazy(() =>
-  import('./knowledge/Knowledge').then((m) => ({ default: m.Knowledge })),
-);
-const Mcp = lazy(() => import('./mcp/Mcp').then((m) => ({ default: m.Mcp })));
+const Mcp = pageChunk(() => import('./mcp/Mcp').then((m) => m.Mcp));
+
+/** What a back arrow calls the item it returns to. */
+const ITEM_WORDS: Partial<Record<AppView, string>> = {
+  chats: 'the chat',
+  agents: 'the agent',
+  teams: 'the team',
+  projects: 'the project',
+  scheduled: 'the schedule',
+  knowledge: 'the document',
+};
+
+/** In the order the rail and the tabs name them. */
+const PAGE_CHUNKS = [
+  Tasks,
+  AgentsPage,
+  Teams,
+  Knowledge,
+  Mcp,
+  Projects,
+  Scheduled,
+  Settings,
+];
 
 type Phase = 'loading' | 'onboarding' | 'ready';
 
@@ -491,11 +517,70 @@ export function App(): React.JSX.Element {
   );
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [memoryConflictsRequest, setMemoryConflictsRequest] = useState(false);
-  /** Leaves the section for the list — see `usePhoneBackEntry`. */
+  const settingsWayBackRef = useRef<WayBack | null>(null);
+  /** Leaves the section for the list, or for the screen a link was pressed on — see `usePhoneBackEntry`. */
   const settingsBack = usePhoneBackEntry(
     'settings',
     narrowViewport && view === 'settings' && settingsSectionOpen,
-    () => setSettingsSectionOpen(false),
+    () => {
+      setSettingsSectionOpen(false);
+      settingsWayBackRef.current?.go();
+    },
+  );
+  const [shownTeamSlug, setShownTeamSlug] = useState<string | null>(null);
+  /** Shows again the screen a link was pressed on; an item a page still shows is not opened a second time. */
+  const showAgain = useLatestCallback(
+    (at: { view: AppView; id: string | null }): void => {
+      if (at.view === 'projects') {
+        setProjectRequest({ projectId: at.id });
+      }
+      if (at.id !== null) {
+        if (at.view === 'chats' && at.id !== openRunId) {
+          setThreadRequest(at.id);
+        } else if (at.view === 'agents' && at.id !== shownAgentId) {
+          setAgentRequest(at.id);
+        } else if (at.view === 'teams' && at.id !== shownTeamSlug) {
+          setTeamRequest(at.id);
+        } else if (at.view === 'scheduled') {
+          setScheduleRequest({ scheduleId: at.id });
+        } else if (at.view === 'knowledge') {
+          setKnowledgeRequest({ documentId: at.id });
+        } else if (at.view === 'settings') {
+          setSettingsSection(at.id as SettingsSection);
+          setSettingsSectionOpen(true);
+        }
+      }
+      setView(at.view);
+    },
+    [],
+  );
+  const {
+    cameFrom,
+    note: noteJump,
+    reset: forgetJumps,
+  } = useCameFrom(() => {
+    const shown: Partial<Record<AppView, string | null>> = {
+      chats: openRunId,
+      agents: shownAgentId,
+      teams: shownTeamSlug,
+      projects: shownProjectId,
+      scheduled: shownScheduleId,
+      knowledge: shownDocumentId,
+      settings: settingsSectionOpen ? settingsSection : null,
+    };
+    const id = shown[view] ?? null;
+    return {
+      view,
+      id,
+      label:
+        (id === null ? undefined : ITEM_WORDS[view]) ?? navItem(view).label,
+      go: () => showAgain({ view, id }),
+    };
+  });
+  settingsWayBackRef.current = useWayBackOf(
+    cameFrom,
+    'settings',
+    view === 'settings' && settingsSectionOpen ? settingsSection : null,
   );
   const terminals = useTerminalTabs();
   /** The open thread's folder, reported up by `Chats` — where a new terminal starts. */
@@ -842,6 +927,7 @@ export function App(): React.JSX.Element {
 
   /** Opens a view from the menu or another page. Connections always opens on every server, where whatever its count calls to stands. */
   const openView = useLatestCallback((next: AppView): void => {
+    forgetJumps();
     if (next === 'mcp') {
       setMcpPlace(null);
     }
@@ -852,6 +938,7 @@ export function App(): React.JSX.Element {
       client: clientRef.current,
       onOpenMcpServers: () => openView('mcp'),
       onOpenSettings: (section: SettingsSection) => {
+        noteJump('settings', section);
         setSettingsSection(section);
         setSettingsSectionOpen(true);
         setView('settings');
@@ -1178,6 +1265,11 @@ export function App(): React.JSX.Element {
 
   useEffect(() => watchHardwareKeyboard(), []);
 
+  useEffect(
+    () => (connected ? preloadPages(PAGE_CHUNKS) : undefined),
+    [connected],
+  );
+
   // A run's banner brings the chat view with it — main has already raised the
   // window. Which thread it opens is `Chats`' own listener on the same channel;
   // it is split that way because the view is app state and the active run is
@@ -1195,6 +1287,7 @@ export function App(): React.JSX.Element {
           return;
         }
         if (activation.kind === 'schedule') {
+          noteJump('scheduled', activation.scheduleId);
           setScheduleRequest({ scheduleId: activation.scheduleId });
           setView('scheduled');
           return;
@@ -1261,6 +1354,7 @@ export function App(): React.JSX.Element {
       return null;
     }
     lastJumpRef.current = next;
+    noteJump('chats', next.runId);
     setThreadRequest(next.runId);
     setView('chats');
     return next;
@@ -1320,11 +1414,13 @@ export function App(): React.JSX.Element {
   // Both writes, in this order, on `Tasks`' reason: the request is what
   // `Chats` acts on.
   const openThreadFromTitleBar = useLatestCallback((runId: string): void => {
+    noteJump('chats', runId);
     setThreadRequest(runId);
     setView('chats');
   }, []);
   const openTaskFromTitleBar = useLatestCallback(
     (projectId: string, taskId: string): void => {
+      noteJump('tasks', taskId);
       setBoardProjectRequest({ projectId, taskId });
       setView('tasks');
     },
@@ -1399,6 +1495,7 @@ export function App(): React.JSX.Element {
   const openThreadFromPage = useLatestCallback(
     (runId: string, draft?: string): void => {
       setThreadDraft(draft ?? null);
+      noteJump('chats', runId);
       setThreadRequest(runId);
       setView('chats');
     },
@@ -1406,21 +1503,27 @@ export function App(): React.JSX.Element {
   );
   const openMemoryConflicts = useLatestCallback((): void => {
     setMemoryConflictsRequest(true);
+    noteJump('settings', 'memory');
     setSettingsSection('memory');
     setSettingsSectionOpen(true);
     setView('settings');
   }, []);
   const openKnowledge = useLatestCallback((target: KnowledgeRequest): void => {
+    if (target.documentId !== undefined || target.handle !== undefined) {
+      noteJump('knowledge', target.documentId ?? null);
+    }
     setKnowledgeRequest(target);
     setView('knowledge');
   }, []);
   const openMemory = useLatestCallback((memoryHandle: string): void => {
     setMemoryFocus(memoryHandle);
+    noteJump('settings', 'memory');
     setSettingsSection('memory');
     setSettingsSectionOpen(true);
     setView('settings');
   }, []);
   const openLessonsReview = useLatestCallback((): void => {
+    noteJump('settings', 'memory');
     setSettingsSection('memory');
     setSettingsSectionOpen(true);
     setView('settings');
@@ -1759,6 +1862,7 @@ export function App(): React.JSX.Element {
                         }}
                         onRelaunchUpdate={() => void update.relaunch()}
                         onShowUpdateDetails={() => {
+                          noteJump('settings', 'general');
                           setSettingsSection('general');
                           setSettingsSectionOpen(true);
                           setView('settings');
@@ -1828,6 +1932,7 @@ export function App(): React.JSX.Element {
                           remote
                             ? undefined
                             : () => {
+                                noteJump('settings', 'storage');
                                 setSettingsSection('storage');
                                 setSettingsSectionOpen(true);
                                 setView('settings');
@@ -1930,110 +2035,111 @@ export function App(): React.JSX.Element {
                           <DialogTakesBackContext.Provider
                             value={narrowViewport}>
                             <SectionNavContext.Provider value={sectionNav}>
-                              {/* Chats stays mounted (hidden) across nav switches so its live WS room
+                              <CameFromContext.Provider value={cameFrom}>
+                                {/* Chats stays mounted (hidden) across nav switches so its live WS room
             and active-run selection survive a trip to Settings/Teams. */}
-                              <div
-                                className={cn(
-                                  'min-h-0 flex-1',
-                                  (view !== 'chats' || showStartup) && 'hidden',
-                                )}>
-                                {handle && clientRef.current ? (
-                                  <Chats
-                                    client={clientRef.current}
-                                    handle={handle}
-                                    active={view === 'chats'}
-                                    transcriptPageCap={
-                                      isRemoteRuntime()
-                                        ? REMOTE_HISTORY_PAGE
-                                        : undefined
-                                    }
-                                    firstLaunchAgent={chatLaunch}
-                                    onFirstLaunchHandled={() =>
-                                      setChatLaunch(null)
-                                    }
-                                    onActiveRunChange={setOpenRunId}
-                                    boardWaits={boardWaits}
-                                    awaitingReplyRunIds={awaitingReply}
-                                    onDismissDecision={(runId, finishKey) =>
-                                      inbox.controls
-                                        .get()
-                                        .dismissFinish(runId, finishKey)
-                                    }
-                                    inbox={inbox}
-                                    managerOpen={managerOpen}
-                                    onManagerOpenChange={setManagerOpen}
-                                    managerSlotRef={setManagerSlot}
-                                    onToggleTerminal={
-                                      remote ? undefined : toggleFolderTerminal
-                                    }
-                                    onOpenAgentTerminal={
-                                      remote
-                                        ? undefined
-                                        : (agent) =>
-                                            terminals.openAgentTab(agent)
-                                    }
-                                    terminalOpen={terminals.open}
-                                    onFolderChange={setChatFolder}
-                                    // Chats has no route of its own to Settings — the nav rail is
-                                    // this component's. Handing it one callback is what lets the
-                                    // composer's "Manage fast actions" land ON the editor rather
-                                    // than on General with a hunt for it.
-                                    onOpenSettings={(section) => {
-                                      setSettingsSection(section);
-                                      setSettingsSectionOpen(true);
-                                      setView('settings');
-                                    }}
-                                    onOpenManagerMessage={(message) => {
-                                      setManagerMessage(message);
-                                      openManager();
-                                    }}
-                                    onOpenKnowledge={openKnowledge}
-                                    onOpenMemory={openMemory}
-                                    onOpenTeam={(slug) => {
-                                      setTeamRequest(slug);
-                                      setView('teams');
-                                    }}
-                                    onOpenAgent={(agentId) => {
-                                      setAgentRequest(agentId);
-                                      setView('agents');
-                                    }}
-                                    onOpenProject={(projectId) => {
-                                      setProjectRequest({ projectId });
-                                      setView('projects');
-                                    }}
-                                    onWaitingChange={setWaiting}
-                                    onJumpToWaiting={openMostUrgent}
-                                    phoneHomeSignal={homeSignals.chats ?? 0}
-                                    listRefreshSignal={chatListRefresh}
-                                    chatSearchSignal={chatSearchSignal}
-                                    command={chatCommand}
-                                    openRunId={threadRequest}
-                                    openRunDraft={threadDraft}
-                                    onRunOpened={() => {
-                                      setThreadRequest(null);
-                                      setThreadDraft(null);
-                                    }}
-                                    processesRequest={processesRequest}
-                                    onProcessesOpened={() => {
-                                      setProcessesRequest(null);
-                                    }}
-                                  />
-                                ) : null}
-                              </div>
-                              <Suspense
-                                fallback={
-                                  <LoadingState>Loading…</LoadingState>
-                                }>
+                                <div
+                                  className={cn(
+                                    'min-h-0 flex-1',
+                                    (view !== 'chats' || showStartup) &&
+                                      'hidden',
+                                  )}>
+                                  {handle && clientRef.current ? (
+                                    <Chats
+                                      client={clientRef.current}
+                                      handle={handle}
+                                      active={view === 'chats'}
+                                      transcriptPageCap={
+                                        isRemoteRuntime()
+                                          ? REMOTE_HISTORY_PAGE
+                                          : undefined
+                                      }
+                                      firstLaunchAgent={chatLaunch}
+                                      onFirstLaunchHandled={() =>
+                                        setChatLaunch(null)
+                                      }
+                                      onActiveRunChange={setOpenRunId}
+                                      boardWaits={boardWaits}
+                                      awaitingReplyRunIds={awaitingReply}
+                                      onDismissDecision={(runId, finishKey) =>
+                                        inbox.controls
+                                          .get()
+                                          .dismissFinish(runId, finishKey)
+                                      }
+                                      inbox={inbox}
+                                      managerOpen={managerOpen}
+                                      onManagerOpenChange={setManagerOpen}
+                                      managerSlotRef={setManagerSlot}
+                                      onToggleTerminal={
+                                        remote
+                                          ? undefined
+                                          : toggleFolderTerminal
+                                      }
+                                      onOpenAgentTerminal={
+                                        remote
+                                          ? undefined
+                                          : (agent) =>
+                                              terminals.openAgentTab(agent)
+                                      }
+                                      terminalOpen={terminals.open}
+                                      onFolderChange={setChatFolder}
+                                      // Chats has no route of its own to Settings — the nav rail is
+                                      // this component's. Handing it one callback is what lets the
+                                      // composer's "Manage fast actions" land ON the editor rather
+                                      // than on General with a hunt for it.
+                                      onOpenSettings={(section) => {
+                                        noteJump('settings', section);
+                                        setSettingsSection(section);
+                                        setSettingsSectionOpen(true);
+                                        setView('settings');
+                                      }}
+                                      onOpenManagerMessage={(message) => {
+                                        setManagerMessage(message);
+                                        openManager();
+                                      }}
+                                      onOpenKnowledge={openKnowledge}
+                                      onOpenMemory={openMemory}
+                                      onOpenTeam={(slug) => {
+                                        noteJump('teams', slug);
+                                        setTeamRequest(slug);
+                                        setView('teams');
+                                      }}
+                                      onOpenAgent={(agentId) => {
+                                        noteJump('agents', agentId);
+                                        setAgentRequest(agentId);
+                                        setView('agents');
+                                      }}
+                                      onOpenProject={(projectId) => {
+                                        noteJump('projects', projectId);
+                                        setProjectRequest({ projectId });
+                                        setView('projects');
+                                      }}
+                                      onWaitingChange={setWaiting}
+                                      onJumpToWaiting={openMostUrgent}
+                                      phoneHomeSignal={homeSignals.chats ?? 0}
+                                      listRefreshSignal={chatListRefresh}
+                                      chatSearchSignal={chatSearchSignal}
+                                      command={chatCommand}
+                                      openRunId={threadRequest}
+                                      openRunDraft={threadDraft}
+                                      onRunOpened={() => {
+                                        setThreadRequest(null);
+                                        setThreadDraft(null);
+                                      }}
+                                      processesRequest={processesRequest}
+                                      onProcessesOpened={() => {
+                                        setProcessesRequest(null);
+                                      }}
+                                    />
+                                  ) : null}
+                                </div>
                                 {/* `min-h-0 flex-1`, not `h-full`: `main` is now a flex COLUMN whose
               first child can be the connection strip, so a child claiming the
               full height would push the views past the bottom of the window
               by exactly the strip's height. */}
-                                <div
-                                  className={cn(
-                                    'min-h-0 flex-1',
-                                    (view !== 'agents' || showStartup) &&
-                                      'hidden',
-                                  )}>
+                                <SectionPage
+                                  view="agents"
+                                  hidden={view !== 'agents' || showStartup}>
                                   {agentsMounted ? (
                                     <AgentsPage
                                       phoneHomeSignal={homeSignals.agents ?? 0}
@@ -2050,18 +2156,16 @@ export function App(): React.JSX.Element {
                                       }
                                       onAgentShown={setShownAgentId}
                                       onOpenTeam={(slug) => {
+                                        noteJump('teams', slug);
                                         setTeamRequest(slug);
                                         setView('teams');
                                       }}
                                     />
                                   ) : null}
-                                </div>
-                                <div
-                                  className={cn(
-                                    'min-h-0 flex-1',
-                                    (view !== 'teams' || showStartup) &&
-                                      'hidden',
-                                  )}>
+                                </SectionPage>
+                                <SectionPage
+                                  view="teams"
+                                  hidden={view !== 'teams' || showStartup}>
                                   {teamsMounted ? (
                                     <Teams
                                       phoneHomeSignal={homeSignals.teams ?? 0}
@@ -2076,17 +2180,21 @@ export function App(): React.JSX.Element {
                                       onOpenRequestHandled={() =>
                                         setTeamRequest(null)
                                       }
+                                      onTeamShown={setShownTeamSlug}
                                       onOpenSettings={(section) => {
+                                        noteJump('settings', section);
                                         setSettingsSection(section);
                                         setSettingsSectionOpen(true);
                                         setView('settings');
                                       }}
                                       onOpenMcpServers={() => openView('mcp')}
                                       onOpenProject={(projectId) => {
+                                        noteJump('projects', projectId);
                                         setProjectRequest({ projectId });
                                         setView('projects');
                                       }}
                                       onOpenAgent={(agentId: string) => {
+                                        noteJump('agents', agentId);
                                         setAgentRequest(agentId);
                                         setView('agents');
                                       }}
@@ -2094,15 +2202,14 @@ export function App(): React.JSX.Element {
                                       onOpenThread={openThreadFromPage}
                                     />
                                   ) : null}
-                                </div>
-                                <div
-                                  data-slot="tasks-view"
-                                  className={cn(
-                                    'min-h-0 flex-1',
+                                </SectionPage>
+                                <SectionPage
+                                  view={view === 'scheduled' ? view : 'tasks'}
+                                  slot="tasks-view"
+                                  hidden={
                                     sectionOf(view) !== 'tasks' || showStartup
-                                      ? 'hidden'
-                                      : 'max-sm:flex max-sm:flex-col',
-                                  )}>
+                                  }
+                                  className="max-sm:flex max-sm:flex-col">
                                   <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
                                     {tasksMounted ? (
                                       <Tasks
@@ -2114,6 +2221,7 @@ export function App(): React.JSX.Element {
                                         // acts on, and switching first would show the previous
                                         // thread for a frame.
                                         onOpenThread={(runId) => {
+                                          noteJump('chats', runId);
                                           setThreadRequest(runId);
                                           setView('chats');
                                         }}
@@ -2122,6 +2230,7 @@ export function App(): React.JSX.Element {
                                           setBoardProjectRequest(null)
                                         }
                                         onOpenProjectPage={(projectId) => {
+                                          noteJump('projects', projectId);
                                           setProjectRequest({ projectId });
                                           setView('projects');
                                         }}
@@ -2153,9 +2262,9 @@ export function App(): React.JSX.Element {
                                       />
                                     ) : null}
                                   </div>
-                                </div>
+                                </SectionPage>
                                 {view === 'projects' && !showStartup ? (
-                                  <div className="min-h-0 flex-1">
+                                  <SectionPage view="projects">
                                     <Projects
                                       handle={handle}
                                       client={clientRef.current}
@@ -2172,10 +2281,12 @@ export function App(): React.JSX.Element {
                                         setView('tasks');
                                       }}
                                       onOpenTeam={(slug) => {
+                                        noteJump('teams', slug);
                                         setTeamRequest(slug);
                                         setView('teams');
                                       }}
                                       onNewAgent={(projectId) => {
+                                        noteJump('agents', null);
                                         setNewAgentRequest(projectId);
                                         setView('agents');
                                       }}
@@ -2187,7 +2298,7 @@ export function App(): React.JSX.Element {
                                       }}
                                       onOpenThread={openThreadFromPage}
                                     />
-                                  </div>
+                                  </SectionPage>
                                 ) : null}
                                 {handle !== null &&
                                 apis !== null &&
@@ -2212,7 +2323,7 @@ export function App(): React.JSX.Element {
                                   />
                                 ) : null}
                                 {view === 'knowledge' && !showStartup ? (
-                                  <div className="min-h-0 flex-1">
+                                  <SectionPage view="knowledge">
                                     <Knowledge
                                       handle={handle}
                                       client={clientRef.current}
@@ -2228,10 +2339,10 @@ export function App(): React.JSX.Element {
                                         homeSignals.knowledge ?? 0
                                       }
                                     />
-                                  </div>
+                                  </SectionPage>
                                 ) : null}
                                 {view === 'mcp' && !showStartup ? (
-                                  <div className="min-h-0 flex-1">
+                                  <SectionPage view="mcp">
                                     <Mcp
                                       api={apis?.mcpRegistry ?? null}
                                       projects={apis?.projects ?? null}
@@ -2246,10 +2357,10 @@ export function App(): React.JSX.Element {
                                         setMcpAddRequest(null)
                                       }
                                     />
-                                  </div>
+                                  </SectionPage>
                                 ) : null}
                                 {view === 'settings' && onboarding === null ? (
-                                  <div className="min-h-0 flex-1">
+                                  <SectionPage view="settings">
                                     <Settings
                                       handle={handle}
                                       client={clientRef.current}
@@ -2290,9 +2401,9 @@ export function App(): React.JSX.Element {
                                         }
                                       }}
                                     />
-                                  </div>
+                                  </SectionPage>
                                 ) : null}
-                              </Suspense>
+                              </CameFromContext.Provider>
                             </SectionNavContext.Provider>
                           </DialogTakesBackContext.Provider>
                           {/* Above the debug drawer and, like it, below every view. */}
@@ -2363,6 +2474,7 @@ export function App(): React.JSX.Element {
                     onClose={whatsNew.dismiss}
                     onOpenFullChangelog={() => {
                       whatsNew.dismiss();
+                      noteJump('settings', 'changelog');
                       setSettingsSection('changelog');
                       setSettingsSectionOpen(true);
                       setView('settings');
@@ -2390,6 +2502,7 @@ export function App(): React.JSX.Element {
                   {remote ? null : (
                     <DictationHost
                       onOpenVoiceSettings={() => {
+                        noteJump('settings', 'voice');
                         setSettingsSection('voice');
                         setSettingsSectionOpen(true);
                         setView('settings');

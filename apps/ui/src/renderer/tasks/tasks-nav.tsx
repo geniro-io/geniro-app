@@ -29,8 +29,10 @@ export type BoardSection =
   /** `from`: the list it was opened from, which its way back returns to. */
   | { kind: 'epic'; epicId: string; from: 'tasks' | 'epics' };
 
-const ROW_CLASS =
-  'flex h-[30px] min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] transition-colors duration-fast ease-standard is-hover:bg-card focus-outline';
+const ROW_BASE_CLASS =
+  'flex h-[30px] min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] transition-colors duration-fast ease-standard';
+
+const ROW_CLASS = cn(ROW_BASE_CLASS, 'is-hover:bg-card focus-outline-inset');
 
 function AutopilotPaused({
   project,
@@ -261,9 +263,13 @@ function ProjectRows({
   return (
     <div className="flex flex-col gap-[2px]">
       <div
+        data-slot="project-row"
+        data-tip-side="right"
         className={cn(
-          'flex min-w-0 items-center rounded-control',
-          current && 'bg-accent',
+          'flex min-w-0 items-center rounded-control transition-colors duration-fast ease-standard has-[[data-nav-row]:focus-visible]:outline-2 has-[[data-nav-row]:focus-visible]:outline-ring has-[[data-nav-row]:focus-visible]:outline-solid has-[[data-nav-row]:focus-visible]:-outline-offset-2',
+          current
+            ? 'bg-accent'
+            : 'is-hover:bg-card has-[:focus-visible]:bg-card',
         )}>
         <button
           type="button"
@@ -272,7 +278,7 @@ function ProjectRows({
           aria-label={`${unfolded ? 'Hide' : 'Show'} the initiatives of ${project.name}`}
           title={unfolded ? 'Hide initiatives' : 'Show initiatives'}
           onClick={() => onUnfold(!unfolded)}
-          className="flex h-[30px] w-[24px] shrink-0 cursor-pointer items-center justify-center rounded-control text-hint transition-colors duration-fast ease-standard focus-outline-inset is-hover:text-foreground">
+          className="flex h-[30px] w-[24px] shrink-0 cursor-pointer items-center justify-center rounded-control text-hint transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-foreground/8 is-hover:text-foreground">
           <FoldChevron open={unfolded} className="size-[12px]" />
         </button>
         <button
@@ -282,10 +288,9 @@ function ProjectRows({
           aria-current={current ? 'page' : undefined}
           onClick={onOpen}
           className={cn(
-            ROW_CLASS,
-            'pl-[2px] text-foreground',
+            ROW_BASE_CLASS,
+            'pl-[2px] text-foreground outline-none',
             open && 'font-semibold',
-            current && 'is-hover:bg-transparent',
           )}>
           {color === undefined ? null : <PaletteDot color={color} size="sm" />}
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
@@ -362,7 +367,7 @@ function EpicRows({
   const listed = section?.kind === 'epics';
   return (
     <>
-      <div className="flex">
+      <div className="flex" data-tip-side="right">
         <button
           type="button"
           data-nav-row
@@ -384,7 +389,7 @@ function EpicRows({
       {epics.slice(0, EPICS_SHOWN).map((epic) => {
         const current = section?.kind === 'epic' && section.epicId === epic.id;
         return (
-          <div key={epic.id} className="flex">
+          <div key={epic.id} className="flex" data-tip-side="right">
             <button
               type="button"
               data-nav-row

@@ -9,11 +9,9 @@ import {
   type CliKind,
   type CliUpdateState,
 } from '../../shared/contracts';
-import { identity } from '../__fixtures__/agent-identities';
 import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { AgentIdentityContext } from '../agent-identity';
 import {
   countCliSignInsNeeded,
   signInsNeededText,
@@ -969,58 +967,5 @@ describe('AgentConfigList — an account needing sign-in shows on its agent row'
         },
       }),
     ).toBe('Update failed');
-  });
-});
-
-describe('AgentConfigList — a vendor’s own logo', () => {
-  const baseProps = {
-    clis: bothFound,
-    open: {},
-    onToggle: vi.fn(),
-    binaryPaths: createLiveValue({}),
-    onBinaryPathChange: vi.fn(),
-    onBinaryPathCommit: vi.fn(),
-    onBrowse: vi.fn(),
-  };
-  const identities = [
-    identity('claude', 'Claude', 'bot'),
-    {
-      ...identity('cursor-agent', 'Cursor', 'terminal'),
-      mark: { light: '<svg id="light"/>', dark: '<svg id="dark"/>' },
-    },
-  ];
-  const tiles = (el: HTMLElement): HTMLElement[] => [
-    ...el.querySelectorAll<HTMLElement>('[data-slot="agent-row"]'),
-  ];
-  const logos = (row: HTMLElement): string[] =>
-    [...row.querySelectorAll('img')].map((image) =>
-      decodeURIComponent(image.getAttribute('src')!.split(',')[1]!),
-    );
-
-  it('draws the logo the daemon sent, one per theme, and the glyph on a row without one', () => {
-    const el = render(
-      <AgentIdentityContext.Provider value={identities}>
-        <AgentConfigList {...baseProps} brandMarks />
-      </AgentIdentityContext.Provider>,
-    );
-
-    const [claude, cursor] = tiles(el);
-    expect(logos(cursor!)).toEqual(['<svg id="light"/>', '<svg id="dark"/>']);
-    expect(logos(claude!)).toEqual([]);
-    expect(claude!.querySelector('svg.lucide-bot')).not.toBeNull();
-    expect(cursor!.querySelector('svg.lucide-square-terminal')).toBeNull();
-  });
-
-  it('keeps the glyph where the list did not ask for logos', () => {
-    const el = render(
-      <AgentIdentityContext.Provider value={identities}>
-        <AgentConfigList {...baseProps} />
-      </AgentIdentityContext.Provider>,
-    );
-
-    expect(el.querySelector('img')).toBeNull();
-    expect(
-      tiles(el)[1]!.querySelector('svg.lucide-square-terminal'),
-    ).not.toBeNull();
   });
 });

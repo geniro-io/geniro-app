@@ -373,6 +373,11 @@ describe('responseTimeoutFor', () => {
     );
     expect(press).toBeGreaterThan(60 * 60_000);
     expect(press).toBeLessThan(PLUGIN_PRESS_TIMEOUT_MS);
+    expect(responseTimeoutFor('POST', '/v1/plugins/deploys/check')).toBe(press);
+    expect(
+      responseTimeoutFor('POST', '/v1/plugin-messages/m1/items/2/press'),
+    ).toBe(press);
+    expect(responseTimeoutFor('POST', '/v1/plugins/deploys/tools')).toBe(run);
   });
 
   it('gives a system analysis its whole three minutes to start on a phone, and answers before the renderer gives up', () => {

@@ -226,6 +226,8 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   read_plugin: null,
   // A read of Geniro's MCP list: it draws no card, so its row stays hidden.
   read_mcp_servers: null,
+  // A press shows on the message it answers, a Start asks by a row of its own.
+  plugin_item: null,
 };
 
 /** The bare tool names, for the matching below. */

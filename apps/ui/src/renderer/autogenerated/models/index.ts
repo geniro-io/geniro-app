@@ -19223,6 +19223,31 @@ export interface PluginAdmitsDto {
 /**
  * 
  * @export
+ * @interface PluginAgent
+ */
+export interface PluginAgent {
+    /**
+     * 
+     * @type {Array<PluginStep>}
+     * @memberof PluginAgent
+     */
+    steps: Array<PluginStep>;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginAgent
+     */
+    readAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginAgent
+     */
+    problem: string | null;
+}
+/**
+ * 
+ * @export
  * @interface PluginApproveRequestDto
  */
 export interface PluginApproveRequestDto {
@@ -19232,6 +19257,12 @@ export interface PluginApproveRequestDto {
      * @memberof PluginApproveRequestDto
      */
     hash: string;
+    /**
+     * The keys of the unmarked tools the user said only read, as `toolKey` of the step lists them
+     * @type {Array<string>}
+     * @memberof PluginApproveRequestDto
+     */
+    checkedTools?: Array<string>;
 }
 /**
  * 
@@ -19343,6 +19374,24 @@ export interface PluginBlock {
     placesOn: Array<PluginBlockPlacesOnEnum>;
     /**
      * 
+     * @type {PluginScheduleStanding}
+     * @memberof PluginBlock
+     */
+    schedule: PluginScheduleStanding | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    check: string | null;
+    /**
+     * 
+     * @type {PluginLastRun}
+     * @memberof PluginBlock
+     */
+    lastRun: PluginLastRun | null;
+    /**
+     * 
      * @type {PluginRunResult}
      * @memberof PluginBlock
      */
@@ -19415,7 +19464,7 @@ export interface PluginButton {
      * @type {string}
      * @memberof PluginButton
      */
-    command: string;
+    command: string | null;
     /**
      * 
      * @type {boolean}
@@ -19428,6 +19477,31 @@ export interface PluginButton {
      * @memberof PluginButton
      */
     env: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface PluginCheckRequestDto
+ */
+export interface PluginCheckRequestDto {
+    /**
+     * A thread: its folder
+     * @type {string}
+     * @memberof PluginCheckRequestDto
+     */
+    runId?: string;
+    /**
+     * A project: its own folder, with no thread
+     * @type {string}
+     * @memberof PluginCheckRequestDto
+     */
+    projectId?: string;
+    /**
+     * With projectId: the folder the user was shown
+     * @type {string}
+     * @memberof PluginCheckRequestDto
+     */
+    folder?: string;
 }
 /**
  * 
@@ -19507,6 +19581,30 @@ export interface PluginDetailDto {
      * @memberof PluginDetailDto
      */
     hasSample: boolean;
+    /**
+     * 
+     * @type {PluginAgent}
+     * @memberof PluginDetailDto
+     */
+    agent: PluginAgent | null;
+    /**
+     * 
+     * @type {PluginScheduleTimes}
+     * @memberof PluginDetailDto
+     */
+    schedule: PluginScheduleTimes | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginDetailDto
+     */
+    message: string | null;
+    /**
+     * How many values it keeps
+     * @type {number}
+     * @memberof PluginDetailDto
+     */
+    records: number;
 }
 
 
@@ -19640,6 +19738,149 @@ export interface PluginFileSaveRequestDto {
 /**
  * 
  * @export
+ * @interface PluginItemPressDto
+ */
+export interface PluginItemPressDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginItemPressDto
+     */
+    button: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginItemStartDto
+ */
+export interface PluginItemStartDto {
+    /**
+     * The project the user chose
+     * @type {string}
+     * @memberof PluginItemStartDto
+     */
+    projectId: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginKeptData
+ */
+export interface PluginKeptData {
+    /**
+     * What names it, a removed plugin’s too
+     * @type {string}
+     * @memberof PluginKeptData
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginKeptData
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginKeptData
+     */
+    name: string;
+    /**
+     * Its plugin is gone; only its data is left
+     * @type {boolean}
+     * @memberof PluginKeptData
+     */
+    removed: boolean;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginKeptData
+     */
+    records: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginKeptData
+     */
+    bytes: number;
+}
+/**
+ * 
+ * @export
+ * @interface PluginKeptDataListDto
+ */
+export interface PluginKeptDataListDto {
+    /**
+     * 
+     * @type {Array<PluginKeptData>}
+     * @memberof PluginKeptDataListDto
+     */
+    plugins: Array<PluginKeptData>;
+}
+/**
+ * 
+ * @export
+ * @interface PluginLastRun
+ */
+export interface PluginLastRun {
+    /**
+     * ISO 8601
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    startedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    finishedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    by: PluginLastRunByEnum;
+    /**
+     * `sent` wrote a message, `nothing` found nothing to say, `done` has no message to write
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    state: PluginLastRunStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    reason: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginLastRunByEnum = {
+    Schedule: 'schedule',
+    User: 'user'
+} as const;
+export type PluginLastRunByEnum = typeof PluginLastRunByEnum[keyof typeof PluginLastRunByEnum];
+
+/**
+ * @export
+ */
+export const PluginLastRunStateEnum = {
+    Running: 'running',
+    Sent: 'sent',
+    Nothing: 'nothing',
+    Done: 'done',
+    Failed: 'failed',
+    Skipped: 'skipped'
+} as const;
+export type PluginLastRunStateEnum = typeof PluginLastRunStateEnum[keyof typeof PluginLastRunStateEnum];
+
+/**
+ * 
+ * @export
  * @interface PluginListDto
  */
 export interface PluginListDto {
@@ -19650,6 +19891,320 @@ export interface PluginListDto {
      */
     plugins: Array<PluginSummary>;
 }
+/**
+ * 
+ * @export
+ * @interface PluginMessageButton
+ */
+export interface PluginMessageButton {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageButton
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageButton
+     */
+    label: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginMessageButton
+     */
+    confirm: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageButton
+     */
+    command: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageItem
+ */
+export interface PluginMessageItem {
+    /**
+     * Counted from 1
+     * @type {number}
+     * @memberof PluginMessageItem
+     */
+    number: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {PluginMessageItemProject}
+     * @memberof PluginMessageItem
+     */
+    project: PluginMessageItemProject | null;
+    /**
+     * 
+     * @type {PluginMessageItemLink}
+     * @memberof PluginMessageItem
+     */
+    link: PluginMessageItemLink | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    at: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    task: string | null;
+    /**
+     * 
+     * @type {PluginMessageItemAnswer}
+     * @memberof PluginMessageItem
+     */
+    answer: PluginMessageItemAnswer | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageItemAnswer
+ */
+export interface PluginMessageItemAnswer {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    label: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    at: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    kind: PluginMessageItemAnswerKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    failure: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginMessageItemAnswerKindEnum = {
+    Button: 'button',
+    Start: 'start'
+} as const;
+export type PluginMessageItemAnswerKindEnum = typeof PluginMessageItemAnswerKindEnum[keyof typeof PluginMessageItemAnswerKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginMessageItemLink
+ */
+export interface PluginMessageItemLink {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemLink
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemLink
+     */
+    site: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageItemProject
+ */
+export interface PluginMessageItemProject {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemProject
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemProject
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemProject
+     */
+    folder: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageViewDto
+ */
+export interface PluginMessageViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    slug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    kind: PluginMessageViewDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    intro: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    at: string;
+    /**
+     * 
+     * @type {PluginMessageItemProject}
+     * @memberof PluginMessageViewDto
+     */
+    project: PluginMessageItemProject | null;
+    /**
+     * 
+     * @type {Array<PluginMessageItem>}
+     * @memberof PluginMessageViewDto
+     */
+    items: Array<PluginMessageItem>;
+    /**
+     * 
+     * @type {Array<PluginNotice>}
+     * @memberof PluginMessageViewDto
+     */
+    notices: Array<PluginNotice>;
+    /**
+     * 
+     * @type {Array<PluginMessageButton>}
+     * @memberof PluginMessageViewDto
+     */
+    buttons: Array<PluginMessageButton>;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    closed: PluginMessageViewDtoClosedEnum | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginMessageViewDtoKindEnum = {
+    Items: 'items',
+    Notice: 'notice'
+} as const;
+export type PluginMessageViewDtoKindEnum = typeof PluginMessageViewDtoKindEnum[keyof typeof PluginMessageViewDtoKindEnum];
+
+/**
+ * @export
+ */
+export const PluginMessageViewDtoClosedEnum = {
+    Replaced: 'replaced',
+    Plugin: 'plugin'
+} as const;
+export type PluginMessageViewDtoClosedEnum = typeof PluginMessageViewDtoClosedEnum[keyof typeof PluginMessageViewDtoClosedEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginNotice
+ */
+export interface PluginNotice {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginNotice
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginNotice
+     */
+    action: PluginNoticeActionEnum | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginNoticeActionEnum = {
+    Mcp: 'mcp',
+    Accounts: 'accounts',
+    Plugin: 'plugin'
+} as const;
+export type PluginNoticeActionEnum = typeof PluginNoticeActionEnum[keyof typeof PluginNoticeActionEnum];
+
 /**
  * 
  * @export
@@ -19701,6 +20256,12 @@ export interface PluginPatchRequestDto {
     places?: Array<PluginPatchRequestDtoPlacesEnum>;
     /**
      * 
+     * @type {PluginPatchRequestDtoSchedule}
+     * @memberof PluginPatchRequestDto
+     */
+    schedule?: PluginPatchRequestDtoSchedule;
+    /**
+     * 
      * @type {string}
      * @memberof PluginPatchRequestDto
      */
@@ -19716,6 +20277,47 @@ export const PluginPatchRequestDtoPlacesEnum = {
     Project: 'project'
 } as const;
 export type PluginPatchRequestDtoPlacesEnum = typeof PluginPatchRequestDtoPlacesEnum[keyof typeof PluginPatchRequestDtoPlacesEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginPatchRequestDtoSchedule
+ */
+export interface PluginPatchRequestDtoSchedule {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginPatchRequestDtoSchedule
+     */
+    on?: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginPatchRequestDtoSchedule
+     */
+    days?: Array<PluginPatchRequestDtoScheduleDaysEnum>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginPatchRequestDtoSchedule
+     */
+    times?: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginPatchRequestDtoScheduleDaysEnum = {
+    Mon: 'mon',
+    Tue: 'tue',
+    Wed: 'wed',
+    Thu: 'thu',
+    Fri: 'fri',
+    Sat: 'sat',
+    Sun: 'sun'
+} as const;
+export type PluginPatchRequestDtoScheduleDaysEnum = typeof PluginPatchRequestDtoScheduleDaysEnum[keyof typeof PluginPatchRequestDtoScheduleDaysEnum];
 
 /**
  * 
@@ -19773,6 +20375,12 @@ export interface PluginPress {
      * @memberof PluginPress
      */
     item: number | null;
+    /**
+     * Pressed on an item of a message, which shows how it went itself
+     * @type {boolean}
+     * @memberof PluginPress
+     */
+    onMessage: boolean;
     /**
      * When the command started (ISO 8601)
      * @type {string}
@@ -19900,6 +20508,19 @@ export interface PluginProjectBlocksDto {
 /**
  * 
  * @export
+ * @interface PluginProposalToolsRequestDto
+ */
+export interface PluginProposalToolsRequestDto {
+    /**
+     * The keys of the unmarked tools the user said only read, as `toolKey` of the step lists them
+     * @type {Array<string>}
+     * @memberof PluginProposalToolsRequestDto
+     */
+    checkedTools: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface PluginRemovedDto
  */
 export interface PluginRemovedDto {
@@ -19993,6 +20614,119 @@ export interface PluginRunResult {
 /**
  * 
  * @export
+ * @interface PluginScheduleStanding
+ */
+export interface PluginScheduleStanding {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginScheduleStanding
+     */
+    on: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginScheduleStanding
+     */
+    days: Array<PluginScheduleStandingDaysEnum>;
+    /**
+     * HH:MM, the Mac's local time
+     * @type {Array<string>}
+     * @memberof PluginScheduleStanding
+     */
+    times: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginScheduleStanding
+     */
+    nextRunAt: string | null;
+    /**
+     * Stopped here by three failures in a row, until a run works
+     * @type {boolean}
+     * @memberof PluginScheduleStanding
+     */
+    paused: boolean;
+    /**
+     * False when no project of Geniro lies in its folders here
+     * @type {boolean}
+     * @memberof PluginScheduleStanding
+     */
+    runsHere: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const PluginScheduleStandingDaysEnum = {
+    Mon: 'mon',
+    Tue: 'tue',
+    Wed: 'wed',
+    Thu: 'thu',
+    Fri: 'fri',
+    Sat: 'sat',
+    Sun: 'sun'
+} as const;
+export type PluginScheduleStandingDaysEnum = typeof PluginScheduleStandingDaysEnum[keyof typeof PluginScheduleStandingDaysEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginScheduleTimes
+ */
+export interface PluginScheduleTimes {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginScheduleTimes
+     */
+    on: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginScheduleTimes
+     */
+    days: Array<PluginScheduleTimesDaysEnum>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginScheduleTimes
+     */
+    times: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginScheduleTimesDaysEnum = {
+    Mon: 'mon',
+    Tue: 'tue',
+    Wed: 'wed',
+    Thu: 'thu',
+    Fri: 'fri',
+    Sat: 'sat',
+    Sun: 'sun'
+} as const;
+export type PluginScheduleTimesDaysEnum = typeof PluginScheduleTimesDaysEnum[keyof typeof PluginScheduleTimesDaysEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginSchedulesWaitingDto
+ */
+export interface PluginSchedulesWaitingDto {
+    /**
+     * A switched-on schedule has a run ahead, so the daemon stays up
+     * @type {boolean}
+     * @memberof PluginSchedulesWaitingDto
+     */
+    waiting: boolean;
+}
+/**
+ * 
+ * @export
  * @interface PluginSiteEntry
  */
 export interface PluginSiteEntry {
@@ -20015,6 +20749,131 @@ export interface PluginSiteEntry {
      */
     plain: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface PluginStep
+ */
+export interface PluginStep {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    buttonId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    account: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    project: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {Array<PluginStepServer>}
+     * @memberof PluginStep
+     */
+    servers: Array<PluginStepServer>;
+}
+/**
+ * 
+ * @export
+ * @interface PluginStepServer
+ */
+export interface PluginStepServer {
+    /**
+     * As the plugin names it
+     * @type {string}
+     * @memberof PluginStepServer
+     */
+    server: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStepServer
+     */
+    state: PluginStepServerStateEnum | null;
+    /**
+     * 
+     * @type {Array<PluginStepTool>}
+     * @memberof PluginStepServer
+     */
+    tools: Array<PluginStepTool>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginStepServerStateEnum = {
+    Connected: 'connected',
+    NeedsSignIn: 'needs_sign_in',
+    Unavailable: 'unavailable',
+    Missing: 'missing'
+} as const;
+export type PluginStepServerStateEnum = typeof PluginStepServerStateEnum[keyof typeof PluginStepServerStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginStepTool
+ */
+export interface PluginStepTool {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStepTool
+     */
+    name: string;
+    /**
+     * What the server itself says the tool does
+     * @type {string}
+     * @memberof PluginStepTool
+     */
+    mark: PluginStepToolMarkEnum;
+    /**
+     * What names it when the user ticks it
+     * @type {string}
+     * @memberof PluginStepTool
+     */
+    key: string;
+    /**
+     * The user said that this unmarked tool only reads
+     * @type {boolean}
+     * @memberof PluginStepTool
+     */
+    checked: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const PluginStepToolMarkEnum = {
+    Reads: 'reads',
+    Unmarked: 'unmarked',
+    Changes: 'changes',
+    Missing: 'missing'
+} as const;
+export type PluginStepToolMarkEnum = typeof PluginStepToolMarkEnum[keyof typeof PluginStepToolMarkEnum];
+
 /**
  * 
  * @export
@@ -20081,6 +20940,30 @@ export interface PluginSummary {
      * @memberof PluginSummary
      */
     places: Array<PluginSummaryPlacesEnum>;
+    /**
+     * Whether one of its buttons asks an agent to read MCP servers
+     * @type {boolean}
+     * @memberof PluginSummary
+     */
+    hasSteps: boolean;
+    /**
+     * 
+     * @type {PluginScheduleTimes}
+     * @memberof PluginSummary
+     */
+    schedule: PluginScheduleTimes | null;
+    /**
+     * How many values it keeps
+     * @type {number}
+     * @memberof PluginSummary
+     */
+    records: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummary
+     */
+    dataId: string | null;
     /**
      * 
      * @type {string}
@@ -20214,6 +21097,19 @@ export interface PluginSummaryReadingBarsInner {
      * @memberof PluginSummaryReadingBarsInner
      */
     bad: number;
+}
+/**
+ * 
+ * @export
+ * @interface PluginToolsRequestDto
+ */
+export interface PluginToolsRequestDto {
+    /**
+     * The version of the folder on screen
+     * @type {string}
+     * @memberof PluginToolsRequestDto
+     */
+    hash: string;
 }
 /**
  * 
@@ -35363,7 +36259,7 @@ export interface UsageStatsDto {
      */
     byTeam: Array<UsageGroup>;
     /**
-     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries; the user's own work is in no row
+     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries, `plugin` the agent steps of plugins; the user's own work is in no row
      * @type {Array<UsageGroup>}
      * @memberof UsageStatsDto
      */

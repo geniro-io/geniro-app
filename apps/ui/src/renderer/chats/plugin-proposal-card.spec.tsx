@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { stepsAgent } from '../__fixtures__/plugin-messages';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { openFold, verdictOf } from '../__tests__/receipt';
 import type { DaemonApis } from '../daemon-api';
@@ -57,6 +58,9 @@ const CARD: PluginCard = {
     { id: 'refresh', command: 'node weather.js --now', confirm: false },
     { id: 'publish', command: 'node publish.js', confirm: true },
   ],
+  agent: null,
+  schedule: null,
+  managerMessage: null,
   view: VIEW,
   page: null,
   sites: [],
@@ -182,6 +186,67 @@ describe('PluginProposalCard', () => {
 
     expect(onRespond).toHaveBeenCalledTimes(1);
     expect(onRespond).toHaveBeenCalledWith(true);
+  });
+
+  it('holds Approve until each unmarked tool is ticked, and tells the daemon of the tick before the answer', async () => {
+    const order: string[] = [];
+    const checkPluginProposalTools = vi.fn(async () => {
+      order.push('tick');
+    });
+    const el = renderCard(
+      { ...CARD, agent: stepsAgent(), proposalId: 'p-1' },
+      {
+        api: { checkPluginProposalTools },
+        onRespond: () => void order.push('approve'),
+      },
+    );
+    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+
+    click(el.querySelector<HTMLElement>('[role="checkbox"]')!);
+    await act(async () => buttonNamed(el, 'Approve').click());
+
+    expect(checkPluginProposalTools).toHaveBeenCalledWith({
+      proposalId: 'p-1',
+      pluginProposalToolsRequestDto: { checkedTools: ['k-search'] },
+    });
+    expect(order).toEqual(['tick', 'approve']);
+  });
+
+  it('does not approve when the tick could not be told, and says why', async () => {
+    const onRespond = vi.fn();
+    const el = renderCard(
+      { ...CARD, agent: stepsAgent(), proposalId: 'p-1' },
+      {
+        api: {
+          checkPluginProposalTools: vi
+            .fn()
+            .mockRejectedValue(new Error('its files are gone')),
+        },
+        onRespond,
+      },
+    );
+
+    click(el.querySelector<HTMLElement>('[role="checkbox"]')!);
+    await act(async () => buttonNamed(el, 'Approve').click());
+
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('its files are gone');
+  });
+
+  it('says when it would run by itself and what it writes to the manager', () => {
+    const el = renderCard({
+      ...CARD,
+      schedule: {
+        on: true,
+        days: ['mon', 'tue', 'wed', 'thu', 'fri'],
+        times: ['08:30'],
+        keptOff: false,
+      },
+      managerMessage: 'Day summary',
+    });
+
+    expect(el.textContent).toContain('Weekdays at 08:30');
+    expect(el.textContent).toContain('Day summary');
   });
 
   it('says Not saved and the whole reason, folded and open, never that it was approved', () => {

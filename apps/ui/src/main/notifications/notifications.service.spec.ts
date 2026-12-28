@@ -444,6 +444,7 @@ describe('NotificationService: the event switches and the log', () => {
     finished: true,
     failed: true,
     monitor: true,
+    plugin: true,
   };
   const withLog = (
     over: Partial<Settings> = {},
@@ -479,6 +480,16 @@ describe('NotificationService: the event switches and the log', () => {
     },
   );
 
+  it('opens the manager’s chat from the banner of a plugin’s message', () => {
+    const { service, notifier } = withLog();
+    const to = { window: fakeWindow(), onActivate: vi.fn() };
+
+    service.post({ ...notification, kind: 'plugin', runId: '' }, to);
+    notifier.click();
+
+    expect(to.onActivate).toHaveBeenCalledWith({ kind: 'manager' });
+  });
+
   it('posts a notice that is no thread event whatever the event switches say', () => {
     const { service, notifier } = withLog({
       notificationEvents: {
@@ -488,6 +499,7 @@ describe('NotificationService: the event switches and the log', () => {
         finished: false,
         failed: false,
         monitor: false,
+        plugin: false,
       },
     });
 

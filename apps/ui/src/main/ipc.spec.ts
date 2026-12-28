@@ -93,6 +93,7 @@ const mocks = vi.hoisted(() => {
       finished: true,
       failed: true,
       monitor: false,
+      plugin: true,
     },
     dockBadge: true,
     remoteAccessEnabled: true,

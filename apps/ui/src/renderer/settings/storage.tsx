@@ -37,6 +37,7 @@ import { formatBytes } from '../format-bytes';
 import { STORAGE_SETTINGS } from './catalog/storage';
 import { useFoundSetting } from './found-setting';
 import { PageBanner } from './page-banner';
+import { type PluginDataApi, PluginDataStorage } from './plugin-data-storage';
 import type { CatalogEntry } from './settings-catalog';
 import {
   cleanConfirm,
@@ -371,8 +372,11 @@ function deleteName(name: string): string {
 export function Storage({
   api,
   search = null,
+  plugins = null,
 }: {
   api: StorageClient | null;
+  /** What plugins keep between their runs. */
+  plugins?: PluginDataApi | null;
   /** Search by meaning's status and index: its index's Delete is there. */
   search?: Pick<EmbeddingsApi, 'deleteEmbeddingIndex'> | null;
 }): React.JSX.Element {
@@ -1039,6 +1043,7 @@ export function Storage({
     STORAGE_SETTINGS.total.id,
     STORAGE_SETTINGS.canBeFreed.id,
     STORAGE_SETTINGS.everythingElse.id,
+    ...(plugins === null ? [] : [STORAGE_SETTINGS.pluginData.id]),
     ...[...canBeFreed, ...everythingElse].map((row) => row.key),
   ]);
   if (asked !== null && !askedInAppFiles && !listed.has(asked.id)) {
@@ -1122,6 +1127,13 @@ export function Storage({
           settingId={STORAGE_SETTINGS.everythingElse.id}>
           <SettingsPanel>{everythingElse}</SettingsPanel>
         </SettingsGroup>
+      )}
+
+      {plugins === null ? null : (
+        <PluginDataStorage
+          api={plugins}
+          asked={asked === STORAGE_SETTINGS.pluginData}
+        />
       )}
     </SettingsGroups>
   );

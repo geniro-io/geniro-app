@@ -2,6 +2,10 @@ import { readAgentCallEvents } from './agent-event-payload';
 import { compactionFacts } from './compaction-payload';
 import { readMonitorNotice } from './monitor-payload';
 import {
+  type PluginMessageRowView,
+  readPluginMessageRow,
+} from './plugin-message-payload';
+import {
   type PullRequestMergedNote,
   type PullRequestNews,
   pullRequestWakeRest,
@@ -119,6 +123,7 @@ export type SystemRowView =
     }
   | { readonly kind: 'late-result'; readonly tools: readonly string[] }
   | { readonly kind: 'settings-notice'; readonly row: SettingsNoticeOf }
+  | { readonly kind: 'plugin-message'; readonly row: PluginMessageRowView }
   | {
       readonly kind: 'mcp-notes';
       readonly message: string;
@@ -194,6 +199,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const settingsNotice = readSettingsNoticeRow(payload);
   if (settingsNotice !== null) {
     return { kind: 'settings-notice', row: settingsNotice };
+  }
+  const pluginMessage = readPluginMessageRow(payload);
+  if (pluginMessage !== null) {
+    return { kind: 'plugin-message', row: pluginMessage };
   }
   if (isMcpNotesRow(payload)) {
     return { kind: 'mcp-notes', message, notes: readMcpNotes(payload) };

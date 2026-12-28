@@ -238,7 +238,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Delete');
+    await pressOption('Delete…');
     const tick = document.querySelector<HTMLElement>(
       '[role="dialog"] [role="checkbox"]',
     )!;
@@ -248,7 +248,7 @@ describe('PluginsSettings', () => {
     expect(api.deletePlugin).toHaveBeenLastCalledWith({ slug: 'deploys' });
 
     await openMenu('Prod deploys');
-    await pressOption('Delete');
+    await pressOption('Delete…');
     await act(async () =>
       document
         .querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]')!

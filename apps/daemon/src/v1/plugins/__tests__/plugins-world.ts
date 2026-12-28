@@ -92,7 +92,7 @@ export async function pluginsWorld(root: string) {
   const manager = {
     runId: MANAGER as string | null,
     rows: [] as { runId: string; message: string; fields: unknown }[],
-    said: [] as { text: string; saidAt: number; asked?: string }[],
+    said: [] as { text: string; saidAt: number }[],
     source: null as PluginMessagesSource | null,
   };
   const starts: {
@@ -226,8 +226,7 @@ export async function pluginsWorld(root: string) {
     startsService,
     board,
     {
-      saidThisTurn: async () =>
-        manager.said.map((words) => ({ asked: null, ...words })),
+      saidThisTurn: async () => manager.said,
     } as unknown as AnswerForUserService,
     projectDao,
     writer,

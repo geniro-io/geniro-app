@@ -487,7 +487,7 @@ message:
 
 const SHOW_RULES = `import { readFileSync } from 'node:fs';
 
-const { records } = JSON.parse(readFileSync(process.env.GENIRO_PLUGIN_DATA, 'utf8'));
+const { records } = JSON.parse(readFileSync(process.env.GENIRO_PLUGIN_DATA_FILE, 'utf8'));
 const rules = records.filter(({ key }) => key.startsWith('rule:'));
 console.log(JSON.stringify({ count: rules.length, rules }));
 `;
@@ -495,7 +495,7 @@ console.log(JSON.stringify({ count: rules.length, rules }));
 const SAVE_RULE = `import { appendFileSync } from 'node:fs';
 
 appendFileSync(
-  process.env.GENIRO_PLUGIN_SAVE,
+  process.env.GENIRO_PLUGIN_SAVE_FILE,
   JSON.stringify({ key: 'rule:' + process.env.PLUGIN_ITEM, value: true, days: 30 }) + '\\n',
 );
 `;

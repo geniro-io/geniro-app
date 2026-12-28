@@ -13224,7 +13224,7 @@ export const PluginItemSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined)
     .describe(
-      "With an action: the user's own words from this turn that name the item, copied exactly.",
+      "With an action: the user's own words from this turn that name the item by its number, copied exactly.",
     ),
 });
 export type HostPluginItemInput = Partial<z.infer<typeof PluginItemSchema>>;

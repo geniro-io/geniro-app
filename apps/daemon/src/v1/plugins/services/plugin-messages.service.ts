@@ -326,7 +326,7 @@ export class PluginMessagesService implements OnModuleInit {
     return lines.length === 0
       ? null
       : [
-          "[command center] Messages of the user's plugins in this chat. The user reads them; you act on an item with `plugin_item` when the user names it:",
+          '[command center] Messages of the user\'s plugins in this chat. The user reads them here, so short words with nothing else to point at ("this is not needed", "do this") are about an item of theirs: act with `plugin_item`, never answer that you understood. It says when to ask first:',
           ...lines.map((line) => `- ${line}`),
         ].join('\n');
   }

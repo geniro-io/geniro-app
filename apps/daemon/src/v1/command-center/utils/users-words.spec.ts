@@ -26,7 +26,6 @@ describe('namesNumber', () => {
     ['третье не нужно', 3],
     ['2 и 4 не нужны', 4],
     ['1–3 are not needed', 2],
-    ['все не нужны', 5],
   ])('hears in "%s" item %d', (words, number) => {
     expect(namesNumber(words, number)).toBe(true);
   });
@@ -34,8 +33,10 @@ describe('namesNumber', () => {
   it.each([
     ['do the second one', 1],
     ['item 12', 2],
+    ['p2, item 1: not needed', 2],
     ['1-3', 4],
     ['not needed', 1],
+    ['всё понятно, спасибо', 1],
     ['в пятницу', 5],
   ])('does not hear in "%s" item %d', (words, number) => {
     expect(namesNumber(words, number)).toBe(false);

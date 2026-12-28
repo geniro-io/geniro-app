@@ -203,10 +203,7 @@ export class PluginItemsService {
         'The user wrote before this message came, so they cannot have meant it. Ask them.',
       );
     }
-    const quoted = after.filter(
-      ({ text }) => wordsWithin(text, words) !== null,
-    );
-    if (quoted.length === 0) {
+    if (!after.some(({ text }) => wordsWithin(text, words) !== null)) {
       return refused(
         'NOT_USERS_WORDS',
         'Pass in `words` what the user wrote in this turn to name the item, copied exactly.',
@@ -234,14 +231,13 @@ export class PluginItemsService {
       );
     }
     if (
-      items.length > 1 &&
-      !quoted.some(({ asked }) =>
-        namesNumber(`${words} ${asked ?? ''}`, number),
-      )
+      !namesNumber(words, number) &&
+      // Start presses nothing: its card asks the user, and one item leaves nothing to mix up.
+      (action !== START_ACTION || items.length > 1)
     ) {
       return refused(
         'NOT_USERS_WORDS',
-        `Those words do not name item ${number}. Ask the user for its number.`,
+        `Those words do not name item ${number}. Ask the user with a question whose options name it, "Item ${number}: …" and "Leave it": the option they pick is their word.`,
       );
     }
     if (message.answers[number] !== undefined) {

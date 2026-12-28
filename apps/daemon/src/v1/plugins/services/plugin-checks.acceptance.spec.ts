@@ -8,11 +8,12 @@ import {
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 
 import { environment } from '../../../environments';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
+import { SELF_RUNNING_PLUGIN } from '../../mcp/tools/save-plugin/save-plugin.instructions';
 import {
   MANAGER,
   type PluginsWorld,
@@ -46,7 +47,7 @@ const summary = (change: Record<string, unknown> = {}) => ({
     {
       id: 'done',
       command:
-        'echo "$PLUGIN_ID" >> "$GENIRO_PLUGIN_SAVE.log"; echo "{\\"key\\":\\"rule:$PLUGIN_ID\\",\\"value\\":true}" >> "$GENIRO_PLUGIN_SAVE"',
+        'echo "$PLUGIN_ID" >> "$GENIRO_PLUGIN_SAVE_FILE.log"; echo "{\\"key\\":\\"rule:$PLUGIN_ID\\",\\"value\\":true}" >> "$GENIRO_PLUGIN_SAVE_FILE"',
       env: { PLUGIN_ID: '/items/*/id' },
     },
     { id: 'fail', command: 'exit 3' },
@@ -114,6 +115,30 @@ describe('a plugin that writes to the manager', () => {
     expect(world.manager.rows).toHaveLength(1);
     expect((await newest()).items.map(({ id }) => id)).toEqual(['a', 'b']);
     expect(await lastRun()).toMatchObject({ state: 'sent', by: 'user' });
+  });
+
+  it('works as the example an agent copies says: check, message, answer, next check', async () => {
+    const { 'plugin.yaml': manifest, ...rest } = SELF_RUNNING_PLUGIN;
+    await world.approve('day', { ...parse(manifest!), folders: [] }, rest);
+    world.steps.answer = async () => ({
+      data: { items: [{ id: 'a', title: 'Reply', task: 'Write it' }] },
+    });
+
+    expect((await check()).error).toBeNull();
+    const message = await newest();
+    expect(message.items).toMatchObject([{ id: 'a', title: 'Reply' }]);
+    await world.items.press(message.id, 1, 'not_needed');
+
+    const block = await world.runner.run(
+      'day',
+      { runId: 'chat' },
+      { force: true },
+    );
+    expect(block).toMatchObject({ data: { line: '1 marked not needed' } });
+    await check();
+    expect(world.steps.asked.at(-1)?.records).toMatchObject([
+      { key: 'skip:a', value: true },
+    ]);
   });
 
   it('puts no word of an item where the manager can read it', async () => {
@@ -191,7 +216,7 @@ describe('a plugin that writes to the manager', () => {
       buttons: [
         {
           id: 'check',
-          command: `printf '${lines}\\n' >> "$GENIRO_PLUGIN_SAVE"; echo '{"items":[]}'; exit ${exit}`,
+          command: `printf '${lines}\\n' >> "$GENIRO_PLUGIN_SAVE_FILE"; echo '{"items":[]}'; exit ${exit}`,
         },
       ],
       message: { from: 'check', title: 'T', items: '/items' },
@@ -446,8 +471,8 @@ describe('a plugin that writes to the manager', () => {
     });
 
     it('presses nothing on words the user did not say, or that name another item or none', async () => {
-      const say = (text: string, asked?: string) => {
-        world.manager.said = [{ text, saidAt: Date.now() + 1_000, asked }];
+      const say = (text: string) => {
+        world.manager.said = [{ text, saidAt: Date.now() + 1_000 }];
       };
       const refusal = { code: 'NOT_USERS_WORDS' };
       expect(await act({ words: undefined })).toMatchObject(refusal);
@@ -455,29 +480,35 @@ describe('a plugin that writes to the manager', () => {
       expect(await act({ number: 1 })).toMatchObject(refusal);
       say('how is the billing thread doing?');
       expect(await act({ words: 'the billing thread' })).toMatchObject(refusal);
-      say('Yes', 'Ship the release?');
-      expect(await act({ words: 'Yes' })).toMatchObject(refusal);
       expect((await newest()).items.map(({ answer }) => answer)).toEqual([
         null,
         null,
       ]);
-
-      say('Yes', 'Mark item 2 as not needed?');
-      expect(await act({ words: 'Yes' })).toMatchObject({ status: 'done' });
     });
 
-    it('takes only the user’s own words even for a message with one item', async () => {
+    it('presses nothing on words about something else, even when the message has one item', async () => {
       await approve([item('a')]);
       await check();
-      world.manager.said = [
-        { text: 'that is not needed', saidAt: Date.now() + 1_000 },
-      ];
-      const only = { message: 'p2', number: 1 };
+      const say = (words: string, action = 'done') => {
+        world.manager.said = [{ text: words, saidAt: Date.now() + 1_000 }];
+        return act({ message: 'p2', number: 1, action, words });
+      };
 
-      expect(await act({ ...only, words: 'dismiss it' })).toMatchObject({
-        code: 'NOT_USERS_WORDS',
+      for (const words of [
+        'how does a rainbow differ from fog?',
+        'это что за радуга?',
+        'всё понятно, спасибо',
+        'Leave it',
+      ]) {
+        expect(await say(words)).toMatchObject({ code: 'NOT_USERS_WORDS' });
+      }
+      expect((await newest()).items[0]?.answer).toBeNull();
+
+      expect(await say('do it', 'start')).toMatchObject({
+        status: 'card_shown',
       });
-      expect(await act({ ...only, words: 'not needed' })).toMatchObject({
+      expect(world.starts).toEqual([]);
+      expect(await say('Item 1: not needed')).toMatchObject({
         status: 'done',
       });
     });
@@ -562,12 +593,12 @@ describe('a plugin that writes to the manager', () => {
     world.runs.set('in-borealis', { cwd: folder, projectId: 'borealis' });
     await approve([], {
       folders: [folder],
-      command: 'cat "$GENIRO_PLUGIN_DATA"',
+      command: 'cat "$GENIRO_PLUGIN_DATA_FILE"',
       buttons: [
         {
           id: 'check',
           command:
-            'echo \'{"key":"k","value":"atlas only"}\' >> "$GENIRO_PLUGIN_SAVE"; echo \'{"items":[]}\'',
+            'echo \'{"key":"k","value":"atlas only"}\' >> "$GENIRO_PLUGIN_SAVE_FILE"; echo \'{"items":[]}\'',
         },
       ],
       message: { from: 'check', title: 'T', items: '/items' },

@@ -117,10 +117,7 @@ const ORDINALS = [
     new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'u'),
 );
 
-const EVERY_ONE =
-  /(?<!\p{L})(?:all|both|every(?:thing)?|все|всех|оба|обе|обоих)(?!\p{L})/u;
-
-/** Whether the words point at this place of a numbered list: by its number, a range over it, an ordinal, or all of them. */
+/** Whether the words point at this place of a numbered list: by its number, a range over it or an ordinal. */
 export function namesNumber(words: string, number: number): boolean {
   const text = comparable(words);
   const ranges = [
@@ -129,9 +126,10 @@ export function namesNumber(words: string, number: number): boolean {
     ),
   ];
   return (
-    EVERY_ONE.test(text) ||
     (ORDINALS[number - 1]?.test(text) ?? false) ||
-    (text.match(/\d+/g) ?? []).some((digits) => Number(digits) === number) ||
+    (text.match(/(?<![\p{L}\p{N}])\d+/gu) ?? []).some(
+      (digits) => Number(digits) === number,
+    ) ||
     ranges.some(
       ([, from, to]) => Number(from) <= number && number <= Number(to),
     )

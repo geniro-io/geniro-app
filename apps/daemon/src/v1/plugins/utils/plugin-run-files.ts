@@ -6,12 +6,12 @@ import type { PluginRecord } from '../entity/plugin-record.entity';
 import { PLUGIN_RECORDS_MAX_BYTES } from '../plugins.types';
 
 const RUN_DIR_PREFIX = 'geniro-plugin-';
-/** What this run may read of what the plugin keeps. */
-const DATA_ENV = 'GENIRO_PLUGIN_DATA';
-/** Where a button's command writes what to keep. */
-const SAVE_ENV = 'GENIRO_PLUGIN_SAVE';
-/** What the button's agent steps answered. */
-const RESULT_ENV = 'GENIRO_PLUGIN_RESULT';
+/** The file of what this run may read of what the plugin keeps. */
+const DATA_ENV = 'GENIRO_PLUGIN_DATA_FILE';
+/** The file a button's command writes what to keep into. */
+const SAVE_ENV = 'GENIRO_PLUGIN_SAVE_FILE';
+/** The file of what the button's agent steps answered. */
+const RESULT_ENV = 'GENIRO_PLUGIN_RESULT_FILE';
 
 export type PluginRecordFields = Pick<
   PluginRecord,

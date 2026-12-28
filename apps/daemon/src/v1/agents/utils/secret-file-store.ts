@@ -1,11 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import {
-  existsSync,
+  chmodSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { BadRequestException, InternalException } from '@packages/common';
 
@@ -79,10 +83,10 @@ export class SecretFileStore implements SecretStore {
   }
 
   private readAll(verb: string): SecretsByService {
-    if (!existsSync(this.path)) {
-      return {};
-    }
     try {
+      if (!this.closeToOthers()) {
+        return {};
+      }
       const parsed: unknown = JSON.parse(readFileSync(this.path, 'utf8'));
       if (isSecretsByService(parsed)) {
         return parsed;
@@ -93,14 +97,47 @@ export class SecretFileStore implements SecretStore {
     throw this.failed(verb);
   }
 
+  /** False when there is no file. A profile restored from a copy may have left it open to others. */
+  private closeToOthers(): boolean {
+    const stat = lstatSync(this.path, { throwIfNoEntry: false });
+    if (stat === undefined) {
+      return false;
+    }
+    if (!stat.isFile() || stat.uid !== process.getuid?.()) {
+      throw new Error('not a file of this user');
+    }
+    if ((stat.mode & 0o077) !== 0) {
+      chmodSync(this.path, 0o600);
+    }
+    return true;
+  }
+
+  /** Through a file no one had before: `mode` counts only where a file is made. */
   private replace(all: SecretsByService): void {
-    const next = `${this.path}.tmp`;
+    const folder = dirname(this.path);
+    const next = `${this.path}.${randomUUID()}.tmp`;
     try {
-      mkdirSync(dirname(this.path), { recursive: true });
-      writeFileSync(next, JSON.stringify(all), { mode: 0o600 });
+      mkdirSync(folder, { recursive: true });
+      this.dropInterrupted(folder);
+      writeFileSync(next, JSON.stringify(all), {
+        mode: 0o600,
+        flag: 'wx',
+        flush: true,
+      });
       renameSync(next, this.path);
     } catch {
+      rmSync(next, { force: true });
       throw this.failed('saved to');
+    }
+  }
+
+  /** What a write cut off by a crash left holds every secret too. */
+  private dropInterrupted(folder: string): void {
+    const own = `${basename(this.path)}.`;
+    for (const name of readdirSync(folder)) {
+      if (name.startsWith(own) && name.endsWith('tmp')) {
+        rmSync(join(folder, name), { force: true });
+      }
     }
   }
 

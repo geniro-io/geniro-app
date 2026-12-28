@@ -1,7 +1,14 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -38,6 +45,58 @@ describe('secrets on a server with no Keychain', () => {
     expect(await mcp.read('linear')).toBeNull();
     expect(await share.read('linear')).toBe('sharevalue1');
     expect(statSync(secretsFile).mode & 0o777).toBe(0o600);
+  });
+
+  it('closes a file restored open to others before it uses it', async () => {
+    const store = openSecretStore({ secretsFile }, optionsOf('geniro.mcp'));
+    await store.write('linear', 'mcpvalue1');
+    chmodSync(secretsFile, 0o644);
+
+    expect(await store.read('linear')).toBe('mcpvalue1');
+    expect(statSync(secretsFile).mode & 0o777).toBe(0o600);
+  });
+
+  it('reads nothing through a link or a folder put in its place', async () => {
+    const elsewhere = `${secretsFile}-elsewhere`;
+    writeFileSync(elsewhere, '{"geniro.mcp":{"linear":"mcpvalue1"}}');
+    symlinkSync(elsewhere, secretsFile);
+    const store = openSecretStore({ secretsFile }, optionsOf('geniro.mcp'));
+
+    await expect(store.read('linear')).rejects.toMatchObject({
+      errorCode: 'TEST_SECRET_FAILED',
+    });
+    await expect(store.write('linear', 'mcpvalue2')).rejects.toMatchObject({
+      errorCode: 'TEST_SECRET_FAILED',
+    });
+    expect(readFileSync(elsewhere, 'utf8')).toContain('mcpvalue1');
+  });
+
+  it('writes past what an interrupted write left, open to others or not, and leaves none of it', async () => {
+    const store = openSecretStore({ secretsFile }, optionsOf('geniro.mcp'));
+    await store.write('linear', 'mcpvalue1');
+    writeFileSync(`${secretsFile}.tmp`, '{"geniro.mcp":{"linear":"half');
+    chmodSync(`${secretsFile}.tmp`, 0o644);
+
+    await store.write('notion', 'mcpvalue2');
+
+    expect(await store.read('linear')).toBe('mcpvalue1');
+    expect(readdirSync(dirname(secretsFile))).toEqual(['secrets.json']);
+    expect(statSync(secretsFile).mode & 0o777).toBe(0o600);
+  });
+
+  it('keeps what it held when the new file cannot be written', async () => {
+    const store = openSecretStore({ secretsFile }, optionsOf('geniro.mcp'));
+    await store.write('linear', 'mcpvalue1');
+    const folder = dirname(secretsFile);
+    chmodSync(folder, 0o500);
+
+    await expect(store.write('notion', 'mcpvalue2')).rejects.toMatchObject({
+      errorCode: 'TEST_SECRET_FAILED',
+    });
+
+    chmodSync(folder, 0o700);
+    expect(await store.read('linear')).toBe('mcpvalue1');
+    expect(await store.read('notion')).toBeNull();
   });
 
   it('masks a stored value in the log once it was written or read', async () => {

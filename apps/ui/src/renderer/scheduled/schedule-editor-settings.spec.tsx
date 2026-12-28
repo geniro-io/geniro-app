@@ -184,6 +184,12 @@ function Harness(): React.JSX.Element {
         onRequestHandled={() => undefined}
         onScheduleShown={() => undefined}
         onOpenThread={() => undefined}
+        place={{
+          projectId: 'p1',
+          projectPresses: 0,
+          columnToggle: null,
+          phoneHeader: null,
+        }}
       />
       <NoticeHost />
     </NoticeHostProvider>
@@ -332,6 +338,27 @@ function pick(trigger: string, option: string): void {
   press(menuEntry(option));
 }
 
+function pickAgent(option: string): void {
+  press(
+    must(
+      document.body.querySelector<HTMLElement>(
+        '[data-menu-trigger][aria-label^="Agent: "]',
+      ),
+      'the Agent control',
+    ),
+  );
+  press(
+    must(
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ].find((node) => node.textContent.trim().startsWith(option)),
+      `the agent “${option}”`,
+    ),
+  );
+}
+
 function saveButton(): HTMLElement {
   return must(
     [...document.body.querySelectorAll<HTMLElement>('button')].find(
@@ -358,7 +385,7 @@ describe('the schedule dialog: the agent that runs it', () => {
   it('saves the agent with the model and effort picked in its settings', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
 
     press(modelChip());
@@ -377,10 +404,10 @@ describe('the schedule dialog: the agent that runs it', () => {
     });
   });
 
-  it('offers the approval as a menu, and saves the mode picked there', async () => {
+  it('offers the permissions as a menu, and saves the mode picked there', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
 
     expect(
@@ -403,7 +430,7 @@ describe('the schedule dialog: the agent that runs it', () => {
   it('clears the model and effort when the agent changes', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
     press(modelChip());
     press(settingRow('Model'));
@@ -412,7 +439,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(settingRow('Thinking'));
     press(valueRow('High'));
 
-    pick('Who runs this schedule', 'cursor-agent');
+    pickAgent('cursor-agent');
     press(saveButton());
     await settle();
 
@@ -459,7 +486,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     offerContextWindows();
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
 
     openModelChip();
@@ -516,7 +543,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     offerContextWindows();
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
     openModelChip();
     press(settingRow('Model'));
@@ -525,7 +552,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(settingRow('Context window'));
     press(valueRow('1M'));
 
-    pick('Who runs this schedule', 'cursor-agent');
+    pickAgent('cursor-agent');
     press(saveButton());
     await settle();
 
@@ -535,11 +562,11 @@ describe('the schedule dialog: the agent that runs it', () => {
     });
   });
 
-  it('clears the window when “Use project default” is pressed', async () => {
+  it('clears the window when the schedule goes back to the project’s own', async () => {
     offerContextWindows();
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
     openModelChip();
     press(settingRow('Model'));
@@ -548,14 +575,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(settingRow('Context window'));
     press(valueRow('1M'));
 
-    press(
-      must(
-        [...document.body.querySelectorAll<HTMLElement>('button')].find(
-          (button) => button.textContent === 'Use project default',
-        ),
-        'the Use project default button',
-      ),
-    );
+    pickAgent('Nobody yet');
     press(saveButton());
     await settle();
 
@@ -566,15 +586,15 @@ describe('the schedule dialog: the agent that runs it', () => {
   });
 });
 
-describe('the schedule dialog: the approval when who runs it changes', () => {
+describe('the schedule dialog: the permissions when who runs it changes', () => {
   it('drops an approval the new agent does not offer', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
     pick('Permissions', 'Edit files without asking');
 
-    pick('Who runs this schedule', 'cursor-agent');
+    pickAgent('cursor-agent');
     await settle();
     press(saveButton());
     await settle();
@@ -588,11 +608,11 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
   it('keeps an approval the new agent offers', async () => {
     await openNewSchedule();
     fillNameAndPrompt('Morning check', 'Check the build');
-    pick('Who runs this schedule', 'claude');
+    pickAgent('claude');
     await settle();
     pick('Permissions', 'Ask first');
 
-    pick('Who runs this schedule', 'cursor-agent');
+    pickAgent('cursor-agent');
     await settle();
     press(saveButton());
     await settle();
@@ -621,7 +641,7 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     press(menuEntry('Edit'));
     await settle();
 
-    pick('Who runs this schedule', 'cursor-agent');
+    pickAgent('cursor-agent');
     press(saveButton());
     await settle();
 

@@ -28695,6 +28695,12 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     branch: string | null;
+    /**
+     * Whether the Mac shows a 12-hour clock, which the chat's title and first row name the run's time in
+     * @type {boolean}
+     * @memberof StartScheduleFireDto
+     */
+    twelveHourClock?: boolean;
 }
 /**
  * 

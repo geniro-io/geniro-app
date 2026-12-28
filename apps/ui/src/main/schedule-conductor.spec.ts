@@ -92,6 +92,7 @@ function deps(
     agentOptions: () => ({ claude: { browserTools: true } }),
     customInstructions: () => '',
     replyLanguage: () => '',
+    twelveHourClock: () => true,
     holdDaemon: vi.fn(),
     log: vi.fn(),
     intervalMs: 5,
@@ -126,6 +127,7 @@ describe('ScheduleConductor', () => {
           branch: 'geniro/sched-nightly-20261204-0300',
           startSha: START_SHA,
           startDirty: false,
+          twelveHourClock: true,
         }),
       },
     ]);

@@ -105,8 +105,8 @@ export function TasksNav({
   failed: boolean;
   onRetry: () => void;
   selectedProjectId: string | null;
-  /** What the open project shows; null while the section shows another page of its own. */
-  section: BoardSection | null;
+  /** What the open project shows. */
+  section: BoardSection;
   /** The open project's epics still at work, those that wait first. */
   epics: readonly TaskDto[];
   tasksWait: boolean;

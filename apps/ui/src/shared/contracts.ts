@@ -2750,6 +2750,8 @@ export interface GeniroApi {
     appVersion: string;
     /** The launch id a stand script gave this app (`main/stand-launch.ts`); null in a user's app. */
     standLaunch: string | null;
+    /** This Mac shows a 12-hour clock; a paired phone takes it too. */
+    twelveHourClock: boolean;
   }>;
   /** Daemon connection handle (host + port + token) for opening an authed WS. */
   getDaemonHandle(): Promise<DaemonHandle | null>;

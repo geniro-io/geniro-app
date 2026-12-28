@@ -758,6 +758,27 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       );
     });
 
+    it.each([
+      [true, 'Jan 15, 11:58 AM'],
+      [false, 'Jan 15, 11:58'],
+    ])(
+      "names its time in the chat on the Mac's clock (12-hour: %s)",
+      async (twelveHourClock, time) => {
+        const { fire } = await claimed();
+
+        await h.fires.start(fire.id, { ...START, twelveHourClock });
+
+        expect(h.startProjectRun).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: `Nightly — ${time}`,
+            schedule: expect.objectContaining({
+              firstRow: expect.stringContaining(` · ${time} · `),
+            }),
+          }),
+        );
+      },
+    );
+
     it('runs in the project folder with no worktree when main cut no branch', async () => {
       const { fire } = await claimed();
 

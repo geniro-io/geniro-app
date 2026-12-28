@@ -125,9 +125,11 @@ function WorkedFor({ since }: { since: string }): React.JSX.Element {
 
 const QUIET_CLASS =
   'inline-flex min-w-0 items-center gap-[5px] whitespace-nowrap text-[12px] text-muted-foreground max-sm:text-[13px]';
-const LIVE_CLASS =
+/** Work that goes on: a spinner and its word. */
+export const LIVE_CLASS =
   'inline-flex items-center gap-[6px] whitespace-nowrap text-[12px] text-info max-sm:text-[13px]';
-const TAG_CLASS =
+/** The size of a state's tag at a row's edge. */
+export const TAG_CLASS =
   'h-[20px] px-[7px] text-[12px] max-sm:h-[22px] max-sm:text-[13px]';
 
 /** The Inbox's word on a task: a failed one says so, its button is what tries again. */

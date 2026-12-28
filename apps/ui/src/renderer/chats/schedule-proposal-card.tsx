@@ -207,7 +207,7 @@ export function ScheduleProposalCard({
         PHONE_TOUCH_REACH_CLASS,
       )}
       onClick={() => setPromptOpen((current) => !current)}>
-      {promptOpen ? 'Hide prompt' : 'Show prompt'}
+      {promptOpen ? 'Show less' : 'Show more'}
     </button>
   );
   return (

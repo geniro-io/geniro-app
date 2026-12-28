@@ -42,6 +42,8 @@ export interface ScheduleConductorDeps extends Pick<
   /** Whether any schedule is enabled, after each read: the daemon stays open while one is. */
   holdDaemon: (held: boolean) => void;
   log: (message: string) => void;
+  /** Whether this Mac shows a 12-hour clock, read at each start: a run's chat names its time in it. */
+  twelveHourClock: () => boolean;
   /** Injectable so a spec drives the tick without a real clock. */
   intervalMs?: number;
   prepareFireWorktree: (input: {
@@ -165,6 +167,7 @@ export class ScheduleConductor {
         `/v1/schedules/fires/${encodeURIComponent(fire.fireId)}/runs`,
         {
           branch: worktree.branch,
+          twelveHourClock: this.deps.twelveHourClock(),
           ...(await runSnapshotOf(this.deps, worktree.path)),
         },
         this.deps.fetchTimeoutMs,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { TerminalDock } from './terminal-dock';
@@ -45,5 +45,45 @@ describe('TerminalDock', () => {
 
     act(() => move('window'));
     expect(container.querySelector('#window pre')).toBe(screen);
+  });
+
+  it('takes a place that left the document without a crash, and the next one after it', () => {
+    const moveBefore = vi.fn(function (this: HTMLElement, node: Node): void {
+      if (!this.isConnected || !node.isConnected) {
+        throw new DOMException('invalid hierarchy', 'HierarchyRequestError');
+      }
+      this.append(node);
+    });
+    Object.defineProperty(HTMLElement.prototype, 'moveBefore', {
+      configurable: true,
+      value: moveBefore,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'moveBefore');
+    });
+    const { root, container } = openRoot();
+    const draw = (place: HTMLElement): void =>
+      act(() =>
+        root.render(
+          <TerminalDock place={place}>
+            <pre>$ pnpm dev</pre>
+          </TerminalDock>,
+        ),
+      );
+    const foot = document.createElement('div');
+    const next = document.createElement('div');
+    container.after(foot, next);
+    draw(foot);
+    const screen = foot.querySelector('pre');
+
+    draw(document.createElement('div'));
+    draw(next);
+    expect(next.querySelector('pre')).toBe(screen);
+
+    draw(foot);
+    expect(foot.querySelector('pre')).toBe(screen);
+    expect(moveBefore).toHaveBeenCalledOnce();
+    foot.remove();
+    next.remove();
   });
 });

@@ -15685,6 +15685,18 @@ export function Chats({
       />
     </ComposerShelf>
   );
+  const pluginStrip =
+    activeRun === null || (isHosted && !managerChat) ? null : (
+      <PluginStrip
+        key={activeRun.id}
+        parts={threadPlugins.parts}
+        known={threadPlugins.known}
+        reading={threadPlugins.reading}
+        folder={activeRun.cwd}
+        offline={pluginsOffline}
+        onOpen={openPlugin}
+      />
+    );
   const waitingWakes = resetWakes ?? [];
   const composerLine =
     chatActions.actions.length === 0 &&
@@ -17599,20 +17611,10 @@ export function Chats({
                                   onDeliver={waitingMessages.deliver}
                                   onRemove={waitingMessages.remove}
                                 />
-                                {activeRun === null ||
-                                (isHosted && !managerChat) ? null : (
-                                  <PluginStrip
-                                    key={activeRun.id}
-                                    parts={threadPlugins.parts}
-                                    known={threadPlugins.known}
-                                    reading={threadPlugins.reading}
-                                    folder={activeRun.cwd}
-                                    offline={pluginsOffline}
-                                    onOpen={openPlugin}
-                                  />
-                                )}
+                                {managerChat ? null : pluginStrip}
                                 {composerLine}
                                 {composerShelf}
+                                {managerChat ? pluginStrip : null}
                                 {activeRun &&
                                 !compactComposer &&
                                 !streaming &&

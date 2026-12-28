@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- **Needs you:** the last line of the message before a question is no longer half faded out
-- **Needs you:** an answer sent from its window no longer stays in the Manager's chat as "Your answer was not sent"
+- **Needs you:** the last line of a long text is no longer half faded out
+- **Needs you:** an answer sent from its window or from another device no longer stays in the Manager's chat as "Your answer was not sent", with a button that sent it a second time; the question shows the answer instead
 - **Phone:** replying to a chat from the Manager's chat no longer hides the field behind the question above the keyboard
 - **Phone:** the page of Needs you no longer leaves the tabs dimmed under an undimmed page

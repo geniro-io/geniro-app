@@ -294,7 +294,7 @@ describe('PluginStrip at the manager', () => {
 
     expect(buttons).toHaveLength(2);
     expect(container.querySelectorAll('button')).toHaveLength(2);
-    expect(buttons[0]!.textContent).toBe('acme-web2need a look');
+    expect(buttons[0]!.textContent).toBe('acme-web2 need a look');
     expect(buttons[0]!.getAttribute('aria-label')).toBe(
       'Plugins of acme-web: 2 need a look, Uptime: failed, Map: waits for review, Deploys: OK, Errors: OK',
     );
@@ -311,7 +311,26 @@ describe('PluginStrip at the manager', () => {
       part('web', 'acme-web', [waiting('map', 'Map')]),
     ]);
 
-    expect(button!.textContent).toBe('acme-web1needs a look');
+    expect(button!.textContent).toBe('acme-web1 needs a look');
+  });
+
+  it('says in words on a phone what the count is about, with every project whole', () => {
+    viewport.phone = true;
+    const buttons = drawParts([
+      part('web', 'A project with a very long name', [
+        failing('uptime', 'Uptime'),
+        waiting('map', 'Map'),
+      ]),
+      part('billing', 'Billing', [fine('c', 'Backups')]),
+      part('none', 'No project', [fine('d', 'Disk')]),
+    ]);
+
+    expect(buttons[0]!.textContent).toContain('2 need a look');
+    expect(buttons[0]!.querySelector('.sr-only')).toBeNull();
+    expect(buttons[0]!.parentElement!.className).toContain('flex-wrap');
+    expect(
+      buttons.every(({ className }) => className.includes('shrink-0')),
+    ).toBe(true);
   });
 
   it('reads a project that did not load again on a press', () => {

@@ -82,6 +82,8 @@ export interface PendingApproval {
    * sent along with an answer goes out after it, never ahead of the answer.
    */
   handedOver?: Promise<void>;
+  /** The accepted verdict itself, set with {@link handedOver}. */
+  given?: { allow: boolean; answer?: string; userWords?: string };
 }
 
 /**
@@ -196,6 +198,11 @@ export class ApprovalRegistry {
       return false;
     }
     entry.handedOver = accepted === true ? Promise.resolve() : accepted;
+    entry.given = {
+      allow,
+      ...(answer === undefined ? {} : { answer }),
+      ...(userWords === undefined ? {} : { userWords }),
+    };
     for (const listener of this.answered) {
       listener(runId);
     }

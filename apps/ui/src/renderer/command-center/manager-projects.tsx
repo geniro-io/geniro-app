@@ -3,11 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useChangeChat } from '../chats/use-change-chat';
 import type { WhereProject } from '../chats/where-pill';
+import { ActionMenu } from '../components/action-menu';
 import { type LiveValue, useLiveValueFact } from '../components/live-value';
-import { Menu } from '../components/ui/menu';
+import { Menu, type MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import type { InboxView } from './inbox-store';
 
@@ -61,6 +63,7 @@ export function ManagerProjects({
     null,
   );
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const phone = useNarrowViewport();
   const { openLatest, opening, dialogs } = useChangeChat({
     apis,
     title: 'Project chat',
@@ -91,6 +94,39 @@ export function ManagerProjects({
     // Once per pick: `openLatest` is a new function whenever the subject is.
   }, [picked]);
 
+  const items: MenuItem[] = [
+    {
+      value: ALL_PROJECTS,
+      label: ALL_PROJECTS_LABEL,
+      icon: <RadioTower />,
+    },
+    ...projects.map((project) => {
+      const waiting = waits[project.id] ?? 0;
+      return {
+        value: `project:${project.id}`,
+        label: project.name,
+        icon: <ProjectDot color={project.color} />,
+        ...(waiting === 0
+          ? {}
+          : { hint: `${waiting} ${waiting === 1 ? 'needs' : 'need'} you` }),
+      };
+    }),
+  ];
+  const choose = (chosen: string): void => {
+    setOpen(false);
+    if (chosen === value) {
+      return;
+    }
+    if (chosen === ALL_PROJECTS) {
+      onOpenAll?.();
+      return;
+    }
+    const project = projects.find(({ id }) => `project:${id}` === chosen);
+    if (project !== undefined) {
+      setPicked({ id: project.id, name: project.name });
+    }
+  };
+
   return (
     <span className="relative inline-flex min-w-0">
       <button
@@ -98,7 +134,7 @@ export function ManagerProjects({
         type="button"
         data-slot="manager-projects"
         data-menu-trigger
-        aria-haspopup="listbox"
+        aria-haspopup={phone ? 'menu' : 'listbox'}
         aria-expanded={open}
         aria-busy={opening || undefined}
         aria-label={`Projects: ${label}`}
@@ -114,53 +150,40 @@ export function ManagerProjects({
         <span className="max-w-[160px] min-w-0 truncate">{label}</span>
         <ChevronDown aria-hidden="true" className="size-[12px] shrink-0" />
       </button>
-      <Menu
-        open={open}
-        side="bottom"
-        align="end"
-        anchor="viewport"
-        triggerRef={triggerRef}
-        value={value}
-        groups={[
-          {
-            items: [
-              {
-                value: ALL_PROJECTS,
-                label: ALL_PROJECTS_LABEL,
-                icon: <RadioTower />,
-              },
-              ...projects.map((project) => {
-                const waiting = waits[project.id] ?? 0;
-                return {
-                  value: `project:${project.id}`,
-                  label: project.name,
-                  icon: <ProjectDot color={project.color} />,
-                  ...(waiting === 0
-                    ? {}
-                    : {
-                        hint: `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`,
-                      }),
-                };
-              }),
-            ],
-          },
-        ]}
-        onSelect={(chosen) => {
-          setOpen(false);
-          if (chosen === value) {
-            return;
-          }
-          if (chosen === ALL_PROJECTS) {
-            onOpenAll?.();
-            return;
-          }
-          const project = projects.find(({ id }) => `project:${id}` === chosen);
-          if (project !== undefined) {
-            setPicked({ id: project.id, name: project.name });
-          }
-        }}
-        onClose={() => setOpen(false)}
-      />
+      {phone ? (
+        <ActionMenu
+          open={open}
+          title="Projects"
+          triggerRef={triggerRef}
+          groups={[
+            {
+              items: items.map((item) => ({
+                ...item,
+                icon: (
+                  <span className="flex w-[18px] shrink-0 items-center justify-center">
+                    {item.icon}
+                  </span>
+                ),
+                checked: item.value === value,
+              })),
+            },
+          ]}
+          onSelect={choose}
+          onClose={() => setOpen(false)}
+        />
+      ) : (
+        <Menu
+          open={open}
+          side="bottom"
+          align="end"
+          anchor="viewport"
+          triggerRef={triggerRef}
+          value={value}
+          groups={[{ items }]}
+          onSelect={choose}
+          onClose={() => setOpen(false)}
+        />
+      )}
       {dialogs}
     </span>
   );

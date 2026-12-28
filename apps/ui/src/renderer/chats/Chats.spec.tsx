@@ -38089,6 +38089,16 @@ describe('Chats — the plugins above the composer', () => {
         composerPlaceholder: '',
         shelf: true,
         commandCenterManager: true,
+        workingThreads: createLiveValue<readonly WorkingThread[]>([
+          {
+            runId: 'work-1',
+            title: 'Retry policy',
+            identity: null,
+            status: 'working',
+            since: '2026-12-01T10:00:00Z',
+            line: null,
+          } as unknown as WorkingThread,
+        ]),
       },
     });
     projectsApi.listProjects.mockResolvedValue([]);
@@ -38096,6 +38106,11 @@ describe('Chats — the plugins above the composer', () => {
       '[data-slot="plugin-strip-project"]',
     )!;
     expect(project.getAttribute('aria-label')).toContain('Shop: ');
+    expect(
+      container
+        .querySelector('[data-slot="working-threads-card"]')!
+        .compareDocumentPosition(project),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     await clickEl(project);
 

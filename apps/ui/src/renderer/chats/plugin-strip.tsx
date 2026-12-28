@@ -27,7 +27,7 @@ import {
   pluginPartKey,
 } from './plugin-parts';
 import { hadPluginStrip, rememberPluginStrip } from './plugin-strip-folders';
-import { SHELF_FIRST_TO_GO_CLASS, SHELF_WIDE_ONLY_CLASS } from './shelf-chip';
+import { SHELF_WIDE_ONLY_CLASS } from './shelf-chip';
 import { useShelfFit } from './shelf-fit';
 import {
   type PluginRuns,
@@ -60,7 +60,8 @@ function standingParts(parts: readonly PluginPart[]): PluginPart[] {
 /**
  * The thread's plugins in one line above the composer's shelf, each a button
  * that opens its block; at the manager one button per project, which says how
- * many of its plugins need a look and opens them. While it is mounted their
+ * many of its plugins need a look and opens them; on a phone a few of those take
+ * a second line rather than cut each other's names. While it is mounted their
  * commands run with the panel closed too. What does not fit goes in this order:
  * the texts, the bars, and then the line scrolls sideways.
  *
@@ -132,7 +133,7 @@ function Hairline(): React.JSX.Element {
   );
 }
 
-/** How many projects a phone shows side by side, their names cut rather than the line scrolled. */
+/** How many projects a phone shows whole, on more lines if need be; with more of them the one line scrolls. */
 const PHONE_PROJECTS = 3;
 
 function Line({
@@ -147,16 +148,7 @@ function Line({
   const phone = useNarrowViewport();
   const standings = useStandings(parts);
   const byProject = parts[0]?.heading !== null;
-  const shares = phone && byProject && parts.length <= PHONE_PROJECTS;
-  // A phone has room for the words of one project, and only beside one other.
-  const brief =
-    phone &&
-    parts.length > 1 &&
-    (parts.length > 2 ||
-      parts.every(
-        ({ problem }, at) =>
-          problem !== null || (standings[at] ?? []).some(needsLook),
-      ));
+  const wraps = phone && byProject && parts.length <= PHONE_PROJECTS;
   const row = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fit = useShelfFit(row, scroller);
@@ -169,6 +161,7 @@ function Line({
       data-slot="plugin-strip"
       className={cn(
         HEIGHT_CLASS,
+        wraps && 'max-sm:h-auto',
         'flex min-w-0 rounded-lg bg-sidebar px-[4px] shadow-[inset_0_0_0_1px_var(--border)]',
       )}>
       <div className="relative flex min-w-0 flex-1">
@@ -182,7 +175,7 @@ function Line({
           <div
             className={cn(
               'flex items-center',
-              shares ? 'w-full min-w-0' : 'shrink-0',
+              wraps ? 'w-full min-w-0 flex-wrap' : 'shrink-0',
               offline && 'opacity-50',
             )}>
             {parts.map((part, at) =>
@@ -205,8 +198,7 @@ function Line({
                   heading={part.heading}
                   standings={standings[at] ?? []}
                   offline={offline}
-                  shares={shares}
-                  brief={brief}
+                  wraps={wraps}
                   onOpen={() => onOpen(pluginPartKey(part))}
                 />
               ),
@@ -276,8 +268,7 @@ function ProjectSegment({
   heading,
   standings,
   offline,
-  shares,
-  brief,
+  wraps,
   onOpen,
 }: {
   part: PluginPart;
@@ -285,10 +276,8 @@ function ProjectSegment({
   /** Its plugins' own, in their order. */
   standings: readonly PluginStanding[];
   offline: boolean;
-  /** It gives up part of its name so that its neighbours stay in sight. */
-  shares: boolean;
-  /** The count stands without its words. */
-  brief: boolean;
+  /** It may take a line of its own, and only there is its name cut. */
+  wraps: boolean;
   onOpen: () => void;
 }): React.JSX.Element {
   const failed = standings.includes('failed');
@@ -316,10 +305,7 @@ function ProjectSegment({
       aria-label={`Plugins of ${heading.name}: ${words.join(', ')}`}
       title={[heading.name, ...words].join('\n')}
       onClick={part.problem === 'unread' ? part.refresh : onOpen}
-      className={cn(
-        SEGMENT_CLASS,
-        shares && 'min-w-0 shrink max-sm:gap-[5px] max-sm:px-[4px]',
-      )}>
+      className={cn(SEGMENT_CLASS, wraps && 'max-w-full max-sm:h-touch')}>
       {heading.color === null ? (
         <span
           aria-hidden="true"
@@ -328,7 +314,11 @@ function ProjectSegment({
       ) : (
         <PaletteDot color={heading.color} size="sm" />
       )}
-      <span className="max-w-[160px] min-w-0 truncate leading-[18px] font-medium">
+      <span
+        className={cn(
+          'min-w-0 truncate leading-[18px] font-medium',
+          !wraps && 'max-w-[160px]',
+        )}>
         {heading.name}
       </span>
       {problem !== null ? (
@@ -337,9 +327,7 @@ function ProjectSegment({
             aria-hidden="true"
             className="size-[13px] shrink-0 text-destructive"
           />
-          <span className={cn(brief && 'sr-only', SHELF_FIRST_TO_GO_CLASS)}>
-            {problem}
-          </span>
+          {problem}
         </span>
       ) : count > 0 ? (
         <span className="flex shrink-0 items-center gap-[5px] tabular-nums">
@@ -354,15 +342,7 @@ function ProjectSegment({
               className="size-[13px] shrink-0 text-attention"
             />
           )}
-          {count}
-          <span
-            className={cn(
-              '-ml-[1px]',
-              brief && 'sr-only',
-              SHELF_FIRST_TO_GO_CLASS,
-            )}>
-            {looks}
-          </span>
+          {count} {looks}
         </span>
       ) : first ? (
         <span className="shrink-0 text-muted-foreground">…</span>

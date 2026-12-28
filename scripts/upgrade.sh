@@ -21,8 +21,9 @@
 # this script never moves: after an upgrade, set each to the version
 # @nestjs/platform-fastify / @nestjs/platform-socket.io pins (or newer).
 #
-# onnxruntime-node and @huggingface/tokenizers are held by
-# .claude/rules/daemon-embeddings.md: re-measure the search model first.
+# onnxruntime-node and @huggingface/tokenizers are moved by hand, once the search
+# model was measured again (.claude/rules/daemon-embeddings.md); the first also
+# names its library in scripts/build-mac.mjs.
 #
 # typescript is held at ^6: typescript-eslint and @swc-node/register declare
 # peers below 7, and `peer: true` cannot see that from a workspace that depends on

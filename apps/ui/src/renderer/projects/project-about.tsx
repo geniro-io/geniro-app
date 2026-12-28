@@ -73,7 +73,10 @@ export function ProjectAbout({
         {phone ? null : (
           <span className={cn(FACT_CLASS, 'max-w-full min-w-0')}>
             <Folder aria-hidden className="size-[14px] shrink-0" />
-            <PathLine path={project.folder} className="text-[12px]" />
+            <PathLine
+              path={project.folder}
+              className="max-w-[340px] text-[12px]"
+            />
             <CopyButton
               text={project.folder}
               label="Copy folder path"

@@ -90,6 +90,7 @@ function page(
           onNewAgent={vi.fn()}
           onOpenKnowledge={vi.fn()}
           onBack={vi.fn()}
+          onUp={vi.fn()}
           onRequestDelete={vi.fn()}
           deleteAsking={false}
           onDeleteDropped={vi.fn()}
@@ -929,7 +930,7 @@ describe('ProjectDetail · who does the work', () => {
     });
   });
 
-  it('names the team and its agents, and a press on one opens the team', async () => {
+  it('names the team alone, and its picture opens the team', async () => {
     const onOpenTeam = vi.fn();
     await draw(
       page(
@@ -940,38 +941,13 @@ describe('ProjectDetail · who does the work', () => {
       ),
     );
 
-    expect(people()).toEqual(['MaxManager · lead', 'AdaWrites the code']);
+    expect(people()).toEqual([]);
+    const row = container!.querySelector('[data-slot="project-worker-row"]')!;
+    expect(row.textContent).toContain(REVIEW_CREW.name);
     act(() =>
-      container!
-        .querySelector<HTMLButtonElement>('[aria-label="Open Ada"]')!
-        .click(),
+      row.querySelector<HTMLButtonElement>('[aria-label^="Open"]')!.click(),
     );
     expect(onOpenTeam).toHaveBeenCalledExactlyOnceWith('review-crew');
-  });
-
-  it('says the team could not be read, with Retry, and keeps every setting on the page', async () => {
-    const getTeam = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('daemon down'))
-      .mockResolvedValue(CREW);
-    await draw(
-      page(aProject({ id: 'p1', teamSlug: 'review-crew' }), crewApis(getTeam), [
-        REVIEW_CREW,
-      ]),
-    );
-    expect(container!.textContent).toContain(
-      'Couldn’t load the team that works here.',
-    );
-    expect(
-      container!.querySelector('[data-section-row="autopilot"]'),
-    ).not.toBeNull();
-
-    await act(async () =>
-      [...container!.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Retry')!
-        .click(),
-    );
-    expect(people()).toHaveLength(2);
   });
 
   it('tells an agent that lives here alone from the one that does the work, naming each once', async () => {

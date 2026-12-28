@@ -119,6 +119,7 @@ import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
 import { pageChunk, preloadPages } from './page-chunk';
 import { plural } from './plural';
+import type { ProjectPart } from './projects/project-detail';
 import type { ProjectsRequest } from './projects/Projects';
 import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';
 import { isRemoteRuntime, macAnswers } from './remote/remote-session';
@@ -543,12 +544,23 @@ export function App(): React.JSX.Element {
     },
     { stackedOwners: SETTINGS_BACK_OWNERS },
   );
+  const projectPart = useRef<ProjectPart | null>(null);
+  const noteProjectPart = useLatestCallback(
+    (part: ProjectPart | null): void => {
+      projectPart.current = part;
+    },
+    [],
+  );
   const [shownTeamSlug, setShownTeamSlug] = useState<string | null>(null);
   /** Shows again the screen a link was pressed on; an item a page still shows is not opened a second time. */
   const showAgain = useLatestCallback(
-    (at: { view: AppView; id: string | null }): void => {
+    (at: {
+      view: AppView;
+      id: string | null;
+      part: ProjectPart | null;
+    }): void => {
       if (at.view === 'projects') {
-        setProjectRequest({ projectId: at.id });
+        setProjectRequest({ projectId: at.id, section: at.part });
       }
       if (at.id !== null) {
         if (at.view === 'chats' && at.id !== openRunId) {
@@ -585,12 +597,13 @@ export function App(): React.JSX.Element {
       settings: settingsSectionOpen ? settingsSection : null,
     };
     const id = shown[view] ?? null;
+    const part = projectPart.current;
     return {
       view,
       id,
       label:
         (id === null ? undefined : ITEM_WORDS[view]) ?? navItem(view).label,
-      go: () => showAgain({ view, id }),
+      go: () => showAgain({ view, id, part }),
     };
   });
   settingsWayBackRef.current = useWayBackOf(
@@ -2319,6 +2332,7 @@ export function App(): React.JSX.Element {
                                         setProjectRequest(null)
                                       }
                                       onProjectShown={setShownProjectId}
+                                      onSectionShown={noteProjectPart}
                                       phoneHomeSignal={
                                         homeSignals.projects ?? 0
                                       }

@@ -27,6 +27,7 @@ function makeApi() {
     readPluginFileContent: vi.fn(),
     previewPlugin: vi.fn(),
     picturePluginPreview: vi.fn(),
+    lookAtPluginTools: vi.fn(),
   };
 }
 
@@ -67,6 +68,10 @@ function aPlugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
     buttons: [],
     hasSummary: false,
     places: [],
+    hasSteps: false,
+    schedule: null,
+    records: 0,
+    dataId: null,
     state: 'approved',
     error: null,
     hash: 'h1',
@@ -223,6 +228,37 @@ describe('PluginsSettings', () => {
     await pressDialogButton('Delete');
 
     expect(api.deletePlugin).toHaveBeenCalledWith({ slug: 'deploys' });
+  });
+
+  it('keeps what a deleted plugin saved unless the user ticks that it goes too', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ records: 124, dataId: 'life-1' })],
+    });
+    api.deletePlugin.mockResolvedValue({ removed: true });
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Delete');
+    const tick = document.querySelector<HTMLElement>(
+      '[role="dialog"] [role="checkbox"]',
+    )!;
+    expect(tick.getAttribute('aria-checked')).toBe('false');
+    expect(tick.textContent).toContain('124 records');
+    await pressDialogButton('Delete');
+    expect(api.deletePlugin).toHaveBeenLastCalledWith({ slug: 'deploys' });
+
+    await openMenu('Prod deploys');
+    await pressOption('Delete');
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]')!
+        .click(),
+    );
+    await pressDialogButton('Delete');
+    expect(api.deletePlugin).toHaveBeenLastCalledWith({
+      slug: 'deploys',
+      dataId: 'life-1',
+    });
   });
 
   it('lists what waits for approval first, then what runs, then what is off, then an unreadable file', async () => {
@@ -648,6 +684,10 @@ describe('PluginsSettings', () => {
       sites: [],
       hasPage: false,
       hasSample: false,
+      agent: null,
+      schedule: null,
+      message: null,
+      records: 0,
       hash: 'h1',
       state: 'approved',
       error: null,
@@ -700,6 +740,10 @@ describe('PluginsSettings', () => {
       sites: [],
       hasPage: false,
       hasSample: false,
+      agent: null,
+      schedule: null,
+      message: null,
+      records: 0,
       hash: 'h2',
       state: 'changed',
       error: null,
@@ -743,6 +787,10 @@ describe('PluginsSettings', () => {
       sites: [],
       hasPage: false,
       hasSample: false,
+      agent: null,
+      schedule: null,
+      message: null,
+      records: 0,
       hash: 'h3',
       state: 'changed',
       error: null,

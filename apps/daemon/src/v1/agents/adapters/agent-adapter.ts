@@ -95,6 +95,10 @@ import type {
   AgentSkillEntry,
   AgentSkillsInput,
   AgentSpawnInfo,
+  AgentStepAnswer,
+  AgentStepInput,
+  AgentStepServerReading,
+  AgentStepServersInput,
   AgentTitleAnswer,
   AgentTitleInput,
   AgentTurnFailure,
@@ -2104,6 +2108,7 @@ export abstract class AgentAdapter {
     const conversational =
       reapable.stdinWrites !== undefined ||
       reapable.converse !== undefined ||
+      reapable.onStdin !== undefined ||
       reapable.settleWhen !== undefined ||
       reapable.endStdin === true;
     // A pty implies the group path for the same reason a conversational
@@ -2352,7 +2357,9 @@ export abstract class AgentAdapter {
       // answer left to wait for; any other, a sign-in whose code its caller
       // writes included, still ends by its own exit.
       const asksOverStdin =
-        options.stdinWrites !== undefined || options.converse !== undefined;
+        options.stdinWrites !== undefined ||
+        options.converse !== undefined ||
+        options.onStdin !== undefined;
       child.stdin?.on('error', () => {
         if (asksOverStdin) {
           reapGroup();
@@ -2362,6 +2369,11 @@ export abstract class AgentAdapter {
       for (const chunk of options.stdinWrites ?? []) {
         child.stdin?.write(chunk);
       }
+      options.onStdin?.((frame) => {
+        if (!settled) {
+          child?.stdin?.write(frame);
+        }
+      });
       if (options.endStdin === true) {
         child.stdin?.end();
       }
@@ -3230,6 +3242,37 @@ export abstract class AgentAdapter {
     _options: AgentCommandOptions,
   ): Promise<AgentPlainAnswer> {
     return Promise.resolve({ text: null, usage: null, failure: 'refused' });
+  }
+
+  /**
+   * The MCP servers a step names, met by the CLI under one account with no
+   * question asked: each one's state and tools with their marks. Null when the
+   * CLI could not say (`AdapterConfig.agentStepUnavailableReason` among the
+   * reasons).
+   */
+  readStepServers(
+    _input: AgentStepServersInput,
+    _options: AgentCommandOptions = {},
+  ): Promise<AgentStepServerReading[] | null> {
+    return Promise.resolve(null);
+  }
+
+  /**
+   * One question with the named MCP tools alone, on a throwaway turn. The CLI
+   * is held to `allowed`, whatever the user's own permission rules say. Never
+   * throws.
+   */
+  runStep(
+    _input: AgentStepInput,
+    _options: AgentCommandOptions = {},
+  ): Promise<AgentStepAnswer> {
+    return Promise.resolve({
+      usage: null,
+      asked: false,
+      failure: 'failed',
+      detail: this.getConfig().agentStepUnavailableReason,
+      resetsAt: null,
+    });
   }
 
   /** A plain question's failure, from the CLI's own message. */

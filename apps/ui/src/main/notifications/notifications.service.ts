@@ -130,9 +130,11 @@ export class NotificationService {
    */
   post(notification: RunNotification, target: NotificationTarget): boolean {
     const activation: NotificationActivation =
-      notification.scheduleId === undefined
-        ? { kind: 'run', runId: notification.runId }
-        : { kind: 'schedule', scheduleId: notification.scheduleId };
+      notification.kind === 'plugin'
+        ? { kind: 'manager' }
+        : notification.scheduleId === undefined
+          ? { kind: 'run', runId: notification.runId }
+          : { kind: 'schedule', scheduleId: notification.scheduleId };
     return (
       this.show(
         {

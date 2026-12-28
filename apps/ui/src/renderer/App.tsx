@@ -20,6 +20,7 @@ import {
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
 import type { ThreadMessage } from './chats/hosted-thread';
+import { PluginHostContext } from './chats/plugin-host-context';
 import {
   PluginPageUrlContext,
   pluginPageUrlOf,
@@ -35,6 +36,7 @@ import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
 import { useNoticeReadingsReport } from './chats/use-notice-readings-report';
+import { isWindowWatched } from './chats/use-unseen-runs';
 import { nextWaiting, type WaitReading, waitsOnUser } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
@@ -101,6 +103,7 @@ import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
 import { useMcpOverview } from './mcp/use-mcp-overview';
+import { usePluginNotifications } from './notifications/use-plugin-notifications';
 import { useScheduleNotifications } from './notifications/use-schedule-notifications';
 import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
@@ -850,6 +853,18 @@ export function App(): React.JSX.Element {
     }
     setView(next);
   }, []);
+  const pluginHost = useMemo(
+    () => ({
+      client: clientRef.current,
+      onOpenMcpServers: () => openView('mcp'),
+      onOpenSettings: (section: SettingsSection) => {
+        setSettingsSection(section);
+        setSettingsSectionOpen(true);
+        setView('settings');
+      },
+    }),
+    [apis, openView],
+  );
   const closeMigration = useLatestCallback((): void => {
     setMigrationOpen(false);
     void window.geniro
@@ -1191,6 +1206,10 @@ export function App(): React.JSX.Element {
           setView('chats');
           return;
         }
+        if (activation.kind === 'manager') {
+          openManager();
+          return;
+        }
         if (activation.kind === 'schedule') {
           setScheduleRequest({ scheduleId: activation.scheduleId });
           setView('scheduled');
@@ -1303,6 +1322,10 @@ export function App(): React.JSX.Element {
   useScheduleNotifications({
     schedules: isRemoteRuntime() ? null : schedules.schedules,
     ack: ackScheduleNotice,
+  });
+  usePluginNotifications({
+    client: isRemoteRuntime() ? null : clientRef.current,
+    watching: () => view === 'chats' && managerOpen && isWindowWatched(),
   });
   const backgroundJobs = useBackgroundJobs(apis, clientRef.current);
   const backgroundHistory = useBackgroundJobHistory(
@@ -2422,24 +2445,26 @@ export function App(): React.JSX.Element {
       <HeldRunIdsContext.Provider value={heldRuns.runIds}>
         <PluginPageUrlContext.Provider value={pluginPageUrl}>
           <PluginsApiContext.Provider value={apis?.plugins ?? null}>
-            <AgentsApiContext.Provider value={apis?.agents ?? null}>
-              <SavedAgentsContext.Provider value={savedAgents.agents}>
-                <SavedAgentsUnreadContext.Provider
-                  value={savedAgentsUnreadOf(savedAgents)}>
-                  {shell}
-                </SavedAgentsUnreadContext.Provider>
-              </SavedAgentsContext.Provider>
-              {onboarding === null ? null : (
-                <div
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Set up Geniro"
-                  tabIndex={-1}
-                  className="fixed inset-0 z-40 bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none">
-                  {onboarding}
-                </div>
-              )}
-            </AgentsApiContext.Provider>
+            <PluginHostContext.Provider value={pluginHost}>
+              <AgentsApiContext.Provider value={apis?.agents ?? null}>
+                <SavedAgentsContext.Provider value={savedAgents.agents}>
+                  <SavedAgentsUnreadContext.Provider
+                    value={savedAgentsUnreadOf(savedAgents)}>
+                    {shell}
+                  </SavedAgentsUnreadContext.Provider>
+                </SavedAgentsContext.Provider>
+                {onboarding === null ? null : (
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Set up Geniro"
+                    tabIndex={-1}
+                    className="fixed inset-0 z-40 bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none">
+                    {onboarding}
+                  </div>
+                )}
+              </AgentsApiContext.Provider>
+            </PluginHostContext.Provider>
           </PluginsApiContext.Provider>
         </PluginPageUrlContext.Provider>
       </HeldRunIdsContext.Provider>

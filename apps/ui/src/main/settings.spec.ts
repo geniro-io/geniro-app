@@ -1423,6 +1423,7 @@ describe('notification settings', () => {
         finished: true,
         failed: true,
         monitor: false,
+        plugin: true,
       },
       dockBadge: true,
     });
@@ -1440,6 +1441,7 @@ describe('notification settings', () => {
       finished: true,
       failed: true,
       monitor: true,
+      plugin: true,
     });
   });
 });
@@ -1552,6 +1554,7 @@ describe('patchSettings', () => {
         finished: false,
         failed: true,
         monitor: true,
+        plugin: true,
       },
       { notificationEvents: { question: false } },
     ],

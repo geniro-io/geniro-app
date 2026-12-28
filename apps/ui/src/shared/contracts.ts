@@ -596,7 +596,7 @@ export const DEFAULT_KNOWLEDGE: KnowledgeSettings = {
   agentWrites: 'direct',
 };
 
-/** What happened in a thread that a system notification can tell the user, each with its own switch. */
+/** What a system notification can tell the user, each with its own switch: what happened in a thread, and a plugin's message. */
 export const NOTIFICATION_EVENTS = [
   'question',
   'approval',
@@ -604,6 +604,7 @@ export const NOTIFICATION_EVENTS = [
   'finished',
   'failed',
   'monitor',
+  'plugin',
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 export type NotificationEventSwitches = Record<NotificationEvent, boolean>;
@@ -616,6 +617,7 @@ export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventSwitches = {
   failed: true,
   // A monitor can report every few seconds.
   monitor: false,
+  plugin: true,
 };
 
 export interface ResourceAlertSettings {
@@ -1652,6 +1654,8 @@ export const CHAT_LIST_WIDTH = 280;
  * place it shares to. `resource-alert` is the daemon's resource watch finding a
  * thread eating memory, or the machine short of memory or disk. `lessons` is
  * a reflection's card landing with lessons saved or waiting on the user.
+ * `plugin` is a plugin's message in the manager's chat; it names no thread, and
+ * its click opens that chat.
  */
 export type RunNotificationKind =
   | NotificationEvent
@@ -1668,7 +1672,8 @@ export type RunNotificationKind =
 export type NotificationActivation =
   | { kind: 'run'; runId: string }
   | { kind: 'settings'; section: 'knowledge' }
-  | { kind: 'schedule'; scheduleId: string };
+  | { kind: 'schedule'; scheduleId: string }
+  | { kind: 'manager' };
 
 /** One notification the renderer asks main to post. */
 export interface RunNotification {

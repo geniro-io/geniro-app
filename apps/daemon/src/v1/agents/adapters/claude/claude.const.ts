@@ -1046,6 +1046,58 @@ export const CLAUDE_PLAIN_ASK_ENV: Readonly<Record<string, string>> = {
   CLAUDE_CODE_MAX_RETRIES: '2',
 };
 
+/**
+ * A step (`runStep`): the named MCP tools and nothing else. Measured on 2.1.354
+ * with a local server: `dontAsk` refuses what `--allowedTools` does not name;
+ * an `allow` rule in the user's settings adds to it, so no settings file is read
+ * and every other known tool is also refused by name, after which `system/init`
+ * lists the allowed ones alone. With no settings file the CLI loads none of the
+ * servers its own files define, only account connectors, so those are handed
+ * over in the 0600 config file.
+ */
+export const CLAUDE_STEP_ARGS: readonly string[] = [
+  '-p',
+  '--input-format',
+  'stream-json',
+  '--output-format',
+  'stream-json',
+  '--verbose',
+  '--no-session-persistence',
+  '--setting-sources',
+  '',
+  CLAUDE_PERMISSION_MODE_FLAG,
+  'dontAsk',
+  CLAUDE_TOOLS_FLAG,
+  '',
+];
+/** As {@link CLAUDE_PLAIN_ASK_ENV}, but a step's rounds reread one prefix, so its cache pays. */
+export const CLAUDE_STEP_ENV: Readonly<Record<string, string>> = {
+  CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+  [CLAUDE_BROWSER_TOOLS_ENV]: '0',
+  CLAUDE_CODE_MAX_RETRIES: '2',
+};
+/** Where a step's server is looked up, the closest definition first, as the CLI does. */
+export const CLAUDE_STEP_SCOPES = [
+  'local',
+  'project',
+  'user',
+  'plugin',
+] as const;
+export const CLAUDE_ALLOWED_TOOLS_FLAG = '--allowedTools';
+export const CLAUDE_JSON_SCHEMA_FLAG = '--json-schema';
+/** Measured on 2.1.354: past it the result is `error_max_turns`. */
+export const CLAUDE_MAX_TURNS_FLAG = '--max-turns';
+export const CLAUDE_MAX_TURNS_SUBTYPE = 'error_max_turns';
+/** The tool a `--json-schema` turn answers through; `system/init` lists it. */
+export const CLAUDE_STEP_ANSWER_TOOL = 'StructuredOutput';
+export const CLAUDE_STEP_POLL_MS = 400;
+/** A server no reading names by then is not on this account: connectors join the list late. */
+export const CLAUDE_STEP_MISSING_AFTER_MS = 12_000;
+export const CLAUDE_STEP_SERVERS_LIMIT_MS = 45_000;
+export const CLAUDE_STEP_SERVERS_TIMEOUT_MS = 60_000;
+/** Mail and chat threads the tools answered pass through this output. */
+export const CLAUDE_STEP_MAX_OUTPUT_CHARS = 32 * 1024 * 1024;
+
 /** The result row's `api_error` when no server answered. */
 export const CLAUDE_CONNECTION_FAILED = 'connection_failed';
 

@@ -203,13 +203,27 @@ export class ChatHistoryService {
         newest,
       };
     }
+    const newestOwnPage =
+      afterSeq === -1 &&
+      window !== undefined &&
+      window.beforeSeq === undefined &&
+      window.take !== 'oldest' &&
+      conversation !== undefined &&
+      'root' in conversation;
+    const throughSeq = newestOwnPage
+      ? await this.itemDao.maxSeq(runId)
+      : undefined;
     const { items, anchors } = await this.readRows(
       runId,
       afterSeq,
       window,
       conversation,
     );
-    return { items: servedRows(items), anchors: servedRows(anchors) };
+    return {
+      items: servedRows(items),
+      anchors: servedRows(anchors),
+      ...(throughSeq === undefined ? {} : { throughSeq }),
+    };
   }
 
   /**

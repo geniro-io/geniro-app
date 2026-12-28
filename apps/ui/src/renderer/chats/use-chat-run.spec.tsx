@@ -22,7 +22,7 @@ import type {
   VerdictAck,
 } from '../daemon-client';
 import { stripMessageOf } from '../strip-failure';
-import { batchThreadReads } from '../thread-read-batching';
+import { batchThreadReads, handTeamReadsAhead } from '../thread-read-batching';
 import { arrivalMarks } from './arrival-marks';
 import { settleReleasesQueue } from './follow-up-delivery';
 import type { LiveTextEvent } from './live-text';
@@ -216,6 +216,16 @@ function readRows(
   }
   if (args.limit === undefined) {
     return inRange;
+  }
+  if (newestRead(args) && args.conversation !== undefined) {
+    return {
+      items: inRange.slice(-args.limit),
+      anchors: [],
+      throughSeq: Math.max(
+        -1,
+        ...rows.filter((row) => row.runId === args.runId).map((row) => row.seq),
+      ),
+    };
   }
   return args.take === 'oldest'
     ? inRange.slice(0, args.limit)
@@ -500,6 +510,7 @@ async function mount(
   pinned?: PinnedRun,
   follows?: () => boolean,
   api: ChatsApi = pagedChatApi as unknown as ChatsApi,
+  teams: TeamsApi = teamApi as unknown as TeamsApi,
 ): Promise<Harness> {
   let latest: ChatRunState | null = null;
   const frames: ChatRunState[] = [];
@@ -518,7 +529,7 @@ async function mount(
     latest = useChatRun({
       client: currentClient,
       chatApi: api,
-      teamApi: teamApi as unknown as TeamsApi,
+      teamApi: teams,
       swapDraft,
       resetSteerStatus,
       hasQueuedMessages: (runId) => queued.has(runId),
@@ -7263,17 +7274,101 @@ describe('opening a chat with its page read ahead of the room join', () => {
     });
   });
 
-  it('reads a team run, and a run no listing named, only once the join has answered', async () => {
-    chatApi.listChats.mockResolvedValue([teamRun]);
+  it('asks for a team’s page, own copy and members’ readings in the press itself, and a chat’s never', async () => {
+    chatApi.listChats.mockResolvedValue([run1, teamRun]);
+    const getTeamRunSnapshot = vi.fn(() => Promise.resolve({}));
+    const listTeamRunNodes = vi.fn(() => Promise.resolve([]));
+    const teams = handTeamReadsAhead({
+      ...teamApi,
+      getTeamRunSnapshot,
+      listTeamRunNodes,
+    } as unknown as TeamsApi);
+    const socket = makeClient();
+    const harness = await mount(
+      socket.client,
+      2,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      teams,
+    );
+    await open(harness, 'r1');
+    expect(getTeamRunSnapshot).not.toHaveBeenCalled();
+    expect(listTeamRunNodes).not.toHaveBeenCalled();
+    chatApi.listRunItems.mockClear();
+    const join = heldJoin(socket.joinRun);
+
+    act(() => {
+      void harness.state().activateRun('t1');
+      expect(chatApi.listRunItems).toHaveBeenCalledWith({
+        runId: 't1',
+        limit: 2,
+        conversation: 'root',
+      });
+      expect(getTeamRunSnapshot).toHaveBeenCalledWith({ runId: 't1' });
+      expect(listTeamRunNodes).toHaveBeenCalledWith({ runId: 't1' });
+    });
+    expect(harness.state().nodeReadingsRunId).toBe('t1');
+    expect(harness.state().joinedRunId).toBeNull();
+    await join.answer();
+    expect(harness.state().joinedRunId).toBe('t1');
+  });
+
+  it('reads a run no listing named only once the join has answered', async () => {
     const socket = makeClient();
     const harness = await mount(socket.client);
-    for (const runId of ['t1', 'unlisted']) {
-      chatApi.listRunItems.mockClear();
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'unlisted');
+    expect(chatApi.listRunItems).not.toHaveBeenCalled();
+    expect(harness.state().nodeReadingsRunId).toBeNull();
+    await join.answer();
+    expect(chatApi.listRunItems).toHaveBeenCalledTimes(1);
+    expect(harness.state().nodeReadingsRunId).toBe('unlisted');
+  });
+
+  it('catches a team up from the newest row of any member, never from the page’s own last one', async () => {
+    chatApi.listChats.mockResolvedValue([{ ...run1, teamId: 'team' }]);
+    const callee = (seq: number): ChatItem => inCall(own(seq), 'call-1');
+    const rows = [own(1), own(2), ...range(3, 9).map(callee)];
+    serveRows(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 4);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    rows.push(own(10), inCall(turnEnd('r1', 11), 'call-1'));
+    await act(async () => socket.emitItem(own(12)));
+    rows.push(own(12));
+    await join.answer();
+
+    expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
+    expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(9, 4));
+    expect(seqs(harness)).toEqual([1, 2, 10, 12]);
+    expect(
+      arrivalMarks(harness.state().arrivals, harness.state().arrivalsBase)
+        .turnEnds,
+    ).toBe(1);
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('has a team’s members read again when its page was read after the join', async () => {
+    for (const [teamId, turnEnds] of [
+      ['team', 1],
+      [null, 0],
+    ] as const) {
+      chatApi.listChats.mockResolvedValue([{ ...run1, teamId }]);
+      const rows: ChatItem[] = [];
+      serveRows(rows);
+      const socket = makeClient();
+      const harness = await mount(socket.client, 10);
       const join = heldJoin(socket.joinRun);
-      await press(harness, runId);
-      expect(chatApi.listRunItems).not.toHaveBeenCalled();
+      await press(harness, 'r1');
+      rows.push(own(1), turnEnd('r1', 2));
       await join.answer();
-      expect(chatApi.listRunItems).toHaveBeenCalledTimes(1);
+
+      expect(seqs(harness)).toEqual([1, 2]);
+      expect(harness.state().arrivalsBase.turnEnds).toBe(turnEnds);
+      harness.unmount();
     }
   });
 

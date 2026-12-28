@@ -31,7 +31,7 @@ import {
   stripFailureOf,
   type StripMessage,
 } from '../strip-failure';
-import { readStateAhead } from '../thread-read-batching';
+import { readStateAhead, readTeamAhead } from '../thread-read-batching';
 
 /**
  * How much of the archive a chat listing covers.
@@ -596,6 +596,7 @@ export interface ChatRunState {
   openedRunId: string | null;
   /** The open run once its room's join has settled; null before then. */
   joinedRunId: string | null;
+  nodeReadingsRunId: string | null;
   /** See `RunStream.arrivals`. */
   arrivals: ChatItem[];
   /** See `RunStream.arrivalsBase`. */
@@ -1071,6 +1072,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * whole-run reads wait for, so a row written after them arrives live.
    */
   const [joinedRunId, setJoinedRunId] = useState<string | null>(null);
+  const [nodeReadingsRunId, setNodeReadingsRunId] = useState<string | null>(
+    null,
+  );
   /**
    * The last older page `loadOlder` fetched: which oldest row it paged below,
    * and the oldest row it brought back. See the stale-ref note in `loadOlder`.
@@ -3386,8 +3390,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     settleOpen(runId, history, !behind);
     if (behind) {
       openedPageRef.current = history;
-      standAtTail(last.seq);
+      standAtTail(early.throughSeq ?? last.seq);
       replay();
+    } else if (ahead !== null && runRowOf(runId)?.teamId !== null) {
+      passOver([]);
     }
   };
 
@@ -3460,8 +3466,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       const generation = windowGenerationRef.current;
       renewalRef.current = null;
       renewAfterRef.current = 0;
+      const readsAhead =
+        previous !== runId &&
+        cached === undefined &&
+        runRowOf(runId) !== undefined;
       if (previous !== runId) {
         setJoinedRunId(null);
+        setNodeReadingsRunId(readsAhead ? runId : null);
       }
       forgetCallPages();
       forgetDelegatePages();
@@ -3506,15 +3517,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // itself is a plain REST read the socket has no part in. Failing the
       // whole open on it left a phone behind a tunnel on an empty thread under
       // `timed out joining run`, a red strip nothing would ever clear.
-      let dropStateAhead: (() => void) | null = null;
+      let dropReadsAhead: (() => void)[] = [];
       try {
         const joining = client.joinRun(runId);
-        const readsAhead =
-          previous !== runId &&
-          cached === undefined &&
-          runRowOf(runId)?.teamId === null;
         const ahead = readsAhead ? readPageAhead(runId) : null;
-        dropStateAhead = readsAhead ? readStateAhead(chatApi, runId) : null;
+        if (readsAhead) {
+          dropReadsAhead = [readStateAhead(chatApi, runId)];
+          if (runRowOf(runId)?.teamId !== null) {
+            dropReadsAhead.push(readTeamAhead(teamApi, runId));
+          }
+        }
         releaseRoom();
         heldRoomRef.current = runId;
         await joining.catch(() => undefined);
@@ -3522,6 +3534,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           return;
         }
         setJoinedRunId(runId);
+        setNodeReadingsRunId(runId);
         const heldThrough = lastSeqRef.current;
         const delta =
           cached === undefined ? null : await readDelta(runId, cached.cursor);
@@ -3592,7 +3605,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           }
         }
       } finally {
-        dropStateAhead?.();
+        dropReadsAhead.forEach((drop) => drop());
         // Only for the thread still open: a switch made while this was in
         // flight has raised the flag for ITS fetch, which must keep it.
         if (here()) {
@@ -3600,7 +3613,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
       }
     },
-    [client, chatApi, ingestAll],
+    [client, chatApi, teamApi, ingestAll],
   );
 
   const retryCatchUp = useLatestCallback((): void => {
@@ -4876,6 +4889,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     restoredRunId,
     openedRunId,
     joinedRunId,
+    nodeReadingsRunId,
     arrivals,
     arrivalsBase,
     loadOlder,

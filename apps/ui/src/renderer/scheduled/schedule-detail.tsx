@@ -6,6 +6,7 @@ import { DetailPage } from '../components/detail-page';
 import { HelpHint } from '../components/help-hint';
 import { DataState, LoadFailed } from '../components/load-state';
 import { ShowAllButton } from '../components/show-all';
+import { SectionLead } from '../components/side-column';
 import { SideSheet } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { chipVariants } from '../components/ui/chip';
@@ -323,7 +324,9 @@ export function ScheduleDetail({
         <DetailPage
           slot="schedule-detail"
           label={schedule.name}
+          headerLead={<SectionLead view="scheduled" />}
           back="Scheduled"
+          title={schedule.name}
           backLabel={backLabel}
           onUp={onUp}
           actions={

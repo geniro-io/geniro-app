@@ -37,6 +37,17 @@ export function projectColorsOf(
     }));
 }
 
+/** {@link projectColorsOf} by id, for a page that draws its projects. */
+export function useProjectColors(
+  projects: readonly { id: string; name: string }[] | null,
+): ReadonlyMap<string, ProfileColor> {
+  return useMemo(
+    () =>
+      new Map(projectColorsOf(projects ?? []).map(({ id, color }) => [id, color])),
+    [projects],
+  );
+}
+
 /**
  * The colour of every project at the manager and in the Inbox: its chat group's,
  * else its own from the palette, the cards' projects first and the rest in what

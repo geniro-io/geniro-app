@@ -94,6 +94,7 @@ import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { checkingItem } from '../components/use-delete-question';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -529,7 +530,7 @@ export function Teams({
   onOpenThread,
   onOpenAgent,
   onOpenKnowledge,
-  phoneHomeSignal = 0,
+  homeSignal = 0,
 }: {
   handle: DaemonHandle | null;
   /** The live daemon socket, for following the team's builder chat and analysis. */
@@ -558,7 +559,7 @@ export function Teams({
   onOpenAgent?: (agentId: string) => void;
   onOpenKnowledge?: (request: KnowledgeRequest) => void;
   /** Bumped by the shell when the Teams tab is pressed while it is on show. */
-  phoneHomeSignal?: number;
+  homeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -2402,16 +2403,16 @@ export function Teams({
     () => setSelection(null),
     { stackedOwners: MEMBER_VIEW_BACK_OWNERS },
   );
-  const homeSignalSeen = useRef(phoneHomeSignal);
-  useEffect(() => {
-    if (phoneHomeSignal === homeSignalSeen.current) {
+  useHomeSignal(homeSignal, () => {
+    if (team === null && opening === null) {
       return;
     }
-    homeSignalSeen.current = phoneHomeSignal;
-    if (narrow && (team !== null || opening !== null)) {
+    if (narrow) {
       leaveForPhone();
+    } else {
+      goUp();
     }
-  }, [phoneHomeSignal, narrow, team, opening, leaveForPhone]);
+  });
 
   if (!handle) {
     return <LoadingState>Connecting to the daemon…</LoadingState>;

@@ -8,7 +8,7 @@ import { cn } from './ui/utils';
 
 /**
  * The place of one page in the shell. What is around a page, its section's
- * tabs first of all, stays on screen while the page itself is still being
+ * name first of all, stays on screen while the page itself is still being
  * read, and one page being read never blanks another.
  */
 export function SectionPage({

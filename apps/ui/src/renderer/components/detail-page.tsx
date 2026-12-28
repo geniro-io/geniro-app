@@ -1,4 +1,3 @@
-import { ChevronLeft } from 'lucide-react';
 import { useEffect } from 'react';
 
 import {
@@ -6,16 +5,17 @@ import {
   FloatingStatus,
   FloatingStatusCard,
 } from './floating-status';
-import { Button } from './ui/button';
+import { PageHeader } from './page-header';
+import { SECTION_HEADER_COLUMN } from './section-header';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
 /**
  * One thing over the whole content of the list it was opened from: its way
- * back and its actions in the header, what it is at the left, its details
- * beside it, under it where the page is narrow. Escape goes back while it is
- * `active`. A phone draws a `SideSheet` with a `phoneBar` instead.
+ * back, its name and its actions in the header, what it is at the left, its
+ * details beside it, under it where the page is narrow. Escape goes back while
+ * it is `active`. A phone draws a `SideSheet` with a `phoneBar` instead.
  */
 export function DetailPage({
   slot,
@@ -23,9 +23,11 @@ export function DetailPage({
   back,
   backLabel,
   onUp,
+  title,
   mark,
+  menu,
+  headerLead,
   actions,
-  header,
   lead,
   side,
   status,
@@ -38,17 +40,21 @@ export function DetailPage({
   slot: string;
   /** The accessible name. */
   label: string;
-  /** The list it goes back to, by name; a page with a `header` of its own draws its way back itself. */
-  back?: string;
+  /** The list it goes back to, by name. */
+  back: string;
   /** Where `onClose` goes when a link on another screen opened the page. */
   backLabel?: string;
   /** To the list, while `onClose` goes elsewhere. */
   onUp?: () => void;
-  /** A short fact after the way back, such as a task's key. */
+  /** What the page is, by name. */
+  title: string;
+  /** A short fact before the name, such as a task's key. */
   mark?: React.ReactNode;
+  /** The page's ⋯, right after its name. */
+  menu?: React.ReactNode;
+  /** First of all in the header: the button that brings the section's menu back. */
+  headerLead?: React.ReactNode;
   actions?: React.ReactNode;
-  /** The whole header, in place of `back`, `mark` and `actions`. */
-  header?: React.ReactNode;
   /** The page's one main button: over its details, and over the content where the page is narrow. */
   lead?: React.ReactNode;
   side: React.ReactNode;
@@ -70,30 +76,17 @@ export function DetailPage({
       data-slot={slot}
       aria-label={label}
       className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[16px]">
-        {header ?? (
-          <>
-            <Button
-              variant="ghost"
-              size="bar"
-              className="-mr-[2px] -ml-[7px]"
-              aria-label={`Back to ${backLabel ?? back}`}
-              onClick={onClose}>
-              <ChevronLeft className="size-[16px]" aria-hidden />
-            </Button>
-            <button
-              type="button"
-              onClick={backLabel === undefined ? onClose : (onUp ?? onClose)}
-              className="min-w-0 cursor-pointer truncate rounded-sm text-[13px] text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground">
-              {back}
-            </button>
-            {mark}
-            <span className="ml-auto flex shrink-0 items-center gap-[6px]">
-              {actions}
-            </span>
-          </>
-        )}
-      </header>
+      <PageHeader
+        lead={headerLead}
+        parents={[{ label: back, onPress: onUp ?? onClose }]}
+        onBack={onClose}
+        backLabel={backLabel}
+        titleLead={mark}
+        title={title}
+        saveState={menu}
+        actions={actions}
+        column={SECTION_HEADER_COLUMN}
+      />
       <div
         className={cn(
           '@container/detail min-h-0 flex-1 overflow-y-auto',

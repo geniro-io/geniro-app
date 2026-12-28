@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
 import { SectionHeader } from './section-header';
-import { SideColumnToggle } from './side-column';
 import { Button } from './ui/button';
 
 const meta = {
@@ -25,11 +24,12 @@ export const Sheet: Story = {
   ),
 };
 
-/** With its left column put away, the button that brings it back stands first. */
-export const ColumnHidden: Story = {
-  args: {
-    view: 'tasks',
-    lead: <SideColumnToggle column="tasks" hidden onChange={() => undefined} />,
+/** With the section's menu put away, the button that brings it back stands first. */
+export const MenuHidden: Story = {
+  args: { view: 'tasks' },
+  beforeEach: () => {
+    localStorage.setItem('geniro:column-hidden:tasks-menu', '1');
+    return () => localStorage.removeItem('geniro:column-hidden:tasks-menu');
   },
 };
 

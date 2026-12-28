@@ -2,11 +2,13 @@ import {
   BookOpen,
   CalendarClock,
   FolderGit2,
+  Hexagon,
   KanbanSquare,
   type LucideIcon,
   MessageSquare,
   Plug,
   Settings,
+  UserRound,
   UsersRound as TeamIcon,
 } from 'lucide-react';
 
@@ -20,6 +22,7 @@ export type AppView =
   | 'agents'
   | 'teams'
   | 'tasks'
+  | 'initiatives'
   | 'scheduled'
   | 'projects'
   | 'knowledge'
@@ -30,6 +33,8 @@ export interface NavItem {
   view: AppView;
   label: string;
   icon: LucideIcon;
+  /** Its glyph as one page of its section, where the section's own is another page's too. */
+  pageIcon?: LucideIcon;
   /** What lies there can wait: it is marked by a dot, never by a figure. */
   quiet?: boolean;
   /** The practice tour's data-tour name on the rail. */
@@ -47,12 +52,18 @@ const ITEM: Record<AppView, NavItem> = {
     view: 'agents',
     label: 'Agents',
     icon: TeamIcon,
+    pageIcon: UserRound,
   },
   teams: { view: 'teams', label: 'Teams', icon: TeamIcon },
   tasks: {
     view: 'tasks',
     label: 'Tasks',
     icon: KanbanSquare,
+  },
+  initiatives: {
+    view: 'initiatives',
+    label: 'Initiatives',
+    icon: Hexagon,
   },
   scheduled: {
     view: 'scheduled',
@@ -96,7 +107,7 @@ export const NAV_ITEMS: readonly NavItem[] = [...RAIL_TOP, ...RAIL_BOTTOM];
 
 /** The pages of the sections that hold several, the section's own first. */
 const SECTION_PAGES: readonly (readonly NavItem[])[] = [
-  [ITEM.tasks, ITEM.scheduled],
+  [ITEM.tasks, ITEM.initiatives, ITEM.scheduled],
   [ITEM.agents, ITEM.teams, ITEM.knowledge, ITEM.mcp],
 ];
 

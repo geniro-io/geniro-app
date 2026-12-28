@@ -11,6 +11,7 @@ import { cn } from './ui/utils';
  */
 export function FilterButton({
   label,
+  glyph,
   words,
   narrowed,
   open = false,
@@ -20,6 +21,8 @@ export function FilterButton({
 }: {
   /** The accessible name; `words` are said after it. */
   label: string;
+  /** In place of the funnel: what the filter chooses, such as a project. */
+  glyph?: React.ReactNode;
   /** Drawn beside the glyph; null draws the glyph alone. */
   words: string | null;
   /** Something is hidden by the filter now. */
@@ -46,7 +49,7 @@ export function FilterButton({
       )}
       {...props}>
       <span className="relative flex shrink-0" aria-hidden>
-        <ListFilter className="size-[14px] max-sm:size-[18px]" />
+        {glyph ?? <ListFilter className="size-[14px] max-sm:size-[18px]" />}
         {narrowed ? (
           <span
             data-slot="filter-dot"

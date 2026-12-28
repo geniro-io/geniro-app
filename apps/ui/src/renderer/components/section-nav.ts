@@ -1,10 +1,10 @@
-import type { LucideIcon } from 'lucide-react';
 import { createContext } from 'react';
 
 import type { AppView, NavCounts, NavDetails } from './nav-rail';
 
-/** What a page's section tabs take from the shell. */
+/** What the pages of a section take from the shell. */
 export interface SectionNav {
+  /** Shows a page's list. */
   onNavigate: (view: AppView) => void;
   counts: NavCounts;
   details: NavDetails;
@@ -16,18 +16,7 @@ export const SectionNavContext = createContext<SectionNav>({
   details: {},
 });
 
-/** A page a phone draws as several tabs of its section: parts a wide window reaches another way. */
-export interface PageParts {
-  view: AppView;
-  parts: readonly {
-    id: string;
-    label: string;
-    icon: LucideIcon;
-    waits: boolean;
-  }[];
-  /** The part on screen, while the page is. */
-  current: string;
-  onSelect: (id: string) => void;
-}
-
-export const PagePartsContext = createContext<PageParts | null>(null);
+/** Pages where something waits for the user that no count says: a dot on a phone's tab. */
+export const SectionWaitsContext = createContext<
+  Partial<Record<AppView, boolean>>
+>({});

@@ -683,7 +683,7 @@ async function paint(
   firstLaunch?: TeamLaunch,
   onFirstLaunchHandled?: () => void,
   open?: { request: string | null; onHandled: () => void },
-  phoneHomeSignal?: number,
+  homeSignal?: number,
 ): Promise<void> {
   await act(async () => {
     root.render(
@@ -703,7 +703,7 @@ async function paint(
                 onOpenThread={onOpenThread}
                 onOpenAgent={onOpenAgent}
                 onOpenKnowledge={onOpenKnowledge}
-                phoneHomeSignal={phoneHomeSignal}
+                homeSignal={homeSignal}
               />
             </CameFromContext>
           </BeforeSendGuardsContext.Provider>

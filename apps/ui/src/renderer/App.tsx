@@ -74,10 +74,16 @@ import {
   NavRail,
   sectionOf,
 } from './components/nav-rail';
-import { SectionNavContext } from './components/section-nav';
+import { useStoredProject } from './components/project-filter';
+import { SectionColumn } from './components/section-column';
+import { SectionNavContext, SectionWaitsContext } from './components/section-nav';
 import { SectionPage } from './components/section-page';
 import { ShortcutsDialog } from './components/shortcuts-dialog';
-import { useSideColumnHidden } from './components/side-column';
+import {
+  menuColumnOf,
+  passColumnFocus,
+  useSideColumnHidden,
+} from './components/side-column';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
 import { cn } from './components/ui/utils';
@@ -250,6 +256,14 @@ const ITEM_WORDS: Partial<Record<AppView, string>> = {
   knowledge: 'the document',
 };
 
+/** What this device kept while the Tasks section showed one project at a time. */
+const RETIRED_KEYS = [
+  'geniro:board:project',
+  'geniro:board:project-folds',
+  'geniro:scheduled:project',
+  'geniro:column-hidden:tasks',
+];
+
 /** In the order the rail and the tabs name them. */
 const PAGE_CHUNKS = [
   Tasks,
@@ -306,6 +320,8 @@ function currentRoute(
       return { view: 'teams', slug: null };
     case 'tasks':
       return { view: 'tasks', projectId: null };
+    case 'initiatives':
+      return { view: 'initiatives' };
     case 'scheduled':
       return { view: 'scheduled', scheduleId: shownScheduleId };
     case 'projects':
@@ -436,6 +452,19 @@ export function App(): React.JSX.Element {
   const [shownScheduleId, setShownScheduleId] = useState<string | null>(() =>
     initialRoute?.view === 'scheduled' ? initialRoute.scheduleId : null,
   );
+  /** The project the Tasks section is narrowed to, the same on its every page. */
+  const [taskProject, chooseTaskProject] = useStoredProject(
+    'geniro:tasks:project',
+  );
+  useEffect(() => {
+    for (const key of RETIRED_KEYS) {
+      localStorage.removeItem(key);
+    }
+  }, []);
+  /** The pages of the Tasks section where something waits, as the board reports them. */
+  const [taskWaits, setTaskWaits] = useState<
+    Partial<Record<AppView, boolean>>
+  >({});
   const [boardProjectRequest, setBoardProjectRequest] =
     useState<BoardRequest | null>(() =>
       initialRoute?.view === 'tasks' && initialRoute.projectId !== null
@@ -485,7 +514,7 @@ export function App(): React.JSX.Element {
   if (view === 'agents' && !agentsMounted) {
     setAgentsMounted(true);
   }
-  if ((view === 'tasks' || view === 'scheduled') && !tasksMounted) {
+  if (sectionOf(view) === 'tasks' && !tasksMounted) {
     setTasksMounted(true);
   }
   const [connected, setConnected] = useState(false);
@@ -1519,7 +1548,15 @@ export function App(): React.JSX.Element {
   });
   const sendChatCommand = (kind: ChatCommand['kind']): void =>
     setChatCommand((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
-  const [, setTasksColumnHidden] = useSideColumnHidden('tasks');
+  const [tasksMenuHidden, setTasksMenuHidden] =
+    useSideColumnHidden('tasks-menu');
+  const [agentsMenuHidden, setAgentsMenuHidden] =
+    useSideColumnHidden('agents-menu');
+  const menuColumn = menuColumnOf(view);
+  const [menuHidden, setMenuHidden] =
+    menuColumn === 'agents-menu'
+      ? [agentsMenuHidden, setAgentsMenuHidden]
+      : [tasksMenuHidden, setTasksMenuHidden];
   const [, setSettingsListHidden] = useSideColumnHidden('settings');
   const runMenuCommand = useLatestCallback(
     (command: MenuCommand): void => {
@@ -1541,8 +1578,15 @@ export function App(): React.JSX.Element {
         case 'toggle-sidebar':
           if (view === 'chats') {
             sendChatCommand('toggle-sidebar');
-          } else if (sectionOf(view) === 'tasks') {
-            setTasksColumnHidden((hidden) => !hidden);
+          } else if (menuColumn !== null) {
+            if (
+              document.activeElement?.closest(
+                '[data-slot="section-column"], [data-slot="side-column-toggle"]',
+              )
+            ) {
+              passColumnFocus(menuColumn);
+            }
+            setMenuHidden((hidden) => !hidden);
           } else if (view === 'settings') {
             setSettingsListHidden((hidden) => !hidden);
           }
@@ -1705,18 +1749,22 @@ export function App(): React.JSX.Element {
     cliAttention.updatesAvailable,
     cliAttention.signInsNeeded,
   ]);
-  const openTab = useLatestCallback(
+  /** A page's own name in its section's menu or tabs: its list, whatever it has open. */
+  const openPage = useLatestCallback(
     (next: AppView): void => {
-      if (next !== view) {
+      if (next === view) {
+        forgetJumps();
+      } else {
         pushViewOverPage();
+        openView(next);
       }
-      openView(next);
+      showFirstPage(next);
     },
-    [view, openView],
+    [view, openView, showFirstPage],
   );
   const sectionNav = useMemo(
-    () => ({ onNavigate: openTab, counts: navCounts, details: navDetails }),
-    [openTab, navCounts, navDetails],
+    () => ({ onNavigate: openPage, counts: navCounts, details: navDetails }),
+    [openPage, navCounts, navDetails],
   );
 
   /**
@@ -2115,10 +2163,26 @@ export function App(): React.JSX.Element {
                           {/* A phone's Back closes a dialog of any screen before it leaves the
                               screen. Only the screens: what the shell opens by itself has no
                               press behind it, and a browser's Back skips an entry pushed so. */}
+                          <div className="flex min-h-0 flex-1">
+                            {menuColumn === null ||
+                            menuHidden ||
+                            narrowViewport ||
+                            showStartup ? null : (
+                              <SectionColumn
+                                view={view}
+                                counts={navCounts}
+                                details={navDetails}
+                                onOpenPage={openPage}
+                                onHide={() => setMenuHidden(true)}
+                              />
+                            )}
+                            {/* Always here: a wrapper that came and went would draw every page afresh. */}
+                            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                           <SectionsBoundary
                             section={view}
                             narrow={narrowViewport}>
                             <SectionNavContext.Provider value={sectionNav}>
+                              <SectionWaitsContext.Provider value={taskWaits}>
                               <CameFromContext.Provider value={cameFrom}>
                                 {/* Chats stays mounted (hidden) across nav switches so its live WS room
             and active-run selection survive a trip to Settings/Teams. */}
@@ -2227,7 +2291,7 @@ export function App(): React.JSX.Element {
                                   hidden={view !== 'agents' || showStartup}>
                                   {agentsMounted ? (
                                     <AgentsPage
-                                      phoneHomeSignal={homeSignals.agents ?? 0}
+                                      homeSignal={homeSignals.agents ?? 0}
                                       handle={handle}
                                       client={clientRef.current}
                                       active={view === 'agents'}
@@ -2258,7 +2322,7 @@ export function App(): React.JSX.Element {
                                   hidden={view !== 'teams' || showStartup}>
                                   {teamsMounted ? (
                                     <Teams
-                                      phoneHomeSignal={homeSignals.teams ?? 0}
+                                      homeSignal={homeSignals.teams ?? 0}
                                       handle={handle}
                                       client={clientRef.current}
                                       active={view === 'teams'}
@@ -2294,60 +2358,75 @@ export function App(): React.JSX.Element {
                                   ) : null}
                                 </SectionPage>
                                 <SectionPage
-                                  view={view === 'scheduled' ? view : 'tasks'}
+                                  view={view === 'initiatives' ? view : 'tasks'}
                                   slot="tasks-view"
                                   hidden={
-                                    sectionOf(view) !== 'tasks' || showStartup
-                                  }
-                                  className="max-sm:flex max-sm:flex-col">
-                                  <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
-                                    {tasksMounted ? (
-                                      <Tasks
-                                        handle={handle}
-                                        client={clientRef.current}
-                                        active={view === 'tasks'}
-                                        inbox={inbox}
-                                        // Both writes, in this order: the request is what `Chats`
-                                        // acts on, and switching first would show the previous
-                                        // thread for a frame.
-                                        onOpenThread={(runId) => {
-                                          noteJump('chats', runId);
-                                          setThreadRequest(runId);
-                                          setView('chats');
-                                        }}
-                                        projectRequest={boardProjectRequest}
-                                        onProjectRequestHandled={() =>
-                                          setBoardProjectRequest(null)
-                                        }
-                                        onOpenProjectPage={(projectId) => {
-                                          noteJump('projects', projectId);
-                                          setProjectRequest({ projectId });
-                                          setView('projects');
-                                        }}
-                                        scheduled={
-                                          view === 'scheduled' ? (
-                                            <Scheduled
-                                              apis={apis}
-                                              client={clientRef.current}
-                                              list={schedules}
-                                              request={scheduleRequest}
-                                              onRequestHandled={() =>
-                                                setScheduleRequest(null)
-                                              }
-                                              onScheduleShown={
-                                                setShownScheduleId
-                                              }
-                                              onOpenThread={openThreadFromPage}
-                                              phoneHomeSignal={
-                                                homeSignals.scheduled ?? 0
-                                              }
-                                            />
-                                          ) : null
-                                        }
-                                      />
-                                    ) : null}
-                                  </div>
+                                    (view !== 'tasks' &&
+                                      view !== 'initiatives') ||
+                                    showStartup
+                                  }>
+                                  {tasksMounted ? (
+                                    <Tasks
+                                      handle={handle}
+                                      client={clientRef.current}
+                                      page={
+                                        view === 'initiatives' ? view : 'tasks'
+                                      }
+                                      active={
+                                        view === 'tasks' ||
+                                        view === 'initiatives'
+                                      }
+                                      homeSignal={
+                                        (homeSignals.tasks ?? 0) +
+                                        (homeSignals.initiatives ?? 0)
+                                      }
+                                      chosenProjectId={taskProject}
+                                      onChooseProject={chooseTaskProject}
+                                      onWaitsChange={setTaskWaits}
+                                      inbox={inbox}
+                                      // Both writes, in this order: the request is what `Chats`
+                                      // acts on, and switching first would show the previous
+                                      // thread for a frame.
+                                      onOpenThread={(runId) => {
+                                        noteJump('chats', runId);
+                                        setThreadRequest(runId);
+                                        setView('chats');
+                                      }}
+                                      projectRequest={boardProjectRequest}
+                                      onProjectRequestHandled={() =>
+                                        setBoardProjectRequest(null)
+                                      }
+                                      onOpenProjectPage={(projectId) => {
+                                        noteJump('projects', projectId);
+                                        setProjectRequest({ projectId });
+                                        setView('projects');
+                                      }}
+                                    />
+                                  ) : null}
                                 </SectionPage>
+                                {view === 'scheduled' && !showStartup ? (
+                                  <SectionPage view="scheduled">
+                                    <Scheduled
+                                      apis={apis}
+                                      client={clientRef.current}
+                                      list={schedules}
+                                      request={scheduleRequest}
+                                      onRequestHandled={() =>
+                                        setScheduleRequest(null)
+                                      }
+                                      onScheduleShown={setShownScheduleId}
+                                      onOpenThread={openThreadFromPage}
+                                      homeSignal={homeSignals.scheduled ?? 0}
+                                      chosenProjectId={taskProject}
+                                      onChooseProject={chooseTaskProject}
+                                      onOpenProjectPage={(projectId) => {
+                                        noteJump('projects', projectId);
+                                        setProjectRequest({ projectId });
+                                        setView('projects');
+                                      }}
+                                    />
+                                  </SectionPage>
+                                ) : null}
                                 {view === 'projects' && !showStartup ? (
                                   <SectionPage view="projects">
                                     <Projects
@@ -2421,9 +2500,7 @@ export function App(): React.JSX.Element {
                                       }
                                       onDocumentShown={setShownDocumentId}
                                       draft={knowledgeDraft}
-                                      phoneHomeSignal={
-                                        homeSignals.knowledge ?? 0
-                                      }
+                                      homeSignal={homeSignals.knowledge ?? 0}
                                     />
                                   </SectionPage>
                                 ) : null}
@@ -2437,7 +2514,7 @@ export function App(): React.JSX.Element {
                                       store={mcpOverview}
                                       place={mcpPlace}
                                       onPlaceChange={setMcpPlace}
-                                      phoneHomeSignal={homeSignals.mcp ?? 0}
+                                      homeSignal={homeSignals.mcp ?? 0}
                                       addRequest={mcpAddRequest}
                                       onAddRequestDone={() =>
                                         setMcpAddRequest(null)
@@ -2491,8 +2568,11 @@ export function App(): React.JSX.Element {
                                   </SectionPage>
                                 ) : null}
                               </CameFromContext.Provider>
+                              </SectionWaitsContext.Provider>
                             </SectionNavContext.Provider>
                           </SectionsBoundary>
+                          </div>
+                          </div>
                           {/* Above the debug drawer and, like it, below every view. */}
                           <div ref={setTerminalFoot} className="shrink-0" />
                           <TerminalDock place={terminalPlace}>

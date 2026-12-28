@@ -84,7 +84,7 @@ export function Mcp({
   store,
   place,
   onPlaceChange,
-  phoneHomeSignal = 0,
+  homeSignal = 0,
   projects: projectsApi = null,
   teams = null,
   client = null,
@@ -99,7 +99,7 @@ export function Mcp({
   place: string | null;
   onPlaceChange: (projectId: string | null) => void;
   /** Counts the presses of the tab already on show, which close the open server, then the project's view. */
-  phoneHomeSignal?: number;
+  homeSignal?: number;
   /** Makes a project for a folder a moved server needs one for. */
   projects?: McpPlaceProjects | null;
   teams?: TeamsClient | null;
@@ -266,11 +266,13 @@ export function Mcp({
     phone && openId !== null,
     overlays.closeDetails,
   );
-  useHomeSignal(phoneHomeSignal, () => {
+  useHomeSignal(homeSignal, () => {
     if (phone && openId !== null) {
       serverBack();
     } else if (phone && place !== null) {
       placeBack();
+    } else if (openId !== null) {
+      overlays.closeDetails();
     }
   });
   const pick = (projectId: string | null): void => {

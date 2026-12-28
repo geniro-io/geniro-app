@@ -49,7 +49,7 @@ const labelOfParent = (parent: PageHeaderParent): string =>
  */
 export function PageHeader({
   title,
-  tabs,
+  lead,
   titleLead,
   titleTail,
   edgeLead,
@@ -57,6 +57,7 @@ export function PageHeader({
   count,
   saveState,
   actions,
+  actionsGiveWay = false,
   column,
   onBack,
   backLabel,
@@ -64,8 +65,8 @@ export function PageHeader({
   wrapTitle = false,
 }: {
   title: string;
-  /** The section's tabs, drawn where the title stands; the title is then for a screen reader alone. */
-  tabs?: React.ReactNode;
+  /** First of all, at the band's own left edge: the button that brings a section's menu back. What draws nothing takes no room. */
+  lead?: React.ReactNode;
   /** Drawn just before the title, on its line: a project's colour dot. */
   titleLead?: React.ReactNode;
   /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
@@ -79,6 +80,8 @@ export function PageHeader({
   /** A status beside the title, such as a `SaveState`. */
   saveState?: React.ReactNode;
   actions?: React.ReactNode;
+  /** The actions shrink when the row is short, each as far as it can, and the title stays whole. */
+  actionsGiveWay?: boolean;
   /** The classes of the page's content column, shared with the column under the header. */
   column: string;
   /** Back to the nearest parent, drawn as a ‹; a lone or first parent given by name alone is this press too. */
@@ -98,7 +101,8 @@ export function PageHeader({
   const heading = (
     <h2
       className={cn(
-        'min-w-[24px] shrink-[9999] text-foreground',
+        actionsGiveWay ? 'shrink-0' : 'min-w-[24px] shrink-[9999]',
+        'text-foreground',
         wraps ? 'wrap-anywhere' : 'truncate',
         stacked
           ? 'text-[17px] leading-[22px] font-semibold'
@@ -108,12 +112,7 @@ export function PageHeader({
     </h2>
   );
   const titleView =
-    tabs !== undefined ? (
-      <>
-        <h2 className="sr-only">{title}</h2>
-        {tabs}
-      </>
-    ) : titleTail === undefined || titleTail === null ? (
+    titleTail === undefined || titleTail === null ? (
       heading
     ) : (
       <div
@@ -144,7 +143,7 @@ export function PageHeader({
         size="bar"
         aria-label={`Back to ${backLabel ?? (parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!))}`}
         className={cn(
-          '-mr-[6px] -ml-[7px] max-sm:mr-0',
+          '-mr-[6px] ml-[var(--back-inset,-7px)] max-sm:mr-0',
           stacked ? 'max-sm:-ml-[12px]' : 'max-sm:-ml-[8px]',
         )}
         onClick={onBack}>
@@ -165,7 +164,8 @@ export function PageHeader({
     ) : (
       <div
         className={cn(
-          'ml-auto flex shrink-0 items-center gap-[8px] sm:@max-[500px]/page-header:gap-[2px] max-sm:gap-[4px]',
+          'ml-auto flex items-center gap-[8px] sm:@max-[500px]/page-header:gap-[2px] max-sm:gap-[4px]',
+          actionsGiveWay ? 'min-w-0 shrink' : 'shrink-0',
           PHONE_TOUCH_BAR_CLASS,
         )}>
         {actions}
@@ -204,7 +204,11 @@ export function PageHeader({
       </span>
     </div>
   ) : (
-    <div className="flex min-w-0 items-center gap-[10px]">
+    <div
+      className={cn(
+        'flex items-center gap-[10px]',
+        actionsGiveWay ? 'shrink-0' : 'min-w-0',
+      )}>
       <div className="flex max-w-full min-w-0 items-center gap-[10px]">
         {titleLead}
         {titleView}
@@ -222,15 +226,25 @@ export function PageHeader({
           : stacked
             ? 'h-[60px]'
             : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
+        lead !== undefined && 'flex',
       )}>
+      {lead === undefined ? null : (
+        <span
+          data-slot="page-header-lead"
+          className="flex h-full shrink-0 items-center pr-[6px] pl-[8px] empty:hidden">
+          {lead}
+        </span>
+      )}
       <div
         className={cn(
-          'flex h-full',
+          'flex h-full min-w-0',
           stacked
             ? 'items-start gap-[8px] pt-[13px]'
             : 'items-center gap-[10px]',
           wraps && 'pb-[6px]',
           column,
+          lead !== undefined &&
+            'flex-1 [[data-slot=page-header-lead]:not(:empty)+&]:pl-0 [[data-slot=page-header-lead]:not(:empty)+&]:[--back-inset:0px]',
         )}>
         {edgeLead ? (
           <span className="absolute top-[9px] left-[8px]">{edgeLead}</span>

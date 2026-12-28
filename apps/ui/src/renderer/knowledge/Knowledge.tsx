@@ -216,7 +216,7 @@ export function Knowledge({
   request,
   onRequestHandled,
   onDocumentShown,
-  phoneHomeSignal = 0,
+  homeSignal = 0,
   draft,
 }: {
   /** Read as the page opens and written as it closes, so leaving it loses no typed text. */
@@ -232,7 +232,7 @@ export function Knowledge({
   /** The document on show, for the address bar. */
   onDocumentShown: (documentId: string | null) => void;
   /** Counts the presses of the tab already on show, which close the open document. */
-  phoneHomeSignal?: number;
+  homeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -1131,7 +1131,7 @@ export function Knowledge({
     holdsBack && mode !== 'read',
     leaveForm,
   );
-  useHomeSignal(phoneHomeSignal, () => {
+  useHomeSignal(homeSignal, () => {
     if (!phone || !docOpen) {
       return;
     }

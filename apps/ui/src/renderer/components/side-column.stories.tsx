@@ -6,7 +6,7 @@ import { SideColumnToggle } from './side-column';
 const meta = {
   title: 'Components/SideColumn',
   component: SideColumnToggle,
-  args: { column: 'tasks', hidden: false, onChange: () => undefined },
+  args: { column: 'tasks-menu', hidden: false, onChange: () => undefined },
   render: (args) => {
     const [hidden, setHidden] = useState(args.hidden);
     return <SideColumnToggle {...args} hidden={hidden} onChange={setHidden} />;

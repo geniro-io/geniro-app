@@ -12,6 +12,7 @@ const meta = {
     slot: 'detail-page',
     label: 'Morning dependency check',
     back: 'Scheduled',
+    title: 'Morning dependency check',
     active: false,
     actions: (
       <>
@@ -60,9 +61,7 @@ export const WithStatus: Story = {
       <DetailPage
         {...args}
         mark={
-          <span className="ml-[6px] font-mono text-[12px] text-hint">
-            WEB-44
-          </span>
+          <span className="font-mono text-[12px] text-hint">WEB-44</span>
         }
         status={
           <ErrorBanner

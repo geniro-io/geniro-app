@@ -24,6 +24,7 @@ import { SideSheetHost } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { cn } from '../components/ui/utils';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -32,6 +33,7 @@ import type { DaemonClient } from '../daemon-client';
 import { useProjectRefs } from '../projects/use-projects';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { MEMBER_VIEW_BACK_OWNERS } from '../teams/member-sheet';
+import { useProjectColors } from '../command-center/project-colors';
 import { defaultMemberAgent } from '../teams/team-doc';
 import { useMemberProfileSources } from '../teams/use-member-profile-sources';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -59,7 +61,7 @@ export function AgentsPage({
   onAgentShown,
   onOpenTeam,
   onChat,
-  phoneHomeSignal = 0,
+  homeSignal = 0,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -75,8 +77,8 @@ export function AgentsPage({
   onOpenTeam: (slug: string) => void;
   /** Starts a chat with an agent; absent hides the action. */
   onChat?: (agentId: string) => void;
-  /** Counts the presses of the tab already on show, which close the open agent. */
-  phoneHomeSignal?: number;
+  /** Counts the presses of the page's own name, which close the open agent. */
+  homeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -104,6 +106,7 @@ export function AgentsPage({
   const query = useOwnLiveValue('');
   const search = useLiveValue(query);
   const choice = useProjectChoice('geniro:agents-project', projects);
+  const colors = useProjectColors(projects);
   const projectTeam = useProjectTeamMembers(apis?.teams ?? null, choice.picked);
 
   const select = useLatestCallback(
@@ -151,16 +154,16 @@ export function AgentsPage({
     { stackedOwners: MEMBER_VIEW_BACK_OWNERS },
   );
 
-  const homeSignalSeen = useRef(phoneHomeSignal);
-  useEffect(() => {
-    if (phoneHomeSignal === homeSignalSeen.current) {
+  useHomeSignal(homeSignal, () => {
+    if (!shown) {
       return;
     }
-    homeSignalSeen.current = phoneHomeSignal;
-    if (narrow && shown) {
+    if (narrow) {
       leaveForPhone();
+    } else {
+      void select(null);
     }
-  }, [phoneHomeSignal, narrow, shown, leaveForPhone]);
+  });
 
   const baseOf = (agent: SavedAgentWire): SavedAgentWire | null =>
     agent.basedOn === null
@@ -231,6 +234,7 @@ export function AgentsPage({
               projects={projects}
               picked={choice.picked}
               onChoose={choice.choose}
+              colors={colors}
             />
           }
         />

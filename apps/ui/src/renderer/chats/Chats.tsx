@@ -1580,7 +1580,7 @@ export function Chats({
   /** Take the app to one saved agent, from a card that saved it; absent, the card offers none. */
   onOpenAgent?: (agentId: string) => void;
   /**
-   * Open the Projects screen on one project, or on the gallery for null — where
+   * Open the Projects screen on one project, or on the list for null — where
    * the + menu's "Manage configurations…" leads, since each project keeps its
    * own. Absent, the menu opens the configurations dialog instead.
    */

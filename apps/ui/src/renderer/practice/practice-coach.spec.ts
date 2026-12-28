@@ -190,14 +190,14 @@ describe('the team and project rule steps', () => {
 
   it.each([
     [
-      "the sample project's card in the gallery",
+      "the sample project's row in the list",
       'team' as const,
       sample,
-      '<div data-slot="library-card"><button aria-label="Open Shop website (sample)">card</button></div><a data-tour="nav-projects">Projects</a>',
+      '<ul data-slot="project-library"><li><button aria-label="Open Shop website (sample)">row</button></li></ul><a data-tour="nav-projects">Projects</a>',
       'Open “Shop website (sample)”.',
     ],
     [
-      'Projects when no card is on screen',
+      'Projects when no row is on screen',
       'team' as const,
       sample,
       '<a data-tour="nav-projects">Projects</a>',

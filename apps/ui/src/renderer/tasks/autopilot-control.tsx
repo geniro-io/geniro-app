@@ -27,7 +27,7 @@ import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { ValueRow, ValueRowControl } from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { RunsAs } from '../projects/project-card';
+import { RunsAs } from '../projects/runs-as';
 import { blockedDetails, blockedSentence } from './blocked-words';
 import { BoardMenu } from './board-menu';
 import { BoardPanel } from './board-panel';

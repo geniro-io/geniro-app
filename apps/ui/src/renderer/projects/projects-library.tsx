@@ -6,7 +6,6 @@ import type { TargetTeam } from '../chats/target-select';
 import { projectColorsOf } from '../command-center/project-colors';
 import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
-import { LIBRARY_GRID_CLASS } from '../components/library-card';
 import { DataState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
@@ -16,12 +15,12 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { ProjectCard } from './project-card';
 import { PROJECT_MEANING } from './project-meaning';
+import { ProjectRow, ProjectsHead } from './project-row';
 import type { ProjectQueueReading } from './use-project-queues';
 
 /**
- * Every project as a gallery of cards under a header that creates one.
+ * Every project as a table of rows under a header that creates one.
  * `projects` is null until the first read lands; `banner` carries any error.
  */
 export function ProjectsLibrary({
@@ -32,6 +31,7 @@ export function ProjectsLibrary({
   teams,
   agents,
   queues,
+  activity,
   onOpen,
   onNew,
   renderMenu,
@@ -45,11 +45,13 @@ export function ProjectsLibrary({
   teams: readonly TargetTeam[];
   agents?: readonly SavedAgentWire[];
   queues: ReadonlyMap<string, ProjectQueueReading>;
+  /** Each project's last activity; a project it cannot tell is left out. */
+  activity: ReadonlyMap<string, string>;
   onOpen: (projectId: string) => void;
   onNew: () => void;
-  /** A card's ⋯, by project. */
+  /** A row's ⋯, by project. */
   renderMenu?: (project: ProjectDto) => React.ReactNode;
-  /** Drawn under the gallery once the list has been read. */
+  /** Drawn under the list once it has been read. */
   footer?: React.ReactNode;
 }): React.JSX.Element {
   const colors = useMemo(
@@ -62,6 +64,7 @@ export function ProjectsLibrary({
     [projects],
   );
   const phone = useNarrowViewport();
+  const drawn = (projects?.length ?? 0) > 0;
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {projects?.length === 0 ? null : (
@@ -87,7 +90,10 @@ export function ProjectsLibrary({
         <div
           className={cn(
             PEOPLE_PAGE_COLUMN,
-            'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:pt-[16px]',
+            'flex flex-col pb-[40px]',
+            drawn
+              ? 'gap-[16px] pt-[12px] max-sm:gap-[8px] max-sm:pt-[4px]'
+              : 'gap-[28px] pt-[24px] max-sm:pt-[16px]',
             CREATE_PILL_ROOM,
           )}>
           {banner}
@@ -116,23 +122,27 @@ export function ProjectsLibrary({
               </EmptyState>
             }>
             {(list) => (
-              <ul
-                aria-label="Projects"
-                data-slot="project-library"
-                className={LIBRARY_GRID_CLASS}>
-                {list.map((project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    teams={teams}
-                    agents={agents}
-                    color={colors.get(project.id) ?? null}
-                    queue={queues.get(project.id) ?? null}
-                    menu={renderMenu?.(project)}
-                    onOpen={onOpen}
-                  />
-                ))}
-              </ul>
+              <div className="@container/projects">
+                <ProjectsHead />
+                <ul
+                  aria-label="Projects"
+                  data-slot="project-library"
+                  className="m-0 flex list-none flex-col p-0">
+                  {list.map((project) => (
+                    <ProjectRow
+                      key={project.id}
+                      project={project}
+                      teams={teams}
+                      agents={agents}
+                      color={colors.get(project.id) ?? null}
+                      queue={queues.get(project.id) ?? null}
+                      activeAt={activity.get(project.id) ?? null}
+                      menu={renderMenu?.(project)}
+                      onOpen={onOpen}
+                    />
+                  ))}
+                </ul>
+              </div>
             )}
           </DataState>
           {projects === null ? null : footer}

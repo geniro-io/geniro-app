@@ -63,9 +63,11 @@ const memoriesApi = vi.hoisted(() => ({
 }));
 const chatsApi = vi.hoisted(() => ({
   unarchiveChat: vi.fn(),
+  listChats: vi.fn(async () => []),
 }));
 const teamsApi = vi.hoisted(() => ({
   listTeams: vi.fn(async () => []),
+  listTeamRuns: vi.fn(async () => []),
   getTeam: vi.fn(),
   saveTeam: vi.fn(),
   readTeamHealth: vi.fn(),
@@ -477,7 +479,7 @@ describe('Projects page', () => {
     expect(el.textContent).toContain('Geniro');
   });
 
-  it('shows the daemon’s projects as cards, with what each one’s board holds now', async () => {
+  it('shows the daemon’s projects as rows, with what each one’s board holds now', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'Geniro' }),
       aProject({ id: 'p2', name: 'Docs' }),
@@ -492,15 +494,15 @@ describe('Projects page', () => {
     expect(
       rows(el).map((row) => [
         row.querySelector('h3')?.textContent,
-        row.querySelector('[data-slot="library-card-line"]')?.textContent,
+        row.querySelector('[data-slot="project-row-now"]')?.textContent,
       ]),
     ).toEqual([
       ['Geniro', '1 working'],
-      ['Docs', 'Nothing open'],
+      ['Docs', ''],
     ]);
   });
 
-  it('opens on the gallery, opens a project from its card, and Back returns to the gallery', async () => {
+  it('opens on the list, opens a project from its row, and Back returns to the list', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
       aProject({ id: 'p2', name: 'Two' }),
@@ -528,7 +530,7 @@ describe('Projects page', () => {
     expect(shown).toHaveBeenLastCalledWith(null);
   });
 
-  it('goes back to the page a link opened the project from, and up to the gallery by its crumb', async () => {
+  it('goes back to the page a link opened the project from, and up to the list by its crumb', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
     ]);
@@ -566,7 +568,7 @@ describe('Projects page', () => {
     expect(go).toHaveBeenCalledOnce();
   });
 
-  it('asks before a delete started from a gallery card, and keeps the gallery on show', async () => {
+  it('asks before a delete started from a row, and keeps the list on show', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
     ]);
@@ -751,7 +753,7 @@ describe('Projects page', () => {
 
   it.each([
     [
-      'the gallery',
+      'the list',
       async (): Promise<void> => {
         await act(async () => {
           buttonReading('Projects').click();
@@ -929,7 +931,7 @@ describe('Projects page', () => {
     expect(field('block-b1-text').value).toBe('Half a sente');
   });
 
-  it('on a phone, goes back to the gallery through history, from Back and after a delete', async () => {
+  it('on a phone, goes back to the list through history, from Back and after a delete', async () => {
     onAPhone();
     for (let before = 1; before <= 6; before += 1) {
       history.pushState({ before }, '');
@@ -1575,23 +1577,23 @@ describe('Projects page', () => {
     );
   });
 
-  it('says the list could not be read instead of loading, once, on the gallery and on a page', async () => {
+  it('says the list could not be read instead of loading, once, on the list and on a page', async () => {
     projectsApi.listProjects.mockRejectedValue(
       new Error(
         'daemon GET /v1/projects failed (500): {"code":"BOOM","message":"the disk is gone"}',
       ),
     );
 
-    const gallery = await mount();
+    const list = await mount();
 
     const failedIn = (scope: ParentNode): string =>
       scope.querySelector('[data-slot="load-failed"]')?.textContent ?? '';
-    expect(gallery.textContent).toContain('the disk is gone');
-    expect(gallery.textContent).not.toContain('Loading projects…');
-    expect(failedIn(gallery)).toContain('Couldn’t load projects.');
-    expect(gallery.textContent.split('the disk is gone')).toHaveLength(2);
-    expect(failedIn(gallery)).toContain('the disk is gone');
-    expect(failedIn(gallery)).not.toContain('daemon GET');
+    expect(list.textContent).toContain('the disk is gone');
+    expect(list.textContent).not.toContain('Loading projects…');
+    expect(failedIn(list)).toContain('Couldn’t load projects.');
+    expect(list.textContent.split('the disk is gone')).toHaveLength(2);
+    expect(failedIn(list)).toContain('the disk is gone');
+    expect(failedIn(list)).not.toContain('daemon GET');
 
     act(() => {
       root!.unmount();

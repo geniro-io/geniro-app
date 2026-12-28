@@ -1,6 +1,6 @@
 ### Improved
 
-- **Projects:** a card says who does the work and what to know now, such as "2 need you" and "1 working", or only that autopilot stopped
+- **Projects:** the list is a table: who does the work, the open tasks by status, what needs you or works now, and when each project's chats were last active
 - **Projects:** a project's page starts with what the project is: its description (or Add a description), folder, task key and how its tasks stand, a press on which opens them
 - **Projects:** under it, who does the work, what agents know and use, and how they work, each row naming what it holds, such as "Code style, Releases, +1"
 - **Projects:** a press anywhere on the Who does the work row changes who does it, and the picture beside it opens the agent or team. The team's own agents are no longer listed there; its page has them

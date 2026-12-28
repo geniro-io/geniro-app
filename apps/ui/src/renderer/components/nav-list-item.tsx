@@ -5,10 +5,11 @@ import { cn } from './ui/utils';
  * activation. Content is either the default title/subtitle stack or, for
  * richer rows, custom `children`.
  *
- * Two consumers: the chat list (`chats/chat-list-item.tsx`) and the team
- * library (`teams/team-card.tsx`). The library passes
- * `active={false}` throughout — nothing there is "current" — and neutralizes
- * the sidebar dress (`bg-transparent`, no padding) so the `Card` nested inside
+ * Three consumers: the chat list (`chats/chat-list-item.tsx`), the team
+ * library (`teams/team-card.tsx`) and the projects table
+ * (`projects/project-row.tsx`). The last two pass
+ * `active={false}` throughout — nothing there is "current". The library also
+ * neutralizes the sidebar dress (`bg-transparent`, no padding) so the `Card` nested inside
  * paints the surface, since what it needs is the a11y structure below. That structure is not optional
  * decoration: the library previously hand-rolled it as a `role="button"` div
  * with an Enter/Space keydown handler and a nested delete button, which ARIA

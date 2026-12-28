@@ -32,7 +32,7 @@ const CHECKING_GROUPS = moreGroups(checkingItem(DELETE_ITEM));
 
 /**
  * A project's ⋯ — Project details, Copy folder path, Delete project — on its
- * page and on its gallery card alike. The details are the page's own dialog; a
+ * page and on its row in the list alike. The details are the page's own dialog; a
  * delete asks through the screen's one delete dialog.
  */
 export function ProjectMoreMenu({

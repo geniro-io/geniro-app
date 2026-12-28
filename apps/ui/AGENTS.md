@@ -5,6 +5,8 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 ## Renderer shell
 
 - **The phone page is not a secure context** (the gateway serves plain http): use `renderer/random-id.ts`, never `crypto.randomUUID`, and `renderer/clipboard.ts`, never `navigator.clipboard`. A secure-context-only API passes every test and fails only on the phone.
+- A page of the shell is a `pageChunk` drawn inside a `SectionPage` (`renderer/page-chunk.tsx`, `renderer/components/section-page.tsx`): its code is read ahead while the window is idle, and its section’s tabs stay on screen meanwhile. A bare `lazy` blanks the page on its first visit.
+- A link that opens an item on another page notes the jump (`noteJump` in `App.tsx`), and the item’s back arrow asks `useWayBack` first; crumbs keep leading through the levels.
 - A chunk-load failure reloads the page once (`renderer/stale-bundle.ts`); a second one within 30 s shows the error instead of looping.
 - Phone is below `sm` (640px): pages under `components/bottom-tab-bar.tsx`; above it the rail, the list and the content.
 - **Five sections** (user decision 2026-12-27), the same on the rail and a phone's tabs: Chats, Tasks, Projects, Agents, Settings (`NAV_ITEMS`). A page that is not a section is a tab of one (`sectionPages`: Tasks · Scheduled; Agents · Teams · Knowledge · Connections), Usage a section of Settings; there is no More page. A section's count is the sum of its pages' (`sectionWaits`). An address once given out keeps opening (`#/stats`, `#/more`, `#/workflows`, `#/settings/mcp` in `routing.ts`).

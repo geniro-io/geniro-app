@@ -59,6 +59,7 @@ export function PageHeader({
   actions,
   column,
   onBack,
+  backLabel,
   phoneSub,
 }: {
   title: string;
@@ -81,6 +82,8 @@ export function PageHeader({
   column: string;
   /** Back to the nearest parent, which a phone draws as a ‹; a lone or first parent given by name alone is this press too. */
   onBack?: () => void;
+  /** Where onBack goes, when that is not the nearest parent. */
+  backLabel?: string;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
 }): React.JSX.Element {
@@ -134,7 +137,7 @@ export function PageHeader({
         type="button"
         variant="ghost"
         size="icon"
-        aria-label={`Back to ${parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!)}`}
+        aria-label={`Back to ${backLabel ?? (parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!))}`}
         className={cn(
           'hidden size-touch max-sm:inline-flex',
           stacked ? '-ml-[12px]' : '-ml-[8px]',

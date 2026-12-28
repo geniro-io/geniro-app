@@ -203,7 +203,7 @@ export const CommitAttributionModeSchema = z
  * No `.meta({ id })` on this ROOT: it backs an array response DTO, and an id
  * here would register the component under that name while the array response
  * still points at the DTO class — the dangling `$ref` `setupSwagger` fails the
- * boot on.
+ * document request on.
  *
  * The run-configuration half (`agentKind` / `model` / `effort` / `approval` /
  * `configDir`) is nullable throughout and carries the daemon's own vocabulary

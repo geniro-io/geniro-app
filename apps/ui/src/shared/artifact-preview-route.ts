@@ -19,6 +19,9 @@ const PLUGIN_PICTURE_VIEW = 'plugin-picture';
 export const PLUGIN_SAMPLE_GLOBAL = '__geniroPluginSample';
 export const PLUGIN_SAMPLE_EVENT = 'geniro-plugin-sample';
 
+/** The tallest stretch of a page a preview pictures. */
+export const ARTIFACT_PREVIEW_MAX_HEIGHT = 2400;
+
 /** The width a plugin's page may be pictured at, CSS pixels. TWIN: the `pluginPicture` operation in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export const PLUGIN_PICTURE_MIN_WIDTH = 200;
 export const PLUGIN_PICTURE_MAX_WIDTH = 1600;

@@ -190,7 +190,7 @@ export function TooltipLayer(): React.JSX.Element | null {
     let shown = false;
     let at: { x: number; y: number } | null = null;
     // What a press opens or shuts slides under a still pointer, which asked for no tip.
-    let pressedAt: typeof at = null;
+    let pressedAt: { x: number; y: number } | null = null;
 
     const cancelOpen = (): void => {
       if (openTimer !== null) {

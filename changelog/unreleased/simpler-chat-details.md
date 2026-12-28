@@ -11,7 +11,7 @@
 - **Mac:** Changes, a linked file and an agent's page open as pages with Back, with the title bar and the left column in sight; leaving one with something unsaved asks first
 - **Terminal:** it opens under the chat, so Details keeps its height, and comes along with its tabs when you go to another page
 - **Time and cost:** each agent has its own name and the colour it has everywhere else in the chat
-- **Agents:** one agent's page holds what it runs on, its agent app and account, its connections, its terminal, its steps and its conversations; Message is a press away in the list too
+- **Agents:** one agent's page holds what it runs on, its agent app and account, its connections, its terminal, its steps and its conversations; in the list each agent says its app and model and shows how full its context is, with Message a press away
 - **Details:** messages other chats sent and a running command's processes, with processor and memory, are here too, and a goal you started typing stays while you look at another page
 - **Phone:** ⋯ in a chat opens its Details, with what you can do to the chat at the foot; other ⋯ menus open as sheets from the bottom
 - **Phone:** in Time and cost a press on an agent's line picks the nearest reply, and arrows step to the ones beside it

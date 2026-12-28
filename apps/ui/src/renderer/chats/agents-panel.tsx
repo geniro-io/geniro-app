@@ -61,6 +61,7 @@ import { Button, buttonVariants } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
+import { ProgressRing } from '../components/ui/progress-ring';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import {
@@ -2864,7 +2865,46 @@ export function AgentCard({
   );
 }
 
-/** One agent in the list: who, what it does now, and a way to write to it; a press opens its page. */
+/** How full the agent's context is, as the composer's ring draws it; an empty ring that says so until it reported. */
+function AgentContextRing({
+  agent,
+}: {
+  agent: AgentDisplay;
+}): React.JSX.Element {
+  const read =
+    agent.contextTokens === null
+      ? agent.threads.findLast(
+          (thread) =>
+            thread.kind !== 'subagent' &&
+            (thread.contextTokens ?? null) !== null,
+        )
+      : agent;
+  if (read === undefined) {
+    const label = `${agent.name} has not reported its context yet`;
+    return (
+      <span
+        title={label}
+        className="flex size-[24px] items-center justify-center">
+        <ProgressRing
+          fraction={0}
+          size={14}
+          label={label}
+          className="text-muted-foreground/60"
+        />
+      </span>
+    );
+  }
+  return (
+    <ContextMeter
+      contextTokens={read.contextTokens ?? null}
+      contextWindowTokens={read.contextWindowTokens ?? null}
+      contextEstimated={read.contextEstimated === true}
+      className="flex size-[24px] items-center justify-center"
+    />
+  );
+}
+
+/** One agent in the list: who, what it does now, what it runs on, how full its context is, and a way to write to it; a press opens its page. */
 function AgentRow({
   agent,
   leadId = null,
@@ -2880,14 +2920,21 @@ function AgentRow({
   const standing = standingOf(agent);
   const role = nodes?.get(agent.id)?.role || null;
   const about = activityByAgent?.get(agent.id) ?? role;
+  const identities = useContext(AgentIdentityContext);
+  const members = poolMembersOf(agent);
   return (
-    <li className="flex min-w-0 items-center">
+    <li
+      className={cn('relative flex min-w-0 items-center', DETAILS_PRESS_CLASS)}>
+      {/* The press covers the whole row; what else stands on the row lies over it. */}
       <button
         type="button"
         data-slot="agent-row"
         data-status={standing.status}
         onClick={onOpen}
-        className={cn(DETAILS_ROW_CLASS, DETAILS_PRESS_CLASS, 'py-[7px]')}>
+        className={cn(
+          DETAILS_ROW_CLASS,
+          'cursor-pointer rounded-[inherit] py-[8px] outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
+        )}>
         <AgentFace agent={agent} nodes={nodes} size={28} />
         <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
           <span className="flex min-w-0 items-center gap-[6px]">
@@ -2907,8 +2954,23 @@ function AgentRow({
               </span>
             )}
           </span>
+          {agent.agent === null ? null : (
+            <span
+              data-slot="agent-row-model"
+              title={memberDetail(members, agent, identities)}
+              className="flex min-w-0 text-[12px] text-hint max-sm:text-[14px]">
+              <AgentIdentityText
+                agent={agent}
+                members={members}
+                identities={identities}
+              />
+            </span>
+          )}
         </span>
       </button>
+      <span className="relative z-[1] mr-[4px] flex shrink-0 items-center max-sm:mr-[2px]">
+        <AgentContextRing agent={agent} />
+      </span>
       {onMessageMember === undefined ? null : (
         <Button
           type="button"
@@ -2917,7 +2979,7 @@ function AgentRow({
           aria-label={`Message ${agent.name}`}
           title={`Message ${agent.name}`}
           onClick={() => onMessageMember(agent)}
-          className="mr-[6px] shrink-0 text-muted-foreground max-sm:size-touch">
+          className="relative z-[1] mr-[6px] shrink-0 text-muted-foreground is-hover:bg-foreground/10 max-sm:size-touch">
           <MessageSquare className="size-4" />
         </Button>
       )}

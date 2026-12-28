@@ -81,7 +81,6 @@ import {
   ChatTotalsDto,
   ChatUploadDto,
   CreateChatDto,
-  ForgottenInstructionsDto,
   HistoryQueryDto,
   ItemDto,
   KeepRecommendationsDto,
@@ -224,23 +223,10 @@ export class ChatController {
   }
 
   /**
-   * Forget the custom instructions every existing run snapshotted.
-   *
-   * Declared BEFORE the `:runId` routes so `forget-custom-instructions` is
-   * never read as a run id — the same ordering `/v1/groups/reorder` needs.
-   */
-  @Post('forget-custom-instructions')
-  @ApiOperation({ operationId: 'forgetCustomInstructions' })
-  @ZodResponse({ status: 200, type: ForgottenInstructionsDto })
-  forgetCustomInstructions(): Promise<{ cleared: number }> {
-    return this.chatService.forgetCustomInstructions();
-  }
-
-  /**
    * Permanently delete every chat archived longer ago than the body says.
    *
-   * Declared BEFORE the `:runId` routes for the reason its neighbour is, and a
-   * POST rather than a DELETE for a plainer one: it names no resource. The
+   * Declared BEFORE the `:runId` routes so `sweep-archived` is never read as a
+   * run id, and a POST rather than a DELETE because it names no resource. The
    * retention window is the CLIENT's because the setting lives in the Electron
    * process's own `settings.json`, which this daemon never opens — so a user
    * who has switched the sweep off is simply a client that never calls this.
@@ -256,7 +242,7 @@ export class ChatController {
    * Rearrange one scope's pinned band, and answer with it.
    *
    * Declared BEFORE the `:runId` routes so `reorder-pinned` is never read as a
-   * run id, like its two neighbours above. It names no run in the path because
+   * run id, like `sweep-archived` above. It names no run in the path because
    * it is about a BAND rather than a row — the scope is in the body beside the
    * order it applies to.
    */

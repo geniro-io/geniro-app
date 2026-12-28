@@ -3829,10 +3829,9 @@ export interface AgentTurnInput {
    * geniro's report ask, as stored on `Run.taskInstructions`. Undefined for
    * every run no card started.
    *
-   * A peer of {@link customInstructions} rather than joined into it, for the
-   * reason the two are separate columns: the user can purge their own text,
-   * and that purge must not reach this. `turnInstructionParts` ranks it
-   * directly after the user's own text.
+   * A peer of {@link customInstructions} rather than joined into it: the two
+   * have different owners. `turnInstructionParts` ranks it directly after the
+   * user's own text.
    */
   taskInstructions?: string | null;
   /**

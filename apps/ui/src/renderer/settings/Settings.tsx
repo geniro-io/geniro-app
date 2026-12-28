@@ -54,7 +54,6 @@ import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
-import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -706,7 +705,6 @@ export function Settings({
   );
   const theme = useThemePreference();
   /** What the last purge reached, in words — `null` until one has run. */
-  const [forgetResult, setForgetResult] = useState<string | null>(null);
   // The live update state, pushed by main — the same one the app-wide strip
   // reads, so this screen cannot show a stale reading of a running download.
   const update = useUpdateState();
@@ -1134,35 +1132,6 @@ export function Settings({
     },
     [editFastActions],
   );
-
-  /**
-   * Drop the instructions every EXISTING chat and team run snapshotted.
-   *
-   * The escape hatch the snapshot design otherwise lacks: clearing the box
-   * above changes only the next run, so text a user regrets keeps being sent
-   * by every chat opened before the edit. Deliberately a press rather than
-   * something clearing the box does on its own — it discards a real guarantee
-   * (a chat keeps what it started with), and an edit the user is halfway
-   * through must not silently destroy it.
-   */
-  const forgetExistingInstructions =
-    useLatestCallback(async (): Promise<void> => {
-      if (!apis) {
-        return;
-      }
-      setForgetResult(null);
-      setError(null);
-      try {
-        const { cleared } = await apis.chats.forgetCustomInstructions();
-        setForgetResult(
-          cleared === 0
-            ? 'No existing chat was carrying custom instructions.'
-            : `Removed from ${cleared} existing ${cleared === 1 ? 'chat' : 'chats'}.`,
-        );
-      } catch (err) {
-        throw new Error(describeDaemonError(err), { cause: err });
-      }
-    }, [apis]);
 
   const toggle = useLatestCallback((kind: CliKind): void => {
     setOpen((prev) => ({ ...prev, [kind]: !prev[kind] }));
@@ -2155,8 +2124,8 @@ export function Settings({
                         placeholder="e.g. Lead with the chats that need you. Keep each summary to three lines."
                         note="Applies from the Manager’s next message."
                       />
-                      <SettingsPanel>
-                        {hostPreamble ? (
+                      {hostPreamble ? (
+                        <SettingsPanel>
                           <PreambleDisclosure>
                             <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
                               <p className="type-description text-muted-foreground max-sm:text-[13px]">
@@ -2182,29 +2151,8 @@ export function Settings({
                               ))}
                             </div>
                           </PreambleDisclosure>
-                        ) : null}
-                        <SettingsPanelRow
-                          {...settingRow(
-                            INSTRUCTIONS_SETTINGS.removeFromOldChats,
-                          )}
-                          description={
-                            forgetResult ??
-                            INSTRUCTIONS_SETTINGS.removeFromOldChats.description
-                          }>
-                          <ConfirmActionButton
-                            variant="secondary"
-                            className="shrink-0"
-                            disabled={apis === null}
-                            title="Take your instructions out of chats that already started with them. New chats always get the current text."
-                            question="Remove your instructions from old chats?"
-                            description="Every chat that already started stops getting the instructions it began with. The text here and new chats are not changed. This can’t be undone."
-                            confirmLabel="Remove"
-                            busyLabel="Removing…"
-                            onConfirm={forgetExistingInstructions}>
-                            Remove…
-                          </ConfirmActionButton>
-                        </SettingsPanelRow>
-                      </SettingsPanel>
+                        </SettingsPanel>
+                      ) : null}
                     </SettingsGroups>
                   ) : section === 'general' ? (
                     <SettingsGroups>

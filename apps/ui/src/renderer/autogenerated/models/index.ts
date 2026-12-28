@@ -9411,19 +9411,6 @@ export interface ForgetMemoryBatchDto {
 /**
  * 
  * @export
- * @interface ForgottenInstructionsDto
- */
-export interface ForgottenInstructionsDto {
-    /**
-     * Runs whose snapshotted custom instructions were cleared
-     * @type {number}
-     * @memberof ForgottenInstructionsDto
-     */
-    cleared: number;
-}
-/**
- * 
- * @export
  * @interface FreshSessionBase
  */
 export interface FreshSessionBase {

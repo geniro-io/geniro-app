@@ -46,7 +46,7 @@ alwaysApply: false
 
 ## Custom instructions
 
-- **Remove my instructions from old chats** is an explicit press, never a side effect of clearing the box, and does not touch the reply language. `commandCenterInstructions` is pushed on every change and is not snapshotted per run.
+- Editing or clearing the custom instructions never changes a chat that already started. `commandCenterInstructions` is pushed on every change and is not snapshotted per run.
 - The preamble, the per-CLI notes and the block sizes are read from the daemon (`GET /v1/capabilities`, `POST /v1/teams/instruction-sizes`), never restated in the renderer.
 
 ## Storage

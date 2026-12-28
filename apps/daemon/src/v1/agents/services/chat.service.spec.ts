@@ -659,18 +659,6 @@ class FakeRunDao {
     }
     run.promptCacheExpiresAt = new Date(at.getTime() + lifetime);
   }
-  /** Mirrors the real `nativeUpdate` — every run holding a value, count back. */
-  async forgetCustomInstructions(): Promise<number> {
-    let cleared = 0;
-    for (const run of this.runs.values()) {
-      if (run.customInstructions !== null) {
-        run.customInstructions = null;
-        cleared += 1;
-      }
-    }
-    return cleared;
-  }
-
   /** The cutoffs `archivedRunsBefore` was asked about, newest call last. */
   readonly sweepCutoffs: Date[] = [];
 
@@ -14599,33 +14587,6 @@ describe('ChatService', () => {
     // The FIRST chat's next turn still spawns on the text it was created with.
     await service.sendMessage(first.id, 'go');
     expect(claude.start.mock.calls[0]?.[0].customInstructions).toBe('ORIGINAL');
-  });
-
-  it('forgets the snapshotted instructions on EVERY run that held one', async () => {
-    // The escape hatch the snapshot design otherwise lacks. Scoped to every
-    // run rather than the unsettled ones on purpose: a settled chat is one
-    // whose last turn ENDED, not one that is closed — it can be continued at
-    // any time, and that turn would re-send the retracted text. A count comes
-    // back so the UI can say what the press reached.
-    const { service, claude } = setup();
-    const first = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      customInstructions: 'REGRETTED',
-    });
-    await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      customInstructions: 'REGRETTED',
-    });
-    await service.createChat({ agentKind: 'claude', cwd: dir });
-
-    // Only the two that actually hold a value are counted.
-    expect(await service.forgetCustomInstructions()).toEqual({ cleared: 2 });
-
-    // And the next turn of an EXISTING chat no longer carries it.
-    await service.sendMessage(first.id, 'go');
-    expect(claude.start.mock.calls[0]?.[0].customInstructions).toBeUndefined();
   });
 
   it('createChat refuses a config directory on a CLI that cannot load one', async () => {

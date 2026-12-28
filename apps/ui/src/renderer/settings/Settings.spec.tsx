@@ -100,7 +100,6 @@ const capabilitiesApi = vi.hoisted(() => ({
   getCapabilities: vi.fn(() => Promise.reject(new Error('not in this spec'))),
 }));
 const chatsApi = vi.hoisted(() => ({
-  forgetCustomInstructions: vi.fn(() => Promise.resolve({ cleared: 0 })),
   sweepArchivedChats: vi.fn(() => Promise.resolve({ deleted: 0 })),
   unarchiveChat: vi.fn(),
 }));
@@ -1461,11 +1460,6 @@ describe('Settings — custom instructions', () => {
     capabilitiesApi.getCapabilities
       .mockReset()
       .mockRejectedValue(new Error('not in this spec'));
-    // Reset too, or the purge cases leak their call counts into the one that
-    // asserts the purge is NOT reached by clearing the box.
-    chatsApi.forgetCustomInstructions
-      .mockReset()
-      .mockResolvedValue({ cleared: 0 });
   });
 
   /** Type into an instructions box the way a user does. */
@@ -1706,94 +1700,6 @@ describe('Settings — custom instructions', () => {
     expect(geniro.updateSettings).toHaveBeenCalledWith({
       customInstructions: long,
     });
-  });
-
-  /** The purge control under the instructions box. */
-  function forgetButton(): HTMLButtonElement | undefined {
-    return (
-      container.querySelector<HTMLButtonElement>(
-        '[data-setting-id="instructions.removeFromOldChats"] button',
-      ) ?? undefined
-    );
-  }
-
-  async function pressInQuestion(label: string): Promise<void> {
-    const button = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="confirm-dialog-footer"] button',
-      ),
-    ].find((candidate) => candidate.textContent === label);
-    await act(async () => button!.click());
-  }
-
-  async function pressForget(): Promise<void> {
-    await act(async () => {
-      forgetButton()!.click();
-    });
-  }
-
-  it('asks before it takes the instructions out of runs that already started, then says what it reached', async () => {
-    // The escape hatch the snapshot design otherwise lacks. A PRESS, not a
-    // side effect of clearing the box: it discards the per-run guarantee, so
-    // an edit the user is halfway through must not trigger it.
-    chatsApi.forgetCustomInstructions
-      .mockReset()
-      .mockResolvedValue({ cleared: 3 });
-    await mount('instructions');
-
-    await pressForget();
-    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
-
-    await pressInQuestion('Remove');
-
-    expect(chatsApi.forgetCustomInstructions).toHaveBeenCalledOnce();
-    expect(container.textContent).toContain('Removed from 3 existing chats');
-  });
-
-  it('keeps the question open with the reason when the removal is refused, and removes on the next press', async () => {
-    chatsApi.forgetCustomInstructions
-      .mockReset()
-      .mockRejectedValueOnce(new Error('the disk is full'))
-      .mockResolvedValue({ cleared: 2 });
-    await mount('instructions');
-
-    await pressForget();
-    await pressInQuestion('Remove');
-
-    const question = document.querySelector(
-      '[data-slot="confirm-dialog-footer"]',
-    )!.parentElement!;
-    expect(question.textContent).toContain('the disk is full');
-    expect(container.textContent).not.toContain('Removed from');
-
-    await pressInQuestion('Remove');
-
-    expect(
-      document.querySelector('[data-slot="confirm-dialog-footer"]'),
-    ).toBeNull();
-    expect(container.textContent).toContain('Removed from 2 existing chats');
-  });
-
-  it('keeps every run’s instructions when the question is cancelled', async () => {
-    chatsApi.forgetCustomInstructions.mockReset();
-    await mount('instructions');
-
-    await pressForget();
-    await pressInQuestion('Cancel');
-
-    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
-    expect(
-      document.querySelector('[data-slot="confirm-dialog-footer"]'),
-    ).toBeNull();
-  });
-
-  it('does not purge merely because the box was cleared', async () => {
-    // The whole reason this is a button: clearing the box changes the NEXT
-    // chat, and must never reach back into conversations already started.
-    await mount('instructions');
-    await typeInstructions('');
-
-    expect(chatsApi.forgetCustomInstructions).not.toHaveBeenCalled();
   });
 });
 

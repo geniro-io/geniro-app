@@ -25,6 +25,10 @@ import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
+import {
+  asksForSecret,
+  storedCardQuestions,
+} from '../../agents/utils/card-questions';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
@@ -75,6 +79,20 @@ interface Relay {
   relayId: string;
   threadRunId: string;
   threadRequestId: string;
+  entry: PendingApproval;
+  /** Its answer is never written into the manager's chat. */
+  secret: boolean;
+}
+
+function asksSecretly(questions: unknown): boolean {
+  return asksForSecret(storedCardQuestions(questions));
+}
+
+function recordedAnswer(
+  relay: Relay,
+  answer: string | undefined,
+): { answer?: string } {
+  return answer === undefined || relay.secret ? {} : { answer };
 }
 
 function messageOf(error: unknown): string {
@@ -318,7 +336,13 @@ export class CommandCenterNotifyService
         );
         continue;
       }
-      const relay: Relay = { managerRunId, relayId, ...target };
+      const relay: Relay = {
+        managerRunId,
+        relayId,
+        ...target,
+        entry: request,
+        secret: asksSecretly(asRecord(payload?.input)?.questions),
+      };
       this.relays.set(
         relayKey(target.threadRunId, target.threadRequestId),
         relay,
@@ -730,6 +754,8 @@ export class CommandCenterNotifyService
         relayId: this.approvals.mintCardId(HOST_THREAD_QUESTION_CARD),
         threadRunId: run.id,
         threadRequestId: entry.requestId,
+        entry,
+        secret: asksSecretly(payload.questions),
       };
       const input: ThreadQuestionCardInput = {
         threadRunId: run.id,
@@ -793,16 +819,16 @@ export class CommandCenterNotifyService
       relay.relayId,
       allow,
       {
-        ...(answer === undefined ? {} : { answer }),
+        ...recordedAnswer(relay, answer),
         outcome: delivered ? 'delivered' : 'not-delivered',
       },
     );
   }
 
   /**
-   * Close the relays of `threadRunId` whose request is no longer open — it was
-   * answered in the thread, or its turn ended — and any raised for another
-   * manager.
+   * Close the relays of `threadRunId` whose request is no longer open, and any
+   * raised for another manager. One answered elsewhere takes that verdict, so
+   * no client offers its own unsent answer to it again; the rest are retired.
    */
   private async closeRelays(
     threadRunId: string,
@@ -818,12 +844,29 @@ export class CommandCenterNotifyService
         continue;
       }
       this.relays.delete(key);
+      const { given } = relay.entry;
       try {
-        await this.chats.retireOwnedCard(
-          relay.managerRunId,
-          relay.relayId,
-          HOST_THREAD_QUESTION_CARD,
-        );
+        if (given === undefined) {
+          await this.chats.retireOwnedCard(
+            relay.managerRunId,
+            relay.relayId,
+            HOST_THREAD_QUESTION_CARD,
+          );
+        } else {
+          this.approvals.abandon(relay.managerRunId, relay.relayId);
+          await this.chats.recordOwnedCardVerdict(
+            relay.managerRunId,
+            relay.relayId,
+            given.allow,
+            {
+              ...recordedAnswer(relay, given.answer),
+              outcome: 'delivered',
+              ...(given.userWords === undefined
+                ? {}
+                : { via: 'manager', userWords: given.userWords }),
+            },
+          );
+        }
       } catch (error) {
         this.logger.warn(
           `relay ${relay.relayId} not closed: ${messageOf(error)}`,

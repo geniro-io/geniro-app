@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { WhereProject } from '../chats/where-pill';
 import { createLiveValue } from '../components/live-value';
@@ -97,6 +98,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe('ManagerProjects', () => {
@@ -108,6 +110,30 @@ describe('ManagerProjects', () => {
       'web2 need you',
       'api',
     ]);
+  });
+
+  it('is a sheet from the bottom on a phone, with the same rows, the current one ticked', async () => {
+    stubPhoneViewport();
+    await draw(true, 'web');
+    await act(async () => container.querySelector('button')?.click());
+    const sheet = document.querySelector('[data-slot="bottom-sheet"]');
+    const rows = [
+      ...(sheet?.querySelectorAll('[role="menuitemcheckbox"]') ?? []),
+    ];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'All projects',
+      'web2 need you',
+      'api',
+    ]);
+    expect(rows.map((row) => row.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'true',
+      'false',
+    ]);
+
+    await act(async () => (rows[0] as HTMLElement).click());
+    expect(onOpenAll).toHaveBeenCalledOnce();
+    expect(container.querySelector('button')?.ariaExpanded).toBe('false');
   });
 
   it('opens the newest chat of the picked project that is not archived', async () => {

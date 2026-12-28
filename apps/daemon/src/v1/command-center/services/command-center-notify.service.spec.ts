@@ -1728,7 +1728,7 @@ describe('CommandCenterNotifyService', () => {
     );
   });
 
-  it("retires the relayed card when the thread's request closes elsewhere", async () => {
+  it('gives the relayed card the answer the user gave in the thread, so no other device offers to send its own again', async () => {
     await roster.join(MANAGER, [THREAD], 'auto', new Date());
     setThread({ id: THREAD, status: 'running' });
     await openQuestion(
@@ -1738,8 +1738,85 @@ describe('CommandCenterNotifyService', () => {
     await service.review(THREAD);
 
     const { relayId } = firstRelay();
-    approvals.resolve(THREAD, REQUEST, true);
+    approvals.resolve(THREAD, REQUEST, true, 'CSV');
     await service.review(THREAD);
+
+    expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+      MANAGER,
+      relayId,
+      true,
+      { answer: 'CSV', outcome: 'delivered' },
+    );
+    expect(retireOwnedCard).not.toHaveBeenCalled();
+  });
+
+  it('names the manager on the relayed card of an answer the manager passed on', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, status: 'running' });
+    await openQuestion(
+      THREAD,
+      vi.fn<Responder>(() => true),
+    );
+    await service.review(THREAD);
+
+    approvals.resolve(
+      THREAD,
+      REQUEST,
+      true,
+      'CSV',
+      undefined,
+      'manager',
+      'take csv',
+    );
+    await service.review(THREAD);
+
+    expect(recordOwnedCardVerdict.mock.lastCall?.[3]).toEqual({
+      answer: 'CSV',
+      outcome: 'delivered',
+      via: 'manager',
+      userWords: 'take csv',
+    });
+  });
+
+  it.each(['in the thread', 'on the relayed card'])(
+    'never writes a secret answer given %s into the manager chat',
+    async (where) => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      setThread({ id: THREAD, status: 'running' });
+      await openQuestion(
+        THREAD,
+        vi.fn<Responder>(() => true),
+        { questions: [{ question: 'Token?', secret: true, options: [] }] },
+      );
+      await service.review(THREAD);
+
+      if (where === 'in the thread') {
+        approvals.resolve(THREAD, REQUEST, true, 'typed-by-the-user');
+        await service.review(THREAD);
+      } else {
+        firstRelay().respondToCard(true, 'typed-by-the-user');
+      }
+
+      expect(recordOwnedCardVerdict.mock.lastCall?.[3]).toEqual({
+        outcome: 'delivered',
+      });
+    },
+  );
+
+  it("retires the relayed card when the thread's turn ends before an answer", async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, status: 'running' });
+    await openQuestion(
+      THREAD,
+      vi.fn<Responder>(() => true),
+    );
+    await service.review(THREAD);
+
+    const { relayId } = firstRelay();
+    approvals.sweepNode(THREAD, 'member-1');
+    await service.review(THREAD);
+
+    expect(recordOwnedCardVerdict).not.toHaveBeenCalled();
 
     expect(retireOwnedCard).toHaveBeenCalledWith(
       MANAGER,

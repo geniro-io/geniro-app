@@ -44,26 +44,34 @@ type RunRefusedListener = (approved: ApprovedRun, why: Error) => void;
 
 /** Whether a fire approved on a card would still run what the card showed. */
 function stillApproved(fire: ScheduleFire, schedule: Schedule): boolean {
-  return (
-    fire.approvedRun === null ||
-    standsAsShown(schedule, (JSON.parse(fire.approvedRun) as ApprovedRun).shown)
-  );
+  if (fire.approvedRun === null) {
+    return true;
+  }
+  const { shown } = JSON.parse(fire.approvedRun) as ApprovedRun;
+  return shown === null || standsAsShown(schedule, shown);
 }
 
 /**
  * What a claimed fire stands on once another press joins it: the newest
  * approval, told to every card. The clock's fire and the user's own press need
- * none, so they drop it.
+ * none, so with either of them nothing is required and the cards are kept.
  */
 function joinedApproval(
   waiting: string | null,
   approved: ApprovedRun | null,
 ): string | null {
-  if (waiting === null || approved === null) {
+  const held = waiting === null ? null : (JSON.parse(waiting) as ApprovedRun);
+  const newest = approved ?? held;
+  if (newest === null) {
     return null;
   }
-  const { cards } = JSON.parse(waiting) as ApprovedRun;
-  return JSON.stringify({ ...approved, cards: [...cards, ...approved.cards] });
+  const unconditional =
+    held === null || approved === null || held.shown === null;
+  return JSON.stringify({
+    name: newest.name,
+    shown: unconditional ? null : newest.shown,
+    cards: [...(held?.cards ?? []), ...(approved?.cards ?? [])],
+  });
 }
 
 /**
@@ -128,7 +136,7 @@ export class ScheduleFiresService {
     return this.serialized(async () => {
       const em = this.em.fork();
       const schedule = await this.schedules.require(scheduleId, em);
-      if (approved !== null && !standsAsShown(schedule, approved.shown)) {
+      if (approved?.shown && !standsAsShown(schedule, approved.shown)) {
         throw new ScheduleChangedException();
       }
       const waiting = await this.fireDao.claimedOf(scheduleId, em);

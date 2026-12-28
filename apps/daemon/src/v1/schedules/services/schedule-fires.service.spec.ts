@@ -648,6 +648,66 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       ]);
     });
 
+    const cardFor = (
+      schedule: Awaited<ReturnType<typeof db.seedSchedule>>,
+    ) => ({
+      name: schedule.name,
+      shown: {
+        projectId: project.id,
+        prompt: schedule.prompt,
+        target: targetOf(schedule),
+      },
+      cards: [{ runId: 'chat', requestId: 'card' }],
+    });
+
+    it.each([
+      [
+        'a card joins the run its schedule had claimed',
+        async () => {
+          const schedule = await db.seedSchedule(project.id, dueNoon);
+          await h.fires.claimDue();
+          await h.fires.runNow(schedule.id, cardFor(schedule));
+          return schedule;
+        },
+      ],
+      [
+        "the user's own press joins the run a card asked for",
+        async () => {
+          const schedule = await db.seedSchedule(project.id);
+          await h.fires.runNow(schedule.id, cardFor(schedule));
+          await h.fires.runNow(schedule.id);
+          return schedule;
+        },
+      ],
+    ])(
+      'runs the changed schedule, and tells the card why it did not start, when %s',
+      async (_how, arrange) => {
+        refused.mockReset();
+        h.fires.onRunRefused(refused);
+        const schedule = await arrange();
+        await h.schedules.update(schedule.id, { prompt: 'a new prompt' });
+        h.startProjectRun.mockRejectedValueOnce(new Error('no CLI found'));
+        const [fire] = await db.firesOf(schedule.id);
+
+        await expect(h.fires.start(fire!.id, START)).rejects.toThrow(
+          'no CLI found',
+        );
+
+        expect(h.startProjectRun).toHaveBeenCalledWith(
+          expect.objectContaining({ prompt: 'a new prompt' }),
+        );
+        expect(refused.mock.calls).toEqual([
+          [
+            expect.objectContaining({
+              shown: null,
+              cards: cardFor(schedule).cards,
+            }),
+            expect.objectContaining({ message: 'no CLI found' }),
+          ],
+        ]);
+      },
+    );
+
     it('tells no card about a failed start nobody approved on one', async () => {
       const schedule = await db.seedSchedule(project.id);
       refused.mockReset();

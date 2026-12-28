@@ -1,6 +1,7 @@
 import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import type { DeferredCardResponder } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
@@ -106,9 +107,14 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       db.projectDao,
       built.fires,
       teamCards,
+      profileOwning('own', db.runDao),
     );
     projectId = (await db.seedProject({ name: 'Board' })).id;
-    await db.seedRun('chat-1', { projectId, approval: 'auto' });
+    await db.seedRun('chat-1', {
+      projectId,
+      approval: 'auto',
+      profileId: 'own',
+    });
   });
 
   afterEach(async () => {
@@ -640,6 +646,38 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
         'its schedule or project was deleted',
         { kind: 'not-saved', cause: 'write-failed' },
       ]);
+    });
+
+    it('tells its own thread, and never one copied from another profile, that the run cannot start', async () => {
+      await db.seedRun('copied', { projectId, profileId: 'another' });
+      const row = await db.seedSchedule(projectId, { name: 'Weekly' });
+      for (const runId of ['copied', 'chat-1']) {
+        await service.propose(runId, { action: 'run_now', scheduleId: row.id });
+      }
+      for (const [
+        index,
+        [, , , answer],
+      ] of raiseOwnedCard.mock.calls.entries()) {
+        (answer as DeferredCardResponder)(true);
+        await vi.waitFor(() =>
+          expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(index + 1),
+        );
+      }
+      const [fire] = await db.firesOf(row.id);
+      built.startProjectRun.mockRejectedValueOnce(new Error('no CLI found'));
+
+      await expect(built.fires.start(fire!.id, START)).rejects.toThrow(
+        'no CLI found',
+      );
+
+      await vi.waitFor(() =>
+        expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(3),
+      );
+      expect(
+        deliverOwnedCardVerdict.mock.calls
+          .slice(2)
+          .map((call) => String(call[0])),
+      ).toEqual(['chat-1']);
     });
 
     it('closes the card as not applied when the run cannot start', async () => {

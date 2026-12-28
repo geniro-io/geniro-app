@@ -96,7 +96,7 @@ export interface ShownSchedule {
 /** A run now approved on a card, kept on its claimed fire until the fire starts. */
 export interface ApprovedRun {
   name: string;
-  shown: ShownSchedule;
+  shown: ShownSchedule | null;
   cards: { runId: string; requestId: string }[];
 }
 

@@ -4163,9 +4163,12 @@ function TeamSaveState({
     return null;
   }
   // Nothing to say until something changed; the room stays, so nothing moves.
+  // Faded, not hidden: the cell on show sets its own visibility.
   const quiet = held === null && state === 'idle';
   return (
-    <span className={cn('inline-flex min-w-0', quiet && 'invisible')}>
+    <span
+      aria-hidden={quiet || undefined}
+      className={cn('inline-flex min-w-0', quiet && 'opacity-0')}>
       <SaveState
         state={
           held ??

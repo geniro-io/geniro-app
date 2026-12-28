@@ -3509,7 +3509,8 @@ describe('Teams — the builder header', () => {
     await openBuilder();
 
     const state = container.querySelector('[data-slot="save-state"]')!;
-    expect(state.parentElement!.classList).toContain('invisible');
+    expect(state.parentElement!.getAttribute('aria-hidden')).toBe('true');
+    expect(state.parentElement!.classList).toContain('opacity-0');
   });
 
   it('sets up an analysis of the team’s runs over the last 7 days when it has none, then opens its chat', async () => {

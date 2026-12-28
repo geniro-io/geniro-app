@@ -1079,7 +1079,7 @@ export function TaskDetail({
             None
           </span>
         ) : (
-          <span className="flex max-w-full min-w-0 items-center gap-[2px]">
+          <span className="flex max-w-full min-w-0 items-center gap-[2px] max-sm:gap-[10px]">
             <TaskEpicPicker
               value={task.parent}
               epics={epics}

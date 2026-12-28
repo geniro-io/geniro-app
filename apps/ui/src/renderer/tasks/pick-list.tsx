@@ -231,7 +231,8 @@ export function PickList(props: PickListProps): React.JSX.Element {
     className: cn(
       PANEL_ROW_CLASS,
       'shrink-0 cursor-pointer focus-outline-inset disabled:cursor-not-allowed disabled:opacity-45',
-      row.key === active && 'bg-accent',
+      // A phone has no arrows: a row lit before anything is typed reads as chosen.
+      row.key === active && (!phone || needle !== '') && 'bg-accent',
     ),
   });
 

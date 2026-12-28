@@ -22,6 +22,7 @@ import type {
   VerdictAck,
 } from '../daemon-client';
 import { stripMessageOf } from '../strip-failure';
+import { batchThreadReads } from '../thread-read-batching';
 import { arrivalMarks } from './arrival-marks';
 import { settleReleasesQueue } from './follow-up-delivery';
 import type { LiveTextEvent } from './live-text';
@@ -497,6 +498,7 @@ async function mount(
   pageCap?: number,
   pinned?: PinnedRun,
   follows?: () => boolean,
+  api: ChatsApi = pagedChatApi as unknown as ChatsApi,
 ): Promise<Harness> {
   let latest: ChatRunState | null = null;
   const frames: ChatRunState[] = [];
@@ -514,7 +516,7 @@ async function mount(
   function Probe(): null {
     latest = useChatRun({
       client: currentClient,
-      chatApi: pagedChatApi as unknown as ChatsApi,
+      chatApi: api,
       teamApi: teamApi as unknown as TeamsApi,
       swapDraft,
       resetSteerStatus,
@@ -1845,7 +1847,7 @@ describe('useChatRun', () => {
 
   it('records the rows a reconnect replays, which arrived while the socket was down', async () => {
     const { client, fireDisconnect, fireReconnect } = makeClient();
-    chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'hello')]);
+    serveRows([msg('r1', 0, 'user', 'hello')]);
     const harness = await mount(client);
     await open(harness, 'r1');
     chatApi.listRunItems.mockResolvedValue([
@@ -1864,7 +1866,7 @@ describe('useChatRun', () => {
   });
 
   it('records a row once when it arrives live and again in a reconnect replay', async () => {
-    chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'hello')]);
+    serveRows([msg('r1', 0, 'user', 'hello')]);
     const { client, emitItem, fireDisconnect, fireReconnect } = makeClient();
     const harness = await mount(client);
     await open(harness, 'r1');
@@ -5777,6 +5779,7 @@ describe('re-opening a thread from its window', () => {
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
+    chatApi.listRunItems.mockClear();
     const from = harness.frames().length;
 
     let reopening: Promise<void> = Promise.resolve();
@@ -5795,7 +5798,7 @@ describe('re-opening a thread from its window', () => {
     });
     expect(harness.state().items.map((item) => item.seq)).toEqual([4, 5]);
     expect(readsOf('r1', true)).toBe(1);
-    expect(readsOf('r1', false)).toBe(1);
+    expect(readsOf('r1', false)).toBe(0);
     expect(harness.state().loadingHistory).toBe(false);
     expect(drawnSince(harness, from)).toEqual(['1,2', '4,5']);
   });
@@ -5854,7 +5857,7 @@ describe('re-opening a thread from its window', () => {
       r1: [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')],
       r2: [msg('r2', 1, 'user', 'c')],
     };
-    answerReads(newest, () => Promise.reject(new Error('offline')));
+    answerReads(newest);
     const harness = await mount(client);
     await open(harness, 'r1');
     await open(harness, 'r2');
@@ -5863,43 +5866,49 @@ describe('re-opening a thread from its window', () => {
       msg('r1', 2, 'assistant', 'b'),
       msg('r1', 3, 'user', 'c'),
     ];
+    chatApi.listRunItems.mockClear();
+    answerReads(newest, () => Promise.reject(new Error('offline')));
 
     await open(harness, 'r1');
 
     expect(readsOf('r1', true)).toBe(1);
     expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2, 3]);
-    expect(readsOf('r1', false)).toBe(2);
+    expect(readsOf('r1', false)).toBe(1);
     expect(harness.state().error).toBeNull();
   });
 
   it('does not keep a window the reader had moved away from the tail', async () => {
     const { client } = makeClient();
-    answerReads(
-      {
-        r1: [msg('r1', 9, 'user', 'x'), msg('r1', 10, 'user', 'x')],
-        r2: [msg('r2', 9, 'user', 'x'), msg('r2', 10, 'user', 'x')],
-      },
-      ({ runId }) => [11, 12, 13].map((seq) => msg(runId, seq, 'user', 'x')),
-    );
+    const newest = {
+      r1: [msg('r1', 9, 'user', 'x'), msg('r1', 10, 'user', 'x')],
+      r2: [msg('r2', 9, 'user', 'x'), msg('r2', 10, 'user', 'x')],
+    };
+    answerReads(newest);
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
-    await open(harness, 'r1');
     expect(readsOf('r1', true)).toBe(1);
+    await open(harness, 'r1');
+    expect(readsOf('r1', true)).toBe(2);
+    expect(readsOf('r1', false)).toBe(1);
 
     await open(harness, 'r2');
+    answerReads(newest, ({ runId }) =>
+      [11, 12, 13].map((seq) => msg(runId, seq, 'user', 'x')),
+    );
     await act(async () => {
       await harness.state().loadAround(10);
     });
     expect(harness.state().awayFromTail).toBe(true);
     const newestBefore = readsOf('r2', false);
     const cursorBefore = readsOf('r2', true);
+    answerReads(newest);
 
     await open(harness, 'r1');
     await open(harness, 'r2');
 
     expect(readsOf('r2', false)).toBe(newestBefore + 1);
-    expect(readsOf('r2', true)).toBe(cursorBefore);
+    expect(readsOf('r2', true)).toBe(cursorBefore + 1);
   });
 
   it('keeps the eight threads left most recently, and reads the one before them in full', async () => {
@@ -5920,21 +5929,25 @@ describe('re-opening a thread from its window', () => {
       await open(harness, run.id);
     }
 
+    chatApi.listRunItems.mockClear();
     await open(harness, 'r2');
-    expect(readsOf('r2', true)).toBe(1);
+    expect(readsOf('r2', false)).toBe(0);
     await open(harness, 'r1');
-    expect(readsOf('r1', false)).toBe(2);
+    expect(readsOf('r1', false)).toBe(1);
   });
 
   it('leaves a re-opened running thread working when its delta ends on no turn end', async () => {
     const { client } = makeClient();
-    answerReads(
-      { r1: [msg('r1', 1, 'user', 'a')], r2: [msg('r2', 1, 'user', 'b')] },
-      () => [msg('r1', 2, 'assistant', 'still going')],
-    );
+    const newest = {
+      r1: [msg('r1', 1, 'user', 'a')],
+      r2: [msg('r2', 1, 'user', 'b')],
+    };
+    answerReads(newest);
     const harness = await mount(client);
     await open(harness, 'r1');
     await open(harness, 'r2');
+    chatApi.listRunItems.mockClear();
+    answerReads(newest, () => [msg('r1', 2, 'assistant', 'still going')]);
     await open(harness, 'r1');
 
     expect(readsOf('r1', true)).toBe(1);
@@ -5961,19 +5974,18 @@ describe('re-opening a thread from its window', () => {
 
   it('reads the rows a call wrote while away with no conversation, and files its rows as call rows', async () => {
     const { client } = makeClient();
-    answerReads(
-      {
-        r1: [msg('r1', 1, 'user', 'hi'), msg('r1', 2, 'assistant', 'hello')],
-        r2: [msg('r2', 1, 'user', 'other')],
-      },
-      () => [
-        inCall(msg('r1', 3, 'assistant', 'step'), 'call-1'),
-        msg('r1', 4, 'assistant', 'after'),
-      ],
-    );
+    const newest = {
+      r1: [msg('r1', 1, 'user', 'hi'), msg('r1', 2, 'assistant', 'hello')],
+      r2: [msg('r2', 1, 'user', 'other')],
+    };
+    answerReads(newest);
     const harness = await mount(client);
     await open(harness, 'r1');
     await open(harness, 'r2');
+    answerReads(newest, () => [
+      inCall(msg('r1', 3, 'assistant', 'step'), 'call-1'),
+      msg('r1', 4, 'assistant', 'after'),
+    ]);
     await open(harness, 'r1');
 
     const [delta] = chatApi.listRunItems.mock.lastCall ?? [];
@@ -6007,16 +6019,18 @@ describe('re-opening a thread from its window', () => {
 
   it('leaves a re-opened running thread working when a call row ends its delta', async () => {
     const { client } = makeClient();
-    answerReads(
-      { r1: [msg('r1', 1, 'user', 'a')], r2: [msg('r2', 1, 'user', 'b')] },
-      () => [
-        msg('r1', 2, 'assistant', 'still going'),
-        inCall(turnEnd('r1', 3), 'call-1'),
-      ],
-    );
+    const newest = {
+      r1: [msg('r1', 1, 'user', 'a')],
+      r2: [msg('r2', 1, 'user', 'b')],
+    };
+    answerReads(newest);
     const harness = await mount(client);
     await open(harness, 'r1');
     await open(harness, 'r2');
+    answerReads(newest, () => [
+      msg('r1', 2, 'assistant', 'still going'),
+      inCall(turnEnd('r1', 3), 'call-1'),
+    ]);
     await open(harness, 'r1');
 
     expect(harness.state().streaming).toBe(true);
@@ -6026,7 +6040,9 @@ describe('re-opening a thread from its window', () => {
     const { client } = makeClient();
     answerReads({ r1: [msg('r1', 1, 'user', 'a')] });
     const harness = await mount(client);
-    chatApi.listRunItems.mockRejectedValueOnce(new Error('read failed'));
+    chatApi.listRunItems
+      .mockRejectedValueOnce(new Error('read failed'))
+      .mockRejectedValueOnce(new Error('read failed'));
     await open(harness, 'r1');
     expect(harness.state().error).not.toBeNull();
 
@@ -6034,7 +6050,7 @@ describe('re-opening a thread from its window', () => {
 
     expect(harness.state().error).toBeNull();
     expect(harness.state().items.map((item) => item.seq)).toEqual([1]);
-    expect(readsOf('r1', false)).toBe(2);
+    expect(readsOf('r1', false)).toBe(3);
   });
 
   it('does not keep a window that was still loading when the reader left it', async () => {
@@ -6058,7 +6074,7 @@ describe('re-opening a thread from its window', () => {
     await open(harness, 'r2');
     await open(harness, 'r1');
 
-    expect(readsOf('r1', true)).toBe(0);
+    expect(harness.state().restoredRunId).toBeNull();
     expect(readsOf('r1', false)).toBe(2);
     await act(async () => {
       release([]);
@@ -6137,7 +6153,7 @@ describe('a window that grows while it is open', () => {
       await reconnect(call(3), call(4), own(5));
 
       expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(2, 2));
-      expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
+      expect(chatApi.listRunItems).toHaveBeenCalledTimes(3);
       expect(drawnSince(harness, from)).toEqual(['1,2', '2,5']);
       expect(harness.state().anchors).toEqual([]);
       expect(harness.state().hasOlder).toBe(true);
@@ -6205,7 +6221,7 @@ describe('a window that grows while it is open', () => {
 
       await reconnect(...range(3, 7).map(own));
 
-      expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
+      expect(chatApi.listRunItems).toHaveBeenCalledTimes(3);
       expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(2, 2));
       expect(seqs(harness)).toEqual([1, 2]);
       expect(harness.state().awayFromTail).toBe(true);
@@ -6400,7 +6416,7 @@ describe('a window that grows while it is open', () => {
 
       await reconnect(call(3), call(4), call(5), own(6));
 
-      expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
+      expect(chatApi.listRunItems).toHaveBeenCalledTimes(3);
       expect(seqs(harness)).toEqual([1, 2, 6]);
       expect(harness.state().awayFromTail).toBe(false);
     });
@@ -7177,5 +7193,282 @@ describe('useChatRun — a thread the list on show does not hold', () => {
 
     expect(closeOpen).not.toHaveBeenCalled();
     expect(harness.state().runs.map((run) => run.title)).toEqual(['Named']);
+  });
+});
+
+describe('opening a chat with its page read ahead of the room join', () => {
+  const teamRun: ChatRun = { ...run1, id: 't1', teamId: 'team' };
+  const own = (seq: number): ChatItem => msg('r1', seq, 'assistant', 'x');
+
+  function heldJoin(joinRun: ReturnType<typeof makeClient>['joinRun']): {
+    answer: () => Promise<void>;
+    fail: () => Promise<void>;
+  } {
+    let resolve: () => void = () => {};
+    let reject: (error: Error) => void = () => {};
+    joinRun.mockImplementationOnce(
+      () =>
+        new Promise<void>((done, failed) => {
+          resolve = done;
+          reject = failed;
+        }),
+    );
+    return {
+      answer: () => act(async () => resolve()),
+      fail: () => act(async () => reject(new Error('timed out'))),
+    };
+  }
+
+  async function press(harness: Harness, runId: string): Promise<void> {
+    await act(async () => {
+      void harness.state().activateRun(runId);
+    });
+  }
+
+  it('asks for a chat’s page and state in the press itself, before the join answers', async () => {
+    const socket = makeClient();
+    const readRunState = vi.fn(() => Promise.resolve({}));
+    const listRunItems = vi.fn(() =>
+      Promise.resolve({ items: [own(1)], anchors: [] }),
+    );
+    const api = batchThreadReads({
+      ...pagedChatApi,
+      listRunItems,
+      readRunState,
+      readChatTotals: vi.fn(),
+      readChatTimeline: vi.fn(),
+      readRunArtifacts: vi.fn(),
+      getThreadAnalysis: vi.fn(),
+    } as unknown as ChatsApi);
+    const harness = await mount(
+      socket.client,
+      2,
+      undefined,
+      undefined,
+      undefined,
+      api,
+    );
+    heldJoin(socket.joinRun);
+
+    act(() => {
+      void harness.state().activateRun('r1');
+      expect(socket.joinRun).toHaveBeenCalledWith('r1');
+      expect(listRunItems).toHaveBeenCalledWith({
+        runId: 'r1',
+        limit: 2,
+        conversation: 'root',
+      });
+      expect(readRunState).toHaveBeenCalledWith({ runId: 'r1' });
+    });
+  });
+
+  it('reads a team run, and a run no listing named, only once the join has answered', async () => {
+    chatApi.listChats.mockResolvedValue([teamRun]);
+    const socket = makeClient();
+    const harness = await mount(socket.client);
+    for (const runId of ['t1', 'unlisted']) {
+      chatApi.listRunItems.mockClear();
+      const join = heldJoin(socket.joinRun);
+      await press(harness, runId);
+      expect(chatApi.listRunItems).not.toHaveBeenCalled();
+      await join.answer();
+      expect(chatApi.listRunItems).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('brings the rows written between the page and the join, with a live row already past them', async () => {
+    const rows = [own(1), own(2)];
+    serveRows(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 10);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    rows.push(own(3), own(4), own(5));
+    await act(async () => socket.emitItem(own(5)));
+    await join.answer();
+
+    expect(seqs(harness)).toEqual([1, 2, 3, 4, 5]);
+    expect(chatApi.listRunItems).toHaveBeenCalledTimes(2);
+    expect(chatApi.listRunItems).toHaveBeenLastCalledWith(missedRead(2, 10));
+    expect(harness.state().catchUp).toBeNull();
+    await act(async () => socket.emitItem(own(6)));
+    expect(seqs(harness)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('draws the page before the catch-up answers', async () => {
+    const rows = [own(1), own(2)];
+    const missed = holdRead(rows, (args) => args.afterSeq !== undefined);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 10);
+    await open(harness, 'r1');
+
+    expect(missed.asked()).toBe(true);
+    expect(seqs(harness)).toEqual([1, 2]);
+    expect(harness.state().loadingHistory).toBe(false);
+    expect(harness.state().streaming).toBe(true);
+    await missed.land();
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('reads again after the join when the page was empty', async () => {
+    const rows: ChatItem[] = [];
+    serveRows(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 10);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    rows.push(own(1));
+    await join.answer();
+
+    expect(seqs(harness)).toEqual([1]);
+  });
+
+  it('reads the catch-up again after it failed, and leaves no gap', async () => {
+    const rows = [own(1), own(2)];
+    const missed = holdRead(rows, (args) => args.afterSeq !== undefined);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 10);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    rows.push(own(3));
+    await join.answer();
+    await missed.land(new Error('offline'));
+    expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'failed' });
+    rows.push(own(4));
+    await act(async () => socket.emitItem(own(4)));
+
+    await act(async () => harness.state().retryCatchUp());
+
+    expect(seqs(harness)).toEqual([1, 2, 3, 4]);
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('swaps in the newest page when more than a page was written before the join answered', async () => {
+    const rows = [own(1), own(2)];
+    serveRows(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 2);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    await act(async () => socket.fireDisconnect());
+    rows.push(...range(3, 9).map(own));
+    await join.fail();
+    await act(async () => socket.fireReconnect());
+
+    expect(seqs(harness)).toEqual([8, 9]);
+    expect(harness.state().hasOlder).toBe(true);
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('leaves no gap when the connection drops and returns before the join answers', async () => {
+    const rows = [own(1), own(2)];
+    const page = holdRead(rows, newestRead);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 2);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    await act(async () => socket.fireDisconnect());
+    rows.push(...range(3, 9).map(own));
+    await act(async () => socket.fireReconnect());
+    await join.fail();
+    await page.land();
+
+    expect(seqs(harness)).toEqual([8, 9]);
+    expect(harness.state().catchUp).toBeNull();
+    await act(async () => socket.emitItem(own(10)));
+    expect(seqs(harness)).toEqual([8, 9, 10]);
+  });
+
+  it('drops the page of a thread left while it loads', async () => {
+    const rows = [own(1), msg('r2', 1, 'user', 'other')];
+    const page = holdRead(
+      rows,
+      (args) => args.runId === 'r1' && newestRead(args),
+    );
+    const socket = makeClient();
+    const harness = await mount(socket.client, 10);
+    await press(harness, 'r1');
+    await open(harness, 'r2');
+    await page.land();
+    expect(harness.state().items.map((item) => item.id)).toEqual(['r2-i1']);
+
+    rows.push(own(2));
+    await open(harness, 'r1');
+    expect(harness.state().items.map((item) => item.id)).toEqual([
+      'r1-i1',
+      'r1-i2',
+    ]);
+  });
+
+  it('drops a page asked for on an earlier visit to the same thread', async () => {
+    const rows = [own(1), own(2), msg('r2', 1, 'user', 'other')];
+    const page = holdRead(
+      rows,
+      (args) => args.runId === 'r1' && newestRead(args),
+    );
+    const socket = makeClient();
+    const harness = await mount(socket.client, 2);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    await join.fail();
+    await open(harness, 'r2');
+    rows.push(...range(3, 9).map(own));
+    await open(harness, 'r1');
+    chatApi.listRunItems.mockImplementation(() => new Promise(() => {}));
+    await page.land();
+
+    expect(seqs(harness)).toEqual([8, 9]);
+  });
+
+  it('reads on from its page after the thread was left during the catch-up', async () => {
+    const rows = [own(1), own(2), msg('r2', 1, 'user', 'other')];
+    const missed = holdRead(
+      rows,
+      (args) => args.runId === 'r1' && args.afterSeq !== undefined,
+    );
+    const socket = makeClient();
+    const harness = await mount(socket.client, 10);
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    rows.push(own(3), own(4));
+    await join.answer();
+    await act(async () => socket.emitItem(own(4)));
+    await open(harness, 'r2');
+    await missed.land();
+    expect(harness.state().items.map((item) => item.id)).toEqual(['r2-i1']);
+
+    await open(harness, 'r1');
+    expect(seqs(harness)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('ends the turn and releases the queue once when the turn ended before the join answered', async () => {
+    const rows = [own(1)];
+    serveRows(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 10);
+    harness.queued.add('r1');
+    const join = heldJoin(socket.joinRun);
+    await press(harness, 'r1');
+    rows.push(turnEnd('r1', 2));
+    await join.answer();
+
+    expect(harness.state().streaming).toBe(false);
+    expect(harness.drain).toHaveBeenCalledTimes(1);
+    expect(harness.drain).toHaveBeenCalledWith('r1');
+  });
+
+  it('releases the queue of a finished or a held chat once', async () => {
+    for (const row of [
+      { ...run1, status: 'completed' as const },
+      { ...run1, holdingFor: 1 },
+    ]) {
+      chatApi.listChats.mockResolvedValue([row]);
+      serveRows([own(1)]);
+      const harness = await mount(makeClient().client, 10);
+      harness.queued.add('r1');
+      await open(harness, 'r1');
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+      harness.unmount();
+    }
   });
 });

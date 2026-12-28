@@ -31,6 +31,7 @@ import {
   stripFailureOf,
   type StripMessage,
 } from '../strip-failure';
+import { readStateAhead } from '../thread-read-batching';
 
 /**
  * How much of the archive a chat listing covers.
@@ -1094,6 +1095,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const windowGenerationRef = useRef(0);
   /** Moves each time the reader asks to be somewhere else, so a window read for an earlier move is dropped. */
   const readerMoveRef = useRef(0);
+  const visitRef = useRef(0);
   /** The renewal in flight; a later one supersedes it. */
   const renewalRef = useRef<object | null>(null);
   /** After a failed renewal, the arrivals the next one waits for. */
@@ -3004,7 +3006,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * What an open leaves behind once its rows are in: the working state read from
    * the run's status and its tail, and the queue's drain.
    */
-  const settleOpen = (runId: string, rows: readonly ChatItem[]): void => {
+  const settleOpen = (
+    runId: string,
+    rows: readonly ChatItem[],
+    readToTail = true,
+  ): void => {
     // Reconnecting/switching to an in-flight run must show the working state
     // (Stop), not an enabled Send that a second message would race into a
     // RUN_BUSY. Derive it from the run's status + whether the replayed
@@ -3025,8 +3031,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     ) {
       workingPastEndRef.current =
         last !== undefined && settledRunStatus(last) !== null ? runId : null;
-      workingByRowRef.current = { runId, read: true, released: false };
+      workingByRowRef.current = { runId, read: readToTail, released: false };
       setStreaming(true);
+    }
+    if (!readToTail) {
+      return;
     }
     // NOT an `else` to the branch above, and the one case where the two
     // both fire is exactly what that costs: a HELD run is still `running`
@@ -3311,22 +3320,25 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const openFromNewestPage = async (
     runId: string,
+    here: () => boolean,
     replacing: boolean,
     adopted: Promise<ChatRun | undefined>,
     missed: ChatHistoryDto | null,
     heldThrough: number,
+    ahead: Promise<ChatHistoryDto | null> | null,
   ): Promise<void> => {
     const pageSize = pageSizeRef.current;
-    const page = missed ?? (await readNewestPage(runId, pageSize));
+    const early = await ahead;
+    const page = missed ?? early ?? (await readNewestPage(runId, pageSize));
     const { items: history, anchors: historyAnchors } = page;
     // The user may have switched runs while this fetch was in flight —
     // a stale completion must not replay items or re-arm Stop/streaming
     // (and cross-contaminate errors) for the CURRENTLY active run.
-    if (activeRunIdRef.current !== runId) {
+    if (!here()) {
       return;
     }
     const unread = await readUnreadStart(runId, history, pageSize, adopted);
-    if (activeRunIdRef.current !== runId) {
+    if (!here()) {
       return;
     }
     if (unread !== null && !awayFromTailRef.current) {
@@ -3359,7 +3371,28 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         commitAnchors((prev) => mergeAnchorRows(historyAnchors, prev));
       }
     }
-    settleOpen(runId, history);
+    const last = history.at(-1);
+    const behind =
+      early !== null &&
+      last !== undefined &&
+      unread === null &&
+      !awayFromTailRef.current;
+    settleOpen(runId, history, !behind);
+    if (behind) {
+      standAtTail(last.seq);
+      replay();
+    }
+  };
+
+  const readPageAhead = async (
+    runId: string,
+  ): Promise<ChatHistoryDto | null> => {
+    try {
+      const page = await readNewestPage(runId, pageSizeRef.current);
+      return page.items.length === 0 ? null : page;
+    } catch {
+      return null;
+    }
   };
 
   const activateRun = useLatestCallback(
@@ -3391,8 +3424,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // composer whatever the map held rather than what is on screen.
       if (previous !== runId) {
         readerMoveRef.current += 1;
+        visitRef.current += 1;
         swapDraft(previous, runId);
       }
+      const visit = visitRef.current;
+      const here = (): boolean =>
+        activeRunIdRef.current === runId && visitRef.current === visit;
       resetSteerStatus();
       activeRunIdRef.current = runId;
       lastSeqRef.current = -1;
@@ -3461,19 +3498,26 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // itself is a plain REST read the socket has no part in. Failing the
       // whole open on it left a phone behind a tunnel on an empty thread under
       // `timed out joining run`, a red strip nothing would ever clear.
+      let dropStateAhead: (() => void) | null = null;
       try {
         const joining = client.joinRun(runId);
+        const readsAhead =
+          previous !== runId &&
+          cached === undefined &&
+          runRowOf(runId)?.teamId === null;
+        const ahead = readsAhead ? readPageAhead(runId) : null;
+        dropStateAhead = readsAhead ? readStateAhead(chatApi, runId) : null;
         releaseRoom();
         heldRoomRef.current = runId;
         await joining.catch(() => undefined);
-        if (activeRunIdRef.current !== runId) {
+        if (!here()) {
           return;
         }
         setJoinedRunId(runId);
         const heldThrough = lastSeqRef.current;
         const delta =
           cached === undefined ? null : await readDelta(runId, cached.cursor);
-        if (activeRunIdRef.current !== runId) {
+        if (!here()) {
           return;
         }
         // A window renewed meanwhile is newer than the delta's cursor, so the
@@ -3500,13 +3544,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         } else {
           await openFromNewestPage(
             runId,
+            here,
             cached !== undefined,
             adopted,
             delta?.newest === true ? delta : null,
             heldThrough,
+            ahead,
           );
         }
-        if (activeRunIdRef.current === runId) {
+        if (here()) {
           openedRunIdRef.current = runId;
           setOpenedRunId(runId);
           // A replay made meanwhile covers rows this open's read could not.
@@ -3521,7 +3567,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           }
         }
       } catch (err) {
-        if (activeRunIdRef.current === runId) {
+        if (here()) {
           if (cached !== undefined) {
             failedOpenRef.current = runId;
             setCatchUp({ runId, phase: 'failed' });
@@ -3536,9 +3582,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           }
         }
       } finally {
+        dropStateAhead?.();
         // Only for the thread still open: a switch made while this was in
         // flight has raised the flag for ITS fetch, which must keep it.
-        if (activeRunIdRef.current === runId) {
+        if (here()) {
           setLoadingHistory(false);
         }
       }

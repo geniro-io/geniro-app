@@ -19,6 +19,7 @@ alwaysApply: false
 ## Opening a thread
 
 - It draws in ONE frame: "Loading conversation…" until the page, run state, a team's own copy, node readings and the newest rows' pictures have answered (`threadOpening`), once per open. It lands on the tail in a layout effect.
+- A chat opened afresh asks for its page and run state in the press itself, ahead of the room join and every other read (`readPageAhead`, `readStateAhead`): the first frame waits for them, and the gateway's browser sends six requests at a time. Rows written before the join answered come through a replay from the page's last row, never from the newest row held, which a live row may have moved past them. That replay also takes the queue's one drain decision. A team run reads after the join: its first frame waits for other reads too, and this order made it slower.
 - The whole-run reads start once the room join has settled and re-read only on rows that ARRIVE after it (`chats/arrival-marks.ts`), never on a fold of the window.
 
 ## How far a thread was read

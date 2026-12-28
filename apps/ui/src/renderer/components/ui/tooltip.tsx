@@ -19,16 +19,50 @@ const ARROW_INSET_PX = 12;
 
 const PARKED_ATTR = 'data-tooltip-title';
 
-export function placeTooltip(
-  anchor: Pick<DOMRect, 'left' | 'top' | 'bottom' | 'width'>,
+type TooltipSide = 'top' | 'bottom' | 'right';
+
+/** A row that asks for its tips beside it rather than over its neighbours. */
+const RIGHT_SIDE = '[data-tip-side="right"]';
+
+function placeRight(
+  anchor: Pick<DOMRect, 'right' | 'top' | 'height'>,
   tip: { width: number; height: number },
   viewport: { width: number; height: number },
+): { left: number; top: number; side: 'right'; arrow: number } | null {
+  const left = anchor.right + GAP_PX;
+  if (left + tip.width > viewport.width - EDGE_MARGIN_PX) {
+    return null;
+  }
+  const centre = anchor.top + anchor.height / 2;
+  const top = Math.min(
+    Math.max(centre - tip.height / 2, EDGE_MARGIN_PX),
+    Math.max(EDGE_MARGIN_PX, viewport.height - tip.height - EDGE_MARGIN_PX),
+  );
+  const arrow = Math.min(
+    Math.max(centre - top, ARROW_INSET_PX),
+    Math.max(ARROW_INSET_PX, tip.height - ARROW_INSET_PX),
+  );
+  return { left, top, side: 'right', arrow };
+}
+
+export function placeTooltip(
+  anchor: Pick<
+    DOMRect,
+    'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'
+  >,
+  tip: { width: number; height: number },
+  viewport: { width: number; height: number },
+  prefer?: 'right',
 ): {
   left: number;
   top: number;
-  side: 'top' | 'bottom';
+  side: TooltipSide;
   arrow: number | null;
 } {
+  const beside = prefer === 'right' ? placeRight(anchor, tip, viewport) : null;
+  if (beside !== null) {
+    return beside;
+  }
   const below = viewport.height - anchor.bottom - GAP_PX - EDGE_MARGIN_PX;
   const above = anchor.top - GAP_PX - EDGE_MARGIN_PX;
   const fits = tip.height <= below || tip.height <= above;
@@ -137,7 +171,8 @@ export function TooltipBubble({
   children,
   ...props
 }: React.ComponentProps<'div'> & {
-  arrow: { side: 'top' | 'bottom'; left: number } | null;
+  /** `offset` runs along the edge the arrow sits on. */
+  arrow: { side: TooltipSide; offset: number } | null;
 }): React.JSX.Element {
   return (
     <div
@@ -151,10 +186,18 @@ export function TooltipBubble({
         <span
           aria-hidden
           data-slot="tooltip-arrow"
-          style={{ left: arrow.left }}
+          style={
+            arrow.side === 'right'
+              ? { top: arrow.offset }
+              : { left: arrow.offset }
+          }
           className={cn(
-            'absolute size-[8px] -translate-x-1/2 rotate-45 bg-accent',
-            arrow.side === 'bottom' ? '-top-[4px]' : '-bottom-[4px]',
+            'absolute size-[8px] rotate-45 bg-accent',
+            arrow.side === 'right'
+              ? '-left-[4px] -translate-y-1/2'
+              : '-translate-x-1/2',
+            arrow.side === 'bottom' && '-top-[4px]',
+            arrow.side === 'top' && '-bottom-[4px]',
           )}
         />
       )}
@@ -343,10 +386,13 @@ export function TooltipLayer(): React.JSX.Element | null {
           width: element.offsetWidth,
           height: element.offsetHeight,
         };
-        const next = placeTooltip(tip.anchor.getBoundingClientRect(), size, {
-          width: window.innerWidth,
-          height: window.innerHeight,
-        });
+        const beside = tip.anchor.closest(RIGHT_SIDE);
+        const next = placeTooltip(
+          (beside ?? tip.anchor).getBoundingClientRect(),
+          size,
+          { width: window.innerWidth, height: window.innerHeight },
+          beside === null ? undefined : 'right',
+        );
         const covers = reachesBrowserPage({
           left: next.left,
           top: next.top,
@@ -387,7 +433,7 @@ export function TooltipLayer(): React.JSX.Element | null {
       arrow={
         position === null || position.arrow === null
           ? null
-          : { side: position.side, left: position.arrow }
+          : { side: position.side, offset: position.arrow }
       }
       className="pointer-events-none fixed inset-auto z-60 m-0 animate-fade-in">
       {tip.text}

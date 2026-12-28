@@ -80,7 +80,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
   createDaemonApis: () => ({
     knowledge: knowledgeApi,
     projects: projectsApi,
-    teams: teamsApi,
+    teams: { ...teamsApi },
     chats: chatsApi,
   }),
 }));

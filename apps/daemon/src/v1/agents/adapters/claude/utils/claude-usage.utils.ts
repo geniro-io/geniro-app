@@ -472,17 +472,12 @@ export class ClaudeSessionCostLedger {
    *   ledger saw — a `result`, or the live reading a stopped turn was filed
    *   at ({@link noteRecorded}) — and measuring from the ledger's figure bills
    *   that to this turn instead of dropping it;
-   * - a session that restores NOTHING starts from zero, because that is where
-   *   the CLI's running total starts — unless this ledger already holds a
-   *   total for it. A read that finds no line cannot tell "none was ever
-   *   written" from "the previous process has not written it yet", and zero
-   *   is the base that bills the whole earlier spend to the next result.
+   * - a session that restores NOTHING starts from zero, whatever this ledger
+   *   knows of it, because that is where the CLI's running total starts — a
+   *   killed process that had saved none (probed on 2.1.354).
    */
   seedForResume(sessionId: string, restored: SessionTotals | null): void {
     const known = this.totals.get(sessionId);
-    if (restored === null && known !== undefined) {
-      return;
-    }
     const base: SessionTotals = restored ?? {
       costUsd: 0,
       apiMs: 0,
@@ -515,7 +510,7 @@ export class ClaudeSessionCostLedger {
    * read at init, the file holds what the CLI itself restored from.
    *
    * `readRestored` answers `undefined` when it cannot say (no transcript
-   * found), which leaves the base alone.
+   * found, or it could not be read), which leaves the base alone.
    */
   expectResume(
     sessionId: string,
@@ -534,8 +529,8 @@ export class ClaudeSessionCostLedger {
    * waiting. Once per spawn: a kept process reports `init` again on later
    * turns, and re-reading then would lower the base below its own results.
    *
-   * A read that finds no line, finds no transcript or fails leaves the base a
-   * guess, so the process's first result is not trusted (`perTurn`).
+   * A read that finds no line, finds no transcript or fails confirms no saved
+   * total, so the process's first result is not trusted (`perTurn`).
    */
   seedPendingResume(sessionId: string): void {
     const readRestored = this.pendingResumes.get(sessionId);

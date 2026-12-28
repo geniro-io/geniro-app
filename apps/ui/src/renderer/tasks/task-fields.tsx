@@ -843,7 +843,7 @@ export function WorksInField({
       {ranIn === null || ranIn === place ? null : (
         <p
           data-slot="task-last-run"
-          className="pl-[24px] text-[12px]/[17px] text-hint max-sm:text-[13px]/[18px]">
+          className="pl-[32px] text-[12px]/[17px] text-hint max-sm:text-[13px]/[18px]">
           Last run {WORKPLACE_META[ranIn].label.toLowerCase()}
         </p>
       )}

@@ -37,11 +37,14 @@ export function blockerChoice({
   candidates,
   taskKey = null,
   onChange,
+  first,
 }: {
   blockers: readonly TaskBlocker[];
   candidates: readonly TaskBlocker[];
   taskKey?: string | null;
   onChange: (ids: string[]) => void;
+  /** Stand at the head of the list. */
+  first?: ReadonlySet<string>;
 }): PickListProps {
   const ids = blockers.map((blocker) => blocker.id);
   const listed = [
@@ -49,7 +52,9 @@ export function blockerChoice({
       (blocker) => !candidates.some((card) => card.id === blocker.id),
     ),
     ...candidates,
-  ];
+  ].sort(
+    (a, b) => Number(first?.has(b.id) ?? 0) - Number(first?.has(a.id) ?? 0),
+  );
   const full = ids.length >= BLOCKERS_MAX;
   return {
     multiple: true,
@@ -84,7 +89,11 @@ export function blockerChoice({
 export function BlockerList(
   props: Parameters<typeof blockerChoice>[0],
 ): React.JSX.Element {
-  return <PickList {...blockerChoice(props)} />;
+  // Held from the opening, so a pick never moves the row under the pointer.
+  const [first] = useState(
+    () => new Set(props.blockers.map((blocker) => blocker.id)),
+  );
+  return <PickList {...blockerChoice({ ...props, first })} />;
 }
 
 /** The tasks this one starts after, a row each, and a + that opens the list. */
@@ -143,7 +152,7 @@ export function TaskBlockersEditor(
         aria-expanded={open}
         className={cn(
           PHONE_TOUCH_REACH_CLASS,
-          '-ml-[8px] self-start text-hint',
+          '-ml-[12px] self-start text-hint',
         )}
         disabled={candidates.length === 0}
         onClick={() => setOpen((current) => !current)}>

@@ -108,6 +108,7 @@ import { TaskNeedLine } from './task-need';
 import { TaskEpicPicker, TaskTypePicker } from './task-pickers';
 import { PanelSection, TaskPullRequests } from './task-report';
 import {
+  SIDE_INSET_CLASS,
   SIDE_PRESS_CLASS,
   SIDE_ROW_CLASS,
   sideFace,
@@ -1003,7 +1004,7 @@ export function TaskDetail({
   const details = (
     <div
       data-slot="task-properties"
-      className="flex min-w-0 flex-col gap-[20px] max-sm:gap-[24px]">
+      className="-mx-[8px] flex min-w-0 flex-col gap-[20px] max-sm:gap-[24px]">
       <SideSection name="Properties">
         <TaskStatusPicker
           value={task.status}
@@ -1036,7 +1037,7 @@ export function TaskDetail({
               )}
             />
             {agentKind === null ? null : (
-              <div className="flex min-w-0 pl-[16px]">
+              <div className="flex min-w-0 pl-[24px]">
                 <AgentModelPicker
                   value={task}
                   onChange={saveFields}
@@ -1061,11 +1062,13 @@ export function TaskDetail({
         </span>
       </SideSection>
       <SideSection name="Labels">
-        <LabelEditor
-          labels={task.labels}
-          suggestions={knownLabels}
-          onChange={(labels) => saveFields({ labels })}
-        />
+        <div className={SIDE_INSET_CLASS}>
+          <LabelEditor
+            labels={task.labels}
+            suggestions={knownLabels}
+            onChange={(labels) => saveFields({ labels })}
+          />
+        </div>
       </SideSection>
       <SideSection name="Big task">
         {epics.length === 0 && task.parent === null ? (
@@ -1098,7 +1101,7 @@ export function TaskDetail({
         )}
       </SideSection>
       <SideSection name="Starts after">
-        <div className="w-full min-w-0 text-[13px] max-sm:text-[15px]">
+        <div className={cn(SIDE_INSET_CLASS, 'text-[13px] max-sm:text-[15px]')}>
           <TaskBlockersEditor
             blockers={task.blockedBy}
             candidates={blockerCandidates}
@@ -1138,7 +1141,7 @@ export function TaskDetail({
         )}
       </SideSection>
       <SideSection name="Files">
-        <div className="w-full min-w-0 text-[13px] max-sm:text-[15px]">
+        <div className={cn(SIDE_INSET_CLASS, 'text-[13px] max-sm:text-[15px]')}>
           <TaskAttachments
             compact
             files={task.attachments}
@@ -1171,7 +1174,7 @@ export function TaskDetail({
           </span>
         </button>
       </SideSection>
-      {factsLine}
+      <div className="px-[8px]">{factsLine}</div>
     </div>
   );
   const earlierNotes =

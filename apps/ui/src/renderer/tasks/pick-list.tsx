@@ -305,7 +305,16 @@ export function PickList(props: PickListProps): React.JSX.Element {
                           {option.lead}
                         </span>
                       )}
-                      <span className="min-w-0 wrap-anywhere">
+                      <span
+                        title={
+                          option.lead === undefined ? undefined : option.label
+                        }
+                        className={cn(
+                          'min-w-0',
+                          option.lead === undefined
+                            ? 'wrap-anywhere'
+                            : 'truncate',
+                        )}>
                         {option.label}
                       </span>
                     </span>

@@ -117,7 +117,7 @@ export function LabelEditor(
         {...trigger}
         className={cn(
           PHONE_TOUCH_REACH_CLASS,
-          labels.length === 0 && '-ml-[8px] text-hint',
+          labels.length === 0 && '-ml-[12px] text-hint',
         )}>
         <Plus className="size-[14px]" aria-hidden />
         {labels.length === 0 ? 'Add label' : null}
